@@ -9,8 +9,7 @@ caller as an entrance is.
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 
-from sincpro_framework.context import use_context
-from sincpro_framework.context.domain.keys import ContextKey
+from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.services.resolution import Resolution
 

@@ -88,4 +88,4 @@ def each(
             raise stopped
     if failures:
         raise ExceptionGroup(f"{len(failures)} tenant(s) failed", failures)
-    return answers
+    return {one: answers[one] for one in names}

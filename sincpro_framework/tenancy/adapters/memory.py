@@ -2,8 +2,14 @@
 its settings, and as the second implementation every port has."""
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 
-from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
+from sincpro_framework.tenancy.domain.catalog import (
+    Tenant,
+    TenantCatalog,
+    TenantStatus,
+    as_json,
+)
 from sincpro_framework.tenancy.domain.memberships import Membership, Memberships
 
 
@@ -15,7 +21,13 @@ class InMemoryTenantCatalog(TenantCatalog):
     """
 
     def __init__(self, *tenants: Tenant) -> None:
-        self._tenants: dict[str, Tenant] = {one.id: one for one in tenants}
+        """Placement and settings held as a database's catalog holds them — JSON."""
+        self._tenants: dict[str, Tenant] = {
+            one.id: replace(
+                one, placement=as_json(one.placement), settings=as_json(one.settings)
+            )
+            for one in tenants
+        }
 
     @staticmethod
     def of(*ids: str) -> "InMemoryTenantCatalog":
@@ -23,8 +35,11 @@ class InMemoryTenantCatalog(TenantCatalog):
         return InMemoryTenantCatalog(*(Tenant(one) for one in ids))
 
     def put(self, tenant: Tenant) -> None:
-        """Adds the tenant, or replaces the one of the same id — a status change included."""
-        self._tenants[tenant.id] = tenant
+        """Adds the tenant, or replaces the one of the same id — a status change included; its
+        placement and settings held as JSON, as a database's catalog holds them."""
+        self._tenants[tenant.id] = replace(
+            tenant, placement=as_json(tenant.placement), settings=as_json(tenant.settings)
+        )
 
     def get(self, tenant_id: str) -> Tenant | None:
         return self._tenants.get(tenant_id)

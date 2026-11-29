@@ -48,7 +48,8 @@ The tenant arrives in the context: a frontend sends it in `sincpro-context`, a s
 `with self.tenancy.with_tenant(t)`. A caller's tenant is validated against its memberships; the
 code's is the code's decision — in a test, `bus.context({...}, kind=EntrypointKind.REST)` plays a
 caller. A request that names its tenant for nobody (a sign-in on the subdomain) is in it when the
-catalog serves it — auth decides what it may do; a host the catalog does not hold names none.
+catalog serves it — auth decides what it may do; a host the catalog does not hold names none, a
+header naming one is refused.
 `without_tenant` / `each_tenant` never fail for the caller's tenant: one it may not use is
 dropped. A project's own port proves itself with `MembershipsContract` / `TenantCatalogContract`.
 

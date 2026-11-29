@@ -19,6 +19,9 @@ class TenantIdentifier(ABC):
 
     asserted_by_caller: bool = True
     """Whether what it answers is the caller's word — validated against its memberships."""
+    ignores_unknown: bool = False
+    """Whether an answer the catalog does not hold names no tenant — a host such as `www` — and
+    the next identifier is asked; otherwise it is a tenant that does not exist, refused."""
 
     @abstractmethod
     def identify(self) -> str | None:

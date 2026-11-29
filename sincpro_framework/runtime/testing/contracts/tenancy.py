@@ -8,6 +8,9 @@ an Odoo's companies, a control plane) proves it by inheriting the class.
 
 """
 
+from datetime import date
+from decimal import Decimal
+
 from sincpro_framework.tenancy import Memberships, Tenant, TenantCatalog, TenantStatus
 
 
@@ -55,6 +58,17 @@ class TenantCatalogContract:
             {"url": "postgresql://acme-sur"},
             {"invoicing": {"series": "F-SUR"}},
         )
+
+    def test_placement_and_settings_come_back_as_json(self) -> None:
+        """What is not JSON comes back as its text — the same from every catalog, so a Feature
+        tested against one reads what it reads in production."""
+        catalog = self.make_catalog()
+        catalog.put(
+            Tenant("acme", settings={"limit": Decimal("100.5"), "since": date(2026, 1, 1)})
+        )
+        found = catalog.get("acme")
+        assert found is not None
+        assert dict(found.settings) == {"limit": "100.5", "since": "2026-01-01"}
 
     def test_children_are_the_tenants_directly_under_one(self) -> None:
         catalog = self.make_catalog()

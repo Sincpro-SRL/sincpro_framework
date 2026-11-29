@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import TypeAdapter
 
-from sincpro_framework.context import use_context
+from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog
@@ -223,9 +223,12 @@ class Tenancy:
     def settings[S](self, shape: type[S], section: str | None = None) -> S:
         """The active tenant's settings read as `shape` — a DTO, a dataclass, a TypedDict — its
         defaults where the tenant says nothing; `section` reads one part of them.
+        `TenantRequired` with no active tenant: a default is never taken for a tenant's own.
 
             self.tenancy.settings(InvoicingSettings, "invoicing").series   ->  "F-ACME"
         """
+        context = use_context()
+        self.resolution.refuse_without_active(context, self.tenants, "the tenant's settings")
         tenant = self.tenant()
         values: Any = dict(tenant.settings) if tenant is not None else {}
         if section is not None:
@@ -255,10 +258,23 @@ class Tenancy:
     @contextmanager
     def _isolating(self, when_missing: WhenMissing) -> Generator[TenantContext]:
         """The isolation use case, with what it does when no tenant is named — over the tenant
-        context validated first, on a bus `on(...)` never reached too."""
-        self.resolution.resolved(use_context())
-        with isolation.isolated(self.discriminators, when_missing) as tenants:
-            yield tenants
+        context validated first, on a bus `on(...)` never reached too. Outside an execution,
+        where resolution writes nothing, the block opens a scope that names it."""
+        context = use_context()
+        tenants = self.resolution.resolved(context)
+        if tenants == TenantContext.of(context):
+            with isolation.isolated(self.discriminators, when_missing) as isolated:
+                yield isolated
+            return
+        named = {
+            ContextKey.TENANT_ID: tenants.active,
+            ContextKey.TENANT_IDS: list(tenants.selected),
+        }
+        with (
+            context.scoped(named),
+            isolation.isolated(self.discriminators, when_missing) as isolated,
+        ):
+            yield isolated
 
     @overload
     def isolated[H: type](self, handler: H) -> H: ...

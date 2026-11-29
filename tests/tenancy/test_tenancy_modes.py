@@ -182,6 +182,40 @@ def test_a_suspended_company_takes_its_branches_out_with_it():
         _arrived(bus, {}, {"user_id": "ana", "tenant_id": "acme-sur"})
 
 
+def test_a_request_s_tenant_for_nobody_with_no_catalog_to_judge_it_is_refused():
+    """Nobody to judge against memberships and no catalog to judge the tenant: refused, as a
+    tenant named in the context is."""
+    tenancy = Tenancy(
+        memberships=InMemoryMemberships({"ana": ["acme"]}), identifiers=[ByHeader()]
+    )
+    bus = _where_bus(tenancy)
+    with pytest.raises(TenantNotAllowed):
+        _arrived(bus, {"x-tenant-id": "globex"})
+
+
+def test_a_header_naming_a_tenant_the_catalog_does_not_hold_is_refused():
+    """A header names a tenant — a typo is an error, never the next identifier's tenant; a host
+    the catalog does not hold is no tenant."""
+    tenancy = Tenancy(
+        catalog=InMemoryTenantCatalog.of("acme"),
+        identifiers=[ByHeader(), BySubdomain("app.sincpro.com")],
+    )
+    bus = _where_bus(tenancy)
+    with pytest.raises(TenantNotAllowed, match="unknown"):
+        _arrived(bus, {"x-tenant-id": "acme-surr", "host": "acme.app.sincpro.com"})
+
+
+def test_isolation_outside_every_execution_works_in_the_tenant_the_doors_read():
+    """A script of a deployment per customer: no execution, no node to write on — the isolated
+    block names the tenant every other door reads."""
+    tenancy = Tenancy(identifiers=[ByDeployment("acme")])
+    store = MemoryRepository()
+    assert tenancy.active == "acme"
+    with tenancy.isolated():
+        store.save(Sale(total=Decimal("1")))
+    assert [one.tenant_id for one in store.fetch_all(Sale).items] == ["acme"]
+
+
 class CommandEveryCustomer(DataTransferObject):
     pass
 
@@ -825,3 +859,41 @@ def test_a_settings_section_cleared_reads_as_its_defaults():
     tenancy = Tenancy(catalog=catalog)
     with tenancy.with_tenant("acme"):
         assert tenancy.settings(InvoicingSettings, "invoicing") == InvoicingSettings()
+
+
+def test_settings_are_a_tenant_s_own_never_a_default_taken_for_them():
+    tenancy = Tenancy(catalog=InMemoryTenantCatalog.of("acme"))
+    with pytest.raises(TenantRequired):
+        tenancy.settings(InvoicingSettings, "invoicing")
+
+
+def test_each_answers_in_the_order_the_tenants_were_named():
+    import time
+
+    tenancy = Tenancy()
+
+    def run() -> str | None:
+        time.sleep(0.2 if tenancy.active == "acme" else 0)
+        return tenancy.active
+
+    answers = tenancy.each(run, ["acme", "globex", "initech"], concurrency=3)
+    assert list(answers) == ["acme", "globex", "initech"]
+
+
+def test_a_close_that_raises_never_stops_the_call_nor_the_other_closes():
+    tenancy = Tenancy()
+    closed: list[str] = []
+
+    def close(client: Client) -> None:
+        if client.url == "a":
+            raise ConnectionError("already gone")
+        closed.append(client.url)
+
+    evicting = tenancy.per_tenant(lambda t: Client(t.id), max_tenants=1, close=close)
+    evicting.of("a")
+    assert evicting.of("b").url == "b"
+    forgetting = tenancy.per_tenant(lambda t: Client(t.id), close=close)
+    for one in ("a", "b", "c"):
+        forgetting.of(one)
+    forgetting.forget()
+    assert closed == ["b", "c"] and len(forgetting) == 0

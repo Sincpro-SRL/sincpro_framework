@@ -7,7 +7,7 @@ verifies bearer tokens with the bus's `AccessControl`.
 Context: FastMCP is imported only inside these functions, so the module loads without the
 `[mcp]` extra. A tool call acts as the identity a `token_verifier` already put in the access
 token, else as whoever the HTTP request's credentials — a bearer, an `x-api-key`, a query token —
-authenticate by the bus's `AccessControl`; either way what arrived is kept for the call (a tenant
+authenticate by the bus's `AccessControl`; either way what arrived is held for the call (a tenant
 named by its subdomain). Over stdio there is no request, and the identity is the one the process
 opened.
 """

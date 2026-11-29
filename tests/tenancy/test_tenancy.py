@@ -599,6 +599,25 @@ def test_putting_a_status_keeps_where_the_tenant_lives_and_how_it_is_configured(
     )
 
 
+def test_a_put_tenant_of_the_project_s_own_carries_fields_of_its_own():
+    """Subclassed, as the guide shows, with a field the catalog does not hold."""
+    catalog = InMemoryTenantCatalog()
+    tenancy = Tenancy(catalog=catalog)
+    bus = UseFramework("tenancy-put-own", log_after_execution=False)
+    tenancy.on(bus)
+
+    class CommandOnboard(PutTenant):
+        reason: str = ""
+
+    @bus.feature(CommandOnboard)
+    class Tenants(TenantUseCases):
+        pass
+
+    bus(CommandOnboard(id="acme", name="Acme", reason="signed the contract"))
+    held = catalog.get("acme")
+    assert held is not None and held.name == "Acme"
+
+
 def test_null_keeps_what_the_tenant_has_and_an_empty_value_clears_it():
     """A wire sends null for what it does not change — the remote bus, an MCP client, a form —
     so null keeps; `""` and `{}` clear, and `parent=""` takes a branch out of its company."""

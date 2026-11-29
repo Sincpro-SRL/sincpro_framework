@@ -32,7 +32,10 @@ class ByHeader(TenantIdentifier):
 class ByHost(TenantIdentifier):
     """The tenant a host names, by a pattern with a `tenant` group:
     `ByHost(r"(?P<tenant>[a-z0-9-]+)\\.sincpro\\.app")` — a domain per customer. Hosts are
-    matched whatever their case; a pattern with no `tenant` group is refused when built."""
+    matched whatever their case; a pattern with no `tenant` group is refused when built. A host
+    the catalog does not hold (`www`, `api`) names no tenant."""
+
+    ignores_unknown = True
 
     def __init__(self, pattern: str) -> None:
         self.pattern = re.compile(pattern, re.IGNORECASE)

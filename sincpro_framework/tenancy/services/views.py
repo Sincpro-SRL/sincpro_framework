@@ -45,7 +45,7 @@ class IsolatedRepository:
                 return
             yield page
 
-    def _kept_isolated(self, answered: Any) -> Any:
+    def _isolated_answer(self, answered: Any) -> Any:
         """Context: what a call answers may be a repository again (`narrowed`, a unit of work)
         or a stream — each stays isolated."""
         if isinstance(answered, (IRepository, AggregateRepository)):
@@ -77,6 +77,6 @@ class IsolatedRepository:
 
         def isolated_call(*args: Any, **kwargs: Any) -> Any:
             with self._isolating():
-                return self._kept_isolated(found(*args, **kwargs))
+                return self._isolated_answer(found(*args, **kwargs))
 
         return isolated_call

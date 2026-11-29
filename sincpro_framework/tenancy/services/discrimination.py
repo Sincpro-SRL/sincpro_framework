@@ -1,4 +1,4 @@
-"""Which aggregates are partitioned by tenant, and the data filter that keeps an execution in its
+"""Which aggregates are partitioned by tenant, and the data filter that confines an execution to its
 tenants — the persistence side of tenancy.
 
     discriminators = Discriminators()
@@ -93,7 +93,7 @@ class Discriminators:
 
 
 class TenantFilter(DataFilter):
-    """The data filter that keeps an execution in its tenants — applied by `isolated`, never
+    """The data filter that confines an execution to its tenants — applied by `isolated`, never
     registered on a store."""
 
     name = TENANT_FILTER

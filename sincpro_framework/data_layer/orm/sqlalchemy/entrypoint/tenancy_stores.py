@@ -18,7 +18,12 @@ from sqlalchemy import Table, delete, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
+from sincpro_framework.tenancy.domain.catalog import (
+    Tenant,
+    TenantCatalog,
+    TenantStatus,
+    as_json,
+)
 from sincpro_framework.tenancy.domain.memberships import Membership, Memberships
 
 
@@ -135,8 +140,8 @@ class DatabaseTenantCatalog(TenantCatalog):
                 "name": tenant.name,
                 "status": tenant.status.value,
                 "parent": tenant.parent,
-                "placement": json.dumps(dict(tenant.placement), sort_keys=True, default=str),
-                "settings": json.dumps(dict(tenant.settings), sort_keys=True, default=str),
+                "placement": json.dumps(as_json(tenant.placement), sort_keys=True),
+                "settings": json.dumps(as_json(tenant.settings), sort_keys=True),
                 "created_at": datetime.now(UTC).replace(tzinfo=None),
             },
             ["id"],

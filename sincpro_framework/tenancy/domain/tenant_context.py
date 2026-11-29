@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sincpro_framework.context.domain.keys import ContextKey
+from sincpro_framework.context import ContextKey
 
 
 @dataclass(frozen=True)

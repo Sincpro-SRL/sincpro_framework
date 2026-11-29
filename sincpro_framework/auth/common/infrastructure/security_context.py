@@ -135,7 +135,7 @@ def as_identity(identity: Identity) -> Generator[Identity, None, None]:
 def as_authenticated(
     identity: Identity, credentials: Credentials | None
 ) -> Generator[Identity, None, None]:
-    """Act as `identity`, authenticated from `credentials`, inside the block — what arrived kept
+    """Act as `identity`, authenticated from `credentials`, inside the block — what arrived held
     for whoever identifies something by the request, the bearer for a token exchange. Without
     credentials what arrived stays as an outer layer holds it, and no bearer is presented."""
     with (

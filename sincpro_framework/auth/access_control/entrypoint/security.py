@@ -71,8 +71,8 @@ class SecurityContext:
         self, identity: Identity, credentials: Credentials | None
     ) -> AbstractContextManager[Identity]:
         """Act as `identity`, which a transport already authenticated from `credentials` —
-        FastMCP's token verifier —, inside the block: what arrived and the bearer are kept for
-        the call, as `authenticated_as` keeps them.
+        FastMCP's token verifier —, inside the block: what arrived and the bearer are held for
+        the call, as `authenticated_as` holds them.
 
             with security.as_authenticated(verified, Credentials.from_asgi(scope)):
                 security.credentials.headers["host"]   ->  "acme.app.sincpro.com"

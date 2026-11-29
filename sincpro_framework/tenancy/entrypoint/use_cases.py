@@ -13,7 +13,7 @@ guards anything else:
 |---|---|---|
 | `GetTenantContext` | `ResponseTenantContext` | the caller's active, selected and allowed tenants — a frontend's tenant selector |
 | `ListTenants` | `ResponseTenants` | the catalog's tenants in a status |
-| `PutTenant` | `ResponseTenant` | adds a tenant, or changes what it names — name, status (suspend, reactivate, offboard), parent, placement, settings; null keeps |
+| `PutTenant` | `ResponseTenant` | adds a tenant, or changes what it names — name, status (suspend, reactivate, offboard), parent, placement, settings; null leaves a field as it is |
 | `ListTenantMembers` | `ResponseTenantMembers` | the subjects of a tenant, with their role |
 | `JoinTenant` / `LeaveTenant` | `ResponseMembership` | a subject joins or leaves a tenant |
 
@@ -158,9 +158,10 @@ class TenantUseCases(Feature):
     def put_tenant(self, dto: PutTenant) -> ResponseTenant:
         catalog = self._catalog()
         held = catalog.get(dto.id) or Tenant(dto.id)
+        own = set(PutTenant.model_fields) - {"id"}
         named = {
             key: value
-            for key, value in dto.model_dump(exclude={"id"}).items()
+            for key, value in dto.model_dump(include=own).items()
             if value is not None
         }
         if named.get("parent") == "":

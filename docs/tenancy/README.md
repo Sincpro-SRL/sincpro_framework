@@ -82,8 +82,11 @@ FastAPI, JSON-RPC, gRPC, MCP, a queue, the remote bus), whether or not anything 
 What a caller sends — the context or a header — is validated against its memberships; what the
 code says and the deployment's tenant are decisions, not claims. A request that names its tenant
 for nobody — a sign-in, a public page on the tenant's subdomain — is in that tenant when the
-catalog serves it, and auth decides what it may do there; a host the catalog does not hold
-(`www`) names none.
+catalog serves it, and auth decides what it may do there; with no catalog to judge it, it is
+refused as a tenant named in the context is. A host the catalog does not hold (`www`) names
+none, and the next identifier is asked; a header naming one it does not hold is refused — a typo
+never lands in another tenant. An identifier of the project's own says which it is with
+`ignores_unknown`.
 
 ## The use cases, and their doors
 
@@ -99,7 +102,7 @@ same code behind each door.
 | **switching tenant** | another tenant, or a sub-selection — exact, or with its branches | — | `with self.tenancy.with_tenant(t):` · `with_tenants([...], branches=True)` |
 | **every tenant** | once per active tenant of the catalog, each in its own — several at once each in a transaction of its own; a failure never stops the others, a `ProgrammingError` stops what has not started | `@tenancy.each_tenant(concurrency=N)` | `self.tenancy.each(run, concurrency=N)` |
 | **a resource per tenant** | the active tenant's database, Odoo, client | — | `tenancy.per_tenant(build).current` · `.of(t)` · `.routed()` |
-| **the tenant's settings** | how the active tenant is configured, typed | — | `self.tenancy.settings(Shape, section)` |
+| **the tenant's settings** | how the active tenant is configured, typed — `TenantRequired` with no active tenant, never a default taken for a tenant's own | — | `self.tenancy.settings(Shape, section)` |
 | **who may** | asked without raising | — | `allows(t)` · `allowed` · `active` · `selected` · `tenant()` |
 
 What an isolated use case does with **no tenant** is `when_missing` — auth's `when_denied`, for
@@ -161,7 +164,8 @@ def schema_of(tenant: Tenant) -> Repository:
 ```
 
 One instance per tenant and placement: a placement the catalog changed builds anew on the next
-call, and the least recently used is let go past `max_tenants` (closed with `close`). A bridge is
+call, and the least recently used is let go past `max_tenants` (closed with `close` — a close
+that raises is logged, never failing the call). A bridge is
 a `build` that answers the shared repository for a pooled tenant and its own for a siloed one —
 a build may ask for another tenant's resource, never in a circle. The routed stand-in answers
 `isinstance` for the class `build` is annotated to answer (`-> Repository`), or `kind=` for a
@@ -213,8 +217,10 @@ class InvoicingSettings(DataTransferObject):
 self.tenancy.settings(InvoicingSettings, "invoicing").series   # from Tenant.settings, typed
 ```
 
-Defaults where the tenant says nothing. What a tenant is *entitled* to — a plan's features — is
-auth's (`GrantStore.entitle`); how it is *configured* is here.
+Defaults where the tenant says nothing. Placement and settings are JSON: what is not — a
+`Decimal`, a date — every catalog, the one in memory included, stores as its text, and the typed
+read gives it back. What a tenant is *entitled* to — a plan's features — is auth's
+(`GrantStore.entitle`); how it is *configured* is here.
 
 ## A member's role is its role in auth
 

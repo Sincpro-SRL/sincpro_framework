@@ -26,8 +26,8 @@ The pieces, each usable alone:
 | `TenantOwnedMixin` | a recipe: an aggregate that declares `tenant_id` |
 | `TenantUseCases` and its DTOs | the built-in use cases: the caller's tenant context, the catalog, the memberships |
 
-A project with a multi-tenancy of its own uses none of it: the execution context keeps
-`tenant_id` and `tenant_ids` as before, and data filters take any rule.
+A project with a multi-tenancy of its own uses none of it: the execution context carries
+`tenant_id` and `tenant_ids` all the same, and data filters take any rule.
 """
 
 from sincpro_framework.tenancy.adapters.grants import MembershipRoles

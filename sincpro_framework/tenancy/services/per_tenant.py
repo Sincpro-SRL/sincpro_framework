@@ -27,6 +27,7 @@ from typing import Any, cast
 
 from sincpro_framework.context import use_context
 from sincpro_framework.exceptions import ProgrammingError
+from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy.domain.catalog import Tenant
 from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed
 from sincpro_framework.tenancy.services.resolution import Resolution
@@ -105,8 +106,14 @@ class PerTenant[T]:
         """The tenant each thread waits for another to build."""
 
     def _closed(self, resource: T) -> None:
-        if self._close is not None:
+        """`resource` closed — a close that raises is logged, never stopping the call that let
+        it go nor the other closes."""
+        if self._close is None:
+            return
+        try:
             self._close(resource)
+        except Exception:  # noqa: BLE001 - the resource is let go either way
+            logger.exception("closing a tenant's resource failed")
 
     def _record(self, tenant: str) -> Tenant:
         """The tenant's record — refused when the catalog does not serve it."""
@@ -127,7 +134,7 @@ class PerTenant[T]:
     def _overflow(self) -> int:
         return max(0, len(self._held) - self.max_tenants)
 
-    def _kept(self, tenant: str, placed: str, resource: T) -> list[T]:
+    def _stored(self, tenant: str, placed: str, resource: T) -> list[T]:
         """Holds `resource` for `tenant` — under `_changed` — and answers what is let go: the
         resource of a placement that changed, and the least recently used past the bound."""
         previous = self._held.pop(tenant, None)
@@ -162,7 +169,7 @@ class PerTenant[T]:
         1. Held at this placement: answered.
         2. Another thread building it: waited for — `ProgrammingError` when that build waits,
            itself or through others, on this thread's.
-        3. Built by this thread holding no lock — another tenant is never kept waiting; a build
+        3. Built by this thread holding no lock — another tenant never waits on it; a build
            that raises leaves it to the next thread that asks.
         Final: held, what it replaced or pushed out closed.
         """
@@ -186,7 +193,7 @@ class PerTenant[T]:
         try:
             resource = self._build(record)
             with self._changed:
-                gone = self._kept(tenant, placed, resource)
+                gone = self._stored(tenant, placed, resource)
         finally:
             with self._changed:
                 del self._building[tenant]
