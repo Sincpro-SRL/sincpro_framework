@@ -293,6 +293,9 @@ caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheri
   holds one per tenant and lets it go.
 - **`@tenancy.each_tenant` on a use case that answers something.** It answers nothing; an answer
   per tenant is `self.tenancy.each(run)`.
+- **`each(run, concurrency=8)` inside an open `repository.context()`.** Concurrent tenants run on
+  threads, each in a transaction of its own, outside the caller's — they never share its session,
+  and they wait for what it locked. One at a time (the default) stays inside it.
 - **A bare `threading.Thread` inside an isolated use case.** It starts with no context, so with no
   isolation: `ContextExecutor` / `ContextThread`.
 - **Expecting another service to be isolated because this one is.** The tenant travels; each bus

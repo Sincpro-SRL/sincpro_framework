@@ -67,8 +67,9 @@ def each(
     in every tenant: it stops the run at once.
 
     Context: one at a time runs on the caller's thread — inside its unit of work, if one is
-    open; `concurrency` above one runs that many on threads handed the context, each tenant in a
-    transaction of its own.
+    open, all of it committed or undone together. `concurrency` above one runs that many on
+    threads handed the context, each tenant in a transaction of its own, outside any the caller
+    opened: what the caller's unit locked, they wait for — run them outside it.
     """
     names = tenants_to_run(resolution, tenants)
     if concurrency <= 1:

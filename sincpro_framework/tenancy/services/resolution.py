@@ -23,6 +23,7 @@ from typing import Any
 
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.context.domain.level import said_by_caller
+from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog
 from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed, TenantRequired
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
@@ -80,16 +81,26 @@ class Resolution:
                     grew = True
         return found
 
-    def with_branches(self, tenants: Iterable[str]) -> tuple[str, ...]:
-        """`tenants` and every active branch under them — as given without a hierarchy."""
+    def branches_of(self, tenants: Iterable[str]) -> tuple[str, ...]:
+        """`tenants` and every active branch under them, asked of the catalog — what the code
+        asks for by name (`with_tenant(t, branches=True)`), hierarchy on or not."""
+        if self.catalog is None:
+            raise ProgrammingError(
+                "branches are read from the catalog — Tenancy(catalog=...)"
+            )
         found = list(dict.fromkeys(tenants))
-        if not self.hierarchy:
-            return tuple(found)
         for root in list(found):
             for one in self._active_under(root):
                 if one.id not in found:
                     found.append(one.id)
         return tuple(found)
+
+    def with_branches(self, tenants: Iterable[str]) -> tuple[str, ...]:
+        """`tenants` widened to their active branches when the tenancy is a hierarchy — as given
+        otherwise: what a caller's choice becomes."""
+        if not self.hierarchy:
+            return tuple(dict.fromkeys(tenants))
+        return self.branches_of(tenants)
 
     def _member_of(self, context: Any) -> frozenset[str] | None:
         """The tenants the caller is a member of — `None` when nothing limits it (no
@@ -122,9 +133,14 @@ class Resolution:
         return records
 
     def allows(self, context: Any, tenant: str) -> bool:
-        """Whether the caller may work in `tenant`, asked without raising."""
-        allowed = self.allowed(context)
-        if allowed is not None and tenant not in allowed:
+        """Whether the caller may work in `tenant`, asked without raising — the branches under
+        its memberships walked only when no membership names it."""
+        member_of = self._member_of(context)
+        if (
+            member_of is not None
+            and tenant not in member_of
+            and tenant not in self.with_branches(member_of)
+        ):
             return False
         if self.catalog is None:
             return True

@@ -486,3 +486,76 @@ def test_a_resource_is_never_built_for_a_tenant_the_catalog_does_not_serve():
 
     with pytest.raises(ProgrammingError):
         tenancy.per_tenant(lambda t: Client(t.id), max_tenants=0)
+
+
+# a resource per tenant under load --------------------------------------------------------
+def test_a_slow_build_delays_only_its_own_tenant():
+    import threading
+
+    tenancy = Tenancy()
+    acme_may_finish = threading.Event()
+
+    def build(tenant: Tenant) -> Client:
+        if tenant.id == "acme":
+            acme_may_finish.wait(timeout=5)
+        return Client(tenant.id)
+
+    clients = tenancy.per_tenant(build)
+    slow = threading.Thread(target=lambda: clients.of("acme"))
+    slow.start()
+    try:
+        assert clients.of("globex").url == "globex"  # served while acme is still building
+    finally:
+        acme_may_finish.set()
+        slow.join()
+    assert clients.of("acme").url == "acme"
+
+
+def test_a_build_that_asks_for_its_own_tenant_is_refused_never_stuck():
+    from sincpro_framework.exceptions import ProgrammingError
+
+    tenancy = Tenancy()
+    clients: list = []
+    clients.append(tenancy.per_tenant(lambda t: clients[0].of(t.id)))
+    with pytest.raises(ProgrammingError, match="asked for"):
+        clients[0].of("acme")
+
+
+def test_isinstance_on_a_routed_resource_never_builds_nor_raises():
+    from sincpro_framework.ddd.repositories import IRepository
+
+    built: list[str] = []
+    tenancy = Tenancy(catalog=InMemoryTenantCatalog.of("acme"))
+
+    def repository_of(tenant: Tenant) -> MemoryRepository:
+        built.append(tenant.id)
+        return MemoryRepository()
+
+    unknown = tenancy.per_tenant(repository_of).routed()
+    assert not isinstance(unknown, IRepository) and built == []
+    declared = tenancy.per_tenant(repository_of, kind=MemoryRepository).routed()
+    assert isinstance(declared, IRepository) and built == []
+    with tenancy.with_tenant("acme"):
+        view = tenancy.repository(declared)
+        assert isinstance(view, IRepository)
+
+
+def test_the_code_asks_for_a_subtree_by_name_hierarchy_on_or_not():
+    from sincpro_framework.exceptions import ProgrammingError
+
+    catalog = InMemoryTenantCatalog(Tenant("acme"), Tenant("acme-sur", parent="acme"))
+    tenancy = Tenancy(catalog=catalog)
+    with tenancy.with_tenant("acme", branches=True) as tenants:
+        assert set(tenants.selected) == {"acme", "acme-sur"}
+    with tenancy.with_tenant("acme") as tenants:
+        assert tenants.selected == ("acme",)
+    with pytest.raises(ProgrammingError, match="catalog"):
+        with Tenancy().with_tenant("acme", branches=True):
+            pass
+
+
+def test_a_settings_section_cleared_reads_as_its_defaults():
+    catalog = InMemoryTenantCatalog(Tenant("acme", settings={"invoicing": None}))
+    tenancy = Tenancy(catalog=catalog)
+    with tenancy.with_tenant("acme"):
+        assert tenancy.settings(InvoicingSettings, "invoicing") == InvoicingSettings()

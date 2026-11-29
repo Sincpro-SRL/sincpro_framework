@@ -536,12 +536,17 @@ class MemoryRepository(
             yield self
         except BaseException:
             for key, before in unit.before.items():
-                restored(self._stored, key, before)
+                if key in unit.saved or not unit.moved_on(self._stored, key):
+                    restored(self._stored, key, before)
             self._row_locks.release(unit)
             self._units.reset(token)
             ran(unit.after_rollback, "after_rollback")
             raise
-        unsaved = [key for key in unit.before if key not in unit.saved]
+        unsaved = [
+            key
+            for key in unit.before
+            if key not in unit.saved and not unit.moved_on(self._stored, key)
+        ]
         for key in unsaved:
             restored(self._stored, key, unit.before[key])
         if unsaved:

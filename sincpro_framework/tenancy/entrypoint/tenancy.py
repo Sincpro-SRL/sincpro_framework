@@ -219,7 +219,7 @@ class Tenancy:
         tenant = self.tenant()
         values: Any = dict(tenant.settings) if tenant is not None else {}
         if section is not None:
-            values = values.get(section, {})
+            values = values.get(section) or {}
         return TypeAdapter(shape).validate_python(values)
 
     def per_tenant[T](
@@ -227,6 +227,7 @@ class Tenancy:
         build: Callable[[Tenant], T],
         max_tenants: int = 256,
         close: Callable[[T], Any] | None = None,
+        kind: type | None = None,
     ) -> PerTenant[T]:
         """A resource per tenant — its database, its Odoo, its bucket — built by `build` from the
         tenant's record (`Tenant.placement`); `.current` is the active tenant's, `.routed()` an
@@ -235,7 +236,7 @@ class Tenancy:
             repository = tenancy.per_tenant(lambda t: Repository(Database(t.placement["url"])))
             billing.add_dependency("repository", repository.routed())
         """
-        return PerTenant(build, self.resolution, max_tenants, close)
+        return PerTenant(build, self.resolution, max_tenants, close, kind)
 
     # --- isolation ----------------------------------------------------------------------
     def _isolating(self, when_missing: WhenMissing) -> AbstractContextManager[TenantContext]:

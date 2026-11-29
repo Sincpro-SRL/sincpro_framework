@@ -9,8 +9,9 @@ bucket or client, built from where the catalog says its data lives (`Tenant.plac
 
 Context: one instance per tenant and placement, the least recently used let go past
 `max_tenants` (closed with `close`). A placement that changed builds anew on the next call; a
-tenant the catalog does not hold active is refused. Nothing about who belongs where is held:
-only the resources. `close` may meet a resource another thread is still using — a `Database`'s
+tenant the catalog does not hold active is refused. Building runs outside every other tenant's
+way — a slow Odoo delays only its own tenant. Nothing about who belongs where is held: only the
+resources. `close` may meet a resource another thread is still using — a `Database`'s
 `engine.dispose()` lets the connections in use finish; a client's own close should tolerate it.
 """
 
@@ -31,18 +32,16 @@ from sincpro_framework.tenancy.services.resolution import Resolution
 class Routed:
     """Stands for the active tenant's resource: every attribute is read from it when asked.
 
-    Context: a transparent proxy — `isinstance` answers for the resource, so a use case that
-    checks what it was given (`EntityReads` asks for a repository) accepts it; with no active
-    tenant it is only itself."""
+    Context: a transparent proxy — `isinstance` answers for the kind of resource it stands for
+    (`EntityReads` asks for a repository), known from the ones built, never building one to
+    answer it."""
 
     def __init__(self, per_tenant: "PerTenant[Any]") -> None:
         self._per_tenant = per_tenant
 
     @property
     def __class__(self) -> type:  # type: ignore[override]
-        if TenantContext.of(use_context()).active is None:
-            return Routed
-        return type(self._per_tenant.current)
+        return self._per_tenant.kind or Routed
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._per_tenant.current, name)
@@ -57,7 +56,11 @@ class PerTenant[T]:
         resolution: Resolution,
         max_tenants: int = 256,
         close: Callable[[T], Any] | None = None,
+        kind: type | None = None,
     ) -> None:
+        """`kind` is the class of what `build` answers — what a routed proxy reports to
+        `isinstance` before any tenant was served; learnt from the first one built otherwise.
+        """
         if max_tenants < 1:
             raise ProgrammingError(
                 f"per_tenant holds at least one tenant's resource, not {max_tenants}"
@@ -66,37 +69,79 @@ class PerTenant[T]:
         self._resolution = resolution
         self.max_tenants = max_tenants
         self._close = close
+        self.kind = kind
         self._held: OrderedDict[str, tuple[str, T]] = OrderedDict()
         self._lock = threading.Lock()
+        self._building: dict[str, threading.Lock] = {}
+        self._builders: dict[str, int] = {}
 
     def _closed(self, resource: T) -> None:
         if self._close is not None:
             self._close(resource)
 
-    def _overflow(self) -> int:
-        return max(0, len(self._held) - self.max_tenants)
-
-    def of(self, tenant: str) -> T:
-        """`tenant`'s resource — built from its record the first time, again when its placement
-        changed."""
+    def _record(self, tenant: str) -> Tenant:
+        """The tenant's record — refused when the catalog does not serve it."""
         record = self._resolution.record_of(use_context(), tenant)
         if self._resolution.catalog is not None and (record is None or not record.is_active):
             state = "unknown" if record is None else record.status.value
             raise TenantNotAllowed(f"the tenant {tenant!r} is {state}")
-        record = record or Tenant(tenant)
+        return record or Tenant(tenant)
+
+    def _found(self, tenant: str, placed: str) -> T | None:
+        """The resource held for `tenant` at this placement — under the lock."""
+        held = self._held.get(tenant)
+        if held is None or held[0] != placed:
+            return None
+        self._held.move_to_end(tenant)
+        return held[1]
+
+    def _overflow(self) -> int:
+        return max(0, len(self._held) - self.max_tenants)
+
+    def _kept(self, tenant: str, placed: str, resource: T) -> list[T]:
+        """Holds `resource` for `tenant` — under the lock — and answers what is let go: the
+        resource of a placement that changed, and the least recently used past the bound."""
+        previous = self._held.pop(tenant, None)
+        self._held[tenant] = (placed, resource)
+        gone = [] if previous is None else [previous[1]]
+        gone += [self._held.popitem(last=False)[1][1] for _ in range(self._overflow())]
+        return gone
+
+    def of(self, tenant: str) -> T:
+        """`tenant`'s resource — built from its record the first time, again when its placement
+        changed.
+
+        1. Held at this placement: answered.
+        2. Built while holding this tenant's lock only — another tenant is never kept waiting —
+           and refused when the build asks for its own tenant's resource.
+        Final: held, what it replaced or pushed out closed.
+        """
+        record = self._record(tenant)
         placed = json.dumps(dict(record.placement), sort_keys=True, default=str)
         with self._lock:
-            held = self._held.get(tenant)
-            if held is not None and held[0] == placed:
-                self._held.move_to_end(tenant)
-                return held[1]
-            resource = self._build(record)
-            self._held[tenant] = (placed, resource)
-            self._held.move_to_end(tenant)
-            evicted = [self._held.popitem(last=False)[1][1] for _ in range(self._overflow())]
-        if held is not None:
-            self._closed(held[1])
-        for one in evicted:
+            found = self._found(tenant, placed)
+            if found is not None:
+                return found
+            if self._builders.get(tenant) == threading.get_ident():
+                raise ProgrammingError(
+                    f"building {tenant!r}'s resource asked for {tenant!r}'s resource"
+                )
+            building = self._building.setdefault(tenant, threading.Lock())
+        with building:
+            with self._lock:
+                found = self._found(tenant, placed)
+                if found is not None:
+                    return found
+                self._builders[tenant] = threading.get_ident()
+            try:
+                resource = self._build(record)
+            finally:
+                with self._lock:
+                    self._builders.pop(tenant, None)
+            with self._lock:
+                gone = self._kept(tenant, placed, resource)
+                self.kind = self.kind or type(resource)
+        for one in gone:
             self._closed(one)
         return resource
 

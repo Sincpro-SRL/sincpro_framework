@@ -49,6 +49,8 @@ class MemoryUnit:
     thread: int = field(default_factory=threading.get_ident)
     """The thread that opened the block — the only one that joins it."""
     before: dict[Key, Any] = field(default_factory=dict)
+    handed: dict[Key, Any] = field(default_factory=dict)
+    """The object the store held under each key when the block first reached it."""
     saved: set[Key] = field(default_factory=set)
     claimed: set[Key] = field(default_factory=set)
     after_commit: list[Callable[[], Any]] = field(default_factory=list)
@@ -58,6 +60,20 @@ class MemoryUnit:
         """`held` as it is now, the first time the block reaches it."""
         if key not in self.before:
             self.before[key] = ABSENT if held is None else deepcopy(held)
+            self.handed[key] = held
+
+    def moved_on(self, stored: dict[type, dict[Any, Any]], key: Key) -> bool:
+        """Whether another block — on another thread, in a transaction of its own — saved the
+        record since this one read it: its version moved, or the store holds another object. A
+        record this block only read is then left as that block wrote it.
+        """
+        before = self.before.get(key, ABSENT)
+        current = stored.get(key[0], {}).get(key[1])
+        if before is ABSENT or current is None:
+            return False
+        if hasattr(before, "version") and hasattr(current, "version"):
+            return current.version != before.version
+        return current is not self.handed.get(key)
 
 
 def restored(stored: dict[type, dict[Any, Any]], key: Key, before: Any) -> None:

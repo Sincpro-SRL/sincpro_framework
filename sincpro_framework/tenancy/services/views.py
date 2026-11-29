@@ -30,7 +30,7 @@ class IsolatedRepository:
     @property
     def __class__(self) -> type:  # type: ignore[override]
         """Context: a transparent proxy — `isinstance` answers for the repository it wraps."""
-        return type(self.repository)
+        return self.repository.__class__
 
     def _streamed(self, found: Iterator[Any]) -> Generator[Any]:
         """Context: each page is read inside the isolation and handed out of it — the loop's
