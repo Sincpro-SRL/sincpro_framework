@@ -85,7 +85,9 @@ class SecurityContext:
     ) -> Generator[Identity, None, None]:
         """Act, inside the block, as whoever `credentials` say is calling `bus` — by the
         `AccessControl` guarding it. No credentials, or a bus nobody guards: the identity in
-        play stays. `Unauthenticated` when the credentials are a provider's and fail.
+        play stays — and with no credentials, what arrived as an outer layer (the
+        `IdentityMiddleware` of the project's app) holds it. `Unauthenticated` when the
+        credentials are a provider's and fail.
 
             with security.authenticated_as(billing, Credentials.from_asgi(scope)) as identity:
                 identity           ->  Identity("user:42", provider="keycloak")
@@ -101,7 +103,8 @@ class SecurityContext:
         """
         access = AccessControl.of(bus)
         if credentials is None or access is None:
-            with as_arrived(credentials), nullcontext(current_identity()) as unchanged:
+            arrived = nullcontext() if credentials is None else as_arrived(credentials)
+            with arrived, nullcontext(current_identity()) as unchanged:
                 yield unchanged
             return
         caller = access.authenticate(credentials, bus)

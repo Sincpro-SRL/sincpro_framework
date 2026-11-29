@@ -342,6 +342,18 @@ def test_a_project_app_acts_as_the_request_and_answers_refusals_by_status() -> N
     assert client.post("/invoices", headers=_bearer("stolen")).status_code == 401
 
 
+def test_a_call_handed_no_credentials_keeps_what_arrived_at_an_outer_layer() -> None:
+    """A gateway called in process inside a project's app (`RpcGateway.handle`,
+    `RestGateway.call`) hands no credentials: what `IdentityMiddleware` holds stays."""
+    billing, _ = _guarded("arrived-outer")
+    arrived = Credentials(transport="http", headers={"x-tenant-id": "acme"})
+    with security.as_authenticated(Identity.anonymous(), arrived):
+        with security.authenticated_as(billing, None):
+            assert security.credentials is arrived
+        with security.as_authenticated(Identity.anonymous(), None):
+            assert security.credentials is arrived and security.presented is None
+
+
 def test_a_project_app_keeps_what_arrived_for_the_call() -> None:
     _, auth = _guarded("asgi-arrived")
 

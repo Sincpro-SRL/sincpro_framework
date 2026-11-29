@@ -5,7 +5,9 @@ there, so who belongs where and with which role is written once.
     GrantResolver(catalog, MembershipRoles(memberships, tenants))  a branch inherits its company's
 
 Context: auth's `GrantSource` port, answered by tenancy's `Memberships` — the integration lives
-here, on tenancy's side; auth knows nothing of tenancy.
+here, on tenancy's side; auth knows nothing of tenancy. Inherited roles add up, as role
+assignments on a scope do: a role held on a company holds on every branch under it, whatever
+membership the subject has there.
 """
 
 from sincpro_framework.auth.grants import GrantSource, SubjectGrants
@@ -14,8 +16,8 @@ from sincpro_framework.tenancy.domain.memberships import Memberships
 
 
 class MembershipRoles(GrantSource):
-    """The role of a subject's membership in a tenant — or, given the catalog, in the nearest
-    tenant above it the subject belongs to."""
+    """The roles of a subject's memberships in a tenant — and, given the catalog, in every
+    tenant above it."""
 
     def __init__(
         self, memberships: Memberships, catalog: TenantCatalog | None = None
@@ -29,12 +31,12 @@ class MembershipRoles(GrantSource):
 
     def grants_of(self, subject: str, tenant: str | None) -> SubjectGrants:
         held = self.memberships.tenants_of(subject)
+        roles: set[str] = set()
         walked: set[str] = set()
         while tenant is not None and tenant not in walked:
             walked.add(tenant)
             membership = held.get(tenant)
-            if membership is not None:
-                roles = frozenset({membership.role}) if membership.role else frozenset()
-                return SubjectGrants(roles=roles)
+            if membership is not None and membership.role:
+                roles.add(membership.role)
             tenant = self._above(tenant)
-        return SubjectGrants()
+        return SubjectGrants(roles=frozenset(roles))

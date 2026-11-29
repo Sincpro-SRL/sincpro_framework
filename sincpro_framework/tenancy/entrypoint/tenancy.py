@@ -37,6 +37,7 @@ from sincpro_framework.tenancy.domain.discriminator import (
     TenantDiscriminator,
     WhenMissing,
 )
+from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
 from sincpro_framework.tenancy.domain.memberships import Memberships
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
@@ -191,8 +192,9 @@ class Tenancy:
     # --- the tenant context -------------------------------------------------------------
     @property
     def tenants(self) -> TenantContext:
-        """The tenant context of the execution in play."""
-        return TenantContext.of(use_context())
+        """The tenant context of the execution in play — validated, once per execution, by
+        whichever door reads it first."""
+        return self.resolution.resolved(use_context())
 
     @property
     def active(self) -> str | None:
@@ -250,9 +252,13 @@ class Tenancy:
         return PerTenant(build, self.resolution, max_tenants, close, kind)
 
     # --- isolation ----------------------------------------------------------------------
-    def _isolating(self, when_missing: WhenMissing) -> AbstractContextManager[TenantContext]:
-        """The isolation use case, with what it does when no tenant is named."""
-        return isolation.isolated(self.discriminators, when_missing)
+    @contextmanager
+    def _isolating(self, when_missing: WhenMissing) -> Generator[TenantContext]:
+        """The isolation use case, with what it does when no tenant is named — over the tenant
+        context validated first, on a bus `on(...)` never reached too."""
+        self.resolution.resolved(use_context())
+        with isolation.isolated(self.discriminators, when_missing) as tenants:
+            yield tenants
 
     @overload
     def isolated[H: type](self, handler: H) -> H: ...
@@ -344,7 +350,8 @@ class Tenancy:
         concurrency: int = 1,
     ) -> dict[str, Any]:
         """`run` once per tenant — every active one of the catalog when none are named —,
-        `concurrency` at a time; `{tenant: answer}`."""
+        `concurrency` at a time; `{tenant: answer}`. Above one, each tenant commits on its own:
+        never inside a unit of work holding the rows they write."""
         return fan_out.each(self.resolution, run, tenants, concurrency)
 
     @overload
@@ -358,7 +365,8 @@ class Tenancy:
     def each_tenant(self, handler: Any = None, concurrency: int = 1) -> Any:
         """The use case runs once per active tenant of the catalog, each in its own tenant
         context, `concurrency` at a time — a cron's work for every customer. It answers nothing:
-        an answer per tenant is `self.tenancy.each(run)`.
+        an answer per tenant is `self.tenancy.each(run)`. Above one, each tenant commits on its
+        own: never inside a unit of work holding the rows they write.
 
             @tenancy.each_tenant
             @tenancy.each_tenant(concurrency=8)
@@ -412,11 +420,19 @@ class Tenancy:
         that resolves the tenant and runs what the use case declared, and `self.tenancy`."""
 
         def resolve_tenant(dto: Any, call_next: Callable[[Any], Any]) -> Any:
+            """A tenant the caller may not use is refused — unless the use case names its own
+            tenants (across them, once per tenant): then it runs without it."""
             handler = bus.handler_of(type(dto))
             declared = getattr(handler, DECLARED, None)
             if declared is None and isolated_by_default and not isolation.decided():
                 declared = TenantDeclaration(isolated=WhenMissing.RAISE)
-            self.resolution.resolved(use_context())
+            context = use_context()
+            try:
+                self.resolution.resolved(context)
+            except TenantNotAllowed as refusal:
+                if declared is None or (declared.across is None and declared.each is None):
+                    raise
+                self.resolution.dropped(context, refusal)
             if declared is None:
                 return call_next(dto)
             name = getattr(handler, "__name__", "the use case")

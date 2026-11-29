@@ -47,7 +47,10 @@ The tenant arrives in the context: a frontend sends it in `sincpro-context`, a s
 `baggage`, auth binds the token's, a queue's message carries it, the code opens
 `with self.tenancy.with_tenant(t)`. A caller's tenant is validated against its memberships; the
 code's is the code's decision — in a test, `bus.context({...}, kind=EntrypointKind.REST)` plays a
-caller. A project's own port proves itself with `MembershipsContract` / `TenantCatalogContract`.
+caller. A request that names its tenant for nobody (a sign-in on the subdomain) is in it when the
+catalog serves it — auth decides what it may do; a host the catalog does not hold names none.
+`without_tenant` / `each_tenant` never fail for the caller's tenant: one it may not use is
+dropped. A project's own port proves itself with `MembershipsContract` / `TenantCatalogContract`.
 
 ## The modes
 
@@ -63,8 +66,9 @@ Where the tenant comes from when the context names none: `Tenancy(identifiers=[B
 BySubdomain("app.sincpro.com"), ByDeployment()])`, or a `TenantIdentifier` of the project's own;
 they read `security.credentials` (every wire). A tenant's configuration:
 `self.tenancy.settings(Shape, "section")`. A member's role as auth's role:
-`GrantResolver(catalog, MembershipRoles(tenancy.memberships, tenancy.catalog))`. Every tenant at
-once: `@tenancy.each_tenant(concurrency=8)`.
+`GrantResolver(catalog, MembershipRoles(tenancy.memberships, tenancy.catalog))` — roles add up
+down the hierarchy. Every tenant at once: `@tenancy.each_tenant(concurrency=8)` — each tenant
+commits on its own, so never inside a unit of work that holds the rows they write.
 
 ## Rules
 

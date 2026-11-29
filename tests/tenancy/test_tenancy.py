@@ -599,8 +599,13 @@ def test_putting_a_status_keeps_where_the_tenant_lives_and_how_it_is_configured(
     )
 
 
-def test_putting_a_field_as_null_clears_it_and_leaving_it_out_keeps_it():
-    catalog = InMemoryTenantCatalog(Tenant("acme"), Tenant("acme-sur", parent="acme"))
+def test_null_keeps_what_the_tenant_has_and_an_empty_value_clears_it():
+    """A wire sends null for what it does not change — the remote bus, an MCP client, a form —
+    so null keeps; `""` and `{}` clear, and `parent=""` takes a branch out of its company."""
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme"),
+        Tenant("acme-sur", "Acme Sur", parent="acme", placement={"url": "pg://sur"}),
+    )
     tenancy = Tenancy(catalog=catalog)
     bus = UseFramework("tenancy-put-null", log_after_execution=False)
     tenancy.on(bus)
@@ -609,9 +614,24 @@ def test_putting_a_field_as_null_clears_it_and_leaving_it_out_keeps_it():
     class Tenants(TenantUseCases):
         pass
 
-    bus(CommandPutTenant(id="acme-sur", name="Acme Sur"))
+    as_a_wire_sends_it = {
+        "id": "acme-sur",
+        "name": None,
+        "status": "suspended",
+        "parent": None,
+        "placement": None,
+        "settings": None,
+    }
+    bus(CommandPutTenant.model_validate(as_a_wire_sends_it))
     held = catalog.get("acme-sur")
-    assert held is not None and (held.name, held.parent) == ("Acme Sur", "acme")
-    bus(CommandPutTenant(id="acme-sur", parent=None))
+    assert held is not None
+    assert (held.name, held.status, held.parent, dict(held.placement)) == (
+        "Acme Sur",
+        TenantStatus.SUSPENDED,
+        "acme",
+        {"url": "pg://sur"},
+    )
+    bus(CommandPutTenant(id="acme-sur", name="", parent="", placement={}))
     held = catalog.get("acme-sur")
-    assert held is not None and (held.name, held.parent) == ("Acme Sur", None)
+    assert held is not None
+    assert (held.name, held.parent, dict(held.placement)) == ("", None, {})

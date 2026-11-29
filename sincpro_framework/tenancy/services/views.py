@@ -21,7 +21,10 @@ _END = object()
 
 class IsolatedRepository:
     """Any repository — a database's, the one in memory, an aggregate's view, a project's own —
-    whose every call runs isolated."""
+    whose every call runs isolated.
+
+    Context: what Python asks of the object itself — a special name such as `__deepcopy__` — is
+    never passed to the repository, and a copy is the same view."""
 
     def __init__(self, repository: Any, isolating: Isolating) -> None:
         self.repository = repository
@@ -57,7 +60,17 @@ class IsolatedRepository:
         with self._isolating(), self.repository.context(*args, **kwargs) as unit:
             yield IsolatedRepository(unit, self._isolating)
 
+    def __copy__(self) -> "IsolatedRepository":
+        return self
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "IsolatedRepository":
+        return self
+
     def __getattr__(self, name: str) -> Any:
+        if name in ("repository", "_isolating") or (
+            name.startswith("__") and name.endswith("__")
+        ):
+            raise AttributeError(name)
         found = getattr(self.repository, name)
         if not callable(found):
             return found

@@ -28,8 +28,7 @@ from typing import Any, cast
 from sincpro_framework.context import use_context
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.tenancy.domain.catalog import Tenant
-from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed, TenantRequired
-from sincpro_framework.tenancy.domain.tenant_context import TenantContext
+from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed
 from sincpro_framework.tenancy.services.resolution import Resolution
 
 
@@ -198,13 +197,12 @@ class PerTenant[T]:
 
     @property
     def current(self) -> T:
-        """The active tenant's resource — `TenantRequired` when the execution names none."""
-        active = TenantContext.of(use_context()).active
-        if active is None:
-            raise TenantRequired(
-                "a resource per tenant is asked and this execution names no active tenant"
-            )
-        return self.of(active)
+        """The active tenant's resource — the tenant validated first, on a bus `on(...)` never
+        reached too; `TenantRequired` when the execution names none."""
+        context = use_context()
+        tenants = self._resolution.resolved(context)
+        self._resolution.refuse_without_active(context, tenants, "a resource per tenant")
+        return self.of(cast(str, tenants.active))
 
     def forget(self, tenant: str | None = None) -> None:
         """Lets go of `tenant`'s resource — every one when none is named — closing it."""

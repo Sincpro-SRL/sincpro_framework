@@ -5,16 +5,20 @@ none, validated against what the caller may reach, widened to a company's branch
     caller names nothing, a header says "acme"        ->  identified, validated, active acme
     caller names nothing, member of one tenant        ->  that one, active
     caller names "globex", no membership there        ->  TenantNotAllowed
-    anonymous caller names any tenant                 ->  TenantNotAllowed
+    anonymous caller names a tenant in the context    ->  TenantNotAllowed
+    anonymous caller on acme's subdomain              ->  active acme, the catalog's to judge
+    a subdomain the catalog does not hold (`www`)     ->  no tenant
     caller may cross tenants (`cross_tenant`)         ->  any tenant
     caller names a tenant the catalog holds suspended ->  TenantNotAllowed
     caller names "acme", hierarchy on                 ->  acme and its active branches selected
 
 Context: what a caller sends — through the context or an identifier — is judged against its
 memberships and widened to the branches under it; what the code says (`with_tenant`,
-`bus.context` in code, the deployment) is the code's decision, exact. Validated once per
-execution and never cached across them: a member taken out of a tenant, or a tenant suspended,
-is refused from the next request on.
+`bus.context` in code, the deployment) is the code's decision, exact. A request that names a
+tenant for nobody — a sign-in, a public page on the tenant's subdomain — is in that tenant if the
+catalog serves it: what it may do there is auth's to decide. Validated once per execution and
+never cached across them: a member taken out of a tenant, or a tenant suspended, is refused from
+the next request on.
 """
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -24,6 +28,7 @@ from typing import Any
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.context.domain.level import said_by_caller
 from sincpro_framework.exceptions import ProgrammingError
+from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog
 from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed, TenantRequired
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
@@ -57,6 +62,10 @@ class Resolution:
         identifiers: Sequence[TenantIdentifier] = (),
         hierarchy: bool = False,
     ) -> None:
+        if hierarchy and catalog is None:
+            raise ProgrammingError(
+                "a hierarchy is read from the catalog — Tenancy(catalog=..., hierarchy=True)"
+            )
         self.memberships = memberships
         self.catalog = catalog
         self.cross_tenant = cross_tenant
@@ -118,14 +127,16 @@ class Resolution:
         member_of = self._member_of(context)
         return None if member_of is None else frozenset(self.with_branches(member_of))
 
-    def _served(self, tenants: TenantContext) -> dict[str, Tenant]:
-        """The catalog's record of each selected tenant — `TenantNotAllowed` for one it does not
-        hold active."""
+    def _served(
+        self, tenants: TenantContext, known: Mapping[str, Tenant]
+    ) -> dict[str, Tenant]:
+        """The catalog's record of each selected tenant — the `known` ones not asked again —,
+        `TenantNotAllowed` for one it does not hold active."""
         if self.catalog is None:
             return {}
         records: dict[str, Tenant] = {}
         for one in tenants.selected:
-            found = self.catalog.get(one)
+            found = known.get(one) or self.catalog.get(one)
             if found is None or not found.is_active:
                 state = "unknown" if found is None else found.status.value
                 raise TenantNotAllowed(f"the tenant {one!r} is {state}")
@@ -147,12 +158,16 @@ class Resolution:
         found = self.catalog.get(tenant)
         return found is not None and found.is_active
 
-    def _identified(self) -> tuple[str, bool] | None:
-        """The first tenant an identifier answers, and whether the caller asserted it."""
+    def _identified(self) -> tuple[str, bool, Tenant | None] | None:
+        """The first tenant an identifier answers that the catalog holds — a host like `www`
+        names none —, whether the caller asserted it, and its record."""
         for identifier in self.identifiers:
             found = identifier.identify()
-            if found:
-                return found, identifier.asserted_by_caller
+            if not found:
+                continue
+            record = None if self.catalog is None else self.catalog.get(found)
+            if self.catalog is None or record is not None:
+                return found, identifier.asserted_by_caller, record
         return None
 
     def _refuse_outside(
@@ -174,8 +189,10 @@ class Resolution:
         the caller when it belongs to one tenant only, widened to the branches of what it chose.
 
         1. Validated already in this execution, by this subject, for these tenants: answered.
-        2. Nothing named: the identifiers, in order — the first that answers names it.
-        3. Named by the caller outside what it may select: `TenantNotAllowed`.
+        2. Nothing named: the identifiers, in order — the first that answers a tenant the
+           catalog holds names it.
+        3. Named by the caller outside what it may select: `TenantNotAllowed` — a tenant the
+           request names for nobody is left to the catalog.
         4. Nothing named and one membership: that tenant, chosen for the caller.
         5. What the caller chose, with a hierarchy: its active branches selected with it.
         6. Every selected tenant active in the catalog.
@@ -188,13 +205,17 @@ class Resolution:
         by_caller = said_by_caller(context, ContextKey.TENANT_ID) or said_by_caller(
             context, ContextKey.TENANT_IDS
         )
+        judged = by_caller
+        known: dict[str, Tenant] = {}
         if tenants.is_empty and (identified := self._identified()) is not None:
-            tenants = TenantContext(identified[0], (identified[0],))
-            by_caller = identified[1]
-            context.set(ContextKey.TENANT_ID, tenants.active)
+            tenant, by_caller, record = identified
+            judged = by_caller and bool(subject)
+            tenants = TenantContext(tenant, (tenant,))
+            known = {} if record is None else {tenant: record}
+            context.set(ContextKey.TENANT_ID, tenant)
         member_of = self._member_of(context)
         if member_of is not None:
-            if by_caller:
+            if judged:
                 self._refuse_outside(context, tenants, member_of)
             if tenants.is_empty and len(member_of) == 1:
                 tenants = TenantContext(next(iter(member_of)), tuple(member_of))
@@ -205,9 +226,18 @@ class Resolution:
             if branched != tenants.selected:
                 tenants = TenantContext(tenants.active, branched)
                 context.set(ContextKey.TENANT_IDS, list(branched))
-        records = self._served(tenants)
+        records = self._served(tenants, known)
         context.set(Validated, Validated(tenants, subject, records))
         return tenants
+
+    def dropped(self, context: Any, refusal: TenantNotAllowed) -> TenantContext:
+        """No tenant, for an execution that names its own tenants — across them, once per
+        tenant — where the caller named one it may not use: logged, never refused."""
+        logger.info("a tenant the caller may not use, dropped", reason=str(refusal))
+        context.set(ContextKey.TENANT_ID, None)
+        context.set(ContextKey.TENANT_IDS, None)
+        context.set(Validated, Validated(TenantContext(), context.get(ContextKey.USER_ID)))
+        return TenantContext()
 
     def refuse_without_active(
         self, context: Any, tenants: TenantContext, use_case: str

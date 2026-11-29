@@ -12,7 +12,7 @@ from sqlalchemy import Column, MetaData, Numeric
 from sqlalchemy.orm import registry
 from starlette.testclient import TestClient
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
 from sincpro_framework.auth import Credentials, security
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.orm import Database, map_aggregates
@@ -95,6 +95,79 @@ def test_a_subdomain_names_the_tenant_and_the_caller_is_judged_for_it():
     with pytest.raises(TenantNotAllowed):
         _arrived(bus, {"host": "globex.app.sincpro.com"}, {"user_id": "ana"})
     assert _arrived(bus, {"host": "app.sincpro.com"}, {"user_id": "ana"}).active == "acme"
+
+
+def test_a_request_that_names_its_tenant_for_nobody_is_in_it_when_the_catalog_serves_it():
+    """A sign-in, a public page on the tenant's subdomain: nobody to judge against memberships —
+    the catalog judges, auth decides what the call may do. Named in the context, it is judged.
+    """
+    tenancy = Tenancy(
+        memberships=InMemoryMemberships({"ana": ["acme"]}),
+        catalog=InMemoryTenantCatalog(
+            Tenant("acme"), Tenant("globex", status=TenantStatus.SUSPENDED)
+        ),
+        identifiers=[BySubdomain("app.sincpro.com")],
+    )
+    bus = _where_bus(tenancy)
+    assert _arrived(bus, {"host": "acme.app.sincpro.com"}).active == "acme"
+    with pytest.raises(TenantNotAllowed, match="suspended"):
+        _arrived(bus, {"host": "globex.app.sincpro.com"})
+    with pytest.raises(TenantNotAllowed, match="no member"):
+        _arrived(bus, {}, {"tenant_id": "acme"})
+
+
+def test_a_host_the_catalog_does_not_hold_names_no_tenant():
+    tenancy = Tenancy(
+        catalog=InMemoryTenantCatalog.of("acme"),
+        identifiers=[BySubdomain("app.sincpro.com"), ByHeader()],
+    )
+    bus = _where_bus(tenancy)
+    assert _arrived(bus, {"host": "www.app.sincpro.com"}).active is None
+    on_www_for_acme = {"host": "www.app.sincpro.com", "x-tenant-id": "acme"}
+    assert _arrived(bus, on_www_for_acme).active == "acme"
+
+
+class CommandEveryCustomer(DataTransferObject):
+    pass
+
+
+class CommandNightly(DataTransferObject):
+    pass
+
+
+def test_a_use_case_that_names_its_own_tenants_runs_without_one_the_caller_may_not_use():
+    """Across tenants, or once per tenant: the caller's tenant is not where it works — one it
+    may not use is dropped for it, never a refusal; a use case that works in it is refused."""
+    tenancy = Tenancy(
+        memberships=InMemoryMemberships({"ana": ["globex"]}),
+        catalog=InMemoryTenantCatalog.of("acme", "globex"),
+        identifiers=[BySubdomain("app.sincpro.com")],
+    )
+    bus = _where_bus(tenancy)
+    ran: list[str | None] = []
+
+    @bus.feature(CommandEveryCustomer)
+    @tenancy.without_tenant(reason="a report of every customer")
+    class EveryCustomer(Feature):
+        def execute(self, dto: CommandEveryCustomer) -> ResponseWhere:
+            return ResponseWhere(
+                active=self.tenancy.active, selected=list(self.tenancy.selected)
+            )
+
+    @bus.app_service(CommandNightly)
+    @tenancy.each_tenant
+    class Nightly(ApplicationService):
+        def execute(self, dto: CommandNightly) -> None:
+            ran.append(self.tenancy.active)
+
+    on_acme = Credentials(transport="http", headers={"host": "acme.app.sincpro.com"})
+    with security.authenticated_as(bus, on_acme):
+        with bus.context({"user_id": "ana"}, kind=EntrypointKind.REST):
+            assert bus(CommandEveryCustomer(), ResponseWhere) == ResponseWhere()
+            bus(CommandNightly())
+            with pytest.raises(TenantNotAllowed):
+                bus(CommandWhere(), ResponseWhere)
+    assert sorted(one or "" for one in ran) == ["acme", "globex"]
 
 
 def test_the_deployment_names_the_tenant_of_a_deployment_per_customer():
@@ -362,6 +435,23 @@ def test_each_tenant_runs_several_at_once_each_in_its_own_tenant():
 
 
 # a member's role is its role in auth ------------------------------------------------------
+def test_roles_held_on_a_company_add_up_on_its_branches():
+    """As role assignments on a scope: a membership in a branch never takes away what the
+    company grants."""
+    from sincpro_framework.tenancy import MembershipRoles
+
+    memberships = InMemoryMemberships(
+        {"ana": {"acme": "admin", "acme-sur": None, "acme-norte": "viewer"}}
+    )
+    tenants = InMemoryTenantCatalog(
+        Tenant("acme"), Tenant("acme-sur", parent="acme"), Tenant("acme-norte", parent="acme")
+    )
+    roles = MembershipRoles(memberships, tenants)
+    assert roles.grants_of("ana", "acme-sur").roles == {"admin"}
+    assert roles.grants_of("ana", "acme-norte").roles == {"admin", "viewer"}
+    assert MembershipRoles(memberships).grants_of("ana", "acme-norte").roles == {"viewer"}
+
+
 def test_a_member_s_role_in_a_tenant_is_its_role_there_and_a_branch_inherits_it():
     from sincpro_framework.auth import Identity
     from sincpro_framework.auth.grants import GrantResolver
@@ -565,6 +655,29 @@ def test_builds_that_wait_on_each_other_are_refused_never_stuck():
     assert {clients[0].of("acme").url, clients[0].of("shared").url} == {"acme", "shared"}
 
 
+def test_a_resource_per_tenant_is_handed_only_for_a_tenant_the_caller_may_use():
+    """`current` validates the tenant itself — on a bus `tenancy.on(...)` never reached too."""
+    tenancy = Tenancy(
+        memberships=InMemoryMemberships({"ana": ["acme"]}),
+        catalog=InMemoryTenantCatalog.of("acme", "globex"),
+    )
+    clients = tenancy.per_tenant(lambda t: Client(t.id))
+    bus = UseFramework("tenancy-unattached", log_after_execution=False)
+    with bus.context({"user_id": "ana", "tenant_id": "acme"}, kind=EntrypointKind.REST):
+        assert clients.current.url == "acme"
+    with bus.context({"user_id": "ana", "tenant_id": "globex"}, kind=EntrypointKind.REST):
+        with pytest.raises(TenantNotAllowed):
+            clients.current
+
+
+def test_an_isolated_view_answers_python_itself_without_reaching_the_repository():
+    import copy
+
+    view = Tenancy().repository(MemoryRepository())
+    assert copy.copy(view) is view and copy.deepcopy(view) is view
+    assert not hasattr(view, "__wrapped__")
+
+
 def test_a_routed_resource_answers_python_itself_without_a_tenant():
     """What Python asks of the object itself — a special name, a copy — is never routed: no
     tenant is needed, nothing is built."""
@@ -623,6 +736,8 @@ def test_the_code_asks_for_a_subtree_by_name_hierarchy_on_or_not():
     with pytest.raises(ProgrammingError, match="catalog"):
         with Tenancy().with_tenant("acme", branches=True):
             pass
+    with pytest.raises(ProgrammingError, match="catalog"):
+        Tenancy(hierarchy=True)
 
 
 def test_a_settings_section_cleared_reads_as_its_defaults():

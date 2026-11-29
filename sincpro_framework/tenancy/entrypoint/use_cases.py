@@ -13,7 +13,7 @@ guards anything else:
 |---|---|---|
 | `GetTenantContext` | `ResponseTenantContext` | the caller's active, selected and allowed tenants — a frontend's tenant selector |
 | `ListTenants` | `ResponseTenants` | the catalog's tenants in a status |
-| `PutTenant` | `ResponseTenant` | adds a tenant, or changes its name or status (suspend, reactivate, offboard) |
+| `PutTenant` | `ResponseTenant` | adds a tenant, or changes what it names — name, status (suspend, reactivate, offboard), parent, placement, settings; null keeps |
 | `ListTenantMembers` | `ResponseTenantMembers` | the subjects of a tenant, with their role |
 | `JoinTenant` / `LeaveTenant` | `ResponseMembership` | a subject joins or leaves a tenant |
 
@@ -72,9 +72,10 @@ class ResponseTenants(DataTransferObject):
 
 
 class PutTenant(DataTransferObject):
-    """A tenant added, or changed in what this names — a suspension names its status alone and
-    keeps where its data lives and how it is configured; a field named as null is cleared (a
-    branch moved to the top with `parent=None`)."""
+    """A tenant added, or changed in what this names — what is left out, or null, stays as the
+    tenant has it, whatever a wire sends for it: a suspension names its status alone. An empty
+    value clears — `name=""`, `placement={}`, `settings={}` — and `parent=""` takes a branch
+    out from under its company."""
 
     id: str
     name: str | None = None
@@ -156,13 +157,13 @@ class TenantUseCases(Feature):
     def put_tenant(self, dto: PutTenant) -> ResponseTenant:
         catalog = self._catalog()
         held = catalog.get(dto.id) or Tenant(dto.id)
-        named = dto.model_dump(exclude={"id"}, exclude_unset=True)
-        cleared = {"name": "", "placement": {}, "settings": {}}
         named = {
-            key: cleared.get(key) if value is None else value
-            for key, value in named.items()
-            if value is not None or key != "status"
+            key: value
+            for key, value in dto.model_dump(exclude={"id"}).items()
+            if value is not None
         }
+        if named.get("parent") == "":
+            named["parent"] = None
         tenant = replace(held, **named)
         catalog.put(tenant)
         return ResponseTenant.of(tenant)

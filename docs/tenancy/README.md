@@ -80,7 +80,10 @@ First what the context already names, then the identifiers in order:
 Identifiers read `security.credentials` — what arrived with the call, on every wire (REST,
 FastAPI, JSON-RPC, gRPC, MCP, a queue, the remote bus), whether or not anything guards the bus.
 What a caller sends — the context or a header — is validated against its memberships; what the
-code says and the deployment's tenant are decisions, not claims.
+code says and the deployment's tenant are decisions, not claims. A request that names its tenant
+for nobody — a sign-in, a public page on the tenant's subdomain — is in that tenant when the
+catalog serves it, and auth decides what it may do there; a host the catalog does not hold
+(`www`) names none.
 
 ## The use cases, and their doors
 
@@ -195,8 +198,9 @@ with self.tenancy.with_tenant("acme", branches=True):    # acme and its active b
 ```
 
 The catalog answers the subtree in one statement (`DatabaseTenantCatalog.descendants`, a
-recursive CTE). `MembershipRoles(memberships, catalog)` gives auth the member's role, a branch
-inheriting its company's.
+recursive CTE). `MembershipRoles(memberships, catalog)` gives auth the member's roles, a branch
+adding its company's. A hierarchy is read from the catalog: `hierarchy=True` without one is
+refused when `Tenancy` is built.
 
 ## The settings of a tenant
 
@@ -218,7 +222,9 @@ GrantResolver(grant_catalog, MembershipRoles(tenancy.memberships, tenancy.catalo
 ```
 
 Who belongs where, and with which role, is written once — in the memberships — and auth reads
-the role of the tenant the identity acts in.
+the roles of the tenant the identity acts in. Roles add up down the hierarchy, as role
+assignments on a scope do: a company's admin is an admin in every branch, whatever membership it
+also holds there.
 
 ## The rules
 
@@ -227,7 +233,8 @@ the role of the tenant the identity acts in.
 | **The nearest declaration wins** | an isolated use case calling one `without_tenant` → that one reads every tenant; a crossing one calling an isolated one → that one is isolated |
 | **No declaration inherits** | a use case that declares nothing, called inside an isolated one, is isolated; called alone, tenancy does not touch it — on a bus `isolated=True`, the use cases nobody wrapped are isolated |
 | **The tenant travels; the isolation does not** | another service, a queue, a consumer of events receives `tenant_id`, validated at its entrance; whether it isolates is its own use case's declaration |
-| **The caller is judged, the code decides** | a tenant a caller sends — in the context or a header — is validated against its memberships (an anonymous caller names none); what the code sets is the code's decision |
+| **The caller is judged, the code decides** | a tenant a caller sends — in the context or a header — is validated against its memberships (an anonymous caller names none in the context; the request's own tenant is the catalog's to judge for it); what the code sets is the code's decision |
+| **A use case that names its own tenants is never refused for the caller's** | `without_tenant` and `each_tenant` run without a tenant the caller may not use — dropped, logged; a use case that works in it is refused |
 | **Validated once per execution, cached never across** | a nested call in the same tenants is not validated again; a member taken out of a tenant, or a tenant suspended, is refused from the next request on |
 | **What is mine and what is not** | another tenant's record is *not found* — never told apart from one that does not exist |
 | **Only a new record is stamped** | editing a shared record inside a tenant never moves it |
@@ -258,8 +265,8 @@ class Tenants(TenantUseCases): ...
 ```
 
 `GetTenantContext` (a frontend's tenant selector), `ListTenants`, `PutTenant` (adds a tenant, or
-changes what it names — a suspension keeps its placement and settings), `ListTenantMembers`,
-`JoinTenant`, `LeaveTenant`.
+changes what it names: left out or null keeps — whatever a wire sends —, `""` and `{}` clear,
+`parent=""` takes a branch out of its company), `ListTenantMembers`, `JoinTenant`, `LeaveTenant`.
 
 ## Testing
 

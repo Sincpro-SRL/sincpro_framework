@@ -11,7 +11,7 @@ not cross to another service: that is `AuthProvider.credentials_for`'s job.
 """
 
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from typing import Any
 
@@ -136,9 +136,10 @@ def as_authenticated(
     identity: Identity, credentials: Credentials | None
 ) -> Generator[Identity, None, None]:
     """Act as `identity`, authenticated from `credentials`, inside the block — what arrived kept
-    for whoever identifies something by the request, the bearer for a token exchange."""
+    for whoever identifies something by the request, the bearer for a token exchange. Without
+    credentials what arrived stays as an outer layer holds it, and no bearer is presented."""
     with (
-        as_arrived(credentials),
+        nullcontext() if credentials is None else as_arrived(credentials),
         as_identity(identity) as acting,
         as_presented_token(None if credentials is None else credentials.bearer),
     ):
