@@ -132,6 +132,20 @@ def as_identity(identity: Identity) -> Generator[Identity, None, None]:
 
 
 @contextmanager
+def as_authenticated(
+    identity: Identity, credentials: Credentials | None
+) -> Generator[Identity, None, None]:
+    """Act as `identity`, authenticated from `credentials`, inside the block — what arrived kept
+    for whoever identifies something by the request, the bearer for a token exchange."""
+    with (
+        as_arrived(credentials),
+        as_identity(identity) as acting,
+        as_presented_token(None if credentials is None else credentials.bearer),
+    ):
+        yield acting
+
+
+@contextmanager
 def as_system(reason: str) -> Generator[Identity, None, None]:
     """Act as the system — a cron, a migration, a consumer — which every requirement admits.
     Context: `reason` is required and logged, the one trace an elevation leaves."""

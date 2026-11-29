@@ -18,13 +18,15 @@ here behaves as it does on Postgres:
 - **A row claimed is held.** `for_update` takes the record until the block ends — another block,
   on another thread, waits; `skip_locked` passes over it; `nowait` refuses at once (`TimedOut`).
 - **Nesting joins.** A `context()` inside another is the same unit.
+- **What another wrote stands.** A record the block only read, and another block wrote since —
+  saved, replaced or deleted —, is left as that block wrote it.
 
 What it does not promise is isolation: one block sees what another wrote before it commits — the
 store is one dict. A test of a race claims its rows, as production does.
 """
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
@@ -49,31 +51,24 @@ class MemoryUnit:
     thread: int = field(default_factory=threading.get_ident)
     """The thread that opened the block — the only one that joins it."""
     before: dict[Key, Any] = field(default_factory=dict)
-    handed: dict[Key, Any] = field(default_factory=dict)
-    """The object the store held under each key when the block first reached it."""
+    last_write: dict[Key, int] = field(default_factory=dict)
+    """The sequence number of each record's last write when the block first reached it."""
     saved: set[Key] = field(default_factory=set)
     claimed: set[Key] = field(default_factory=set)
     after_commit: list[Callable[[], Any]] = field(default_factory=list)
     after_rollback: list[Callable[[], Any]] = field(default_factory=list)
 
-    def remember(self, key: Key, held: Any) -> None:
-        """`held` as it is now, the first time the block reaches it."""
+    def remember(self, key: Key, held: Any, last_write: int) -> None:
+        """`held` as it is now, and the sequence number of its last write, the first time the
+        block reaches it — the number read before `held`, so a write in between shows."""
         if key not in self.before:
             self.before[key] = ABSENT if held is None else deepcopy(held)
-            self.handed[key] = held
+            self.last_write[key] = last_write
 
-    def moved_on(self, stored: dict[type, dict[Any, Any]], key: Key) -> bool:
-        """Whether another block — on another thread, in a transaction of its own — saved the
-        record since this one read it: its version moved, or the store holds another object. A
-        record this block only read is then left as that block wrote it.
-        """
-        before = self.before.get(key, ABSENT)
-        current = stored.get(key[0], {}).get(key[1])
-        if before is ABSENT or current is None:
-            return False
-        if hasattr(before, "version") and hasattr(current, "version"):
-            return current.version != before.version
-        return current is not self.handed.get(key)
+    def moved_on(self, key: Key, last_write: Mapping[Key, int]) -> bool:
+        """Whether another block — on another thread, in a transaction of its own — wrote the
+        record since this one first reached it: saved, replaced or deleted it."""
+        return last_write.get(key, 0) != self.last_write.get(key, 0)
 
 
 def restored(stored: dict[type, dict[Any, Any]], key: Key, before: Any) -> None:

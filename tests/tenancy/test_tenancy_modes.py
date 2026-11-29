@@ -447,7 +447,11 @@ def test_entity_reads_read_the_active_customer_s_database_through_the_routed_rep
     tenant's, so the built-in reads work unchanged in the silo model."""
     stores = {"acme": MemoryRepository(), "globex": MemoryRepository()}
     tenancy = Tenancy(catalog=InMemoryTenantCatalog.of("acme", "globex"))
-    repositories = tenancy.per_tenant(lambda tenant: stores[tenant.id])
+
+    def repository_of(tenant: Tenant) -> MemoryRepository:
+        return stores[tenant.id]
+
+    repositories = tenancy.per_tenant(repository_of)
     bus = UseFramework("tenancy-silo-reads", log_after_execution=False)
     bus.add_dependency("repository", repositories.routed())
     tenancy.on(bus)
@@ -521,6 +525,68 @@ def test_a_build_that_asks_for_its_own_tenant_is_refused_never_stuck():
         clients[0].of("acme")
 
 
+def test_builds_that_wait_on_each_other_are_refused_never_stuck():
+    """The bridge, twice over: acme's build asks for the shared resource while the shared build
+    asks for acme's, on two threads — one of them is refused, neither hangs."""
+    import threading
+
+    from sincpro_framework.exceptions import ProgrammingError
+
+    tenancy = Tenancy()
+    both_building = threading.Barrier(2)
+    first_builds = {"acme", "shared"}
+    clients: list = []
+
+    def build(tenant: Tenant) -> Client:
+        if tenant.id in first_builds:
+            first_builds.discard(tenant.id)
+            both_building.wait(timeout=5)
+            clients[0].of("shared" if tenant.id == "acme" else "acme")
+        return Client(tenant.id)
+
+    clients.append(tenancy.per_tenant(build))
+    refused: list[ProgrammingError] = []
+
+    def ask(tenant: str) -> None:
+        try:
+            clients[0].of(tenant)
+        except ProgrammingError as error:
+            refused.append(error)
+
+    asking = [
+        threading.Thread(target=ask, args=(one,), daemon=True) for one in ("acme", "shared")
+    ]
+    for one in asking:
+        one.start()
+    for one in asking:
+        one.join(timeout=10)
+    assert not any(one.is_alive() for one in asking)
+    assert len(refused) == 1 and "circle" in str(refused[0])
+    assert {clients[0].of("acme").url, clients[0].of("shared").url} == {"acme", "shared"}
+
+
+def test_a_routed_resource_answers_python_itself_without_a_tenant():
+    """What Python asks of the object itself — a special name, a copy — is never routed: no
+    tenant is needed, nothing is built."""
+    import copy
+
+    built: list[str] = []
+    tenancy = Tenancy()
+
+    def client_of(tenant: Tenant) -> Client:
+        built.append(tenant.id)
+        return Client(tenant.id)
+
+    routed = tenancy.per_tenant(client_of).routed()
+    assert not hasattr(routed, "__wrapped__") and not hasattr(routed, "__IS_PROVIDER__")
+    assert copy.copy(routed) is routed and copy.deepcopy(routed) is routed
+    with pytest.raises(TenantRequired):
+        routed.url
+    with tenancy.with_tenant("acme"):
+        assert copy.deepcopy({"client": routed})["client"].url == "acme"
+    assert built == ["acme"]
+
+
 def test_isinstance_on_a_routed_resource_never_builds_nor_raises():
     from sincpro_framework.ddd.repositories import IRepository
 
@@ -531,13 +597,18 @@ def test_isinstance_on_a_routed_resource_never_builds_nor_raises():
         built.append(tenant.id)
         return MemoryRepository()
 
-    unknown = tenancy.per_tenant(repository_of).routed()
-    assert not isinstance(unknown, IRepository) and built == []
-    declared = tenancy.per_tenant(repository_of, kind=MemoryRepository).routed()
-    assert isinstance(declared, IRepository) and built == []
+    unknown = tenancy.per_tenant(lambda tenant: repository_of(tenant)).routed()
+    annotated = tenancy.per_tenant(repository_of).routed()
+    declared = tenancy.per_tenant(
+        lambda tenant: repository_of(tenant), kind=MemoryRepository
+    ).routed()
+    assert not isinstance(unknown, IRepository)
+    assert isinstance(annotated, IRepository) and isinstance(declared, IRepository)
+    assert built == []
     with tenancy.with_tenant("acme"):
-        view = tenancy.repository(declared)
-        assert isinstance(view, IRepository)
+        assert unknown.count is not None and built == ["acme"]
+        assert not isinstance(unknown, IRepository)  # never learnt from the order of calls
+        assert isinstance(tenancy.repository(declared), IRepository)
 
 
 def test_the_code_asks_for_a_subtree_by_name_hierarchy_on_or_not():

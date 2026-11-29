@@ -117,6 +117,79 @@ def test_a_block_inside_another_joins_it():
     assert seat_of(hall, seat).holder == ""
 
 
+# another thread writes in a block of its own -----------------------------------------------
+def _on_another_thread(work) -> None:
+    """`work` on a thread handed the context: a unit of work of its own, committed by itself."""
+    from sincpro_framework.context import ContextExecutor
+
+    with ContextExecutor(max_workers=1) as pool:
+        pool.submit(work).result()
+
+
+def test_a_write_another_thread_committed_survives_the_block_that_only_read_it():
+    """The block that only read the record puts back what it changed without saving — never
+    what the other thread saved."""
+    hall, [seat] = a_hall("A1")
+
+    def take() -> None:
+        with hall.context() as unit:
+            held = unit.get(Seat, seat.id)
+            assert held is not None
+            held.holder = "ana"
+            unit.save(held)
+
+    with hall.context() as unit:
+        assert unit.get(Seat, seat.id) is not None
+        _on_another_thread(take)
+
+    assert seat_of(hall, seat).holder == "ana"
+
+
+def test_a_record_another_thread_deleted_stays_deleted_after_the_block_that_only_read_it():
+    hall, [seat] = a_hall("A1")
+
+    with hall.context() as unit:
+        assert unit.get(Seat, seat.id) is not None
+        _on_another_thread(lambda: hall.remove(seat_of(hall, seat)))
+
+    assert hall.get(Seat, seat.id) is None
+
+
+def test_a_record_another_thread_replaced_stays_as_written_whatever_its_shape():
+    """Not an `Entity`: no version moves on a save, and the store still knows it was written."""
+
+    @dataclass
+    class Note:
+        id: str
+        text: str = ""
+        version: int = 1
+
+    notes = MemoryRepository(Note("n-1", "draft"))
+
+    with notes.context() as unit:
+        assert unit.get(Note, "n-1") is not None
+        _on_another_thread(lambda: notes.save(Note("n-1", "final")))
+
+    assert notes.get(Note, "n-1") == Note("n-1", "final")
+
+
+def test_a_change_never_saved_is_put_back_though_another_block_wrote_and_rolled_back():
+    """The other block's write was undone, so nothing moved on: this block still puts back
+    what it changed without saving."""
+    hall, [seat] = a_hall("A1")
+
+    def take_and_fail() -> None:
+        with pytest.raises(Boom), hall.context() as unit:
+            unit.save(seat_of(hall, seat))
+            raise Boom
+
+    with hall.context() as unit:
+        seat_of(unit, seat).holder = "nobody saved this"
+        _on_another_thread(take_and_fail)
+
+    assert seat_of(hall, seat).holder == ""
+
+
 def test_a_claim_outside_a_unit_of_work_is_refused():
     hall, [seat] = a_hall("A1")
 

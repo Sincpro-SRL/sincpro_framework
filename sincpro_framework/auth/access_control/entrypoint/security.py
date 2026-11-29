@@ -29,8 +29,8 @@ from sincpro_framework.auth.common.domain.exceptions import Unauthenticated
 from sincpro_framework.auth.common.domain.identity import Credentials, Identity
 from sincpro_framework.auth.common.infrastructure.security_context import (
     as_arrived,
+    as_authenticated,
     as_identity,
-    as_presented_token,
     as_system,
     current_credentials,
     current_identity,
@@ -67,6 +67,18 @@ class SecurityContext:
         admits. `reason` is required and logged, the one trace an elevation leaves."""
         return as_system(reason)
 
+    def as_authenticated(
+        self, identity: Identity, credentials: Credentials | None
+    ) -> AbstractContextManager[Identity]:
+        """Act as `identity`, which a transport already authenticated from `credentials` —
+        FastMCP's token verifier —, inside the block: what arrived and the bearer are kept for
+        the call, as `authenticated_as` keeps them.
+
+            with security.as_authenticated(verified, Credentials.from_asgi(scope)):
+                security.credentials.headers["host"]   ->  "acme.app.sincpro.com"
+        """
+        return as_authenticated(identity, credentials)
+
     @contextmanager
     def authenticated_as(
         self, bus: "UseFramework", credentials: Credentials | None
@@ -93,11 +105,7 @@ class SecurityContext:
                 yield unchanged
             return
         caller = access.authenticate(credentials, bus)
-        with (
-            as_arrived(credentials),
-            as_identity(caller) as identity,
-            as_presented_token(credentials.bearer),
-        ):
+        with as_authenticated(caller, credentials) as identity:
             yield identity
 
     def challenges(

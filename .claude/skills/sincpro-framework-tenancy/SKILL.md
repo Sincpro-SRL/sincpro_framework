@@ -54,7 +54,7 @@ caller. A project's own port proves itself with `MembershipsContract` / `TenantC
 | Mode | How |
 |---|---|
 | pool — one table, a discriminator | `tenancy.discriminator(X)` + `@tenancy.isolated` |
-| silo — a database, schema or Odoo per customer | `repos = tenancy.per_tenant(build)`; `bus.add_dependency("repository", repos.routed())` |
+| silo — a database, schema or Odoo per customer | `repos = tenancy.per_tenant(build)` with `build` annotated `-> Repository` (or `kind=`) so built-ins take the routed one; `bus.add_dependency("repository", repos.routed())` |
 | bridge — pooled and siloed together | `per_tenant(build)` answering the shared resource or a tenant's own |
 | one deployment per customer | `Tenancy(identifiers=[ByDeployment()])` |
 | a company and its branches | `Tenant(parent=...)` + `Tenancy(hierarchy=True)` — a caller's choice brings its active branches; the code's is exact (`with_tenant(t, branches=True)` for the subtree) |

@@ -559,6 +559,13 @@ def test_each_tenant_stops_at_the_first_tenant_when_the_use_case_answers(tenancy
     assert ran == ["acme"]
 
 
+def test_an_option_given_in_the_use_case_s_place_is_refused_naming_how_to_write_it(tenancy):
+    with pytest.raises(ProgrammingError, match="concurrency=8"):
+        tenancy.each_tenant(8)  # type: ignore[call-overload]
+    with pytest.raises(ProgrammingError, match="when_missing="):
+        tenancy.isolated(WhenMissing.SKIP)  # type: ignore[call-overload]
+
+
 def test_an_upsert_in_memory_never_takes_a_key_another_tenant_holds(tenancy, store):
     store.add(Product(name="gold", tenant_id="globex"))
     with tenancy.with_tenant("acme"), tenancy.isolated():

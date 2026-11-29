@@ -159,8 +159,12 @@ def schema_of(tenant: Tenant) -> Repository:
 
 One instance per tenant and placement: a placement the catalog changed builds anew on the next
 call, and the least recently used is let go past `max_tenants` (closed with `close`). A bridge is
-a `build` that answers the shared repository for a pooled tenant and its own for a siloed one.
-Migrating every tenant's database is a run per tenant:
+a `build` that answers the shared repository for a pooled tenant and its own for a siloed one —
+a build may ask for another tenant's resource, never in a circle. The routed stand-in answers
+`isinstance` for the class `build` is annotated to answer (`-> Repository`), or `kind=` for a
+lambda, so `EntityReads` and `tenancy.repository(...)` take it; what Python asks of the object
+itself — a copy, a container's `__IS_PROVIDER__` — never builds anything. Migrating every
+tenant's database is a run per tenant:
 
 ```python
 def migrate() -> None:

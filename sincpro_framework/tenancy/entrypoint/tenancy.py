@@ -70,7 +70,15 @@ class TenantDeclaration:
 
 
 def _declare[H](handler: H, **declared: Any) -> H:
-    """Adds to what `handler` declared — its own declaration, over what it inherits."""
+    """Adds to what `handler` declared — its own declaration, over what it inherits. Only a
+    class is declared: an option given in the handler's place is refused with how to name it.
+    """
+    if not isinstance(handler, type):
+        raise ProgrammingError(
+            f"a tenancy declaration decorates a use case class, not {handler!r} — options go by "
+            "name: @tenancy.each_tenant(concurrency=8), "
+            "@tenancy.isolated(when_missing=WhenMissing.SKIP)"
+        )
     current = getattr(handler, DECLARED, None) or TenantDeclaration()
     setattr(handler, DECLARED, replace(current, **declared))
     return handler
@@ -231,10 +239,13 @@ class Tenancy:
     ) -> PerTenant[T]:
         """A resource per tenant — its database, its Odoo, its bucket — built by `build` from the
         tenant's record (`Tenant.placement`); `.current` is the active tenant's, `.routed()` an
-        object standing for it wherever the resource is expected.
+        object standing for it wherever the resource is expected — reporting to `isinstance`
+        the class `build` is annotated to answer, or `kind`.
 
-            repository = tenancy.per_tenant(lambda t: Repository(Database(t.placement["url"])))
-            billing.add_dependency("repository", repository.routed())
+            def repository_of(tenant: Tenant) -> Repository:
+                return Repository(Database(tenant.placement["url"]))
+
+            billing.add_dependency("repository", tenancy.per_tenant(repository_of).routed())
         """
         return PerTenant(build, self.resolution, max_tenants, close, kind)
 

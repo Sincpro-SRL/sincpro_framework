@@ -374,7 +374,8 @@ commits on its own. `context(separate=True)` opens a transaction of its own even
 an audit of the attempt that must outlive the rollback; it needs a database with a connection pool.
 The unit of work belongs to the thread that opened it: a worker thread started inside the block —
 even one handed the context (`ContextExecutor`, `ContextThread`) — runs in a transaction of its
-own, so one session is never used by two threads at once.
+own, so one session is never used by two threads at once. `MemoryRepository` behaves the same: a
+block that only read a record leaves it as the worker wrote it — saved, replaced or deleted.
 
 ## 8. Numbers without gaps
 

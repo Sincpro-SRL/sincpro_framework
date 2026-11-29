@@ -93,33 +93,3 @@ def test_a_filter_applied_to_a_block_reaches_a_store_that_knows_nothing_of_it(th
                 with DataFilters.applied(OwnerFilter()):
                     assert store.count(Things).value < ROW_COUNT
         assert store.count(Things).value == ROW_COUNT
-
-
-def test_a_write_another_thread_committed_survives_the_block_that_only_read_it():
-    """A worker handed the context writes in a block of its own and commits; the block that only
-    read the record puts back what it changed without saving — never what the worker saved."""
-    from dataclasses import dataclass
-
-    from sincpro_framework.context import ContextExecutor
-    from sincpro_framework.ddd import Entity
-
-    @dataclass
-    class Account(Entity):
-        balance: int = 0
-
-    account = Account(balance=10)
-    store = MemoryRepository()
-    store.save(account)
-
-    def deposit() -> None:
-        with store.context() as unit:
-            held = unit.get(Account, account.id)
-            assert held is not None
-            held.balance += 5
-            unit.save(held)
-
-    with store.context() as unit:
-        assert unit.get(Account, account.id) is not None
-        with ContextExecutor(max_workers=1) as pool:
-            pool.submit(deposit).result()
-    assert store.get(Account, account.id).balance == 15  # type: ignore[union-attr]
