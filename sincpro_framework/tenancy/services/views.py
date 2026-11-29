@@ -27,6 +27,11 @@ class IsolatedRepository:
         self.repository = repository
         self._isolating = isolating
 
+    @property
+    def __class__(self) -> type:  # type: ignore[override]
+        """Context: a transparent proxy — `isinstance` answers for the repository it wraps."""
+        return type(self.repository)
+
     def _streamed(self, found: Iterator[Any]) -> Generator[Any]:
         """Context: each page is read inside the isolation and handed out of it — the loop's
         body is the rest of the use case, never isolated."""

@@ -22,7 +22,14 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
     tenant_columns,
 )
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import Entity
+from sincpro_framework.ddd import (
+    Entity,
+    EntityReads,
+    Get,
+    ResponsePaginatedQuery,
+    ResponseRecord,
+    Search,
+)
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.entrypoints import RestGateway
 from sincpro_framework.tenancy import (
@@ -299,22 +306,20 @@ def test_the_record_a_call_validated_is_the_one_its_use_case_reads():
 
 # every tenant, several at once ------------------------------------------------------------
 def test_each_tenant_runs_several_at_once_each_in_its_own_tenant():
+    """Four tenants meet at a barrier only when four run at once — one at a time would wait
+    there until it gave up."""
     import threading
 
     catalog = InMemoryTenantCatalog.of(*(f"t{number}" for number in range(8)))
     tenancy = Tenancy(catalog=catalog)
-    seen: list[tuple[str | None, str]] = []
-    lock = threading.Lock()
+    together = threading.Barrier(4, timeout=5)
 
     def remind() -> str | None:
-        with lock:
-            seen.append((tenancy.active, threading.current_thread().name))
+        together.wait()
         return tenancy.active
 
     answers = tenancy.each(remind, concurrency=4)
     assert answers == {f"t{number}": f"t{number}" for number in range(8)}
-    assert {tenant for tenant, _ in seen} == set(answers)
-    assert len({thread for _, thread in seen}) > 1
 
 
 # a member's role is its role in auth ------------------------------------------------------
@@ -374,3 +379,55 @@ def test_a_schema_per_customer_through_the_same_repository(tmp_path):
         assert repository.count(Sale, Criteria()).value == 1
     with tenancy.with_tenant("acme"):
         assert repository.count(Sale, Criteria()).value == 2
+
+
+# the built-in reads over a database per customer -----------------------------------------
+@dataclass
+class Note(Entity):
+    text: str = ""
+
+
+class ResponseNote(ResponseRecord):
+    note: Note
+
+
+class ResponseNotes(ResponsePaginatedQuery):
+    notes: list[Note]
+
+
+class QueryGetNote(Get[Note, ResponseNote]):
+    pass
+
+
+class QueryListNotes(Search[Note, ResponseNotes]):
+    pass
+
+
+def test_entity_reads_read_the_active_customer_s_database_through_the_routed_repository():
+    """`EntityReads` checks it was given a repository: the routed one answers for the active
+    tenant's, so the built-in reads work unchanged in the silo model."""
+    stores = {"acme": MemoryRepository(), "globex": MemoryRepository()}
+    tenancy = Tenancy(catalog=InMemoryTenantCatalog.of("acme", "globex"))
+    repositories = tenancy.per_tenant(lambda tenant: stores[tenant.id])
+    bus = UseFramework("tenancy-silo-reads", log_after_execution=False)
+    bus.add_dependency("repository", repositories.routed())
+    tenancy.on(bus)
+
+    @bus.feature([QueryGetNote, QueryListNotes])
+    class Notes(EntityReads[Note]):
+        pass
+
+    acme_note = Note(text="acme")
+    stores["acme"].add(acme_note)
+    stores["globex"].add(Note(text="globex"), Note(text="globex 2"))
+    with bus.context({"tenant_id": "acme"}):
+        got = bus(QueryGetNote(id=acme_note.id), ResponseNote)
+        assert got is not None and got.note.text == "acme"
+        listed = bus(QueryListNotes(), ResponseNotes)
+        assert listed is not None and [one.text for one in listed.notes] == ["acme"]
+    with bus.context({"tenant_id": "globex"}):
+        listed = bus(QueryListNotes(), ResponseNotes)
+        assert listed is not None and len(listed.notes) == 2
+    with pytest.raises(TenantNotAllowed):
+        with bus.context({"tenant_id": "initech"}):
+            repositories.of("initech")

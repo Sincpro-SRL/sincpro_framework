@@ -21,16 +21,26 @@ from typing import Any, cast
 
 from sincpro_framework.context import use_context
 from sincpro_framework.tenancy.domain.catalog import Tenant
-from sincpro_framework.tenancy.domain.exceptions import TenantRequired
+from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed, TenantRequired
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.services.resolution import Resolution
 
 
 class Routed:
-    """Stands for the active tenant's resource: every attribute is read from it when asked."""
+    """Stands for the active tenant's resource: every attribute is read from it when asked.
+
+    Context: a transparent proxy — `isinstance` answers for the resource, so a use case that
+    checks what it was given (`EntityReads` asks for a repository) accepts it; with no active
+    tenant it is only itself."""
 
     def __init__(self, per_tenant: "PerTenant[Any]") -> None:
         self._per_tenant = per_tenant
+
+    @property
+    def __class__(self) -> type:  # type: ignore[override]
+        if TenantContext.of(use_context()).active is None:
+            return Routed
+        return type(self._per_tenant.current)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._per_tenant.current, name)
@@ -63,7 +73,10 @@ class PerTenant[T]:
     def of(self, tenant: str) -> T:
         """`tenant`'s resource — built from its record the first time, again when its placement
         changed."""
-        record = self._resolution.record_of(use_context(), tenant) or Tenant(tenant)
+        record = self._resolution.record_of(use_context(), tenant)
+        if record is None and self._resolution.catalog is not None:
+            raise TenantNotAllowed(f"the tenant {tenant!r} is unknown")
+        record = record or Tenant(tenant)
         placed = json.dumps(dict(record.placement), sort_keys=True, default=str)
         with self._lock:
             held = self._held.get(tenant)
