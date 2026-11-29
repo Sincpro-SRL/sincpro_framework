@@ -13,15 +13,17 @@ Spring calls `REQUIRED` and .NET's `TransactionScope` gives by default. A reposi
 `Database` never joins: two engines share no transaction, and pretending they did is the
 two-phase commit this framework does not offer — that is the outbox's and the saga's job.
 
-A `ContextVar`, so a thread or an async task sees only the unit of work it opened; a worker
-thread started inside a block does not inherit it, which is what prevents one session from
-being used by two threads at once.
+A `ContextVar`, so a thread or an async task sees only the unit of work it opened — and each
+unit remembers the thread that opened it, so a thread handed the context (`ContextExecutor`,
+`ContextThread`, `in_context`) still runs outside it, in a transaction of its own: one session is
+never used by two threads at once.
 """
 
+import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
@@ -34,6 +36,8 @@ class InPlay:
 
     session: Session
     transaction: Transaction
+    thread: int = field(default_factory=threading.get_ident)
+    """The thread that opened it — the only one that joins it."""
 
 
 _in_play: ContextVar[tuple[tuple[object, InPlay], ...]] = ContextVar(
@@ -44,9 +48,10 @@ can share a transaction."""
 
 
 def in_play(database: object) -> InPlay | None:
-    """The unit of work open on this database here, or `None`."""
+    """The unit of work this thread opened on this database, or `None`."""
+    thread = threading.get_ident()
     for one, unit in reversed(_in_play.get()):
-        if one is database:
+        if one is database and unit.thread == thread:
             return unit
     return None
 

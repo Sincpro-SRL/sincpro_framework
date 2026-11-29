@@ -467,9 +467,15 @@ class MemoryRepository(
             self._stored.setdefault(type(record), {})[identity_of(record)] = record
         return self
 
+    def _unit_in_play(self) -> MemoryUnit | None:
+        """The block this thread opened — a thread handed the context runs outside it, in a
+        block of its own, as a thread on the engine does."""
+        unit = self._units.get()
+        return unit if unit is not None and unit.thread == threading.get_ident() else None
+
     def _touching(self, kind: type, identity: Any) -> None:
         """A write of the block in play reaches this record: remembered as it was, and marked saved."""
-        unit = self._units.get()
+        unit = self._unit_in_play()
         if unit is not None:
             unit.remember((kind, identity), self._stored.get(kind, {}).get(identity))
             unit.saved.add((kind, identity))
@@ -477,7 +483,7 @@ class MemoryRepository(
     def _read(self, record: Any) -> Any:
         """A record handed to the block in play is remembered as it was first, so what the block
         changes on it can be put back."""
-        unit = self._units.get()
+        unit = self._unit_in_play()
         if unit is not None and record is not None and not isinstance(record, DomainEvent):
             key = (type(record), identity_of(record))
             if self._stored.get(key[0], {}).get(key[1]) is record:
@@ -491,7 +497,7 @@ class MemoryRepository(
         `skip_locked`. Outside a unit of work a claim is refused: nothing would hold it."""
         if not (for_update or skip_locked or nowait):
             return records
-        unit = self._units.get()
+        unit = self._unit_in_play()
         if unit is None:
             refuse_locking(True)
             return records
@@ -521,7 +527,7 @@ class MemoryRepository(
         4. The block ends: each record read but never saved put back, and logged.
         Final: its row locks released, the unit let go of, its `after_commit` callbacks run.
         """
-        if self._units.get() is not None:
+        if self._unit_in_play() is not None:
             yield self
             return
         unit = MemoryUnit()
@@ -555,7 +561,7 @@ class MemoryRepository(
         mistake in the caller, refused as a `ProgrammingError` rather than run at once
         silently.
         """
-        unit = self._units.get()
+        unit = self._unit_in_play()
         if unit is None:
             raise exceptions.ProgrammingError(
                 f"{moment} belongs to a unit of work; outside context() every call commits on "

@@ -312,15 +312,18 @@ class Tenancy:
         return Door(lambda: crossing.across_tenants(reason), across=reason)
 
     def with_tenants(
-        self, tenants: Iterable[str], active: str | None = None
+        self, tenants: Iterable[str], active: str | None = None, branches: bool = False
     ) -> AbstractContextManager[TenantContext]:
-        """A block that works in these tenants — reading all of them, writing to `active` —
-        validated as an entrance is."""
-        return switching.working_in(self.resolution, tenants, active)
+        """A block that works in these tenants — reading all of them, writing to `active` — and,
+        with `branches`, in the active branches under them. What the code names is exact."""
+        return switching.working_in(self.resolution, tenants, active, branches)
 
-    def with_tenant(self, tenant: str) -> AbstractContextManager[TenantContext]:
-        """A block that works in one tenant — ABP's `CurrentTenant.Change`."""
-        return switching.working_in(self.resolution, [tenant], tenant)
+    def with_tenant(
+        self, tenant: str, branches: bool = False
+    ) -> AbstractContextManager[TenantContext]:
+        """A block that works in one tenant — ABP's `CurrentTenant.Change` —, and in its active
+        branches with `branches`."""
+        return switching.working_in(self.resolution, [tenant], tenant, branches)
 
     def each(
         self,

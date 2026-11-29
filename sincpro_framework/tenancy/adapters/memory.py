@@ -35,6 +35,17 @@ class InMemoryTenantCatalog(TenantCatalog):
     def children(self, tenant_id: str) -> list[str]:
         return [one.id for one in self._tenants.values() if one.parent == tenant_id]
 
+    def descendants(self, tenant_id: str) -> list[Tenant]:
+        found: list[Tenant] = []
+        pending = [tenant_id]
+        while pending:
+            parent = pending.pop()
+            for one in self._tenants.values():
+                if one.parent == parent and one not in found and one.id != tenant_id:
+                    found.append(one)
+                    pending.append(one.id)
+        return found
+
 
 class InMemoryMemberships(Memberships):
     """Memberships held in a dict.

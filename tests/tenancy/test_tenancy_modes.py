@@ -43,6 +43,7 @@ from sincpro_framework.tenancy import (
     TenantNotAllowed,
     TenantOwnedMixin,
     TenantRequired,
+    TenantStatus,
 )
 
 
@@ -260,11 +261,49 @@ def test_a_company_selected_brings_its_branches_and_writes_stay_in_it():
     store = MemoryRepository(
         Sale(tenant_id="acme-norte"), Sale(tenant_id="acme-sur-1"), Sale(tenant_id="globex")
     )
-    with tenancy.with_tenant("acme"), tenancy.isolated():
+    with tenancy.with_tenant("acme", branches=True), tenancy.isolated():
         assert store.count(Sale, Criteria()).value == 2
         written = Sale()
         store.save(written)
     assert written.tenant_id == "acme"
+    with tenancy.with_tenant("acme"), tenancy.isolated():  # what the code names is exact
+        assert store.count(Sale, Criteria()).value == 1
+
+
+def test_a_suspended_branch_never_blocks_its_company_and_takes_its_own_branches_out():
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme"),
+        Tenant("acme-norte", parent="acme"),
+        Tenant("acme-sur", parent="acme", status=TenantStatus.SUSPENDED),
+        Tenant("acme-sur-1", parent="acme-sur"),
+    )
+    bus = _where_bus(
+        Tenancy(
+            memberships=InMemoryMemberships({"ana": ["acme"]}),
+            catalog=catalog,
+            hierarchy=True,
+        )
+    )
+    with bus.context({"user_id": "ana", "tenant_id": "acme"}, kind=EntrypointKind.REST):
+        assert set(bus(CommandWhere(), ResponseWhere).selected) == {"acme", "acme-norte"}
+
+
+def test_a_run_per_tenant_processes_each_tenant_once_under_a_hierarchy():
+    """The code names each tenant exactly: a company's run never reaches its branches, which
+    run on their own — no record processed twice."""
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme"), Tenant("acme-norte", parent="acme"), Tenant("acme-sur", parent="acme")
+    )
+    tenancy = Tenancy(catalog=catalog, hierarchy=True)
+    store = MemoryRepository(
+        *(Sale(tenant_id=one) for one in ("acme", "acme-norte", "acme-sur"))
+    )
+
+    def pending() -> int:
+        with tenancy.isolated():
+            return store.count(Sale, Criteria()).value
+
+    assert tenancy.each(pending) == {"acme": 1, "acme-norte": 1, "acme-sur": 1}
 
 
 # the settings of a tenant ---------------------------------------------------------------
@@ -431,3 +470,19 @@ def test_entity_reads_read_the_active_customer_s_database_through_the_routed_rep
     with pytest.raises(TenantNotAllowed):
         with bus.context({"tenant_id": "initech"}):
             repositories.of("initech")
+
+
+def test_a_resource_is_never_built_for_a_tenant_the_catalog_does_not_serve():
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme"), Tenant("globex", status=TenantStatus.SUSPENDED)
+    )
+    tenancy = Tenancy(catalog=catalog)
+    clients = tenancy.per_tenant(lambda t: Client(t.id))
+    with pytest.raises(TenantNotAllowed, match="suspended"):
+        clients.of("globex")
+    with pytest.raises(TenantNotAllowed, match="unknown"):
+        clients.of("initech")
+    from sincpro_framework.exceptions import ProgrammingError
+
+    with pytest.raises(ProgrammingError):
+        tenancy.per_tenant(lambda t: Client(t.id), max_tenants=0)

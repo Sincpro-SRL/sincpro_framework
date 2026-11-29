@@ -5,6 +5,7 @@ tenant it belongs under.
     catalog.get("acme")            ->  Tenant(id="acme", status=TenantStatus.ACTIVE)
     catalog.ids()                  ->  ["acme", "globex"]       the active ones
     catalog.children("acme")       ->  ["acme-norte", "acme-sur"]
+    catalog.descendants("acme")    ->  [Tenant("acme-norte"), Tenant("acme-sur"), …]   any depth
 
 A port: a table, an Odoo of its own or a control plane answers it with its own adapter;
 `InMemoryTenantCatalog` and `DatabaseTenantCatalog` ship.
@@ -66,6 +67,22 @@ class TenantCatalog(ABC):
     def children(self, tenant_id: str) -> list[str]:
         """The tenants directly under `tenant_id` — none for a catalog with no hierarchy."""
         return []
+
+    def descendants(self, tenant_id: str) -> list[Tenant]:
+        """Every tenant under `tenant_id`, at any depth and in any status — by `children` and
+        `get` here; a catalog that can answer the whole subtree at once overrides it."""
+        found: list[Tenant] = []
+        pending = [tenant_id]
+        walked = {tenant_id}
+        while pending:
+            for child in self.children(pending.pop()):
+                record = self.get(child)
+                if child in walked or record is None:
+                    continue
+                walked.add(child)
+                found.append(record)
+                pending.append(child)
+        return found
 
     def put(self, tenant: Tenant) -> None:
         """Adds the tenant, or replaces the one of the same id — a status change included. A

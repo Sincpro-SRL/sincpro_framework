@@ -93,8 +93,8 @@ same code behind each door.
 | **isolation** | reads narrowed to the selected tenants, new records stamped with the active one, a write outside *not found* | `@tenancy.isolated` | `with self.tenancy.isolated():` · `self.tenancy.repository(repo)` · `self.tenancy.criteria(X, c)` |
 | **a tenant required** | refused before it runs without an active tenant; nothing filtered | `@tenancy.required` | `with self.tenancy.required():` |
 | **crossing tenants** | the isolation off, by name, logged | `@tenancy.without_tenant(reason=...)` | `with self.tenancy.without_tenant(reason=...):` |
-| **switching tenant** | another tenant, or a sub-selection, validated | — | `with self.tenancy.with_tenant(t):` · `with_tenants([...])` |
-| **every tenant** | once per active tenant of the catalog, each in its own | `@tenancy.each_tenant(concurrency=N)` | `self.tenancy.each(run, concurrency=N)` |
+| **switching tenant** | another tenant, or a sub-selection — exact, or with its branches | — | `with self.tenancy.with_tenant(t):` · `with_tenants([...], branches=True)` |
+| **every tenant** | once per active tenant of the catalog, each in its own — several at once each in a transaction of its own | `@tenancy.each_tenant(concurrency=N)` | `self.tenancy.each(run, concurrency=N)` |
 | **a resource per tenant** | the active tenant's database, Odoo, client | — | `tenancy.per_tenant(build).current` · `.of(t)` · `.routed()` |
 | **the tenant's settings** | how the active tenant is configured, typed | — | `self.tenancy.settings(Shape, section)` |
 | **who may** | asked without raising | — | `allows(t)` · `allowed` · `active` · `selected` · `tenant()` |
@@ -179,9 +179,20 @@ catalog.put(Tenant("acme-sur", parent="acme"))
 tenancy = Tenancy(memberships=..., catalog=catalog, hierarchy=True)
 ```
 
-Selecting `acme` selects `acme-sur` with it — reads see both, writes go to the active one; a
-member of `acme` may select `acme-sur`. `MembershipRoles(memberships, catalog)` gives auth the
-member's role, a branch inheriting its company's.
+What a caller selects is widened: choosing `acme` selects its active branches with it — reads
+see them all, writes go to the active one — and a member of `acme` may select `acme-sur`. A
+suspended branch never blocks its company: it is left out, with what hangs from it. What the
+code names is exact — a run per tenant (`each`) never processes a branch twice — and asks for
+the subtree when it wants it:
+
+```python
+with self.tenancy.with_tenant("acme", branches=True):    # acme and its active branches
+    ...
+```
+
+The catalog answers the subtree in one statement (`DatabaseTenantCatalog.descendants`, a
+recursive CTE). `MembershipRoles(memberships, catalog)` gives auth the member's role, a branch
+inheriting its company's.
 
 ## The settings of a tenant
 

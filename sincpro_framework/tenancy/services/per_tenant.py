@@ -9,8 +9,9 @@ bucket or client, built from where the catalog says its data lives (`Tenant.plac
 
 Context: one instance per tenant and placement, the least recently used let go past
 `max_tenants` (closed with `close`). A placement that changed builds anew on the next call; a
-tenant suspended never reaches here — resolution refuses it first. Nothing about who belongs
-where is held: only the resources.
+tenant the catalog does not hold active is refused. Nothing about who belongs where is held:
+only the resources. `close` may meet a resource another thread is still using — a `Database`'s
+`engine.dispose()` lets the connections in use finish; a client's own close should tolerate it.
 """
 
 import json
@@ -20,6 +21,7 @@ from collections.abc import Callable
 from typing import Any, cast
 
 from sincpro_framework.context import use_context
+from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.tenancy.domain.catalog import Tenant
 from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed, TenantRequired
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
@@ -56,6 +58,10 @@ class PerTenant[T]:
         max_tenants: int = 256,
         close: Callable[[T], Any] | None = None,
     ) -> None:
+        if max_tenants < 1:
+            raise ProgrammingError(
+                f"per_tenant holds at least one tenant's resource, not {max_tenants}"
+            )
         self._build = build
         self._resolution = resolution
         self.max_tenants = max_tenants
@@ -74,8 +80,9 @@ class PerTenant[T]:
         """`tenant`'s resource — built from its record the first time, again when its placement
         changed."""
         record = self._resolution.record_of(use_context(), tenant)
-        if record is None and self._resolution.catalog is not None:
-            raise TenantNotAllowed(f"the tenant {tenant!r} is unknown")
+        if self._resolution.catalog is not None and (record is None or not record.is_active):
+            state = "unknown" if record is None else record.status.value
+            raise TenantNotAllowed(f"the tenant {tenant!r} is {state}")
         record = record or Tenant(tenant)
         placed = json.dumps(dict(record.placement), sort_keys=True, default=str)
         with self._lock:

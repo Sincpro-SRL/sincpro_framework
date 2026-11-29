@@ -46,6 +46,8 @@ class MemoryUnit:
     """One block of `context()`: the records as they were before it, the ones it saved, the rows it
     holds and what waits for its end."""
 
+    thread: int = field(default_factory=threading.get_ident)
+    """The thread that opened the block — the only one that joins it."""
     before: dict[Key, Any] = field(default_factory=dict)
     saved: set[Key] = field(default_factory=set)
     claimed: set[Key] = field(default_factory=set)

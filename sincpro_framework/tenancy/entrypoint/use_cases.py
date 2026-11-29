@@ -73,7 +73,8 @@ class ResponseTenants(DataTransferObject):
 
 class PutTenant(DataTransferObject):
     """A tenant added, or changed in what this names — a suspension names its status alone and
-    keeps where its data lives and how it is configured."""
+    keeps where its data lives and how it is configured; a field named as null is cleared (a
+    branch moved to the top with `parent=None`)."""
 
     id: str
     name: str | None = None
@@ -155,7 +156,13 @@ class TenantUseCases(Feature):
     def put_tenant(self, dto: PutTenant) -> ResponseTenant:
         catalog = self._catalog()
         held = catalog.get(dto.id) or Tenant(dto.id)
-        named = dto.model_dump(exclude={"id"}, exclude_none=True)
+        named = dto.model_dump(exclude={"id"}, exclude_unset=True)
+        cleared = {"name": "", "placement": {}, "settings": {}}
+        named = {
+            key: cleared.get(key) if value is None else value
+            for key, value in named.items()
+            if value is not None or key != "status"
+        }
         tenant = replace(held, **named)
         catalog.put(tenant)
         return ResponseTenant.of(tenant)

@@ -65,6 +65,20 @@ class TenantCatalogContract:
         assert sorted(catalog.children("acme")) == ["acme-norte", "acme-sur"]
         assert catalog.children("acme-norte") == []
 
+    def test_descendants_are_every_tenant_under_one_at_any_depth(self) -> None:
+        """Whatever their status — which of them to serve is tenancy's to decide."""
+        catalog = self.make_catalog()
+        catalog.put(Tenant("acme"))
+        catalog.put(Tenant("acme-sur", parent="acme", status=TenantStatus.SUSPENDED))
+        catalog.put(Tenant("acme-sur-1", parent="acme-sur"))
+        catalog.put(Tenant("globex"))
+        found = {one.id: one.status for one in catalog.descendants("acme")}
+        assert found == {
+            "acme-sur": TenantStatus.SUSPENDED,
+            "acme-sur-1": TenantStatus.ACTIVE,
+        }
+        assert catalog.descendants("globex") == []
+
     def test_a_status_change_replaces_the_tenant(self) -> None:
         catalog = self.make_catalog()
         catalog.put(Tenant("acme"))

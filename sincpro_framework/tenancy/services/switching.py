@@ -17,10 +17,14 @@ from sincpro_framework.tenancy.services.resolution import Resolution
 
 @contextmanager
 def working_in(
-    resolution: Resolution, tenants: Iterable[str], active: str | None = None
+    resolution: Resolution,
+    tenants: Iterable[str],
+    active: str | None = None,
+    branches: bool = False,
 ) -> Generator[TenantContext]:
-    """The block works in `tenants`, writing to `active` — the only one when one is named."""
-    selected = list(dict.fromkeys(tenants))
+    """The block works in `tenants`, writing to `active` — the only one when one is named —, and
+    in the active branches under them when `branches` asks."""
+    selected = list(resolution.with_branches(tenants) if branches else dict.fromkeys(tenants))
     if active is None and len(selected) == 1:
         active = selected[0]
     values = {ContextKey.TENANT_IDS: selected, ContextKey.TENANT_ID: active}

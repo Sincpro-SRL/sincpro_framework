@@ -10,7 +10,11 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
     tenant_table,
 )
 from sincpro_framework.runtime.testing import MembershipsContract, TenantCatalogContract
-from sincpro_framework.tenancy import InMemoryMemberships, InMemoryTenantCatalog
+from sincpro_framework.tenancy import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
+    TenantCatalog,
+)
 from tests.data_layer.orm.engines import ENGINES, fresh
 
 tables = MetaData()
@@ -46,3 +50,16 @@ class TestDatabaseMemberships(MembershipsContract):
 
     def make_memberships(self):
         return DatabaseMemberships(fresh(self.url, tables), members)
+
+
+class ChildrenOnly(InMemoryTenantCatalog):
+    """A catalog of the project's own that answers `children` and leaves `descendants` to the
+    port's walk."""
+
+    def descendants(self, tenant_id):
+        return TenantCatalog.descendants(self, tenant_id)
+
+
+class TestACatalogThatOnlyKnowsChildren(TenantCatalogContract):
+    def make_catalog(self):
+        return ChildrenOnly()
