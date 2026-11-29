@@ -1,0 +1,74 @@
+"""`TenantCatalogContract` and `MembershipsContract`: what every catalog and every memberships of
+tenancy must do — a project answering them its own way (an identity provider's organizations,
+an Odoo's companies, a control plane) proves it by inheriting the class.
+
+    class TestOurCatalog(TenantCatalogContract):
+        def make_catalog(self) -> TenantCatalog:
+            return OurCatalog(...)          new and empty for each test
+
+"""
+
+from sincpro_framework.tenancy import Memberships, Tenant, TenantCatalog, TenantStatus
+
+
+class TenantCatalogContract:
+    """Inherit, answer `make_catalog` with a new, empty catalog, and run with pytest."""
+
+    def make_catalog(self) -> TenantCatalog:
+        """Answer a new, empty catalog."""
+        raise NotImplementedError("answer a new, empty TenantCatalog")
+
+    def test_a_tenant_put_is_found_with_its_status(self) -> None:
+        catalog = self.make_catalog()
+        catalog.put(Tenant("acme", "Acme"))
+        found = catalog.get("acme")
+        assert found is not None and (found.name, found.status) == (
+            "Acme",
+            TenantStatus.ACTIVE,
+        )
+        assert catalog.get("nobody") is None
+
+    def test_ids_answer_the_tenants_of_one_status_only(self) -> None:
+        """What a job run per tenant iterates: the active ones, never a suspended one."""
+        catalog = self.make_catalog()
+        catalog.put(Tenant("acme"))
+        catalog.put(Tenant("globex", status=TenantStatus.SUSPENDED))
+        assert catalog.ids() == ["acme"]
+        assert catalog.ids(TenantStatus.SUSPENDED) == ["globex"]
+
+    def test_a_status_change_replaces_the_tenant(self) -> None:
+        catalog = self.make_catalog()
+        catalog.put(Tenant("acme"))
+        catalog.put(Tenant("acme", status=TenantStatus.OFFBOARDED))
+        found = catalog.get("acme")
+        assert found is not None and found.status is TenantStatus.OFFBOARDED
+        assert catalog.ids() == []
+
+
+class MembershipsContract:
+    """Inherit, answer `make_memberships` with new, empty memberships, and run with pytest."""
+
+    def make_memberships(self) -> Memberships:
+        """Answer new, empty memberships."""
+        raise NotImplementedError("answer new, empty Memberships")
+
+    def test_a_subject_belongs_where_it_joined_with_its_role(self) -> None:
+        memberships = self.make_memberships()
+        memberships.join("ana", "acme", "admin")
+        memberships.join("ana", "globex")
+        held = memberships.tenants_of("ana")
+        assert {tenant: one.role for tenant, one in held.items()} == {
+            "acme": "admin",
+            "globex": None,
+        }
+        assert memberships.tenants_of("bea") == {}
+
+    def test_joining_again_changes_the_role_and_leaving_ends_it(self) -> None:
+        memberships = self.make_memberships()
+        memberships.join("ana", "acme", "member")
+        memberships.join("ana", "acme", "admin")
+        assert memberships.members_of("acme") == {"ana": "admin"}
+        memberships.leave("ana", "acme")
+        memberships.leave("ana", "never-joined")
+        assert memberships.tenants_of("ana") == {}
+        assert memberships.members_of("acme") == {}

@@ -34,6 +34,21 @@ the same use case of `tenancy/services`:
 | once per tenant | `@tenancy.each_tenant` (answers nothing) · `self.tenancy.each(run)` |
 | may the caller? | `self.tenancy.allows(t)` |
 
+## Where it goes
+
+```text
+infrastructure/tenancy.py       tenancy = Tenancy(...); tenancy.discriminator(Invoice)
+infrastructure/dependencies.py  tenancy: Tenancy            (typing of self.tenancy)
+infrastructure/framework.py     auth.on(bus); tenancy.on(bus)   before the bus is built
+services/*.py                   @bus.feature(Cmd) + @tenancy.isolated
+```
+
+The tenant arrives in the context: a frontend sends it in `sincpro-context`, a service in
+`baggage`, auth binds the token's, a queue's message carries it, the code opens
+`with self.tenancy.with_tenant(t)`. A caller's tenant is validated against its memberships; the
+code's is the code's decision — in a test, `bus.context({...}, kind=EntrypointKind.REST)` plays a
+caller. A project's own port proves itself with `MembershipsContract` / `TenantCatalogContract`.
+
 ## Rules
 
 - **Never filter by tenant by hand** with a value of the DTO: it is forgeable, and a forgotten
@@ -43,6 +58,9 @@ the same use case of `tenancy/services`:
 - **The tenant travels, the isolation does not.** Each bus declares its own.
 - **Another tenant's record is not found** (`AggregateNotFound`), never "forbidden".
 - **Tables**: `*tenant_columns()`, `unique_per_tenant("number")`, `tenant_foreign_key(...)`.
+- **Never `without_tenant` to silence `TenantRequired`**: name the tenant, or
+  `when_missing=WhenMissing.SHARED` for what is public.
+- **No bare `threading.Thread`** inside an isolated use case: `ContextExecutor` carries it.
 - **Global query filters of any kind** are `DataFilter`s: `DataFilters.applied(...)` for a block,
   `Database(filters=...)` for every read of a store, `DataFilters.disabled(name)`.
 

@@ -84,6 +84,37 @@ class ConsolidatedReport(ApplicationService): ...
 class NightlyDunning(ApplicationService): ...                 # once per tenant, each isolated
 ```
 
+## Where it goes in a service
+
+The same places auth takes, and nothing in the database:
+
+```text
+domains/billing/
+  infrastructure/
+    tenancy.py         tenancy = Tenancy(memberships=..., catalog=...); tenancy.discriminator(Invoice)
+    dependencies.py    BillingDependencyContextType: tenancy: Tenancy      (typing only)
+    framework.py       auth.on(billing); tenancy.on(billing)               before the bus is built
+  services/
+    issue_invoice.py   @billing.feature(CommandIssueInvoice) + @tenancy.isolated
+```
+
+`tenancy.on(bus)` injects `self.tenancy`; declaring `tenancy: Tenancy` in the dependency context
+types it. A hook, an interceptor or an adapter reads the tenant with `use_context()` and inherits
+the isolation of the use case it runs in.
+
+## How the tenant arrives
+
+| Who | How |
+|---|---|
+| a frontend | its tenant selector writes `tenant_id` (or `tenant_ids`) in the `sincpro-context` header it sends back — the context `to_client()` gave it |
+| a service | `baggage: tenant_id=acme`, or the whole context through `remote_execution` |
+| a token | auth binds the identity's tenant (`ClaimMapping(tenant="org_id")`) |
+| a queue | the producer's context in the message's headers; an event names its own tenant |
+| the code | `with self.tenancy.with_tenant(t):`, `bus.context({"tenant_id": t})` |
+
+What a caller sends is validated against its memberships at the entrance; what the code says is
+the code's decision.
+
 ## The rules
 
 | Rule | What it means |
@@ -98,6 +129,35 @@ class NightlyDunning(ApplicationService): ...                 # once per tenant,
 | **The caller is judged, the code decides** | a tenant a caller sends through a wire (HTTP, a queue, a remote bus) is validated against its memberships — an anonymous caller names none; a tenant the code sets (`with_tenant`, `bus.context` in code) is the code's decision |
 | **Validated once per execution, cached never across** | a nested call in the same tenants is not validated again; a member taken out of a tenant, or a tenant suspended, is refused from the next request on |
 | **Only a new record is stamped** | editing a shared record inside a tenant never moves it into that tenant |
+
+## Testing
+
+```python
+with billing.context({"user_id": "ana", "tenant_id": "acme"}, kind=EntrypointKind.REST):
+    billing(QueryListInvoices())                  # validated as a request would be
+
+with tenancy.with_tenant("acme"), tenancy.isolated():
+    repository.save(Invoice(...))                 # arranging data of one tenant
+```
+
+`bus.context(...)` in a test is the code speaking: pass `kind=EntrypointKind.REST` to play a
+caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheriting
+`MembershipsContract` / `TenantCatalogContract` (`sincpro_framework.runtime.testing`).
+
+## Mistakes an agent makes
+
+- **Filtering by tenant by hand** with a value of the DTO: forgeable, and the read it forgets
+  leaks. Declare `@tenancy.isolated`, or write it out with `self.tenancy.criteria(...)`.
+- **A `tenant_id` field with no declaration**, expecting it filtered. Nothing is by convention:
+  `tenancy.discriminator(Invoice)` or `TenantOwnedMixin`.
+- **`without_tenant` to "fix" a `TenantRequired`.** It reads every tenant; name the tenant, or
+  use `when_missing=WhenMissing.SHARED` for what is public.
+- **`@tenancy.each_tenant` on a use case that answers something.** It answers nothing; an answer
+  per tenant is `self.tenancy.each(run)`.
+- **A bare `threading.Thread` inside an isolated use case.** It starts with no context, so with no
+  isolation: `ContextExecutor` / `ContextThread`.
+- **Expecting another service to be isolated because this one is.** The tenant travels; each bus
+  declares its own isolation.
 
 ## The rest of the framework
 
