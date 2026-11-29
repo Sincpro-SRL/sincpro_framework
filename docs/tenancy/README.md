@@ -1,88 +1,35 @@
 # Tenancy — many customers, one service, none seeing another
 
-`sincpro_framework.tenancy` decides, use case by use case, which tenant's data each one reads and
-writes: a customer, a company, an organization. It is opt-in and stands alone — a bus without it
-reads `tenant_id` from its context as always — and the database knows nothing of tenants.
+`sincpro_framework.tenancy` serves many tenants — customers, companies, organizations — from one
+service: which tenant a call works in, who may name it, what each use case reads and writes, and
+where each tenant's data lives. It is opt-in and stands alone: a bus without it reads `tenant_id`
+from its context as always, and a project with a multi-tenancy of its own keeps it.
 
 ## What it is
 
 | Idea | What it says | Where it lives |
 |---|---|---|
 | **Tenant context** | the tenants an execution works in | the execution context: `tenant_id` (active), `tenant_ids` (selected); allowed by `Memberships` |
+| **Identification** | where the tenant comes from when the context names none | `TenantIdentifier`s: a header, a subdomain, the deployment, a project's own |
 | **Tenant discriminator** | the field that partitions an aggregate | declared: `tenancy.discriminator(Invoice)`, or the `TenantOwnedMixin` recipe |
 | **Isolation** | reads narrowed, new records stamped, writes outside *not found* | the execution context, applied by the use case that asks for it |
+| **Placement** | where a tenant's data lives — its database, its Odoo | `Tenant.placement`, read by `tenancy.per_tenant(build)` |
 
 | Set | Key | Meaning | Who says it |
 |---|---|---|---|
-| active | `tenant_id` | where a write goes | the caller, validated |
-| selected | `tenant_ids` | what a read sees (`IN`) | the caller, validated |
+| active | `tenant_id` | where a write goes | the caller or an identifier, validated |
+| selected | `tenant_ids` | what a read sees (`IN`) | the caller, validated; a company's branches with it |
 | allowed | — | what the caller may select | `Memberships` — or anything, for whom `cross_tenant` says |
 
-## The use cases, and their doors
+## The modes
 
-Every behaviour is **one use case** in `tenancy/services`. A decorator declares it for a whole
-use case of the bus; a `with` runs it for a block; `self.tenancy` reaches it from a handler. The
-same use case is behind each door, so it answers the same way whichever door it came by.
-
-| Use case | What it does | On a use case | In a block, or asked |
-|---|---|---|---|
-| **isolation** | reads narrowed to the selected tenants, new records stamped with the active one, a write outside *not found* | `@tenancy.isolated` | `with self.tenancy.isolated():` · `self.tenancy.repository(repo)` · `self.tenancy.criteria(X, c)` |
-| **a tenant required** | refused before it runs without an active tenant; nothing filtered | `@tenancy.required` | `with self.tenancy.required():` |
-| **crossing tenants** | the isolation off, by name, logged | `@tenancy.without_tenant(reason=...)` | `with self.tenancy.without_tenant(reason=...):` |
-| **switching tenant** | another tenant, or a sub-selection, validated | — | `with self.tenancy.with_tenant(t):` · `with self.tenancy.with_tenants([...]):` |
-| **every tenant** | once per active tenant of the catalog, each in its own | `@tenancy.each_tenant` | `self.tenancy.each(run)` |
-| **who may** | asked without raising | — | `self.tenancy.allows(t)` · `.allowed` · `.active` · `.selected` · `.tenant()` |
-
-What an isolated use case does with **no tenant** is said with `when_missing` — the tenancy side
-of auth's `when_denied`:
-
-| `WhenMissing` | No tenant named |
-|---|---|
-| `RAISE` (default) | `TenantRequired` |
-| `SKIP` | the use case does not run and answers `None` — an optional step (a use case only: a block cannot skip its own body) |
-| `SHARED` | only what belongs to no tenant is read; a new record belongs to none — a public catalog |
-
-## How it is used
-
-```python
-# infrastructure/ — once
-tenancy = Tenancy(memberships=..., catalog=..., cross_tenant=lambda: auth.allows(P.SUPPORT))
-tenancy.discriminator(Invoice, field="company_id")
-tenancy.shared(Currency)
-tenancy.on(billing)                  # or on(billing, isolated=True): isolated unless said
-
-# services/ — the use case decides
-@billing.feature(CommandIssueInvoice)
-@tenancy.isolated
-class IssueInvoice(Feature): ...                     # stamped; reads only its tenant
-
-@billing.feature([QueryGetInvoice, QueryListInvoices])
-@tenancy.isolated
-class InvoiceReads(EntityReads[Invoice]): ...         # Get, Search, Edit… nothing overridden
-
-class OverdueInvoices(Feature):
-    def execute(self, dto):
-        rates = self.repository.fetch_all(ExchangeRate)        # not isolated
-        with self.tenancy.isolated():                          # the tenant's only
-            return self.repository.fetch_all(Invoice, overdue)
-
-class InvoiceTotals(Feature):                                  # no magic: the condition in sight
-    def execute(self, dto):
-        return self.repository.measures(Invoice, self.tenancy.criteria(Invoice, dto.criteria), …)
-
-class VoidInvoice(Feature):                                    # one repository isolated, not another
-    def execute(self, dto):
-        invoices = self.tenancy.repository(self.repository)
-        invoice = invoices.get(Invoice, dto.id)                # another tenant's → None
-        ...
-
-@tenancy.without_tenant(reason="consolidated report")         # auth decides who may
-class ConsolidatedReport(ApplicationService): ...
-
-@tenancy.each_tenant
-@tenancy.isolated
-class NightlyDunning(ApplicationService): ...                 # once per tenant, each isolated
-```
+| Mode | What it is | How |
+|---|---|---|
+| **pool** | every tenant in the same tables, told apart by a field | `@tenancy.isolated` over a declared discriminator |
+| **silo** | each tenant its own database, schema, Odoo or bucket | `tenancy.per_tenant(build)` — `.routed()` behind the bus's `repository` |
+| **bridge** | pooled tenants and siloed ones in one service | `per_tenant(build)` whose `build` answers the shared resource or a tenant's own |
+| **one deployment per customer** | the whole deployment is one tenant | `Tenancy(identifiers=[ByDeployment()])` |
+| **hierarchy** | a company and its branches, a reseller and its customers | `Tenant.parent` + `Tenancy(hierarchy=True)` |
 
 ## Where it goes in a service
 
@@ -91,11 +38,23 @@ The same places auth takes, and nothing in the database:
 ```text
 domains/billing/
   infrastructure/
-    tenancy.py         tenancy = Tenancy(memberships=..., catalog=...); tenancy.discriminator(Invoice)
+    tenancy.py         tenancy = Tenancy(...); tenancy.discriminator(Invoice)
     dependencies.py    BillingDependencyContextType: tenancy: Tenancy      (typing only)
     framework.py       auth.on(billing); tenancy.on(billing)               before the bus is built
   services/
     issue_invoice.py   @billing.feature(CommandIssueInvoice) + @tenancy.isolated
+```
+
+```python
+tenancy = Tenancy(
+    memberships=DatabaseMemberships(database, membership_table("membership", metadata)),
+    catalog=DatabaseTenantCatalog(database, tenant_table("tenant", metadata)),
+    identifiers=[ByHeader(), BySubdomain("app.sincpro.com")],
+    cross_tenant=lambda: auth.allows(Platform.SUPPORT),
+)
+tenancy.discriminator(Invoice, field="company_id")
+tenancy.shared(Currency)
+tenancy.on(billing)                  # or on(billing, isolated=True): isolated unless said
 ```
 
 `tenancy.on(bus)` injects `self.tenancy`; declaring `tenancy: Tenancy` in the dependency context
@@ -104,16 +63,147 @@ the isolation of the use case it runs in.
 
 ## How the tenant arrives
 
+First what the context already names, then the identifiers in order:
+
 | Who | How |
 |---|---|
-| a frontend | its tenant selector writes `tenant_id` (or `tenant_ids`) in the `sincpro-context` header it sends back — the context `to_client()` gave it |
+| a frontend | its tenant selector writes `tenant_id` (or `tenant_ids`) in the `sincpro-context` header it sends back — what `to_client()` gave it |
 | a service | `baggage: tenant_id=acme`, or the whole context through `remote_execution` |
 | a token | auth binds the identity's tenant (`ClaimMapping(tenant="org_id")`) |
 | a queue | the producer's context in the message's headers; an event names its own tenant |
 | the code | `with self.tenancy.with_tenant(t):`, `bus.context({"tenant_id": t})` |
+| a header | `ByHeader("x-tenant-id")` — a mobile app, a script, a partner's integration |
+| a domain | `BySubdomain("app.sincpro.com")`, `ByHost(r"(?P<tenant>…)\.example\.com")` |
+| the deployment | `ByDeployment()` — `TENANT`, or `tenant` in `OTEL_RESOURCE_ATTRIBUTES` |
+| anything else | a `TenantIdentifier` of the project's own: `identify() -> str \| None` |
 
-What a caller sends is validated against its memberships at the entrance; what the code says is
-the code's decision.
+Identifiers read `security.credentials` — what arrived with the call, on every wire (REST,
+FastAPI, JSON-RPC, gRPC, MCP, a queue, the remote bus), whether or not anything guards the bus.
+What a caller sends — the context or a header — is validated against its memberships; what the
+code says and the deployment's tenant are decisions, not claims.
+
+## The use cases, and their doors
+
+Every behaviour is **one use case** in `tenancy/services`. A decorator declares it for a whole
+use case of the bus; a `with` runs it for a block; `self.tenancy` reaches it from a handler — the
+same code behind each door.
+
+| Use case | What it does | On a use case | In a block, or asked |
+|---|---|---|---|
+| **isolation** | reads narrowed to the selected tenants, new records stamped with the active one, a write outside *not found* | `@tenancy.isolated` | `with self.tenancy.isolated():` · `self.tenancy.repository(repo)` · `self.tenancy.criteria(X, c)` |
+| **a tenant required** | refused before it runs without an active tenant; nothing filtered | `@tenancy.required` | `with self.tenancy.required():` |
+| **crossing tenants** | the isolation off, by name, logged | `@tenancy.without_tenant(reason=...)` | `with self.tenancy.without_tenant(reason=...):` |
+| **switching tenant** | another tenant, or a sub-selection, validated | — | `with self.tenancy.with_tenant(t):` · `with_tenants([...])` |
+| **every tenant** | once per active tenant of the catalog, each in its own | `@tenancy.each_tenant(concurrency=N)` | `self.tenancy.each(run, concurrency=N)` |
+| **a resource per tenant** | the active tenant's database, Odoo, client | — | `tenancy.per_tenant(build).current` · `.of(t)` · `.routed()` |
+| **the tenant's settings** | how the active tenant is configured, typed | — | `self.tenancy.settings(Shape, section)` |
+| **who may** | asked without raising | — | `allows(t)` · `allowed` · `active` · `selected` · `tenant()` |
+
+What an isolated use case does with **no tenant** is `when_missing` — auth's `when_denied`, for
+tenants:
+
+| `WhenMissing` | No tenant named |
+|---|---|
+| `RAISE` (default) | `TenantRequired` |
+| `SKIP` | the use case does not run and answers `None` — an optional step (a use case only: a block cannot skip its own body) |
+| `SHARED` | only what belongs to no tenant is read; a new record belongs to none — a public catalog |
+
+```python
+@billing.feature(CommandIssueInvoice)
+@tenancy.isolated
+class IssueInvoice(Feature): ...                       # stamped; reads only its tenant
+
+@billing.feature([QueryGetInvoice, QueryListInvoices])
+@tenancy.isolated
+class InvoiceReads(EntityReads[Invoice]): ...           # Get, Search, Edit… nothing overridden
+
+class OverdueInvoices(Feature):
+    def execute(self, dto):
+        rates = self.repository.fetch_all(ExchangeRate)      # not isolated
+        with self.tenancy.isolated():                        # the tenant's only
+            return self.repository.fetch_all(Invoice, overdue)
+
+class InvoiceTotals(Feature):                                # the condition in sight
+    def execute(self, dto):
+        criteria = self.tenancy.criteria(Invoice, dto.criteria)
+        return self.repository.measures(Invoice, criteria, total=("sum", "total"))
+
+@tenancy.without_tenant(reason="consolidated report")       # auth decides who may
+class ConsolidatedReport(ApplicationService): ...
+
+@tenancy.each_tenant(concurrency=8)
+@tenancy.isolated
+class NightlyDunning(ApplicationService): ...               # every customer, eight at once
+```
+
+## A resource per tenant — the silo and the bridge
+
+```python
+def repository_of(tenant: Tenant) -> Repository:
+    return Repository(Database(tenant.placement["url"]))
+
+repositories = tenancy.per_tenant(repository_of, max_tenants=128)
+billing.add_dependency("repository", repositories.routed())   # the use cases do not change
+
+odoo = tenancy.per_tenant(lambda t: OdooClient(**t.placement), close=OdooClient.close)
+odoo.current.search_read(...)                                 # the active tenant's Odoo
+```
+
+A schema per tenant is the same `build`, one database each with SQLAlchemy's schema map:
+
+```python
+def schema_of(tenant: Tenant) -> Repository:
+    schema = {"schema_translate_map": {None: tenant.placement["schema"]}}
+    return Repository(Database(url, execution_options=schema, pool_size=2))
+```
+
+One instance per tenant and placement: a placement the catalog changed builds anew on the next
+call, and the least recently used is let go past `max_tenants` (closed with `close`). A bridge is
+a `build` that answers the shared repository for a pooled tenant and its own for a siloed one.
+Migrating every tenant's database is a run per tenant:
+
+```python
+def migrate() -> None:
+    chain = ContextMigrations("billing", Path("domains/billing/entrypoints/migrations"))
+    chain.store("main", AlembicEngine(billing_tables, repositories.current.database))
+    Migrations([chain]).upgrade()
+
+tenancy.each(migrate)                                         # every active tenant
+```
+
+## A company and its branches
+
+```python
+catalog.put(Tenant("acme"))
+catalog.put(Tenant("acme-sur", parent="acme"))
+tenancy = Tenancy(memberships=..., catalog=catalog, hierarchy=True)
+```
+
+Selecting `acme` selects `acme-sur` with it — reads see both, writes go to the active one; a
+member of `acme` may select `acme-sur`. `MembershipRoles(memberships, catalog)` gives auth the
+member's role, a branch inheriting its company's.
+
+## The settings of a tenant
+
+```python
+class InvoicingSettings(DataTransferObject):
+    series: str = "F"
+    copies: int = 1
+
+self.tenancy.settings(InvoicingSettings, "invoicing").series   # from Tenant.settings, typed
+```
+
+Defaults where the tenant says nothing. What a tenant is *entitled* to — a plan's features — is
+auth's (`GrantStore.entitle`); how it is *configured* is here.
+
+## A member's role is its role in auth
+
+```python
+GrantResolver(grant_catalog, MembershipRoles(tenancy.memberships, tenancy.catalog))
+```
+
+Who belongs where, and with which role, is written once — in the memberships — and auth reads
+the role of the tenant the identity acts in.
 
 ## The rules
 
@@ -122,13 +212,39 @@ the code's decision.
 | **The nearest declaration wins** | an isolated use case calling one `without_tenant` → that one reads every tenant; a crossing one calling an isolated one → that one is isolated |
 | **No declaration inherits** | a use case that declares nothing, called inside an isolated one, is isolated; called alone, tenancy does not touch it — on a bus `isolated=True`, the use cases nobody wrapped are isolated |
 | **The tenant travels; the isolation does not** | another service, a queue, a consumer of events receives `tenant_id`, validated at its entrance; whether it isolates is its own use case's declaration |
-| **Threads and tasks inherit it** | `ContextExecutor`, `ContextThread`, `aio` copy the context; a bare `threading.Thread` does not |
-| **Hooks and interceptors see it** | they run inside the use case |
-| **What is mine and what is not** | another tenant's record is *not found* — never told apart from one that does not exist; a member of several who names none is told to choose |
-| **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other |
-| **The caller is judged, the code decides** | a tenant a caller sends through a wire (HTTP, a queue, a remote bus) is validated against its memberships — an anonymous caller names none; a tenant the code sets (`with_tenant`, `bus.context` in code) is the code's decision |
+| **The caller is judged, the code decides** | a tenant a caller sends — in the context or a header — is validated against its memberships (an anonymous caller names none); what the code sets is the code's decision |
 | **Validated once per execution, cached never across** | a nested call in the same tenants is not validated again; a member taken out of a tenant, or a tenant suspended, is refused from the next request on |
-| **Only a new record is stamped** | editing a shared record inside a tenant never moves it into that tenant |
+| **What is mine and what is not** | another tenant's record is *not found* — never told apart from one that does not exist |
+| **Only a new record is stamped** | editing a shared record inside a tenant never moves it |
+| **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other |
+| **Threads and tasks inherit it** | `ContextExecutor`, `ContextThread`, `aio` copy the context; a bare `threading.Thread` does not |
+
+## The rest of the framework
+
+| Piece | With tenancy |
+|---|---|
+| Repository, `EntityReads`, `Edit`, `Import`, `Export`, a nested Feature, a plain session | read through the isolation the use case asked for ([data filters](../persistence/data-filters.md)); an upsert never takes a key another tenant holds — `text()` is not filtered |
+| Tables | `tenant_columns()`, `unique_per_tenant("number")`, `tenant_foreign_key(...)`; `tenant_table`, `membership_table` — Alembic picks them up |
+| Domain events | an event base that declares `tenant_id` is stamped and filtered; `event_table(..., *tenant_columns())`; the envelope carries the event's own tenant |
+| External keys | `ExternalKey.scope` is the tenant: two tenants importing the same file never collide |
+| Query cache, drafts, `bus.cache`, idempotency, pipeline runs | owned by tenant |
+| Rate limits | `RateLimiter("orders", 100, per=timedelta(minutes=1), by="tenant_id")` — one tenant never spends another's |
+| Observability | `tenant` on every log, span, error and metric series; a crossing is logged with its reason |
+| Auth | `acting_tenant(identity)` for requirements, roles per tenant, entitlements, outgoing credentials; `cross_tenant` is auth's answer, asked by tenancy; `MembershipRoles` |
+
+## Built-in use cases
+
+```python
+class QueryMyTenants(GetTenantContext): ...
+class CommandPutTenant(PutTenant): ...
+
+@accounts.feature([QueryMyTenants, CommandPutTenant])
+class Tenants(TenantUseCases): ...
+```
+
+`GetTenantContext` (a frontend's tenant selector), `ListTenants`, `PutTenant` (adds a tenant, or
+changes what it names — a suspension keeps its placement and settings), `ListTenantMembers`,
+`JoinTenant`, `LeaveTenant`.
 
 ## Testing
 
@@ -144,14 +260,26 @@ with tenancy.with_tenant("acme"), tenancy.isolated():
 caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheriting
 `MembershipsContract` / `TenantCatalogContract` (`sincpro_framework.runtime.testing`).
 
+## Extending it
+
+- **Ports.** `TenantIdentifier` (`identify`), `Memberships` (`tenants_of`) and `TenantCatalog`
+  (`get`, `ids`) are the contract; `join`, `leave`, `put`, `children` are optional. An identity
+  provider's organizations, an Odoo's `company_ids`, a control plane — each an adapter.
+- **A rule of the project's own.** `tenancy.discriminator(Project, criteria=lambda tenants: ...)`.
+- **Below it.** `TenantFilter` is a `DataFilter`; `DataFilters.applied(...)` applies any filter to
+  a block, and a store may hold filters of its own.
+- **A multi-tenancy of your own.** Use none of this: the context keys stay.
+
 ## Mistakes an agent makes
 
 - **Filtering by tenant by hand** with a value of the DTO: forgeable, and the read it forgets
   leaks. Declare `@tenancy.isolated`, or write it out with `self.tenancy.criteria(...)`.
 - **A `tenant_id` field with no declaration**, expecting it filtered. Nothing is by convention:
   `tenancy.discriminator(Invoice)` or `TenantOwnedMixin`.
-- **`without_tenant` to "fix" a `TenantRequired`.** It reads every tenant; name the tenant, or
-  use `when_missing=WhenMissing.SHARED` for what is public.
+- **`without_tenant` to "fix" a `TenantRequired`.** It reads every tenant; name the tenant, or use
+  `when_missing=WhenMissing.SHARED` for what is public.
+- **Building a client per call** for a tenant's Odoo or database: `tenancy.per_tenant(build)`
+  holds one per tenant and lets it go.
 - **`@tenancy.each_tenant` on a use case that answers something.** It answers nothing; an answer
   per tenant is `self.tenancy.each(run)`.
 - **A bare `threading.Thread` inside an isolated use case.** It starts with no context, so with no
@@ -159,53 +287,17 @@ caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheri
 - **Expecting another service to be isolated because this one is.** The tenant travels; each bus
   declares its own isolation.
 
-## The rest of the framework
-
-| Piece | With tenancy |
-|---|---|
-| Repository, `EntityReads`, `Edit`, `Import`, `Export`, a nested Feature, a plain session | read through the isolation the use case asked for ([data filters](../persistence/data-filters.md)) — `text()` is not filtered |
-| Tables | `tenant_columns()`, `unique_per_tenant("number")`, `tenant_foreign_key(...)` — Alembic picks them up |
-| Domain events | an event base that declares `tenant_id` is stamped and filtered; `event_table(..., *tenant_columns())`; the envelope carries the event's tenant |
-| External keys | `ExternalKey.scope` is the tenant: two tenants importing the same file never collide; inside a tenant only its keys are read — the shared ones (`""`) with `WhenMissing.SHARED` |
-| Query cache, drafts, `bus.cache`, idempotency, pipeline runs | owned by tenant |
-| Queues, remote buses, gRPC, HTTP | the tenant travels in the context and is validated at the entrance |
-| Observability | `tenant` on every log, span, error and metric series; a crossing is logged with its reason |
-| Auth | `acting_tenant(identity)` for requirements, roles per tenant, entitlements, outgoing credentials; `cross_tenant` is auth's answer, asked by tenancy |
-
-## Built-in use cases
-
-```python
-class QueryMyTenants(GetTenantContext): ...
-class CommandAddMember(JoinTenant): ...
-
-@accounts.feature([QueryMyTenants, CommandAddMember])
-class Tenants(TenantUseCases): ...
-```
-
-`GetTenantContext` (a frontend's tenant selector), `ListTenants`, `PutTenant` (suspend,
-reactivate, offboard), `ListTenantMembers`, `JoinTenant`, `LeaveTenant`.
-
-## Extending it
-
-- **Ports.** `Memberships` (`tenants_of`) and `TenantCatalog` (`get`, `ids`) are the contract;
-  `join`, `leave`, `put` are optional. In memory and on a database ship; an identity provider's
-  organizations or an Odoo's `company_ids` are adapters of the project's own.
-- **A rule of the project's own.** `tenancy.discriminator(Project, criteria=lambda tenants: ...)`.
-- **Below it.** `TenantFilter` is a `DataFilter`; `DataFilters.applied(...)` applies any filter
-  to a block, and a store may hold filters of its own.
-- **A multi-tenancy of your own.** Use none of this: the context keys stay.
-
 ## Why it is this shape
 
 - **Isolation is not authorization.** Auth says who may run a use case; tenancy which rows it
-  touches. `cross_tenant` is where they meet, and auth answers it.
+  touches. `cross_tenant` and `MembershipRoles` are where they meet.
 - **The use case decides, the framework executes.** The database holds no tenant rule;
   SQLAlchemy applies the isolation a use case asked for to every statement it runs
   (`with_loader_criteria`, manifesto §25) — nested calls and plain sessions included.
 - **One use case per behaviour, many doors.** A decorator, a block and `self.tenancy` never
   disagree, because they are the same code.
-- **Refused, never widened.** No tenant named is `TenantRequired`; reading across tenants is
-  asked by name and logged.
+- **Refused, never widened.** No tenant named is `TenantRequired`; reading across tenants is asked
+  by name and logged.
 
-Not yet: schema or database per tenant (#344), Postgres row-level security (#345), a hierarchy
-of tenants (#346), settings per tenant (#347), switching tenant within a session (#348).
+Not yet: Postgres row-level security as a second line (#345), switching tenant within a session
+of the token issuer (#348).

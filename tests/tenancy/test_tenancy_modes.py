@@ -339,3 +339,38 @@ def test_a_member_s_role_in_a_tenant_is_its_role_there_and_a_branch_inherits_it(
         resolver.resolve(Identity.user("user:ana", tenant="globex")).permissions
         == frozenset()
     )
+
+
+def test_a_schema_per_customer_through_the_same_repository(tmp_path):
+    """The schema model: one database, a schema per customer, SQLAlchemy's schema map per
+    tenant — SQLite stands for it with a database attached per schema."""
+    from sqlalchemy import event
+
+    main = tmp_path / "main.db"
+
+    def repository_of(tenant: Tenant) -> Repository:
+        schema = {"schema_translate_map": {None: tenant.placement["schema"]}}
+        database = Database(f"sqlite:///{main}", execution_options=schema)
+
+        @event.listens_for(database.engine, "connect")
+        def attach(connection, _record):
+            for one in ("acme", "globex"):
+                connection.execute(f"ATTACH DATABASE '{tmp_path / one}.db' AS {one}")
+
+        sales_tables.metadata.create_all(database.engine)
+        return Repository(database)
+
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme", placement={"schema": "acme"}),
+        Tenant("globex", placement={"schema": "globex"}),
+    )
+    tenancy = Tenancy(catalog=catalog)
+    repository = tenancy.per_tenant(repository_of).routed()
+    with tenancy.with_tenant("acme"):
+        repository.save(Sale(total=Decimal(1)))
+        repository.save(Sale(total=Decimal(2)))
+    with tenancy.with_tenant("globex"):
+        repository.save(Sale(total=Decimal(3)))
+        assert repository.count(Sale, Criteria()).value == 1
+    with tenancy.with_tenant("acme"):
+        assert repository.count(Sale, Criteria()).value == 2
