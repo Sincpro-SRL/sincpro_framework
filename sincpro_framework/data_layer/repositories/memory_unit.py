@@ -50,6 +50,8 @@ class MemoryUnit:
 
     thread: int = field(default_factory=threading.get_ident)
     """The thread that opened the block — the only one that joins it."""
+    ended: bool = False
+    """Whether the block ended — a copy of the context may still carry it."""
     before: dict[Key, Any] = field(default_factory=dict)
     last_write: dict[Key, int] = field(default_factory=dict)
     """The sequence number of each record's last write when the block first reached it."""

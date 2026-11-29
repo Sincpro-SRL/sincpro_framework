@@ -35,6 +35,7 @@ from sincpro_framework.entrypoints import RestGateway
 from sincpro_framework.tenancy import (
     ByDeployment,
     ByHeader,
+    ByHost,
     BySubdomain,
     InMemoryMemberships,
     InMemoryTenantCatalog,
@@ -125,6 +126,60 @@ def test_a_host_the_catalog_does_not_hold_names_no_tenant():
     assert _arrived(bus, {"host": "www.app.sincpro.com"}).active is None
     on_www_for_acme = {"host": "www.app.sincpro.com", "x-tenant-id": "acme"}
     assert _arrived(bus, on_www_for_acme).active == "acme"
+
+
+def test_a_host_pattern_names_its_tenant_group_and_ignores_case():
+    from sincpro_framework.exceptions import ProgrammingError
+
+    with pytest.raises(ProgrammingError, match="tenant"):
+        ByHost(r"([a-z]+)\.sincpro\.app")
+    bus = _where_bus(Tenancy(identifiers=[ByHost(r"(?P<tenant>[a-z]+)\.Sincpro\.app")]))
+    assert _arrived(bus, {"host": "Acme.sincpro.app"}).active == "acme"
+
+
+def test_a_door_read_outside_every_execution_keeps_nothing_on_the_process():
+    """A project's own route behind `IdentityMiddleware` opens no node: the process's is in
+    play, which every request shares — what one request identified is answered to it, never
+    kept for the next."""
+    from sincpro_framework.auth import Identity
+
+    tenancy = Tenancy(identifiers=[ByHeader()], catalog=InMemoryTenantCatalog.of("a", "b"))
+    clients = tenancy.per_tenant(lambda t: Client(t.id))
+    for tenant in ("a", "b"):
+        arrived = Credentials(transport="http", headers={"x-tenant-id": tenant})
+        with security.as_authenticated(Identity.anonymous(), arrived):
+            assert (clients.current.url, tenancy.active) == (tenant, tenant)
+    assert tenancy.tenants.is_empty
+
+
+def test_a_tenant_refused_stays_refused_on_the_node_that_asked():
+    """Nothing is written before the tenant passed: a caller that catches the refusal and asks
+    again is refused again."""
+    from sincpro_framework.context import use_context
+
+    tenancy = Tenancy(
+        memberships=InMemoryMemberships({"ana": ["acme"]}), identifiers=[ByHeader()]
+    )
+    bus = UseFramework("tenancy-refused-twice", log_after_execution=False)
+    arrived = Credentials(transport="http", headers={"x-tenant-id": "globex"})
+    with security.authenticated_as(bus, arrived):
+        with bus.context({"user_id": "ana"}, kind=EntrypointKind.REST):
+            with use_context().scoped():
+                for _ in range(2):
+                    with pytest.raises(TenantNotAllowed):
+                        tenancy.tenants
+
+
+def test_a_suspended_company_takes_its_branches_out_with_it():
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme", status=TenantStatus.OFFBOARDED), Tenant("acme-sur", parent="acme")
+    )
+    tenancy = Tenancy(
+        memberships=InMemoryMemberships({"ana": ["acme"]}), catalog=catalog, hierarchy=True
+    )
+    bus = _where_bus(tenancy)
+    with pytest.raises(TenantNotAllowed):
+        _arrived(bus, {}, {"user_id": "ana", "tenant_id": "acme-sur"})
 
 
 class CommandEveryCustomer(DataTransferObject):
@@ -615,6 +670,29 @@ def test_a_build_that_asks_for_its_own_tenant_is_refused_never_stuck():
         clients[0].of("acme")
 
 
+def test_a_programming_error_stops_the_tenants_not_started_and_waits_for_the_running():
+    """The code's error is the same in every tenant: what has not started never does, what runs
+    ends, and then it is raised."""
+    import time
+
+    from sincpro_framework.exceptions import ProgrammingError
+
+    names = [f"t{number}" for number in range(1, 9)]
+    tenancy = Tenancy(catalog=InMemoryTenantCatalog.of(*names))
+    ran: list[str] = []
+
+    def run() -> None:
+        tenant = str(tenancy.active)
+        ran.append(tenant)
+        if tenant == "t2":
+            raise ProgrammingError("the same in every tenant")
+        time.sleep(0.5 if tenant == "t1" else 0.2)
+
+    with pytest.raises(ProgrammingError):
+        tenancy.each(run, concurrency=2)
+    assert set(ran) <= {"t1", "t2", "t3"}
+
+
 def test_builds_that_wait_on_each_other_are_refused_never_stuck():
     """The bridge, twice over: acme's build asks for the shared resource while the shared build
     asks for acme's, on two threads — one of them is refused, neither hangs."""
@@ -731,6 +809,8 @@ def test_the_code_asks_for_a_subtree_by_name_hierarchy_on_or_not():
     tenancy = Tenancy(catalog=catalog)
     with tenancy.with_tenant("acme", branches=True) as tenants:
         assert set(tenants.selected) == {"acme", "acme-sur"}
+    with tenancy.with_tenants(["acme"], branches=True) as tenants:
+        assert tenants.active == "acme" and set(tenants.selected) == {"acme", "acme-sur"}
     with tenancy.with_tenant("acme") as tenants:
         assert tenants.selected == ("acme",)
     with pytest.raises(ProgrammingError, match="catalog"):

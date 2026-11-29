@@ -73,7 +73,7 @@ First what the context already names, then the identifiers in order:
 | a queue | the producer's context in the message's headers; an event names its own tenant |
 | the code | `with self.tenancy.with_tenant(t):`, `bus.context({"tenant_id": t})` |
 | a header | `ByHeader("x-tenant-id")` — a mobile app, a script, a partner's integration |
-| a domain | `BySubdomain("app.sincpro.com")`, `ByHost(r"(?P<tenant>…)\.example\.com")` |
+| a domain | `BySubdomain("app.sincpro.com")`, `ByHost(r"(?P<tenant>…)\.example\.com")` — any case; a pattern without the `tenant` group is refused when built |
 | the deployment | `ByDeployment()` — `TENANT`, or `tenant` in `OTEL_RESOURCE_ATTRIBUTES` |
 | anything else | a `TenantIdentifier` of the project's own: `identify() -> str \| None` |
 
@@ -97,7 +97,7 @@ same code behind each door.
 | **a tenant required** | refused before it runs without an active tenant; nothing filtered | `@tenancy.required` | `with self.tenancy.required():` |
 | **crossing tenants** | the isolation off, by name, logged | `@tenancy.without_tenant(reason=...)` | `with self.tenancy.without_tenant(reason=...):` |
 | **switching tenant** | another tenant, or a sub-selection — exact, or with its branches | — | `with self.tenancy.with_tenant(t):` · `with_tenants([...], branches=True)` |
-| **every tenant** | once per active tenant of the catalog, each in its own — several at once each in a transaction of its own | `@tenancy.each_tenant(concurrency=N)` | `self.tenancy.each(run, concurrency=N)` |
+| **every tenant** | once per active tenant of the catalog, each in its own — several at once each in a transaction of its own; a failure never stops the others, a `ProgrammingError` stops what has not started | `@tenancy.each_tenant(concurrency=N)` | `self.tenancy.each(run, concurrency=N)` |
 | **a resource per tenant** | the active tenant's database, Odoo, client | — | `tenancy.per_tenant(build).current` · `.of(t)` · `.routed()` |
 | **the tenant's settings** | how the active tenant is configured, typed | — | `self.tenancy.settings(Shape, section)` |
 | **who may** | asked without raising | — | `allows(t)` · `allowed` · `active` · `selected` · `tenant()` |
@@ -198,9 +198,10 @@ with self.tenancy.with_tenant("acme", branches=True):    # acme and its active b
 ```
 
 The catalog answers the subtree in one statement (`DatabaseTenantCatalog.descendants`, a
-recursive CTE). `MembershipRoles(memberships, catalog)` gives auth the member's roles, a branch
-adding its company's. A hierarchy is read from the catalog: `hierarchy=True` without one is
-refused when `Tenancy` is built.
+recursive CTE). A suspended company takes its branches out with it, as a suspended branch takes
+what hangs from it. `MembershipRoles(memberships, catalog)` gives auth the member's roles, a
+branch adding its company's. A hierarchy is read from the catalog: `hierarchy=True` without one
+is refused when `Tenancy` is built.
 
 ## The settings of a tenant
 
@@ -235,7 +236,7 @@ also holds there.
 | **The tenant travels; the isolation does not** | another service, a queue, a consumer of events receives `tenant_id`, validated at its entrance; whether it isolates is its own use case's declaration |
 | **The caller is judged, the code decides** | a tenant a caller sends — in the context or a header — is validated against its memberships (an anonymous caller names none in the context; the request's own tenant is the catalog's to judge for it); what the code sets is the code's decision |
 | **A use case that names its own tenants is never refused for the caller's** | `without_tenant` and `each_tenant` run without a tenant the caller may not use — dropped, logged; a use case that works in it is refused |
-| **Validated once per execution, cached never across** | a nested call in the same tenants is not validated again; a member taken out of a tenant, or a tenant suspended, is refused from the next request on |
+| **Validated once per execution, cached never across** | a nested call in the same tenants is not validated again; a member taken out of a tenant, or a tenant suspended, is refused from the next request on; nothing is written before it passed, and outside an execution — a project's own route — it is validated at each read and kept nowhere |
 | **What is mine and what is not** | another tenant's record is *not found* — never told apart from one that does not exist |
 | **Only a new record is stamped** | editing a shared record inside a tenant never moves it |
 | **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other |

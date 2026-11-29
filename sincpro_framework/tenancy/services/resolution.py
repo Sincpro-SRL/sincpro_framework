@@ -18,7 +18,8 @@ memberships and widened to the branches under it; what the code says (`with_tena
 tenant for nobody — a sign-in, a public page on the tenant's subdomain — is in that tenant if the
 catalog serves it: what it may do there is auth's to decide. Validated once per execution and
 never cached across them: a member taken out of a tenant, or a tenant suspended, is refused from
-the next request on.
+the next request on. Nothing is written until all of it passed, and never on a node every
+execution shares — the process's, a bus's: there the answer is given, not kept.
 """
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -26,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from sincpro_framework.context.domain.keys import ContextKey
-from sincpro_framework.context.domain.level import said_by_caller
+from sincpro_framework.context.domain.level import OWNED_LEVELS, said_by_caller
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog
@@ -73,9 +74,12 @@ class Resolution:
         self.hierarchy = hierarchy
 
     def _active_under(self, root: str) -> list[Tenant]:
-        """The active tenants under `root`, reached through active ones only — a suspended
-        branch takes what hangs from it out with it."""
+        """The active tenants under `root`, reached through active ones only — `root` too: a
+        suspended company, or branch, takes what hangs from it out with it."""
         if self.catalog is None:
+            return []
+        top = self.catalog.get(root)
+        if top is None or not top.is_active:
             return []
         under = self.catalog.descendants(root)
         reached = {root}
@@ -196,12 +200,15 @@ class Resolution:
         4. Nothing named and one membership: that tenant, chosen for the caller.
         5. What the caller chose, with a hierarchy: its active branches selected with it.
         6. Every selected tenant active in the catalog.
-        Final: the tenant context, marked validated for the rest of the execution.
+        Final: once all of it passed, what was identified, chosen or widened written on the
+        execution's node and marked validated for the rest of it — on a node every execution
+        shares (the process's, a bus's), answered and never kept.
         """
-        tenants = TenantContext.of(context)
+        said = TenantContext.of(context)
         subject = context.get(ContextKey.USER_ID)
-        if context.get(Validated) == Validated(tenants, subject):
-            return tenants
+        if context.get(Validated) == Validated(said, subject):
+            return said
+        tenants = said
         by_caller = said_by_caller(context, ContextKey.TENANT_ID) or said_by_caller(
             context, ContextKey.TENANT_IDS
         )
@@ -212,7 +219,6 @@ class Resolution:
             judged = by_caller and bool(subject)
             tenants = TenantContext(tenant, (tenant,))
             known = {} if record is None else {tenant: record}
-            context.set(ContextKey.TENANT_ID, tenant)
         member_of = self._member_of(context)
         if member_of is not None:
             if judged:
@@ -220,14 +226,15 @@ class Resolution:
             if tenants.is_empty and len(member_of) == 1:
                 tenants = TenantContext(next(iter(member_of)), tuple(member_of))
                 by_caller = True
-                context.set(ContextKey.TENANT_ID, tenants.active)
         if by_caller and self.hierarchy:
-            branched = self.with_branches(tenants.selected)
-            if branched != tenants.selected:
-                tenants = TenantContext(tenants.active, branched)
-                context.set(ContextKey.TENANT_IDS, list(branched))
+            tenants = TenantContext(tenants.active, self.with_branches(tenants.selected))
         records = self._served(tenants, known)
-        context.set(Validated, Validated(tenants, subject, records))
+        if context.level not in OWNED_LEVELS:
+            if tenants.active != said.active:
+                context.set(ContextKey.TENANT_ID, tenants.active)
+            if tenants.selected != said.selected:
+                context.set(ContextKey.TENANT_IDS, list(tenants.selected))
+            context.set(Validated, Validated(tenants, subject, records))
         return tenants
 
     def dropped(self, context: Any, refusal: TenantNotAllowed) -> TenantContext:

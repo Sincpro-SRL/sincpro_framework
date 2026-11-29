@@ -75,7 +75,8 @@ class PutTenant(DataTransferObject):
     """A tenant added, or changed in what this names — what is left out, or null, stays as the
     tenant has it, whatever a wire sends for it: a suspension names its status alone. An empty
     value clears — `name=""`, `placement={}`, `settings={}` — and `parent=""` takes a branch
-    out from under its company."""
+    out from under its company. The catalog writes the whole record: of two puts on one tenant
+    at once, the last written wins."""
 
     id: str
     name: str | None = None

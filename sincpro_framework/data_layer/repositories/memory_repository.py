@@ -474,10 +474,12 @@ class MemoryRepository(
         return self
 
     def _unit_in_play(self) -> MemoryUnit | None:
-        """The block this thread opened — a thread handed the context runs outside it, in a
-        block of its own, as a thread on the engine does."""
+        """The block this thread opened and that has not ended — a thread handed the context
+        runs outside it, in a block of its own, as a thread on the engine does."""
         unit = self._units.get()
-        return unit if unit is not None and unit.thread == threading.get_ident() else None
+        if unit is None or unit.ended or unit.thread != threading.get_ident():
+            return None
+        return unit
 
     def _touching(self, kind: type, identity: Any) -> Key:
         """A write is about to reach this record: the block in play remembers it as it was and
@@ -547,6 +549,7 @@ class MemoryRepository(
         try:
             yield self
         except BaseException:
+            unit.ended = True
             for key, before in unit.before.items():
                 if key in unit.saved or not unit.moved_on(key, self._last_write):
                     restored(self._stored, key, before)
@@ -555,6 +558,7 @@ class MemoryRepository(
             self._units.reset(token)
             ran(unit.after_rollback, "after_rollback")
             raise
+        unit.ended = True
         unsaved = [
             key
             for key in unit.before

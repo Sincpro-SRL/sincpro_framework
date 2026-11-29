@@ -16,7 +16,8 @@ two-phase commit this framework does not offer — that is the outbox's and the 
 A `ContextVar`, so a thread or an async task sees only the unit of work it opened — and each
 unit remembers the thread that opened it, so a thread handed the context (`ContextExecutor`,
 `ContextThread`, `in_context`) still runs outside it, in a transaction of its own: one session is
-never used by two threads at once.
+never used by two threads at once. A unit that ended is never joined, even by work handed a copy
+of the context before it ended and run later on the same pooled thread.
 """
 
 import threading
@@ -30,7 +31,7 @@ from sqlalchemy.orm import Session
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Transaction
 
 
-@dataclass(frozen=True)
+@dataclass
 class InPlay:
     """A unit of work being run: its session, and what its transaction was opened with."""
 
@@ -38,6 +39,8 @@ class InPlay:
     transaction: Transaction
     thread: int = field(default_factory=threading.get_ident)
     """The thread that opened it — the only one that joins it."""
+    ended: bool = False
+    """Whether its block ended — a copy of the context may still carry it."""
 
 
 _in_play: ContextVar[tuple[tuple[object, InPlay], ...]] = ContextVar(
@@ -48,10 +51,11 @@ can share a transaction."""
 
 
 def in_play(database: object) -> InPlay | None:
-    """The unit of work this thread opened on this database, or `None`."""
+    """The unit of work this thread opened on this database and that has not ended, or
+    `None`."""
     thread = threading.get_ident()
     for one, unit in reversed(_in_play.get()):
-        if one is database and unit.thread == thread:
+        if one is database and unit.thread == thread and not unit.ended:
             return unit
     return None
 
@@ -61,8 +65,10 @@ def playing(database: object, session: Session, transaction: Transaction) -> Gen
     """Makes this unit of work the one in play on `database` for the block. Ends before the
     commit, so what runs after it — `after_commit` — writes through a unit of work of its own.
     """
-    token = _in_play.set((*_in_play.get(), (database, InPlay(session, transaction))))
+    unit = InPlay(session, transaction)
+    token = _in_play.set((*_in_play.get(), (database, unit)))
     try:
         yield
     finally:
+        unit.ended = True
         _in_play.reset(token)

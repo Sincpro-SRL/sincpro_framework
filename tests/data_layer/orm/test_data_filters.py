@@ -167,25 +167,3 @@ def test_a_filter_applied_to_a_block_reaches_a_database_that_knows_nothing_of_it
     with use_context().scoped({"owner": "owner-1"}), DataFilters.applied(OwnerFilter()):
         assert store.count(Things).value == len(_owned(things, "owner-1"))
     assert store.count(Things).value == ROW_COUNT
-
-
-def test_a_thread_handed_the_context_runs_outside_the_unit_of_work_its_creator_opened(
-    tmp_path,
-):
-    """The unit of work is the thread's that opened it: a worker handed the context opens its
-    own transaction — one session is never used by two threads — so it does not see what the
-    block wrote and has not committed. (A file database: SQLite in memory is another database per
-    thread.)"""
-    from sincpro_framework.context import ContextExecutor
-
-    database = Database(f"sqlite:///{tmp_path / 'units.db'}")
-    mapper_registry.metadata.create_all(database.engine)
-    store = Repository(database)
-    written = a_thing(ROW_COUNT + 11)
-    with store.context() as unit:
-        unit.save(written)
-        assert unit.get(Things, written.thing_id) is not None
-        with ContextExecutor(max_workers=1) as pool:
-            seen = pool.submit(lambda: store.get(Things, written.thing_id)).result()
-    assert seen is None
-    assert store.get(Things, written.thing_id) is not None

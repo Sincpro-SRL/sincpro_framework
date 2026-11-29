@@ -173,6 +173,28 @@ def test_a_record_another_thread_replaced_stays_as_written_whatever_its_shape():
     assert notes.get(Note, "n-1") == Note("n-1", "final")
 
 
+def test_work_handed_on_inside_a_block_never_joins_it_once_it_ended():
+    """Submitted inside a block and run after it, on the same pooled thread: a block of its own,
+    whose `after_commit` runs."""
+    from sincpro_framework.context import ContextExecutor
+
+    hall, _ = a_hall("A1")
+    said: list[str] = []
+
+    def late() -> None:
+        with hall.context() as unit:
+            unit.after_commit(lambda: said.append("late committed"))
+
+    with ContextExecutor(max_workers=1) as pool:
+
+        def opening():
+            with hall.context():
+                return pool.submit(late)
+
+        pool.submit(opening).result().result()
+    assert said == ["late committed"]
+
+
 def test_a_change_never_saved_is_put_back_though_another_block_wrote_and_rolled_back():
     """The other block's write was undone, so nothing moved on: this block still puts back
     what it changed without saving."""

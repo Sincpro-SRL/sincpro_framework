@@ -24,9 +24,10 @@ def working_in(
 ) -> Generator[TenantContext]:
     """The block works in `tenants`, writing to `active` — the only one when one is named —, and
     in the active branches under them when `branches` asks."""
-    selected = list(resolution.branches_of(tenants) if branches else dict.fromkeys(tenants))
-    if active is None and len(selected) == 1:
-        active = selected[0]
+    named = list(dict.fromkeys(tenants))
+    if active is None and len(named) == 1:
+        active = named[0]
+    selected = list(resolution.branches_of(named)) if branches else named
     values = {ContextKey.TENANT_IDS: selected, ContextKey.TENANT_ID: active}
     with use_context().scoped(values) as scope:
         yield resolution.resolved(scope)
