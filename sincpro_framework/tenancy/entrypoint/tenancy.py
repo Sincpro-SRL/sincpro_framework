@@ -20,11 +20,13 @@ put on with `isolated=True` isolates the use cases nobody wrapped. Nothing here 
 the rest of the framework, and nothing of it is required here.
 """
 
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, overload
+
+from pydantic import TypeAdapter
 
 from sincpro_framework.context import use_context
 from sincpro_framework.ddd.criteria import Criteria
@@ -35,10 +37,12 @@ from sincpro_framework.tenancy.domain.discriminator import (
     TenantDiscriminator,
     WhenMissing,
 )
+from sincpro_framework.tenancy.domain.identification import TenantIdentifier
 from sincpro_framework.tenancy.domain.memberships import Memberships
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.services import crossing, fan_out, isolation, switching
 from sincpro_framework.tenancy.services.discrimination import Discriminators
+from sincpro_framework.tenancy.services.per_tenant import PerTenant
 from sincpro_framework.tenancy.services.resolution import CrossTenant, Resolution
 from sincpro_framework.tenancy.services.views import IsolatedRepository
 
@@ -61,7 +65,8 @@ class TenantDeclaration:
     required: bool = False
     across: str | None = None
     """The reason it works across tenants, when it does."""
-    each: bool = False
+    each: int | None = None
+    """How many tenants at once, when it runs once per tenant."""
 
 
 def _declare[H](handler: H, **declared: Any) -> H:
@@ -112,21 +117,29 @@ class Tenancy:
     """Multi-tenancy for the buses it is put on — every step optional:
 
     Tenancy()                                       the context names the tenant
+    Tenancy(identifiers=[ByHeader(), BySubdomain("app.sincpro.com")])   or the request does
     Tenancy(memberships=..., catalog=...)           what a caller may name, validated
     Tenancy(cross_tenant=lambda: auth.allows(P.SUPPORT))   who may work in any tenant
+    Tenancy(catalog=..., hierarchy=True)            a company's branches selected with it
     """
 
     def __init__(
         self,
         memberships: Memberships | None = None,
         catalog: TenantCatalog | None = None,
+        identifiers: Sequence[TenantIdentifier] = (),
         cross_tenant: CrossTenant | None = None,
+        hierarchy: bool = False,
         shared: Shared = Shared.NEVER,
     ) -> None:
         """`memberships` says which tenants a subject may name, `catalog` which tenants exist
-        and are served, `cross_tenant` who may work in any of them — auth's to answer; `shared`
-        whether an empty tenant is everyone's, for what is declared without saying."""
-        self.resolution = Resolution(memberships, catalog, cross_tenant)
+        and are served; `identifiers` find the tenant when the context names none — the first
+        that answers; `cross_tenant` who may work in any tenant, auth's to answer; `hierarchy`
+        whether a tenant's branches go with it; `shared` whether an empty tenant is everyone's,
+        for what is declared without saying."""
+        self.resolution = Resolution(
+            memberships, catalog, cross_tenant, identifiers, hierarchy
+        )
         self.discriminators = Discriminators(shared)
 
     @property
@@ -193,11 +206,36 @@ class Tenancy:
         return self.resolution.allows(use_context(), tenant)
 
     def tenant(self) -> Tenant | None:
-        """The active tenant as the catalog knows it."""
+        """The active tenant as the catalog knows it — the record this execution validated."""
         active = self.active
-        if self.catalog is None or active is None:
-            return None
-        return self.catalog.get(active)
+        return None if active is None else self.resolution.record_of(use_context(), active)
+
+    def settings[S](self, shape: type[S], section: str | None = None) -> S:
+        """The active tenant's settings read as `shape` — a DTO, a dataclass, a TypedDict — its
+        defaults where the tenant says nothing; `section` reads one part of them.
+
+            self.tenancy.settings(InvoicingSettings, "invoicing").series   ->  "F-ACME"
+        """
+        tenant = self.tenant()
+        values: Any = dict(tenant.settings) if tenant is not None else {}
+        if section is not None:
+            values = values.get(section, {})
+        return TypeAdapter(shape).validate_python(values)
+
+    def per_tenant[T](
+        self,
+        build: Callable[[Tenant], T],
+        max_tenants: int = 256,
+        close: Callable[[T], Any] | None = None,
+    ) -> PerTenant[T]:
+        """A resource per tenant — its database, its Odoo, its bucket — built by `build` from the
+        tenant's record (`Tenant.placement`); `.current` is the active tenant's, `.routed()` an
+        object standing for it wherever the resource is expected.
+
+            repository = tenancy.per_tenant(lambda t: Repository(Database(t.placement["url"])))
+            billing.add_dependency("repository", repository.routed())
+        """
+        return PerTenant(build, self.resolution, max_tenants, close)
 
     # --- isolation ----------------------------------------------------------------------
     def _isolating(self, when_missing: WhenMissing) -> AbstractContextManager[TenantContext]:
@@ -285,16 +323,34 @@ class Tenancy:
         return switching.working_in(self.resolution, [tenant], tenant)
 
     def each(
-        self, run: Callable[[], Any], tenants: Iterable[str] | None = None
+        self,
+        run: Callable[[], Any],
+        tenants: Iterable[str] | None = None,
+        concurrency: int = 1,
     ) -> dict[str, Any]:
-        """`run` once per tenant — every active one of the catalog when none are named."""
-        return fan_out.each(self.resolution, run, tenants)
+        """`run` once per tenant — every active one of the catalog when none are named —,
+        `concurrency` at a time; `{tenant: answer}`."""
+        return fan_out.each(self.resolution, run, tenants, concurrency)
 
-    def each_tenant[H: type](self, handler: H) -> H:
+    @overload
+    def each_tenant[H: type](self, handler: H) -> H: ...
+
+    @overload
+    def each_tenant[H: type](
+        self, handler: None = None, concurrency: int = 1
+    ) -> Callable[[H], H]: ...
+
+    def each_tenant(self, handler: Any = None, concurrency: int = 1) -> Any:
         """The use case runs once per active tenant of the catalog, each in its own tenant
-        context — a cron's work for every customer. It answers nothing: an answer per tenant is
-        `self.tenancy.each(run)`."""
-        return _declare(handler, each=True)
+        context, `concurrency` at a time — a cron's work for every customer. It answers nothing:
+        an answer per tenant is `self.tenancy.each(run)`.
+
+            @tenancy.each_tenant
+            @tenancy.each_tenant(concurrency=8)
+        """
+        if handler is None:
+            return lambda one: _declare(one, each=concurrency)
+        return _declare(handler, each=concurrency)
 
     # --- what the bus runs --------------------------------------------------------------
     def _run(
@@ -312,8 +368,8 @@ class Tenancy:
         4. Isolated: skipped when it skips and no tenant is named; else isolated.
         Final: the use case.
         """
-        if declared.each:
-            once = replace(declared, each=False)
+        if declared.each is not None:
+            once = replace(declared, each=None)
 
             def run_once() -> None:
                 if self._run(once, name, dto, call_next) is not None:
@@ -322,7 +378,7 @@ class Tenancy:
                         "per tenant with self.tenancy.each(...)"
                     )
 
-            self.each(run_once)
+            self.each(run_once, concurrency=declared.each)
             return None
         if declared.across is not None:
             with crossing.across_tenants(declared.across):

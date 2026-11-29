@@ -16,9 +16,12 @@ The pieces, each usable alone:
 | `TenantDiscriminator`, `Shared` | the field that partitions an aggregate, and whether an empty one is everyone's |
 | `TenantFilter`, `Discriminators` | tenancy as a data filter applied to an execution: reads narrowed, new records stamped, writes outside not found |
 | `WhenMissing` | what an isolated use case does with no tenant: `RAISE`, `SKIP`, `SHARED` |
+| `TenantIdentifier`, `ByHeader`, `ByHost`, `BySubdomain`, `ByDeployment` | where the tenant comes from when the context names none — a port and the shipped ways |
 | `Memberships`, `Membership` | the tenants a subject may select — a port |
-| `TenantCatalog`, `Tenant`, `TenantStatus` | the tenants a service knows and their lifecycle — a port |
-| `Tenancy`, `Door` | the doors to each use case: a decorator for a use case, a `with` for a block, `self.tenancy` |
+| `MembershipRoles` | auth's roles read from the memberships: a member's role in a tenant is its role there |
+| `TenantCatalog`, `Tenant`, `TenantStatus` | the tenants a service knows: lifecycle, hierarchy, placement, settings — a port |
+| `PerTenant` | a resource per tenant — its database, its Odoo, its client — for the silo and bridge models |
+| `Tenancy` | the doors to each use case: a decorator for a use case, a `with` for a block, `self.tenancy` |
 | `IsolatedRepository` | one repository whose every call runs isolated |
 | `TenantOwnedMixin` | a recipe: an aggregate that declares `tenant_id` |
 | `TenantUseCases` and its DTOs | the built-in use cases: the caller's tenant context, the catalog, the memberships |
@@ -27,6 +30,13 @@ A project with a multi-tenancy of its own uses none of it: the execution context
 `tenant_id` and `tenant_ids` as before, and data filters take any rule.
 """
 
+from sincpro_framework.tenancy.adapters.grants import MembershipRoles
+from sincpro_framework.tenancy.adapters.identification import (
+    ByDeployment,
+    ByHeader,
+    ByHost,
+    BySubdomain,
+)
 from sincpro_framework.tenancy.adapters.memory import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
@@ -41,10 +51,11 @@ from sincpro_framework.tenancy.domain.exceptions import (
     TenantNotAllowed,
     TenantRequired,
 )
+from sincpro_framework.tenancy.domain.identification import TenantIdentifier
 from sincpro_framework.tenancy.domain.memberships import Membership, Memberships
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.domain.tenant_owned import TenantOwnedMixin
-from sincpro_framework.tenancy.entrypoint.tenancy import Door, Tenancy, TenantDeclaration
+from sincpro_framework.tenancy.entrypoint.tenancy import Tenancy
 from sincpro_framework.tenancy.entrypoint.use_cases import (
     GetTenantContext,
     JoinTenant,
@@ -64,11 +75,17 @@ from sincpro_framework.tenancy.services.discrimination import (
     Discriminators,
     TenantFilter,
 )
+from sincpro_framework.tenancy.services.per_tenant import PerTenant
 from sincpro_framework.tenancy.services.views import IsolatedRepository
 
 __all__ = [
+    "ByDeployment",
+    "ByHeader",
+    "ByHost",
+    "BySubdomain",
+    "PerTenant",
+    "TenantIdentifier",
     "Discriminators",
-    "Door",
     "GetTenantContext",
     "JoinTenant",
     "LeaveTenant",
@@ -85,6 +102,7 @@ __all__ = [
     "InMemoryTenantCatalog",
     "IsolatedRepository",
     "Membership",
+    "MembershipRoles",
     "Memberships",
     "Shared",
     "TENANT_FILTER",
@@ -92,7 +110,6 @@ __all__ = [
     "Tenant",
     "TenantCatalog",
     "TenantContext",
-    "TenantDeclaration",
     "TenantDiscriminator",
     "TenantFilter",
     "TenantNotAllowed",

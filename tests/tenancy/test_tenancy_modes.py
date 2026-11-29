@@ -1,0 +1,341 @@
+"""The modes of tenancy beyond one shared table: the tenant identified by the request or the
+deployment, a resource per tenant (the silo and the bridge — a database or an Odoo per
+customer), a company and its branches, and the settings of each tenant.
+"""
+
+from dataclasses import dataclass
+from decimal import Decimal
+
+import pytest
+from pydantic import BaseModel
+from sqlalchemy import Column, MetaData, Numeric
+from sqlalchemy.orm import registry
+from starlette.testclient import TestClient
+
+from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework.auth import Credentials, security
+from sincpro_framework.context import EntrypointKind
+from sincpro_framework.data_layer.orm import Database, map_aggregates
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
+    entity_table,
+    tenant_columns,
+)
+from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.ddd import Entity
+from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.entrypoints import RestGateway
+from sincpro_framework.tenancy import (
+    ByDeployment,
+    ByHeader,
+    BySubdomain,
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
+    Tenancy,
+    Tenant,
+    TenantNotAllowed,
+    TenantOwnedMixin,
+    TenantRequired,
+)
+
+
+class ResponseWhere(DataTransferObject):
+    active: str | None = None
+    selected: list[str] = []
+
+
+class CommandWhere(DataTransferObject):
+    pass
+
+
+def _where_bus(tenancy: Tenancy) -> UseFramework:
+    bus = UseFramework("tenancy-modes", log_after_execution=False)
+    tenancy.on(bus)
+
+    @bus.feature(CommandWhere)
+    class Where(Feature):
+        def execute(self, dto: CommandWhere) -> ResponseWhere:
+            return ResponseWhere(
+                active=self.tenancy.active, selected=list(self.tenancy.selected)
+            )
+
+    return bus
+
+
+def _arrived(bus: UseFramework, headers: dict[str, str], context: dict | None = None):
+    """A call as a wire hands it: what arrived, and the caller's context."""
+    with security.authenticated_as(bus, Credentials(transport="http", headers=headers)):
+        with bus.context(context or {}, kind=EntrypointKind.REST):
+            return bus(CommandWhere(), ResponseWhere)
+
+
+# identification ------------------------------------------------------------------------------
+def test_a_header_names_the_tenant_when_the_context_names_none():
+    bus = _where_bus(Tenancy(identifiers=[ByHeader()]))
+    assert _arrived(bus, {"x-tenant-id": "acme"}).active == "acme"
+    assert _arrived(bus, {"x-tenant-id": "acme"}, {"tenant_id": "globex"}).active == "globex"
+
+
+def test_a_subdomain_names_the_tenant_and_the_caller_is_judged_for_it():
+    tenancy = Tenancy(
+        memberships=InMemoryMemberships({"ana": ["acme"]}),
+        identifiers=[BySubdomain("app.sincpro.com")],
+    )
+    bus = _where_bus(tenancy)
+    host = {"host": "acme.app.sincpro.com:443"}
+    assert _arrived(bus, host, {"user_id": "ana"}).active == "acme"
+    with pytest.raises(TenantNotAllowed):
+        _arrived(bus, {"host": "globex.app.sincpro.com"}, {"user_id": "ana"})
+    assert _arrived(bus, {"host": "app.sincpro.com"}, {"user_id": "ana"}).active == "acme"
+
+
+def test_the_deployment_names_the_tenant_of_a_deployment_per_customer():
+    """One deployment per customer: its tenant is configuration, never the caller's word."""
+    tenancy = Tenancy(
+        memberships=InMemoryMemberships({}), identifiers=[ByHeader(), ByDeployment("cauor")]
+    )
+    bus = _where_bus(tenancy)
+    assert _arrived(bus, {}).active == "cauor"
+
+
+def test_identifiers_reach_every_wire_through_what_arrived_with_the_call():
+    bus = _where_bus(Tenancy(identifiers=[ByHeader(), BySubdomain("app.sincpro.com")]))
+    rest = RestGateway([bus])
+    path = next(iter(rest.openapi()["paths"]))
+    client = TestClient(rest.app(), base_url="https://globex.app.sincpro.com")
+    assert client.post(path, json={}).json()["active"] == "globex"
+    assert (
+        client.post(path, json={}, headers={"X-Tenant-Id": "acme"}).json()["active"] == "acme"
+    )
+
+
+# a resource per tenant: the silo and the bridge -------------------------------------------
+class Client:
+    def __init__(self, url: str) -> None:
+        self.url = url
+        self.closed = False
+
+
+def test_a_resource_per_tenant_is_built_from_its_placement_once():
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme", placement={"url": "https://acme.odoo.com"}),
+        Tenant("globex", placement={"url": "https://globex.odoo.com"}),
+    )
+    tenancy = Tenancy(catalog=catalog)
+    built: list[str] = []
+
+    def odoo_of(tenant: Tenant) -> Client:
+        built.append(tenant.id)
+        return Client(tenant.placement["url"])
+
+    odoo = tenancy.per_tenant(odoo_of, close=lambda client: setattr(client, "closed", True))
+    with tenancy.with_tenant("acme"):
+        first = odoo.current
+        assert odoo.current is first and first.url == "https://acme.odoo.com"
+        assert odoo.routed().url == "https://acme.odoo.com"
+    with tenancy.with_tenant("globex"):
+        assert odoo.current.url == "https://globex.odoo.com"
+    catalog.put(Tenant("acme", placement={"url": "https://acme-2.odoo.com"}))
+    with tenancy.with_tenant("acme"):
+        assert odoo.current.url == "https://acme-2.odoo.com"
+    assert first.closed and built == ["acme", "globex", "acme"]
+    with pytest.raises(TenantRequired):
+        odoo.current
+
+
+def test_the_least_recently_used_resource_is_let_go_past_the_bound():
+    tenancy = Tenancy()
+    clients = tenancy.per_tenant(
+        lambda t: Client(t.id), max_tenants=2, close=lambda c: setattr(c, "closed", True)
+    )
+    with tenancy.with_tenant("a"):
+        a = clients.current
+    with tenancy.with_tenant("b"):
+        clients.current
+    with tenancy.with_tenant("c"):
+        clients.current
+    assert a.closed and len(clients) == 2
+    clients.forget()
+    assert len(clients) == 0
+
+
+@dataclass
+class Sale(TenantOwnedMixin, Entity):
+    total: Decimal = Decimal("0")
+
+
+class CommandSell(DataTransferObject):
+    total: Decimal
+
+
+class ResponseSales(DataTransferObject):
+    count: int
+
+
+class CommandCountSales(DataTransferObject):
+    pass
+
+
+sales_tables = registry(metadata=MetaData())
+map_aggregates(
+    sales_tables,
+    {
+        Sale: entity_table(
+            "mode_sale", sales_tables.metadata, Column("total", Numeric), *tenant_columns()
+        )
+    },
+)
+
+
+def test_a_database_per_customer_through_one_repository_the_bus_is_given():
+    """The silo model: every customer's database, behind the one `repository` the use cases
+    already read — nothing in them names a database."""
+
+    def repository_of(tenant: Tenant) -> Repository:
+        database = Database(tenant.placement["url"])
+        sales_tables.metadata.create_all(database.engine)
+        return Repository(database)
+
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme", placement={"url": "sqlite://"}),
+        Tenant("globex", placement={"url": "sqlite://"}),
+    )
+    tenancy = Tenancy(catalog=catalog)
+    repositories = tenancy.per_tenant(repository_of)
+    bus = UseFramework("tenancy-silo", log_after_execution=False)
+    bus.add_dependency("repository", repositories.routed())
+    tenancy.on(bus)
+
+    @bus.feature(CommandSell)
+    class Sell(Feature):
+        def execute(self, dto: CommandSell) -> ResponseSales:
+            self.repository.save(Sale(total=dto.total))
+            return ResponseSales(count=1)
+
+    @bus.feature(CommandCountSales)
+    class CountSales(Feature):
+        def execute(self, dto: CommandCountSales) -> ResponseSales:
+            return ResponseSales(count=self.repository.count(Sale, Criteria()).value)
+
+    for tenant, sold in (("acme", 2), ("globex", 1)):
+        with bus.context({"tenant_id": tenant}):
+            for _ in range(sold):
+                bus(CommandSell(total=Decimal(1)))
+    with bus.context({"tenant_id": "acme"}):
+        assert bus(CommandCountSales(), ResponseSales).count == 2
+    with bus.context({"tenant_id": "globex"}):
+        assert bus(CommandCountSales(), ResponseSales).count == 1
+
+
+# a company and its branches -------------------------------------------------------------
+def test_a_company_selected_brings_its_branches_and_writes_stay_in_it():
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme"),
+        Tenant("acme-norte", parent="acme"),
+        Tenant("acme-sur", parent="acme"),
+        Tenant("acme-sur-1", parent="acme-sur"),
+        Tenant("globex"),
+    )
+    tenancy = Tenancy(
+        memberships=InMemoryMemberships({"ana": ["acme"]}), catalog=catalog, hierarchy=True
+    )
+    bus = _where_bus(tenancy)
+    with bus.context({"user_id": "ana", "tenant_id": "acme"}, kind=EntrypointKind.REST):
+        where = bus(CommandWhere(), ResponseWhere)
+    assert where.active == "acme"
+    assert set(where.selected) == {"acme", "acme-norte", "acme-sur", "acme-sur-1"}
+    with bus.context({"user_id": "ana", "tenant_id": "acme-sur"}, kind=EntrypointKind.REST):
+        assert set(bus(CommandWhere(), ResponseWhere).selected) == {"acme-sur", "acme-sur-1"}
+    with bus.context({"user_id": "ana", "tenant_id": "globex"}, kind=EntrypointKind.REST):
+        with pytest.raises(TenantNotAllowed):
+            bus(CommandWhere())
+
+    store = MemoryRepository(
+        Sale(tenant_id="acme-norte"), Sale(tenant_id="acme-sur-1"), Sale(tenant_id="globex")
+    )
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        assert store.count(Sale, Criteria()).value == 2
+        written = Sale()
+        store.save(written)
+    assert written.tenant_id == "acme"
+
+
+# the settings of a tenant ---------------------------------------------------------------
+class InvoicingSettings(BaseModel):
+    series: str = "F"
+    copies: int = 1
+
+
+def test_the_settings_of_the_active_tenant_read_typed_with_their_defaults():
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme", settings={"invoicing": {"series": "F-ACME", "copies": "2"}}),
+        Tenant("globex"),
+    )
+    tenancy = Tenancy(catalog=catalog)
+    with tenancy.with_tenant("acme"):
+        settings = tenancy.settings(InvoicingSettings, "invoicing")
+        assert (settings.series, settings.copies) == ("F-ACME", 2)
+    with tenancy.with_tenant("globex"):
+        assert tenancy.settings(InvoicingSettings, "invoicing") == InvoicingSettings()
+
+
+class CountingCatalog(InMemoryTenantCatalog):
+    asked = 0
+
+    def get(self, tenant_id):
+        CountingCatalog.asked += 1
+        return super().get(tenant_id)
+
+
+def test_the_record_a_call_validated_is_the_one_its_use_case_reads():
+    catalog = CountingCatalog(Tenant("acme", settings={"invoicing": {"series": "F-ACME"}}))
+    tenancy = Tenancy(catalog=catalog)
+    CountingCatalog.asked = 0
+    with tenancy.with_tenant("acme"):
+        assert tenancy.tenant() is not None
+        tenancy.settings(InvoicingSettings, "invoicing")
+    assert CountingCatalog.asked == 1
+
+
+# every tenant, several at once ------------------------------------------------------------
+def test_each_tenant_runs_several_at_once_each_in_its_own_tenant():
+    import threading
+
+    catalog = InMemoryTenantCatalog.of(*(f"t{number}" for number in range(8)))
+    tenancy = Tenancy(catalog=catalog)
+    seen: list[tuple[str | None, str]] = []
+    lock = threading.Lock()
+
+    def remind() -> str | None:
+        with lock:
+            seen.append((tenancy.active, threading.current_thread().name))
+        return tenancy.active
+
+    answers = tenancy.each(remind, concurrency=4)
+    assert answers == {f"t{number}": f"t{number}" for number in range(8)}
+    assert {tenant for tenant, _ in seen} == set(answers)
+    assert len({thread for _, thread in seen}) > 1
+
+
+# a member's role is its role in auth ------------------------------------------------------
+def test_a_member_s_role_in_a_tenant_is_its_role_there_and_a_branch_inherits_it():
+    from sincpro_framework.auth import Identity
+    from sincpro_framework.auth.grants import GrantResolver
+    from sincpro_framework.tenancy import MembershipRoles
+    from tests.auth.test_grants import P as GrantP
+    from tests.auth.test_grants import catalog as grants
+
+    memberships = InMemoryMemberships({"user:ana": {"acme": "billing.manager"}})
+    tenants = InMemoryTenantCatalog(Tenant("acme"), Tenant("acme-sur", parent="acme"))
+    resolver = GrantResolver(grants, MembershipRoles(memberships, tenants))
+    assert (
+        GrantP.ISSUE in resolver.resolve(Identity.user("user:ana", tenant="acme")).permissions
+    )
+    assert (
+        GrantP.ISSUE
+        in resolver.resolve(Identity.user("user:ana", tenant="acme-sur")).permissions
+    )
+    assert (
+        resolver.resolve(Identity.user("user:ana", tenant="globex")).permissions
+        == frozenset()
+    )

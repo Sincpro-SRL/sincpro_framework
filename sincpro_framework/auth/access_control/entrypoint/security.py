@@ -28,9 +28,11 @@ from sincpro_framework.auth.access_control.services.authentication import (
 from sincpro_framework.auth.common.domain.exceptions import Unauthenticated
 from sincpro_framework.auth.common.domain.identity import Credentials, Identity
 from sincpro_framework.auth.common.infrastructure.security_context import (
+    as_arrived,
     as_identity,
     as_presented_token,
     as_system,
+    current_credentials,
     current_identity,
     current_presented_token,
 )
@@ -87,11 +89,15 @@ class SecurityContext:
         """
         access = AccessControl.of(bus)
         if credentials is None or access is None:
-            with nullcontext(current_identity()) as unchanged:
+            with as_arrived(credentials), nullcontext(current_identity()) as unchanged:
                 yield unchanged
             return
         caller = access.authenticate(credentials, bus)
-        with as_identity(caller) as identity, as_presented_token(credentials.bearer):
+        with (
+            as_arrived(credentials),
+            as_identity(caller) as identity,
+            as_presented_token(credentials.bearer),
+        ):
             yield identity
 
     def challenges(
@@ -112,6 +118,12 @@ class SecurityContext:
                 if challenge not in found:
                     found.append(challenge)
         return found
+
+    @property
+    def credentials(self) -> Credentials | None:
+        """What arrived with the call in progress — headers, host, query — whether a provider
+        verified it or nothing guards the bus; `None` outside a call a wire opened."""
+        return current_credentials()
 
     @property
     def presented(self) -> str | None:

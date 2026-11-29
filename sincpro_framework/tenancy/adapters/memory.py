@@ -32,6 +32,9 @@ class InMemoryTenantCatalog(TenantCatalog):
     def ids(self, status: TenantStatus = TenantStatus.ACTIVE) -> list[str]:
         return [one.id for one in self._tenants.values() if one.status is status]
 
+    def children(self, tenant_id: str) -> list[str]:
+        return [one.id for one in self._tenants.values() if one.parent == tenant_id]
+
 
 class InMemoryMemberships(Memberships):
     """Memberships held in a dict.

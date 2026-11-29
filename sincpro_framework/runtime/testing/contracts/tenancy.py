@@ -36,6 +36,35 @@ class TenantCatalogContract:
         assert catalog.ids() == ["acme"]
         assert catalog.ids(TenantStatus.SUSPENDED) == ["globex"]
 
+    def test_what_a_tenant_says_of_itself_comes_back_whole(self) -> None:
+        """Its parent, where its data lives and how it is configured."""
+        catalog = self.make_catalog()
+        catalog.put(
+            Tenant(
+                "acme-sur",
+                "Acme Sur",
+                parent="acme",
+                placement={"url": "postgresql://acme-sur"},
+                settings={"invoicing": {"series": "F-SUR"}},
+            )
+        )
+        found = catalog.get("acme-sur")
+        assert found is not None
+        assert (found.parent, dict(found.placement), dict(found.settings)) == (
+            "acme",
+            {"url": "postgresql://acme-sur"},
+            {"invoicing": {"series": "F-SUR"}},
+        )
+
+    def test_children_are_the_tenants_directly_under_one(self) -> None:
+        catalog = self.make_catalog()
+        catalog.put(Tenant("acme"))
+        catalog.put(Tenant("acme-norte", parent="acme"))
+        catalog.put(Tenant("acme-sur", parent="acme"))
+        catalog.put(Tenant("acme-sur-1", parent="acme-sur"))
+        assert sorted(catalog.children("acme")) == ["acme-norte", "acme-sur"]
+        assert catalog.children("acme-norte") == []
+
     def test_a_status_change_replaces_the_tenant(self) -> None:
         catalog = self.make_catalog()
         catalog.put(Tenant("acme"))

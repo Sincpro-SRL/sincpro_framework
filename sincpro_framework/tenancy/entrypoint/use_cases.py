@@ -21,6 +21,7 @@ Each reads and writes the ports `Tenancy` was given — the catalog and the memb
 memory, on a database or in a system of the project's own.
 """
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.exceptions import ProgrammingError
@@ -42,10 +43,13 @@ class ResponseTenant(DataTransferObject):
     id: str
     name: str = ""
     status: TenantStatus = TenantStatus.ACTIVE
+    parent: str | None = None
 
     @staticmethod
     def of(tenant: Tenant) -> "ResponseTenant":
-        return ResponseTenant(id=tenant.id, name=tenant.name, status=tenant.status)
+        return ResponseTenant(
+            id=tenant.id, name=tenant.name, status=tenant.status, parent=tenant.parent
+        )
 
 
 class ResponseTenantContext(DataTransferObject):
@@ -68,9 +72,15 @@ class ResponseTenants(DataTransferObject):
 
 
 class PutTenant(DataTransferObject):
+    """A tenant added, or changed in what this names — a suspension names its status alone and
+    keeps where its data lives and how it is configured."""
+
     id: str
-    name: str = ""
-    status: TenantStatus = TenantStatus.ACTIVE
+    name: str | None = None
+    status: TenantStatus | None = None
+    parent: str | None = None
+    placement: dict[str, Any] | None = None
+    settings: dict[str, Any] | None = None
 
 
 class ListTenantMembers(DataTransferObject):
@@ -143,8 +153,11 @@ class TenantUseCases(Feature):
         return ResponseTenants(tenants=[ResponseTenant.of(one) for one in found if one])
 
     def put_tenant(self, dto: PutTenant) -> ResponseTenant:
-        tenant = Tenant(dto.id, dto.name, dto.status)
-        self._catalog().put(tenant)
+        catalog = self._catalog()
+        held = catalog.get(dto.id) or Tenant(dto.id)
+        named = dto.model_dump(exclude={"id"}, exclude_none=True)
+        tenant = replace(held, **named)
+        catalog.put(tenant)
         return ResponseTenant.of(tenant)
 
     def list_tenant_members(self, dto: ListTenantMembers) -> ResponseTenantMembers:

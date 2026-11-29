@@ -75,7 +75,14 @@ class DatabaseTenantCatalog(TenantCatalog):
             ).first()
         if row is None:
             return None
-        return Tenant(row.id, row.name, TenantStatus(row.status), json.loads(row.placement))
+        return Tenant(
+            row.id,
+            row.name,
+            TenantStatus(row.status),
+            row.parent,
+            json.loads(row.placement),
+            json.loads(row.settings),
+        )
 
     def ids(self, status: TenantStatus = TenantStatus.ACTIVE) -> list[str]:
         with self.database.session() as session:
@@ -83,6 +90,16 @@ class DatabaseTenantCatalog(TenantCatalog):
                 session.scalars(
                     select(self.table.c.id)
                     .where(self.table.c.status == status.value)
+                    .order_by(self.table.c.id)
+                )
+            )
+
+    def children(self, tenant_id: str) -> list[str]:
+        with self.database.session() as session:
+            return list(
+                session.scalars(
+                    select(self.table.c.id)
+                    .where(self.table.c.parent == tenant_id)
                     .order_by(self.table.c.id)
                 )
             )
@@ -96,7 +113,9 @@ class DatabaseTenantCatalog(TenantCatalog):
                 "id": tenant.id,
                 "name": tenant.name,
                 "status": tenant.status.value,
-                "placement": json.dumps(dict(tenant.placement), sort_keys=True),
+                "parent": tenant.parent,
+                "placement": json.dumps(dict(tenant.placement), sort_keys=True, default=str),
+                "settings": json.dumps(dict(tenant.settings), sort_keys=True, default=str),
                 "created_at": datetime.now(UTC).replace(tzinfo=None),
             },
             ["id"],

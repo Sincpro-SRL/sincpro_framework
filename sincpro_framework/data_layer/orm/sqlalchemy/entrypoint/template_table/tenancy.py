@@ -71,8 +71,9 @@ def tenant_foreign_key(
 def tenant_table(name: str, metadata: MetaData) -> Table:
     """The tenant catalog: one row per tenant.
 
-    out     id TEXT PRIMARY KEY · name TEXT · status TEXT ('active', …)
-            · placement JSON TEXT · created_at TIMESTAMP (UTC)
+    out     id TEXT PRIMARY KEY · name TEXT · status TEXT ('active', …) · parent TEXT NULL
+            · placement JSON TEXT · settings JSON TEXT · created_at TIMESTAMP (UTC)
+            INDEX (status) · INDEX (parent)
     """
     return Table(
         name,
@@ -80,9 +81,12 @@ def tenant_table(name: str, metadata: MetaData) -> Table:
         Column("id", Text, primary_key=True),
         Column("name", Text, nullable=False, default=""),
         Column("status", Text, nullable=False, default=TenantStatus.ACTIVE.value),
+        Column("parent", Text, nullable=True),
         Column("placement", Text, nullable=False, default="{}"),
+        Column("settings", Text, nullable=False, default="{}"),
         Column("created_at", DateTime, nullable=True),
         Index(f"ix_{name}_status", "status"),
+        Index(f"ix_{name}_parent", "parent"),
     )
 
 

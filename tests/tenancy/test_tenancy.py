@@ -565,3 +565,28 @@ def test_an_upsert_in_memory_never_takes_a_key_another_tenant_holds(tenancy, sto
         done = store.upsert([Product(name="gold")], on=["name"])
     assert (done.written, done.skipped) == (0, 1)
     assert [one.tenant_id for one in store.fetch_all(Product).items] == ["globex"]
+
+
+class CommandPutTenant(PutTenant):
+    pass
+
+
+def test_putting_a_status_keeps_where_the_tenant_lives_and_how_it_is_configured():
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme", placement={"url": "postgresql://acme"}, settings={"plan": "pro"})
+    )
+    tenancy = Tenancy(catalog=catalog)
+    bus = UseFramework("tenancy-put", log_after_execution=False)
+    tenancy.on(bus)
+
+    @bus.feature(CommandPutTenant)
+    class Tenants(TenantUseCases):
+        pass
+
+    bus(CommandPutTenant(id="acme", status=TenantStatus.SUSPENDED))
+    held = catalog.get("acme")
+    assert held is not None and held.status is TenantStatus.SUSPENDED
+    assert (dict(held.placement), dict(held.settings)) == (
+        {"url": "postgresql://acme"},
+        {"plan": "pro"},
+    )

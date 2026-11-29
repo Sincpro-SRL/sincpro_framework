@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from sincpro_framework.auth.common.domain.identity import ANONYMOUS, Identity
+from sincpro_framework.auth.common.domain.identity import ANONYMOUS, Credentials, Identity
 from sincpro_framework.context import use_context
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.sincpro_logger import logger
@@ -66,6 +66,28 @@ _presented: ContextVar[str | None] = ContextVar("sincpro_presented_credential", 
 """The bearer token the caller presented, while the call it authenticated runs — what a token
 exchange acts for. Never on the `Identity`: it is serialized, logged and carried to other
 services, and a token must be none of those."""
+
+
+_arrived: ContextVar[Credentials | None] = ContextVar(
+    "sincpro_arrived_credentials", default=None
+)
+"""What arrived with the call in progress — its headers, host, query — whatever guards the bus,
+or nothing: read by whoever identifies something by the request (a tenant by its subdomain)."""
+
+
+def current_credentials() -> Credentials | None:
+    """What arrived with the call in progress — `None` outside a call a wire opened."""
+    return _arrived.get()
+
+
+@contextmanager
+def as_arrived(credentials: Credentials | None) -> Generator[None]:
+    """`credentials` arrived with the call inside the block — set by the entrypoint."""
+    previous = _arrived.set(credentials)
+    try:
+        yield
+    finally:
+        _arrived.reset(previous)
 
 
 def current_presented_token() -> str | None:
