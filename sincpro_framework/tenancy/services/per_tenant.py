@@ -13,9 +13,10 @@ Context: one instance per tenant and placement, the least recently used let go p
 tenant the catalog does not hold active is refused. Building runs outside every other tenant's
 way — a slow Odoo delays only its own tenant —, and a build may ask for another tenant's
 resource (the bridge's shared database), never in a circle: refused, never stuck. Nothing about
-who belongs where is held: only the resources. `close` may meet a resource another thread is
-still using — a `Database`'s `engine.dispose()` lets the connections in use finish; a client's
-own close should tolerate it.
+who belongs where is held: only the resources. A resource several tenants share is closed once,
+when none of them holds it any more. `close` may meet a resource another thread is still using —
+a `Database`'s `engine.dispose()` lets the connections in use finish; a client's own close should
+tolerate it.
 """
 
 import json
@@ -134,6 +135,12 @@ class PerTenant[T]:
     def _overflow(self) -> int:
         return max(0, len(self._held) - self.max_tenants)
 
+    def _released(self, gone: list[T]) -> list[T]:
+        """Of what was let go, what no tenant still holds — each once: a resource the bridge
+        shares is closed when the last tenant holding it lets it go. Under `_changed`."""
+        held = {id(one[1]) for one in self._held.values()}
+        return list({id(one): one for one in gone if id(one) not in held}.values())
+
     def _stored(self, tenant: str, placed: str, resource: T) -> list[T]:
         """Holds `resource` for `tenant` — under `_changed` — and answers what is let go: the
         resource of a placement that changed, and the least recently used past the bound."""
@@ -141,7 +148,7 @@ class PerTenant[T]:
         self._held[tenant] = (placed, resource)
         gone = [] if previous is None else [previous[1]]
         gone += [self._held.popitem(last=False)[1][1] for _ in range(self._overflow())]
-        return gone
+        return self._released(gone)
 
     def _refuse_circle(self, tenant: str) -> None:
         """`ProgrammingError` when waiting for `tenant`'s build would never end: that build
@@ -215,7 +222,9 @@ class PerTenant[T]:
         """Lets go of `tenant`'s resource — every one when none is named — closing it."""
         with self._changed:
             names = list(self._held) if tenant is None else [tenant]
-            gone = [self._held.pop(one)[1] for one in names if one in self._held]
+            gone = self._released(
+                [self._held.pop(one)[1] for one in names if one in self._held]
+            )
         for one in gone:
             self._closed(one)
 

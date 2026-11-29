@@ -217,9 +217,9 @@ class InvoicingSettings(DataTransferObject):
 self.tenancy.settings(InvoicingSettings, "invoicing").series   # from Tenant.settings, typed
 ```
 
-Defaults where the tenant says nothing. Placement and settings are JSON: what is not — a
-`Decimal`, a date — every catalog, the one in memory included, stores as its text, and the typed
-read gives it back. What a tenant is *entitled* to — a plan's features — is auth's
+Defaults where the tenant says nothing. Placement and settings are JSON, written as every
+message of the framework is: a `Decimal` or a date as its text — the typed read gives it back —,
+a secret as the value it holds; every catalog, the one in memory included, hands back the same. What a tenant is *entitled* to — a plan's features — is auth's
 (`GrantStore.entitle`); how it is *configured* is here.
 
 ## A member's role is its role in auth

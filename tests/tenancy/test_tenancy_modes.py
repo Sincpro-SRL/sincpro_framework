@@ -880,6 +880,30 @@ def test_each_answers_in_the_order_the_tenants_were_named():
     assert list(answers) == ["acme", "globex", "initech"]
 
 
+def test_a_resource_tenants_share_is_closed_once_none_of_them_holds_it():
+    """The bridge: pooled tenants answer one shared resource — letting one tenant go, or
+    rebuilding it to the same object, never closes what the others still use."""
+    shared = Client("shared")
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme", placement={"pool": 1}), Tenant("globex"), Tenant("own")
+    )
+    tenancy = Tenancy(catalog=catalog)
+    closed: list[str] = []
+
+    def build(tenant: Tenant) -> Client:
+        return Client("own") if tenant.id == "own" else shared
+
+    clients = tenancy.per_tenant(build, max_tenants=2, close=lambda c: closed.append(c.url))
+    clients.of("acme")
+    catalog.put(Tenant("acme", placement={"pool": 2}))
+    clients.of("acme")  # rebuilt to the same object: still held
+    clients.of("globex")
+    clients.of("own")  # acme let go: globex still holds the shared one
+    assert closed == []
+    clients.forget("globex")  # the last tenant holding it
+    assert closed == ["shared"]
+
+
 def test_a_close_that_raises_never_stops_the_call_nor_the_other_closes():
     tenancy = Tenancy()
     closed: list[str] = []

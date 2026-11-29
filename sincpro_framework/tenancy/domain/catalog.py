@@ -17,18 +17,6 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from pydantic_core import to_jsonable_python
-
-
-def as_json(values: Mapping[str, Any]) -> dict[str, Any]:
-    """`values` as a JSON store holds them — what is not JSON as its text — so every catalog,
-    the one in memory included, hands back the same.
-
-        as_json({"limit": Decimal("100.5"), "since": date(2026, 1, 1)})
-            ->  {"limit": "100.5", "since": "2026-01-01"}
-    """
-    return to_jsonable_python(dict(values), fallback=str)
-
 
 class TenantStatus(StrEnum):
     """Where a tenant stands in its lifecycle — the technical state, apart from any commercial one."""
@@ -56,8 +44,9 @@ class Tenant:
     region — read by `tenancy.per_tenant(build)`."""
     settings: Mapping[str, Any] = field(default_factory=dict)
     """How it is configured — a fiscal series, a mail sender, a plan's limits — read typed with
-    `self.tenancy.settings(Shape)`. Placement and settings are JSON: what is not — a `Decimal`,
-    a date — a catalog stores as its text, and the typed read gives it back."""
+    `self.tenancy.settings(Shape)`. Placement and settings are JSON, written as every message of
+    the framework is (`values_of`): a `Decimal` or a date as its text — the typed read gives it
+    back —, a secret as the value it holds, and what JSON cannot write refused."""
 
     @property
     def is_active(self) -> bool:
