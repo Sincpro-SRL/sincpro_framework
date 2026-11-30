@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.ddd.criteria import Condition, Criteria, Operator
 
 if TYPE_CHECKING:
     from sincpro_framework.tenancy.domain.tenant_context import TenantContext
@@ -84,6 +84,17 @@ class TenantDiscriminator:
     """The fields that may name a record of another tenant — an inter-company link, the purchase
     that names the sale it came from. Every other `EntityID[X]` of a partitioned X names a
     record its tenant reaches."""
+
+    def unowned(self) -> Condition:
+        """The condition a record of no tenant answers — its field empty, as this discriminator
+        says empty is.
+
+            TenantDiscriminator("tenant_id").unowned()          ->  tenant_id IS NULL
+            TenantDiscriminator("scope", empty="").unowned()    ->  scope = ''
+        """
+        if self.empty is None:
+            return Condition(field=self.field, operator=Operator.IS_NULL, value=True)
+        return Condition(field=self.field, value=self.empty)
 
     def __str__(self) -> str:
         """How it partitions, as `Tenancy.describe()` says it.
