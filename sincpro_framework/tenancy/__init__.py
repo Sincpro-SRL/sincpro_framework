@@ -19,6 +19,7 @@ The pieces, each usable alone:
 | `WhenUndeclared` | what a bus does with a use case that declares nothing: `ISOLATE`, `WARN`, `IGNORE` |
 | `TenantIdentifier`, `ByHeader`, `ByHost`, `BySubdomain`, `ByDeployment` | where the tenant comes from when the context names none — a port and the shipped ways |
 | `Memberships`, `Membership` | the tenants a subject may select — a port |
+| `IdentityMemberships` | the tenants the verified token carries: a token of no tenant names none |
 | `MembershipRoles` | auth's roles read from the memberships: a member's role in a tenant is its role there |
 | `TenantCatalog`, `Tenant`, `TenantStatus` | the tenants a service knows: lifecycle, hierarchy, placement, settings — a port |
 | `PerTenant` | a resource per tenant — its database, its Odoo, its client — for the silo and bridge models |
@@ -38,6 +39,7 @@ from sincpro_framework.tenancy.adapters.identification import (
     ByHost,
     BySubdomain,
 )
+from sincpro_framework.tenancy.adapters.identity import IdentityMemberships
 from sincpro_framework.tenancy.adapters.memory import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
@@ -100,6 +102,7 @@ __all__ = [
     "ResponseTenantMembers",
     "ResponseTenants",
     "TenantUseCases",
+    "IdentityMemberships",
     "InMemoryMemberships",
     "InMemoryTenantCatalog",
     "IsolatedRepository",
