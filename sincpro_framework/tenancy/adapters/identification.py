@@ -7,8 +7,8 @@ headers, host, metadata of any transport) or the deployment, and answers a tenan
 import re
 
 from sincpro_framework.auth import security
-from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.observability.domain import deployment_tenant
+from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
 
 
@@ -40,7 +40,7 @@ class ByHost(TenantIdentifier):
     def __init__(self, pattern: str) -> None:
         self.pattern = re.compile(pattern, re.IGNORECASE)
         if "tenant" not in self.pattern.groupindex:
-            raise ProgrammingError(
+            raise exceptions.ProgrammingError(
                 "ByHost needs a group named tenant in its pattern, as "
                 f"(?P<tenant>[a-z0-9-]+)\\.example\\.com — not {pattern!r}"
             )

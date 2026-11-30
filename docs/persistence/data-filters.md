@@ -27,6 +27,11 @@ class OnlyPublished(DataFilter):
 | `stamp(record)` | fills what a new record leaves empty, before the write is checked |
 | `guards_writes` | `True` (the default): a record saved or removed outside is refused — an isolation; `False`: a default view |
 | `refusal(record)` | what that refusal raises — `ProgrammingError` by default; tenancy answers *not found* |
+| `write_criteria(aggregate)` | what a record written must answer and what a write by criteria reaches — `criteria` by default; narrower for a filter that reads wider than it lets write (a catalog every tenant reads and none writes) |
+| `immutable(aggregate)` | the fields a stored record keeps — none by default; tenancy answers the tenant field |
+| `refusal_of_change(aggregate, field)` | what changing one of them raises — `ProgrammingError` by default |
+| `references(record)` | what a record points at that must be within reach — each a `Reach(field, aggregate, ids, criteria)`; none by default; tenancy answers every `EntityID[X]` of a partitioned `X` |
+| `refusal_of_reference(record, reach, missing)` | what pointing out of reach raises — an `InvalidValue` on the field by default |
 
 ## How it is used
 
@@ -60,8 +65,14 @@ Every door of the store reads through it:
 - the relations loaded from a filtered record.
 
 Every flush stamps the new records and refuses one outside a filter that guards writes,
-whichever door the write took. The fingerprint of a read — what a query cache keys by —
-includes the filters with the request's values.
+whichever door the write took, and a stored record whose immutable field changed — the value it
+had read from SQLAlchemy's history of the record. A bulk `update`/`delete`, `update_all`,
+`remove_all` and an upsert reach only what the filters let write, and `update_all` setting an
+immutable field is refused. What a write points at is taken under the filters of its block and
+judged when the transaction commits — one read per aggregate, as a deferred foreign key: a record
+and the one it names are written in either order, and a refusal leaves the commit undone. The
+store in memory judges a write outside a unit of work at once, its own batch counting as held. The fingerprint of a read — what a query cache keys by — includes the
+filters with the request's values.
 
 ## Edges
 
@@ -70,8 +81,11 @@ What SQLAlchemy never sees as ORM is not filtered: `text()`, a Core statement on
 are not checked either — the rows an UPDATE reaches are filtered, what it sets is the code's.
 A repository's `save` flushes at once, so it is judged by the filters of the block it ran in; an
 object added to a plain session is judged when that session flushes, by the filters active then.
-An upsert is bounded by the active filters: a key held outside them is skipped, never taken. A filter naming a field the aggregate cannot answer is refused (`ProgrammingError`)
-rather than dropped — a filter silently left out reads wide.
+An upsert is bounded by what the active filters let write: a key held outside is skipped, never
+taken. A filter naming a field the aggregate cannot answer is refused (`ProgrammingError`) rather
+than dropped — a filter silently left out reads wide. The store in memory hands back the record it
+holds, so it knows what a record had only when a copy is saved over it — the way a stale write
+is exercised against it.
 
 ## Why both
 

@@ -1,6 +1,6 @@
 ---
 name: sincpro-framework-tenancy
-description: Multi-tenancy with sincpro_framework — every mode (pool, silo, bridge, one deployment per customer, hierarchy); the tenant context (active tenant_id, selected tenant_ids, allowed by Memberships), tenant discriminators derived from an aggregate's field (no base class required), isolation declared or by hand through the injected self.tenancy (@tenancy.isolated, with self.tenancy.isolated(), self.tenancy.repository, self.tenancy.criteria, WhenMissing RAISE/SKIP/SHARED), what a bus does with undeclared use cases (tenancy.on(bus, when_undeclared=WhenUndeclared.ISOLATE/WARN/IGNORE)), @tenancy.required, @tenancy.without_tenant, @tenancy.each_tenant(status=), with_tenant(t, status=) for provisioning/offboarding, allows, cross_tenant, identification (ByHeader, BySubdomain, ByDeployment), a resource per tenant (per_tenant), settings per tenant, MembershipRoles, TenantCatalog and its lifecycle, built-in use cases, a cron per company, an event with its company (QueueOptions(trust_context=True)), numbering per company (owned_by=), files per company, SQL recipes (tenant_columns, unique_per_tenant, tenant_foreign_key). Use whenever a task serves several customers/companies/organizations from one service, filters data by tenant, switches tenant, runs work per tenant, or adds a global query filter (DataFilter).
+description: Multi-tenancy with sincpro_framework — every mode (pool, silo, bridge, one deployment per customer, hierarchy); the tenant context (active tenant_id, selected tenant_ids, allowed by Memberships), tenant discriminators derived from an aggregate's field (no base class required), isolation declared or by hand through the injected self.tenancy (@tenancy.isolated, with self.tenancy.isolated(), self.tenancy.repository, self.tenancy.criteria, WhenMissing RAISE/SKIP/SHARED), what a bus does with undeclared use cases (tenancy.on(bus, when_undeclared=WhenUndeclared.ISOLATE/WARN/IGNORE)), @tenancy.required, @tenancy.without_tenant, @tenancy.each_tenant(status=), with_tenant(t, status=) for provisioning/offboarding, with_tenant(dto.company, validated=True) for a tenant the caller sent, allows, cross_tenant, IdentityMemberships (the token's tenants), references checked across tenants from EntityID (refers_across for inter-company links), TenantAdded / TenantStatusChanged / TenantEnteredAcross told to Tenancy(publisher=), put_tenant, Shared.WHEN_EMPTY / READ_ONLY_WHEN_EMPTY, read_by_branches (a company's records in its branches), a stored record that keeps its tenant (mutable=True to move it), identification (ByHeader, BySubdomain, ByDeployment), a resource per tenant (per_tenant), settings per tenant, MembershipRoles, TenantCatalog and its lifecycle, built-in use cases, a cron per company, an event with its company (QueueOptions(trust_context=True)), numbering per company (owned_by=), files per company, SQL recipes (tenant_columns, unique_per_tenant, tenant_foreign_key). Use whenever a task serves several customers/companies/organizations from one service, filters data by tenant, switches tenant, runs work per tenant, or adds a global query filter (DataFilter).
 ---
 
 # sincpro-framework-tenancy
@@ -16,15 +16,15 @@ from sincpro_framework.tenancy import Tenancy, WhenMissing, WhenUndeclared
 
 tenancy = Tenancy(memberships=..., catalog=..., cross_tenant=lambda: auth.allows(P.SUPPORT))
 tenancy.discriminator(Invoice, field="company_id")   # declared — never by convention
-tenancy.on(billing, when_undeclared=WhenUndeclared.ISOLATE)   # WARN by default, IGNORE
+tenancy.on(billing)            # ISOLATE by default; when_undeclared=WARN / IGNORE
 ```
 
 The database knows nothing of tenants. **The use case decides** — declared with a decorator, or
 **by hand through `self.tenancy`**, the injected dependency: both reach the same use case of
 `tenancy/services`, and an ERP decides much of it by hand. What a use case that declares nothing
-gets is the bus's `when_undeclared`: `ISOLATE` (refused only when it touches something
-partitioned with no tenant), `WARN` (default: runs, an undecided partitioned read is logged
-once), `IGNORE`.
+gets is the bus's `when_undeclared`: `ISOLATE` (the default — refused only when it touches
+something partitioned with no tenant), `WARN` (runs, an undecided partitioned read is logged
+once — adopting tenancy in a service that has none), `IGNORE`.
 
 | Need | Declared | By hand |
 |---|---|---|
@@ -32,6 +32,7 @@ once), `IGNORE`.
 | a tenant needed, nothing filtered | `@tenancy.required` | `with self.tenancy.required():` |
 | across tenants (logged, with a reason) | `@tenancy.without_tenant(reason=...)` (+ `@auth.requires`) | `with self.tenancy.without_tenant(reason=...):` |
 | another tenant / a sub-selection | — | `with self.tenancy.with_tenant(t)` / `with_tenants([...])` — reads are narrowed only by isolation |
+| a tenant the caller sent (a DTO's company) | — | `with self.tenancy.with_tenant(dto.company, validated=True)` — judged as an entrance |
 | a tenant being set up / taken down | — | `with_tenant(t, status=TenantStatus.PROVISIONING)` |
 | once per tenant | `@tenancy.each_tenant(concurrency=, status=)` (answers nothing) | `self.tenancy.each(run, tenants=, status=)` |
 | may the caller? | — | `self.tenancy.allows(t)` |
@@ -84,9 +85,31 @@ provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`).
 ## Rules
 
 - **Never filter by tenant by hand** with a value of the DTO: it is forgeable, and a forgotten
-  read leaks. Declare `@tenancy.isolated`, or use `self.tenancy.criteria`.
+  read leaks. Declare `@tenancy.isolated`, or use `self.tenancy.criteria`. A company the caller
+  sends is switched to with `validated=True`.
+- **Who reads, who writes** is declared per aggregate: `shared=Shared.WHEN_EMPTY` (no company:
+  read and written by every company — ERP master data), `Shared.READ_ONLY_WHEN_EMPTY` (a
+  platform's catalog: read by all, written only across tenants), `read_by_branches=True` (a
+  company's chart of accounts read in its branches, written only by it).
+- **A stored record keeps its tenant**: setting its tenant field inside an isolation is
+  `TenantNotAllowed`; a move is `without_tenant(reason=...)`, or `mutable=True` on the aggregate.
+- **The token as the only word**: `Tenancy(memberships=IdentityMemberships())` — a token of no
+  tenant names none; `claim="organization"` for a token that lists several.
+- **A record points only at what its tenant reaches**: every `EntityID[X]` of a partitioned `X`
+  (its own, a shared one, its company's when read by branches) — judged at the commit;
+  `InvalidValue` on the field otherwise. An inter-company link:
+  `tenancy.discriminator(Purchase, refers_across=["source_sale_id"])`.
+- **What happened to a tenant is told** to `Tenancy(publisher=...)`: `TenantAdded`,
+  `TenantStatusChanged` (provisioning listens), `TenantEnteredAcross` (support let in by
+  `cross_tenant`). Write tenants with `self.tenancy.put_tenant(...)` or the built-in `PutTenant` —
+  `catalog.put` by hand tells nobody.
 - **The nearest declaration wins; no declaration inherits.** A nested use case runs isolated
-  inside an isolated one; alone, it gets the bus's `when_undeclared`.
+  inside an isolated one; alone, it gets the bus's `when_undeclared`. One `Tenancy` per bounded
+  context or one shared — both hold: a use case of another context, called inside an isolation,
+  is narrowed by what its own context partitions too.
+- **A record is everyone's only because the code says so** (`without_tenant`, or
+  `WhenMissing.SHARED` with no tenant): several tenants selected and none active is
+  `TenantRequired` on create, an aggregate shared when empty included.
 - **Step out by declaration, never by habit.** An entity is shared until declared (`shared(X)` to
   silence the log about a `tenant_id` nobody declared); a crossing is `without_tenant(reason=)`.
   A bus where most use cases cross has no isolation: `ISOLATE` plus a few declared crossings.

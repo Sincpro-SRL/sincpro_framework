@@ -490,6 +490,7 @@ class Writing(RepositoryState, Extends):
                 "or one the framework sets"
             )
         refuse_increments_of_non_numbers(model, ModelIntrospection.describe(model), values)
+        self.database.filters.check_values(model, values)
         bulk_rules.keep_or_skip(
             model,
             "update_all",
@@ -568,8 +569,8 @@ class Writing(RepositoryState, Extends):
            refused: the upsert would drop them without a word.
         5. Each record's computations and checks over its row, as a save runs them
            (`recompute_row`), then the `before_save` hooks.
-        6. A narrowed repository, and the active data filters, bound the conflict and are never
-           overwritten — a key another tenant holds is skipped, never taken.
+        6. A narrowed repository, and what the active data filters let write, bound the conflict
+           and are never overwritten — a key another tenant holds is skipped, never taken.
         Final: the rows written back are the written; the rest of the batch was skipped.
         """
         mapper = sqlalchemy.inspect(model)
@@ -584,7 +585,7 @@ class Writing(RepositoryState, Extends):
         )
         scope = Node.combined(
             self._scope.expression if self._scope is not None else None,
-            self.database.filters.expression_for(model),
+            self.database.filters.write_expression_for(model),
         )
         scope_fields = (
             {one.field for one in scope.conditions()} if scope is not None else set()

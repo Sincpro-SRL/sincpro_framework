@@ -13,7 +13,7 @@ guards anything else:
 |---|---|---|
 | `GetTenantContext` | `ResponseTenantContext` | the caller's active, selected and allowed tenants — a frontend's tenant selector |
 | `ListTenants` | `ResponseTenants` | the catalog's tenants in a status |
-| `PutTenant` | `ResponseTenant` | adds a tenant, or changes what it names — name, status (suspend, reactivate, offboard), parent, placement, settings; null leaves a field as it is |
+| `PutTenant` | `ResponseTenant` | adds a tenant, or changes what it names — name, status (suspend, reactivate, offboard), parent, placement, settings; null leaves a field as it is; the change told to `Tenancy(publisher=...)` |
 | `ListTenantMembers` | `ResponseTenantMembers` | the subjects of a tenant, with their role |
 | `JoinTenant` / `LeaveTenant` | `ResponseMembership` | a subject joins or leaves a tenant |
 
@@ -24,10 +24,11 @@ memory, on a database or in a system of the project's own.
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
+from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.memberships import Memberships
+from sincpro_framework.tenancy.services import lifecycle
 
 if TYPE_CHECKING:
     from sincpro_framework.tenancy.entrypoint.tenancy import Tenancy
@@ -124,7 +125,7 @@ class TenantUseCases(Feature):
         """The catalog of the bus's `Tenancy`."""
         catalog = self.tenancy.catalog
         if catalog is None:
-            raise ProgrammingError(
+            raise exceptions.ProgrammingError(
                 f"{type(self).__name__} reads the tenant catalog and Tenancy has none — "
                 "Tenancy(catalog=...)"
             )
@@ -134,7 +135,7 @@ class TenantUseCases(Feature):
         """The memberships of the bus's `Tenancy`."""
         memberships = self.tenancy.memberships
         if memberships is None:
-            raise ProgrammingError(
+            raise exceptions.ProgrammingError(
                 f"{type(self).__name__} reads the memberships and Tenancy has none — "
                 "Tenancy(memberships=...)"
             )
@@ -167,7 +168,7 @@ class TenantUseCases(Feature):
         if named.get("parent") == "":
             named["parent"] = None
         tenant = replace(held, **named)
-        catalog.put(tenant)
+        lifecycle.put(catalog, tenant, self.tenancy.publisher)
         return ResponseTenant.of(tenant)
 
     def list_tenant_members(self, dto: ListTenantMembers) -> ResponseTenantMembers:
@@ -198,6 +199,6 @@ class TenantUseCases(Feature):
                 return self.join_tenant(dto)
             case LeaveTenant():
                 return self.leave_tenant(dto)
-        raise ProgrammingError(
+        raise exceptions.ProgrammingError(
             f"{type(self).__name__} answers the use cases of tenancy, not {type(dto).__name__}"
         )

@@ -58,6 +58,9 @@ class MemoryUnit:
     saved: set[Key] = field(default_factory=set)
     claimed: set[Key] = field(default_factory=set)
     after_commit: list[Callable[[], Any]] = field(default_factory=list)
+    references: list[Any] = field(default_factory=list)
+    """What its writes pointed at, taken under the filters of each write — judged when it
+    commits, as a deferred foreign key is."""
     after_rollback: list[Callable[[], Any]] = field(default_factory=list)
 
     def remember(self, key: Key, held: Any, last_write: int) -> None:

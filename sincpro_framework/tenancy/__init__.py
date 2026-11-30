@@ -13,12 +13,13 @@ The pieces, each usable alone:
 | Piece | What it is |
 |---|---|
 | `TenantContext` | the tenants an execution works in — active (`tenant_id`), selected (`tenant_ids`) |
-| `TenantDiscriminator`, `Shared` | the field that partitions an aggregate, and whether an empty one is everyone's |
+| `TenantDiscriminator`, `Shared` | the field that partitions an aggregate; whether an empty one is everyone's — written by every tenant or read-only; whether a company's records are read in its branches; whether a stored record may change tenant |
 | `TenantFilter`, `Discriminators` | tenancy as a data filter applied to an execution: reads narrowed, new records stamped, writes outside not found |
 | `WhenMissing` | what an isolated use case does with no tenant: `RAISE`, `SKIP`, `SHARED` |
 | `WhenUndeclared` | what a bus does with a use case that declares nothing: `ISOLATE`, `WARN`, `IGNORE` |
 | `TenantIdentifier`, `ByHeader`, `ByHost`, `BySubdomain`, `ByDeployment` | where the tenant comes from when the context names none — a port and the shipped ways |
 | `Memberships`, `Membership` | the tenants a subject may select — a port |
+| `IdentityMemberships` | the tenants the verified token carries: a token of no tenant names none |
 | `MembershipRoles` | auth's roles read from the memberships: a member's role in a tenant is its role there |
 | `TenantCatalog`, `Tenant`, `TenantStatus` | the tenants a service knows: lifecycle, hierarchy, placement, settings — a port |
 | `PerTenant` | a resource per tenant — its database, its Odoo, its client — for the silo and bridge models |
@@ -26,6 +27,7 @@ The pieces, each usable alone:
 | `IsolatedRepository` | one repository whose every call runs isolated |
 | `TenantOwnedMixin` | a recipe: an aggregate that declares `tenant_id` |
 | `TenantUseCases` and its DTOs | the built-in use cases: the caller's tenant context, the catalog, the memberships |
+| `TenantAdded`, `TenantStatusChanged`, `TenantEnteredAcross` | what tenancy tells `Tenancy(publisher=...)`: a tenant's lifecycle, support let in by `cross_tenant` |
 
 A project with a multi-tenancy of its own uses none of it: the execution context carries
 `tenant_id` and `tenant_ids` all the same, and data filters take any rule.
@@ -38,6 +40,7 @@ from sincpro_framework.tenancy.adapters.identification import (
     ByHost,
     BySubdomain,
 )
+from sincpro_framework.tenancy.adapters.identity import IdentityMemberships
 from sincpro_framework.tenancy.adapters.memory import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
@@ -48,6 +51,12 @@ from sincpro_framework.tenancy.domain.discriminator import (
     TenantDiscriminator,
     WhenMissing,
     WhenUndeclared,
+)
+from sincpro_framework.tenancy.domain.events import (
+    TenancyEvent,
+    TenantAdded,
+    TenantEnteredAcross,
+    TenantStatusChanged,
 )
 from sincpro_framework.tenancy.domain.exceptions import (
     TenantNotAllowed,
@@ -100,6 +109,7 @@ __all__ = [
     "ResponseTenantMembers",
     "ResponseTenants",
     "TenantUseCases",
+    "IdentityMemberships",
     "InMemoryMemberships",
     "InMemoryTenantCatalog",
     "IsolatedRepository",
@@ -110,14 +120,18 @@ __all__ = [
     "TENANT_FILTER",
     "Tenancy",
     "Tenant",
+    "TenantAdded",
     "TenantCatalog",
     "TenantContext",
     "TenantDiscriminator",
+    "TenantEnteredAcross",
     "TenantFilter",
     "TenantNotAllowed",
     "TenantOwnedMixin",
     "TenantRequired",
+    "TenancyEvent",
     "TenantStatus",
+    "TenantStatusChanged",
     "WhenMissing",
     "WhenUndeclared",
 ]

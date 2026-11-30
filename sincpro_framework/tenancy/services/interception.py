@@ -1,0 +1,124 @@
+"""What tenancy puts around every execution of a bus — the one place a use case's declaration is
+read: the tenant context resolved and validated, then the use case run as it declared or, declaring
+nothing, as its bus says.
+
+    interceptor = TenantInterceptor(resolution, discriminators, WhenUndeclared.ISOLATE, set())
+    interceptor.intercept("billing.IssueInvoice", TenantDeclaration(required=True), run)
+
+Context: the nearest declaration wins and a use case that declares nothing inherits its caller's;
+called alone, it gets what its bus says (`WhenUndeclared`). An isolation inherited from another
+bounded context learns what this one partitions.
+"""
+
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Any
+
+from sincpro_framework.context import use_context
+from sincpro_framework.tenancy.domain import exceptions
+from sincpro_framework.tenancy.domain.declaration import TenantDeclaration
+from sincpro_framework.tenancy.domain.discriminator import WhenMissing, WhenUndeclared
+from sincpro_framework.tenancy.services import crossing, fan_out, isolation
+from sincpro_framework.tenancy.services.discrimination import Discriminators
+from sincpro_framework.tenancy.services.resolution import Resolution
+
+
+class TenantInterceptor:
+    """Runs the use cases of one bus as they declared about tenants."""
+
+    def __init__(
+        self,
+        resolution: Resolution,
+        discriminators: Discriminators,
+        when_undeclared: WhenUndeclared,
+        warned: set[tuple[str, type]],
+    ) -> None:
+        self.resolution = resolution
+        self.discriminators = discriminators
+        self.when_undeclared = when_undeclared
+        self.warned = warned
+        """The undecided use cases already logged, with the aggregate each touched — shared by
+        every bus and generation of one `Tenancy`."""
+
+    def run_declared(
+        self, declared: TenantDeclaration, use_case: str, run: Callable[[], Any]
+    ) -> Any:
+        """One execution, as its use case declared.
+
+        1. Every tenant: once per tenant, each run as the rest declares.
+        2. Across tenants: the tenant filter off, logged.
+        3. A tenant required: refused before it runs when none is active.
+        4. Isolated: skipped when it skips and no tenant is named; else isolated.
+        Final: the use case — no longer watched as its caller is, having declared.
+        """
+        if declared.each is not None:
+            once = replace(declared, each=None)
+
+            def run_once() -> None:
+                if self.run_declared(once, use_case, run) is not None:
+                    raise exceptions.ProgrammingError(
+                        f"{use_case} runs once per tenant and answers nothing; collect an "
+                        "answer per tenant with self.tenancy.each(...)"
+                    )
+
+            fan_out.each(
+                self.resolution,
+                run_once,
+                concurrency=declared.each,
+                status=declared.status,
+            )
+            return None
+        with isolation.unwatched():
+            if declared.across is not None:
+                with crossing.across_tenants(declared.across):
+                    return run()
+            if declared.required:
+                self.resolution.require(use_context(), use_case)
+            if declared.isolated is None:
+                return run()
+            if isolation.skips(declared.isolated):
+                return None
+            with isolation.isolated_in(
+                self.resolution, self.discriminators, declared.isolated
+            ):
+                return run()
+
+    def run_undeclared(self, use_case: str, run: Callable[[], Any]) -> Any:
+        """One execution of a use case that declared nothing: inside an execution that decided
+        already, it inherits that; alone, it is what the bus says — isolated (refused only when it
+        touches something partitioned with no tenant), watched, or left as written."""
+        if self.when_undeclared is WhenUndeclared.IGNORE or isolation.decided():
+            return run()
+        if self.when_undeclared is WhenUndeclared.ISOLATE:
+            with isolation.isolated_in(
+                self.resolution, self.discriminators, WhenMissing.RAISE, up_front=False
+            ):
+                return run()
+        with isolation.watched(self.discriminators, use_case, self.warned):
+            return run()
+
+    def intercept(
+        self,
+        use_case: str,
+        declared: TenantDeclaration | None,
+        run: Callable[[], Any],
+    ) -> Any:
+        """Context: a tenant the caller may not use is refused — unless the use case names its
+        own tenants (across them, once per tenant): then it runs without it.
+
+        1. The tenant context resolved and validated.
+        2. An isolation inherited from another bounded context learns what this one partitions.
+        3. Declared: run as the use case declared.
+        Final: undeclared — inherited inside an execution that decided, else as the bus says.
+        """
+        context = use_context()
+        try:
+            self.resolution.resolved(context)
+        except exceptions.TenantNotAllowed as refusal:
+            if declared is None or (declared.across is None and declared.each is None):
+                raise
+            self.resolution.dropped(context, refusal)
+        with isolation.extended(self.discriminators):
+            if declared is not None:
+                return self.run_declared(declared, use_case, run)
+            return self.run_undeclared(use_case, run)

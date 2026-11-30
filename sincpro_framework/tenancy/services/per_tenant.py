@@ -27,10 +27,9 @@ from collections.abc import Callable
 from typing import Any, cast
 
 from sincpro_framework.context import use_context
-from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.catalog import Tenant
-from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed
 from sincpro_framework.tenancy.services.resolution import Resolution
 
 
@@ -91,7 +90,7 @@ class PerTenant[T]:
         Unknown, the stand-in reports itself, whatever was built — the answer never depends on
         the order of calls."""
         if max_tenants < 1:
-            raise ProgrammingError(
+            raise exceptions.ProgrammingError(
                 f"per_tenant holds at least one tenant's resource, not {max_tenants}"
             )
         self._build = build
@@ -127,7 +126,7 @@ class PerTenant[T]:
         record = self._resolution.record_of(context, tenant)
         if self._resolution.catalog is not None and (record is None or not record.is_active):
             state = "unknown" if record is None else record.status.value
-            raise TenantNotAllowed(f"the tenant {tenant!r} is {state}")
+            raise exceptions.TenantNotAllowed(f"the tenant {tenant!r} is {state}")
         return record or Tenant(tenant)
 
     def _found(self, tenant: str, placed: str) -> T | None:
@@ -169,7 +168,7 @@ class PerTenant[T]:
             if builder is None:
                 return
             if builder == me:
-                raise ProgrammingError(
+                raise exceptions.ProgrammingError(
                     f"{tenant!r}'s resource was asked for by a build it waits on — a build "
                     "may ask for another tenant's resource, never in a circle"
                 )
@@ -219,9 +218,7 @@ class PerTenant[T]:
     def current(self) -> T:
         """The active tenant's resource — the tenant validated first, on a bus `on(...)` never
         reached too; `TenantRequired` when the execution names none."""
-        context = use_context()
-        tenants = self._resolution.resolved(context)
-        self._resolution.refuse_without_active(context, tenants, "a resource per tenant")
+        tenants = self._resolution.require(use_context(), "a resource per tenant")
         return self.of(cast(str, tenants.active))
 
     def forget(self, tenant: str | None = None) -> None:

@@ -108,7 +108,11 @@ from sincpro_framework.ddd.repositories.capabilities import (
     WritesInBulk,
     refuse_increments_of_non_numbers,
 )
-from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
+from sincpro_framework.ddd.repositories.data_filters import (
+    DataFilter,
+    DataFilters,
+    holds_for,
+)
 from sincpro_framework.ddd.repositories.fingerprint import fingerprint_of
 from sincpro_framework.ddd.repositories.hooks import Hooks
 from sincpro_framework.ddd.repositories.mixins.change_tracking import (
@@ -521,6 +525,25 @@ class MemoryRepository(
             if self._row_locks.claim(unit, (type(one), identity_of(one)), skip_locked, nowait)
         ]
 
+    def _held_as(self, aggregate: type) -> list[dict[Any, Any]]:
+        """Everything stored as `aggregate` or as an extension of it: a record is read as the class
+        it was saved as, whoever asks."""
+        return [
+            held
+            for kind, held in self._stored.items()
+            if issubclass(kind, aggregate) and held
+        ] or [self._stored.setdefault(aggregate, {})]
+
+    def _found(self, aggregate: type, criteria: Criteria, ids: set[Any]) -> set[Any]:
+        """Which of `ids` this store holds of `aggregate` answering `criteria` — what a data
+        filter requires within reach of a write."""
+        return {
+            key
+            for held in self._held_as(aggregate)
+            for key, one in held.items()
+            if key in ids and holds_for(one, criteria.expression)
+        }
+
     @contextmanager
     def context(self) -> Generator[Self]:
         """One unit of work: committed when the block ends — a change never saved put back —
@@ -535,9 +558,10 @@ class MemoryRepository(
 
         1. A unit already in play in this context: the block joins it, nothing more.
         2. A new unit, set as the one in play.
-        3. The block raises: every record it touched put back as it was, its row locks
-           released, the unit let go of, its `after_rollback` callbacks run — and the error
-           raised again.
+        3. The block raises — or what it wrote points at something out of reach of its data
+           filters, judged now as a deferred foreign key is —: every record it touched put back
+           as it was, its row locks released, the unit let go of, its `after_rollback`
+           callbacks run — and the error raised again.
         4. The block ends: each record read but never saved put back, and logged.
         Final: its row locks released, the unit let go of, its `after_commit` callbacks run.
         """
@@ -548,6 +572,7 @@ class MemoryRepository(
         token = self._units.set(unit)
         try:
             yield self
+            DataFilters.refuse_out_of_reach(unit.references, self._found)
         except BaseException:
             unit.ended = True
             for key, before in unit.before.items():
@@ -664,15 +689,6 @@ class MemoryRepository(
             ),
         )
 
-    def _held_as(self, aggregate: type) -> list[dict[Any, Any]]:
-        """Everything stored as `aggregate` or as an extension of it: a record is read as the class
-        it was saved as, whoever asks."""
-        return [
-            held
-            for kind, held in self._stored.items()
-            if issubclass(kind, aggregate) and held
-        ] or [self._stored.setdefault(aggregate, {})]
-
     def _with_computed(self, record: Any) -> Any:
         """The record with its computed fields set from `python`, which is what a store in memory
         answers where a database would run the field's `sql`. A field with only `sql` stays at its
@@ -777,10 +793,15 @@ class MemoryRepository(
         model, _ = model_and_collection(target)
         return fingerprint_of(model, criteria or Criteria(), self.filters.criteria_for(model))
 
-    def _filtered_by(self, aggregate: type) -> Expression | None:
-        """What the data filters add to a reading of `aggregate`, accepted by it — a filter
-        naming a field it cannot answer refused, as the engine refuses it."""
-        added = self.filters.expression_for(aggregate)
+    def _filtered_by(self, aggregate: type, writing: bool = False) -> Expression | None:
+        """What the data filters add to a reading of `aggregate` — or, `writing`, to a write by
+        criteria, which a filter may keep narrower —, accepted by it: a filter naming a field it
+        cannot answer refused, as the engine refuses it."""
+        added = (
+            self.filters.write_expression_for(aggregate)
+            if writing
+            else self.filters.expression_for(aggregate)
+        )
         if added is None:
             return None
         accepted, dropped = self._filterable(aggregate).accept(added)
@@ -793,9 +814,13 @@ class MemoryRepository(
         return accepted
 
     def _matching(
-        self, aggregate: type, criteria: Criteria, handed_back: bool = True
+        self,
+        aggregate: type,
+        criteria: Criteria,
+        handed_back: bool = True,
+        writing: bool = False,
     ) -> tuple[list[Any], list[Dropped]]:
-        """The records this criteria selects.
+        """The records this criteria selects — `writing`, the ones a write by criteria reaches.
 
         `handed_back` is whether the caller will actually receive them. A reading that answers a
         number or a column — `count`, `pluck`, `measures`, a grouping — materialises nothing on
@@ -810,7 +835,7 @@ class MemoryRepository(
             [leaf.field for leaf in where.conditions()] if where is not None else [],
         )
         expression, dropped = self._filterable(aggregate).accept(criteria.expression)
-        expression = Node.combined(self._filtered_by(aggregate), expression)
+        expression = Node.combined(self._filtered_by(aggregate, writing), expression)
         expression = self._crossing_live(aggregate, expression)
         _, unanswerable = meta.accept_specification(criteria.specification)
         program = Evaluation.program(expression)
@@ -1319,6 +1344,8 @@ class MemoryRepository(
         where, _ = self._filterable(aggregate).accept(criteria.expression)
         return _tree(rows, grouping, criteria, tuple(grouping.group_by), meta, where)
 
+    # ---------------------------------------------------------------- writing
+
     def group_by(
         self, target: type, by: Sequence[str], criteria: Criteria | None = None
     ) -> list[dict[str, Any]]:
@@ -1336,8 +1363,6 @@ class MemoryRepository(
             dict(zip(by, path)) | {"count": bucket.count}
             for path, bucket in _flattened_buckets(buckets)
         ]
-
-    # ---------------------------------------------------------------- writing
 
     def group_by_levels(self, target: type, criteria: Criteria | None = None) -> list[Bucket]:
         """The matches folded as a tree, the way `criteria.grouping` describes it — levels,
@@ -1412,6 +1437,42 @@ class MemoryRepository(
         if not is_new and hasattr(record, "updated_by"):
             record.updated_by = acting
 
+    def _check_references(self, records: list[Any]) -> None:
+        """What the records of a write point at, within reach as their filters require — taken
+        now, under the filters of the block in play, and judged when its unit of work commits;
+        with no unit in play, judged at once, a record of this same batch counting as held, the
+        whole batch before any of it is written.
+
+        Context: a stored record saved as a copy is judged on the fields it changed; the held
+        object changed in place, on all of them — this store has no "before" for it."""
+
+        def changed(record: Any) -> frozenset[str] | None:
+            held = self._stored.get(type(record), {}).get(identity_of(record))
+            if held is None or held is record:
+                return None
+            return frozenset(
+                name
+                for name in getattr(record, "__dict__", {})
+                if getattr(held, name, None) != getattr(record, name, None)
+            )
+
+        def found(aggregate: type, criteria: Criteria, ids: set[Any]) -> set[Any]:
+            batch = {
+                identity_of(one)
+                for one in records
+                if isinstance(one, aggregate)
+                and identity_of(one) in ids
+                and holds_for(one, criteria.expression)
+            }
+            return batch | self._found(aggregate, criteria, ids)
+
+        pending = self.filters.references_of([(one, changed(one)) for one in records])
+        unit = self._unit_in_play()
+        if unit is not None:
+            unit.references.extend(pending)
+        elif pending:
+            DataFilters.refuse_out_of_reach(pending, found)
+
     def _save_one(self, record: Any) -> None:
         """One record written into the store, with what the engine stamps on a save.
 
@@ -1425,13 +1486,23 @@ class MemoryRepository(
            2.4 the version raised by one.
         Final: the record itself held under its id — the caller's object, not a copy —, its
         write sequence moved on.
+
+        Context: what a filter holds once stored (the tenant that owns it) is judged against the
+        record held when a copy is saved over it; the held object changed in place has no
+        "before" here — to exercise it against this double, hold copies, as for a stale write.
         """
-        self.filters.check_write(record, False)
         stored = self._stored.setdefault(type(record), {})
         identity = identity_of(record)
+        held = stored.get(identity)
+        names = self.filters.immutable_fields(type(record))
+        before = (
+            {name: getattr(held, name, None) for name in names}
+            if names and held is not None and held is not record
+            else None
+        )
+        self.filters.check_write(record, False, before)
         key = self._touching(type(record), identity)
         if isinstance(record, Entity):
-            held = stored.get(identity)
             if held is not None and held is not record and held.version != record.version:
                 raise exceptions.StaleAggregate(
                     f"{type(record).__name__} changed since it was read; "
@@ -1481,6 +1552,7 @@ class MemoryRepository(
             if not any(identity_of(one) in held for held in self._held_as(type(one))):
                 self.filters.stamp(one)
         newness = self._before_writes(records)
+        self._check_references(records)
         for one in records:
             self._save_one(one)
         self._store_recorded(records)
@@ -1615,7 +1687,7 @@ class MemoryRepository(
             raise exceptions.ProgrammingError(
                 f"{verb} writes every record its filter matches; a page cannot bound it"
             )
-        rows, dropped = self._matching(model, criteria, handed_back=False)
+        rows, dropped = self._matching(model, criteria, handed_back=False, writing=True)
         unanswered = [one.field for one in dropped if one.reason != "not_expandable"]
         if unanswered:
             raise exceptions.ProgrammingError(
@@ -1666,6 +1738,7 @@ class MemoryRepository(
                 "or one the framework sets"
             )
         refuse_increments_of_non_numbers(model, meta, values)
+        self.filters.check_values(model, values)
         bulk_rules.keep_or_skip(
             model,
             "update_all",
@@ -1822,7 +1895,7 @@ class MemoryRepository(
                 None,
             )
             twin = self._stored.get(model, {}).get(identity_of(one))
-            if held is not None and not self.filters.admits(held):
+            if held is not None and not self.filters.writable(held):
                 continue  # a key held outside the filters is skipped, as the engine's WHERE does
             if held is None and twin is not None:
                 raise exceptions.DuplicateAggregate(

@@ -6,6 +6,7 @@ verified subject may name that tenant.
 Each test below was a gap the audit of 2026-11 found and confirmed by running it.
 """
 
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
@@ -22,7 +23,16 @@ from sincpro_framework.auth import (
 from sincpro_framework.auth.common.infrastructure.claim_mapping import ClaimMapping
 from sincpro_framework.auth.grants import Assignment, GrantResolver, InMemoryGrants
 from sincpro_framework.context import EntrypointKind
-from sincpro_framework.tenancy import InMemoryMemberships, Tenancy, TenantNotAllowed
+from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.ddd import Entity
+from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.tenancy import (
+    IdentityMemberships,
+    InMemoryMemberships,
+    Tenancy,
+    TenantNotAllowed,
+    TenantRequired,
+)
 from tests.auth.test_grants import P as GrantP
 from tests.auth.test_grants import catalog
 from tests.auth.test_runtime_requirements import (
@@ -130,3 +140,54 @@ def test_a_token_of_no_tenant_never_embeds_the_tenant_its_sign_in_named():
         tokens = sessions.issue(Identity.user("user:ana"))
     verified = JwtProvider.for_token_issuer(sessions).authenticate(bearer(tokens))
     assert verified is not None and GrantP.ISSUE not in verified.permissions
+
+
+@dataclass
+class Receipt(Entity):
+    tenant_id: str | None = None
+
+
+class QueryReceipts(DataTransferObject):
+    pass
+
+
+class ResponseReceipts(DataTransferObject):
+    count: int
+
+
+def test_the_token_is_the_only_word_on_which_tenants_a_caller_reaches():
+    """With `IdentityMemberships`, what the verified token carries — its tenant, or the ones a
+    claim lists — is what a caller may name: a token of no company names none, and, the bus
+    isolating what declares nothing, reads nothing partitioned."""
+    tenancy = Tenancy(memberships=IdentityMemberships(claim="organization"))
+    tenancy.discriminator(Receipt)
+    store = MemoryRepository().add(Receipt(tenant_id="acme"), Receipt(tenant_id="globex"))
+    bus = UseFramework("tenancy-token", log_after_execution=False)
+    bus.add_dependency("store", store)
+    AccessControl().on(bus)
+    tenancy.on(bus)
+
+    @bus.feature(QueryReceipts)
+    class Receipts(Feature):
+        def execute(self, dto: QueryReceipts) -> ResponseReceipts:
+            return ResponseReceipts(count=self.store.count(Receipt, Criteria()).value)
+
+    def count(identity: Identity, context: dict) -> int:
+        with security.as_identity(identity), bus.context(context, kind=EntrypointKind.REST):
+            return bus(QueryReceipts(), ResponseReceipts).count
+
+    of_acme = Identity.user("user:ana", tenant="acme")
+    of_none = Identity.user("user:bob")
+    of_two = Identity.user("user:eve").model_copy(
+        update={"claims": {"organization": {"acme": {}, "globex": {}}}}
+    )
+
+    assert count(of_acme, {}) == 1
+    with pytest.raises(PermissionDenied, match="acts in tenant 'acme'"):
+        count(of_acme, {"tenant_id": "globex"})
+    with pytest.raises(TenantNotAllowed, match="user:bob is not a member of acme"):
+        count(of_none, {"tenant_id": "acme"})
+    with pytest.raises(TenantRequired):
+        count(of_none, {})
+    assert count(of_two, {"tenant_id": "globex"}) == 1
+    assert count(of_two, {"tenant_ids": ["acme", "globex"]}) == 2
