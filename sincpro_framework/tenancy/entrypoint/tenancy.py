@@ -11,9 +11,10 @@ block, `self.tenancy` reaches it from a handler — the same use case behind eac
 | isolation | `@tenancy.isolated`, `@tenancy.isolated(when_missing=...)` | `with self.tenancy.isolated():`, `self.tenancy.repository(repo)`, `self.tenancy.criteria(X, c)` |
 | a tenant required | `@tenancy.required` | `with self.tenancy.required():` |
 | crossing tenants | `@tenancy.without_tenant(reason=...)` | `with self.tenancy.without_tenant(reason=...):` |
-| switching tenant | — | `with self.tenancy.with_tenant(t):`, `with self.tenancy.with_tenants([...]):` |
+| switching tenant | — | `with self.tenancy.with_tenant(t):`, `with_tenant(dto.company, validated=True)`, `with_tenants([...])` |
 | every tenant | `@tenancy.each_tenant` | `self.tenancy.each(run)` |
 | who may | — | `self.tenancy.allows(t)`, `.allowed`, `.active`, `.selected`, `.tenant()` |
+| a tenant's lifecycle, told | the built-in `PutTenant` | `self.tenancy.put_tenant(tenant)` |
 
 The nearest declaration wins and a use case that declares nothing inherits its caller's; called
 alone, it is what the bus says — `tenancy.on(bus, when_undeclared=...)`: isolated (the default),
