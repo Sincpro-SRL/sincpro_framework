@@ -13,7 +13,7 @@ The pieces, each usable alone:
 | Piece | What it is |
 |---|---|
 | `TenantContext` | the tenants an execution works in — active (`tenant_id`), selected (`tenant_ids`) |
-| `TenantDiscriminator`, `Shared` | the field that partitions an aggregate, and whether an empty one is everyone's |
+| `TenantDiscriminator`, `Shared` | the field that partitions an aggregate; whether an empty one is everyone's — written by every tenant or read-only; whether a company's records are read in its branches; whether a stored record may change tenant |
 | `TenantFilter`, `Discriminators` | tenancy as a data filter applied to an execution: reads narrowed, new records stamped, writes outside not found |
 | `WhenMissing` | what an isolated use case does with no tenant: `RAISE`, `SKIP`, `SHARED` |
 | `WhenUndeclared` | what a bus does with a use case that declares nothing: `ISOLATE`, `WARN`, `IGNORE` |

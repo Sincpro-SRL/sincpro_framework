@@ -40,18 +40,20 @@ tenancy = Tenancy(catalog=catalog, hierarchy=True)
 
 | Where | Option | What it decides | Default |
 |---|---|---|---|
-| `Tenancy(...)` | `memberships=` | which tenants each caller may name | nothing validates a caller's tenant — logged once |
+| `Tenancy(...)` | `memberships=` | which tenants each caller may name — a store of them, or the verified token (`IdentityMemberships()`) | nothing validates a caller's tenant — logged once |
 | | `catalog=` | which tenants exist, and which are served (`ACTIVE`) | every tenant named is served |
 | | `identifiers=` | where the tenant comes from when the context names none, in order | none |
 | | `cross_tenant=` | who may work in any tenant — auth's answer | nobody |
 | | `hierarchy=` | a company's branches selected with it | off |
 | | `shared=` | whether an empty tenant is everyone's, for what is declared without saying | `Shared.NEVER` |
 | `tenancy.on(bus, ...)` | `when_undeclared=` | what a use case that declares nothing gets | `WhenUndeclared.ISOLATE` |
-| `tenancy.discriminator(X, ...)` | `field=`, `shared=`, `criteria=` | the field that partitions `X`, whether empty is everyone's, a rule of your own | `tenant_id` |
+| `tenancy.discriminator(X, ...)` | `field=`, `shared=`, `criteria=` | the field that partitions `X`, whether empty is everyone's — written by every tenant (`WHEN_EMPTY`) or by none (`READ_ONLY_WHEN_EMPTY`) —, a rule of your own | `tenant_id`, `Shared.NEVER` |
+| | `read_by_branches=` | a company's records read in the branches under it, written only by it | off |
+| | `mutable=` | a stored record may change tenant inside an isolation selecting both | off — it moves only across tenants |
 | `tenancy.shared(X)` | — | `X` is read by every tenant, though it, or a class it inherits, holds a tenant field | — |
 | `@tenancy.isolated(...)` | `when_missing=` | what an isolated use case does with no tenant | `WhenMissing.RAISE` |
 | `@tenancy.each_tenant(...)` · `each(...)` | `concurrency=`, `status=` | how many tenants at once, which tenants of the catalog | `1`, `ACTIVE` |
-| `with_tenant(t, ...)` · `with_tenants(...)` | `branches=`, `status=` | the subtree too, a tenant being set up or taken down | exact, `ACTIVE` |
+| `with_tenant(t, ...)` · `with_tenants(...)` | `branches=`, `status=`, `validated=` | the subtree too, a tenant being set up or taken down, a tenant read from the request judged as the caller's word | exact, `ACTIVE`, the code's decision |
 | `tenancy.per_tenant(build, ...)` | `max_tenants=`, `close=`, `kind=` | how many resources are held, how one is let go, the class it answers | `256` |
 | `QueueOptions(...)` | `trust_context=` | whether what a message nobody signed carries is the producer's word | a caller's word |
 | `DatabaseNumbering(...)` · `MemoryNumbering(...)` | `owned_by=` | the context keys that own a series — `[ContextKey.TENANT_ID]` | one series for everybody |
@@ -126,7 +128,7 @@ First what the context already names, then the identifiers in order:
 |---|---|
 | a frontend | its tenant selector writes `tenant_id` (or `tenant_ids`) in the `sincpro-context` header it sends back — what `to_client()` gave it |
 | a service | `baggage: tenant_id=acme`, or the whole context through `remote_execution` |
-| a token | auth binds the identity's tenant (`ClaimMapping(tenant="org_id")`) |
+| a token | auth binds the identity's tenant (`ClaimMapping(tenant="org_id")`) and refuses another named for it; `Tenancy(memberships=IdentityMemberships())` makes the token the only word — a token of no tenant names none |
 | a queue | the producer's context in the message's headers; an event names its own tenant — a caller's word, or the producer's with `QueueOptions(trust_context=True)` |
 | the code | `with self.tenancy.with_tenant(t):`, `bus.context({"tenant_id": t})`, a cron's run per tenant |
 | a header | `ByHeader("x-tenant-id")` — a mobile app, a script, a partner's integration |
@@ -156,7 +158,7 @@ code behind each door, so both answer the same way.
 | **isolation** | reads narrowed to the selected tenants, new records stamped with the active one, a write outside *not found* | `@tenancy.isolated` | `with self.tenancy.isolated():` · `self.tenancy.repository(repo)` · `self.tenancy.criteria(X, c)` |
 | **a tenant required** | refused before it runs without an active tenant; nothing filtered | `@tenancy.required` | `with self.tenancy.required():` |
 | **crossing tenants** | the isolation off, by name, logged | `@tenancy.without_tenant(reason=...)` | `with self.tenancy.without_tenant(reason=...):` |
-| **switching tenant** | another tenant, a sub-selection, its branches, one being set up | — | `with self.tenancy.with_tenant(t):` · `with_tenants([...], branches=True)` · `with_tenant(t, status=...)` |
+| **switching tenant** | another tenant, a sub-selection, its branches, one being set up; a tenant read from the request judged first | — | `with self.tenancy.with_tenant(t):` · `with_tenants([...], branches=True)` · `with_tenant(t, status=...)` · `with_tenant(dto.company, validated=True)` |
 | **every tenant** | once per tenant of the catalog — the active ones, or those in a `status` — each in its own; several at once each in a transaction of its own; a failure never stops the others, a `ProgrammingError` stops what has not started | `@tenancy.each_tenant(concurrency=N, status=...)` | `self.tenancy.each(run, tenants=[...], concurrency=N, status=...)` |
 | **a resource per tenant** | the active tenant's database, Odoo, client | — | `tenancy.per_tenant(build).current` · `.of(t)` · `.routed()` |
 | **the tenant's settings** | how the active tenant is configured, typed — `TenantRequired` with no active tenant | — | `self.tenancy.settings(Shape, section)` |
@@ -235,6 +237,39 @@ Stepping out is a declaration you can find, never a habit:
 
 What to avoid is stepping out everywhere: a bus whose use cases mostly cross tenants has no
 isolation left. Keep `ISOLATE` on the bus and the few crossings declared, each with its reason.
+
+## Who reads a record, who writes it, who owns it
+
+The same isolation serves an ERP's companies and a SaaS's customers; what differs is said per
+aggregate, where it is declared:
+
+```python
+tenancy.discriminator(Invoice)                                         # its tenant's only
+tenancy.discriminator(Partner, shared=Shared.WHEN_EMPTY)               # no company: every company's
+tenancy.discriminator(Currency, shared=Shared.READ_ONLY_WHEN_EMPTY)    # no tenant: read by all, written by none
+tenancy.discriminator(Account, field="company_id", read_by_branches=True)   # a company's, read in its branches
+tenancy.discriminator(Vehicle, mutable=True)                           # moved between the companies selected
+```
+
+| A record of… | Read by | Written by |
+|---|---|---|
+| one tenant | the executions that select it | the same — a stored record keeps its tenant |
+| no tenant, `Shared.WHEN_EMPTY` | every tenant | every tenant — Odoo's `company_id = False`: master data the companies share |
+| no tenant, `Shared.READ_ONLY_WHEN_EMPTY` | every tenant | only across tenants (`without_tenant`), or with no tenant named (`WhenMissing.SHARED`) — a platform's catalog |
+| a company, `read_by_branches=True` | the company, and every active branch under it | the company — a branch's write is `TenantNotAllowed` |
+
+**A stored record keeps its tenant.** Inside an isolation, a record that changes its tenant field
+— to another tenant the execution selects, or from no tenant into one — is `TenantNotAllowed`,
+whichever door the write takes: a save, `update_all` setting the field, a flush of a plain
+session. Moving it is a decision across tenants, written as one —
+`with self.tenancy.without_tenant(reason="the truck is sold to globex")` —, or the aggregate says
+its records move between the companies a user works in: `mutable=True`. An id of a record of
+another tenant is answered as not found, as always: the change is judged only once the record as
+stored is the execution's own.
+
+What a read sees and what a write may reach are each the filter's: a write by criteria
+(`update_all`, `remove_all`, an upsert) reaches only what the execution may write, so a tenant's
+`update_all` never touches a read-only catalog's rows nor its company's from a branch.
 
 ## A resource per tenant — the silo and the bridge
 
@@ -380,7 +415,11 @@ tenancy = Tenancy(memberships=..., catalog=catalog, hierarchy=True)
 ```
 
 What a caller selects is widened: choosing `acme` selects its active branches with it — reads
-see them all, writes go to the active one — and a member of `acme` may select `acme-sur`. A
+see them all, writes go to the active one — and a member of `acme` may select `acme-sur`. Upward,
+per aggregate: `tenancy.discriminator(Account, field="company_id", read_by_branches=True)` lets a
+branch read its company's chart of accounts, taxes or journals — and the company above it, up to
+the first that is not active —, while it writes only its own (Odoo 17's `parent_of`). The
+ancestors are asked of the catalog once per execution. A
 suspended branch never blocks its company: it is left out, with what hangs from it. What the
 code names is exact — a run per tenant (`each`) never processes a branch twice — and asks for
 the subtree when it wants it: `with self.tenancy.with_tenant("acme", branches=True):`.
@@ -431,6 +470,8 @@ also holds there.
 | **Validated once per execution, cached never across** | a nested call in the same tenants is not validated again; a member taken out of a tenant, or a tenant suspended, is refused from the next request on; nothing is written before it passed, and outside an execution — a project's own route — it is validated at each read and kept nowhere |
 | **What is mine and what is not** | another tenant's record is never found by id — the answer a record that does not exist gets; a record that names another tenant is `TenantNotAllowed` on save, judged by its own field, stored or not |
 | **Only a new record is stamped** | editing a shared record inside a tenant never moves it |
+| **A stored record keeps its tenant** | moved across tenants, or declared `mutable=True`; `update_all` setting the tenant is refused |
+| **A tenant read from the request is the caller's word** | `with_tenant(dto.company, validated=True)` judges it as an entrance does; without it, what the code names is the code's decision |
 | **Everyone's is written on purpose** | a new record with several tenants selected and none active is `TenantRequired` — an aggregate shared when empty too; a record of no tenant is written across tenants (`without_tenant`) or with `WhenMissing.SHARED` and no tenant named |
 | **Every context's declarations hold in one execution** | an isolation carries the discriminators of each bounded context it passes through: what any of them partitions is narrowed, whichever context's use case reads it |
 | **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other — told once, until `discriminator` or `shared` says which |
@@ -492,7 +533,10 @@ caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheri
   `security.credentials` holds `uri`, `query` and `cookies`.
 - **A rule of the project's own.** `tenancy.discriminator(Project, criteria=lambda tenants: ...)`.
 - **Below it.** `TenantFilter` is a `DataFilter`; `DataFilters.applied(...)` applies any filter to
-  a block, and a store may hold filters of its own.
+  a block, and a store may hold filters of its own — one may read wider than it lets write
+  (`write_criteria`) and hold fields once stored (`immutable`).
+- **The token as memberships.** `IdentityMemberships(claim=...)` reads them from the verified
+  identity; a `Memberships` of your own reads an identity provider's API the same way.
 - **A multi-tenancy of your own.** Use none of this: the context keys stay.
 
 ## Mistakes an agent makes
@@ -503,6 +547,12 @@ caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheri
   `tenancy.discriminator(Invoice)` or `TenantOwnedMixin` — the log names the ones left undeclared.
 - **`with_tenant` alone, expecting a filtered read.** It switches the tenant; reads are narrowed
   by isolation — declared, the bus's `ISOLATE`, or `with self.tenancy.isolated():`.
+- **`with_tenant(dto.company)` with a company the caller sent.** That is the caller's word:
+  `with_tenant(dto.company, validated=True)` — otherwise a member of one company opens another's.
+- **Moving a record by setting its tenant field.** Refused inside an isolation; a move is a
+  crossing with its reason, or the aggregate is declared `mutable=True`.
+- **A platform's catalog declared `Shared.WHEN_EMPTY`.** Every tenant may then change it:
+  `Shared.READ_ONLY_WHEN_EMPTY` is read by all and written by none.
 - **`without_tenant` to "fix" a `TenantRequired`.** It reads every tenant; name the tenant, or use
   `when_missing=WhenMissing.SHARED` for what is public.
 - **Stepping out everywhere.** A crossing per use case is a bus with no isolation; `ISOLATE` with a
