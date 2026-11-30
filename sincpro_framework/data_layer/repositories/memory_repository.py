@@ -777,10 +777,15 @@ class MemoryRepository(
         model, _ = model_and_collection(target)
         return fingerprint_of(model, criteria or Criteria(), self.filters.criteria_for(model))
 
-    def _filtered_by(self, aggregate: type) -> Expression | None:
-        """What the data filters add to a reading of `aggregate`, accepted by it — a filter
-        naming a field it cannot answer refused, as the engine refuses it."""
-        added = self.filters.expression_for(aggregate)
+    def _filtered_by(self, aggregate: type, writing: bool = False) -> Expression | None:
+        """What the data filters add to a reading of `aggregate` — or, `writing`, to a write by
+        criteria, which a filter may keep narrower —, accepted by it: a filter naming a field it
+        cannot answer refused, as the engine refuses it."""
+        added = (
+            self.filters.write_expression_for(aggregate)
+            if writing
+            else self.filters.expression_for(aggregate)
+        )
         if added is None:
             return None
         accepted, dropped = self._filterable(aggregate).accept(added)
@@ -793,9 +798,13 @@ class MemoryRepository(
         return accepted
 
     def _matching(
-        self, aggregate: type, criteria: Criteria, handed_back: bool = True
+        self,
+        aggregate: type,
+        criteria: Criteria,
+        handed_back: bool = True,
+        writing: bool = False,
     ) -> tuple[list[Any], list[Dropped]]:
-        """The records this criteria selects.
+        """The records this criteria selects — `writing`, the ones a write by criteria reaches.
 
         `handed_back` is whether the caller will actually receive them. A reading that answers a
         number or a column — `count`, `pluck`, `measures`, a grouping — materialises nothing on
@@ -810,7 +819,7 @@ class MemoryRepository(
             [leaf.field for leaf in where.conditions()] if where is not None else [],
         )
         expression, dropped = self._filterable(aggregate).accept(criteria.expression)
-        expression = Node.combined(self._filtered_by(aggregate), expression)
+        expression = Node.combined(self._filtered_by(aggregate, writing), expression)
         expression = self._crossing_live(aggregate, expression)
         _, unanswerable = meta.accept_specification(criteria.specification)
         program = Evaluation.program(expression)
@@ -1425,13 +1434,23 @@ class MemoryRepository(
            2.4 the version raised by one.
         Final: the record itself held under its id — the caller's object, not a copy —, its
         write sequence moved on.
+
+        Context: what a filter holds once stored (the tenant that owns it) is judged against the
+        record held when a copy is saved over it; the held object changed in place has no
+        "before" here — to exercise it against this double, hold copies, as for a stale write.
         """
-        self.filters.check_write(record, False)
         stored = self._stored.setdefault(type(record), {})
         identity = identity_of(record)
+        held = stored.get(identity)
+        names = self.filters.immutable_fields(type(record))
+        before = (
+            {name: getattr(held, name, None) for name in names}
+            if names and held is not None and held is not record
+            else None
+        )
+        self.filters.check_write(record, False, before)
         key = self._touching(type(record), identity)
         if isinstance(record, Entity):
-            held = stored.get(identity)
             if held is not None and held is not record and held.version != record.version:
                 raise exceptions.StaleAggregate(
                     f"{type(record).__name__} changed since it was read; "
@@ -1615,7 +1634,7 @@ class MemoryRepository(
             raise exceptions.ProgrammingError(
                 f"{verb} writes every record its filter matches; a page cannot bound it"
             )
-        rows, dropped = self._matching(model, criteria, handed_back=False)
+        rows, dropped = self._matching(model, criteria, handed_back=False, writing=True)
         unanswered = [one.field for one in dropped if one.reason != "not_expandable"]
         if unanswered:
             raise exceptions.ProgrammingError(
@@ -1666,6 +1685,7 @@ class MemoryRepository(
                 "or one the framework sets"
             )
         refuse_increments_of_non_numbers(model, meta, values)
+        self.filters.check_values(model, values)
         bulk_rules.keep_or_skip(
             model,
             "update_all",
@@ -1822,7 +1842,7 @@ class MemoryRepository(
                 None,
             )
             twin = self._stored.get(model, {}).get(identity_of(one))
-            if held is not None and not self.filters.admits(held):
+            if held is not None and not self.filters.writable(held):
                 continue  # a key held outside the filters is skipped, as the engine's WHERE does
             if held is None and twin is not None:
                 raise exceptions.DuplicateAggregate(

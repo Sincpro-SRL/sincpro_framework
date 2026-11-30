@@ -129,7 +129,7 @@ class Tenancy:
         self.resolution = Resolution(
             memberships, catalog, cross_tenant, identifiers, hierarchy
         )
-        self.discriminators = Discriminators(shared)
+        self.discriminators = Discriminators(shared, self.resolution.ancestors)
         self._warned: set[tuple[str, type]] = set()
         """The undecided use cases already logged, with the aggregate each touched."""
 
@@ -150,18 +150,34 @@ class Tenancy:
         field: str = "tenant_id",
         shared: Shared | None = None,
         criteria: "Callable[[TenantContext], Criteria] | None" = None,
+        read_by_branches: bool = False,
+        mutable: bool = False,
     ) -> None:
         """Declares that `aggregate` — and what inherits it — is partitioned by `field`; an
-        empty one everyone's when `shared` says so; `criteria` a rule of the project's own.
+        empty one everyone's when `shared` says so — written by every tenant, or read-only;
+        `criteria` a rule of the project's own; `read_by_branches`, a company's records read in
+        the branches under it; `mutable`, a stored record that may change tenant inside an
+        isolation selecting both — otherwise it moves only across tenants.
 
             tenancy.discriminator(Invoice)                                  by tenant_id
             tenancy.discriminator(Branch, field="company_id")
+            tenancy.discriminator(Currency, shared=Shared.READ_ONLY_WHEN_EMPTY)
+            tenancy.discriminator(Account, field="company_id", read_by_branches=True)
             tenancy.discriminator(Project, criteria=lambda tenants: Project.seen_by(tenants))
         """
+        if read_by_branches and self.resolution.catalog is None:
+            raise exceptions.ProgrammingError(
+                f"{aggregate.__name__} is read by branches, and branches are read from the "
+                "catalog — Tenancy(catalog=...)"
+            )
         self.discriminators.declare(
             aggregate,
             TenantDiscriminator(
-                field, shared if shared is not None else self.discriminators.shared, criteria
+                field,
+                shared if shared is not None else self.discriminators.shared,
+                criteria,
+                read_by_branches=read_by_branches,
+                mutable=mutable,
             ),
         )
 

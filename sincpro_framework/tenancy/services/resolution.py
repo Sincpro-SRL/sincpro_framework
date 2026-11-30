@@ -28,7 +28,12 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from sincpro_framework.context import ContextKey, EntrypointKind, said_by_caller
+from sincpro_framework.context import (
+    ContextKey,
+    EntrypointKind,
+    said_by_caller,
+    use_context,
+)
 from sincpro_framework.context.domain.level import OWNED_LEVELS
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy.domain import exceptions
@@ -51,6 +56,15 @@ class Validated:
     tenants: TenantContext
     subject: str | None
     records: Mapping[str, Tenant] = field(default_factory=dict, compare=False)
+
+
+@dataclass(frozen=True)
+class Ancestors:
+    """The tenants above an execution's selected ones — a typed key of the execution context, so
+    the catalog is asked once per execution and tenant context, never across them."""
+
+    tenants: TenantContext
+    found: tuple[str, ...]
 
 
 class Resolution:
@@ -324,3 +338,31 @@ class Resolution:
         if found is not None or self.catalog is None:
             return found
         return self.catalog.get(tenant)
+
+    def ancestors(self, tenants: TenantContext) -> tuple[str, ...]:
+        """The active tenants above the selected ones, nearest first — what a branch reads of
+        its company's records (`read_by_branches`). A tenant that is not active ends the walk:
+        a suspended company's records are read by nobody.
+
+        Context: asked of the catalog once per execution and tenant context; on a node every
+        execution shares, answered and never stored.
+        """
+        context = use_context()
+        held = context.get(Ancestors)
+        if isinstance(held, Ancestors) and held.tenants == tenants:
+            return held.found
+        found: list[str] = []
+        walked = set(tenants.selected)
+        for one in tenants.selected:
+            record = self.record_of(context, one)
+            parent = None if record is None else record.parent
+            while parent is not None and parent not in walked and self.catalog is not None:
+                walked.add(parent)
+                above = self.catalog.get(parent)
+                if above is None or not above.is_active:
+                    break
+                found.append(parent)
+                parent = above.parent
+        if context.level not in OWNED_LEVELS:
+            context.set(Ancestors, Ancestors(tenants, tuple(found)))
+        return tuple(found)

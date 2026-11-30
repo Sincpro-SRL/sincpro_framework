@@ -3,6 +3,8 @@ field that tells one tenant's rows from another's.
 
     TenantDiscriminator("tenant_id")                         every row belongs to one tenant
     TenantDiscriminator("company_id", Shared.WHEN_EMPTY)     an empty company is everyone's
+    TenantDiscriminator("tenant_id", Shared.READ_ONLY_WHEN_EMPTY)   read by all, written by none
+    TenantDiscriminator("company_id", read_by_branches=True) a company's rows read in its branches
     TenantDiscriminator("tenant_id", criteria=seen_by)       a rule of the project's own
 
 Context: nothing is partitioned by convention — an aggregate is partitioned because it was
@@ -21,11 +23,15 @@ if TYPE_CHECKING:
 
 
 class Shared(StrEnum):
-    """Whether a row with no tenant is everyone's."""
+    """Whether a row with no tenant is everyone's — and who may write it."""
 
     NEVER = "never"
     WHEN_EMPTY = "when_empty"
-    """Odoo's `company_id = False`: every tenant reads it."""
+    """Odoo's `company_id = False`: every tenant reads it and writes it — master data an ERP's
+    companies share."""
+    READ_ONLY_WHEN_EMPTY = "read_only_when_empty"
+    """Every tenant reads it; it is written only across tenants (`without_tenant`), or with no
+    tenant named (`WhenMissing.SHARED`) — a platform's catalog no customer may change."""
 
 
 class WhenMissing(StrEnum):
@@ -68,3 +74,9 @@ class TenantDiscriminator:
     """A rule of the project's own in place of `field IN selected`; writes are judged by it."""
     empty: Any = None
     """What the field holds for no tenant — `None`, or `""` for a column that is never NULL."""
+    read_by_branches: bool = False
+    """Whether a record of a tenant is read by the tenants under it — a company's chart of
+    accounts in its branches, Odoo's `parent_of` —, written only by its own."""
+    mutable: bool = False
+    """Whether a stored record may change tenant inside an isolation that selects both — an
+    ERP moving a record between its companies. Otherwise it moves only across tenants."""

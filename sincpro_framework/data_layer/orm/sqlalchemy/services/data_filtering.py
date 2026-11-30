@@ -1,6 +1,7 @@
 """Data filters executed by SQLAlchemy, on every session of the process: each ORM statement
-carries the active filters as `with_loader_criteria`, and each flush stamps and checks what it
-writes.
+carries the active filters as `with_loader_criteria` — a bulk `UPDATE` or `DELETE` what they let
+write —, and each flush stamps and checks what it writes, a stored record against the values it
+had (SQLAlchemy's history of it).
 
     with DataFilters.applied(tenant_filter):
         session.execute(select(Invoice))         ->  … WHERE invoice.tenant_id IN (…)
@@ -13,7 +14,7 @@ statement on a `Table` and an ORM `insert()` are not filtered.
 
 from typing import Any, cast
 
-from sqlalchemy import event
+from sqlalchemy import event, inspect
 from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 from sqlalchemy.sql import visitors
 
@@ -34,10 +35,17 @@ def filters_of(session: Session) -> DataFilters:
     return session.info.get(FILTERS) or NONE
 
 
-def clause_for(filters: DataFilters, model: type, active: list | None = None) -> Any:
+def clause_for(
+    filters: DataFilters, model: type, active: list | None = None, writing: bool = False
+) -> Any:
     """Context: a filter naming a field the model cannot answer is refused, never dropped — a
-    filter silently left out reads wide."""
-    expression = filters.expression_for(model, active=active)
+    filter silently left out reads wide. `writing`: what a bulk write may reach, which a filter
+    may keep narrower than what a read sees."""
+    expression = (
+        filters.write_expression_for(model, active=active)
+        if writing
+        else filters.expression_for(model, active=active)
+    )
     if expression is None:
         return None
     accepted, dropped = ModelIntrospection.describe(model).accept(expression)
@@ -71,21 +79,36 @@ def _filtered_statement(state: ORMExecuteState) -> None:
     active = filters.active()
     if not active:
         return
+    writing = state.is_update or state.is_delete
     options = [
         with_loader_criteria(model, clause, include_aliases=True)
         for model in _classes_in(state)
-        if (clause := clause_for(filters, model, active)) is not None
+        if (clause := clause_for(filters, model, active, writing)) is not None
     ]
     if options:
         state.statement = state.statement.options(*options)
 
 
+def _stored(record: Any, names: frozenset[str]) -> dict[str, Any]:
+    """The values `names` had before this flush, for the ones it changes — read from
+    SQLAlchemy's history of the record."""
+    attributes = inspect(record).attrs
+    return {
+        name: history.deleted[0]
+        for name in names
+        if name in attributes and (history := attributes[name].history).deleted
+    }
+
+
 @event.listens_for(Session, "before_flush")
 def _filtered_flush(session: Session, _context: Any, _instances: Any) -> None:
-    """Context: a write lands only where its reader could see it, whichever door it took."""
+    """Context: a write lands only where its reader could see it, whichever door it took, and
+    never changes what a filter holds once stored."""
     filters = filters_of(session)
     if not filters.active():
         return
     filters.check_writes(list(session.new), True)
-    filters.check_writes([one for one in session.dirty if session.is_modified(one)], False)
+    for one in session.dirty:
+        if session.is_modified(one):
+            filters.check_write(one, False, _stored(one, filters.immutable_fields(type(one))))
     filters.check_writes(list(session.deleted), False)

@@ -26,7 +26,7 @@ another one's unit of work, an `EntityReads` and a plain session read through it
 one off is per execution (`DataFilters.disabled`): one request never widens another's.
 """
 
-from collections.abc import Generator, Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
@@ -55,7 +55,9 @@ class DataFilter:
 
     Only `criteria` is required. `stamp` fills what a new record leaves empty before it is
     checked (a tenant, an owner); `guards_writes = False` makes the filter a read-only view —
-    a write outside it is allowed.
+    a write outside it is allowed. A filter that reads wider than it lets write answers
+    `write_criteria`; one that holds a field once stored — the tenant that owns a record —
+    answers `immutable`.
     """
 
     name: str = ""
@@ -76,6 +78,18 @@ class DataFilter:
         the context (`FromContext`) or read here from `use_context()` is the request's own."""
         raise NotImplementedError(f"{type(self).__name__}.criteria")
 
+    def write_criteria(self, aggregate: type) -> Criteria | None:
+        """What a record of `aggregate` written must answer, and what a write by criteria
+        reaches — what a read sees, by default. A filter that reads wider than it lets write
+        answers less: a catalog every tenant reads and none writes, a company's records its
+        branches read and only it writes."""
+        return self.criteria(aggregate)
+
+    def immutable(self, aggregate: type) -> frozenset[str]:
+        """The fields of `aggregate` a write never changes once the record is stored — the
+        tenant that owns it. None by default; a change is refused with `refusal_of_change`."""
+        return frozenset()
+
     def stamp(self, record: Any) -> None:
         """Fills what a new record leaves empty, before the write is checked. Nothing by default."""
         return None
@@ -87,6 +101,14 @@ class DataFilter:
         return exceptions.ProgrammingError(
             f"{type(record).__name__} lies outside the data filter {self.key}; it can neither "
             "be written nor removed here"
+        )
+
+    def refusal_of_change(self, aggregate: type, field: str) -> Exception:
+        """What a write that changes `field` of a stored record, a field this filter holds
+        immutable, raises — a `ProgrammingError` by default."""
+        return exceptions.ProgrammingError(
+            f"{aggregate.__name__}.{field} does not change once stored: the data filter "
+            f"{self.key} holds it"
         )
 
 
@@ -134,17 +156,26 @@ def _resolved(expression: Expression | None) -> Expression | None:
     return expression
 
 
-def holds_for(record: Any, expression: Expression | None) -> bool:
-    """Whether `record` answers `expression`, its dynamic values read from the context in play —
-    what a write is checked with, so a scope written with `FromContext` judges the record by
-    the request's value instead of refusing every one."""
+def holds_for(
+    record: Any, expression: Expression | None, stored: Mapping[str, Any] | None = None
+) -> bool:
+    """Whether `record` answers `expression` — as it was stored, when `stored` names values it
+    had —, its dynamic values read from the context in play: what a write is checked with, so a
+    scope written with `FromContext` judges the record by the request's value instead of
+    refusing every one."""
     resolved = _resolved(expression)
-    return resolved is None or Evaluation.holds(resolved, partial(getattr, record))
+    if resolved is None:
+        return True
+    if not stored:
+        return Evaluation.holds(resolved, partial(getattr, record))
+    return Evaluation.holds(
+        resolved, lambda name: stored[name] if name in stored else getattr(record, name)
+    )
 
 
-def _criteria_expression(data_filter: DataFilter, aggregate: type) -> Expression | None:
-    """What one filter adds to `aggregate`, as an expression."""
-    added = data_filter.criteria(aggregate)
+def _write_expression(data_filter: DataFilter, aggregate: type) -> Expression | None:
+    """What one filter requires of a record of `aggregate` written, as an expression."""
+    added = data_filter.write_criteria(aggregate)
     return None if added is None else added.expression
 
 
@@ -259,6 +290,23 @@ class DataFilters:
                 expression = Node.combined(expression, added.expression)
         return expression
 
+    def write_expression_for(
+        self, aggregate: type, active: list[DataFilter] | None = None
+    ) -> Expression | None:
+        """What a write of `aggregate` reaches and must answer, joined with AND — each active
+        filter's `write_criteria` when it guards writes, its `criteria` when it is a view: a
+        view still narrows what a write by criteria reaches. `None` when none applies."""
+        expression: Expression | None = None
+        for one in self.active() if active is None else active:
+            added = (
+                one.write_criteria(aggregate)
+                if one.guards_writes
+                else one.criteria(aggregate)
+            )
+            if added is not None and added.expression is not None:
+                expression = Node.combined(expression, added.expression)
+        return expression
+
     def criteria_for(self, aggregate: type) -> Criteria | None:
         """`expression_for` as a `Criteria` — what a fingerprint or a narrowing takes."""
         expression = self.expression_for(aggregate)
@@ -269,26 +317,70 @@ class DataFilters:
         memory without a statement, asks."""
         return holds_for(record, self.expression_for(type(record)))
 
+    def writable(self, record: Any) -> bool:
+        """Whether a write may reach `record` — what an upsert asks of a record it would
+        overwrite, which a read may see and a write may not touch (a catalog every tenant
+        reads)."""
+        return holds_for(record, self.write_expression_for(type(record)))
+
+    def immutable_fields(self, aggregate: type) -> frozenset[str]:
+        """Every field of `aggregate` an active filter that guards writes holds once stored —
+        what a store reads of a record before it is written."""
+        return frozenset(
+            name
+            for one in self.active()
+            if one.guards_writes
+            for name in one.immutable(aggregate)
+        )
+
+    def check_values(self, aggregate: type, values: Iterable[str]) -> None:
+        """Refuses a write by criteria that sets a field an active filter holds immutable — no
+        row is read, so the change cannot be judged row by row."""
+        for one in self.active():
+            if not one.guards_writes:
+                continue
+            for name in one.immutable(aggregate):
+                if name in values:
+                    raise one.refusal_of_change(aggregate, name)
+
     def stamp(self, record: Any) -> None:
         """Each active filter fills what `record` leaves empty — what a repository asks before
         the hooks of a save run, so they read the record as it will be stored."""
         for one in self.active():
             one.stamp(record)
 
-    def check_write(self, record: Any, is_new: bool) -> None:
-        """Stamps a new record, then refuses it when a filter that guards writes leaves it out.
+    def check_write(
+        self, record: Any, is_new: bool, stored: Mapping[str, Any] | None = None
+    ) -> None:
+        """Stamps a new record, then refuses it when a filter that guards writes leaves it out,
+        or when it changed what a filter holds once stored — `stored`, the values the record had
+        before this write, when the store knows them.
 
         1. A new record: each active filter fills what it leaves empty.
+        2. A stored record outside what the filter lets write, as it was stored: its `refusal` —
+           a record of another tenant is never told apart from one that does not exist.
+        3. A field the filter holds immutable that differs from `stored`: its
+           `refusal_of_change`.
         Final: the refusal of the first filter that guards writes and leaves the record out —
         a write is never made where its reader could not see it.
         """
         active = self.active()
+        before = stored or {}
         if is_new:
             self.stamp(record)
         for one in active:
-            if one.guards_writes and not holds_for(
-                record, _criteria_expression(one, type(record))
-            ):
+            if not one.guards_writes:
+                continue
+            expression = _write_expression(one, type(record))
+            held = {
+                name: before[name] for name in one.immutable(type(record)) if name in before
+            }
+            if held and not holds_for(record, expression, held):
+                raise one.refusal(record)
+            for name, value in held.items():
+                if value != getattr(record, name, None):
+                    raise one.refusal_of_change(type(record), name)
+            if not holds_for(record, expression):
                 raise one.refusal(record)
 
     def check_writes(self, records: Iterable[Any], is_new: bool) -> None:

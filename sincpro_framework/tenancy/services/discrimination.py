@@ -10,7 +10,7 @@ declared, or because it inherits `TenantOwnedMixin` — a declaration written as
 A field called `tenant_id` that nobody declared is a field like any other.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from sincpro_framework.context import use_context
@@ -37,16 +37,23 @@ class Discriminators:
     in its tenant's scope — the shared ones (`""`) are read with `WhenMissing.SHARED`, so a name is
     never two records."""
 
-    def __init__(self, shared: Shared = Shared.NEVER) -> None:
+    def __init__(
+        self,
+        shared: Shared = Shared.NEVER,
+        ancestors: Callable[[TenantContext], tuple[str, ...]] | None = None,
+    ) -> None:
         self.shared = shared
         """Whether an empty tenant is everyone's, for what is declared without saying."""
+        self.ancestors = ancestors
+        """The tenants above the selected ones — what a branch reads of an aggregate declared
+        `read_by_branches`; answered by the catalog."""
         self._declared: dict[type, TenantDiscriminator | None] = {
             ExternalKey: TenantDiscriminator("scope", Shared.NEVER, empty="")
         }
         self._examined: set[type] = set()
         """The undeclared aggregates already looked at for a tenant field."""
 
-    def _tell_undeclared(self, aggregate: type) -> None:
+    def _warn_undeclared(self, aggregate: type) -> None:
         """Context: an aggregate with a field named as a discriminator — `tenant_id`, or the
         field a declared one uses — that nobody declared is read by every tenant. Logged once,
         so an entity added later never leaks by omission; `shared(X)` says it is meant."""
@@ -89,18 +96,25 @@ class Discriminators:
         return None
 
     def criteria(
-        self, aggregate: type, tenants: TenantContext, when_missing: WhenMissing
+        self,
+        aggregate: type,
+        tenants: TenantContext,
+        when_missing: WhenMissing,
+        writing: bool = False,
     ) -> Criteria | None:
-        """What a read of `aggregate` in `tenants` adds — `None` when it is not partitioned.
+        """What a read of `aggregate` in `tenants` adds — or, `writing`, what a record written
+        must answer —; `None` when it is not partitioned.
 
-        1. A rule of the project's own: its criteria, the tenants named.
-        2. No tenant named: `TenantRequired`, or — when what is missing reads the shared —
+        1. No tenant named: `TenantRequired`, or — when what is missing reads the shared —
            only the records of no tenant.
-        Final: the selected tenants, and the empty ones too when an empty tenant is shared.
+        2. A rule of the project's own: its criteria, the tenants named.
+        3. Read by branches: a read sees the tenants above the selected ones too.
+        Final: the selected tenants, and the empty ones too when an empty tenant is shared —
+        for a write, only when every tenant also writes it.
         """
         discriminator = self.of(aggregate)
         if discriminator is None:
-            self._tell_undeclared(aggregate)
+            self._warn_undeclared(aggregate)
             return None
         field = discriminator.field
         empty = (
@@ -117,8 +131,14 @@ class Discriminators:
             )
         if discriminator.criteria is not None:
             return discriminator.criteria(tenants)
-        selected = Condition(field=field, operator=Operator.IN, value=list(tenants.selected))
-        if discriminator.shared is Shared.NEVER:
+        readers = list(tenants.selected)
+        if discriminator.read_by_branches and not writing and self.ancestors is not None:
+            readers += [one for one in self.ancestors(tenants) if one not in readers]
+        selected = Condition(field=field, operator=Operator.IN, value=readers)
+        shared = discriminator.shared is Shared.WHEN_EMPTY or (
+            discriminator.shared is Shared.READ_ONLY_WHEN_EMPTY and not writing
+        )
+        if not shared:
             return Criteria(selection=selected)
         return Criteria(selection=Any_(any=[selected, empty]))
 
@@ -162,6 +182,22 @@ class TenantFilter(DataFilter):
             aggregate, TenantContext.of(use_context()), self.when_missing
         )
 
+    def write_criteria(self, aggregate: type) -> Criteria | None:
+        """What a record of `aggregate` written must answer in the tenant context in play —
+        narrower than a read where a catalog is read-only, or a company's records are read by
+        its branches."""
+        return self._partitioning(aggregate).criteria(
+            aggregate, TenantContext.of(use_context()), self.when_missing, writing=True
+        )
+
+    def immutable(self, aggregate: type) -> frozenset[str]:
+        """The tenant field of a partitioned aggregate: a stored record keeps its tenant inside
+        an isolation — unless declared `mutable`."""
+        discriminator = self._partitioning(aggregate).of(aggregate)
+        if discriminator is None or discriminator.mutable:
+            return frozenset()
+        return frozenset({discriminator.field})
+
     def stamp(self, record: Any) -> None:
         """Context: a new record with no tenant takes the active one; with several selected and
         none active it is `TenantRequired`, an empty tenant shared or not — a record is
@@ -194,6 +230,25 @@ class TenantFilter(DataFilter):
                     f"{type(record).__name__} is written to the tenant {named!r} and this "
                     f"execution works in {', '.join(tenants.selected) or 'no tenant'}"
                 )
+        if (
+            not named
+            and discriminator is not None
+            and discriminator.shared is Shared.READ_ONLY_WHEN_EMPTY
+            and not tenants.is_empty
+        ):
+            return exceptions.TenantNotAllowed(
+                f"{type(record).__name__} {getattr(record, 'id', '')} is shared by every tenant "
+                "and written only across tenants (without_tenant)"
+            )
         return exceptions.AggregateNotFound(
             f"{type(record).__name__} {getattr(record, 'id', '')} not found"
+        )
+
+    def refusal_of_change(self, aggregate: type, field: str) -> Exception:
+        """Context: a stored record moved to another tenant inside an isolation — the move is a
+        decision across tenants, written as one."""
+        return exceptions.TenantNotAllowed(
+            f"{aggregate.__name__}.{field} names the tenant that owns the record and does not "
+            "change inside an isolation — move it across tenants (without_tenant), or "
+            f"declare it mutable: tenancy.discriminator({aggregate.__name__}, mutable=True)"
         )
