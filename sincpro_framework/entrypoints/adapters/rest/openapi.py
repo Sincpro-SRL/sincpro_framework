@@ -18,6 +18,7 @@ from sincpro_framework.entrypoints.adapters.rest.routing import RestRoute, is_pl
 from sincpro_framework.introspection.entity_tags import only_reads, role_of
 from sincpro_framework.sincpro_abstractions import DryRunnable
 from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.tenancy import Tenancy
 
 OPENAPI_VERSION = "3.1.0"
 
@@ -144,6 +145,19 @@ def operation_security(bus: Any, dto: type) -> dict[str, Any]:
     return described
 
 
+def operation_tenancy(bus: Any, dto: type) -> dict[str, str]:
+    """`x-sincpro-tenancy` of the operation answering `dto` on `bus` — what tenancy does with it,
+    in `tenancy.describe()`'s words —, when a `Tenancy` is on the bus: a frontend reads whether
+    it must name a tenant; nothing when no `Tenancy` is.
+
+        operation_tenancy(billing, CommandIssueInvoice)   ->  {"x-sincpro-tenancy": "isolated"}
+        operation_tenancy(<a bus with no Tenancy>, X)     ->  {}
+    """
+    tenancy = Tenancy.of(bus)
+    decided = None if tenancy is None else tenancy.decision_of(bus, dto)
+    return {} if decided is None else {"x-sincpro-tenancy": decided}
+
+
 def security_schemes(buses: Iterable[Any]) -> dict[str, Any]:
     """Every provider of the guarded `buses` as an OpenAPI security scheme, once each.
 
@@ -253,6 +267,7 @@ def _operation(route: RestRoute, method: str, components: _Components) -> dict[s
         "x-sincpro-layer": operation.layer,
         "x-sincpro-role": str(role_of(operation.dto)),
         **operation_security(route.bus, route.operation.dto),
+        **operation_tenancy(route.bus, route.operation.dto),
     }
     if only_reads(operation.dto):
         described["x-sincpro-query"] = True

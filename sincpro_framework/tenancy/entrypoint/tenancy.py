@@ -56,6 +56,7 @@ from sincpro_framework.tenancy.services.discrimination import Discriminators
 from sincpro_framework.tenancy.services.interception import TenantInterceptor
 from sincpro_framework.tenancy.services.per_tenant import PerTenant
 from sincpro_framework.tenancy.services.resolution import CrossTenant, Resolution
+from sincpro_framework.tenancy.services.tenant_buses import tenant_buses
 from sincpro_framework.tenancy.services.views import IsolatedRepository
 
 if TYPE_CHECKING:
@@ -461,6 +462,7 @@ class Tenancy:
             )
         )
         bus.add_dependency("tenancy", self)
+        tenant_buses[bus] = (self, when_undeclared)
 
     def on(
         self, bus: "UseFramework", when_undeclared: WhenUndeclared = WhenUndeclared.ISOLATE
@@ -478,6 +480,21 @@ class Tenancy:
         return self
 
     # --- what it says about itself ------------------------------------------------------
+    @classmethod
+    def of(cls, bus: "UseFramework") -> "Tenancy | None":
+        """The `Tenancy` on `bus`, or `None` when none is — what a wire asks to publish what each
+        use case decided, as `AccessControl.of(bus)` for auth."""
+        found = tenant_buses.get(bus)
+        return found[0] if found is not None and isinstance(found[0], Tenancy) else None
+
+    def decision_of(self, bus: "UseFramework", command: type) -> str | None:
+        """What it does with `command` on `bus`, in `describe()`'s words — what a wire publishes
+        beside the operation (`x-sincpro-tenancy`).
+
+            Tenancy.of(billing).decision_of(billing, CommandIssueInvoice)   ->  "isolated"
+        """
+        return description.decision_of(bus, command)
+
     def describe(self) -> TenancyDescription:
         """Everything this tenancy decides and where — read without building a bus: for an admin
         screen, an audit, an agent writing code.

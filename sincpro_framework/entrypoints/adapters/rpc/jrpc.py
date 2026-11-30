@@ -396,7 +396,8 @@ def method_object(
     2. One tag, the context (the bus's alias) — the document is tagged per context —, and one
        per entity it belongs to; `x-sincpro-role`, what it is for its entity (`role_of`).
     3. `x-sincpro-requires`: what the use case declared (`authenticated`, the requirements) —
-       or `x-sincpro-access: open` when it declared nothing; `x-idempotent`: a read
+       or `x-sincpro-access: open` when it declared nothing; `x-sincpro-tenancy`: what tenancy
+       does with it, when a `Tenancy` is on the bus; `x-idempotent`: a read
        (`Operation.reads`), or `@idempotency.once` — a retry is safe.
     4. Final: `deprecated` and `x-sunset` when its binding is on its way out.
 
@@ -434,6 +435,8 @@ def method_object(
         method["x-sincpro-access"] = OPEN
     else:
         method["x-sincpro-requires"] = operation.access
+    if operation.tenancy is not None:
+        method["x-sincpro-tenancy"] = operation.tenancy
     deprecation = resolved.binding.deprecated
     if deprecation is not None:
         method["deprecated"] = True
