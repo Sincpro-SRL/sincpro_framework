@@ -11,7 +11,8 @@ A field called `tenant_id` that nobody declared is a field like any other.
 """
 
 import typing
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from sincpro_framework.context import use_context
@@ -32,6 +33,10 @@ from sincpro_framework.tenancy.domain.tenant_owned import TenantOwnedMixin
 
 TENANT_FILTER = "tenant"
 """The name the tenant filter is turned off by — `DataFilters.disabled(TENANT_FILTER)`."""
+
+MAX_BUILT = 4096
+"""How many criteria a `Discriminators` holds built before it starts over — aggregates times the
+selections in play."""
 
 
 class Discriminators:
@@ -57,6 +62,10 @@ class Discriminators:
         """The undeclared aggregates already looked at for a tenant field."""
         self._references: dict[type, tuple[tuple[str, type, bool], ...]] = {}
         """Each aggregate's keys to another entity of its context, read once per class."""
+        self._built: dict[tuple[Any, ...], Criteria] = {}
+        """The criteria built for an aggregate in a selection — a batch of a thousand records of
+        one tenant builds it once, not a thousand times; emptied on a new declaration, and when
+        it holds `MAX_BUILT`."""
 
     def _warn_undeclared(self, aggregate: type) -> None:
         """Context: an aggregate with a field named as a discriminator — `tenant_id`, or the
@@ -89,6 +98,11 @@ class Discriminators:
         """How `aggregate` — and what inherits it — is partitioned; `None`: every tenant reads
         it."""
         self._declared[aggregate] = discriminator
+        self._built.clear()
+
+    def declared(self) -> Mapping[type, TenantDiscriminator | None]:
+        """What was declared, by aggregate — `None` for one every tenant reads; read-only."""
+        return MappingProxyType(self._declared)
 
     def of(self, aggregate: type) -> TenantDiscriminator | None:
         """How `aggregate` is partitioned: declared for it or a class it inherits, else by
@@ -141,31 +155,38 @@ class Discriminators:
         if discriminator is None:
             self._warn_undeclared(aggregate)
             return None
-        field = discriminator.field
-        empty = (
-            Condition(field=field, operator=Operator.IS_NULL, value=True)
-            if discriminator.empty is None
-            else Condition(field=field, value=discriminator.empty)
-        )
         if tenants.is_empty:
             if when_missing is WhenMissing.SHARED:
-                return Criteria(selection=empty)
+                return Criteria(selection=discriminator.unowned())
             raise exceptions.TenantRequired(
                 f"{aggregate.__name__} is partitioned by tenant and this execution names none "
                 "— name one (tenant_id), or read across tenants with without_tenant"
             )
         if discriminator.criteria is not None:
             return discriminator.criteria(tenants)
-        readers = list(tenants.selected)
-        if discriminator.read_by_branches and not writing and self.ancestors is not None:
-            readers += [one for one in self.ancestors(tenants) if one not in readers]
-        selected = Condition(field=field, operator=Operator.IN, value=readers)
+        above = (
+            self.ancestors(tenants)
+            if discriminator.read_by_branches and not writing and self.ancestors is not None
+            else ()
+        )
+        key = (aggregate, tenants.selected, writing, above)
+        built = self._built.get(key)
+        if built is not None:
+            return built
+        readers = [*tenants.selected, *(one for one in above if one not in tenants.selected)]
+        selected = Condition(field=discriminator.field, operator=Operator.IN, value=readers)
         shared = discriminator.shared is Shared.WHEN_EMPTY or (
             discriminator.shared is Shared.READ_ONLY_WHEN_EMPTY and not writing
         )
-        if not shared:
-            return Criteria(selection=selected)
-        return Criteria(selection=Any_(any=[selected, empty]))
+        built = Criteria(
+            selection=(
+                selected if not shared else Any_(any=[selected, discriminator.unowned()])
+            )
+        )
+        if len(self._built) >= MAX_BUILT:
+            self._built.clear()
+        self._built[key] = built
+        return built
 
 
 class TenantFilter(DataFilter):

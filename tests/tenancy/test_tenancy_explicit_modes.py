@@ -233,7 +233,7 @@ def test_warn_runs_as_written_and_tells_it_once(tenancy, store):
         assert _count(bus, QueryInvoices(), {"tenant_id": "acme"}) == 2
 
     (warning,) = told(logs, UNDECIDED)
-    assert warning["use_case"] == "explicit-billing.Invoices"
+    assert warning["use_case"] == "explicit-billing.QueryInvoices"
     assert warning["aggregate"] == "Invoice"
     assert warning["doing"] == "read"
 
@@ -363,7 +363,9 @@ def test_a_condition_written_by_hand_speaks_for_its_own_execution_only(tenancy, 
     with capture_logs() as logs:
         assert _count(bus, QueryByHandThenUndeclared(), {"tenant_id": "acme"}) == 2
 
-    assert [one["use_case"] for one in told(logs, UNDECIDED)] == ["explicit-billing.Invoices"]
+    assert [one["use_case"] for one in told(logs, UNDECIDED)] == [
+        "explicit-billing.QueryInvoices"
+    ]
 
 
 class QueryRequiredByHand(DataTransferObject):
@@ -395,7 +397,7 @@ def test_a_declared_use_case_writing_by_hand_never_speaks_for_its_caller(tenancy
         assert _count(bus, QueryUndecidedThenRequired(), {"tenant_id": "acme"}) == 21
 
     assert [one["use_case"] for one in told(logs, UNDECIDED)] == [
-        "explicit-billing.UndecidedThenRequired"
+        "explicit-billing.QueryUndecidedThenRequired"
     ]
 
 

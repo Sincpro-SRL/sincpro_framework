@@ -27,9 +27,11 @@ from sincpro_framework.tenancy import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
     JoinTenant,
+    LeaveTenant,
     ListTenantMembers,
     ListTenants,
     PutTenant,
+    ResponseMembership,
     ResponseTenantContext,
     ResponseTenantMembers,
     ResponseTenants,
@@ -517,6 +519,45 @@ def test_the_built_in_use_cases_answer_the_tenant_context_catalog_and_membership
     bus(CommandSuspend(id="globex", status=TenantStatus.SUSPENDED))
     active = bus(QueryActive(), ResponseTenants)
     assert active is not None and [one.id for one in active.tenants] == ["acme"]
+
+
+class CommandLeave(LeaveTenant):
+    pass
+
+
+class QueryAnythingElse(DataTransferObject):
+    pass
+
+
+def test_a_member_leaves_and_a_built_in_with_no_port_says_which_it_needs():
+    """Each built-in reads the port `Tenancy` was given; one it lacks is named, and a DTO that is
+    none of them is refused."""
+    tenancy = Tenancy(memberships=InMemoryMemberships({"ana": ["acme"]}))
+    bus = UseFramework("tenancy-admin-ports", log_after_execution=False)
+    tenancy.on(bus)
+
+    @bus.feature([CommandLeave, QueryActive, QueryAnythingElse])
+    class Tenants(TenantUseCases):
+        pass
+
+    left = bus(CommandLeave(subject="ana", tenant="acme"), ResponseMembership)
+    assert left is not None and (left.tenant, left.member) == ("acme", False)
+    assert tenancy.memberships is not None and tenancy.memberships.tenants_of("ana") == {}
+    with pytest.raises(ProgrammingError, match="Tenancy\\(catalog=...\\)"):
+        bus(QueryActive())
+    with pytest.raises(ProgrammingError, match="not QueryAnythingElse"):
+        bus(QueryAnythingElse())
+
+    no_memberships = Tenancy(catalog=InMemoryTenantCatalog.of("acme"))
+    other = UseFramework("tenancy-admin-no-members", log_after_execution=False)
+    no_memberships.on(other)
+
+    @other.feature(QueryMembers)
+    class Members(TenantUseCases):
+        pass
+
+    with pytest.raises(ProgrammingError, match="Tenancy\\(memberships=...\\)"):
+        other(QueryMembers(tenant="acme"))
 
 
 # a cached Query answers each tenant its own ---------------------------------------------------

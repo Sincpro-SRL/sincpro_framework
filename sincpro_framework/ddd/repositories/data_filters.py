@@ -455,13 +455,16 @@ class DataFilters:
         1. The ids asked of the store, one read per aggregate and criteria.
         Final: the refusal of the first record naming an id that did not come back.
         """
+        keys = {
+            id(reach.criteria): reach.criteria.model_dump_json() for _, _, reach in pending
+        }
         asked: dict[tuple[type, str], tuple[Criteria, set[Any]]] = {}
         for _, _, reach in pending:
-            key = (reach.aggregate, reach.criteria.model_dump_json())
+            key = (reach.aggregate, keys[id(reach.criteria)])
             asked.setdefault(key, (reach.criteria, set()))[1].update(reach.ids)
         held = {key: found(key[0], criteria, ids) for key, (criteria, ids) in asked.items()}
         for record, one, reach in pending:
-            within = held[(reach.aggregate, reach.criteria.model_dump_json())]
+            within = held[(reach.aggregate, keys[id(reach.criteria)])]
             missing = [named for named in reach.ids if named not in within]
             if missing:
                 raise one.refusal_of_reference(record, reach, missing)

@@ -231,5 +231,5 @@ def test_the_watch_of_a_context_knows_what_every_context_it_passed_through_parti
 
     warned = [one for one in logs if one["event"] == UNDECIDED]
     assert [(one["use_case"], one["aggregate"]) for one in warned] == [
-        ("contexts-inventory.InvoicesUndeclared", "Invoice")
+        ("contexts-inventory.QueryInvoicesUndeclared", "Invoice")
     ]

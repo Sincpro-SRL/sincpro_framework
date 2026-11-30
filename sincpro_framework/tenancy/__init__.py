@@ -24,6 +24,7 @@ The pieces, each usable alone:
 | `TenantCatalog`, `Tenant`, `TenantStatus` | the tenants a service knows: lifecycle, hierarchy, placement, settings — a port |
 | `PerTenant` | a resource per tenant — its database, its Odoo, its client — for the silo and bridge models |
 | `Tenancy` | the doors to each use case: a decorator for a use case, a `with` for a block, `self.tenancy` |
+| `TenancyDescription` | what `tenancy.describe()` answers — each bus, use case and partitioned aggregate; `tenancy.find_problems()` beside it |
 | `IsolatedRepository` | one repository whose every call runs isolated |
 | `TenantOwnedMixin` | a recipe: an aggregate that declares `tenant_id` |
 | `TenantUseCases` and its DTOs | the built-in use cases: the caller's tenant context, the catalog, the memberships |
@@ -46,6 +47,7 @@ from sincpro_framework.tenancy.adapters.memory import (
     InMemoryTenantCatalog,
 )
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
+from sincpro_framework.tenancy.domain.description import TenancyDescription
 from sincpro_framework.tenancy.domain.discriminator import (
     Shared,
     TenantDiscriminator,
@@ -119,6 +121,7 @@ __all__ = [
     "Shared",
     "TENANT_FILTER",
     "Tenancy",
+    "TenancyDescription",
     "Tenant",
     "TenantAdded",
     "TenantCatalog",

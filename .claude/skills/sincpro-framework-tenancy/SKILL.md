@@ -95,6 +95,12 @@ provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`).
   `TenantNotAllowed`; a move is `without_tenant(reason=...)`, or `mutable=True` on the aggregate.
 - **The token as the only word**: `Tenancy(memberships=IdentityMemberships())` — a token of no
   tenant names none; `claim="organization"` for a token that lists several.
+- **Ask it what it decided**: `tenancy.describe()` (every use case and aggregate, as auth's
+  `describe()`); a test asserts `tenancy.find_problems() == []`. Each use case's span carries
+  `sincpro.tenancy`.
+- **Two companies in one write** is an ApplicationService: one unit of work,
+  `with self.tenancy.with_tenant(sale.buyer_company)` — the company the data names, never the
+  DTO's —, the link declared with `refers_across`.
 - **A record points only at what its tenant reaches**: every `EntityID[X]` of a partitioned `X`
   (its own, a shared one, its company's when read by branches) — judged at the commit;
   `InvalidValue` on the field otherwise. An inter-company link:

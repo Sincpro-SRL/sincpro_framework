@@ -191,3 +191,17 @@ def test_the_token_is_the_only_word_on_which_tenants_a_caller_reaches():
         count(of_none, {})
     assert count(of_two, {"tenant_id": "globex"}) == 1
     assert count(of_two, {"tenant_ids": ["acme", "globex"]}) == 2
+
+
+def test_identity_memberships_answer_only_for_the_identity_in_play():
+    """Nobody calling reaches nothing; another subject than the identity's reaches nothing; a
+    claim of one text names one tenant."""
+    memberships = IdentityMemberships(claim="org")
+    of_ana = Identity.user("user:ana", tenant="acme").model_copy(
+        update={"claims": {"org": "globex"}}
+    )
+
+    assert memberships.tenants_of("user:ana") == {}
+    with security.as_identity(of_ana):
+        assert set(memberships.tenants_of("user:ana")) == {"acme", "globex"}
+        assert memberships.tenants_of("user:bob") == {}
