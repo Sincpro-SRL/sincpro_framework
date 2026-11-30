@@ -22,6 +22,7 @@ The pieces, each usable alone:
 | `IdentityMemberships` | the tenants the verified token carries: a token of no tenant names none |
 | `MembershipRoles` | auth's roles read from the memberships: a member's role in a tenant is its role there |
 | `TenantCatalog`, `Tenant`, `TenantStatus` | the tenants a service knows: lifecycle, hierarchy, placement, settings — a port |
+| `CachedMemberships`, `CachedTenantCatalog` | either port read through a `Cache` for a `ttl`: what changes through it is forgotten at once |
 | `PerTenant` | a resource per tenant — its database, its Odoo, its client — for the silo and bridge models |
 | `Tenancy` | the doors to each use case: a decorator for a use case, a `with` for a block, `self.tenancy` |
 | `TenancyDescription` | what `tenancy.describe()` answers — each bus, use case and partitioned aggregate; `tenancy.find_problems()` beside it |
@@ -34,6 +35,7 @@ A project with a multi-tenancy of its own uses none of it: the execution context
 `tenant_id` and `tenant_ids` all the same, and data filters take any rule.
 """
 
+from sincpro_framework.tenancy.adapters.cached import CachedMemberships, CachedTenantCatalog
 from sincpro_framework.tenancy.adapters.grants import MembershipRoles
 from sincpro_framework.tenancy.adapters.identification import (
     ByDeployment,
@@ -96,6 +98,8 @@ __all__ = [
     "ByHeader",
     "ByHost",
     "BySubdomain",
+    "CachedMemberships",
+    "CachedTenantCatalog",
     "PerTenant",
     "TenantIdentifier",
     "Discriminators",

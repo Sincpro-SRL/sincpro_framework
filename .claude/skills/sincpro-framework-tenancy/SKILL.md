@@ -55,7 +55,10 @@ caller. A request that names its tenant for nobody (a sign-in on the subdomain) 
 catalog serves it — auth decides what it may do; a host the catalog does not hold names none, a
 header naming one is refused.
 `without_tenant` / `each_tenant` never fail for the caller's tenant: one it may not use is
-dropped. A project's own port proves itself with `MembershipsContract` / `TenantCatalogContract`.
+dropped. A project's own port proves itself with `MembershipsContract` / `TenantCatalogContract`;
+a port asked on every request goes behind `CachedMemberships(port, ttl=, cache=)` /
+`CachedTenantCatalog(...)` — what changes through it is forgotten at once, on every replica
+sharing the cache's store.
 
 ## The modes
 
@@ -97,7 +100,12 @@ provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`).
   tenant names none; `claim="organization"` for a token that lists several.
 - **Ask it what it decided**: `tenancy.describe()` (every use case and aggregate, as auth's
   `describe()`); a test asserts `tenancy.find_problems() == []`. Each use case's span carries
-  `sincpro.tenancy`.
+  `sincpro.tenancy`; every wire publishes it as `x-sincpro-tenancy` (OpenAPI, OpenRPC, MCP
+  `_meta`) and `tenancy` on the manifest.
+- **Prove the isolation in CI**: a test class inherits `TenantIsolationContract`
+  (`sincpro_framework.runtime.testing`) with `make_bus()` and `seed(bus, tenant) -> [ids]`; every
+  read of the bus runs as each tenant, every `Get`/`GetMany` names the other's records —
+  `reads` / `reads_of` add the reads that take arguments.
 - **Two companies in one write** is an ApplicationService: one unit of work,
   `with self.tenancy.with_tenant(sale.buyer_company)` — the company the data names, never the
   DTO's —, the link declared with `refers_across`.

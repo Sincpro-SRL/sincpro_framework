@@ -58,6 +58,7 @@ tenancy = Tenancy(catalog=catalog, hierarchy=True)
 | `with_tenant(t, ...)` · `with_tenants(...)` | `branches=`, `status=`, `validated=` | the subtree too, a tenant being set up or taken down, a tenant read from the request judged as the caller's word | exact, `ACTIVE`, the code's decision |
 | `tenancy.per_tenant(build, ...)` | `max_tenants=`, `close=`, `kind=` | how many resources are held, how one is let go, the class it answers | `256` |
 | `QueueOptions(...)` | `trust_context=` | whether what a message nobody signed carries is the producer's word | a caller's word |
+| `CachedMemberships(port, ...)` · `CachedTenantCatalog(port, ...)` | `ttl=`, `cache=` | how long what another system writes behind the port may wait, where the entries are held — this process, or a store every replica shares | `30 s`, this process |
 | `DatabaseNumbering(...)` · `MemoryNumbering(...)` | `owned_by=` | the context keys that own a series — `[ContextKey.TENANT_ID]` | one series for everybody |
 
 ## What it is
@@ -265,6 +266,15 @@ tenant with no catalog, a discriminator or a `refers_across` naming what the agg
 hold. Every execution's span says what tenancy decided — `sincpro.tenancy`, in the same words —
 and the interceptor is `Tenancy.interceptor[billing]` in the build log and in
 `introspection.describe(bus, Command)`.
+
+Every wire publishes it beside each operation, the way auth's access is: `x-sincpro-tenancy` on
+the OpenAPI operation and the OpenRPC method, `tenancy` on the gateway's manifest, and
+`x-sincpro-tenancy` in an MCP tool's `_meta`. A frontend reads whether it must name a tenant, an
+agent whether a tool works in one; a bus with no `Tenancy` publishes nothing of it.
+
+```json
+"post": {"x-sincpro-dto": "CommandIssueInvoice", "x-sincpro-tenancy": "isolated", ...}
+```
 
 ## Who reads a record, who writes it, who owns it
 
@@ -539,6 +549,26 @@ the roles of the tenant the identity acts in. Roles add up down the hierarchy, a
 assignments on a scope do: a company's admin is an admin in every branch, whatever membership it
 also holds there.
 
+## Asked on every request — a cache in front of the ports
+
+Each request validates its tenant against the memberships and the catalog. A service that asks a
+database or an identity provider for them puts a cache in front:
+
+```python
+tenancy = Tenancy(
+    memberships=CachedMemberships(DatabaseMemberships(...)),
+    catalog=CachedTenantCatalog(DatabaseTenantCatalog(...), ttl=timedelta(minutes=1)),
+)
+CachedMemberships(..., cache=Cache(RedisKeyValue(redis), namespace="billing"))   # every replica
+```
+
+What changes through the cached port — the built-in use cases, `put_tenant`, `join`, `leave` —
+is forgotten at once: a member who left, or a tenant suspended, is refused on the next request,
+by every replica sharing the cache's store; a replica holding an entry in its own process answers
+it until it expires. What another system writes behind the port waits for the entry to expire:
+`ttl` is how long a revocation may wait. A tenant's members, an administration read, are never
+cached. Each is still the port: both pass `MembershipsContract` and `TenantCatalogContract`.
+
 ## The rules
 
 | Rule | What it means |
@@ -611,6 +641,27 @@ caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheri
 `MembershipsContract` / `TenantCatalogContract` (`sincpro_framework.runtime.testing`). One line
 keeps the wiring honest as the service grows: `assert tenancy.find_problems() == []`.
 
+A bus proves it never answers one tenant what another holds by inheriting
+`TenantIsolationContract`:
+
+```python
+class TestBillingIsolation(TenantIsolationContract):
+    def make_bus(self) -> UseFramework:
+        return build_billing(MemoryRepository())          # new for each test
+
+    def seed(self, bus: UseFramework, tenant: str) -> list[str]:
+        issued = bus(CommandIssueInvoice(total=100), ResponseInvoice)
+        return [issued.id, issued.number]                 # the text that names each record
+```
+
+It seeds both tenants (`tenants = ("acme", "globex")`) and runs every read of the bus as each —
+the ones built with no argument, an `Export` as JSON Lines with its rows read; `reads` adds the
+rest —, failing on the read that answered the other's records. It runs every `Get` and `GetMany` naming each record of the other — `reads_of`
+adds the project's reads by identity — and fails unless the read answers as it answers for a
+record nobody holds: "not yours" tells the caller the record exists. A read declared across
+tenants is left out, as it declared; and when no read answers a tenant its own records, it says
+so rather than pass. As new reads are added to the bus, they are run too.
+
 ## Extending it
 
 - **Ports.** `TenantIdentifier` (`identify`), `Memberships` (`tenants_of`) and `TenantCatalog`
@@ -650,6 +701,8 @@ keeps the wiring honest as the service grows: `assert tenancy.find_problems() ==
   few declared crossings, each with its reason.
 - **Building a client per call** for a tenant's Odoo or database: `tenancy.per_tenant(build)`
   holds one per tenant and lets it go.
+- **A cache of memberships written by hand** — a dict, an `lru_cache`: nothing forgets a member
+  who left. `CachedMemberships` / `CachedTenantCatalog` forget what changes through them.
 - **One numbering for every company.** `owned_by=[ContextKey.TENANT_ID]` on the store.
 - **`@tenancy.each_tenant` on a use case that answers something.** It answers nothing; an answer
   per tenant is `self.tenancy.each(run)`.
