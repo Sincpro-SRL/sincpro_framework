@@ -2,19 +2,23 @@
 read: the tenant context resolved and validated, then the use case run as it declared or, declaring
 nothing, as its bus says.
 
-    interceptor = TenantInterceptor(resolution, discriminators, WhenUndeclared.ISOLATE, set())
-    interceptor.intercept("billing.IssueInvoice", TenantDeclaration(required=True), run)
+    billing.interceptor(sequence=TENANCY_SEQUENCE)(
+        TenantInterceptor(billing, resolution, discriminators, WhenUndeclared.ISOLATE, set())
+    )
 
 Context: the nearest declaration wins and a use case that declares nothing inherits its caller's;
 called alone, it gets what its bus says (`WhenUndeclared`). An isolation inherited from another
-bounded context learns what this one partitions.
+bounded context learns what this one partitions. What was decided goes on the use case's span
+(`sincpro.tenancy`), as `Tenancy.describe()` says it.
 """
 
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from sincpro_framework.common.naming.registered_name import registered_name
 from sincpro_framework.context import use_context
+from sincpro_framework.observability import traces
 from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.declaration import TenantDeclaration
 from sincpro_framework.tenancy.domain.discriminator import WhenMissing, WhenUndeclared
@@ -22,23 +26,42 @@ from sincpro_framework.tenancy.services import crossing, fan_out, isolation
 from sincpro_framework.tenancy.services.discrimination import Discriminators
 from sincpro_framework.tenancy.services.resolution import Resolution
 
+if TYPE_CHECKING:
+    from sincpro_framework.use_bus import UseFramework
+
+UNDECLARED = {
+    WhenUndeclared.ISOLATE: "undeclared: isolated by the bus",
+    WhenUndeclared.WARN: "undeclared: run as written, watched",
+    WhenUndeclared.IGNORE: "undeclared: run as written",
+}
+"""What a use case that declares nothing gets, called alone — as `describe()` and a span say it."""
+
+INHERITED = "undeclared: as its caller decided"
+"""What a use case that declares nothing gets inside an execution that decided already."""
+
 
 class TenantInterceptor:
-    """Runs the use cases of one bus as they declared about tenants."""
+    """Runs the use cases of one bus as they declared about tenants — the interceptor itself,
+    named after the bus in the build log and the introspection: `Tenancy.interceptor[billing]`.
+    """
 
     def __init__(
         self,
+        bus: "UseFramework",
         resolution: Resolution,
         discriminators: Discriminators,
         when_undeclared: WhenUndeclared,
         warned: set[tuple[str, type]],
     ) -> None:
+        self.bus = bus
         self.resolution = resolution
         self.discriminators = discriminators
         self.when_undeclared = when_undeclared
         self.warned = warned
         """The undecided use cases already logged, with the aggregate each touched — shared by
         every bus and generation of one `Tenancy`."""
+        self.__qualname__ = f"Tenancy.interceptor[{bus.name}]"
+        """What the build log and the introspection call the interceptor."""
 
     def run_declared(
         self, declared: TenantDeclaration, use_case: str, run: Callable[[], Any]
@@ -87,7 +110,11 @@ class TenantInterceptor:
         """One execution of a use case that declared nothing: inside an execution that decided
         already, it inherits that; alone, it is what the bus says — isolated (refused only when it
         touches something partitioned with no tenant), watched, or left as written."""
-        if self.when_undeclared is WhenUndeclared.IGNORE or isolation.decided():
+        if isolation.decided():
+            traces.annotate({"sincpro.tenancy": INHERITED})
+            return run()
+        traces.annotate({"sincpro.tenancy": UNDECLARED[self.when_undeclared]})
+        if self.when_undeclared is WhenUndeclared.IGNORE:
             return run()
         if self.when_undeclared is WhenUndeclared.ISOLATE:
             with isolation.isolated_in(
@@ -97,20 +124,17 @@ class TenantInterceptor:
         with isolation.watched(self.discriminators, use_case, self.warned):
             return run()
 
-    def intercept(
-        self,
-        use_case: str,
-        declared: TenantDeclaration | None,
-        run: Callable[[], Any],
-    ) -> Any:
+    def __call__(self, dto: Any, call_next: Callable[[Any], Any]) -> Any:
         """Context: a tenant the caller may not use is refused — unless the use case names its
         own tenants (across them, once per tenant): then it runs without it.
 
         1. The tenant context resolved and validated.
         2. An isolation inherited from another bounded context learns what this one partitions.
-        3. Declared: run as the use case declared.
+        3. Declared: run as the use case declared, what it declared on its span.
         Final: undeclared — inherited inside an execution that decided, else as the bus says.
         """
+        use_case = registered_name(type(dto), self.bus.name)
+        declared = TenantDeclaration.of(self.bus.handler_of(type(dto)))
         context = use_context()
         try:
             self.resolution.resolved(context)
@@ -120,5 +144,6 @@ class TenantInterceptor:
             self.resolution.dropped(context, refusal)
         with isolation.extended(self.discriminators):
             if declared is not None:
-                return self.run_declared(declared, use_case, run)
-            return self.run_undeclared(use_case, run)
+                traces.annotate({"sincpro.tenancy": str(declared)})
+                return self.run_declared(declared, use_case, lambda: call_next(dto))
+            return self.run_undeclared(use_case, lambda: call_next(dto))

@@ -280,3 +280,24 @@ def test_an_isolation_carries_what_every_bounded_context_partitions(repository):
         assert repository.count(Account, Criteria()).value == 1
         with repository.context() as unit:
             assert unit.session.scalar(select(func.count()).select_from(Account)) == 1
+
+
+def test_a_unit_of_work_through_a_repository_view_is_isolated_as_a_whole(repository):
+    """`self.tenancy.repository(repo).context()`: every read and write of the unit is isolated —
+    and what Python asks of the view itself is never passed to the repository."""
+    with tenancy.with_tenant("globex"), tenancy.isolated():
+        repository.save(Account(code="G-1"))
+    view = tenancy.repository(repository)
+
+    with tenancy.with_tenant("acme"):
+        with view.context() as unit:
+            unit.save(Account(code="A-1"))
+            assert [one.code for one in unit.fetch_all(Account).items] == ["A-1"]
+
+    assert sorted(
+        (one.code, one.tenant_id) for one in repository.fetch_all(Account).items
+    ) == [
+        ("A-1", "acme"),
+        ("G-1", "globex"),
+    ]
+    assert not hasattr(view, "__table__")

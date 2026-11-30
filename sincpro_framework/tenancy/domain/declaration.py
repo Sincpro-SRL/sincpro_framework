@@ -33,6 +33,29 @@ class TenantDeclaration:
     status: TenantStatus = TenantStatus.ACTIVE
     """The tenants it runs once for, when it does — setting new ones up, taking old ones down."""
 
+    def __str__(self) -> str:
+        """What it declared, as `Tenancy.describe()` and the use case's span say it.
+
+        str(TenantDeclaration(isolated=WhenMissing.RAISE))                  ->  "isolated"
+        str(TenantDeclaration(each=4, isolated=WhenMissing.RAISE))
+            ->  "once per tenant (4 at a time, active) + isolated"
+        str(TenantDeclaration(across="consolidated report"))  ->  "across tenants: consolidated report"
+        """
+        said = []
+        if self.each is not None:
+            said.append(f"once per tenant ({self.each} at a time, {self.status.value})")
+        if self.across is not None:
+            said.append(f"across tenants: {self.across}")
+        if self.required:
+            said.append("a tenant required")
+        if self.isolated is not None:
+            said.append(
+                "isolated"
+                if self.isolated is WhenMissing.RAISE
+                else f"isolated (no tenant: {self.isolated.value})"
+            )
+        return " + ".join(said) or "nothing"
+
     @staticmethod
     def of(handler: Any) -> "TenantDeclaration | None":
         """What `handler` declared — its own, or its parent's; `None` when nothing."""

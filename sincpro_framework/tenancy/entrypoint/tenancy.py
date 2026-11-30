@@ -32,6 +32,7 @@ from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.declaration import TenantDeclaration
+from sincpro_framework.tenancy.domain.description import TenancyDescription
 from sincpro_framework.tenancy.domain.discriminator import (
     Shared,
     TenantDiscriminator,
@@ -44,6 +45,7 @@ from sincpro_framework.tenancy.domain.memberships import Memberships
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.services import (
     crossing,
+    description,
     fan_out,
     isolation,
     lifecycle,
@@ -80,15 +82,19 @@ class Door:
     def __init__(
         self,
         run: Callable[[], AbstractContextManager[Any]],
+        declared_into: set[type],
         refused_in_a_block: str | None = None,
         **declared: Any,
     ) -> None:
         self._run = run
+        self._declared_into = declared_into
         self._refused_in_a_block = refused_in_a_block
         self._declared = declared
 
     def __call__[H](self, handler: H) -> H:
-        return TenantDeclaration.add(handler, **self._declared)
+        TenantDeclaration.add(handler, **self._declared)
+        self._declared_into.add(handler)  # type: ignore[arg-type]
+        return handler
 
     def __enter__(self) -> Any:
         if self._refused_in_a_block is not None:
@@ -138,6 +144,10 @@ class Tenancy:
         self.discriminators = Discriminators(shared, self.resolution.ancestors)
         self._warned: set[tuple[str, type]] = set()
         """The undecided use cases already logged, with the aggregate each touched."""
+        self._buses: list[tuple[UseFramework, WhenUndeclared]] = []
+        """The buses it is on, with what their undeclared use cases get."""
+        self._declared: set[type] = set()
+        """The use cases declared through its decorators."""
 
     @property
     def memberships(self) -> Memberships | None:
@@ -304,6 +314,7 @@ class Tenancy:
         )
         door = Door(
             lambda: isolation.isolated_in(self.resolution, self.discriminators, when_missing),
+            self._declared,
             refused,
             isolated=when_missing,
         )
@@ -342,6 +353,7 @@ class Tenancy:
         starts; nothing is filtered."""
         door = Door(
             lambda: nullcontext(self.resolution.require(use_context(), "this block")),
+            self._declared,
             required=True,
         )
         return door if handler is None else door(handler)
@@ -349,7 +361,7 @@ class Tenancy:
     def without_tenant(self, reason: str) -> Door:
         """Across tenants, by name and logged — a use case (`@`) or a block (`with`). Whether the
         caller may is auth's to decide."""
-        return Door(lambda: crossing.across_tenants(reason), across=reason)
+        return Door(lambda: crossing.across_tenants(reason), self._declared, across=reason)
 
     def with_tenants(
         self,
@@ -430,27 +442,24 @@ class Tenancy:
             @tenancy.each_tenant(concurrency=8)
             @tenancy.each_tenant(status=TenantStatus.PROVISIONING)    setting new ones up
         """
-        if handler is None:
-            return lambda one: TenantDeclaration.add(one, each=concurrency, status=status)
-        return TenantDeclaration.add(handler, each=concurrency, status=status)
+        door = Door(
+            nullcontext,
+            self._declared,
+            "a block cannot run once per tenant — self.tenancy.each(run)",
+            each=concurrency,
+            status=status,
+        )
+        return door if handler is None else door(handler)
 
     # --- what the bus runs --------------------------------------------------------------
     def _attach(self, bus: "UseFramework", when_undeclared: WhenUndeclared) -> None:
         """What `on(bus)` wires, and every generation of the bus wires again: the interceptor
         that resolves the tenant and runs what each use case declared, and `self.tenancy`."""
-        interceptor = TenantInterceptor(
-            self.resolution, self.discriminators, when_undeclared, self._warned
-        )
-
-        def resolve_tenant(dto: Any, call_next: Callable[[Any], Any]) -> Any:
-            handler = bus.handler_of(type(dto))
-            return interceptor.intercept(
-                f"{bus.name}.{getattr(handler, '__name__', 'the use case')}",
-                TenantDeclaration.of(handler),
-                lambda: call_next(dto),
+        bus.interceptor(sequence=TENANCY_SEQUENCE)(
+            TenantInterceptor(
+                bus, self.resolution, self.discriminators, when_undeclared, self._warned
             )
-
-        bus.interceptor(sequence=TENANCY_SEQUENCE)(resolve_tenant)
+        )
         bus.add_dependency("tenancy", self)
 
     def on(
@@ -464,5 +473,29 @@ class Tenancy:
             tenancy.on(billing, when_undeclared=WhenUndeclared.WARN)   as written, logged once
             tenancy.on(billing, when_undeclared=WhenUndeclared.IGNORE) as written, nothing said
         """
+        self._buses.append((bus, when_undeclared))
         bus.extend(lambda one: self._attach(one, when_undeclared))
         return self
+
+    # --- what it says about itself ------------------------------------------------------
+    def describe(self) -> TenancyDescription:
+        """Everything this tenancy decides and where — read without building a bus: for an admin
+        screen, an audit, an agent writing code.
+
+            tenancy.describe().use_cases
+                ->  {"billing.CommandIssueInvoice": "isolated",
+                     "billing.QueryCurrencies": "undeclared: isolated by the bus"}
+        """
+        return description.describe(self._buses, self.discriminators, self.resolution)
+
+    def find_problems(self) -> list[str]:
+        """What would not work as declared — a use case declared on no bus this tenancy is on,
+        declarations that cancel each other, a run per tenant with no catalog, an aggregate
+        partitioned by a field it does not hold. Empty when the wiring is sound: what a test
+        asserts.
+
+            assert tenancy.find_problems() == []
+        """
+        return description.find_problems(
+            self._buses, self._declared, self.discriminators, self.resolution
+        )

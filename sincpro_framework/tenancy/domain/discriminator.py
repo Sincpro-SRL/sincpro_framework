@@ -84,3 +84,24 @@ class TenantDiscriminator:
     """The fields that may name a record of another tenant — an inter-company link, the purchase
     that names the sale it came from. Every other `EntityID[X]` of a partitioned X names a
     record its tenant reaches."""
+
+    def __str__(self) -> str:
+        """How it partitions, as `Tenancy.describe()` says it.
+
+        str(TenantDiscriminator("company_id", Shared.WHEN_EMPTY, read_by_branches=True))
+            ->  "company_id, shared when empty, read by branches"
+        """
+        said = [self.field if self.criteria is None else f"{self.field}, a rule of its own"]
+        if self.shared is not Shared.NEVER:
+            said.append(
+                "shared when empty"
+                if self.shared is Shared.WHEN_EMPTY
+                else "shared read-only when empty"
+            )
+        if self.read_by_branches:
+            said.append("read by branches")
+        if self.mutable:
+            said.append("mutable")
+        if self.refers_across:
+            said.append(f"refers across by {', '.join(self.refers_across)}")
+        return ", ".join(said)

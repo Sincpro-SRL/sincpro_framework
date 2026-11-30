@@ -11,7 +11,8 @@ A field called `tenant_id` that nobody declared is a field like any other.
 """
 
 import typing
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from sincpro_framework.context import use_context
@@ -89,6 +90,10 @@ class Discriminators:
         """How `aggregate` — and what inherits it — is partitioned; `None`: every tenant reads
         it."""
         self._declared[aggregate] = discriminator
+
+    def declared(self) -> Mapping[type, TenantDiscriminator | None]:
+        """What was declared, by aggregate — `None` for one every tenant reads; read-only."""
+        return MappingProxyType(self._declared)
 
     def of(self, aggregate: type) -> TenantDiscriminator | None:
         """How `aggregate` is partitioned: declared for it or a class it inherits, else by

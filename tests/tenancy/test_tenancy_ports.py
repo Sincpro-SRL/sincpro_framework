@@ -13,7 +13,9 @@ from sincpro_framework.runtime.testing import MembershipsContract, TenantCatalog
 from sincpro_framework.tenancy import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
+    Tenant,
     TenantCatalog,
+    TenantStatus,
 )
 from tests.data_layer.orm.engines import ENGINES, fresh
 
@@ -63,3 +65,26 @@ class ChildrenOnly(InMemoryTenantCatalog):
 class TestACatalogThatOnlyKnowsChildren(TenantCatalogContract):
     def make_catalog(self):
         return ChildrenOnly()
+
+
+class Flat(TenantCatalog):
+    """A catalog of no hierarchy — `get` and `ids`, the whole contract to read it."""
+
+    def __init__(self, *tenants: Tenant) -> None:
+        self.held = {one.id: one for one in tenants}
+
+    def get(self, tenant_id):
+        return self.held.get(tenant_id)
+
+    def ids(self, status=TenantStatus.ACTIVE):
+        return [key for key, one in self.held.items() if one.status is status]
+
+
+def test_a_catalog_of_no_hierarchy_has_no_branches_and_a_loop_ends_the_walk():
+    """The port's own walk: no children answered is no branch; a parent written in a circle by
+    mistake is walked once."""
+    assert Flat(Tenant("acme")).descendants("acme") == []
+
+    looped = ChildrenOnly(Tenant("a", parent="b"), Tenant("b", parent="a"))
+
+    assert [one.id for one in looped.descendants("a")] == ["b"]
