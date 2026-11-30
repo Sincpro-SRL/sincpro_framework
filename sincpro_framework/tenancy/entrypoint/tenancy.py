@@ -162,17 +162,21 @@ class Tenancy:
         criteria: "Callable[[TenantContext], Criteria] | None" = None,
         read_by_branches: bool = False,
         mutable: bool = False,
+        refers_across: Sequence[str] = (),
     ) -> None:
         """Declares that `aggregate` — and what inherits it — is partitioned by `field`; an
         empty one everyone's when `shared` says so — written by every tenant, or read-only;
         `criteria` a rule of the project's own; `read_by_branches`, a company's records read in
         the branches under it; `mutable`, a stored record that may change tenant inside an
-        isolation selecting both — otherwise it moves only across tenants.
+        isolation selecting both — otherwise it moves only across tenants; `refers_across`, the
+        fields that may name another tenant's record — every other `EntityID[X]` of a
+        partitioned X names a record its tenant reaches.
 
             tenancy.discriminator(Invoice)                                  by tenant_id
             tenancy.discriminator(Branch, field="company_id")
             tenancy.discriminator(Currency, shared=Shared.READ_ONLY_WHEN_EMPTY)
             tenancy.discriminator(Account, field="company_id", read_by_branches=True)
+            tenancy.discriminator(Purchase, refers_across=["source_sale_id"])
             tenancy.discriminator(Project, criteria=lambda tenants: Project.seen_by(tenants))
         """
         if read_by_branches and self.resolution.catalog is None:
@@ -188,6 +192,7 @@ class Tenancy:
                 criteria,
                 read_by_branches=read_by_branches,
                 mutable=mutable,
+                refers_across=tuple(refers_across),
             ),
         )
 

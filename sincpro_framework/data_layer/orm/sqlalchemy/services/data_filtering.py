@@ -1,7 +1,8 @@
 """Data filters executed by SQLAlchemy, on every session of the process: each ORM statement
 carries the active filters as `with_loader_criteria` — a bulk `UPDATE` or `DELETE` what they let
 write —, and each flush stamps and checks what it writes, a stored record against the values it
-had (SQLAlchemy's history of it).
+had (SQLAlchemy's history of it), and what the records point at within reach — read in one
+statement per aggregate.
 
     with DataFilters.applied(tenant_filter):
         session.execute(select(Invoice))         ->  … WHERE invoice.tenant_id IN (…)
@@ -14,7 +15,7 @@ statement on a `Table` and an ORM `insert()` are not filtered.
 
 from typing import Any, cast
 
-from sqlalchemy import event, inspect
+from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 from sqlalchemy.sql import visitors
 
@@ -24,6 +25,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services import sql_translator
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
 )
+from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.repositories.data_filters import DataFilters
 
 NONE = DataFilters()
@@ -89,6 +91,48 @@ def _filtered_statement(state: ORMExecuteState) -> None:
         state.statement = state.statement.options(*options)
 
 
+def _changed(record: Any) -> frozenset[str]:
+    """The attributes this flush changes of a stored record."""
+    return frozenset(
+        attribute.key
+        for attribute in inspect(record).attrs
+        if attribute.history.has_changes()
+    )
+
+
+PENDING_REFERENCES = "sincpro_pending_references"
+"""Where a session holds what its flushes pointed at, until its transaction commits."""
+
+
+def _found_in(session: Session) -> Any:
+    """What a data filter asks of this session about the records a write points at: which of
+    `ids` of `aggregate` it holds answering `criteria` — that criteria alone, read in one
+    statement past the filters of the block in play. An aggregate this database does not map is
+    no one's to judge here.
+    """
+
+    def found(aggregate: type, criteria: Criteria, ids: set[Any]) -> set[Any]:
+        if inspect(aggregate, raiseerr=False) is None:
+            return set(ids)
+        meta = ModelIntrospection.describe(aggregate)
+        identity = getattr(aggregate, meta.identity)
+        statement = select(identity).where(identity.in_(list(ids)))
+        accepted, dropped = meta.accept(criteria.expression)
+        if dropped:
+            raise exceptions.ProgrammingError(
+                f"{aggregate.__name__} cannot answer what a data filter requires of the records "
+                f"a write points at ({', '.join(one.field for one in dropped)})"
+            )
+        where = sql_translator.where_clause(aggregate, accepted)
+        if where is not None:
+            statement = statement.where(where)
+        active = [one.key for one in filters_of(session).active()]
+        with DataFilters.disabled(*active), session.no_autoflush:
+            return set(session.scalars(statement))
+
+    return found
+
+
 def _stored(record: Any, names: frozenset[str]) -> dict[str, Any]:
     """The values `names` had before this flush, for the ones it changes — read from
     SQLAlchemy's history of the record."""
@@ -102,13 +146,38 @@ def _stored(record: Any, names: frozenset[str]) -> dict[str, Any]:
 
 @event.listens_for(Session, "before_flush")
 def _filtered_flush(session: Session, _context: Any, _instances: Any) -> None:
-    """Context: a write lands only where its reader could see it, whichever door it took, and
-    never changes what a filter holds once stored."""
+    """Context: a write lands only where its reader could see it, whichever door it took,
+    never changes what a filter holds once stored, and points only at what is within reach."""
     filters = filters_of(session)
     if not filters.active():
         return
-    filters.check_writes(list(session.new), True)
-    for one in session.dirty:
-        if session.is_modified(one):
-            filters.check_write(one, False, _stored(one, filters.immutable_fields(type(one))))
+    created = list(session.new)
+    changed = [one for one in session.dirty if session.is_modified(one)]
+    filters.check_writes(created, True)
+    for one in changed:
+        filters.check_write(one, False, _stored(one, filters.immutable_fields(type(one))))
     filters.check_writes(list(session.deleted), False)
+    session.info.setdefault(PENDING_REFERENCES, []).extend(
+        filters.references_of(
+            [*((one, None) for one in created), *((one, _changed(one)) for one in changed)]
+        )
+    )
+
+
+@event.listens_for(Session, "before_commit")
+def _references_at_commit(session: Session) -> None:
+    """Context: what a transaction points at is judged when it commits — a deferred foreign key
+    —, so a record and the one it names are written in either order, in one save or several.
+    With filters active, what the commit would flush is flushed first, so it is judged too; a
+    refusal leaves the commit undone."""
+    if filters_of(session).active():
+        session.flush()
+    pending = session.info.pop(PENDING_REFERENCES, None)
+    if pending:
+        DataFilters.refuse_out_of_reach(pending, _found_in(session))
+
+
+@event.listens_for(Session, "after_soft_rollback")
+def _references_dropped(session: Session, _previous: Any) -> None:
+    """What a transaction rolled back pointed at is no one's to judge."""
+    session.info.pop(PENDING_REFERENCES, None)

@@ -108,7 +108,11 @@ from sincpro_framework.ddd.repositories.capabilities import (
     WritesInBulk,
     refuse_increments_of_non_numbers,
 )
-from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
+from sincpro_framework.ddd.repositories.data_filters import (
+    DataFilter,
+    DataFilters,
+    holds_for,
+)
 from sincpro_framework.ddd.repositories.fingerprint import fingerprint_of
 from sincpro_framework.ddd.repositories.hooks import Hooks
 from sincpro_framework.ddd.repositories.mixins.change_tracking import (
@@ -535,9 +539,10 @@ class MemoryRepository(
 
         1. A unit already in play in this context: the block joins it, nothing more.
         2. A new unit, set as the one in play.
-        3. The block raises: every record it touched put back as it was, its row locks
-           released, the unit let go of, its `after_rollback` callbacks run — and the error
-           raised again.
+        3. The block raises — or what it wrote points at something out of reach of its data
+           filters, judged now as a deferred foreign key is —: every record it touched put back
+           as it was, its row locks released, the unit let go of, its `after_rollback`
+           callbacks run — and the error raised again.
         4. The block ends: each record read but never saved put back, and logged.
         Final: its row locks released, the unit let go of, its `after_commit` callbacks run.
         """
@@ -548,6 +553,7 @@ class MemoryRepository(
         token = self._units.set(unit)
         try:
             yield self
+            DataFilters.refuse_out_of_reach(unit.references, self._found)
         except BaseException:
             unit.ended = True
             for key, before in unit.before.items():
@@ -1421,6 +1427,52 @@ class MemoryRepository(
         if not is_new and hasattr(record, "updated_by"):
             record.updated_by = acting
 
+    def _found(self, aggregate: type, criteria: Criteria, ids: set[Any]) -> set[Any]:
+        """Which of `ids` this store holds of `aggregate` answering `criteria` — what a data
+        filter requires within reach of a write."""
+        return {
+            key
+            for held in self._held_as(aggregate)
+            for key, one in held.items()
+            if key in ids and holds_for(one, criteria.expression)
+        }
+
+    def _check_references(self, records: list[Any]) -> None:
+        """What the records of a write point at, within reach as their filters require — taken
+        now, under the filters of the block in play, and judged when its unit of work commits;
+        with no unit in play, judged at once, a record of this same batch counting as held, the
+        whole batch before any of it is written.
+
+        Context: a stored record saved as a copy is judged on the fields it changed; the held
+        object changed in place, on all of them — this store has no "before" for it."""
+
+        def changed(record: Any) -> frozenset[str] | None:
+            held = self._stored.get(type(record), {}).get(identity_of(record))
+            if held is None or held is record:
+                return None
+            return frozenset(
+                name
+                for name in getattr(record, "__dict__", {})
+                if getattr(held, name, None) != getattr(record, name, None)
+            )
+
+        def found(aggregate: type, criteria: Criteria, ids: set[Any]) -> set[Any]:
+            batch = {
+                identity_of(one)
+                for one in records
+                if isinstance(one, aggregate)
+                and identity_of(one) in ids
+                and holds_for(one, criteria.expression)
+            }
+            return batch | self._found(aggregate, criteria, ids)
+
+        pending = self.filters.references_of([(one, changed(one)) for one in records])
+        unit = self._unit_in_play()
+        if unit is not None:
+            unit.references.extend(pending)
+        elif pending:
+            DataFilters.refuse_out_of_reach(pending, found)
+
     def _save_one(self, record: Any) -> None:
         """One record written into the store, with what the engine stamps on a save.
 
@@ -1500,6 +1552,7 @@ class MemoryRepository(
             if not any(identity_of(one) in held for held in self._held_as(type(one))):
                 self.filters.stamp(one)
         newness = self._before_writes(records)
+        self._check_references(records)
         for one in records:
             self._save_one(one)
         self._store_recorded(records)

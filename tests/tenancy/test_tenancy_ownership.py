@@ -5,7 +5,10 @@ customers need of the same isolation:
   data an ERP's companies all read and write (`Shared.WHEN_EMPTY`);
 - a company's records read in the branches under it, written only by it (`read_by_branches`);
 - a stored record keeps its tenant inside an isolation — moved across tenants, or declared
-  `mutable`.
+  `mutable`;
+- a record points only at what its tenant reaches — its own, a shared one, its company's —,
+  unless the field is an inter-company link (`refers_across`): Odoo's `check_company`, derived
+  from `EntityID[X]`.
 
 In memory and on a real engine, through every door a write takes: a save, a removal, a write by
 criteria. The store in memory hands back the record it holds, so what it held is known when a copy
@@ -26,8 +29,9 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
     tenant_columns,
 )
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import Entity
+from sincpro_framework.ddd import Entity, EntityID, new_entity_id
 from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.ddd.exceptions import InvalidValue
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.tenancy import (
     InMemoryTenantCatalog,
@@ -79,6 +83,37 @@ class Vehicle(Entity):
     tenant_id: str | None = None
 
 
+@dataclass
+class Customer(Entity):
+    """Shared when it has no company, as a partner in Odoo."""
+
+    name: str = ""
+    tenant_id: str | None = None
+
+
+@dataclass
+class Invoice(Entity):
+    number: str = ""
+    customer_id: EntityID[Customer] | None = None
+    account_id: EntityID[Account] | None = None
+    tenant_id: str | None = None
+
+
+@dataclass
+class Sale(Entity):
+    number: str = ""
+    tenant_id: str | None = None
+
+
+@dataclass
+class Purchase(Entity):
+    """Globex's purchase names the sale of acme it came from — an inter-company link."""
+
+    number: str = ""
+    source_sale_id: EntityID[Sale] | None = None
+    tenant_id: str | None = None
+
+
 tables = registry(metadata=MetaData())
 map_aggregates(
     tables,
@@ -105,6 +140,27 @@ map_aggregates(
         Vehicle: entity_table(
             "own_vehicle", tables.metadata, Column("plate", Text), *tenant_columns()
         ),
+        Customer: entity_table(
+            "own_customer", tables.metadata, Column("name", Text), *tenant_columns()
+        ),
+        Invoice: entity_table(
+            "own_invoice",
+            tables.metadata,
+            Column("number", Text),
+            Column("customer_id", Text),
+            Column("account_id", Text),
+            *tenant_columns(),
+        ),
+        Sale: entity_table(
+            "own_sale", tables.metadata, Column("number", Text), *tenant_columns()
+        ),
+        Purchase: entity_table(
+            "own_purchase",
+            tables.metadata,
+            Column("number", Text),
+            Column("source_sale_id", Text),
+            *tenant_columns(),
+        ),
     },
 )
 
@@ -126,6 +182,10 @@ def tenancy() -> Tenancy:
     tenancy.discriminator(Account, field="company_id", read_by_branches=True)
     tenancy.discriminator(Asset)
     tenancy.discriminator(Vehicle, mutable=True)
+    tenancy.discriminator(Customer, shared=Shared.WHEN_EMPTY)
+    tenancy.discriminator(Invoice)
+    tenancy.discriminator(Sale)
+    tenancy.discriminator(Purchase, refers_across=["source_sale_id"])
     return tenancy
 
 
@@ -262,3 +322,94 @@ def test_a_record_declared_mutable_moves_between_the_tenants_selected(tenancy, s
         outside.tenant_id = "initech"
         with pytest.raises(TenantNotAllowed, match="written to the tenant 'initech'"):
             store.save(outside)
+
+
+# --- a record points only at what its tenant reaches ------------------------------------------
+def test_a_record_points_only_at_what_its_tenant_reaches(tenancy, store):
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        ours = Customer(name="ours")
+        store.save(ours)
+    with tenancy.with_tenant("globex"), tenancy.isolated():
+        theirs = Customer(name="theirs")
+        store.save(theirs)
+    with tenancy.without_tenant(reason="a customer every company trades with"):
+        everyone_s = Customer(name="everyone's")
+        store.save(everyone_s)
+    nowhere = new_entity_id()
+
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        store.save(Invoice(number="F-1", customer_id=ours.id))
+        store.save(Invoice(number="F-2", customer_id=everyone_s.id))
+        with pytest.raises(InvalidValue, match="Invoice.customer_id names Customer") as other:
+            store.save(Invoice(number="F-3", customer_id=theirs.id))
+        with pytest.raises(InvalidValue) as missing:
+            store.save(Invoice(number="F-4", customer_id=nowhere))
+
+    assert str(other.value).replace(theirs.id, "<id>") == str(missing.value).replace(
+        nowhere, "<id>"
+    )
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        assert sorted(one.number for one in store.fetch_all(Invoice).items) == ["F-1", "F-2"]
+
+
+def test_a_branch_points_at_its_company_s_records_and_at_one_its_write_creates(
+    tenancy, store
+):
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        cash = Account(code="1101")
+        store.save(cash)
+
+    with tenancy.with_tenant("acme-sur"), tenancy.isolated():
+        store.save(Invoice(number="S-1", account_id=cash.id))
+        newcomer = Customer(name="a customer met today")
+        store.save([Invoice(number="S-2", customer_id=newcomer.id), newcomer])
+        assert {one.number for one in store.fetch_all(Invoice).items} == {"S-1", "S-2"}
+    with tenancy.with_tenant("globex"), tenancy.isolated():
+        with pytest.raises(InvalidValue, match="Invoice.account_id"):
+            store.save(Invoice(number="G-1", account_id=cash.id))
+
+
+def test_an_inter_company_link_is_declared_and_points_across_tenants(tenancy, store):
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        sale = Sale(number="V-1")
+        store.save(sale)
+
+    with tenancy.with_tenant("globex"), tenancy.isolated():
+        store.save(Purchase(number="C-1", source_sale_id=sale.id))
+        assert [one.number for one in store.fetch_all(Purchase).items] == ["C-1"]
+
+
+def test_a_stored_record_is_judged_on_the_references_it_changes(tenancy, store):
+    """An old import pointed across tenants: editing anything else of the record stands."""
+    with tenancy.with_tenant("globex"), tenancy.isolated():
+        theirs = Customer(name="theirs")
+        store.save(theirs)
+    with tenancy.without_tenant(reason="an old import pointed across tenants"):
+        legacy = Invoice(number="OLD", customer_id=theirs.id, tenant_id="acme")
+        store.save(legacy)
+
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        renumbered = editable(store, store.get(Invoice, legacy.id))
+        renumbered.number = "OLD-2"
+        store.save(renumbered)
+
+
+def test_a_unit_of_work_is_judged_when_it_commits_as_a_deferred_foreign_key(tenancy, store):
+    """The invoice saved before the customer it names, in two saves of one unit: judged at the
+    commit. A unit that points out of reach writes nothing at all."""
+    with tenancy.with_tenant("globex"), tenancy.isolated():
+        theirs = Customer(name="theirs")
+        store.save(theirs)
+
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        newcomer = Customer(name="met today")
+        with store.context() as unit:
+            unit.save(Invoice(number="U-1", customer_id=newcomer.id))
+            unit.save(newcomer)
+        with pytest.raises(InvalidValue, match="Invoice.customer_id"):
+            with store.context() as unit:
+                unit.save(Customer(name="saved beside it"))
+                unit.save(Invoice(number="U-2", customer_id=theirs.id))
+
+        assert [one.number for one in store.fetch_all(Invoice).items] == ["U-1"]
+        assert sorted(one.name for one in store.fetch_all(Customer).items) == ["met today"]

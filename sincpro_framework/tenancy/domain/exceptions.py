@@ -2,7 +2,7 @@
 errors of other contexts tenancy raises: the catalog every file of the package reads them from.
 """
 
-from sincpro_framework.ddd.exceptions import AggregateNotFound
+from sincpro_framework.ddd.exceptions import AggregateNotFound, InvalidValue
 from sincpro_framework.exceptions import ClientError, FailureKind, ProgrammingError
 
 

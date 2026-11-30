@@ -10,13 +10,16 @@ declared, or because it inherits `TenantOwnedMixin` — a declaration written as
 A field called `tenant_id` that nobody declared is a field like any other.
 """
 
+import typing
 from collections.abc import Callable, Sequence
 from typing import Any
 
 from sincpro_framework.context import use_context
 from sincpro_framework.ddd.criteria import Any_, Condition, Criteria, Operator
+from sincpro_framework.ddd.entity import Reference
+from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.importing import ExternalKey
-from sincpro_framework.ddd.repositories.data_filters import DataFilter
+from sincpro_framework.ddd.repositories.data_filters import DataFilter, Reach
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.discriminator import (
@@ -52,6 +55,8 @@ class Discriminators:
         }
         self._examined: set[type] = set()
         """The undeclared aggregates already looked at for a tenant field."""
+        self._references: dict[type, tuple[tuple[str, type, bool], ...]] = {}
+        """Each aggregate's keys to another entity of its context, read once per class."""
 
     def _warn_undeclared(self, aggregate: type) -> None:
         """Context: an aggregate with a field named as a discriminator — `tenant_id`, or the
@@ -94,6 +99,26 @@ class Discriminators:
         if issubclass(aggregate, TenantOwnedMixin):
             return TenantDiscriminator("tenant_id", self.shared)
         return None
+
+    def references_of(self, aggregate: type) -> tuple[tuple[str, type, bool], ...]:
+        """The keys `aggregate` holds to another entity of its context — `EntityID[Customer]`,
+        a list of them —: each field, whose key it is, and whether it names several. Another
+        context's entity (`Reference`) lives elsewhere and is left out; read once per class.
+        """
+        if aggregate not in self._references:
+            try:
+                hints = typing.get_type_hints(aggregate)
+            except (NameError, TypeError):
+                hints = {}
+            keys = ((name, key_of(hint)) for name, hint in hints.items())
+            self._references[aggregate] = tuple(
+                (name, key.entity, key.many)
+                for name, key in keys
+                if key is not None
+                and key.entity is not None
+                and not issubclass(key.entity, Reference)
+            )
+        return self._references[aggregate]
 
     def criteria(
         self,
@@ -198,6 +223,36 @@ class TenantFilter(DataFilter):
             return frozenset()
         return frozenset({discriminator.field})
 
+    def references(self, record: Any) -> Sequence[Reach]:
+        """Context: every `EntityID[X]` a record of a tenant holds, X partitioned too, names a
+        record that tenant reads — its own, a shared one, its company's when X is read by
+        branches —, unless its aggregate declares the field to refer across tenants (an
+        inter-company link): Odoo's `check_company`, derived from the type. A record of no
+        tenant refers to anything."""
+        aggregate = type(record)
+        partitioning = self._partitioning(aggregate)
+        discriminator = partitioning.of(aggregate)
+        tenant = None if discriminator is None else getattr(record, discriminator.field, None)
+        if discriminator is None or not tenant:
+            return ()
+        reaches: list[Reach] = []
+        for name, target, many in partitioning.references_of(aggregate):
+            owner = self._partitioning(target)
+            if name in discriminator.refers_across or owner.of(target) is None:
+                continue
+            value = getattr(record, name, None)
+            named = (
+                tuple(one for one in value or () if one)
+                if many
+                else ((value,) if value else ())
+            )
+            reached = owner.criteria(
+                target, TenantContext(tenant, (tenant,)), self.when_missing
+            )
+            if named and reached is not None:
+                reaches.append(Reach(name, target, named, reached))
+        return reaches
+
     def stamp(self, record: Any) -> None:
         """Context: a new record with no tenant takes the active one; with several selected and
         none active it is `TenantRequired`, an empty tenant shared or not — a record is
@@ -242,6 +297,23 @@ class TenantFilter(DataFilter):
             )
         return exceptions.AggregateNotFound(
             f"{type(record).__name__} {getattr(record, 'id', '')} not found"
+        )
+
+    def refusal_of_reference(
+        self, record: Any, reach: Reach, missing: Sequence[Any]
+    ) -> Exception:
+        """Context: a reference out of the record's tenant is a value its field cannot take —
+        the same whether what it names lives in another tenant or nowhere, so nothing stored is
+        told."""
+        aggregate = type(record)
+        discriminator = self._partitioning(aggregate).of(aggregate)
+        tenant = None if discriminator is None else getattr(record, discriminator.field, None)
+        return exceptions.InvalidValue(
+            f"{aggregate.__name__}.{reach.field} names {reach.aggregate.__name__} "
+            f"{', '.join(map(str, missing))}, which the tenant {tenant!r} does not reach — a "
+            "record of its own, a shared one, or one an inter-company link declares: "
+            f"tenancy.discriminator({aggregate.__name__}, refers_across=['{reach.field}'])",
+            (reach.field,),
         )
 
     def refusal_of_change(self, aggregate: type, field: str) -> Exception:

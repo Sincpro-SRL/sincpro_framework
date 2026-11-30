@@ -80,3 +80,7 @@ class TenantDiscriminator:
     mutable: bool = False
     """Whether a stored record may change tenant inside an isolation that selects both — an
     ERP moving a record between its companies. Otherwise it moves only across tenants."""
+    refers_across: tuple[str, ...] = ()
+    """The fields that may name a record of another tenant — an inter-company link, the purchase
+    that names the sale it came from. Every other `EntityID[X]` of a partitioned X names a
+    record its tenant reaches."""

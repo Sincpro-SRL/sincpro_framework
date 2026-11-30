@@ -26,7 +26,15 @@ another one's unit of work, an `EntityReads` and a plain session read through it
 one off is per execution (`DataFilters.disabled`): one request never widens another's.
 """
 
-from collections.abc import Generator, Iterable, Iterator, Mapping
+from collections.abc import (
+    Callable,
+    Container,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
@@ -44,6 +52,18 @@ from sincpro_framework.ddd.criteria import (
 from sincpro_framework.ddd.entity.entity_meta import ambient_resolution
 
 
+@dataclass(frozen=True)
+class Reach:
+    """Records a write points at that a filter requires within reach: the `ids` of `aggregate`
+    a record names in `field`, each answering `criteria` — what a store reads before the write
+    lands."""
+
+    field: str
+    aggregate: type
+    ids: tuple[Any, ...]
+    criteria: Criteria
+
+
 class DataFilter:
     """One rule every read of a store applies and every write is checked against.
 
@@ -57,7 +77,8 @@ class DataFilter:
     checked (a tenant, an owner); `guards_writes = False` makes the filter a read-only view —
     a write outside it is allowed. A filter that reads wider than it lets write answers
     `write_criteria`; one that holds a field once stored — the tenant that owns a record —
-    answers `immutable`.
+    answers `immutable`; one that requires what a record points at within reach answers
+    `references`.
     """
 
     name: str = ""
@@ -90,6 +111,12 @@ class DataFilter:
         tenant that owns it. None by default; a change is refused with `refusal_of_change`."""
         return frozenset()
 
+    def references(self, record: Any) -> Sequence[Reach]:
+        """What `record` points at that must be within reach for it to be written — the
+        customer an invoice of a tenant names, the tenant's own. None by default; a store reads
+        them before the write and refuses one out of reach with `refusal_of_reference`."""
+        return ()
+
     def stamp(self, record: Any) -> None:
         """Fills what a new record leaves empty, before the write is checked. Nothing by default."""
         return None
@@ -101,6 +128,17 @@ class DataFilter:
         return exceptions.ProgrammingError(
             f"{type(record).__name__} lies outside the data filter {self.key}; it can neither "
             "be written nor removed here"
+        )
+
+    def refusal_of_reference(
+        self, record: Any, reach: Reach, missing: Sequence[Any]
+    ) -> Exception:
+        """What a write that points at records out of reach raises — an `InvalidValue` on the
+        field by default, the same whether the record lives elsewhere or nowhere."""
+        return exceptions.InvalidValue(
+            f"{type(record).__name__}.{reach.field} names {reach.aggregate.__name__} "
+            f"{', '.join(map(str, missing))}, out of reach of the data filter {self.key}",
+            (reach.field,),
         )
 
     def refusal_of_change(self, aggregate: type, field: str) -> Exception:
@@ -387,3 +425,51 @@ class DataFilters:
         """`check_write` for each record."""
         for one in records:
             self.check_write(one, is_new)
+
+    def references_of(
+        self, records: Iterable[tuple[Any, Container[str] | None]]
+    ) -> list[tuple[Any, DataFilter, Reach]]:
+        """What the records of a write point at that the active filters guarding writes require
+        within reach — each record with the fields that changed, or `None` for all of them (a
+        new record, a store that cannot tell). Taken when the write is made, under the filters
+        of its block; judged by `refuse_out_of_reach` then, or when its unit of work commits.
+        """
+        return [
+            (record, one, reach)
+            for record, changed in records
+            for one in self.active()
+            if one.guards_writes
+            for reach in one.references(record)
+            if reach.ids and (changed is None or reach.field in changed)
+        ]
+
+    @staticmethod
+    def refuse_out_of_reach(
+        pending: Sequence[tuple[Any, DataFilter, Reach]],
+        found: Callable[[type, Criteria, set[Any]], set[Any]],
+    ) -> None:
+        """Refuses the first record that points at something out of reach. `found(aggregate,
+        criteria, ids)` answers which of `ids` the store holds answering `criteria`, asked once
+        per aggregate and criteria for the whole set.
+
+        1. The ids asked of the store, one read per aggregate and criteria.
+        Final: the refusal of the first record naming an id that did not come back.
+        """
+        asked: dict[tuple[type, str], tuple[Criteria, set[Any]]] = {}
+        for _, _, reach in pending:
+            key = (reach.aggregate, reach.criteria.model_dump_json())
+            asked.setdefault(key, (reach.criteria, set()))[1].update(reach.ids)
+        held = {key: found(key[0], criteria, ids) for key, (criteria, ids) in asked.items()}
+        for record, one, reach in pending:
+            within = held[(reach.aggregate, reach.criteria.model_dump_json())]
+            missing = [named for named in reach.ids if named not in within]
+            if missing:
+                raise one.refusal_of_reference(record, reach, missing)
+
+    def check_references(
+        self,
+        records: Iterable[tuple[Any, Container[str] | None]],
+        found: Callable[[type, Criteria, set[Any]], set[Any]],
+    ) -> None:
+        """`references_of` the records, judged at once — a write that is its own transaction."""
+        self.refuse_out_of_reach(self.references_of(records), found)
