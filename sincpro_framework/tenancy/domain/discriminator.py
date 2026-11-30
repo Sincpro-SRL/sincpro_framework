@@ -41,6 +41,21 @@ class WhenMissing(StrEnum):
     """Only what belongs to no tenant is read, and a new record belongs to none."""
 
 
+class WhenUndeclared(StrEnum):
+    """What a bus does with a use case that declares nothing about tenants — chosen where
+    tenancy is put on it: `tenancy.on(bus, when_undeclared=WhenUndeclared.ISOLATE)`. What a use
+    case declares, or a block it opens, always wins."""
+
+    ISOLATE = "isolate"
+    """Isolated: reads narrowed to its tenants, new records stamped. With no tenant it runs
+    until it touches something partitioned — then `TenantRequired`."""
+    WARN = "warn"
+    """Run as written; reading or writing something partitioned without having decided is
+    logged once per use case and aggregate."""
+    IGNORE = "ignore"
+    """Run as written, nothing said."""
+
+
 @dataclass(frozen=True)
 class TenantDiscriminator:
     """The field of an aggregate that names its tenant."""

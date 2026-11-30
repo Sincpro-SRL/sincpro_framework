@@ -16,6 +16,7 @@ The pieces, each usable alone:
 | `TenantDiscriminator`, `Shared` | the field that partitions an aggregate, and whether an empty one is everyone's |
 | `TenantFilter`, `Discriminators` | tenancy as a data filter applied to an execution: reads narrowed, new records stamped, writes outside not found |
 | `WhenMissing` | what an isolated use case does with no tenant: `RAISE`, `SKIP`, `SHARED` |
+| `WhenUndeclared` | what a bus does with a use case that declares nothing: `ISOLATE`, `WARN`, `IGNORE` |
 | `TenantIdentifier`, `ByHeader`, `ByHost`, `BySubdomain`, `ByDeployment` | where the tenant comes from when the context names none — a port and the shipped ways |
 | `Memberships`, `Membership` | the tenants a subject may select — a port |
 | `MembershipRoles` | auth's roles read from the memberships: a member's role in a tenant is its role there |
@@ -46,6 +47,7 @@ from sincpro_framework.tenancy.domain.discriminator import (
     Shared,
     TenantDiscriminator,
     WhenMissing,
+    WhenUndeclared,
 )
 from sincpro_framework.tenancy.domain.exceptions import (
     TenantNotAllowed,
@@ -117,4 +119,5 @@ __all__ = [
     "TenantRequired",
     "TenantStatus",
     "WhenMissing",
+    "WhenUndeclared",
 ]

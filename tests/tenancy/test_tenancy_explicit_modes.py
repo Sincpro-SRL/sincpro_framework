@@ -1,0 +1,378 @@
+"""What a project chooses explicitly, and what it does by hand through `self.tenancy`.
+
+- `tenancy.on(bus, when_undeclared=...)`: what a use case that declares nothing gets — isolated,
+  watched (the default) or left alone; what a use case declares, or a block opens, wins.
+- The manual doors work the same inside any of them: switching tenant, crossing, the condition
+  written by hand.
+- Adding an entity with a tenant field nobody declared is told once; `shared(X)` says it is meant.
+- A record created in another tenant is refused for what it is, not as missing.
+- The code works in a tenant being set up or taken down by naming its status.
+- A caller's tenant taken with nothing to validate it is told once.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from structlog.testing import capture_logs
+
+from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework.context import EntrypointKind
+from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.ddd import Entity
+from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.ddd.exceptions import AggregateNotFound
+from sincpro_framework.tenancy import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
+    Tenancy,
+    Tenant,
+    TenantNotAllowed,
+    TenantOwnedMixin,
+    TenantRequired,
+    TenantStatus,
+    WhenUndeclared,
+)
+
+CALLER = EntrypointKind.REST
+UNDECIDED = "a partitioned aggregate touched without a tenancy decision"
+UNDECLARED_FIELD = "an aggregate with a tenant field nobody declared, read by every tenant"
+
+
+@dataclass
+class Invoice(TenantOwnedMixin, Entity):
+    total: Decimal = Decimal("0")
+
+
+@dataclass
+class Currency(Entity):
+    code: str = ""
+
+
+@dataclass
+class Note(Entity):
+    tenant_id: str | None = None
+    text: str = ""
+
+
+class ResponseCount(DataTransferObject):
+    value: int
+
+
+class QueryCurrencies(DataTransferObject):
+    pass
+
+
+class QueryInvoices(DataTransferObject):
+    pass
+
+
+class QueryInvoicesByHand(DataTransferObject):
+    pass
+
+
+class QueryInvoicesInBlock(DataTransferObject):
+    pass
+
+
+class QueryInvoicesOf(DataTransferObject):
+    tenant: str
+
+
+class QueryEveryInvoice(DataTransferObject):
+    pass
+
+
+class QueryEveryInvoiceByHand(DataTransferObject):
+    pass
+
+
+class CommandCreate(DataTransferObject):
+    tenant_id: str | None = None
+
+
+def told(logs: Sequence[Mapping[str, Any]], event: str) -> list[Mapping[str, Any]]:
+    return [one for one in logs if one["event"] == event]
+
+
+def billing(
+    tenancy: Tenancy,
+    store: MemoryRepository,
+    when_undeclared: WhenUndeclared | None = None,
+) -> UseFramework:
+    bus = UseFramework("explicit-billing", log_after_execution=False)
+    bus.add_dependency("store", store)
+    if when_undeclared is None:
+        tenancy.on(bus)
+    else:
+        tenancy.on(bus, when_undeclared=when_undeclared)
+
+    @bus.feature(QueryCurrencies)
+    class Currencies(Feature):
+        def execute(self, dto: QueryCurrencies) -> ResponseCount:
+            return ResponseCount(value=self.store.count(Currency, Criteria()).value)
+
+    @bus.feature(QueryInvoices)
+    class Invoices(Feature):
+        def execute(self, dto: QueryInvoices) -> ResponseCount:
+            return ResponseCount(value=self.store.count(Invoice, Criteria()).value)
+
+    @bus.feature(QueryInvoicesByHand)
+    class InvoicesByHand(Feature):
+        def execute(self, dto: QueryInvoicesByHand) -> ResponseCount:
+            criteria = self.tenancy.criteria(Invoice, Criteria())
+            return ResponseCount(value=self.store.count(Invoice, criteria).value)
+
+    @bus.feature(QueryInvoicesInBlock)
+    class InvoicesInBlock(Feature):
+        def execute(self, dto: QueryInvoicesInBlock) -> ResponseCount:
+            with self.tenancy.isolated():
+                return ResponseCount(value=self.store.count(Invoice, Criteria()).value)
+
+    @bus.feature(QueryInvoicesOf)
+    class InvoicesOf(Feature):
+        def execute(self, dto: QueryInvoicesOf) -> ResponseCount:
+            with self.tenancy.with_tenant(dto.tenant), self.tenancy.isolated():
+                return ResponseCount(value=self.store.count(Invoice, Criteria()).value)
+
+    @bus.feature(QueryEveryInvoice)
+    @tenancy.without_tenant(reason="consolidated report")
+    class EveryInvoice(Feature):
+        def execute(self, dto: QueryEveryInvoice) -> ResponseCount:
+            return ResponseCount(value=self.store.count(Invoice, Criteria()).value)
+
+    @bus.feature(QueryEveryInvoiceByHand)
+    class EveryInvoiceByHand(Feature):
+        def execute(self, dto: QueryEveryInvoiceByHand) -> ResponseCount:
+            with self.tenancy.without_tenant(reason="consolidated report"):
+                return ResponseCount(value=self.store.count(Invoice, Criteria()).value)
+
+    @bus.feature(CommandCreate)
+    class Create(Feature):
+        def execute(self, dto: CommandCreate) -> ResponseCount:
+            self.store.save(Invoice(tenant_id=dto.tenant_id, total=Decimal(1)))
+            return ResponseCount(value=1)
+
+    return bus
+
+
+@pytest.fixture
+def store() -> MemoryRepository:
+    store = MemoryRepository()
+    store.add(Currency(code="BOB"))
+    store.add(Invoice(tenant_id="acme", total=Decimal(1)))
+    store.add(Invoice(tenant_id="globex", total=Decimal(1)))
+    return store
+
+
+@pytest.fixture
+def tenancy() -> Tenancy:
+    return Tenancy(catalog=InMemoryTenantCatalog.of("acme", "globex"))
+
+
+def _count(bus: UseFramework, dto: DataTransferObject, context: dict | None = None) -> int:
+    with bus.context(context or {}):
+        return bus(dto, ResponseCount).value
+
+
+# --- ISOLATE ----------------------------------------------------------------------------------
+def test_isolate_runs_a_use_case_that_touches_nothing_partitioned_without_a_tenant(
+    tenancy, store
+):
+    bus = billing(tenancy, store, WhenUndeclared.ISOLATE)
+
+    assert _count(bus, QueryCurrencies()) == 1
+    with pytest.raises(TenantRequired):
+        _count(bus, QueryInvoices())
+    assert _count(bus, QueryInvoices(), {"tenant_id": "acme"}) == 1
+
+
+def test_isolate_refuses_a_partitioned_record_created_with_no_tenant(tenancy, store):
+    bus = billing(tenancy, store, WhenUndeclared.ISOLATE)
+
+    with pytest.raises(TenantRequired):
+        _count(bus, CommandCreate())
+    _count(bus, CommandCreate(), {"tenant_id": "acme"})
+    assert {one.tenant_id for one in store.fetch_all(Invoice).items} == {"acme", "globex"}
+
+
+def test_isolate_what_a_use_case_declares_or_opens_by_hand_wins(tenancy, store):
+    bus = billing(tenancy, store, WhenUndeclared.ISOLATE)
+    acme = {"tenant_id": "acme"}
+
+    assert _count(bus, QueryEveryInvoice(), acme) == 2
+    assert _count(bus, QueryEveryInvoiceByHand(), acme) == 2
+    assert _count(bus, QueryInvoicesOf(tenant="globex"), acme) == 1
+
+
+# --- WARN, the default ------------------------------------------------------------------------
+def test_warn_is_the_default_runs_as_written_and_tells_it_once(tenancy, store):
+    bus = billing(tenancy, store)
+
+    with capture_logs() as logs:
+        assert _count(bus, QueryInvoices(), {"tenant_id": "acme"}) == 2
+        assert _count(bus, QueryInvoices(), {"tenant_id": "acme"}) == 2
+
+    (warning,) = told(logs, UNDECIDED)
+    assert warning["use_case"] == "explicit-billing.Invoices"
+    assert warning["aggregate"] == "Invoice"
+    assert warning["doing"] == "read"
+
+
+def test_warn_says_nothing_of_a_use_case_that_decided_by_hand(tenancy, store):
+    bus = billing(tenancy, store)
+    acme = {"tenant_id": "acme"}
+
+    with capture_logs() as logs:
+        assert _count(bus, QueryInvoicesByHand(), acme) == 1
+        assert _count(bus, QueryInvoicesInBlock(), acme) == 1
+        assert _count(bus, QueryInvoicesOf(tenant="acme"), acme) == 1
+        assert _count(bus, QueryEveryInvoiceByHand(), acme) == 2
+        assert _count(bus, QueryCurrencies(), acme) == 1
+
+    assert told(logs, UNDECIDED) == []
+
+
+def test_warn_tells_a_partitioned_record_created_without_deciding(tenancy, store):
+    bus = billing(tenancy, store)
+
+    with capture_logs() as logs:
+        _count(bus, CommandCreate(), {"tenant_id": "acme"})
+
+    (warning,) = told(logs, UNDECIDED)
+    assert warning["doing"] == "created"
+    assert None in {one.tenant_id for one in store.fetch_all(Invoice).items}
+
+
+def test_ignore_runs_as_written_and_says_nothing(tenancy, store):
+    bus = billing(tenancy, store, WhenUndeclared.IGNORE)
+
+    with capture_logs() as logs:
+        assert _count(bus, QueryInvoices(), {"tenant_id": "acme"}) == 2
+
+    assert told(logs, UNDECIDED) == []
+
+
+# --- adding an entity -------------------------------------------------------------------------
+def test_an_entity_with_a_tenant_field_nobody_declared_is_told_once_and_shared_silences_it(
+    store,
+):
+    store.add(Note(tenant_id="globex", text="x"))
+    tenancy = Tenancy()
+    with capture_logs() as logs:
+        for _ in range(2):
+            with tenancy.with_tenant("acme"), tenancy.isolated():
+                assert store.count(Note, Criteria()).value == 1
+
+    (warning,) = told(logs, UNDECLARED_FIELD)
+    assert (warning["aggregate"], warning["field"]) == ("Note", "tenant_id")
+
+    meant = Tenancy()
+    meant.shared(Note)
+    with capture_logs() as logs:
+        with meant.with_tenant("acme"), meant.isolated():
+            store.count(Note, Criteria())
+    assert told(logs, UNDECLARED_FIELD) == []
+
+
+# --- a record created in another tenant -------------------------------------------------------
+def test_a_record_created_in_another_tenant_is_refused_for_what_it_is(tenancy, store):
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        with pytest.raises(TenantNotAllowed, match="created in the tenant 'globex'"):
+            store.save(Invoice(tenant_id="globex"))
+
+
+def test_another_tenant_s_stored_record_stays_not_found(tenancy, store):
+    theirs = next(one for one in store.fetch_all(Invoice).items if one.tenant_id == "globex")
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        with pytest.raises(AggregateNotFound):
+            store.save(theirs)
+
+
+# --- setting a tenant up, taking it down ------------------------------------------------------
+LIFECYCLE = InMemoryTenantCatalog(
+    Tenant("acme"),
+    Tenant("newco", status=TenantStatus.PROVISIONING, placement={"url": "sqlite://newco"}),
+    Tenant("oldco", status=TenantStatus.OFFBOARDED, placement={"url": "sqlite://oldco"}),
+)
+
+
+def test_the_code_works_in_a_tenant_being_set_up_or_taken_down_by_naming_its_status():
+    tenancy = Tenancy(catalog=LIFECYCLE)
+    databases = tenancy.per_tenant(lambda tenant: f"database at {tenant.placement['url']}")
+
+    with tenancy.with_tenant("newco", status=TenantStatus.PROVISIONING):
+        assert databases.current == "database at sqlite://newco"
+        entered = tenancy.tenant()
+        assert entered is not None and entered.status is TenantStatus.PROVISIONING
+    with tenancy.with_tenant("oldco", status=TenantStatus.OFFBOARDED):
+        assert databases.current == "database at sqlite://oldco"
+    with pytest.raises(TenantNotAllowed, match="provisioning"):
+        with tenancy.with_tenant("newco"):
+            pass
+
+
+def test_a_caller_never_names_a_tenant_that_is_not_served():
+    tenancy = Tenancy(catalog=LIFECYCLE)
+    bus = UseFramework("explicit-lifecycle", log_after_execution=False)
+    tenancy.on(bus)
+
+    @bus.feature(QueryCurrencies)
+    class Where(Feature):
+        def execute(self, dto: QueryCurrencies) -> ResponseCount:
+            return ResponseCount(value=len(self.tenancy.selected))
+
+    with bus.context({"user_id": "ana", "tenant_id": "newco"}, kind=CALLER):
+        with pytest.raises(TenantNotAllowed, match="provisioning"):
+            bus(QueryCurrencies())
+
+
+class CommandProvision(DataTransferObject):
+    pass
+
+
+def test_once_per_tenant_in_a_status_a_cron_sets_up_every_new_tenant():
+    tenancy = Tenancy(catalog=LIFECYCLE)
+    bus = UseFramework("explicit-provisioning", log_after_execution=False)
+    tenancy.on(bus)
+    provisioned: list[str | None] = []
+
+    @bus.app_service(CommandProvision)
+    @tenancy.each_tenant(status=TenantStatus.PROVISIONING)
+    class Provision(ApplicationService):
+        def execute(self, dto: CommandProvision) -> None:
+            provisioned.append(self.tenancy.active)
+
+    with bus.context({}, kind=EntrypointKind.CRON):
+        bus(CommandProvision())
+
+    assert provisioned == ["newco"]
+    assert tenancy.each(lambda: tenancy.active, status=TenantStatus.OFFBOARDED) == {
+        "oldco": "oldco"
+    }
+
+
+# --- a caller's tenant with nothing to validate it --------------------------------------------
+def test_a_caller_s_tenant_taken_with_no_memberships_is_told_once(store):
+    unvalidated = Tenancy()
+    bus = billing(unvalidated, store, WhenUndeclared.IGNORE)
+    with capture_logs() as logs:
+        for _ in range(2):
+            with bus.context({"user_id": "ana", "tenant_id": "globex"}, kind=CALLER):
+                bus(QueryCurrencies())
+    (warning,) = told(
+        logs, "a tenant named by the caller is taken as it came: nothing validates it"
+    )
+    assert warning["tenant"] == "globex"
+
+    validated = Tenancy(memberships=InMemoryMemberships({"ana": ["acme"]}))
+    bus = billing(validated, store, WhenUndeclared.IGNORE)
+    with capture_logs() as logs:
+        with bus.context({"user_id": "ana", "tenant_id": "acme"}, kind=CALLER):
+            bus(QueryCurrencies())
+    assert (
+        told(logs, "a tenant named by the caller is taken as it came: nothing validates it")
+        == []
+    )

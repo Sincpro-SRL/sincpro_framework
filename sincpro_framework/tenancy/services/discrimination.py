@@ -16,13 +16,14 @@ from sincpro_framework.context import use_context
 from sincpro_framework.ddd.criteria import Any_, Condition, Criteria, Operator
 from sincpro_framework.ddd.exceptions import AggregateNotFound
 from sincpro_framework.ddd.importing import ExternalKey
-from sincpro_framework.ddd.repositories.data_filters import DataFilter
+from sincpro_framework.ddd.repositories.data_filters import DataFilter, holds_for
+from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy.domain.discriminator import (
     Shared,
     TenantDiscriminator,
     WhenMissing,
 )
-from sincpro_framework.tenancy.domain.exceptions import TenantRequired
+from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed, TenantRequired
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.domain.tenant_owned import TenantOwnedMixin
 
@@ -42,6 +43,35 @@ class Discriminators:
         self._declared: dict[type, TenantDiscriminator | None] = {
             ExternalKey: TenantDiscriminator("scope", Shared.NEVER, empty="")
         }
+        self._examined: set[type] = set()
+        """The undeclared aggregates already looked at for a tenant field."""
+
+    def _tell_undeclared(self, aggregate: type) -> None:
+        """Context: an aggregate with a field named as a discriminator — `tenant_id`, or the
+        field a declared one uses — that nobody declared is read by every tenant. Logged once,
+        so an entity added later never leaks by omission; `shared(X)` says it is meant."""
+        if aggregate in self._examined:
+            return
+        self._examined.add(aggregate)
+        if any(one in self._declared for one in aggregate.__mro__):
+            return
+        names = {"tenant_id"} | {
+            one.field
+            for owner, one in self._declared.items()
+            if one is not None and owner is not ExternalKey
+        }
+        fields = getattr(aggregate, "__dataclass_fields__", None) or getattr(
+            aggregate, "__annotations__", {}
+        )
+        found = sorted(names.intersection(fields))
+        if found:
+            logger.warning(
+                "an aggregate with a tenant field nobody declared, read by every tenant",
+                aggregate=aggregate.__name__,
+                field=found[0],
+                remedy=f"tenancy.discriminator({aggregate.__name__}) to partition it, "
+                f"tenancy.shared({aggregate.__name__}) if every tenant reads it",
+            )
 
     def declare(self, aggregate: type, discriminator: TenantDiscriminator | None) -> None:
         """How `aggregate` — and what inherits it — is partitioned; `None`: every tenant reads
@@ -70,6 +100,7 @@ class Discriminators:
         """
         discriminator = self.of(aggregate)
         if discriminator is None:
+            self._tell_undeclared(aggregate)
             return None
         field = discriminator.field
         empty = (
@@ -113,11 +144,21 @@ class TenantFilter(DataFilter):
     def stamp(self, record: Any) -> None:
         """Context: a new record with no tenant takes the active one; with several selected and
         none active it is `TenantRequired` — unless an empty tenant is shared, and it stays
-        everyone's."""
+        everyone's. One that names a tenant outside the execution's is `TenantNotAllowed`:
+        a record being created has nothing to hide, unlike another tenant's stored one."""
         discriminator = self.discriminators.of(type(record))
-        if discriminator is None or getattr(record, discriminator.field, None):
+        if discriminator is None:
             return
         tenants = TenantContext.of(use_context())
+        named = getattr(record, discriminator.field, None)
+        if named:
+            scope = self.discriminators.criteria(type(record), tenants, self.when_missing)
+            if scope is not None and not holds_for(record, scope.expression):
+                raise TenantNotAllowed(
+                    f"{type(record).__name__} is created in the tenant {named!r} and this "
+                    f"execution works in {', '.join(tenants.selected) or 'no tenant'}"
+                )
+            return
         if tenants.active is not None:
             setattr(record, discriminator.field, tenants.active)
         elif discriminator.shared is Shared.NEVER and not tenants.is_empty:

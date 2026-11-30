@@ -167,6 +167,11 @@ class QueueOptions(DataTransferObject):
     identify: Identify = by_envelope_source
     """Who produced a message — what `producers=` and the inbox key read; `rabbit_user_id`
     where the broker vouches for it."""
+    trust_context: bool = False
+    """Whether what a message carries — its tenant, its user — is the producer's word, as code
+    it ran said it: a queue only this system's own services write to. Off, it is a caller's
+    word: auth drops it from a message nobody signed, and tenancy validates its tenant against
+    the memberships of the user it names."""
     subscription_of: SubscriptionOf | None = None
     """How a subscription is declared when the broker's defaults do not cover it — a RabbitMQ
     exchange, a Redis Stream (`flavours.SubscriptionOf`)."""
@@ -453,7 +458,8 @@ class QueueWire(Wire[QueueBinding]):
 
         1. The headers become the queue's credentials, read as lower-case names — with the
            message's raw `body` when a provider of the bus verifies a signature over it.
-        2. The context the message carried (`queue_context`).
+        2. The context the message carried (`queue_context`) — a caller's word, or the
+           producer's when `trust_context` says the queue is this system's own.
         3. On one of the bus's async threads: authenticated and inside that context, the
            bus runs the DTO — identity is a `ContextVar`, so it is set in the thread that runs.
         4. Final: inside the producer's trace; past `time_limit` it raises `TimeoutError`, the
@@ -470,12 +476,15 @@ class QueueWire(Wire[QueueBinding]):
         carried = queue_context(envelope, credentials.headers)
 
         def call() -> Any:
-            """The bus run on the worker, authenticated and in the carried context."""
-            with (
-                security.authenticated_as(bus, credentials),
-                bus.context(carried, kind=EntrypointKind.QUEUE),
-            ):
-                return bus(dto)
+            """Context: the bus run on the worker, authenticated and in the carried context —
+            opened by the entrance as a caller's word, or, trusted, inside it as the producer's
+            (a scope under the entrance is what code says)."""
+            with security.authenticated_as(bus, credentials):
+                if not self.options.trust_context:
+                    with bus.context(carried, kind=EntrypointKind.QUEUE):
+                        return bus(dto)
+                with bus.context({}, kind=EntrypointKind.QUEUE), bus.context(carried):
+                    return bus(dto)
 
         with within_trace(envelope.carrier()):
             running = on_async_thread(bus, call)

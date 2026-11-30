@@ -226,6 +226,20 @@ On RabbitMQ, use the broker-validated `user-id`:
 QueueOptions(identify=rabbit_user_id)
 ```
 
+**Whose word the context is.** What a message carries — `sincpro-context`, `baggage` — is a
+caller's word by default: auth drops the user and the tenant it names when nobody signed the
+message, and tenancy validates its tenant against the memberships of the user it names — a
+message a cron published names no user, and is refused. A queue only this system's own services
+write to says so once:
+
+```text
+QueueOptions(trust_context=True)
+```
+
+Then what a message carries is the producer's word, as the code it ran said it: the consumer
+works in the tenant the message names, checked only against the tenant catalog
+([tenancy](../tenancy/README.md#an-event-with-its-company)).
+
 Signed envelopes are phase 2. The message's headers also reach the bus's `AccessControl` as
 `Credentials(transport="queue")`, in the same worker thread as the bus call, so `@auth.requires`
 works against a service identity a provider reads from them.

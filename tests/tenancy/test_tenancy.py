@@ -40,6 +40,7 @@ from sincpro_framework.tenancy import (
     TenantStatus,
     TenantUseCases,
     WhenMissing,
+    WhenUndeclared,
 )
 
 
@@ -123,11 +124,13 @@ CALLER = EntrypointKind.REST
 
 
 def billing(
-    tenancy: Tenancy, store: MemoryRepository, isolated: bool = False
+    tenancy: Tenancy,
+    store: MemoryRepository,
+    when_undeclared: WhenUndeclared = WhenUndeclared.WARN,
 ) -> UseFramework:
     bus = UseFramework("tenancy-billing", log_after_execution=False)
     bus.add_dependency("store", store)
-    tenancy.on(bus, isolated=isolated)
+    tenancy.on(bus, when_undeclared=when_undeclared)
 
     @bus.feature(CommandIssue)
     @tenancy.isolated
@@ -394,7 +397,7 @@ def test_15_a_tenant_the_catalog_holds_suspended_is_never_served(store):
 
 # 16 — a bus isolated by default -------------------------------------------------------------
 def test_16_a_bus_isolated_by_default_isolates_what_nobody_wrapped(tenancy, store):
-    bus = billing(tenancy, store, isolated=True)
+    bus = billing(tenancy, store, WhenUndeclared.ISOLATE)
     with pytest.raises(TenantRequired):
         with bus.context({}):
             bus(CommandIssueAnywhere(total=Decimal(1)))
