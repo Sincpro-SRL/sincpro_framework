@@ -239,7 +239,8 @@ QueueOptions(trust_context=True)
 Then what a message nobody signed carries is the producer's word, as the code it ran said it:
 the consumer works in the tenant the message names, checked only against the tenant catalog
 ([tenancy](../tenancy/README.md#an-event-with-its-company)). A message an identity signed is
-judged by that identity, as any caller's is — its tenant binds where it acts.
+judged by that identity, as any caller's is: auth refuses a tenant that is not the identity's
+own, and tenancy validates the tenant against the memberships of the user it acts as.
 
 Signed envelopes are phase 2. The message's headers also reach the bus's `AccessControl` as
 `Credentials(transport="queue")`, in the same worker thread as the bus call, so `@auth.requires`

@@ -264,14 +264,16 @@ class Tenancy:
 
     # --- isolation ----------------------------------------------------------------------
     @contextmanager
-    def _isolating(self, when_missing: WhenMissing) -> Generator[TenantContext]:
-        """The isolation use case for a block, with what it does when no tenant is named — over
-        the tenant context validated first, on a bus `on(...)` never reached too. Outside an
-        execution, where resolution writes nothing, the block opens a scope that names it."""
+    def _isolating(
+        self, when_missing: WhenMissing, up_front: bool = True
+    ) -> Generator[TenantContext]:
+        """The isolation use case, with what it does when no tenant is named — over the tenant
+        context validated first, on a bus `on(...)` never reached too. Outside an execution,
+        where resolution writes nothing, the block opens a scope that names it."""
         context = use_context()
         tenants = self.resolution.resolved(context)
         if tenants == TenantContext.of(context):
-            with isolation.isolated(self.discriminators, when_missing) as isolated:
+            with isolation.isolated(self.discriminators, when_missing, up_front) as isolated:
                 yield isolated
             return
         named = {
@@ -280,7 +282,7 @@ class Tenancy:
         }
         with (
             context.scoped(named),
-            isolation.isolated(self.discriminators, when_missing) as isolated,
+            isolation.isolated(self.discriminators, when_missing, up_front) as isolated,
         ):
             yield isolated
 
@@ -439,7 +441,7 @@ class Tenancy:
         2. Across tenants: the tenant filter off, logged.
         3. A tenant required: refused before it runs when none is active.
         4. Isolated: skipped when it skips and no tenant is named; else isolated.
-        Final: the use case — what it declared written on its own node, which ends with it.
+        Final: the use case — no longer watched as its caller is, having declared.
         """
         if declared.each is not None:
             once = replace(declared, each=None)
@@ -453,16 +455,18 @@ class Tenancy:
 
             self.each(run_once, concurrency=declared.each, status=declared.status)
             return None
-        if declared.across is not None:
-            crossing.cross_execution(declared.across)
+        with isolation.unwatched():
+            if declared.across is not None:
+                with crossing.across_tenants(declared.across):
+                    return call_next(dto)
+            if declared.required:
+                self.resolution.refuse_without_active(use_context(), self.tenants, name)
+            if declared.isolated is not None:
+                if isolation.skips(declared.isolated):
+                    return None
+                with self._isolating(declared.isolated):
+                    return call_next(dto)
             return call_next(dto)
-        if declared.required:
-            self.resolution.refuse_without_active(use_context(), self.tenants, name)
-        if declared.isolated is not None:
-            if isolation.skips(declared.isolated):
-                return None
-            isolation.isolate_execution(self.discriminators, declared.isolated)
-        return call_next(dto)
 
     def _attach(self, bus: "UseFramework", when_undeclared: WhenUndeclared) -> None:
         """What `on(bus)` wires, and every generation of the bus wires again: the interceptor
@@ -493,14 +497,10 @@ class Tenancy:
             if when_undeclared is WhenUndeclared.IGNORE or isolation.decided():
                 return call_next(dto)
             if when_undeclared is WhenUndeclared.ISOLATE:
-                isolation.isolate_execution(
-                    self.discriminators, WhenMissing.RAISE, up_front=False
-                )
-            else:
-                isolation.watch_execution(
-                    self.discriminators, f"{bus.name}.{name}", self._told
-                )
-            return call_next(dto)
+                with self._isolating(WhenMissing.RAISE, up_front=False):
+                    return call_next(dto)
+            with isolation.watched(self.discriminators, f"{bus.name}.{name}", self._told):
+                return call_next(dto)
 
         bus.interceptor(sequence=TENANCY_SEQUENCE)(resolve_tenant)
         bus.add_dependency("tenancy", self)

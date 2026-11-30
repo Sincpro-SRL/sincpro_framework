@@ -192,9 +192,11 @@ class Resolution:
             reachable = self.with_branches(member_of)
             outside = [one for one in outside if one not in reachable]
         if outside:
-            who = context.get(ContextKey.USER_ID) or "a call with no user"
-            refused = f"{who} is not a member of {', '.join(outside)}"
-            if context.kind is EntrypointKind.QUEUE:
+            user = context.get(ContextKey.USER_ID)
+            refused = (
+                f"{user or 'a call with no user'} is not a member of {', '.join(outside)}"
+            )
+            if user is None and context.kind is EntrypointKind.QUEUE:
                 refused += (
                     " — a queue that carries only this system's own messages takes their "
                     "tenant as the producer's: QueueOptions(trust_context=True)"

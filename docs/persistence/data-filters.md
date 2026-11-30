@@ -47,7 +47,9 @@ with DataFilters.disabled("published"):       # off for this block only
 
 What a block applies or turns off lives in the execution context: the nearest block decides,
 a nested Feature, a hook, a thread handed the context and an async call inherit it, and nothing
-of it leaves the process. Tenancy is a filter applied by the use cases that ask for it
+of it leaves the process. The block is a transparent scope kept in this process — a write to
+the context as a mapping inside it lands on the call's scope, and a context store saves nothing
+of it. Tenancy is a filter applied by the use cases that ask for it
 ([tenancy](../tenancy/README.md)).
 
 Every door of the store reads through it:

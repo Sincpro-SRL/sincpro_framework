@@ -10,6 +10,7 @@
 - A caller's tenant taken with nothing to validate it is told once.
 """
 
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -19,7 +20,12 @@ import pytest
 from structlog.testing import capture_logs
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import EntrypointKind, InMemoryContexts, use_context
+from sincpro_framework.context import (
+    ContextThread,
+    EntrypointKind,
+    InMemoryContexts,
+    use_context,
+)
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
 from sincpro_framework.ddd.criteria import Criteria
@@ -347,6 +353,147 @@ def test_a_condition_written_by_hand_speaks_for_its_own_execution_only(tenancy, 
         assert _count(bus, QueryByHandThenUndeclared(), {"tenant_id": "acme"}) == 2
 
     assert [one["use_case"] for one in told(logs, UNDECIDED)] == ["explicit-billing.Invoices"]
+
+
+class QueryRequiredByHand(DataTransferObject):
+    pass
+
+
+class QueryUndecidedThenRequired(DataTransferObject):
+    pass
+
+
+def test_a_declared_use_case_writing_by_hand_never_speaks_for_its_caller(tenancy, store):
+    bus = billing(tenancy, store)
+
+    @bus.feature(QueryRequiredByHand)
+    @tenancy.required
+    class RequiredByHand(Feature):
+        def execute(self, dto: QueryRequiredByHand) -> ResponseCount:
+            criteria = self.tenancy.criteria(Invoice, Criteria())
+            return ResponseCount(value=self.store.count(Invoice, criteria).value)
+
+    @bus.app_service(QueryUndecidedThenRequired)
+    class UndecidedThenRequired(ApplicationService):
+        def execute(self, dto: QueryUndecidedThenRequired) -> ResponseCount:
+            mine = self.feature_bus.execute(QueryRequiredByHand(), ResponseCount).value
+            everyone = self.store.count(Invoice, Criteria()).value
+            return ResponseCount(value=everyone * 10 + mine)
+
+    with capture_logs() as logs:
+        assert _count(bus, QueryUndecidedThenRequired(), {"tenant_id": "acme"}) == 21
+
+    assert [one["use_case"] for one in told(logs, UNDECIDED)] == [
+        "explicit-billing.UndecidedThenRequired"
+    ]
+
+
+# --- what runs after a use case answered ------------------------------------------------------
+class QueryAudit(DataTransferObject):
+    pass
+
+
+def test_what_runs_after_a_crossing_use_case_never_inherits_its_crossing(tenancy, store):
+    """A completion listener runs once the report answered: the audit bus it calls isolates
+    its undeclared use case in acme, as when called alone."""
+    report = billing(tenancy, store)
+    audit = UseFramework("explicit-audit", log_after_execution=False)
+    audit.add_dependency("store", store)
+    tenancy.on(audit, when_undeclared=WhenUndeclared.ISOLATE)
+    audited: list[int] = []
+
+    @audit.feature(QueryAudit)
+    class Audit(Feature):
+        def execute(self, dto: QueryAudit) -> None:
+            audited.append(self.store.count(Invoice, Criteria()).value)
+
+    @report.on_completion
+    def to_audit(completed) -> None:  # noqa: ANN001
+        audit(QueryAudit())
+
+    with report.context({"tenant_id": "acme"}):
+        report(QueryEveryInvoice())
+        audit(QueryAudit())
+
+    assert audited == [1, 1]
+
+
+@dataclass
+class ErrorLog(TenantOwnedMixin, Entity):
+    text: str = ""
+
+
+class CommandFail(DataTransferObject):
+    pass
+
+
+class ResponseHandled(DataTransferObject):
+    value: str
+
+
+def test_the_error_handler_runs_outside_the_isolation_of_what_failed(tenancy, store):
+    bus = billing(tenancy, store, WhenUndeclared.ISOLATE)
+
+    @bus.feature(CommandFail)
+    class Fail(Feature):
+        def execute(self, dto: CommandFail) -> None:
+            raise ValueError("an upstream timed out")
+
+    def record(error: Exception) -> ResponseHandled:
+        store.save(ErrorLog(text=str(error)))
+        return ResponseHandled(value="handled")
+
+    bus.add_feature_error_handler(record)
+    with bus.context({}):
+        assert bus(CommandFail(), ResponseHandled).value == "handled"
+
+
+class QueryLater(DataTransferObject):
+    pass
+
+
+def test_a_thread_handed_the_context_stays_isolated_after_the_use_case_answered(
+    tenancy, store
+):
+    bus = billing(tenancy, store)
+    go, counted = threading.Event(), []
+
+    @bus.feature(QueryLater)
+    @tenancy.isolated
+    class Later(Feature):
+        def execute(self, dto: QueryLater) -> None:
+            def count_later() -> None:
+                go.wait(5)
+                counted.append(self.store.count(Invoice, Criteria()).value)
+
+            self.later = ContextThread(target=count_later)
+            self.later.start()
+
+    with bus.context({"tenant_id": "acme"}):
+        bus(QueryLater())
+    go.set()
+    for one in threading.enumerate():
+        if isinstance(one, ContextThread):
+            one.join(5)
+    assert counted == [1]
+
+
+class QueryInBlockWrites(DataTransferObject):
+    pass
+
+
+def test_a_write_as_a_mapping_inside_a_block_by_hand_reaches_the_call(tenancy, store):
+    bus = billing(tenancy, store, WhenUndeclared.IGNORE)
+
+    @bus.feature(QueryInBlockWrites)
+    class InBlockWrites(Feature):
+        def execute(self, dto: QueryInBlockWrites) -> None:
+            with self.tenancy.isolated():
+                use_context()["seen"] = self.store.count(Invoice, Criteria()).value
+
+    with bus.context({"tenant_id": "acme"}):
+        bus(QueryInBlockWrites())
+        assert use_context().get("seen") == 1
 
 
 # --- adding an entity -------------------------------------------------------------------------

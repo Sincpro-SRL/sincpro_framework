@@ -314,8 +314,10 @@ QueueGateway(broker, [accounting], options=QueueOptions(trust_context=True))
 
 Then what a message nobody signed carries is the producer's word: the consumer works in the
 company the message names, checked only against the catalog — auth on that bus keeps it too. A
-message an identity signed is judged by that identity, trusted queue or not: one signed for
-tenant `bo` never acts in another company it carries.
+message an identity signed is judged by that identity as any caller's is, trusted queue or not:
+auth refuses a tenant that is not the identity's own, and tenancy validates the tenant against
+the memberships of the user it acts as — a service identity reaches a tenant through
+`cross_tenant` or a membership of its own.
 
 ### Numbers per company
 

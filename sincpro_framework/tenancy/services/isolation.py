@@ -5,16 +5,16 @@ One use case; a decorator, a block and a repository view are doors to it.
     with isolated(discriminators, WhenMissing.RAISE):
         repository.search(Invoices)           the tenant's
 
-Context: the tenant filter is applied to the execution, not to a store: it lives in the
-execution context, so the nearest declaration decides — a block that crosses tenants inside it
-reads them all, one isolated inside that is isolated again —, a nested Feature, a hook, a thread
-or a task handed the context inherit it, and another service never receives it: the tenant
-travels, the isolation is declared where the code runs. A whole execution is isolated on its own
-node; a block by hand, in a scope of its own (`DataFilters.applied`).
+Context: the tenant filter is applied to the execution, not to a store (`DataFilters.applied`):
+it lives in the execution context, so the nearest scope decides — a block that crosses tenants
+inside it reads them all, one isolated inside that is isolated again —, a nested Feature, a hook,
+a thread or a task handed the context inherit it, and another service never receives it: the
+tenant travels, the isolation is declared where the code runs. The scope is transparent: a write
+to the context as a mapping inside it still lands on the call's scope.
 """
 
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import Any
 
 from sincpro_framework.context import use_context
@@ -106,38 +106,36 @@ class UndecidedWatch(DataFilter):
         self._noticed(type(record), "created")
 
 
-def watch_execution(
+@contextmanager
+def watched(
     discriminators: Discriminators, use_case: str, told: set[tuple[str, type]]
-) -> None:
-    """Context: the execution in play runs as written, `UndecidedWatch` observing it — written
-    on the execution's own node, never a scope of its own: a write to the context as a mapping
-    still lands on the call's scope, and the node ends with the execution."""
-    watch = UndecidedWatch(discriminators, use_case, told)
-    use_context().set(DataFilterState, DataFilterState.current().applying([watch]))
+) -> Generator[None]:
+    """The block runs as written, `UndecidedWatch` observing it."""
+    with DataFilters.applied(UndecidedWatch(discriminators, use_case, told)):
+        yield
 
 
-def isolate_execution(
-    discriminators: Discriminators,
-    when_missing: WhenMissing = WhenMissing.RAISE,
-    up_front: bool = True,
-) -> None:
-    """Context: the execution in play isolated as a whole, on its own node as `watch_execution`
-    is. Refused `up_front` when it names no tenant; otherwise the first partitioned aggregate
-    it touches with no tenant is what refuses."""
-    context = use_context()
-    if up_front:
-        _refuse_unnamed(TenantContext.of(context), when_missing)
-    isolation = TenantFilter(discriminators, when_missing)
-    context.set(DataFilterState, DataFilterState.current().applying([isolation]))
+def unwatched() -> AbstractContextManager[None]:
+    """Context: a use case that declared something about tenants is no caller's to watch — nor is
+    a condition it writes by hand theirs: the watch it inherited ends for it. Nothing is opened
+    when no watch is on."""
+    state = DataFilterState.current()
+    if any(one.key == UNDECIDED_WATCH for one in state.applied):
+        return DataFilters.disabled(UNDECIDED_WATCH)
+    return nullcontext()
 
 
 @contextmanager
 def isolated(
-    discriminators: Discriminators, when_missing: WhenMissing = WhenMissing.RAISE
+    discriminators: Discriminators,
+    when_missing: WhenMissing = WhenMissing.RAISE,
+    up_front: bool = True,
 ) -> Generator[TenantContext]:
     """The block works inside the tenant context — refused before it starts when it names no
-    tenant, unless what is missing reads the shared."""
+    tenant, unless what is missing reads the shared. Without `up_front`, the first partitioned
+    aggregate touched with no tenant is what refuses."""
     tenants = TenantContext.of(use_context())
-    _refuse_unnamed(tenants, when_missing)
+    if up_front:
+        _refuse_unnamed(tenants, when_missing)
     with DataFilters.applied(TenantFilter(discriminators, when_missing)):
         yield tenants

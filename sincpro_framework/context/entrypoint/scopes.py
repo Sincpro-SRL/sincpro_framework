@@ -37,17 +37,20 @@ class ContextScopes:
         owner: ContextBus | None = None,
         kind: EntrypointKind | None = None,
         saved: bool = True,
+        transparent: bool = False,
     ) -> AbstractContextManager[ContextNode]:
         """A node of `level` under the one in play, in play for the block — saved where the bus
         above it shares its context, unless `saved=False` keeps it in this process: what runs
-        once per row read is no write to the store each.
+        once per row read is no write to the store each. A `transparent` scope is never the
+        call's scope: a write as a mapping passes it — a block that only changes how what it
+        calls runs.
 
             with context_scopes.child(ContextLevel.HOOK, label="audit") as node:
                 node.level   ->  ContextLevel.HOOK
             with context_scopes.child(ContextLevel.HOOK, label="mask", saved=False):
                 ...          # isolated as any node, never written to the store
         """
-        return entered_child(level, values, label, owner, kind, saved)
+        return entered_child(level, values, label, owner, kind, saved, transparent)
 
     def live(self) -> Mapping[Any, Any]:
         """Everything the node in play sees, read-only, as it is now — what every signal reads
