@@ -293,6 +293,29 @@ def test_an_mcp_tool_call_reads_the_identity_the_verifier_put_in_the_token(
     assert asyncio.run(_mcp_issue(billing)()) == {"by": "user:1"}
 
 
+def test_a_verified_mcp_call_keeps_what_arrived_for_the_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FastMCP's verifier already authenticated the bearer: the call acts as that identity, and
+    what arrived stays readable — a tenant named by its subdomain, the bearer for an exchange.
+    """
+    pytest.importorskip("fastmcp")
+    from fastmcp.server import dependencies  # pyright: ignore[reportMissingImports]
+
+    billing, auth = _guarded("arrived-billing")
+    verified = asyncio.run(mcp_auth.token_verifier(auth).verify_token("t-issuer"))
+    monkeypatch.setattr(dependencies, "get_access_token", lambda: verified)
+    monkeypatch.setattr(
+        dependencies,
+        "get_http_request",
+        lambda: _Request({**_bearer("t-issuer"), "host": "acme.app.sincpro.com"}),
+    )
+    with mcp_auth.acting_for_tool_call(billing) as identity:
+        arrived = security.credentials
+        assert identity.subject == "user:1" and security.presented == "t-issuer"
+        assert arrived is not None and arrived.headers["host"] == "acme.app.sincpro.com"
+
+
 # An ASGI app of the project's — FastAPI, Starlette
 
 
@@ -317,6 +340,35 @@ def test_a_project_app_acts_as_the_request_and_answers_refusals_by_status() -> N
     denied = client.post("/invoices", headers=_bearer("t-clerk"))
     assert (denied.status_code, denied.json()["error"]["requirement"]) == (403, Perm.ISSUE)
     assert client.post("/invoices", headers=_bearer("stolen")).status_code == 401
+
+
+def test_a_call_handed_no_credentials_keeps_what_arrived_at_an_outer_layer() -> None:
+    """A gateway called in process inside a project's app (`RpcGateway.handle`,
+    `RestGateway.call`) hands no credentials: what `IdentityMiddleware` holds stays."""
+    billing, _ = _guarded("arrived-outer")
+    arrived = Credentials(transport="http", headers={"x-tenant-id": "acme"})
+    with security.as_authenticated(Identity.anonymous(), arrived):
+        with security.authenticated_as(billing, None):
+            assert security.credentials is arrived
+        with security.as_authenticated(Identity.anonymous(), None):
+            assert security.credentials is arrived and security.presented is None
+
+
+def test_a_project_app_keeps_what_arrived_for_the_call() -> None:
+    _, auth = _guarded("asgi-arrived")
+
+    async def where(request: Request) -> JSONResponse:
+        arrived = security.credentials
+        host = None if arrived is None else arrived.headers.get("host")
+        return JSONResponse({"host": host, "presented": security.presented})
+
+    app = Starlette(routes=[Route("/where", where)])
+    app.add_middleware(IdentityMiddleware, access=auth)
+    client = TestClient(app, base_url="https://acme.app.sincpro.com")
+    assert client.get("/where", headers=_bearer("t-issuer")).json() == {
+        "host": "acme.app.sincpro.com",
+        "presented": "t-issuer",
+    }
 
 
 # A call to another service

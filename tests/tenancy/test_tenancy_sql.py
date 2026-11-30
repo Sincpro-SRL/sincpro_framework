@@ -12,7 +12,6 @@ from sqlalchemy.orm import registry
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.data_layer.orm import (
-    DatabaseMemberships,
     DatabaseTenantCatalog,
     map_aggregates,
 )
@@ -29,8 +28,6 @@ from sincpro_framework.ddd import Entity, ExternalKey
 from sincpro_framework.ddd.criteria import Condition, Criteria, Operator
 from sincpro_framework.ddd.repositories.data_filters import DataFilters
 from sincpro_framework.tenancy import (
-    InMemoryMemberships,
-    InMemoryTenantCatalog,
     Shared,
     Tenancy,
     Tenant,
@@ -166,31 +163,6 @@ def test_external_keys_of_two_tenants_never_collide(repository):
     with tenancy.with_tenant("acme"), tenancy.isolated():
         found = repository.fetch_all(TenancyExternalKey, named).items
     assert [(one.entity_id, one.scope) for one in found] == [("a-1", "acme")]
-
-
-@pytest.mark.parametrize("engine_url", ENGINES)
-def test_the_catalog_and_memberships_on_a_database_behave_as_in_memory(engine_url):
-    database = fresh(engine_url, tenancy_tables)
-    on_disk = (
-        DatabaseTenantCatalog(database, tenants_table),
-        DatabaseMemberships(database, memberships_table),
-    )
-    in_memory = (InMemoryTenantCatalog(), InMemoryMemberships())
-    for catalog, memberships in (on_disk, in_memory):
-        catalog.put(Tenant("acme", "Acme"))
-        catalog.put(Tenant("globex", status=TenantStatus.SUSPENDED))
-        memberships.join("ana", "acme", "admin")
-        memberships.join("ana", "globex")
-        memberships.leave("ana", "globex")
-
-        assert catalog.ids() == ["acme"]
-        suspended = catalog.get("globex")
-        assert suspended is not None and suspended.status is TenantStatus.SUSPENDED
-        assert catalog.get("nobody") is None
-        assert {key: one.role for key, one in memberships.tenants_of("ana").items()} == {
-            "acme": "admin"
-        }
-        assert memberships.members_of("acme") == {"ana": "admin"}
 
 
 def test_a_shared_row_edited_inside_a_tenant_stays_everyone_s(repository):

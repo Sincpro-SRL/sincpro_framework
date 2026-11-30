@@ -372,8 +372,10 @@ transaction: what crosses is a fact published on commit, and undoing steps acros
 them is a saga's job. A Feature called on its own still
 commits on its own. `context(separate=True)` opens a transaction of its own even inside another —
 an audit of the attempt that must outlive the rollback; it needs a database with a connection pool.
-The unit of work belongs to its thread or task: a worker thread started inside the block does not
-join it.
+The unit of work belongs to the thread that opened it: a worker thread started inside the block —
+even one handed the context (`ContextExecutor`, `ContextThread`) — runs in a transaction of its
+own, so one session is never used by two threads at once. `MemoryRepository` behaves the same: a
+block that only read a record leaves it as the worker wrote it — saved, replaced or deleted.
 
 ## 8. Numbers without gaps
 

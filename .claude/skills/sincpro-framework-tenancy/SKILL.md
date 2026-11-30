@@ -1,6 +1,6 @@
 ---
 name: sincpro-framework-tenancy
-description: Multi-tenancy with sincpro_framework — the tenant context (active tenant_id, selected tenant_ids, allowed by Memberships), tenant discriminators derived from an aggregate's field (no base class required), isolation declared by the use case (@tenancy.isolated, with self.tenancy.isolated(), self.tenancy.repository, self.tenancy.criteria, WhenMissing RAISE/SKIP/SHARED), @tenancy.required, @tenancy.without_tenant, @tenancy.each_tenant, with_tenant, allows, cross_tenant, TenantCatalog and its lifecycle, built-in use cases, SQL recipes (tenant_columns, unique_per_tenant, tenant_foreign_key). Use whenever a task serves several customers/companies/organizations from one service, filters data by tenant, switches tenant, runs work per tenant, or adds a global query filter (DataFilter).
+description: Multi-tenancy with sincpro_framework — every mode (pool, silo, bridge, one deployment per customer, hierarchy); the tenant context (active tenant_id, selected tenant_ids, allowed by Memberships), tenant discriminators derived from an aggregate's field (no base class required), isolation declared by the use case (@tenancy.isolated, with self.tenancy.isolated(), self.tenancy.repository, self.tenancy.criteria, WhenMissing RAISE/SKIP/SHARED), @tenancy.required, @tenancy.without_tenant, @tenancy.each_tenant, with_tenant, allows, cross_tenant, identification (ByHeader, BySubdomain, ByDeployment), a resource per tenant (per_tenant), settings per tenant, MembershipRoles, TenantCatalog and its lifecycle, built-in use cases, SQL recipes (tenant_columns, unique_per_tenant, tenant_foreign_key). Use whenever a task serves several customers/companies/organizations from one service, filters data by tenant, switches tenant, runs work per tenant, or adds a global query filter (DataFilter).
 ---
 
 # sincpro-framework-tenancy
@@ -34,6 +34,43 @@ the same use case of `tenancy/services`:
 | once per tenant | `@tenancy.each_tenant` (answers nothing) · `self.tenancy.each(run)` |
 | may the caller? | `self.tenancy.allows(t)` |
 
+## Where it goes
+
+```text
+infrastructure/tenancy.py       tenancy = Tenancy(...); tenancy.discriminator(Invoice)
+infrastructure/dependencies.py  tenancy: Tenancy            (typing of self.tenancy)
+infrastructure/framework.py     auth.on(bus); tenancy.on(bus)   before the bus is built
+services/*.py                   @bus.feature(Cmd) + @tenancy.isolated
+```
+
+The tenant arrives in the context: a frontend sends it in `sincpro-context`, a service in
+`baggage`, auth binds the token's, a queue's message carries it, the code opens
+`with self.tenancy.with_tenant(t)`. A caller's tenant is validated against its memberships; the
+code's is the code's decision — in a test, `bus.context({...}, kind=EntrypointKind.REST)` plays a
+caller. A request that names its tenant for nobody (a sign-in on the subdomain) is in it when the
+catalog serves it — auth decides what it may do; a host the catalog does not hold names none, a
+header naming one is refused.
+`without_tenant` / `each_tenant` never fail for the caller's tenant: one it may not use is
+dropped. A project's own port proves itself with `MembershipsContract` / `TenantCatalogContract`.
+
+## The modes
+
+| Mode | How |
+|---|---|
+| pool — one table, a discriminator | `tenancy.discriminator(X)` + `@tenancy.isolated` |
+| silo — a database, schema or Odoo per customer | `repos = tenancy.per_tenant(build)` with `build` annotated `-> Repository` (or `kind=`) so built-ins take the routed one; `bus.add_dependency("repository", repos.routed())` |
+| bridge — pooled and siloed together | `per_tenant(build)` answering the shared resource or a tenant's own |
+| one deployment per customer | `Tenancy(identifiers=[ByDeployment()])` |
+| a company and its branches | `Tenant(parent=...)` + `Tenancy(hierarchy=True)` — a caller's choice brings its active branches; the code's is exact (`with_tenant(t, branches=True)` for the subtree) |
+
+Where the tenant comes from when the context names none: `Tenancy(identifiers=[ByHeader(),
+BySubdomain("app.sincpro.com"), ByDeployment()])`, or a `TenantIdentifier` of the project's own;
+they read `security.credentials` (every wire). A tenant's configuration:
+`self.tenancy.settings(Shape, "section")`. A member's role as auth's role:
+`GrantResolver(catalog, MembershipRoles(tenancy.memberships, tenancy.catalog))` — roles add up
+down the hierarchy. Every tenant at once: `@tenancy.each_tenant(concurrency=8)` — each tenant
+commits on its own, so never inside a unit of work that holds the rows they write.
+
 ## Rules
 
 - **Never filter by tenant by hand** with a value of the DTO: it is forgeable, and a forgotten
@@ -43,6 +80,10 @@ the same use case of `tenancy/services`:
 - **The tenant travels, the isolation does not.** Each bus declares its own.
 - **Another tenant's record is not found** (`AggregateNotFound`), never "forbidden".
 - **Tables**: `*tenant_columns()`, `unique_per_tenant("number")`, `tenant_foreign_key(...)`.
+- **Never `without_tenant` to silence `TenantRequired`**: name the tenant, or
+  `when_missing=WhenMissing.SHARED` for what is public.
+- **No bare `threading.Thread`** inside an isolated use case: `ContextExecutor` carries it.
+- **Never a client per call** for a tenant's database or Odoo: `tenancy.per_tenant(build)`.
 - **Global query filters of any kind** are `DataFilter`s: `DataFilters.applied(...)` for a block,
   `Database(filters=...)` for every read of a store, `DataFilters.disabled(name)`.
 

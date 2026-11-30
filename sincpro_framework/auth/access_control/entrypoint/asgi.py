@@ -21,10 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.identity import Credentials
-from sincpro_framework.auth.common.infrastructure.security_context import (
-    as_identity,
-    as_presented_token,
-)
+from sincpro_framework.auth.common.infrastructure.security_context import as_authenticated
 from sincpro_framework.common.failures import retry_after
 from sincpro_framework.exceptions import ExternalServiceError, FailureKind
 
@@ -152,7 +149,7 @@ class IdentityMiddleware:
            store of the bus the `AccessControl` guards, as every door authenticates — a
            provider whose backend did not answer (`ExternalServiceError`) is a 503 to retry,
            never a 401 nor a 500; a WebSocket lets it propagate.
-        4. The app runs inside `as_identity(identity)`.
+        4. The app runs as that identity, what arrived kept for the call (`as_authenticated`).
         5. An `AuthError` — from authenticating, or raised by a use case on the way:
            5.1 the response already started, or the scope is a WebSocket: it propagates;
            5.2 else it is answered as a 401/403 by `_refused`.
@@ -184,7 +181,7 @@ class IdentityMiddleware:
                     raise
                 await self._unavailable(send, error)
                 return
-            with as_identity(identity), as_presented_token(credentials.bearer):
+            with as_authenticated(identity, credentials):
                 await self.app(scope, receive, sending)
         except exceptions.AuthError as error:
             if started or scope["type"] != "http":

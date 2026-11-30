@@ -57,7 +57,7 @@ names its door: `auth.server` verifies what arrives, `auth.client` presents what
 | `security.identity` / `security.as_identity` / `security.as_system` | who the execution acts as (a `ContextVar`) | facade | `security` |
 | `AuthError` → `Unauthenticated` (401) / `PermissionDenied` (403) | the two refusals, `ClientError`s; `.http_status`, `.refusal_body()` (`anonymous: true` when nothing was presented); `Unauthenticated.from_error_body(body)` rebuilds one from an answer | DTO (exception) | same |
 | `IdentityMiddleware` | ASGI middleware for a project's own app | adapter | same |
-| `Credentials.from_asgi` / `Credentials.from_headers` / `security.authenticated_as` / `security.challenges` / `security.identity_headers` | what an entrypoint does | classmethod / facade | same |
+| `Credentials.from_asgi` / `Credentials.from_headers` / `security.authenticated_as` / `security.as_authenticated` / `security.challenges` / `security.identity_headers` | what an entrypoint does — `as_authenticated` for an identity the transport already verified, keeping what arrived | classmethod / facade | same |
 | `describe()` / `verify()` / `requirements_of()` | introspection, test-time checks | function | `AccessControl` methods |
 | `JwtProvider` / `TrustedIssuer` / `ClaimMapping.keycloak()` / `.entra()` / `.google()` / `SharedSecrets` | bearer JWTs of the issuers trusted; claims → identity; HMAC keys (stdlib) | adapter / config | `sincpro_framework.auth.server` |
 | `Jwks` / `PublicKeys` / `JwtProvider.from_issuer` | public keys by OIDC discovery, cached, rotated — `[jwt]`, imported on first use | adapter | `sincpro_framework.auth.server` |

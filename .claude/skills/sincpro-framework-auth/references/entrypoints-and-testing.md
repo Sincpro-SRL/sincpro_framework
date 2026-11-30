@@ -4,8 +4,11 @@
 
 A guarded bus needs nothing more on its entrypoints: each builds `Credentials` from what arrived,
 the bus's `AccessControl` authenticates them (`security.authenticated_as(bus, credentials)`), and the use
-case runs as that identity. A bus nobody guards is left alone: nothing is authenticated, the
-identity is what the host opened.
+case runs as that identity. A transport that verified the caller itself — FastMCP's
+`token_verifier` — acts as that identity with `security.as_authenticated(identity, credentials)`.
+Either way what arrived stays readable for the call (`security.credentials`: a tenant named by its
+subdomain). A bus nobody guards is left alone: nothing is authenticated, the identity is what the
+host opened.
 
 | Entrypoint | Credentials from | A refusal is |
 |---|---|---|

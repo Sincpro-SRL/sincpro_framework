@@ -35,6 +35,7 @@ Two things it does not have: relations and date grains, which is where a databas
 """
 
 import dataclasses
+import itertools
 import threading
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -47,6 +48,7 @@ from typing import Any, Self, overload
 from sincpro_framework.common.reads import note_read
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.repositories.memory_unit import (
+    Key,
     MemoryUnit,
     RowLocks,
     ran,
@@ -452,6 +454,10 @@ class MemoryRepository(
         """The data filters of this store: read by every reading, checked on every write."""
         super().__init__(hooks, publish_on_commit=publish_on_commit)
         self._stored: dict[type, dict[Any, Any]] = {}
+        self._last_write: dict[Key, int] = {}
+        """The sequence number of each record's last write — how a block that only read a record
+        knows another wrote it since."""
+        self._writes = itertools.count(1)
         self._units: ContextVar[MemoryUnit | None] = ContextVar(
             f"memory_unit_{id(self)}", default=None
         )
@@ -467,21 +473,35 @@ class MemoryRepository(
             self._stored.setdefault(type(record), {})[identity_of(record)] = record
         return self
 
-    def _touching(self, kind: type, identity: Any) -> None:
-        """A write of the block in play reaches this record: remembered as it was, and marked saved."""
+    def _unit_in_play(self) -> MemoryUnit | None:
+        """The block this thread opened and that has not ended — a thread handed the context
+        runs outside it, in a block of its own, as a thread on the engine does."""
         unit = self._units.get()
+        if unit is None or unit.ended or unit.thread != threading.get_ident():
+            return None
+        return unit
+
+    def _touching(self, kind: type, identity: Any) -> Key:
+        """A write is about to reach this record: the block in play remembers it as it was and
+        marks it saved. Answers its key — once written, the write sets the key's next sequence
+        number in `_last_write`."""
+        key = (kind, identity)
+        unit = self._unit_in_play()
         if unit is not None:
-            unit.remember((kind, identity), self._stored.get(kind, {}).get(identity))
-            unit.saved.add((kind, identity))
+            last_write = self._last_write.get(key, 0)
+            unit.remember(key, self._stored.get(kind, {}).get(identity), last_write)
+            unit.saved.add(key)
+        return key
 
     def _read(self, record: Any) -> Any:
         """A record handed to the block in play is remembered as it was first, so what the block
         changes on it can be put back."""
-        unit = self._units.get()
+        unit = self._unit_in_play()
         if unit is not None and record is not None and not isinstance(record, DomainEvent):
             key = (type(record), identity_of(record))
+            last_write = self._last_write.get(key, 0)
             if self._stored.get(key[0], {}).get(key[1]) is record:
-                unit.remember(key, record)
+                unit.remember(key, record, last_write)
         return super()._read(record)
 
     def _claimed(
@@ -491,7 +511,7 @@ class MemoryRepository(
         `skip_locked`. Outside a unit of work a claim is refused: nothing would hold it."""
         if not (for_update or skip_locked or nowait):
             return records
-        unit = self._units.get()
+        unit = self._unit_in_play()
         if unit is None:
             refuse_locking(True)
             return records
@@ -521,7 +541,7 @@ class MemoryRepository(
         4. The block ends: each record read but never saved put back, and logged.
         Final: its row locks released, the unit let go of, its `after_commit` callbacks run.
         """
-        if self._units.get() is not None:
+        if self._unit_in_play() is not None:
             yield self
             return
         unit = MemoryUnit()
@@ -529,13 +549,21 @@ class MemoryRepository(
         try:
             yield self
         except BaseException:
+            unit.ended = True
             for key, before in unit.before.items():
-                restored(self._stored, key, before)
+                if key in unit.saved or not unit.moved_on(key, self._last_write):
+                    restored(self._stored, key, before)
+                    self._last_write[key] = unit.last_write[key]
             self._row_locks.release(unit)
             self._units.reset(token)
             ran(unit.after_rollback, "after_rollback")
             raise
-        unsaved = [key for key in unit.before if key not in unit.saved]
+        unit.ended = True
+        unsaved = [
+            key
+            for key in unit.before
+            if key not in unit.saved and not unit.moved_on(key, self._last_write)
+        ]
         for key in unsaved:
             restored(self._stored, key, unit.before[key])
         if unsaved:
@@ -555,7 +583,7 @@ class MemoryRepository(
         mistake in the caller, refused as a `ProgrammingError` rather than run at once
         silently.
         """
-        unit = self._units.get()
+        unit = self._unit_in_play()
         if unit is None:
             raise exceptions.ProgrammingError(
                 f"{moment} belongs to a unit of work; outside context() every call commits on "
@@ -1395,12 +1423,13 @@ class MemoryRepository(
                that has none;
            2.3 `created_by` / `updated_by` stamped from `actor`;
            2.4 the version raised by one.
-        Final: the record itself held under its id — the caller's object, not a copy.
+        Final: the record itself held under its id — the caller's object, not a copy —, its
+        write sequence moved on.
         """
         self.filters.check_write(record, False)
         stored = self._stored.setdefault(type(record), {})
         identity = identity_of(record)
-        self._touching(type(record), identity)
+        key = self._touching(type(record), identity)
         if isinstance(record, Entity):
             held = stored.get(identity)
             if held is not None and held is not record and held.version != record.version:
@@ -1415,6 +1444,7 @@ class MemoryRepository(
             self._stamp(record, held is None)
             record.version += 1
         stored[identity] = record
+        self._last_write[key] = next(self._writes)
 
     def _store_recorded(self, records: list[Any]) -> None:
         """What the aggregates written recorded, stored beside them — read, never taken, and each
@@ -1460,8 +1490,9 @@ class MemoryRepository(
         """One record deleted from the store, the block in play remembering it as it was so a
         rollback puts it back.
         """
-        self._touching(type(record), identity_of(record))
+        key = self._touching(type(record), identity_of(record))
         self._stored.setdefault(type(record), {}).pop(identity_of(record), None)
+        self._last_write[key] = next(self._writes)
 
     def remove(self, record: Any) -> None:
         """Deletes one aggregate or several, archivable or not.
@@ -1546,10 +1577,11 @@ class MemoryRepository(
         )
         for one in dataclasses.fields(record):
             setattr(promoted, one.name, getattr(record, one.name))
-        self._touching(type(record), identity)
-        self._touching(extension, identity)
+        moved = self._touching(type(record), identity)
+        promoted_key = self._touching(extension, identity)
         self._stored[type(record)].pop(identity, None)
         self._stored.setdefault(extension, {})[identity] = promoted
+        self._last_write[moved] = self._last_write[promoted_key] = next(self._writes)
 
     def reclassify(self, entity: type) -> int:
         """A store of objects holds the type of a record in the record: there is none to write."""
@@ -1644,7 +1676,7 @@ class MemoryRepository(
             rows = self._matched_for_writing(model, criteria, "update_all")
             now = utc_now()
             for one in rows:
-                self._touching(type(one), identity_of(one))
+                key = self._touching(type(one), identity_of(one))
                 for name, value in values.items():
                     if isinstance(value, Increment):
                         held = getattr(one, name)
@@ -1653,6 +1685,7 @@ class MemoryRepository(
                 if isinstance(one, Entity):
                     one.version += 1
                     one.updated_at = now
+                self._last_write[key] = next(self._writes)
         return len(rows)
 
     def remove_all(self, target: type, criteria: Criteria) -> int:
@@ -1801,8 +1834,9 @@ class MemoryRepository(
                 if isinstance(inserted, Entity) and not inserted.version:
                     inserted.version = 1
                     inserted.updated_at = inserted.updated_at or inserted.created_at
-                self._touching(model, identity_of(inserted))
+                key = self._touching(model, identity_of(inserted))
                 self._stored.setdefault(model, {})[identity_of(inserted)] = inserted
+                self._last_write[key] = next(self._writes)
                 written += 1
                 continue
             fixed = {meta.identity, "created_at", "version", "updated_at", *on}
@@ -1816,12 +1850,13 @@ class MemoryRepository(
             )
             if not overwritten:
                 continue
-            self._touching(type(held), identity_of(held))
+            key = self._touching(type(held), identity_of(held))
             for name in overwritten:
                 setattr(held, name, getattr(one, name))
             if isinstance(held, Entity):
                 held.version += 1
                 held.updated_at = utc_now()
+            self._last_write[key] = next(self._writes)
             written += 1
         for one in latest.values():
             self._fire("after_save", one)

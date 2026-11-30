@@ -2,7 +2,9 @@
 its settings, and as the second implementation every port has."""
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 
+from sincpro_framework.common.serialization import values_of
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.memberships import Membership, Memberships
 
@@ -15,7 +17,15 @@ class InMemoryTenantCatalog(TenantCatalog):
     """
 
     def __init__(self, *tenants: Tenant) -> None:
-        self._tenants: dict[str, Tenant] = {one.id: one for one in tenants}
+        """Placement and settings held as a database's catalog holds them — JSON."""
+        self._tenants: dict[str, Tenant] = {
+            one.id: replace(
+                one,
+                placement=values_of(dict(one.placement)),
+                settings=values_of(dict(one.settings)),
+            )
+            for one in tenants
+        }
 
     @staticmethod
     def of(*ids: str) -> "InMemoryTenantCatalog":
@@ -23,14 +33,33 @@ class InMemoryTenantCatalog(TenantCatalog):
         return InMemoryTenantCatalog(*(Tenant(one) for one in ids))
 
     def put(self, tenant: Tenant) -> None:
-        """Adds the tenant, or replaces the one of the same id — a status change included."""
-        self._tenants[tenant.id] = tenant
+        """Adds the tenant, or replaces the one of the same id — a status change included; its
+        placement and settings held as JSON, as a database's catalog holds them."""
+        self._tenants[tenant.id] = replace(
+            tenant,
+            placement=values_of(dict(tenant.placement)),
+            settings=values_of(dict(tenant.settings)),
+        )
 
     def get(self, tenant_id: str) -> Tenant | None:
         return self._tenants.get(tenant_id)
 
     def ids(self, status: TenantStatus = TenantStatus.ACTIVE) -> list[str]:
         return [one.id for one in self._tenants.values() if one.status is status]
+
+    def children(self, tenant_id: str) -> list[str]:
+        return [one.id for one in self._tenants.values() if one.parent == tenant_id]
+
+    def descendants(self, tenant_id: str) -> list[Tenant]:
+        found: list[Tenant] = []
+        pending = [tenant_id]
+        while pending:
+            parent = pending.pop()
+            for one in self._tenants.values():
+                if one.parent == parent and one not in found and one.id != tenant_id:
+                    found.append(one)
+                    pending.append(one.id)
+        return found
 
 
 class InMemoryMemberships(Memberships):

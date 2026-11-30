@@ -1,11 +1,14 @@
-"""The tenant catalog — the registry of tenants a service knows: who exists, in which state of
-its lifecycle, and where its data lives (Azure's *tenant catalog*).
+"""The tenant catalog — the registry of tenants a service knows (Azure's *tenant catalog*): who
+exists, where it stands in its lifecycle, where its data lives, how it is configured, and which
+tenant it belongs under.
 
     catalog.get("acme")            ->  Tenant(id="acme", status=TenantStatus.ACTIVE)
     catalog.ids()                  ->  ["acme", "globex"]       the active ones
+    catalog.children("acme")       ->  ["acme-norte", "acme-sur"]
+    catalog.descendants("acme")    ->  [Tenant("acme-norte"), Tenant("acme-sur"), …]   any depth
 
-A port: a service with a table, an Odoo of its own or a control plane answers it with its own
-adapter; `InMemoryTenantCatalog` and the SQL recipe are the ones shipped.
+A port: a table, an Odoo of its own or a control plane answers it with its own adapter;
+`InMemoryTenantCatalog` and `DatabaseTenantCatalog` ship.
 """
 
 from abc import ABC, abstractmethod
@@ -34,9 +37,16 @@ class Tenant:
     id: str
     name: str = ""
     status: TenantStatus = TenantStatus.ACTIVE
+    parent: str | None = None
+    """The tenant it belongs under — a branch's company, a reseller's customer."""
     placement: Mapping[str, Any] = field(default_factory=dict)
-    """Where its data lives, as the project describes it — a schema, a database URL, a region.
-    Read by a project's own routing; the framework reads nothing of it."""
+    """Where its data lives, as the project describes it — a database URL, a schema, an Odoo, a
+    region — read by `tenancy.per_tenant(build)`."""
+    settings: Mapping[str, Any] = field(default_factory=dict)
+    """How it is configured — a fiscal series, a mail sender, a plan's limits — read typed with
+    `self.tenancy.settings(Shape)`. Placement and settings are JSON, written as every message of
+    the framework is (`values_of`): a `Decimal` or a date as its text — the typed read gives it
+    back —, a secret as the value it holds, and what JSON cannot write refused."""
 
     @property
     def is_active(self) -> bool:
@@ -46,7 +56,7 @@ class Tenant:
 
 class TenantCatalog(ABC):
     """The tenants a service knows. `get` and `ids` are the whole contract to read it; `put` is
-    what a catalog the service itself administers adds."""
+    what a catalog the service itself administers adds, `children` what a hierarchy needs."""
 
     @abstractmethod
     def get(self, tenant_id: str) -> Tenant | None:
@@ -55,6 +65,26 @@ class TenantCatalog(ABC):
     @abstractmethod
     def ids(self, status: TenantStatus = TenantStatus.ACTIVE) -> list[str]:
         """The ids of the tenants in `status` — what a job run per tenant iterates."""
+
+    def children(self, tenant_id: str) -> list[str]:
+        """The tenants directly under `tenant_id` — none for a catalog with no hierarchy."""
+        return []
+
+    def descendants(self, tenant_id: str) -> list[Tenant]:
+        """Every tenant under `tenant_id`, at any depth and in any status — by `children` and
+        `get` here; a catalog that can answer the whole subtree at once overrides it."""
+        found: list[Tenant] = []
+        pending = [tenant_id]
+        walked = {tenant_id}
+        while pending:
+            for child in self.children(pending.pop()):
+                record = self.get(child)
+                if child in walked or record is None:
+                    continue
+                walked.add(child)
+                found.append(record)
+                pending.append(child)
+        return found
 
     def put(self, tenant: Tenant) -> None:
         """Adds the tenant, or replaces the one of the same id — a status change included. A

@@ -11,11 +11,11 @@ not cross to another service: that is `AuthProvider.credentials_for`'s job.
 """
 
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from typing import Any
 
-from sincpro_framework.auth.common.domain.identity import ANONYMOUS, Identity
+from sincpro_framework.auth.common.domain.identity import ANONYMOUS, Credentials, Identity
 from sincpro_framework.context import use_context
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.sincpro_logger import logger
@@ -68,6 +68,28 @@ exchange acts for. Never on the `Identity`: it is serialized, logged and carried
 services, and a token must be none of those."""
 
 
+_arrived: ContextVar[Credentials | None] = ContextVar(
+    "sincpro_arrived_credentials", default=None
+)
+"""What arrived with the call in progress — its headers, host, query — whatever guards the bus,
+or nothing: read by whoever identifies something by the request (a tenant by its subdomain)."""
+
+
+def current_credentials() -> Credentials | None:
+    """What arrived with the call in progress — `None` outside a call a wire opened."""
+    return _arrived.get()
+
+
+@contextmanager
+def as_arrived(credentials: Credentials | None) -> Generator[None]:
+    """`credentials` arrived with the call inside the block — set by the entrypoint."""
+    previous = _arrived.set(credentials)
+    try:
+        yield
+    finally:
+        _arrived.reset(previous)
+
+
 def current_presented_token() -> str | None:
     """The bearer token the caller of the execution in progress presented — `None` outside an
     authenticated call, or when it presented none."""
@@ -107,6 +129,21 @@ def as_identity(identity: Identity) -> Generator[Identity, None, None]:
         yield identity
     finally:
         _current.reset(current)
+
+
+@contextmanager
+def as_authenticated(
+    identity: Identity, credentials: Credentials | None
+) -> Generator[Identity, None, None]:
+    """Act as `identity`, authenticated from `credentials`, inside the block — what arrived held
+    for whoever identifies something by the request, the bearer for a token exchange. Without
+    credentials what arrived stays as an outer layer holds it, and no bearer is presented."""
+    with (
+        nullcontext() if credentials is None else as_arrived(credentials),
+        as_identity(identity) as acting,
+        as_presented_token(None if credentials is None else credentials.bearer),
+    ):
+        yield acting
 
 
 @contextmanager

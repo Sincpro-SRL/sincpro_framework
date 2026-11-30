@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 
 from sincpro_framework import exceptions
 from sincpro_framework.data_layer.orm import register_grain_translator
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
     GRAIN_TRANSLATORS,
@@ -26,7 +27,7 @@ from sincpro_framework.ddd.criteria import (
     Pagination,
 )
 
-from .models import ROW_COUNT, Note, Notes, Thing, Things
+from .models import ROW_COUNT, Note, Notes, Thing, Things, a_thing, mapper_registry
 
 
 def titled(store, title: str) -> Notes:
@@ -149,3 +150,51 @@ def test_a_provider_registers_the_grain_translation_for_its_engine():
     with pytest.raises(exceptions.ProgrammingError, match="register_grain_translator"):
         grouping_column(Thing, GroupingLevel(field="made_at", grain=Grain.MONTH), "acmedb")
     assert Operator.GT in Operator
+
+
+# threads -------------------------------------------------------------------------------------
+def _on_a_file(tmp_path) -> Repository:
+    """A store on a file database: SQLite in memory is another database per thread."""
+    database = Database(f"sqlite:///{tmp_path / 'units.db'}")
+    mapper_registry.metadata.create_all(database.engine)
+    return Repository(database)
+
+
+def test_a_thread_handed_the_context_runs_outside_the_unit_of_work_its_creator_opened(
+    tmp_path,
+):
+    """The unit of work is the thread's that opened it: a worker handed the context opens its
+    own transaction — one session is never used by two threads — so it does not see what the
+    block wrote and has not committed. (A file database: SQLite in memory is another database per
+    thread.)"""
+    from sincpro_framework.context import ContextExecutor
+
+    store = _on_a_file(tmp_path)
+    written = a_thing(ROW_COUNT + 11)
+    with store.context() as unit:
+        unit.save(written)
+        assert unit.get(Things, written.thing_id) is not None
+        with ContextExecutor(max_workers=1) as pool:
+            seen = pool.submit(lambda: store.get(Things, written.thing_id)).result()
+    assert seen is None
+    assert store.get(Things, written.thing_id) is not None
+
+
+def test_work_handed_on_inside_a_block_never_joins_it_once_it_ended(tmp_path):
+    """Submitted inside a block and run after it, on the same pooled thread: the block ended, so
+    the work opens a unit of work of its own and its write is committed — never written into a
+    session nobody commits."""
+    from sincpro_framework.context import ContextExecutor
+
+    store = _on_a_file(tmp_path)
+    first, late = a_thing(ROW_COUNT + 21), a_thing(ROW_COUNT + 22)
+    with ContextExecutor(max_workers=1) as pool:
+
+        def opening():
+            with store.context() as unit:
+                unit.save(first)
+                return pool.submit(lambda: store.save(late))
+
+        pool.submit(opening).result().result()
+    assert store.get(Things, first.thing_id) is not None
+    assert store.get(Things, late.thing_id) is not None

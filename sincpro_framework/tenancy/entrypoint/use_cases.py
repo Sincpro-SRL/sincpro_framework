@@ -13,7 +13,7 @@ guards anything else:
 |---|---|---|
 | `GetTenantContext` | `ResponseTenantContext` | the caller's active, selected and allowed tenants — a frontend's tenant selector |
 | `ListTenants` | `ResponseTenants` | the catalog's tenants in a status |
-| `PutTenant` | `ResponseTenant` | adds a tenant, or changes its name or status (suspend, reactivate, offboard) |
+| `PutTenant` | `ResponseTenant` | adds a tenant, or changes what it names — name, status (suspend, reactivate, offboard), parent, placement, settings; null leaves a field as it is |
 | `ListTenantMembers` | `ResponseTenantMembers` | the subjects of a tenant, with their role |
 | `JoinTenant` / `LeaveTenant` | `ResponseMembership` | a subject joins or leaves a tenant |
 
@@ -21,6 +21,7 @@ Each reads and writes the ports `Tenancy` was given — the catalog and the memb
 memory, on a database or in a system of the project's own.
 """
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.exceptions import ProgrammingError
@@ -42,10 +43,13 @@ class ResponseTenant(DataTransferObject):
     id: str
     name: str = ""
     status: TenantStatus = TenantStatus.ACTIVE
+    parent: str | None = None
 
     @staticmethod
     def of(tenant: Tenant) -> "ResponseTenant":
-        return ResponseTenant(id=tenant.id, name=tenant.name, status=tenant.status)
+        return ResponseTenant(
+            id=tenant.id, name=tenant.name, status=tenant.status, parent=tenant.parent
+        )
 
 
 class ResponseTenantContext(DataTransferObject):
@@ -68,9 +72,18 @@ class ResponseTenants(DataTransferObject):
 
 
 class PutTenant(DataTransferObject):
+    """A tenant added, or changed in what this names — what is left out, or null, stays as the
+    tenant has it, whatever a wire sends for it: a suspension names its status alone. An empty
+    value clears — `name=""`, `placement={}`, `settings={}` — and `parent=""` takes a branch
+    out from under its company. The catalog writes the whole record: of two puts on one tenant
+    at once, the last written wins."""
+
     id: str
-    name: str = ""
-    status: TenantStatus = TenantStatus.ACTIVE
+    name: str | None = None
+    status: TenantStatus | None = None
+    parent: str | None = None
+    placement: dict[str, Any] | None = None
+    settings: dict[str, Any] | None = None
 
 
 class ListTenantMembers(DataTransferObject):
@@ -143,8 +156,18 @@ class TenantUseCases(Feature):
         return ResponseTenants(tenants=[ResponseTenant.of(one) for one in found if one])
 
     def put_tenant(self, dto: PutTenant) -> ResponseTenant:
-        tenant = Tenant(dto.id, dto.name, dto.status)
-        self._catalog().put(tenant)
+        catalog = self._catalog()
+        held = catalog.get(dto.id) or Tenant(dto.id)
+        own = set(PutTenant.model_fields) - {"id"}
+        named = {
+            key: value
+            for key, value in dto.model_dump(include=own).items()
+            if value is not None
+        }
+        if named.get("parent") == "":
+            named["parent"] = None
+        tenant = replace(held, **named)
+        catalog.put(tenant)
         return ResponseTenant.of(tenant)
 
     def list_tenant_members(self, dto: ListTenantMembers) -> ResponseTenantMembers:

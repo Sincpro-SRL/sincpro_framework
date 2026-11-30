@@ -12,10 +12,12 @@ filter, which would narrow the list of tenants to the one asking.
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import Table, delete, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
+from sincpro_framework.common.serialization import values_of
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.memberships import Membership, Memberships
@@ -68,14 +70,23 @@ class DatabaseTenantCatalog(TenantCatalog):
         self.database = database
         self.table = table
 
+    @staticmethod
+    def _tenant(row: Any) -> Tenant:
+        return Tenant(
+            row.id,
+            row.name,
+            TenantStatus(row.status),
+            row.parent,
+            json.loads(row.placement),
+            json.loads(row.settings),
+        )
+
     def get(self, tenant_id: str) -> Tenant | None:
         with self.database.session() as session:
             row = session.execute(
                 select(self.table).where(self.table.c.id == tenant_id)
             ).first()
-        if row is None:
-            return None
-        return Tenant(row.id, row.name, TenantStatus(row.status), json.loads(row.placement))
+        return None if row is None else self._tenant(row)
 
     def ids(self, status: TenantStatus = TenantStatus.ACTIVE) -> list[str]:
         with self.database.session() as session:
@@ -87,6 +98,34 @@ class DatabaseTenantCatalog(TenantCatalog):
                 )
             )
 
+    def children(self, tenant_id: str) -> list[str]:
+        with self.database.session() as session:
+            return list(
+                session.scalars(
+                    select(self.table.c.id)
+                    .where(self.table.c.parent == tenant_id)
+                    .order_by(self.table.c.id)
+                )
+            )
+
+    def descendants(self, tenant_id: str) -> list[Tenant]:
+        """Context: the whole subtree in one statement — a recursive CTE; `UNION` ends a cycle
+        written by mistake instead of walking it forever."""
+        child = self.table.alias("child")
+        tree = (
+            select(self.table.c.id)
+            .where(self.table.c.parent == tenant_id)
+            .cte("tree", recursive=True)
+        )
+        tree = tree.union(select(child.c.id).where(child.c.parent == tree.c.id))
+        with self.database.session() as session:
+            rows = session.execute(
+                select(self.table)
+                .where(self.table.c.id.in_(select(tree.c.id)), self.table.c.id != tenant_id)
+                .order_by(self.table.c.id)
+            ).all()
+        return [self._tenant(row) for row in rows]
+
     def put(self, tenant: Tenant) -> None:
         """Adds the tenant, or replaces the one of the same id — a status change included."""
         _upsert(
@@ -96,7 +135,9 @@ class DatabaseTenantCatalog(TenantCatalog):
                 "id": tenant.id,
                 "name": tenant.name,
                 "status": tenant.status.value,
-                "placement": json.dumps(dict(tenant.placement), sort_keys=True),
+                "parent": tenant.parent,
+                "placement": json.dumps(values_of(dict(tenant.placement)), sort_keys=True),
+                "settings": json.dumps(values_of(dict(tenant.settings)), sort_keys=True),
                 "created_at": datetime.now(UTC).replace(tzinfo=None),
             },
             ["id"],

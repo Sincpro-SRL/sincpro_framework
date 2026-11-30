@@ -21,11 +21,19 @@ _END = object()
 
 class IsolatedRepository:
     """Any repository — a database's, the one in memory, an aggregate's view, a project's own —
-    whose every call runs isolated."""
+    whose every call runs isolated.
+
+    Context: what Python asks of the object itself — a special name such as `__deepcopy__` — is
+    never passed to the repository, and a copy is the same view."""
 
     def __init__(self, repository: Any, isolating: Isolating) -> None:
         self.repository = repository
         self._isolating = isolating
+
+    @property
+    def __class__(self) -> type:  # type: ignore[override]
+        """Context: a transparent proxy — `isinstance` answers for the repository it wraps."""
+        return self.repository.__class__
 
     def _streamed(self, found: Iterator[Any]) -> Generator[Any]:
         """Context: each page is read inside the isolation and handed out of it — the loop's
@@ -37,7 +45,7 @@ class IsolatedRepository:
                 return
             yield page
 
-    def _kept_isolated(self, answered: Any) -> Any:
+    def _isolated_answer(self, answered: Any) -> Any:
         """Context: what a call answers may be a repository again (`narrowed`, a unit of work)
         or a stream — each stays isolated."""
         if isinstance(answered, (IRepository, AggregateRepository)):
@@ -52,13 +60,23 @@ class IsolatedRepository:
         with self._isolating(), self.repository.context(*args, **kwargs) as unit:
             yield IsolatedRepository(unit, self._isolating)
 
+    def __copy__(self) -> "IsolatedRepository":
+        return self
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> "IsolatedRepository":
+        return self
+
     def __getattr__(self, name: str) -> Any:
+        if name in ("repository", "_isolating") or (
+            name.startswith("__") and name.endswith("__")
+        ):
+            raise AttributeError(name)
         found = getattr(self.repository, name)
         if not callable(found):
             return found
 
         def isolated_call(*args: Any, **kwargs: Any) -> Any:
             with self._isolating():
-                return self._kept_isolated(found(*args, **kwargs))
+                return self._isolated_answer(found(*args, **kwargs))
 
         return isolated_call

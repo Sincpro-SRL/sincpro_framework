@@ -5,10 +5,11 @@ verifies bearer tokens with the bus's `AccessControl`.
     Entrypoint(billing).server(auth=auth, base_url="https://…")   # plus FastMCP's bearer check
 
 Context: FastMCP is imported only inside these functions, so the module loads without the
-`[mcp]` extra. A tool call reads, in order: the identity a `token_verifier` already put in the
-access token, then the HTTP request's credentials — a bearer, an `x-api-key`, a query token —
-authenticated by the bus's `AccessControl`; over stdio there is no request, and the identity is
-the one the process opened.
+`[mcp]` extra. A tool call acts as the identity a `token_verifier` already put in the access
+token, else as whoever the HTTP request's credentials — a bearer, an `x-api-key`, a query token —
+authenticate by the bus's `AccessControl`; either way what arrived is held for the call (a tenant
+named by its subdomain). Over stdio there is no request, and the identity is the one the process
+opened.
 """
 
 import asyncio
@@ -27,18 +28,19 @@ IDENTITY_CLAIM = "sincpro_identity"
 
 
 def _call_state() -> tuple[Identity | None, Credentials | None]:
-    """What the current tool call says about its caller — a verified identity, or the
-    credentials to authenticate; `(None, None)` when it says nothing.
+    """What the current tool call says about its caller — the identity a `token_verifier`
+    already verified, and the credentials the call arrived with; `(None, None)` when it says
+    nothing.
 
-        bearer verified by `token_verifier`   ->  (Identity(subject="ana", ...), None)
+        bearer verified by `token_verifier`   ->  (Identity(subject="ana"), Credentials(...))
         HTTP call, no verifier               ->  (None, Credentials(transport="mcp", ...))
         stdio, or FastMCP not installed      ->  (None, None)
 
     1. No FastMCP: nothing to read.
     2. An access token carrying `IDENTITY_CLAIM`: the identity FastMCP's verifier already
        authenticated — not authenticated twice.
-    3. No HTTP request in flight (stdio): nothing to read.
-    Final: the request's credentials, read from its ASGI scope.
+    3. No HTTP request in flight (stdio): that identity, and no credentials.
+    Final: that identity, and the request's credentials read from its ASGI scope.
     """
     try:
         from fastmcp.server.dependencies import (  # pyright: ignore[reportMissingImports]
@@ -48,13 +50,16 @@ def _call_state() -> tuple[Identity | None, Credentials | None]:
     except ImportError:
         return None, None
     token = get_access_token()
-    if token is not None and IDENTITY_CLAIM in (token.claims or {}):
-        return Identity.model_validate(token.claims[IDENTITY_CLAIM]), None
+    verified = (
+        Identity.model_validate(token.claims[IDENTITY_CLAIM])
+        if token is not None and IDENTITY_CLAIM in (token.claims or {})
+        else None
+    )
     try:
         request = get_http_request()
     except RuntimeError:
-        return None, None
-    return None, Credentials.from_asgi(request.scope, "mcp")
+        return verified, None
+    return verified, Credentials.from_asgi(request.scope, "mcp")
 
 
 @contextmanager
@@ -67,7 +72,8 @@ def acting_for_tool_call(bus: "UseFramework | None") -> Generator[Identity, None
         with acting_for_tool_call(None) as identity: ...   ->  the identity already current
 
     1. No bus: the identity already current, unchanged.
-    2. An identity FastMCP's verifier put in the access token: acted as directly.
+    2. An identity FastMCP's verifier put in the access token: acted as directly, with the
+       credentials it arrived with (`security.as_authenticated`).
     Final: otherwise the call's credentials — `None` over stdio — authenticated by the bus's
     `AccessControl` (`security.authenticated_as`), for the duration of the call.
     """
@@ -77,7 +83,7 @@ def acting_for_tool_call(bus: "UseFramework | None") -> Generator[Identity, None
         return
     verified, credentials = _call_state()
     if verified is not None:
-        with security.as_identity(verified) as identity:
+        with security.as_authenticated(verified, credentials) as identity:
             yield identity
         return
     with security.authenticated_as(bus, credentials) as identity:

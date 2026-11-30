@@ -28,9 +28,11 @@ from sincpro_framework.auth.access_control.services.authentication import (
 from sincpro_framework.auth.common.domain.exceptions import Unauthenticated
 from sincpro_framework.auth.common.domain.identity import Credentials, Identity
 from sincpro_framework.auth.common.infrastructure.security_context import (
+    as_arrived,
+    as_authenticated,
     as_identity,
-    as_presented_token,
     as_system,
+    current_credentials,
     current_identity,
     current_presented_token,
 )
@@ -65,13 +67,27 @@ class SecurityContext:
         admits. `reason` is required and logged, the one trace an elevation leaves."""
         return as_system(reason)
 
+    def as_authenticated(
+        self, identity: Identity, credentials: Credentials | None
+    ) -> AbstractContextManager[Identity]:
+        """Act as `identity`, which a transport already authenticated from `credentials` —
+        FastMCP's token verifier —, inside the block: what arrived and the bearer are held for
+        the call, as `authenticated_as` holds them.
+
+            with security.as_authenticated(verified, Credentials.from_asgi(scope)):
+                security.credentials.headers["host"]   ->  "acme.app.sincpro.com"
+        """
+        return as_authenticated(identity, credentials)
+
     @contextmanager
     def authenticated_as(
         self, bus: "UseFramework", credentials: Credentials | None
     ) -> Generator[Identity, None, None]:
         """Act, inside the block, as whoever `credentials` say is calling `bus` — by the
         `AccessControl` guarding it. No credentials, or a bus nobody guards: the identity in
-        play stays. `Unauthenticated` when the credentials are a provider's and fail.
+        play stays — and with no credentials, what arrived as an outer layer (the
+        `IdentityMiddleware` of the project's app) holds it. `Unauthenticated` when the
+        credentials are a provider's and fail.
 
             with security.authenticated_as(billing, Credentials.from_asgi(scope)) as identity:
                 identity           ->  Identity("user:42", provider="keycloak")
@@ -87,11 +103,12 @@ class SecurityContext:
         """
         access = AccessControl.of(bus)
         if credentials is None or access is None:
-            with nullcontext(current_identity()) as unchanged:
+            arrived = nullcontext() if credentials is None else as_arrived(credentials)
+            with arrived, nullcontext(current_identity()) as unchanged:
                 yield unchanged
             return
         caller = access.authenticate(credentials, bus)
-        with as_identity(caller) as identity, as_presented_token(credentials.bearer):
+        with as_authenticated(caller, credentials) as identity:
             yield identity
 
     def challenges(
@@ -112,6 +129,12 @@ class SecurityContext:
                 if challenge not in found:
                     found.append(challenge)
         return found
+
+    @property
+    def credentials(self) -> Credentials | None:
+        """What arrived with the call in progress — headers, host, query — whether a provider
+        verified it or nothing guards the bus; `None` outside a call a wire opened."""
+        return current_credentials()
 
     @property
     def presented(self) -> str | None:

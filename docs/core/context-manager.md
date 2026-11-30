@@ -210,7 +210,9 @@ assert tenants == ["acme"] * 5
 ```
 
 `in_context(fn)` wraps one function for a pool the project already owns. Nodes are copy-on-write: a
-thread never sees another's write half done, and what it `set`s stays in its own node.
+thread never sees another's write half done, and what it `set`s stays in its own node. What the
+context carries crosses; an open unit of work does not — it stays the thread's that opened it,
+and a worker writes in a transaction of its own.
 
 ## Providers, schemas, requirements, secrets
 

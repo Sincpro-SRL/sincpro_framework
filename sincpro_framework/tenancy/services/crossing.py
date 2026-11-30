@@ -11,8 +11,7 @@ declared here, with its reason, and logged — never silent.
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from sincpro_framework.context import use_context
-from sincpro_framework.context.domain.keys import ContextKey
+from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.ddd.repositories.data_filters import DataFilters
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy.services.discrimination import TENANT_FILTER

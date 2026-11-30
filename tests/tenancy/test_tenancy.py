@@ -559,9 +559,98 @@ def test_each_tenant_stops_at_the_first_tenant_when_the_use_case_answers(tenancy
     assert ran == ["acme"]
 
 
+def test_an_option_given_in_the_use_case_s_place_is_refused_naming_how_to_write_it(tenancy):
+    with pytest.raises(ProgrammingError, match="concurrency=8"):
+        tenancy.each_tenant(8)  # type: ignore[call-overload]
+    with pytest.raises(ProgrammingError, match="when_missing="):
+        tenancy.isolated(WhenMissing.SKIP)  # type: ignore[call-overload]
+
+
 def test_an_upsert_in_memory_never_takes_a_key_another_tenant_holds(tenancy, store):
     store.add(Product(name="gold", tenant_id="globex"))
     with tenancy.with_tenant("acme"), tenancy.isolated():
         done = store.upsert([Product(name="gold")], on=["name"])
     assert (done.written, done.skipped) == (0, 1)
     assert [one.tenant_id for one in store.fetch_all(Product).items] == ["globex"]
+
+
+class CommandPutTenant(PutTenant):
+    pass
+
+
+def test_putting_a_status_keeps_where_the_tenant_lives_and_how_it_is_configured():
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme", placement={"url": "postgresql://acme"}, settings={"plan": "pro"})
+    )
+    tenancy = Tenancy(catalog=catalog)
+    bus = UseFramework("tenancy-put", log_after_execution=False)
+    tenancy.on(bus)
+
+    @bus.feature(CommandPutTenant)
+    class Tenants(TenantUseCases):
+        pass
+
+    bus(CommandPutTenant(id="acme", status=TenantStatus.SUSPENDED))
+    held = catalog.get("acme")
+    assert held is not None and held.status is TenantStatus.SUSPENDED
+    assert (dict(held.placement), dict(held.settings)) == (
+        {"url": "postgresql://acme"},
+        {"plan": "pro"},
+    )
+
+
+def test_a_put_tenant_of_the_project_s_own_carries_fields_of_its_own():
+    """Subclassed, as the guide shows, with a field the catalog does not hold."""
+    catalog = InMemoryTenantCatalog()
+    tenancy = Tenancy(catalog=catalog)
+    bus = UseFramework("tenancy-put-own", log_after_execution=False)
+    tenancy.on(bus)
+
+    class CommandOnboard(PutTenant):
+        reason: str = ""
+
+    @bus.feature(CommandOnboard)
+    class Tenants(TenantUseCases):
+        pass
+
+    bus(CommandOnboard(id="acme", name="Acme", reason="signed the contract"))
+    held = catalog.get("acme")
+    assert held is not None and held.name == "Acme"
+
+
+def test_null_keeps_what_the_tenant_has_and_an_empty_value_clears_it():
+    """A wire sends null for what it does not change — the remote bus, an MCP client, a form —
+    so null keeps; `""` and `{}` clear, and `parent=""` takes a branch out of its company."""
+    catalog = InMemoryTenantCatalog(
+        Tenant("acme"),
+        Tenant("acme-sur", "Acme Sur", parent="acme", placement={"url": "pg://sur"}),
+    )
+    tenancy = Tenancy(catalog=catalog)
+    bus = UseFramework("tenancy-put-null", log_after_execution=False)
+    tenancy.on(bus)
+
+    @bus.feature(CommandPutTenant)
+    class Tenants(TenantUseCases):
+        pass
+
+    as_a_wire_sends_it = {
+        "id": "acme-sur",
+        "name": None,
+        "status": "suspended",
+        "parent": None,
+        "placement": None,
+        "settings": None,
+    }
+    bus(CommandPutTenant.model_validate(as_a_wire_sends_it))
+    held = catalog.get("acme-sur")
+    assert held is not None
+    assert (held.name, held.status, held.parent, dict(held.placement)) == (
+        "Acme Sur",
+        TenantStatus.SUSPENDED,
+        "acme",
+        {"url": "pg://sur"},
+    )
+    bus(CommandPutTenant(id="acme-sur", name="", parent="", placement={}))
+    held = catalog.get("acme-sur")
+    assert held is not None
+    assert (held.name, held.parent, dict(held.placement)) == ("", None, {})
