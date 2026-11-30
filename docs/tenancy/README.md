@@ -26,8 +26,8 @@ tenancy = Tenancy(memberships=memberships, catalog=catalog)
 # 3 — where the tenant comes from when the context names none
 tenancy = Tenancy(memberships=..., catalog=..., identifiers=[ByHeader(), BySubdomain("app.sincpro.com")])
 
-# 4 — what a use case that declares nothing gets: isolated, watched (the default) or left alone
-tenancy.on(billing, when_undeclared=WhenUndeclared.ISOLATE)
+# 4 — what a use case that declares nothing gets: isolated (the default), watched or left alone
+tenancy.on(billing, when_undeclared=WhenUndeclared.WARN)
 
 # 5 — a database per customer, a company and its branches, settings per tenant
 repositories = tenancy.per_tenant(repository_of)
@@ -46,7 +46,7 @@ tenancy = Tenancy(catalog=catalog, hierarchy=True)
 | | `cross_tenant=` | who may work in any tenant — auth's answer | nobody |
 | | `hierarchy=` | a company's branches selected with it | off |
 | | `shared=` | whether an empty tenant is everyone's, for what is declared without saying | `Shared.NEVER` |
-| `tenancy.on(bus, ...)` | `when_undeclared=` | what a use case that declares nothing gets | `WhenUndeclared.WARN` |
+| `tenancy.on(bus, ...)` | `when_undeclared=` | what a use case that declares nothing gets | `WhenUndeclared.ISOLATE` |
 | `tenancy.discriminator(X, ...)` | `field=`, `shared=`, `criteria=` | the field that partitions `X`, whether empty is everyone's, a rule of your own | `tenant_id` |
 | `tenancy.shared(X)` | — | `X` is read by every tenant, though it, or a class it inherits, holds a tenant field | — |
 | `@tenancy.isolated(...)` | `when_missing=` | what an isolated use case does with no tenant | `WhenMissing.RAISE` |
@@ -209,14 +209,14 @@ opens by hand, always wins:
 
 | `when_undeclared` | A use case that declares nothing, called alone |
 |---|---|
-| `ISOLATE` | isolated: reads narrowed, new records stamped. With no tenant it runs until it touches something partitioned — a public list of currencies runs, reading invoices is `TenantRequired` |
-| `WARN` (default) | runs as written; reading or creating something partitioned without deciding — no isolation, no crossing, no condition written by hand — is logged once per use case and aggregate |
+| `ISOLATE` (default) | isolated: reads narrowed, new records stamped. With no tenant it runs until it touches something partitioned — a public list of currencies runs, reading invoices is `TenantRequired` |
+| `WARN` | runs as written; reading or creating something partitioned without deciding — no isolation, no crossing, no condition written by hand — is logged once per use case and aggregate |
 | `IGNORE` | runs as written, nothing said |
 
 Called inside another use case, a use case that declares nothing inherits what its caller
-decided. `ISOLATE` is the safe default for a service of many customers; `WARN` finds what a
-service adopting tenancy has left undecided; `IGNORE` is for a service that decides by hand
-everywhere.
+decided. `ISOLATE` is the default: what a person or an agent forgets to declare stays inside its
+tenant — it fails closed. `WARN` finds what a service adopting tenancy has left undecided;
+`IGNORE` is for a service that decides by hand everywhere.
 
 ## Stepping out, safely
 

@@ -118,11 +118,16 @@ def inventory(tenancy: Tenancy, store: MemoryRepository, when_undeclared: WhenUn
     return bus
 
 
-def billing(tenancy: Tenancy, store: MemoryRepository, inventory_bus: UseFramework):
+def billing(
+    tenancy: Tenancy,
+    store: MemoryRepository,
+    inventory_bus: UseFramework,
+    when_undeclared: WhenUndeclared,
+):
     bus = UseFramework("contexts-billing", log_after_execution=False)
     bus.add_dependency("store", store)
     bus.add_dependency("inventory", inventory_bus)
-    tenancy.on(bus)
+    tenancy.on(bus, when_undeclared=when_undeclared)
 
     @bus.feature(QueryAskInventory)
     @tenancy.isolated
@@ -154,16 +159,20 @@ def store() -> MemoryRepository:
 
 
 def contexts(
-    store: MemoryRepository, when_undeclared: WhenUndeclared = WhenUndeclared.WARN
+    store: MemoryRepository, when_undeclared: WhenUndeclared = WhenUndeclared.ISOLATE
 ) -> UseFramework:
-    """Billing calling inventory — each context declaring only its own aggregate."""
+    """Billing calling inventory — each context declaring only its own aggregate, both buses
+    doing the same with what declares nothing."""
     catalog = InMemoryTenantCatalog.of("acme", "globex")
     billing_tenancy = Tenancy(catalog=catalog)
     billing_tenancy.discriminator(Invoice)
     inventory_tenancy = Tenancy(catalog=catalog)
     inventory_tenancy.discriminator(Stock)
     return billing(
-        billing_tenancy, store, inventory(inventory_tenancy, store, when_undeclared)
+        billing_tenancy,
+        store,
+        inventory(inventory_tenancy, store, when_undeclared),
+        when_undeclared,
     )
 
 

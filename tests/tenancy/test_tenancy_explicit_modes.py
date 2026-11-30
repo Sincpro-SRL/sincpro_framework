@@ -213,9 +213,20 @@ def test_isolate_what_a_use_case_declares_or_opens_by_hand_wins(tenancy, store):
     assert _count(bus, QueryInvoicesOf(tenant="globex"), acme) == 1
 
 
-# --- WARN, the default ------------------------------------------------------------------------
-def test_warn_is_the_default_runs_as_written_and_tells_it_once(tenancy, store):
+# --- ISOLATE, the default ---------------------------------------------------------------------
+def test_isolate_is_what_a_bus_gets_when_it_says_nothing(tenancy, store):
+    """What a person or an agent forgets to declare stays inside its tenant."""
     bus = billing(tenancy, store)
+
+    assert _count(bus, QueryInvoices(), {"tenant_id": "acme"}) == 1
+    assert _count(bus, QueryCurrencies()) == 1
+    with pytest.raises(TenantRequired):
+        _count(bus, QueryInvoices())
+
+
+# --- WARN -------------------------------------------------------------------------------------
+def test_warn_runs_as_written_and_tells_it_once(tenancy, store):
+    bus = billing(tenancy, store, WhenUndeclared.WARN)
 
     with capture_logs() as logs:
         assert _count(bus, QueryInvoices(), {"tenant_id": "acme"}) == 2
@@ -228,7 +239,7 @@ def test_warn_is_the_default_runs_as_written_and_tells_it_once(tenancy, store):
 
 
 def test_warn_says_nothing_of_a_use_case_that_decided_by_hand(tenancy, store):
-    bus = billing(tenancy, store)
+    bus = billing(tenancy, store, WhenUndeclared.WARN)
     acme = {"tenant_id": "acme"}
 
     with capture_logs() as logs:
@@ -242,7 +253,7 @@ def test_warn_says_nothing_of_a_use_case_that_decided_by_hand(tenancy, store):
 
 
 def test_warn_tells_a_partitioned_record_created_without_deciding(tenancy, store):
-    bus = billing(tenancy, store)
+    bus = billing(tenancy, store, WhenUndeclared.WARN)
 
     with capture_logs() as logs:
         _count(bus, CommandCreate(), {"tenant_id": "acme"})
@@ -341,7 +352,7 @@ class QueryByHandThenUndeclared(DataTransferObject):
 
 
 def test_a_condition_written_by_hand_speaks_for_its_own_execution_only(tenancy, store):
-    bus = billing(tenancy, store)
+    bus = billing(tenancy, store, WhenUndeclared.WARN)
 
     @bus.app_service(QueryByHandThenUndeclared)
     class ByHandThenUndeclared(ApplicationService):
@@ -364,7 +375,7 @@ class QueryUndecidedThenRequired(DataTransferObject):
 
 
 def test_a_declared_use_case_writing_by_hand_never_speaks_for_its_caller(tenancy, store):
-    bus = billing(tenancy, store)
+    bus = billing(tenancy, store, WhenUndeclared.WARN)
 
     @bus.feature(QueryRequiredByHand)
     @tenancy.required

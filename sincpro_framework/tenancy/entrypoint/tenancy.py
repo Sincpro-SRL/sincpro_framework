@@ -16,8 +16,8 @@ block, `self.tenancy` reaches it from a handler — the same use case behind eac
 | who may | — | `self.tenancy.allows(t)`, `.allowed`, `.active`, `.selected`, `.tenant()` |
 
 The nearest declaration wins and a use case that declares nothing inherits its caller's; called
-alone, it is what the bus says — `tenancy.on(bus, when_undeclared=...)`: isolated, watched (the
-default) or left alone. Nothing here is required by the rest of the framework, and nothing of it
+alone, it is what the bus says — `tenancy.on(bus, when_undeclared=...)`: isolated (the default),
+watched or left alone. Nothing here is required by the rest of the framework, and nothing of it
 is required here.
 """
 
@@ -391,15 +391,15 @@ class Tenancy:
         bus.add_dependency("tenancy", self)
 
     def on(
-        self, bus: "UseFramework", when_undeclared: WhenUndeclared = WhenUndeclared.WARN
+        self, bus: "UseFramework", when_undeclared: WhenUndeclared = WhenUndeclared.ISOLATE
     ) -> "Tenancy":
         """Resolves and validates the tenant context of every execution of `bus`, runs what its
         use cases declare, and injects this object in its handlers as `self.tenancy`.
         `when_undeclared` is what a use case that declares nothing gets, called alone:
 
-            tenancy.on(billing)                                        WARN — logged, as written
-            tenancy.on(billing, when_undeclared=WhenUndeclared.ISOLATE)   isolated
-            tenancy.on(billing, when_undeclared=WhenUndeclared.IGNORE)    as written, nothing said
+            tenancy.on(billing)                                        ISOLATE — isolated
+            tenancy.on(billing, when_undeclared=WhenUndeclared.WARN)   as written, logged once
+            tenancy.on(billing, when_undeclared=WhenUndeclared.IGNORE) as written, nothing said
         """
         bus.extend(lambda one: self._attach(one, when_undeclared))
         return self

@@ -16,15 +16,15 @@ from sincpro_framework.tenancy import Tenancy, WhenMissing, WhenUndeclared
 
 tenancy = Tenancy(memberships=..., catalog=..., cross_tenant=lambda: auth.allows(P.SUPPORT))
 tenancy.discriminator(Invoice, field="company_id")   # declared — never by convention
-tenancy.on(billing, when_undeclared=WhenUndeclared.ISOLATE)   # WARN by default, IGNORE
+tenancy.on(billing)            # ISOLATE by default; when_undeclared=WARN / IGNORE
 ```
 
 The database knows nothing of tenants. **The use case decides** — declared with a decorator, or
 **by hand through `self.tenancy`**, the injected dependency: both reach the same use case of
 `tenancy/services`, and an ERP decides much of it by hand. What a use case that declares nothing
-gets is the bus's `when_undeclared`: `ISOLATE` (refused only when it touches something
-partitioned with no tenant), `WARN` (default: runs, an undecided partitioned read is logged
-once), `IGNORE`.
+gets is the bus's `when_undeclared`: `ISOLATE` (the default — refused only when it touches
+something partitioned with no tenant), `WARN` (runs, an undecided partitioned read is logged
+once — adopting tenancy in a service that has none), `IGNORE`.
 
 | Need | Declared | By hand |
 |---|---|---|
