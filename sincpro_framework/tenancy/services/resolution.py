@@ -73,7 +73,7 @@ class Resolution:
         self.cross_tenant = cross_tenant
         self.identifiers = tuple(identifiers)
         self.hierarchy = hierarchy
-        self._told_unvalidated = False
+        self._warned_unvalidated = False
         """Whether a caller's tenant taken with nothing to validate it was logged already."""
 
     def _active_under(self, root: str) -> list[Tenant]:
@@ -250,8 +250,8 @@ class Resolution:
         records = self._served(
             tenants, known, status if not by_caller else TenantStatus.ACTIVE
         )
-        if by_caller and self.memberships is None and not self._told_unvalidated:
-            self._told_unvalidated = True
+        if by_caller and self.memberships is None and not self._warned_unvalidated:
+            self._warned_unvalidated = True
             logger.warning(
                 "a tenant named by the caller is taken as it came: nothing validates it",
                 tenant=tenants.active,
