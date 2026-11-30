@@ -13,7 +13,7 @@ guards anything else:
 |---|---|---|
 | `GetTenantContext` | `ResponseTenantContext` | the caller's active, selected and allowed tenants — a frontend's tenant selector |
 | `ListTenants` | `ResponseTenants` | the catalog's tenants in a status |
-| `PutTenant` | `ResponseTenant` | adds a tenant, or changes what it names — name, status (suspend, reactivate, offboard), parent, placement, settings; null leaves a field as it is |
+| `PutTenant` | `ResponseTenant` | adds a tenant, or changes what it names — name, status (suspend, reactivate, offboard), parent, placement, settings; null leaves a field as it is; the change told to `Tenancy(publisher=...)` |
 | `ListTenantMembers` | `ResponseTenantMembers` | the subjects of a tenant, with their role |
 | `JoinTenant` / `LeaveTenant` | `ResponseMembership` | a subject joins or leaves a tenant |
 
@@ -28,6 +28,7 @@ from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
 from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.memberships import Memberships
+from sincpro_framework.tenancy.services import lifecycle
 
 if TYPE_CHECKING:
     from sincpro_framework.tenancy.entrypoint.tenancy import Tenancy
@@ -167,7 +168,7 @@ class TenantUseCases(Feature):
         if named.get("parent") == "":
             named["parent"] = None
         tenant = replace(held, **named)
-        catalog.put(tenant)
+        lifecycle.put(catalog, tenant, self.tenancy.publisher)
         return ResponseTenant.of(tenant)
 
     def list_tenant_members(self, dto: ListTenantMembers) -> ResponseTenantMembers:

@@ -27,6 +27,7 @@ The pieces, each usable alone:
 | `IsolatedRepository` | one repository whose every call runs isolated |
 | `TenantOwnedMixin` | a recipe: an aggregate that declares `tenant_id` |
 | `TenantUseCases` and its DTOs | the built-in use cases: the caller's tenant context, the catalog, the memberships |
+| `TenantAdded`, `TenantStatusChanged`, `TenantEnteredAcross` | what tenancy tells `Tenancy(publisher=...)`: a tenant's lifecycle, support let in by `cross_tenant` |
 
 A project with a multi-tenancy of its own uses none of it: the execution context carries
 `tenant_id` and `tenant_ids` all the same, and data filters take any rule.
@@ -50,6 +51,12 @@ from sincpro_framework.tenancy.domain.discriminator import (
     TenantDiscriminator,
     WhenMissing,
     WhenUndeclared,
+)
+from sincpro_framework.tenancy.domain.events import (
+    TenancyEvent,
+    TenantAdded,
+    TenantEnteredAcross,
+    TenantStatusChanged,
 )
 from sincpro_framework.tenancy.domain.exceptions import (
     TenantNotAllowed,
@@ -113,14 +120,18 @@ __all__ = [
     "TENANT_FILTER",
     "Tenancy",
     "Tenant",
+    "TenantAdded",
     "TenantCatalog",
     "TenantContext",
     "TenantDiscriminator",
+    "TenantEnteredAcross",
     "TenantFilter",
     "TenantNotAllowed",
     "TenantOwnedMixin",
     "TenantRequired",
+    "TenancyEvent",
     "TenantStatus",
+    "TenantStatusChanged",
     "WhenMissing",
     "WhenUndeclared",
 ]

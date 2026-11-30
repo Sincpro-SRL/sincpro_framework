@@ -37,6 +37,7 @@ from sincpro_framework.tenancy.domain.discriminator import (
     WhenMissing,
     WhenUndeclared,
 )
+from sincpro_framework.tenancy.domain.events import EventPublisher
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
 from sincpro_framework.tenancy.domain.memberships import Memberships
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
@@ -44,6 +45,7 @@ from sincpro_framework.tenancy.services import (
     crossing,
     fan_out,
     isolation,
+    lifecycle,
     switching,
     tenant_settings,
 )
@@ -110,6 +112,7 @@ class Tenancy:
     Tenancy(memberships=..., catalog=...)           what a caller may name, validated
     Tenancy(cross_tenant=lambda: auth.allows(P.SUPPORT))   who may work in any tenant
     Tenancy(catalog=..., hierarchy=True)            a company's branches selected with it
+    Tenancy(catalog=..., publisher=Publisher(queue))   a tenant's changes and support access told
     """
 
     def __init__(
@@ -120,14 +123,16 @@ class Tenancy:
         cross_tenant: CrossTenant | None = None,
         hierarchy: bool = False,
         shared: Shared = Shared.NEVER,
+        publisher: EventPublisher | None = None,
     ) -> None:
         """`memberships` says which tenants a subject may name, `catalog` which tenants exist
         and are served; `identifiers` find the tenant when the context names none — the first
         that answers; `cross_tenant` who may work in any tenant, auth's to answer; `hierarchy`
         whether a tenant's branches go with it; `shared` whether an empty tenant is everyone's,
-        for what is declared without saying."""
+        for what is declared without saying; `publisher` where what happened to a tenant is
+        told — added, its status changed, entered by someone of no membership there."""
         self.resolution = Resolution(
-            memberships, catalog, cross_tenant, identifiers, hierarchy
+            memberships, catalog, cross_tenant, identifiers, hierarchy, publisher
         )
         self.discriminators = Discriminators(shared, self.resolution.ancestors)
         self._warned: set[tuple[str, type]] = set()
@@ -142,6 +147,11 @@ class Tenancy:
     def catalog(self) -> TenantCatalog | None:
         """The tenants this service knows."""
         return self.resolution.catalog
+
+    @property
+    def publisher(self) -> EventPublisher | None:
+        """Where what happened to a tenant is told."""
+        return self.resolution.publisher
 
     # --- configuration ------------------------------------------------------------------
     def discriminator(
@@ -226,6 +236,21 @@ class Tenancy:
             self.tenancy.settings(InvoicingSettings, "invoicing").series   ->  "F-ACME"
         """
         return tenant_settings.read(self.resolution, shape, section)
+
+    def put_tenant(self, tenant: Tenant) -> TenantStatus | None:
+        """Adds `tenant` to the catalog, or replaces the one of its id, and tells the publisher
+        what changed (`TenantAdded`, `TenantStatusChanged`) — the door a provisioning listens
+        behind. Answers the status it had; `None` when it was added.
+
+            self.tenancy.put_tenant(replace(self.tenancy.tenant(), status=TenantStatus.ACTIVE))
+        """
+        catalog = self.catalog
+        if catalog is None:
+            raise exceptions.ProgrammingError(
+                "put_tenant writes the tenant catalog and Tenancy has none — "
+                "Tenancy(catalog=...)"
+            )
+        return lifecycle.put(catalog, tenant, self.publisher)
 
     def per_tenant[T](
         self,
