@@ -559,7 +559,7 @@ also holds there.
 | **Support is recorded** | a caller let into a tenant it is no member of by `cross_tenant` is logged and told (`TenantEnteredAcross`) with who it was |
 | **Everyone's is written on purpose** | a new record with several tenants selected and none active is `TenantRequired` — an aggregate shared when empty too; a record of no tenant is written across tenants (`without_tenant`) or with `WhenMissing.SHARED` and no tenant named |
 | **Every context's declarations hold in one execution** | an isolation carries the discriminators of each bounded context it passes through: what any of them partitions is narrowed, whichever context's use case reads it |
-| **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other — told once, until `discriminator` or `shared` says which |
+| **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other — warned about once, until `discriminator` or `shared` says which |
 | **Threads and tasks inherit it** | `ContextExecutor`, `ContextThread`, `aio` copy the context; a bare `threading.Thread` does not |
 
 ## The rest of the framework
@@ -594,7 +594,7 @@ class Tenants(TenantUseCases): ...
 `GetTenantContext` (a frontend's tenant selector), `ListTenants`, `PutTenant` (adds a tenant, or
 changes what it names: left out or null keeps — whatever a wire sends —, `""` and `{}` clear,
 `parent=""` takes a branch out of its company), `ListTenantMembers`, `JoinTenant`, `LeaveTenant`.
-By hand, a tenant changed is `catalog.put(replace(catalog.get("acme"), status=TenantStatus.SUSPENDED))`.
+By hand, a tenant changed is `tenancy.put_tenant(replace(tenancy.catalog.get("acme"), status=TenantStatus.SUSPENDED))` — told to the publisher, as the built-in tells it; `catalog.put` writes it and tells nobody.
 
 ## Testing
 
