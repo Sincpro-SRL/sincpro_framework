@@ -310,22 +310,38 @@ class Tenancy:
         active: str | None = None,
         branches: bool = False,
         status: TenantStatus = TenantStatus.ACTIVE,
+        validated: bool = False,
     ) -> AbstractContextManager[TenantContext]:
         """A block that works in these tenants — reading all of them, writing to `active` — and,
         with `branches`, in the active branches under them. What the code names is exact; a
-        tenant may also be in `status` — one being set up, or taken down."""
-        return switching.working_in(self.resolution, tenants, active, branches, status)
+        tenant may also be in `status` — one being set up, or taken down. `validated` judges
+        them as the caller's word first, as `with_tenant` does."""
+        return switching.working_in(
+            self.resolution, tenants, active, branches, status, validated
+        )
 
     def with_tenant(
         self,
         tenant: str,
         branches: bool = False,
         status: TenantStatus = TenantStatus.ACTIVE,
+        validated: bool = False,
     ) -> AbstractContextManager[TenantContext]:
         """A block that works in one tenant — ABP's `CurrentTenant.Change` —, and in its active
         branches with `branches`; with `status`, also while it is in that status — migrating a
-        tenant still `PROVISIONING`, exporting one `OFFBOARDED`."""
-        return switching.working_in(self.resolution, [tenant], tenant, branches, status)
+        tenant still `PROVISIONING`, exporting one `OFFBOARDED`.
+
+        What the code names is the code's decision. A tenant read from the request — a DTO's
+        company — is the caller's word: `validated=True` judges it first, as an entrance does
+        (Odoo's `with_company`) — `TenantNotAllowed` outside the caller's memberships or not
+        served.
+
+            with self.tenancy.with_tenant("acme"):                           the code's decision
+            with self.tenancy.with_tenant(dto.company, validated=True):      the caller's word
+        """
+        return switching.working_in(
+            self.resolution, [tenant], tenant, branches, status, validated
+        )
 
     def each(
         self,

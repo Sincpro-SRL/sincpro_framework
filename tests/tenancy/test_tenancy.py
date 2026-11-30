@@ -371,6 +371,45 @@ def test_14_cross_tenant_lets_the_platform_name_any_tenant():
         assert tenancy.allows("globex") is True
 
 
+class QueryCountIn(DataTransferObject):
+    tenant: str
+    validated: bool = True
+
+
+def test_14_a_tenant_read_from_the_request_is_judged_when_the_switch_says_so(store):
+    """A company sent in the DTO is the caller's word: `validated=True` judges it as an entrance
+    does — memberships, then the catalog; without it the switch is the code's decision."""
+    support = {"on": False}
+    tenancy = Tenancy(
+        memberships=InMemoryMemberships({"ana": ["acme"]}),
+        catalog=InMemoryTenantCatalog(
+            Tenant("acme"), Tenant("globex"), Tenant("initech", status=TenantStatus.SUSPENDED)
+        ),
+        cross_tenant=lambda: support["on"],
+    )
+    tenancy.discriminator(Order)
+    for tenant in ("acme", "globex", "initech"):
+        store.add(Order(tenant_id=tenant, code=tenant))
+    bus = billing(tenancy, store)
+
+    @bus.feature(QueryCountIn)
+    class CountIn(Feature):
+        def execute(self, dto: QueryCountIn) -> ResponseCount:
+            with self.tenancy.with_tenant(dto.tenant, validated=dto.validated):
+                with self.tenancy.isolated():
+                    return ResponseCount(value=self.store.count(Order, Criteria()).value)
+
+    with bus.context({"user_id": "ana"}, kind=CALLER):
+        assert bus(QueryCountIn(tenant="acme"), ResponseCount).value == 1
+        with pytest.raises(TenantNotAllowed, match="ana is not a member of globex"):
+            bus(QueryCountIn(tenant="globex"))
+        assert bus(QueryCountIn(tenant="globex", validated=False), ResponseCount).value == 1
+        support["on"] = True
+        assert bus(QueryCountIn(tenant="globex"), ResponseCount).value == 1
+        with pytest.raises(TenantNotAllowed, match="suspended"):
+            bus(QueryCountIn(tenant="initech"))
+
+
 # 15 — a member of several ------------------------------------------------------------------
 def test_15_memberships_validate_what_the_caller_names(store):
     tenancy = Tenancy(

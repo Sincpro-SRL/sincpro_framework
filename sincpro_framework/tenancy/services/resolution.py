@@ -202,6 +202,29 @@ class Resolution:
                 )
             raise exceptions.TenantNotAllowed(refused)
 
+    def _warn_unvalidated(self, tenant: str | None) -> None:
+        """A tenant named by the caller taken with no memberships to validate it — logged once."""
+        if self.memberships is not None or self._warned_unvalidated:
+            return
+        self._warned_unvalidated = True
+        logger.warning(
+            "a tenant named by the caller is taken as it came: nothing validates it",
+            tenant=tenant,
+            remedy="Tenancy(memberships=...) says which tenants each caller may name",
+        )
+
+    def judged(self, context: Any, tenants: Sequence[str]) -> None:
+        """Context: `tenants` judged as the caller's word — what a validated switch names, read
+        from the request (a DTO's company) — as an entrance judges them: `TenantNotAllowed` for
+        one outside the caller's memberships, or not served; with no memberships to judge them,
+        logged once."""
+        named = TenantContext(None, tuple(tenants))
+        member_of = self._member_of(context)
+        if member_of is not None:
+            self._refuse_outside(context, named, member_of)
+        self._served(named, {}, TenantStatus.ACTIVE)
+        self._warn_unvalidated(next(iter(named.selected), None))
+
     def resolved(
         self, context: Any, status: TenantStatus = TenantStatus.ACTIVE
     ) -> TenantContext:
@@ -250,13 +273,8 @@ class Resolution:
         records = self._served(
             tenants, known, status if not by_caller else TenantStatus.ACTIVE
         )
-        if by_caller and self.memberships is None and not self._warned_unvalidated:
-            self._warned_unvalidated = True
-            logger.warning(
-                "a tenant named by the caller is taken as it came: nothing validates it",
-                tenant=tenants.active,
-                remedy="Tenancy(memberships=...) says which tenants each caller may name",
-            )
+        if by_caller:
+            self._warn_unvalidated(tenants.active)
         if context.level not in OWNED_LEVELS:
             if tenants.active != said.active:
                 context.set(ContextKey.TENANT_ID, tenants.active)
