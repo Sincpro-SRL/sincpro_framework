@@ -240,6 +240,32 @@ Stepping out is a declaration you can find, never a habit:
 What to avoid is stepping out everywhere: a bus whose use cases mostly cross tenants has no
 isolation left. Keep `ISOLATE` on the bus and the few crossings declared, each with its reason.
 
+## What it says about itself
+
+Like auth, tenancy answers what it decides — read off the buses it is on, without building one:
+
+```python
+tenancy.describe()
+    ->  TenancyDescription(
+            buses={"billing": WhenUndeclared.ISOLATE},
+            use_cases={"billing.CommandIssueInvoice": "isolated",
+                       "billing.QueryConsolidated": "across tenants: consolidated report",
+                       "billing.CommandDunning": "once per tenant (4 at a time, active) + isolated",
+                       "billing.QueryCurrencies": "undeclared: isolated by the bus"},
+            partitioned={"Invoice": "company_id, read by branches"}, shared=["Currency"],
+            memberships="DatabaseMemberships", catalog="DatabaseTenantCatalog", ...)
+
+def test_the_tenancy_of_billing_is_wired_as_declared():
+    assert tenancy.find_problems() == []
+```
+
+`find_problems()` names what would not work as declared: a use case declared that no bus it is on
+runs, `without_tenant` beside another declaration (crossing wins, the rest never holds), once per
+tenant with no catalog, a discriminator or a `refers_across` naming what the aggregate does not
+hold. Every execution's span says what tenancy decided — `sincpro.tenancy`, in the same words —
+and the interceptor is `Tenancy.interceptor[billing]` in the build log and in
+`introspection.describe(bus, Command)`.
+
 ## Who reads a record, who writes it, who owns it
 
 The same isolation serves an ERP's companies and a SaaS's customers; what differs is said per
@@ -376,6 +402,31 @@ message an identity signed is judged by that identity as any caller's is, truste
 auth refuses a tenant that is not the identity's own, and tenancy validates the tenant against
 the memberships of the user it acts as — a service identity reaches a tenant through
 `cross_tenant` or a membership of its own.
+
+### A transaction between two companies
+
+Acme sells to globex, a company of the same group: confirming the sale creates globex's purchase
+in the same unit of work — both or neither. The application layer composes it; the purchase names
+the sale it came from, an inter-company link declared once:
+
+```python
+tenancy.discriminator(Purchase, refers_across=["source_sale_id"])
+
+@billing.app_service(CommandConfirmSale)
+@tenancy.isolated
+class ConfirmSale(ApplicationService):
+    def execute(self, dto: CommandConfirmSale) -> ResponseConfirmSale:
+        with self.repository.context():                          # one unit of work
+            sale = self.feature_bus(CommandPostSale(sale_id=dto.sale_id), ResponsePostSale)
+            with self.tenancy.with_tenant(sale.buyer_company):    # what the sale names
+                self.feature_bus(CommandCreatePurchase(source_sale_id=sale.id), ResponseCreatePurchase)
+        return ResponseConfirmSale(sale_id=sale.id)
+```
+
+The buyer is the company the stored sale names — the code's decision, entered whether or not the
+user is a member of it; a company the caller sent goes through `with_tenant(dto.company,
+validated=True)` instead. Every other reference of the purchase still names globex's own records,
+and a refusal anywhere undoes the sale too.
 
 ### Numbers per company
 
@@ -524,7 +575,7 @@ also holds there.
 | External keys | `ExternalKey.scope` is the tenant: two tenants importing the same file never collide |
 | Query cache, drafts, `bus.cache`, idempotency, pipeline runs | owned by tenant |
 | Rate limits | `RateLimiter("orders", 100, per=timedelta(minutes=1), by="tenant_id")` — one tenant never spends another's |
-| Observability | `tenant` on every log, span and error; the deployment's tenant on metric series (a request's, as a label you declare); a crossing is logged with its reason |
+| Observability | `tenant` on every log, span and error; what tenancy decided on each use case's span (`sincpro.tenancy`); the deployment's tenant on metric series (a request's, as a label you declare); a crossing is logged with its reason |
 | Auth | `acting_tenant(identity)` for requirements, roles per tenant, entitlements, outgoing credentials; `cross_tenant` is auth's answer, asked by tenancy; `MembershipRoles` |
 
 ## Built-in use cases
@@ -557,7 +608,8 @@ with tenancy.with_tenant("acme"), tenancy.isolated():
 
 `bus.context(...)` in a test is the code speaking: pass `kind=EntrypointKind.REST` to play a
 caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheriting
-`MembershipsContract` / `TenantCatalogContract` (`sincpro_framework.runtime.testing`).
+`MembershipsContract` / `TenantCatalogContract` (`sincpro_framework.runtime.testing`). One line
+keeps the wiring honest as the service grows: `assert tenancy.find_problems() == []`.
 
 ## Extending it
 
