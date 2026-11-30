@@ -112,6 +112,12 @@ tenancy.on(billing, when_undeclared=WhenUndeclared.ISOLATE)
 types it. A hook, an interceptor or an adapter reads the tenant with `use_context()` and inherits
 the isolation of the use case it runs in.
 
+One `Tenancy` per bounded context, each declaring its own aggregates, or one the service's
+contexts share — both hold. A use case of one context called inside another's execution inherits
+the caller's decision, and the isolation learns what the callee's context partitions: billing's
+isolated use case asking inventory for stock reads only the tenant's stock, whatever inventory's
+bus does with what declares nothing.
+
 ## How the tenant arrives
 
 First what the context already names, then the identifiers in order:
@@ -425,6 +431,8 @@ also holds there.
 | **Validated once per execution, cached never across** | a nested call in the same tenants is not validated again; a member taken out of a tenant, or a tenant suspended, is refused from the next request on; nothing is written before it passed, and outside an execution — a project's own route — it is validated at each read and kept nowhere |
 | **What is mine and what is not** | another tenant's record is never found by id — the answer a record that does not exist gets; a record that names another tenant is `TenantNotAllowed` on save, judged by its own field, stored or not |
 | **Only a new record is stamped** | editing a shared record inside a tenant never moves it |
+| **Everyone's is written on purpose** | a new record with several tenants selected and none active is `TenantRequired` — an aggregate shared when empty too; a record of no tenant is written across tenants (`without_tenant`) or with `WhenMissing.SHARED` and no tenant named |
+| **Every context's declarations hold in one execution** | an isolation carries the discriminators of each bounded context it passes through: what any of them partitions is narrowed, whichever context's use case reads it |
 | **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other — told once, until `discriminator` or `shared` says which |
 | **Threads and tasks inherit it** | `ContextExecutor`, `ContextThread`, `aio` copy the context; a bare `threading.Thread` does not |
 

@@ -86,7 +86,12 @@ provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`).
 - **Never filter by tenant by hand** with a value of the DTO: it is forgeable, and a forgotten
   read leaks. Declare `@tenancy.isolated`, or use `self.tenancy.criteria`.
 - **The nearest declaration wins; no declaration inherits.** A nested use case runs isolated
-  inside an isolated one; alone, it gets the bus's `when_undeclared`.
+  inside an isolated one; alone, it gets the bus's `when_undeclared`. One `Tenancy` per bounded
+  context or one shared — both hold: a use case of another context, called inside an isolation,
+  is narrowed by what its own context partitions too.
+- **A record is everyone's only because the code says so** (`without_tenant`, or
+  `WhenMissing.SHARED` with no tenant): several tenants selected and none active is
+  `TenantRequired` on create, an aggregate shared when empty included.
 - **Step out by declaration, never by habit.** An entity is shared until declared (`shared(X)` to
   silence the log about a `tenant_id` nobody declared); a crossing is `without_tenant(reason=)`.
   A bus where most use cases cross has no isolation: `ISOLATE` plus a few declared crossings.
