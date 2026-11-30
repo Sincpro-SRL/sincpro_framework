@@ -13,7 +13,7 @@ tenant travels, the isolation is declared where the code runs. The scope is tran
 to the context as a mapping inside it still lands on the call's scope.
 """
 
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import Any
 
@@ -67,28 +67,37 @@ class UndecidedWatch(DataFilter):
     that declared nothing and reads, or creates, something partitioned without deciding — no
     isolation, no crossing, no condition written by hand — is logged once per use case and
     aggregate: the isolation it may have forgotten. One watch per execution, so what one
-    decided by hand never speaks for the use cases it calls."""
+    decided by hand never speaks for the use cases it calls; it knows what every bounded context
+    it was applied in partitions, as the tenant filter does."""
 
     name = UNDECIDED_WATCH
     guards_writes = False
 
     def __init__(
-        self, discriminators: Discriminators, use_case: str, told: set[tuple[str, type]]
+        self,
+        discriminators: Discriminators,
+        use_case: str,
+        warned: set[tuple[str, type]],
+        inherited: Sequence[Discriminators] = (),
     ) -> None:
-        self.discriminators = discriminators
+        self.known: tuple[Discriminators, ...] = tuple(
+            dict.fromkeys((discriminators, *inherited))
+        )
+        """The discriminators of every bounded context this watch was applied in — the nearest
+        first."""
         self.use_case = use_case
-        self.told = told
+        self.warned = warned
         """What was logged already, shared by every execution of the bus."""
         self.by_hand: set[type] = set()
         """What this execution read with the tenant's condition written out
         (`tenancy.criteria`) — decided by hand."""
 
     def _noticed(self, aggregate: type, doing: str) -> None:
-        if (self.use_case, aggregate) in self.told or aggregate in self.by_hand:
+        if (self.use_case, aggregate) in self.warned or aggregate in self.by_hand:
             return
-        if self.discriminators.of(aggregate) is None or decided():
+        if all(one.of(aggregate) is None for one in self.known) or decided():
             return
-        self.told.add((self.use_case, aggregate))
+        self.warned.add((self.use_case, aggregate))
         logger.warning(
             "a partitioned aggregate touched without a tenancy decision",
             use_case=self.use_case,
@@ -108,10 +117,18 @@ class UndecidedWatch(DataFilter):
 
 @contextmanager
 def watched(
-    discriminators: Discriminators, use_case: str, told: set[tuple[str, type]]
+    discriminators: Discriminators, use_case: str, warned: set[tuple[str, type]]
 ) -> Generator[None]:
     """The block runs as written, `UndecidedWatch` observing it."""
-    with DataFilters.applied(UndecidedWatch(discriminators, use_case, told)):
+    inherited = next(
+        (
+            one.known
+            for one in DataFilterState.current().applied
+            if isinstance(one, UndecidedWatch)
+        ),
+        (),
+    )
+    with DataFilters.applied(UndecidedWatch(discriminators, use_case, warned, inherited)):
         yield
 
 
@@ -125,6 +142,28 @@ def unwatched() -> AbstractContextManager[None]:
     return nullcontext()
 
 
+def decided_by_hand(aggregate: type) -> None:
+    """Context: a read of `aggregate` with the tenant's condition written out is a decision — the
+    watch of the execution in play says nothing of it."""
+    for one in DataFilterState.current().applied:
+        if isinstance(one, UndecidedWatch):
+            one.by_hand.add(aggregate)
+
+
+def extended(discriminators: Discriminators) -> AbstractContextManager[None]:
+    """Context: a use case inherits the isolation its caller decided — and when the caller
+    isolated it in another bounded context, the isolation learns what this one partitions, its
+    `when_missing` kept: what each context declared is narrowed, whichever context's use case
+    reads it. Nothing is opened when the isolation in play knows these discriminators already,
+    when the caller crossed tenants, or outside an isolation."""
+    for one in DataFilterState.current().applied:
+        if isinstance(one, TenantFilter) and discriminators not in one.known:
+            return DataFilters.applied(
+                TenantFilter(discriminators, one.when_missing, one.known)
+            )
+    return nullcontext()
+
+
 @contextmanager
 def isolated(
     discriminators: Discriminators,
@@ -133,9 +172,18 @@ def isolated(
 ) -> Generator[TenantContext]:
     """The block works inside the tenant context — refused before it starts when it names no
     tenant, unless what is missing reads the shared. Without `up_front`, the first partitioned
-    aggregate touched with no tenant is what refuses."""
+    aggregate touched with no tenant is what refuses. An isolation in play from another bounded
+    context lends what it knows: both contexts' aggregates are narrowed."""
     tenants = TenantContext.of(use_context())
     if up_front:
         _refuse_unnamed(tenants, when_missing)
-    with DataFilters.applied(TenantFilter(discriminators, when_missing)):
+    inherited = next(
+        (
+            one.known
+            for one in DataFilterState.current().applied
+            if isinstance(one, TenantFilter)
+        ),
+        (),
+    )
+    with DataFilters.applied(TenantFilter(discriminators, when_missing, inherited)):
         yield tenants

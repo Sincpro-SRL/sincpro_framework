@@ -31,7 +31,6 @@ from pydantic import TypeAdapter
 
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.ddd.criteria import Criteria
-from sincpro_framework.ddd.repositories.data_filters import DataFilterState
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.discriminator import (
@@ -46,7 +45,6 @@ from sincpro_framework.tenancy.domain.memberships import Memberships
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.services import crossing, fan_out, isolation, switching
 from sincpro_framework.tenancy.services.discrimination import Discriminators
-from sincpro_framework.tenancy.services.isolation import UndecidedWatch
 from sincpro_framework.tenancy.services.per_tenant import PerTenant
 from sincpro_framework.tenancy.services.resolution import CrossTenant, Resolution
 from sincpro_framework.tenancy.services.views import IsolatedRepository
@@ -91,6 +89,13 @@ def _declare[H](handler: H, **declared: Any) -> H:
     return handler
 
 
+_entered: ContextVar[tuple[tuple["Door", AbstractContextManager[Any]], ...]] = ContextVar(
+    "sincpro_tenancy_entered", default=()
+)
+"""The blocks entered through a door in the execution in play, the innermost last — one variable
+for every door, so entering blocks never grows the context."""
+
+
 class Door:
     """A use case of tenancy reached two ways: called on a class, it is declared for that whole
     use case; entered with `with`, it runs for the block.
@@ -107,9 +112,6 @@ class Door:
         self._run = run
         self._refused_in_a_block = refused_in_a_block
         self._declared = declared
-        self._entered: ContextVar[tuple[AbstractContextManager[Any], ...]] = ContextVar(
-            f"sincpro_tenancy_door_{id(self)}", default=()
-        )
 
     def __call__[H](self, handler: H) -> H:
         return _declare(handler, **self._declared)
@@ -119,13 +121,14 @@ class Door:
             raise ProgrammingError(self._refused_in_a_block)
         entered = self._run()
         answered = entered.__enter__()
-        self._entered.set((*self._entered.get(), entered))
+        _entered.set((*_entered.get(), (self, entered)))
         return answered
 
     def __exit__(self, *raised: Any) -> Any:
-        *outer, entered = self._entered.get()
-        self._entered.set(tuple(outer))
-        return entered.__exit__(*raised)
+        blocks = _entered.get()
+        last = max(at for at, (door, _) in enumerate(blocks) if door is self)
+        _entered.set(blocks[:last] + blocks[last + 1 :])
+        return blocks[last][1].__exit__(*raised)
 
 
 class Tenancy:
@@ -156,7 +159,7 @@ class Tenancy:
             memberships, catalog, cross_tenant, identifiers, hierarchy
         )
         self.discriminators = Discriminators(shared)
-        self._told: set[tuple[str, type]] = set()
+        self._warned: set[tuple[str, type]] = set()
         """The undecided use cases already logged, with the aggregate each touched."""
 
     @property
@@ -321,9 +324,7 @@ class Tenancy:
         """
         given = criteria or Criteria()
         scope = self.discriminators.criteria(aggregate, self.tenants, WhenMissing.RAISE)
-        for one in DataFilterState.current().applied:
-            if isinstance(one, UndecidedWatch):
-                one.by_hand.add(aggregate)
+        isolation.decided_by_hand(aggregate)
         return given if scope is None else scope.merged_with(given)
 
     def repository[R](
@@ -492,15 +493,18 @@ class Tenancy:
                     raise
                 self.resolution.dropped(context, refusal)
             name = getattr(handler, "__name__", "the use case")
-            if declared is not None:
-                return self._run(declared, name, dto, call_next)
-            if when_undeclared is WhenUndeclared.IGNORE or isolation.decided():
-                return call_next(dto)
-            if when_undeclared is WhenUndeclared.ISOLATE:
-                with self._isolating(WhenMissing.RAISE, up_front=False):
+            with isolation.extended(self.discriminators):
+                if declared is not None:
+                    return self._run(declared, name, dto, call_next)
+                if when_undeclared is WhenUndeclared.IGNORE or isolation.decided():
                     return call_next(dto)
-            with isolation.watched(self.discriminators, f"{bus.name}.{name}", self._told):
-                return call_next(dto)
+                if when_undeclared is WhenUndeclared.ISOLATE:
+                    with self._isolating(WhenMissing.RAISE, up_front=False):
+                        return call_next(dto)
+                with isolation.watched(
+                    self.discriminators, f"{bus.name}.{name}", self._warned
+                ):
+                    return call_next(dto)
 
         bus.interceptor(sequence=TENANCY_SEQUENCE)(resolve_tenant)
         bus.add_dependency("tenancy", self)

@@ -10,6 +10,7 @@ declared, or because it inherits `TenantOwnedMixin` — a declaration written as
 A field called `tenant_id` that nobody declared is a field like any other.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 from sincpro_framework.context import use_context
@@ -125,33 +126,55 @@ class Discriminators:
 
 class TenantFilter(DataFilter):
     """The data filter that confines an execution to its tenants — applied by `isolated`, never
-    registered on a store."""
+    registered on a store.
+
+    Context: an execution may pass through several bounded contexts, each with a `Tenancy` — and
+    discriminators — of its own. The filter knows the discriminators of every context it was
+    applied or inherited in, the nearest first, so a use case of one context running inside
+    another's isolation is narrowed by what its own context partitions too."""
 
     name = TENANT_FILTER
 
     def __init__(
-        self, discriminators: Discriminators, when_missing: WhenMissing = WhenMissing.RAISE
+        self,
+        discriminators: Discriminators,
+        when_missing: WhenMissing = WhenMissing.RAISE,
+        inherited: Sequence[Discriminators] = (),
     ) -> None:
         self.discriminators = discriminators
         self.when_missing = when_missing
+        self.known: tuple[Discriminators, ...] = tuple(
+            dict.fromkeys((discriminators, *inherited))
+        )
+        """The discriminators of every bounded context this isolation was applied or inherited
+        in — the nearest first."""
+
+    def _partitioning(self, aggregate: type) -> Discriminators:
+        """The discriminators that partition `aggregate` — the nearest that declares it —, else
+        this context's own, which tell a tenant field nobody declared."""
+        return next(
+            (one for one in self.known if one.of(aggregate) is not None),
+            self.discriminators,
+        )
 
     def criteria(self, aggregate: type) -> Criteria | None:
         """The tenant context of the execution in play, as a criteria over `aggregate`."""
-        return self.discriminators.criteria(
+        return self._partitioning(aggregate).criteria(
             aggregate, TenantContext.of(use_context()), self.when_missing
         )
 
     def stamp(self, record: Any) -> None:
         """Context: a new record with no tenant takes the active one; with several selected and
-        none active it is `TenantRequired` — unless an empty tenant is shared, and it stays
-        everyone's."""
-        discriminator = self.discriminators.of(type(record))
+        none active it is `TenantRequired`, an empty tenant shared or not — a record is
+        everyone's because the code decided it (`without_tenant`, or `WhenMissing.SHARED` with no
+        tenant named), never because no tenant happened to be active."""
+        discriminator = self._partitioning(type(record)).of(type(record))
         if discriminator is None or getattr(record, discriminator.field, None):
             return
         tenants = TenantContext.of(use_context())
         if tenants.active is not None:
             setattr(record, discriminator.field, tenants.active)
-        elif discriminator.shared is Shared.NEVER and not tenants.is_empty:
+        elif not tenants.is_empty:
             raise TenantRequired(
                 f"{type(record).__name__} is written to the active tenant and several are "
                 "selected with none active — name the one it goes to (tenant_id)"
@@ -163,7 +186,7 @@ class TenantFilter(DataFilter):
         its id, so nothing stored is told. Refused for any other reason — a rule of the
         project's own, a record of no tenant — it is answered as missing, never told apart from
         one that does not exist."""
-        discriminator = self.discriminators.of(type(record))
+        discriminator = self._partitioning(type(record)).of(type(record))
         named = None if discriminator is None else getattr(record, discriminator.field, None)
         tenants = TenantContext.of(use_context())
         if named and discriminator is not None and discriminator.criteria is None:

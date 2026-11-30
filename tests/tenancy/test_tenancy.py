@@ -8,6 +8,8 @@ declared — `Invoice` by the `TenantOwnedMixin` recipe, `Order` and `Branch` by
 other.
 """
 
+import contextvars
+import threading
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -508,6 +510,63 @@ def test_a_shared_record_edited_inside_a_tenant_stays_everyone_s(tenancy, store)
         found.name = "renamed"
         store.save(found)
     assert store.get(Product, shared.id).tenant_id is None  # type: ignore[union-attr]
+
+
+def test_a_record_is_never_made_everyone_s_because_no_tenant_was_active(tenancy, store):
+    """Several tenants selected and none active: a new record of an aggregate whose empty tenant
+    is shared goes nowhere by accident — `TenantRequired`, as for any other. Everyone's is the
+    code's decision, written across tenants."""
+    with tenancy.with_tenants(["acme", "globex"]), tenancy.isolated():
+        with pytest.raises(TenantRequired):
+            store.save(Product(name="widget"))
+    with tenancy.without_tenant(reason="a product every tenant sells"):
+        store.save(Product(name="everyone's"))
+
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        assert [one.name for one in store.fetch_all(Product).items] == ["everyone's"]
+
+
+def test_blocks_entered_and_left_leave_the_context_as_they_found_it(tenancy):
+    """A long-lived thread — a worker, a cron's loop — enters blocks for as long as it lives:
+    each one left leaves nothing behind."""
+    with tenancy.with_tenant("acme"):
+        with tenancy.isolated():
+            pass
+        before = len(contextvars.copy_context())
+        for _ in range(200):
+            with tenancy.isolated(), tenancy.required():
+                with tenancy.without_tenant(reason="a consolidated report"):
+                    pass
+        assert len(contextvars.copy_context()) == before
+
+
+def test_one_door_entered_by_concurrent_requests_leaves_each_its_own_block(tenancy, store):
+    """A door built once and shared — a module's `isolated = tenancy.isolated()` — is entered by
+    two requests at once, each in its tenant: each reads its own and leaves its own block."""
+    store.add(Order(tenant_id="acme", code="A"))
+    store.add(Order(tenant_id="globex", code="G"))
+    isolated = tenancy.isolated()
+    both_inside = threading.Barrier(2, timeout=5)
+    read: dict[str, list[str]] = {}
+
+    def request(tenant: str) -> None:
+        with tenancy.with_tenant(tenant), isolated:
+            both_inside.wait()
+            read[tenant] = [one.code for one in store.fetch_all(Order).items]
+        read[f"{tenant}, left"] = sorted(one.code for one in store.fetch_all(Order).items)
+
+    requests = [threading.Thread(target=request, args=(one,)) for one in ("acme", "globex")]
+    for one in requests:
+        one.start()
+    for one in requests:
+        one.join(timeout=10)
+
+    assert read == {
+        "acme": ["A"],
+        "globex": ["G"],
+        "acme, left": ["A", "G"],
+        "globex, left": ["A", "G"],
+    }
 
 
 class CountingMemberships(InMemoryMemberships):
