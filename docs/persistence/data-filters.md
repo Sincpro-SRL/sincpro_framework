@@ -30,6 +30,8 @@ class OnlyPublished(DataFilter):
 | `write_criteria(aggregate)` | what a record written must answer and what a write by criteria reaches — `criteria` by default; narrower for a filter that reads wider than it lets write (a catalog every tenant reads and none writes) |
 | `immutable(aggregate)` | the fields a stored record keeps — none by default; tenancy answers the tenant field |
 | `refusal_of_change(aggregate, field)` | what changing one of them raises — `ProgrammingError` by default |
+| `references(record)` | what a record points at that must be within reach — each a `Reach(field, aggregate, ids, criteria)`; none by default; tenancy answers every `EntityID[X]` of a partitioned `X` |
+| `refusal_of_reference(record, reach, missing)` | what pointing out of reach raises — an `InvalidValue` on the field by default |
 
 ## How it is used
 
@@ -66,7 +68,10 @@ Every flush stamps the new records and refuses one outside a filter that guards 
 whichever door the write took, and a stored record whose immutable field changed — the value it
 had read from SQLAlchemy's history of the record. A bulk `update`/`delete`, `update_all`,
 `remove_all` and an upsert reach only what the filters let write, and `update_all` setting an
-immutable field is refused. The fingerprint of a read — what a query cache keys by — includes the
+immutable field is refused. What a write points at is taken under the filters of its block and
+judged when the transaction commits — one read per aggregate, as a deferred foreign key: a record
+and the one it names are written in either order, and a refusal leaves the commit undone. The
+store in memory judges a write outside a unit of work at once, its own batch counting as held. The fingerprint of a read — what a query cache keys by — includes the
 filters with the request's values.
 
 ## Edges

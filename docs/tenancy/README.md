@@ -46,10 +46,12 @@ tenancy = Tenancy(catalog=catalog, hierarchy=True)
 | | `cross_tenant=` | who may work in any tenant — auth's answer | nobody |
 | | `hierarchy=` | a company's branches selected with it | off |
 | | `shared=` | whether an empty tenant is everyone's, for what is declared without saying | `Shared.NEVER` |
+| | `publisher=` | where what happened to a tenant is told — added, its status changed, entered by support | nothing is told |
 | `tenancy.on(bus, ...)` | `when_undeclared=` | what a use case that declares nothing gets | `WhenUndeclared.ISOLATE` |
 | `tenancy.discriminator(X, ...)` | `field=`, `shared=`, `criteria=` | the field that partitions `X`, whether empty is everyone's — written by every tenant (`WHEN_EMPTY`) or by none (`READ_ONLY_WHEN_EMPTY`) —, a rule of your own | `tenant_id`, `Shared.NEVER` |
 | | `read_by_branches=` | a company's records read in the branches under it, written only by it | off |
 | | `mutable=` | a stored record may change tenant inside an isolation selecting both | off — it moves only across tenants |
+| | `refers_across=` | the fields that may name another tenant's record — an inter-company link | none: every `EntityID[X]` of a partitioned `X` names a record its tenant reaches |
 | `tenancy.shared(X)` | — | `X` is read by every tenant, though it, or a class it inherits, holds a tenant field | — |
 | `@tenancy.isolated(...)` | `when_missing=` | what an isolated use case does with no tenant | `WhenMissing.RAISE` |
 | `@tenancy.each_tenant(...)` · `each(...)` | `concurrency=`, `status=` | how many tenants at once, which tenants of the catalog | `1`, `ACTIVE` |
@@ -271,6 +273,21 @@ What a read sees and what a write may reach are each the filter's: a write by cr
 (`update_all`, `remove_all`, an upsert) reaches only what the execution may write, so a tenant's
 `update_all` never touches a read-only catalog's rows nor its company's from a branch.
 
+**A record points only at what its tenant reaches.** Every `EntityID[X]` a record of a tenant
+holds — `customer_id: EntityID[Customer]`, a list of them —, when `X` is partitioned too, names a
+record that tenant reads: its own, a shared one, its company's when `X` is `read_by_branches`.
+Derived from the type, nothing to declare — Odoo's `check_company`. An id out of reach is an
+`InvalidValue` on that field, the same whether the record lives in another tenant or nowhere. It
+is judged when the transaction commits, as a deferred foreign key is: an invoice and the customer
+it names are saved in either order, in one save or two of one unit of work, and a unit that points
+out of reach writes nothing. A stored record is judged on the references it changes, so an old
+record that points across tenants still takes an edit of anything else. An inter-company link is
+declared where tenancy is configured:
+
+```python
+tenancy.discriminator(Purchase, refers_across=["source_sale_id"])   # globex's purchase names acme's sale
+```
+
 ## A resource per tenant — the silo and the bridge
 
 ```python
@@ -387,8 +404,23 @@ billing.add_dependency("storage", tenancy.per_tenant(storage_of).routed())
 
 ### Setting a tenant up, taking it down
 
+What happens to a tenant is told to `Tenancy(publisher=...)` — the framework's `Publisher`, or
+anything with `publish(event)` —, when the built-in `PutTenant` or `self.tenancy.put_tenant(...)`
+writes it:
+
+| Event | When | Carries |
+|---|---|---|
+| `TenantAdded` (`tenancy.tenant.v1.added`) | a tenant the catalog did not hold is written | `entity_id`, `status`, `parent` |
+| `TenantStatusChanged` (`tenancy.tenant.v1.status_changed`) | its status moved — set up, suspended, reactivated, offboarded | `entity_id`, `previous`, `status` |
+| `TenantEnteredAcross` (`tenancy.tenant.v1.entered_across`) | a caller worked in tenants it is no member of, let in by `cross_tenant` | `tenants`, `actor` |
+
+Each carries who did it (`actor`) and the flow it belongs to (`correlation_id`); a publisher that
+fails never undoes what was written — the event is logged whole. Two puts at once may tell one
+change twice: a listener is idempotent. The catalog's port written by hand (`catalog.put`) tells
+nobody.
+
 ```python
-catalog.put(Tenant("newco", status=TenantStatus.PROVISIONING, placement={"url": url}))
+tenancy.put_tenant(Tenant("newco", status=TenantStatus.PROVISIONING, placement={"url": url}))
 
 @billing.app_service(CommandProvision)
 @tenancy.each_tenant(status=TenantStatus.PROVISIONING)
@@ -396,7 +428,7 @@ class Provision(ApplicationService):              # every tenant being set up
     def execute(self, dto: CommandProvision) -> None:
         migrate(repositories.current.database)     # its database, before it is served
         seed(self.repository)
-        self.tenancy.catalog.put(replace(self.tenancy.tenant(), status=TenantStatus.ACTIVE))
+        self.tenancy.put_tenant(replace(self.tenancy.tenant(), status=TenantStatus.ACTIVE))
 
 with tenancy.with_tenant("oldco", status=TenantStatus.OFFBOARDED):
     export(repositories.current)                   # a tenant no caller reaches any more
@@ -472,6 +504,8 @@ also holds there.
 | **Only a new record is stamped** | editing a shared record inside a tenant never moves it |
 | **A stored record keeps its tenant** | moved across tenants, or declared `mutable=True`; `update_all` setting the tenant is refused |
 | **A tenant read from the request is the caller's word** | `with_tenant(dto.company, validated=True)` judges it as an entrance does; without it, what the code names is the code's decision |
+| **A record points only at what its tenant reaches** | every `EntityID[X]` of a partitioned `X`, judged at the commit; an inter-company link is declared (`refers_across`) |
+| **Support is recorded** | a caller let into a tenant it is no member of by `cross_tenant` is logged and told (`TenantEnteredAcross`) with who it was |
 | **Everyone's is written on purpose** | a new record with several tenants selected and none active is `TenantRequired` — an aggregate shared when empty too; a record of no tenant is written across tenants (`without_tenant`) or with `WhenMissing.SHARED` and no tenant named |
 | **Every context's declarations hold in one execution** | an isolation carries the discriminators of each bounded context it passes through: what any of them partitions is narrowed, whichever context's use case reads it |
 | **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other — told once, until `discriminator` or `shared` says which |
@@ -495,7 +529,8 @@ also holds there.
 
 ## Built-in use cases
 
-Optional — the same is done by hand with `self.tenancy.catalog` and `self.tenancy.memberships`.
+Optional — the same is done by hand with `self.tenancy.put_tenant(...)`, `self.tenancy.catalog`
+and `self.tenancy.memberships`.
 
 ```python
 class QueryMyTenants(GetTenantContext): ...
@@ -553,6 +588,10 @@ caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheri
   crossing with its reason, or the aggregate is declared `mutable=True`.
 - **A platform's catalog declared `Shared.WHEN_EMPTY`.** Every tenant may then change it:
   `Shared.READ_ONLY_WHEN_EMPTY` is read by all and written by none.
+- **An inter-company link left undeclared.** Globex's purchase naming acme's sale is refused as a
+  reference out of reach: `tenancy.discriminator(Purchase, refers_across=["source_sale_id"])`.
+- **`catalog.put` by hand, expecting a provisioning to start.** The port tells nobody:
+  `self.tenancy.put_tenant(...)`, or the built-in `PutTenant`.
 - **`without_tenant` to "fix" a `TenantRequired`.** It reads every tenant; name the tenant, or use
   `when_missing=WhenMissing.SHARED` for what is public.
 - **Stepping out everywhere.** A crossing per use case is a bus with no isolation; `ISOLATE` with a
