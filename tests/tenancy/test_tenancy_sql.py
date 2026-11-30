@@ -262,3 +262,21 @@ def test_a_name_is_never_two_records_inside_a_tenant(repository):
         )
         found = repository.fetch_all(TenancyExternalKey, named).items
     assert [one.entity_id for one in found] == ["new"]
+
+
+def test_an_isolation_carries_what_every_bounded_context_partitions(repository):
+    """Two contexts over one database, each declaring its own aggregate: the inner isolation
+    keeps narrowing what the outer one partitions, every door of the database alike."""
+    accounting = Tenancy()
+    accounting.discriminator(Account)
+    plans = Tenancy()
+    plans.discriminator(Plan)
+    for tenant in ("acme", "globex"):
+        with tenancy.with_tenant(tenant), tenancy.isolated():
+            repository.save([Account(code="1001"), Plan(name=f"{tenant} plan")])
+
+    with accounting.with_tenant("acme"), accounting.isolated(), plans.isolated():
+        assert repository.count(Plan, Criteria()).value == 1
+        assert repository.count(Account, Criteria()).value == 1
+        with repository.context() as unit:
+            assert unit.session.scalar(select(func.count()).select_from(Account)) == 1
