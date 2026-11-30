@@ -282,11 +282,13 @@ def test_5_shared_reads_only_the_shared_without_a_tenant(bus, tenancy, store):
 
 
 # 6 — what is not mine is not found ---------------------------------------------------------
-def test_6_writing_a_record_of_another_tenant_is_not_found(tenancy, store):
+def test_6_writing_a_record_of_another_tenant_is_refused_and_it_stays_unseen(tenancy, store):
+    """Refused for what the record names — the same whether or not it is stored, so nothing
+    stored is told — and never found by id."""
     theirs = Invoice(total=Decimal(1), tenant_id="globex")
     store.add(theirs)
     with tenancy.with_tenant("acme"), tenancy.isolated():
-        with pytest.raises(AggregateNotFound):
+        with pytest.raises(TenantNotAllowed, match="written to the tenant 'globex'"):
             store.save(theirs)
         assert store.get(Invoice, theirs.id) is None
 

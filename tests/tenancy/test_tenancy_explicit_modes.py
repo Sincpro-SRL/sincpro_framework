@@ -19,7 +19,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import EntrypointKind
+from sincpro_framework.context import EntrypointKind, InMemoryContexts, use_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
 from sincpro_framework.ddd.criteria import Criteria
@@ -255,6 +255,100 @@ def test_ignore_runs_as_written_and_says_nothing(tenancy, store):
     assert told(logs, UNDECIDED) == []
 
 
+# --- what the bus does stays out of the way ---------------------------------------------------
+class CommandRemember(DataTransferObject):
+    pass
+
+
+class QueryRemembered(DataTransferObject):
+    pass
+
+
+class ResponseRemembered(DataTransferObject):
+    value: str | None = None
+
+
+@pytest.mark.parametrize(
+    "mode", [WhenUndeclared.WARN, WhenUndeclared.ISOLATE, WhenUndeclared.IGNORE]
+)
+def test_a_write_to_the_context_as_a_mapping_lands_on_the_call_s_scope(tenancy, store, mode):
+    """`use_context()["k"] = v` means "for the whole call": whatever the bus does with a use case
+    — watched, isolated, declared — what it writes reaches the next use case of the call."""
+    bus = billing(tenancy, store, mode)
+
+    @bus.feature(CommandRemember)
+    @tenancy.isolated
+    class Remember(Feature):
+        def execute(self, dto: CommandRemember) -> None:
+            use_context()["remembered"] = "isolated"
+
+    @bus.feature(QueryRemembered)
+    class Remembered(Feature):
+        def execute(self, dto: QueryRemembered) -> ResponseRemembered:
+            found = use_context().get("remembered")
+            use_context()["remembered"] = f"{found}+undeclared"
+            return ResponseRemembered(value=found)
+
+    with bus.context({"tenant_id": "acme"}):
+        bus(CommandRemember())
+        assert bus(QueryRemembered(), ResponseRemembered).value == "isolated"
+        assert use_context().get("remembered") == "isolated+undeclared"
+
+
+class CountingContexts(InMemoryContexts):
+    def __init__(self) -> None:
+        super().__init__()
+        self.saves = 0
+
+    def save(self, key, values, ttl=None):  # noqa: ANN001
+        self.saves += 1
+        return super().save(key, values, ttl)
+
+
+def _saves_per_execution(with_tenancy: bool) -> int:
+    contexts = CountingContexts()
+    bus = UseFramework(f"explicit-saves-{with_tenancy}", log_after_execution=False)
+    bus.store_context_in(contexts)
+    if with_tenancy:
+        tenancy = Tenancy()
+        tenancy.discriminator(Invoice)
+        tenancy.on(bus)
+
+    @bus.feature(QueryCurrencies)
+    class Ping(Feature):
+        def execute(self, dto: QueryCurrencies) -> ResponseCount:
+            return ResponseCount(value=0)
+
+    with bus.context({"tenant_id": "acme"}):
+        bus(QueryCurrencies())
+        before = contexts.saves
+        bus(QueryCurrencies())
+        return contexts.saves - before
+
+
+def test_tenancy_adds_no_write_to_a_shared_context_store():
+    assert _saves_per_execution(with_tenancy=True) == _saves_per_execution(with_tenancy=False)
+
+
+class QueryByHandThenUndeclared(DataTransferObject):
+    pass
+
+
+def test_a_condition_written_by_hand_speaks_for_its_own_execution_only(tenancy, store):
+    bus = billing(tenancy, store)
+
+    @bus.app_service(QueryByHandThenUndeclared)
+    class ByHandThenUndeclared(ApplicationService):
+        def execute(self, dto: QueryByHandThenUndeclared) -> ResponseCount:
+            self.tenancy.criteria(Invoice, Criteria())
+            return self.feature_bus.execute(QueryInvoices(), ResponseCount)
+
+    with capture_logs() as logs:
+        assert _count(bus, QueryByHandThenUndeclared(), {"tenant_id": "acme"}) == 2
+
+    assert [one["use_case"] for one in told(logs, UNDECIDED)] == ["explicit-billing.Invoices"]
+
+
 # --- adding an entity -------------------------------------------------------------------------
 def test_an_entity_with_a_tenant_field_nobody_declared_is_told_once_and_shared_silences_it(
     store,
@@ -277,18 +371,30 @@ def test_an_entity_with_a_tenant_field_nobody_declared_is_told_once_and_shared_s
     assert told(logs, UNDECLARED_FIELD) == []
 
 
-# --- a record created in another tenant -------------------------------------------------------
-def test_a_record_created_in_another_tenant_is_refused_for_what_it_is(tenancy, store):
+# --- a record that names another tenant -------------------------------------------------------
+def test_a_record_that_names_another_tenant_is_refused_for_what_it_names(tenancy, store):
     with tenancy.with_tenant("acme"), tenancy.isolated():
-        with pytest.raises(TenantNotAllowed, match="created in the tenant 'globex'"):
+        with pytest.raises(TenantNotAllowed, match="written to the tenant 'globex'"):
             store.save(Invoice(tenant_id="globex"))
 
 
-def test_another_tenant_s_stored_record_stays_not_found(tenancy, store):
+def test_the_refusal_is_the_same_whether_or_not_another_tenant_holds_the_id(tenancy, store):
+    """Nothing stored is told: a record naming globex is refused alike for an id globex holds
+    and for one nobody holds."""
     theirs = next(one for one in store.fetch_all(Invoice).items if one.tenant_id == "globex")
     with tenancy.with_tenant("acme"), tenancy.isolated():
+        for probe in (Invoice(id=theirs.id, tenant_id="globex"), Invoice(tenant_id="globex")):
+            with pytest.raises(TenantNotAllowed):
+                store.save(probe)
+        assert store.get(Invoice, theirs.id) is None
+
+
+def test_another_tenant_s_record_is_never_found_by_id(tenancy, store):
+    theirs = next(one for one in store.fetch_all(Invoice).items if one.tenant_id == "globex")
+    with tenancy.with_tenant("acme"), tenancy.isolated():
+        assert store.get(Invoice, theirs.id) is None
         with pytest.raises(AggregateNotFound):
-            store.save(theirs)
+            store.save(Invoice(id=theirs.id))
 
 
 # --- setting a tenant up, taking it down ------------------------------------------------------

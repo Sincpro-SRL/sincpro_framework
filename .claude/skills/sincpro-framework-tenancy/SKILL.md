@@ -12,7 +12,7 @@ says who may run a use case; tenancy says which rows any use case may touch.
 ## Setup — once, in infrastructure/
 
 ```python
-from sincpro_framework.tenancy import Tenancy, WhenMissing
+from sincpro_framework.tenancy import Tenancy, WhenMissing, WhenUndeclared
 
 tenancy = Tenancy(memberships=..., catalog=..., cross_tenant=lambda: auth.allows(P.SUPPORT))
 tenancy.discriminator(Invoice, field="company_id")   # declared — never by convention
@@ -76,8 +76,8 @@ commits on its own, so never inside a unit of work that holds the rows they writ
 
 Recipes (`docs/tenancy/README.md#recipes`): a cron per company (`@tenancy.each_tenant` on the use
 case the cron calls once); an event with its company (`tenant_id` on the event; a queue of the
-system's own services: `QueueOptions(trust_context=True)`, else a message with no user is
-refused); numbers per company (`DatabaseNumbering(..., owned_by=[ContextKey.TENANT_ID])`); files
+system's own services: `QueueOptions(trust_context=True)` for messages nobody signed, else a
+message with no user is refused — a signed one is always judged by its identity); numbers per company (`DatabaseNumbering(..., owned_by=[ContextKey.TENANT_ID])`); files
 per company (`per_tenant(lambda t: ObjectStorage(S3CompatibleObjectStore(..., prefix=f"{t.id}/"), secret))`);
 provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`).
 
@@ -91,8 +91,8 @@ provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`).
   silence the log about a `tenant_id` nobody declared); a crossing is `without_tenant(reason=)`.
   A bus where most use cases cross has no isolation: `ISOLATE` plus a few declared crossings.
 - **The tenant travels, the isolation does not.** Each bus declares its own.
-- **Another tenant's stored record is not found** (`AggregateNotFound`), never "forbidden"; a
-  record *created* in another tenant is `TenantNotAllowed`.
+- **Another tenant's record is never found by id**; a record that *names* another tenant is
+  `TenantNotAllowed` on save — judged by its own field, stored or not, so nothing stored is told.
 - **Tables**: `*tenant_columns()`, `unique_per_tenant("number")`, `tenant_foreign_key(...)`.
 - **Never `without_tenant` to silence `TenantRequired`**: name the tenant, or
   `when_missing=WhenMissing.SHARED` for what is public.

@@ -30,8 +30,8 @@ from typing import TYPE_CHECKING, Any, overload
 from pydantic import TypeAdapter
 
 from sincpro_framework.context import ContextKey, use_context
-from sincpro_framework.context.domain.level import OWNED_LEVELS
 from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.ddd.repositories.data_filters import DataFilterState
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.discriminator import (
@@ -46,7 +46,7 @@ from sincpro_framework.tenancy.domain.memberships import Memberships
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.services import crossing, fan_out, isolation, switching
 from sincpro_framework.tenancy.services.discrimination import Discriminators
-from sincpro_framework.tenancy.services.isolation import ScopedByHand
+from sincpro_framework.tenancy.services.isolation import UndecidedWatch
 from sincpro_framework.tenancy.services.per_tenant import PerTenant
 from sincpro_framework.tenancy.services.resolution import CrossTenant, Resolution
 from sincpro_framework.tenancy.services.views import IsolatedRepository
@@ -264,16 +264,14 @@ class Tenancy:
 
     # --- isolation ----------------------------------------------------------------------
     @contextmanager
-    def _isolating(
-        self, when_missing: WhenMissing, up_front: bool = True
-    ) -> Generator[TenantContext]:
-        """The isolation use case, with what it does when no tenant is named — over the tenant
-        context validated first, on a bus `on(...)` never reached too. Outside an execution,
-        where resolution writes nothing, the block opens a scope that names it."""
+    def _isolating(self, when_missing: WhenMissing) -> Generator[TenantContext]:
+        """The isolation use case for a block, with what it does when no tenant is named — over
+        the tenant context validated first, on a bus `on(...)` never reached too. Outside an
+        execution, where resolution writes nothing, the block opens a scope that names it."""
         context = use_context()
         tenants = self.resolution.resolved(context)
         if tenants == TenantContext.of(context):
-            with isolation.isolated(self.discriminators, when_missing, up_front) as isolated:
+            with isolation.isolated(self.discriminators, when_missing) as isolated:
                 yield isolated
             return
         named = {
@@ -282,7 +280,7 @@ class Tenancy:
         }
         with (
             context.scoped(named),
-            isolation.isolated(self.discriminators, when_missing, up_front) as isolated,
+            isolation.isolated(self.discriminators, when_missing) as isolated,
         ):
             yield isolated
 
@@ -321,11 +319,9 @@ class Tenancy:
         """
         given = criteria or Criteria()
         scope = self.discriminators.criteria(aggregate, self.tenants, WhenMissing.RAISE)
-        context = use_context()
-        if context.level not in OWNED_LEVELS:
-            held = context.get(ScopedByHand)
-            aggregates = held.aggregates if isinstance(held, ScopedByHand) else frozenset()
-            context.set(ScopedByHand, ScopedByHand(aggregates | {aggregate}))
+        for one in DataFilterState.current().applied:
+            if isinstance(one, UndecidedWatch):
+                one.by_hand.add(aggregate)
         return given if scope is None else scope.merged_with(given)
 
     def repository[R](
@@ -443,7 +439,7 @@ class Tenancy:
         2. Across tenants: the tenant filter off, logged.
         3. A tenant required: refused before it runs when none is active.
         4. Isolated: skipped when it skips and no tenant is named; else isolated.
-        Final: the use case.
+        Final: the use case — what it declared written on its own node, which ends with it.
         """
         if declared.each is not None:
             once = replace(declared, each=None)
@@ -458,15 +454,14 @@ class Tenancy:
             self.each(run_once, concurrency=declared.each, status=declared.status)
             return None
         if declared.across is not None:
-            with crossing.across_tenants(declared.across):
-                return call_next(dto)
+            crossing.cross_execution(declared.across)
+            return call_next(dto)
         if declared.required:
             self.resolution.refuse_without_active(use_context(), self.tenants, name)
         if declared.isolated is not None:
             if isolation.skips(declared.isolated):
                 return None
-            with self._isolating(declared.isolated):
-                return call_next(dto)
+            isolation.isolate_execution(self.discriminators, declared.isolated)
         return call_next(dto)
 
     def _attach(self, bus: "UseFramework", when_undeclared: WhenUndeclared) -> None:
@@ -498,10 +493,14 @@ class Tenancy:
             if when_undeclared is WhenUndeclared.IGNORE or isolation.decided():
                 return call_next(dto)
             if when_undeclared is WhenUndeclared.ISOLATE:
-                with self._isolating(WhenMissing.RAISE, up_front=False):
-                    return call_next(dto)
-            with isolation.watched(self.discriminators, f"{bus.name}.{name}", self._told):
-                return call_next(dto)
+                isolation.isolate_execution(
+                    self.discriminators, WhenMissing.RAISE, up_front=False
+                )
+            else:
+                isolation.watch_execution(
+                    self.discriminators, f"{bus.name}.{name}", self._told
+                )
+            return call_next(dto)
 
         bus.interceptor(sequence=TENANCY_SEQUENCE)(resolve_tenant)
         bus.add_dependency("tenancy", self)

@@ -53,7 +53,7 @@ tenancy = Tenancy(catalog=catalog, hierarchy=True)
 | `@tenancy.each_tenant(...)` · `each(...)` | `concurrency=`, `status=` | how many tenants at once, which tenants of the catalog | `1`, `ACTIVE` |
 | `with_tenant(t, ...)` · `with_tenants(...)` | `branches=`, `status=` | the subtree too, a tenant being set up or taken down | exact, `ACTIVE` |
 | `tenancy.per_tenant(build, ...)` | `max_tenants=`, `close=`, `kind=` | how many resources are held, how one is let go, the class it answers | `256` |
-| `QueueOptions(...)` | `trust_context=` | whether what a message carries is the producer's word | a caller's word |
+| `QueueOptions(...)` | `trust_context=` | whether what a message nobody signed carries is the producer's word | a caller's word |
 | `DatabaseNumbering(...)` · `MemoryNumbering(...)` | `owned_by=` | the context keys that own a series — `[ContextKey.TENANT_ID]` | one series for everybody |
 
 ## What it is
@@ -271,7 +271,7 @@ tenant's resource, never in a circle. The routed stand-in answers `isinstance` f
 class Dunning(ApplicationService):
     def execute(self, dto: CommandDunning) -> None:
         for invoice in self.repository.fetch_all(Invoice, overdue).items:
-            self.publish(InvoiceOverdue(invoice_id=invoice.id))   # goes out as that company's
+            self.publisher.publish(InvoiceOverdue(invoice_id=invoice.id))   # as that company's
 
 @cron_billing.cron("0 2 * * *", timezone="America/La_Paz")
 class NightlyDunning(Cron):
@@ -282,7 +282,10 @@ class NightlyDunning(Cron):
 The cron names no company — it is code, never validated against memberships. A company that
 fails never stops the others; the failures are raised together at the end. When the companies to
 run are the project's to choose — only those with electronic invoicing — the use case does it by
-hand: `self.tenancy.each(run, tenants=[t for t in candidates if invoicing_on(t)])`.
+hand: `self.tenancy.each(run, tenants=[t for t in candidates if invoicing_on(t)])`. The cron
+itself may do it, given `tenancy` as a dependency
+(`cron_billing.add_dependency("tenancy", tenancy)`):
+`self.tenancy.each(lambda: self.billing(CommandDunning()))`.
 
 ### An event with its company
 
@@ -300,16 +303,19 @@ class Book(Feature):
 ```
 
 The message goes out with the event's company and the producer's context. The consumer judges
-it as a caller's word by default: the user it names must be a member of that company — a message
-a cron published names no user, and is refused. A queue only this system's own services write to
-says so once, where its gateway is built:
+it as a caller's word by default: the user it names must be a member of that company, so a
+message a cron published — no user — is refused; and with auth on the consumer, a message nobody
+signed is an unknown caller's, whose company auth drops before tenancy sees it. A queue only this
+system's own services write to says so once, where its gateway is built:
 
 ```python
 QueueGateway(broker, [accounting], options=QueueOptions(trust_context=True))
 ```
 
-Then what a message carries is the producer's word: the consumer works in the company the message
-names, checked only against the catalog — auth on that bus keeps it too.
+Then what a message nobody signed carries is the producer's word: the consumer works in the
+company the message names, checked only against the catalog — auth on that bus keeps it too. A
+message an identity signed is judged by that identity, trusted queue or not: one signed for
+tenant `bo` never acts in another company it carries.
 
 ### Numbers per company
 
@@ -354,7 +360,8 @@ with tenancy.with_tenant("oldco", status=TenantStatus.OFFBOARDED):
 ```
 
 A caller never names a tenant that is not served; the code that sets one up or takes it down
-names its status. Migrating every active tenant's database is `tenancy.each(migrate)`.
+names its status. Migrating every active tenant's database is
+`tenancy.each(lambda: migrate(repositories.current.database))`.
 
 ## A company and its branches
 
@@ -409,12 +416,12 @@ also holds there.
 | **The nearest declaration wins** | an isolated use case calling one `without_tenant` → that one reads every tenant; a crossing one calling an isolated one → that one is isolated |
 | **No declaration inherits, or takes the bus's** | a use case that declares nothing, called inside another, inherits its decision; called alone, it gets `when_undeclared` |
 | **By hand is the same use case** | `self.tenancy.isolated()`, `with_tenant`, `without_tenant`, `each` behave as their decorators do |
-| **The tenant travels; the isolation does not** | another service, a queue, a consumer of events receives `tenant_id`, validated at its entrance — or trusted, when the queue is said to be the system's own; whether it isolates is its own declaration |
+| **The tenant travels; the isolation does not** | another service, a queue, a consumer of events receives `tenant_id`, validated at its entrance — or trusted, when the queue is said to be the system's own and nobody signed the message; whether it isolates is its own declaration |
 | **The caller is judged, the code decides** | a tenant a caller sends — in the context or a header — is validated against its memberships (an anonymous caller names none in the context; the request's own tenant is the catalog's to judge for it); what the code sets is the code's decision |
 | **A caller reaches only what is served** | a tenant provisioning, suspended or offboarded is refused to a caller; the code reaches it by naming its `status` |
 | **A use case that names its own tenants is never refused for the caller's** | `without_tenant` and `each_tenant` run without a tenant the caller may not use — dropped, logged; a use case that works in it is refused |
 | **Validated once per execution, cached never across** | a nested call in the same tenants is not validated again; a member taken out of a tenant, or a tenant suspended, is refused from the next request on; nothing is written before it passed, and outside an execution — a project's own route — it is validated at each read and kept nowhere |
-| **What is mine and what is not** | another tenant's stored record is *not found* — never told apart from one that does not exist; a record created in another tenant is `TenantNotAllowed` |
+| **What is mine and what is not** | another tenant's record is never found by id — the answer a record that does not exist gets; a record that names another tenant is `TenantNotAllowed` on save, judged by its own field, stored or not |
 | **Only a new record is stamped** | editing a shared record inside a tenant never moves it |
 | **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other — told once, until `discriminator` or `shared` says which |
 | **Threads and tasks inherit it** | `ContextExecutor`, `ContextThread`, `aio` copy the context; a bare `threading.Thread` does not |

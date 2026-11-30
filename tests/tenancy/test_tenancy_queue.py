@@ -8,6 +8,8 @@ user — nobody made the request, a clock did. The consumer validates tenants ag
 - `QueueOptions(trust_context=True)`, the message is the producer's word: the consumer works in
   acme, checked only against the catalog — with auth on that bus too, which drops what an
   unsigned caller names.
+- A message an identity signed is judged by that identity, trusted queue or not: one signed for
+  tenant bo never acts in the acme it carries.
 """
 
 import asyncio
@@ -18,7 +20,9 @@ from faststream import Context, StreamMessage
 from faststream.kafka import KafkaBroker, TestKafkaBroker
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, Permission
+from sincpro_framework.auth import AccessControl, HexDigest, Permission
+from sincpro_framework.auth.client import OutgoingRequest, RequestSigner
+from sincpro_framework.auth.server import SignatureProvider
 from sincpro_framework.entrypoints import QueueGateway
 from sincpro_framework.entrypoints.adapters.queue import DEAD_LETTER_KIND, QueueOptions
 from sincpro_framework.entrypoints.entrypoint.decorators import queue
@@ -36,7 +40,26 @@ class Can(Permission):
     DUN = "billing.dun"
 
 
-def dunning(ran: list[str | None], guarded: bool) -> UseFramework:
+SECRET = "whsec-billing"
+
+
+def signed_for(tenant: str) -> AccessControl:
+    """Auth on the consumer: messages signed with billing's secret are `service:billing` of
+    `tenant`, allowed to dun."""
+    return AccessControl[Can](
+        providers=[
+            SignatureProvider(
+                {"2026-11": SECRET},
+                HexDigest("x-signature"),
+                subject="service:billing",
+                tenant=tenant,
+                permissions={Can.DUN},
+            )
+        ]
+    )
+
+
+def dunning(ran: list[str | None], access: AccessControl | None) -> UseFramework:
     bus = UseFramework("tenancy-queue", log_after_execution=False)
     tenancy = Tenancy(
         memberships=InMemoryMemberships({"ana": ["acme"]}),
@@ -51,34 +74,41 @@ def dunning(ran: list[str | None], guarded: bool) -> UseFramework:
         def execute(self, dto: CommandDun) -> None:
             ran.append(self.tenancy.active)
 
-    if guarded:
-        AccessControl[Can]().on(bus)
+    if access is not None:
+        access.on(bus)
     return bus
 
 
-def deliver(options: QueueOptions | None = None, guarded: bool = False) -> tuple[list, list]:
-    """One message published by the cron for acme — no user, no token — and what came of it:
-    what the consumer ran, what was dead-lettered."""
+def deliver(
+    options: QueueOptions | None = None,
+    access: AccessControl | None = None,
+    signed: bool = False,
+) -> tuple[list, list]:
+    """One message published by the cron for acme — no user, signed or not — and what came of
+    it: what the consumer ran, what was dead-lettered."""
     ran: list[str | None] = []
     dead: list[dict[str, str]] = []
     broker = KafkaBroker()
-    QueueGateway(broker, [dunning(ran, guarded)], options=options).build()
+    QueueGateway(broker, [dunning(ran, access)], options=options).build()
 
     @broker.subscriber(f"{CHANNEL}.dlq")
     async def dead_letters(message: StreamMessage[Any] = Context("message")) -> None:
         dead.append(dict(message.headers))
 
     command = CommandDun(customer="c-7")
+    body = command.model_dump_json().encode()
     headers = {
         **Envelope.headers_for(command, source="urn:svc:billing-cron", id="m-1"),
         "sincpro-context": json.dumps({"tenant_id": "acme"}),
     }
+    if signed:
+        headers |= RequestSigner(SECRET, HexDigest("x-signature")).headers_for(
+            OutgoingRequest(url="queue://billing", body=body)
+        )
 
     async def scenario() -> None:
         async with TestKafkaBroker(broker) as connected:
-            await connected.publish(
-                command.model_dump_json().encode(), CHANNEL, headers=headers
-            )
+            await connected.publish(body, CHANNEL, headers=headers)
 
     asyncio.run(scenario())
     return ran, dead
@@ -99,8 +129,19 @@ def test_a_trusted_queue_works_in_the_company_the_message_carries():
 
 
 def test_a_trusted_queue_keeps_the_company_with_auth_on_the_bus():
-    assert deliver(guarded=True)[0] == []
-    assert deliver(QueueOptions(trust_context=True), guarded=True)[0] == ["acme"]
+    assert deliver(access=AccessControl[Can]())[0] == []
+    assert deliver(QueueOptions(trust_context=True), access=AccessControl[Can]())[0] == [
+        "acme"
+    ]
+
+
+def test_a_signed_message_is_judged_by_its_identity_even_on_a_trusted_queue():
+    ran, dead = deliver(
+        QueueOptions(trust_context=True), access=signed_for("bo"), signed=True
+    )
+
+    assert ran == []
+    assert dead[0][DEAD_LETTER_KIND] == "permission_denied"
 
 
 def test_the_refusal_names_the_option_that_fits():
@@ -108,7 +149,7 @@ def test_the_refusal_names_the_option_that_fits():
     from sincpro_framework.tenancy import TenantNotAllowed
 
     ran: list[str | None] = []
-    bus = dunning(ran, guarded=False)
+    bus = dunning(ran, access=None)
     with bus.context({"tenant_id": "acme"}, kind=EntrypointKind.QUEUE):
         try:
             bus(CommandDun(customer="c-7"))

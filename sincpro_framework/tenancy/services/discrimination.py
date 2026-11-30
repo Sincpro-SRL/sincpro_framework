@@ -16,7 +16,7 @@ from sincpro_framework.context import use_context
 from sincpro_framework.ddd.criteria import Any_, Condition, Criteria, Operator
 from sincpro_framework.ddd.exceptions import AggregateNotFound
 from sincpro_framework.ddd.importing import ExternalKey
-from sincpro_framework.ddd.repositories.data_filters import DataFilter, holds_for
+from sincpro_framework.ddd.repositories.data_filters import DataFilter
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy.domain.discriminator import (
     Shared,
@@ -144,21 +144,11 @@ class TenantFilter(DataFilter):
     def stamp(self, record: Any) -> None:
         """Context: a new record with no tenant takes the active one; with several selected and
         none active it is `TenantRequired` — unless an empty tenant is shared, and it stays
-        everyone's. One that names a tenant outside the execution's is `TenantNotAllowed`:
-        a record being created has nothing to hide, unlike another tenant's stored one."""
+        everyone's."""
         discriminator = self.discriminators.of(type(record))
-        if discriminator is None:
+        if discriminator is None or getattr(record, discriminator.field, None):
             return
         tenants = TenantContext.of(use_context())
-        named = getattr(record, discriminator.field, None)
-        if named:
-            scope = self.discriminators.criteria(type(record), tenants, self.when_missing)
-            if scope is not None and not holds_for(record, scope.expression):
-                raise TenantNotAllowed(
-                    f"{type(record).__name__} is created in the tenant {named!r} and this "
-                    f"execution works in {', '.join(tenants.selected) or 'no tenant'}"
-                )
-            return
         if tenants.active is not None:
             setattr(record, discriminator.field, tenants.active)
         elif discriminator.shared is Shared.NEVER and not tenants.is_empty:
@@ -168,8 +158,20 @@ class TenantFilter(DataFilter):
             )
 
     def refusal(self, record: Any) -> Exception:
-        """Context: another tenant's record is answered as missing, never told apart from one
-        that does not exist."""
+        """Context: a record that names a tenant outside the execution's is `TenantNotAllowed` —
+        judged by what the record itself says, the same whether or not anything is stored under
+        its id, so nothing stored is told. Refused for any other reason — a rule of the
+        project's own, a record of no tenant — it is answered as missing, never told apart from
+        one that does not exist."""
+        discriminator = self.discriminators.of(type(record))
+        named = None if discriminator is None else getattr(record, discriminator.field, None)
+        tenants = TenantContext.of(use_context())
+        if named and discriminator is not None and discriminator.criteria is None:
+            if named not in tenants.selected:
+                return TenantNotAllowed(
+                    f"{type(record).__name__} is written to the tenant {named!r} and this "
+                    f"execution works in {', '.join(tenants.selected) or 'no tenant'}"
+                )
         return AggregateNotFound(
             f"{type(record).__name__} {getattr(record, 'id', '')} not found"
         )

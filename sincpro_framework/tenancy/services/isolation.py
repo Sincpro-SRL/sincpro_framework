@@ -1,20 +1,20 @@
 """Isolation — the use case of working inside the tenant context: every read narrowed to the
-selected tenants, every new record stamped with the active one, every write outside answered as
-not found. One use case; a decorator, a block and a repository view are doors to it.
+selected tenants, every new record stamped with the active one, every write outside refused.
+One use case; a decorator, a block and a repository view are doors to it.
 
     with isolated(discriminators, WhenMissing.RAISE):
         repository.search(Invoices)           the tenant's
 
-Context: the tenant filter is applied to the execution, not to a store (`DataFilters.applied`):
-it lives in the execution context, so the nearest scope decides — a block that crosses tenants
-inside it reads them all, one isolated inside that is isolated again —, a nested Feature, a hook,
-a thread or a task handed the context inherit it, and another service never receives it: the
-tenant travels, the isolation is declared where the code runs.
+Context: the tenant filter is applied to the execution, not to a store: it lives in the
+execution context, so the nearest declaration decides — a block that crosses tenants inside it
+reads them all, one isolated inside that is isolated again —, a nested Feature, a hook, a thread
+or a task handed the context inherit it, and another service never receives it: the tenant
+travels, the isolation is declared where the code runs. A whole execution is isolated on its own
+node; a block by hand, in a scope of its own (`DataFilters.applied`).
 """
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from typing import Any
 
 from sincpro_framework.context import use_context
@@ -37,15 +37,6 @@ UNDECIDED_WATCH = "tenant-undecided"
 """The name of the observer `WhenUndeclared.WARN` applies to a use case that declared nothing."""
 
 
-@dataclass(frozen=True)
-class ScopedByHand:
-    """The aggregates an execution read with the tenant's condition written out
-    (`tenancy.criteria`) — a typed key of the execution context: such a read decided by hand.
-    """
-
-    aggregates: frozenset[type] = frozenset()
-
-
 def decided() -> bool:
     """Whether the execution in play already decided about tenants — isolated, or crossing them:
     what a bus isolated by default leaves alone, so a nested use case inherits its caller."""
@@ -61,11 +52,22 @@ def skips(when_missing: WhenMissing) -> bool:
     return when_missing is WhenMissing.SKIP and TenantContext.of(use_context()).is_empty
 
 
+def _refuse_unnamed(tenants: TenantContext, when_missing: WhenMissing) -> None:
+    """`TenantRequired` when no tenant is named — unless what is missing reads the shared; a
+    block cannot skip its body, so `SKIP` reads as `RAISE` here."""
+    if tenants.is_empty and when_missing is not WhenMissing.SHARED:
+        raise TenantRequired(
+            "this work is isolated in a tenant and the execution names none — name one "
+            "(tenant_id), or cross tenants with without_tenant"
+        )
+
+
 class UndecidedWatch(DataFilter):
     """Context: an observer, never a filter — it narrows nothing and refuses nothing. A use case
     that declared nothing and reads, or creates, something partitioned without deciding — no
     isolation, no crossing, no condition written by hand — is logged once per use case and
-    aggregate: the isolation it may have forgotten."""
+    aggregate: the isolation it may have forgotten. One watch per execution, so what one
+    decided by hand never speaks for the use cases it calls."""
 
     name = UNDECIDED_WATCH
     guards_writes = False
@@ -77,14 +79,14 @@ class UndecidedWatch(DataFilter):
         self.use_case = use_case
         self.told = told
         """What was logged already, shared by every execution of the bus."""
+        self.by_hand: set[type] = set()
+        """What this execution read with the tenant's condition written out
+        (`tenancy.criteria`) — decided by hand."""
 
     def _noticed(self, aggregate: type, doing: str) -> None:
-        if (self.use_case, aggregate) in self.told:
+        if (self.use_case, aggregate) in self.told or aggregate in self.by_hand:
             return
         if self.discriminators.of(aggregate) is None or decided():
-            return
-        by_hand = use_context().get(ScopedByHand)
-        if isinstance(by_hand, ScopedByHand) and aggregate in by_hand.aggregates:
             return
         self.told.add((self.use_case, aggregate))
         logger.warning(
@@ -104,33 +106,38 @@ class UndecidedWatch(DataFilter):
         self._noticed(type(record), "created")
 
 
-@contextmanager
-def watched(
+def watch_execution(
     discriminators: Discriminators, use_case: str, told: set[tuple[str, type]]
-) -> Generator[None]:
-    """The block runs as written, `UndecidedWatch` observing it."""
-    with DataFilters.applied(UndecidedWatch(discriminators, use_case, told)):
-        yield
+) -> None:
+    """Context: the execution in play runs as written, `UndecidedWatch` observing it — written
+    on the execution's own node, never a scope of its own: a write to the context as a mapping
+    still lands on the call's scope, and the node ends with the execution."""
+    watch = UndecidedWatch(discriminators, use_case, told)
+    use_context().set(DataFilterState, DataFilterState.current().applying([watch]))
+
+
+def isolate_execution(
+    discriminators: Discriminators,
+    when_missing: WhenMissing = WhenMissing.RAISE,
+    up_front: bool = True,
+) -> None:
+    """Context: the execution in play isolated as a whole, on its own node as `watch_execution`
+    is. Refused `up_front` when it names no tenant; otherwise the first partitioned aggregate
+    it touches with no tenant is what refuses."""
+    context = use_context()
+    if up_front:
+        _refuse_unnamed(TenantContext.of(context), when_missing)
+    isolation = TenantFilter(discriminators, when_missing)
+    context.set(DataFilterState, DataFilterState.current().applying([isolation]))
 
 
 @contextmanager
 def isolated(
-    discriminators: Discriminators,
-    when_missing: WhenMissing = WhenMissing.RAISE,
-    up_front: bool = True,
+    discriminators: Discriminators, when_missing: WhenMissing = WhenMissing.RAISE
 ) -> Generator[TenantContext]:
-    """The block works inside the tenant context.
-
-    1. No tenant named, refused `up_front`: `TenantRequired` — unless what is missing reads the
-       shared; a block cannot skip its body, so `SKIP` reads as `RAISE` here.
-    Final: the tenant filter applied to the execution for the block — without `up_front`, the
-       first partitioned aggregate touched with no tenant is what refuses.
-    """
+    """The block works inside the tenant context — refused before it starts when it names no
+    tenant, unless what is missing reads the shared."""
     tenants = TenantContext.of(use_context())
-    if up_front and tenants.is_empty and when_missing is not WhenMissing.SHARED:
-        raise TenantRequired(
-            "this work is isolated in a tenant and the execution names none — name one "
-            "(tenant_id), or cross tenants with without_tenant"
-        )
+    _refuse_unnamed(tenants, when_missing)
     with DataFilters.applied(TenantFilter(discriminators, when_missing)):
         yield tenants
