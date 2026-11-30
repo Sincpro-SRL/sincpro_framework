@@ -42,6 +42,7 @@ def entered_child(
     owner: ContextBus | None = None,
     kind: EntrypointKind | None = None,
     saved: bool = True,
+    transparent: bool = False,
 ) -> entered:
     """A node under the one in play, in play for the block — saved in the store of the bus above
     it, when that bus shares its context and `saved` is left on.
@@ -55,11 +56,12 @@ def entered_child(
 
     A scope asked for where no entrance opened the flow yet is that flow's entrypoint
     (`ContextNode.child_level`). A node left unsaved still isolates what is written in it; a
-    context handed on from inside carries the nearest saved node above it."""
+    context handed on from inside carries the nearest saved node above it. A `transparent`
+    scope lets a write as a mapping pass to the call's scope above it."""
     parent = current()
     if level is ContextLevel.SCOPE:
         level, kind = parent.child_level(kind)
-    node = ContextNode(level, parent, values, label, owner, kind)
+    node = ContextNode(level, parent, values, label, owner, kind, transparent=transparent)
     return entered(shared(node) if saved else node)
 
 

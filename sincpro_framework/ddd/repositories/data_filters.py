@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
-from sincpro_framework.context import use_context
+from sincpro_framework.context import ContextLevel, context_scopes, use_context
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import (
     Criteria,
@@ -193,9 +193,17 @@ class DataFilters:
                 repository.search(Invoices)          the tenant's
 
         The nearest block decides: one applied inside a block that turned it off is on again.
+        The block is a transparent scope kept in this process: a write to the context as a
+        mapping inside it still lands on the call's scope, and nothing of it is stored.
         """
         state = DataFilterState.current().applying(filters)
-        with use_context().scoped({DataFilterState: state}):
+        with context_scopes.child(
+            ContextLevel.SCOPE,
+            {DataFilterState: state},
+            label="data filters",
+            saved=False,
+            transparent=True,
+        ):
             yield
 
     @staticmethod
@@ -208,7 +216,13 @@ class DataFilters:
                 repository.search(Invoices)          every tenant's
         """
         state = DataFilterState.current().disabling(names)
-        with use_context().scoped({DataFilterState: state}):
+        with context_scopes.child(
+            ContextLevel.SCOPE,
+            {DataFilterState: state},
+            label="data filters",
+            saved=False,
+            transparent=True,
+        ):
             yield
 
     @staticmethod

@@ -28,11 +28,11 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from sincpro_framework.context import ContextKey, said_by_caller
+from sincpro_framework.context import ContextKey, EntrypointKind, said_by_caller
 from sincpro_framework.context.domain.level import OWNED_LEVELS
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.sincpro_logger import logger
-from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog
+from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed, TenantRequired
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
 from sincpro_framework.tenancy.domain.memberships import Memberships
@@ -74,6 +74,8 @@ class Resolution:
         self.cross_tenant = cross_tenant
         self.identifiers = tuple(identifiers)
         self.hierarchy = hierarchy
+        self._told_unvalidated = False
+        """Whether a caller's tenant taken with nothing to validate it was logged already."""
 
     def _active_under(self, root: str) -> list[Tenant]:
         """The active tenants under `root`, reached through active ones only — `root` too: a
@@ -134,16 +136,17 @@ class Resolution:
         return None if member_of is None else frozenset(self.with_branches(member_of))
 
     def _served(
-        self, tenants: TenantContext, known: Mapping[str, Tenant]
+        self, tenants: TenantContext, known: Mapping[str, Tenant], status: TenantStatus
     ) -> dict[str, Tenant]:
         """The catalog's record of each selected tenant — the `known` ones not asked again —,
-        `TenantNotAllowed` for one it does not hold active."""
+        `TenantNotAllowed` for one it does not hold active, or in `status` when the code asks.
+        """
         if self.catalog is None:
             return {}
         records: dict[str, Tenant] = {}
         for one in tenants.selected:
             found = known.get(one) or self.catalog.get(one)
-            if found is None or not found.is_active:
+            if found is None or not (found.is_active or found.status is status):
                 state = "unknown" if found is None else found.status.value
                 raise TenantNotAllowed(f"the tenant {one!r} is {state}")
             records[one] = found
@@ -189,12 +192,24 @@ class Resolution:
             reachable = self.with_branches(member_of)
             outside = [one for one in outside if one not in reachable]
         if outside:
-            who = context.get(ContextKey.USER_ID) or "nobody"
-            raise TenantNotAllowed(f"{who} is no member of {', '.join(outside)}")
+            user = context.get(ContextKey.USER_ID)
+            refused = (
+                f"{user or 'a call with no user'} is not a member of {', '.join(outside)}"
+            )
+            if user is None and context.kind is EntrypointKind.QUEUE:
+                refused += (
+                    " — a queue that carries only this system's own messages takes their "
+                    "tenant as the producer's: QueueOptions(trust_context=True)"
+                )
+            raise TenantNotAllowed(refused)
 
-    def resolved(self, context: Any) -> TenantContext:
+    def resolved(
+        self, context: Any, status: TenantStatus = TenantStatus.ACTIVE
+    ) -> TenantContext:
         """Context: the tenant context of the execution, identified and validated — chosen for
         the caller when it belongs to one tenant only, widened to the branches of what it chose.
+        `status` is a lifecycle state the code accepts besides active (`with_tenant(t,
+        status=...)`); what a caller names is always active.
 
         1. Validated already in this execution, by this subject, for these tenants: answered.
         2. Nothing named: the identifiers, in order — the first that answers a tenant the
@@ -203,7 +218,8 @@ class Resolution:
            request names for nobody is left to the catalog, when there is one.
         4. Nothing named and one membership: that tenant, chosen for the caller.
         5. What the caller chose, with a hierarchy: its active branches selected with it.
-        6. Every selected tenant active in the catalog.
+        6. Every selected tenant active in the catalog — or in `status`.
+        7. A caller's tenant taken with no memberships to validate it: logged once.
         Final: once all of it passed, what was identified, chosen or widened written on the
         execution's node and marked validated for the rest of it — on a node every execution
         shares (the process's, a bus's), answered and never stored.
@@ -232,7 +248,16 @@ class Resolution:
                 by_caller = True
         if by_caller and self.hierarchy:
             tenants = TenantContext(tenants.active, self.with_branches(tenants.selected))
-        records = self._served(tenants, known)
+        records = self._served(
+            tenants, known, status if not by_caller else TenantStatus.ACTIVE
+        )
+        if by_caller and self.memberships is None and not self._told_unvalidated:
+            self._told_unvalidated = True
+            logger.warning(
+                "a tenant named by the caller is taken as it came: nothing validates it",
+                tenant=tenants.active,
+                remedy="Tenancy(memberships=...) says which tenants each caller may name",
+            )
         if context.level not in OWNED_LEVELS:
             if tenants.active != said.active:
                 context.set(ContextKey.TENANT_ID, tenants.active)
@@ -264,10 +289,18 @@ class Resolution:
             )
         raise TenantRequired(f"{use_case} runs in one tenant and this execution names none")
 
+    def validated_record(self, context: Any, tenant: str) -> Tenant | None:
+        """The record of `tenant` this execution validated — in the status it was entered in —,
+        `None` when it validated none."""
+        validated = context.get(Validated)
+        if isinstance(validated, Validated):
+            return validated.records.get(tenant)
+        return None
+
     def record_of(self, context: Any, tenant: str) -> Tenant | None:
         """The catalog's record of `tenant` — the one this execution validated, else the
         catalog's; `None` without a catalog."""
-        validated = context.get(Validated)
-        if isinstance(validated, Validated) and tenant in validated.records:
-            return validated.records[tenant]
-        return None if self.catalog is None else self.catalog.get(tenant)
+        found = self.validated_record(context, tenant)
+        if found is not None or self.catalog is None:
+            return found
+        return self.catalog.get(tenant)

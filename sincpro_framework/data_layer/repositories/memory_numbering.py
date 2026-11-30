@@ -1,6 +1,7 @@
 """`MemoryNumbering`: numbers without gaps held in the process — the `INumbering` of tests and of a
 single process."""
 
+from collections.abc import Sequence
 from threading import Lock
 
 from sincpro_framework.ddd.repositories.numbering import INumbering, refuse_no_count
@@ -10,8 +11,10 @@ from sincpro_framework.ddd.repositories.repository import refuse_writing_in_prev
 class MemoryNumbering(INumbering):
     """Numbers held in the process: for a test, where there is no rollback to give them back."""
 
-    def __init__(self) -> None:
-        """No series yet: each starts at 1 the first time it is taken."""
+    def __init__(self, owned_by: Sequence[str] = ()) -> None:
+        """No series yet: each starts at 1 the first time it is taken; `owned_by` keeps each
+        owner's series apart — `[ContextKey.TENANT_ID]`, one per tenant."""
+        self.owned_by = tuple(owned_by)
         self._last: dict[tuple[str, str], int] = {}
         self._lock = Lock()
 
@@ -27,6 +30,7 @@ class MemoryNumbering(INumbering):
         """
         refuse_writing_in_preview("take")
         refuse_no_count(count)
+        scope = self.scope_of(scope)
         with self._lock:
             last = self._last.get((series, scope), 0) + count
             self._last[(series, scope)] = last

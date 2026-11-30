@@ -414,6 +414,23 @@ log says so: a failure before the invoice is saved leaves a gap. Gapless is the 
 `context()` that saves what carries the number.
 `MemoryNumbering` is the double for a test.
 
+**One series per tenant, said once.** A store that owns its series by the tenant numbers each
+company on its own, and the `scope` a call asks for lives inside it:
+
+```python
+from sincpro_framework.context import ContextKey, use_context
+
+per_company = DatabaseNumbering(database, counters, owned_by=[ContextKey.TENANT_ID])
+
+with repository.context():
+    with use_context().scoped({ContextKey.TENANT_ID: "acme"}):      # the request's tenant
+        assert per_company.next_number("F") == 1
+    with use_context().scoped({ContextKey.TENANT_ID: "globex"}):
+        assert per_company.next_number("F") == 1                    # its own F-1
+```
+
+Nothing owns a series by default: one series for everybody.
+
 ## 9. The passthrough
 
 | Need | Door | What it preserves |

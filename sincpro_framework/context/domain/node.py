@@ -130,7 +130,17 @@ class ContextBus(Protocol):
 class ContextNode:
     """One node: its level, its own values, its parent, and what it is named after."""
 
-    __slots__ = ("level", "parent", "label", "owner", "kind", "execution", "values", "key")
+    __slots__ = (
+        "level",
+        "parent",
+        "label",
+        "owner",
+        "kind",
+        "execution",
+        "values",
+        "key",
+        "transparent",
+    )
 
     def __init__(
         self,
@@ -141,6 +151,7 @@ class ContextNode:
         owner: ContextBus | None = None,
         kind: EntrypointKind | None = None,
         execution: Execution | None = None,
+        transparent: bool = False,
     ) -> None:
         """A node at `level` under `parent`.
 
@@ -154,7 +165,9 @@ class ContextNode:
             ContextNode(ContextLevel.BUS, root, billing_values, owner=billing)
                 ->  `billing_values` itself, read live by every execution of billing
 
-        `key` starts `None`: the node lives in this process until a store saves it.
+        `key` starts `None`: the node lives in this process until a store saves it. A
+        `transparent` scope is never the call's scope: a write as a mapping passes it, to the
+        scope above — a block that only changes how what it calls runs (data filters).
         """
         self.level = level
         self.parent = parent
@@ -167,6 +180,8 @@ class ContextNode:
         self.values = values if isinstance(values, Values) else Values(values)
         self.key: str | None = None
         """Where a store saves this node — `None` when it lives in this process only."""
+        self.transparent = transparent
+        """Whether a write as a mapping passes this scope, to the call's scope above it."""
 
     @property
     def own(self) -> Mapping[Any, Any]:
@@ -272,7 +287,9 @@ class ContextNode:
         """The scope a write to the context as a mapping lands on — the nearest entrypoint or
         scope from this node up, of `owner` when one is named; `None` when there is none."""
         for node in self.chain():
-            if node.level in SCOPES and (owner is None or node.owner is owner):
+            if node.transparent or node.level not in SCOPES:
+                continue
+            if owner is None or node.owner is owner:
                 return node
         return None
 

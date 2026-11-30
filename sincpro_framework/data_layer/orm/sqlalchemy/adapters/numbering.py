@@ -3,6 +3,7 @@ of work that uses them.
 
     counters = numbering_table("numbering", metadata)
     numbering = DatabaseNumbering(database, counters)
+    per_tenant = DatabaseNumbering(database, counters, owned_by=[ContextKey.TENANT_ID])
 
     with repository.context() as unit:
         numbers = numbering.take("F", count=3, scope="branch-1/2026")    range(41, 44)
@@ -20,7 +21,7 @@ carrying it is saved later — a failure between them is a hole. That is allowed
 log; the promise of no gaps holds inside the `context()` that saves the record.
 """
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -46,11 +47,15 @@ WITH_UPSERT: dict[str, Callable[[Table], Any]] = {
 class DatabaseNumbering(INumbering):
     """Gapless numbers from `table`, in the unit of work in play on `database`."""
 
-    def __init__(self, database: Database, table: Table) -> None:
+    def __init__(
+        self, database: Database, table: Table, owned_by: Sequence[str] = ()
+    ) -> None:
         """`table` is the counter table `numbering_table` declares: one row per
-        (series, scope), holding the last number taken."""
+        (series, scope), holding the last number taken; `owned_by` keeps each owner's series
+        apart — `[ContextKey.TENANT_ID]`, one per tenant."""
         self.database = database
         self.table = table
+        self.owned_by = tuple(owned_by)
 
     @contextmanager
     def _session(self) -> Generator[Session]:
@@ -149,6 +154,7 @@ class DatabaseNumbering(INumbering):
         """
         refuse_writing_in_preview("take")
         refuse_no_count(count)
+        scope = self.scope_of(scope)
         with self._session() as session:
             dialect = session.get_bind().dialect.name
             upsert = WITH_UPSERT.get(dialect)

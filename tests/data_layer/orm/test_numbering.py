@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import MetaData
 
 from sincpro_framework import exceptions
+from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.data_layer.orm import DatabaseNumbering, Repository, template_table
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters import numbering as numbering_module
 from sincpro_framework.data_layer.repositories import MemoryNumbering
@@ -122,6 +123,33 @@ def test_the_double_counts_the_same_way():
     assert numbering.take("F", count=2) == range(1, 3)
     assert numbering.next_number("F", scope="other") == 1
     assert numbering.next_number("F") == 3
+
+
+def _taken_in(tenant: str | None, numbering, scope: str = "") -> int:
+    with use_context().scoped({ContextKey.TENANT_ID: tenant}):
+        return numbering.next_number("F", scope=scope)
+
+
+def test_a_series_owned_by_the_tenant_numbers_each_tenant_on_its_own(ledger):
+    """Every company's invoices start at F-1, and a branch's series lives inside its company's;
+    a store that owns nothing keeps one series for everybody, as before."""
+    per_tenant = DatabaseNumbering(ledger.database, counters, owned_by=[ContextKey.TENANT_ID])
+    shared = DatabaseNumbering(ledger.database, counters)
+    with ledger.context():
+        assert _taken_in("acme", per_tenant) == 1
+        assert _taken_in("globex", per_tenant) == 1
+        assert _taken_in("acme", per_tenant) == 2
+        assert _taken_in("acme", per_tenant, scope="branch-1") == 1
+        assert _taken_in(None, per_tenant) == 1
+        assert _taken_in("acme", shared) == 1
+        assert _taken_in("globex", shared) == 2
+
+
+def test_the_double_owns_a_series_the_same_way():
+    numbering = MemoryNumbering(owned_by=[ContextKey.TENANT_ID])
+    assert _taken_in("acme", numbering) == 1
+    assert _taken_in("globex", numbering) == 1
+    assert _taken_in("acme", numbering, scope="branch-1") == 1
 
 
 def test_the_table_is_the_projects_to_declare():

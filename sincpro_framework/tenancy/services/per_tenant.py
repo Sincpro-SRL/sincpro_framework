@@ -117,8 +117,14 @@ class PerTenant[T]:
             logger.exception("closing a tenant's resource failed")
 
     def _record(self, tenant: str) -> Tenant:
-        """The tenant's record — refused when the catalog does not serve it."""
-        record = self._resolution.record_of(use_context(), tenant)
+        """The tenant's record — the one this execution entered, in whichever status the code
+        entered it (setting it up, taking it down); else refused when the catalog does not serve
+        it."""
+        context = use_context()
+        entered = self._resolution.validated_record(context, tenant)
+        if entered is not None:
+            return entered
+        record = self._resolution.record_of(context, tenant)
         if self._resolution.catalog is not None and (record is None or not record.is_active):
             state = "unknown" if record is None else record.status.value
             raise TenantNotAllowed(f"the tenant {tenant!r} is {state}")

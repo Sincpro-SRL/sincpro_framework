@@ -113,7 +113,7 @@ def test_a_request_that_names_its_tenant_for_nobody_is_in_it_when_the_catalog_se
     assert _arrived(bus, {"host": "acme.app.sincpro.com"}).active == "acme"
     with pytest.raises(TenantNotAllowed, match="suspended"):
         _arrived(bus, {"host": "globex.app.sincpro.com"})
-    with pytest.raises(TenantNotAllowed, match="no member"):
+    with pytest.raises(TenantNotAllowed, match="not a member"):
         _arrived(bus, {}, {"tenant_id": "acme"})
 
 

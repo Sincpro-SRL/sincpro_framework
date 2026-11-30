@@ -91,19 +91,23 @@ class WrittenThrough(Values):
         )
 
     def set(self, key: Any, value: Any) -> None:
-        """Written locally, then saved in the store."""
+        """Written locally, then saved in the store — a key under a type stays here, so writing
+        one saves nothing."""
         super().set(key, value)
-        self._saved()
+        if isinstance(key, str):
+            self._saved()
 
     def update(self, values: Mapping[Any, Any]) -> None:
-        """Written locally, then saved in the store."""
+        """Written locally, then saved in the store when a key of text is among them."""
         super().update(values)
-        self._saved()
+        if any(isinstance(key, str) for key in values):
+            self._saved()
 
     def unset(self, key: Any) -> None:
-        """Taken away locally, then saved in the store."""
+        """Taken away locally, then saved in the store — a key under a type was never there."""
         super().unset(key)
-        self._saved()
+        if isinstance(key, str):
+            self._saved()
 
     def replace(self, values: Mapping[Any, Any]) -> None:
         """Replaced locally, then saved in the store."""

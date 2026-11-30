@@ -14,24 +14,29 @@ from typing import Any
 from sincpro_framework.context import ContextExecutor
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.tenancy.domain.catalog import TenantStatus
 from sincpro_framework.tenancy.domain.exceptions import TenantRequired
 from sincpro_framework.tenancy.services.resolution import Resolution
 from sincpro_framework.tenancy.services.switching import working_in
 
 
-def tenants_to_run(resolution: Resolution, tenants: Iterable[str] | None) -> list[str]:
-    """The tenants named, or every active one of the catalog."""
+def tenants_to_run(
+    resolution: Resolution, tenants: Iterable[str] | None, status: TenantStatus
+) -> list[str]:
+    """The tenants named, or every one of the catalog in `status`."""
     if tenants is not None:
         return list(tenants)
     if resolution.catalog is None:
         raise TenantRequired(
             "each tenant needs a catalog to list them — Tenancy(catalog=...)"
         )
-    return resolution.catalog.ids()
+    return resolution.catalog.ids(status)
 
 
-def _run_in(resolution: Resolution, run: Callable[[], Any], tenant: str) -> Any:
-    with working_in(resolution, [tenant], tenant):
+def _run_in(
+    resolution: Resolution, run: Callable[[], Any], tenant: str, status: TenantStatus
+) -> Any:
+    with working_in(resolution, [tenant], tenant, status=status):
         return run()
 
 
@@ -47,8 +52,10 @@ def each(
     run: Callable[[], Any],
     tenants: Iterable[str] | None = None,
     concurrency: int = 1,
+    status: TenantStatus = TenantStatus.ACTIVE,
 ) -> dict[str, Any]:
-    """`run` once per tenant, each in its own tenant context; every failure logged as it ends and
+    """`run` once per tenant — the ones named, or the catalog's in `status` —, each in its own
+    tenant context; every failure logged as it ends and
     raised at the end as an `ExceptionGroup`, each noted with its tenant. A `ProgrammingError` is
     the code's, the same in every tenant: no tenant starts after it, and it is raised once the
     ones running ended.
@@ -58,13 +65,13 @@ def each(
     threads handed the context, each tenant in a transaction of its own, outside any the caller
     opened: what the caller's unit locked, they wait for — run them outside it.
     """
-    names = tenants_to_run(resolution, tenants)
+    names = tenants_to_run(resolution, tenants, status)
     answers: dict[str, Any] = {}
     failures: list[Exception] = []
     if concurrency <= 1:
         for one in names:
             try:
-                answers[one] = _run_in(resolution, run, one)
+                answers[one] = _run_in(resolution, run, one, status)
             except ProgrammingError:
                 raise
             except Exception as failure:
@@ -72,7 +79,9 @@ def each(
     else:
         stopped: ProgrammingError | None = None
         with ContextExecutor(max_workers=concurrency) as pool:
-            running = {pool.submit(_run_in, resolution, run, one): one for one in names}
+            running = {
+                pool.submit(_run_in, resolution, run, one, status): one for one in names
+            }
             for ended in as_completed(running):
                 if ended.cancelled():
                     continue

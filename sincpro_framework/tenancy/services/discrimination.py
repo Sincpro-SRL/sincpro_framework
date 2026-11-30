@@ -17,12 +17,13 @@ from sincpro_framework.ddd.criteria import Any_, Condition, Criteria, Operator
 from sincpro_framework.ddd.exceptions import AggregateNotFound
 from sincpro_framework.ddd.importing import ExternalKey
 from sincpro_framework.ddd.repositories.data_filters import DataFilter
+from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy.domain.discriminator import (
     Shared,
     TenantDiscriminator,
     WhenMissing,
 )
-from sincpro_framework.tenancy.domain.exceptions import TenantRequired
+from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed, TenantRequired
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.domain.tenant_owned import TenantOwnedMixin
 
@@ -42,6 +43,35 @@ class Discriminators:
         self._declared: dict[type, TenantDiscriminator | None] = {
             ExternalKey: TenantDiscriminator("scope", Shared.NEVER, empty="")
         }
+        self._examined: set[type] = set()
+        """The undeclared aggregates already looked at for a tenant field."""
+
+    def _tell_undeclared(self, aggregate: type) -> None:
+        """Context: an aggregate with a field named as a discriminator — `tenant_id`, or the
+        field a declared one uses — that nobody declared is read by every tenant. Logged once,
+        so an entity added later never leaks by omission; `shared(X)` says it is meant."""
+        if aggregate in self._examined:
+            return
+        self._examined.add(aggregate)
+        if any(one in self._declared for one in aggregate.__mro__):
+            return
+        names = {"tenant_id"} | {
+            one.field
+            for owner, one in self._declared.items()
+            if one is not None and owner is not ExternalKey
+        }
+        fields = getattr(aggregate, "__dataclass_fields__", None) or getattr(
+            aggregate, "__annotations__", {}
+        )
+        found = sorted(names.intersection(fields))
+        if found:
+            logger.warning(
+                "an aggregate with a tenant field nobody declared, read by every tenant",
+                aggregate=aggregate.__name__,
+                field=found[0],
+                remedy=f"tenancy.discriminator({aggregate.__name__}) to partition it, "
+                f"tenancy.shared({aggregate.__name__}) if every tenant reads it",
+            )
 
     def declare(self, aggregate: type, discriminator: TenantDiscriminator | None) -> None:
         """How `aggregate` — and what inherits it — is partitioned; `None`: every tenant reads
@@ -70,6 +100,7 @@ class Discriminators:
         """
         discriminator = self.of(aggregate)
         if discriminator is None:
+            self._tell_undeclared(aggregate)
             return None
         field = discriminator.field
         empty = (
@@ -127,8 +158,20 @@ class TenantFilter(DataFilter):
             )
 
     def refusal(self, record: Any) -> Exception:
-        """Context: another tenant's record is answered as missing, never told apart from one
-        that does not exist."""
+        """Context: a record that names a tenant outside the execution's is `TenantNotAllowed` —
+        judged by what the record itself says, the same whether or not anything is stored under
+        its id, so nothing stored is told. Refused for any other reason — a rule of the
+        project's own, a record of no tenant — it is answered as missing, never told apart from
+        one that does not exist."""
+        discriminator = self.discriminators.of(type(record))
+        named = None if discriminator is None else getattr(record, discriminator.field, None)
+        tenants = TenantContext.of(use_context())
+        if named and discriminator is not None and discriminator.criteria is None:
+            if named not in tenants.selected:
+                return TenantNotAllowed(
+                    f"{type(record).__name__} is written to the tenant {named!r} and this "
+                    f"execution works in {', '.join(tenants.selected) or 'no tenant'}"
+                )
         return AggregateNotFound(
             f"{type(record).__name__} {getattr(record, 'id', '')} not found"
         )
