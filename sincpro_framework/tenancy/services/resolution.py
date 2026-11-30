@@ -30,10 +30,9 @@ from typing import Any
 
 from sincpro_framework.context import ContextKey, EntrypointKind, said_by_caller
 from sincpro_framework.context.domain.level import OWNED_LEVELS
-from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
-from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed, TenantRequired
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
 from sincpro_framework.tenancy.domain.memberships import Memberships
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
@@ -66,7 +65,7 @@ class Resolution:
         hierarchy: bool = False,
     ) -> None:
         if hierarchy and catalog is None:
-            raise ProgrammingError(
+            raise exceptions.ProgrammingError(
                 "a hierarchy is read from the catalog — Tenancy(catalog=..., hierarchy=True)"
             )
         self.memberships = memberships
@@ -102,7 +101,7 @@ class Resolution:
         """`tenants` and every active branch under them, asked of the catalog — what the code
         asks for by name (`with_tenant(t, branches=True)`), hierarchy on or not."""
         if self.catalog is None:
-            raise ProgrammingError(
+            raise exceptions.ProgrammingError(
                 "branches are read from the catalog — Tenancy(catalog=...)"
             )
         found = list(dict.fromkeys(tenants))
@@ -148,7 +147,7 @@ class Resolution:
             found = known.get(one) or self.catalog.get(one)
             if found is None or not (found.is_active or found.status is status):
                 state = "unknown" if found is None else found.status.value
-                raise TenantNotAllowed(f"the tenant {one!r} is {state}")
+                raise exceptions.TenantNotAllowed(f"the tenant {one!r} is {state}")
             records[one] = found
         return records
 
@@ -201,7 +200,7 @@ class Resolution:
                     " — a queue that carries only this system's own messages takes their "
                     "tenant as the producer's: QueueOptions(trust_context=True)"
                 )
-            raise TenantNotAllowed(refused)
+            raise exceptions.TenantNotAllowed(refused)
 
     def resolved(
         self, context: Any, status: TenantStatus = TenantStatus.ACTIVE
@@ -266,7 +265,7 @@ class Resolution:
             context.set(Validated, Validated(tenants, subject, records))
         return tenants
 
-    def dropped(self, context: Any, refusal: TenantNotAllowed) -> TenantContext:
+    def dropped(self, context: Any, refusal: exceptions.TenantNotAllowed) -> TenantContext:
         """No tenant, for an execution that names its own tenants — across them, once per
         tenant — where the caller named one it may not use: logged, never refused."""
         logger.info("a tenant the caller may not use, dropped", reason=str(refusal))
@@ -275,19 +274,22 @@ class Resolution:
         context.set(Validated, Validated(TenantContext(), context.get(ContextKey.USER_ID)))
         return TenantContext()
 
-    def refuse_without_active(
-        self, context: Any, tenants: TenantContext, use_case: str
-    ) -> None:
-        """`TenantRequired` when no tenant is active — telling a member of several to choose."""
+    def require(self, context: Any, use_case: str) -> TenantContext:
+        """The tenant context of the execution, validated, with a tenant active —
+        `TenantRequired` otherwise, telling a member of several tenants to choose one: what a
+        use case, a block, a tenant's settings and its resources need."""
+        tenants = self.resolved(context)
         if tenants.active is not None:
-            return
+            return tenants
         member_of = self._member_of(context)
         if member_of is not None and len(member_of) > 1:
-            raise TenantRequired(
+            raise exceptions.TenantRequired(
                 f"{use_case} runs in one tenant and you belong to several — choose one "
                 "(tenant_id)"
             )
-        raise TenantRequired(f"{use_case} runs in one tenant and this execution names none")
+        raise exceptions.TenantRequired(
+            f"{use_case} runs in one tenant and this execution names none"
+        )
 
     def validated_record(self, context: Any, tenant: str) -> Tenant | None:
         """The record of `tenant` this execution validated — in the status it was entered in —,

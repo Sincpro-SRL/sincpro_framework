@@ -21,30 +21,34 @@ default) or left alone. Nothing here is required by the rest of the framework, a
 is required here.
 """
 
-from collections.abc import Callable, Generator, Iterable, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable, Iterable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, overload
 
-from pydantic import TypeAdapter
-
-from sincpro_framework.context import ContextKey, use_context
+from sincpro_framework.context import use_context
 from sincpro_framework.ddd.criteria import Criteria
-from sincpro_framework.exceptions import ProgrammingError
+from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
+from sincpro_framework.tenancy.domain.declaration import TenantDeclaration
 from sincpro_framework.tenancy.domain.discriminator import (
     Shared,
     TenantDiscriminator,
     WhenMissing,
     WhenUndeclared,
 )
-from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
 from sincpro_framework.tenancy.domain.memberships import Memberships
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
-from sincpro_framework.tenancy.services import crossing, fan_out, isolation, switching
+from sincpro_framework.tenancy.services import (
+    crossing,
+    fan_out,
+    isolation,
+    switching,
+    tenant_settings,
+)
 from sincpro_framework.tenancy.services.discrimination import Discriminators
+from sincpro_framework.tenancy.services.interception import TenantInterceptor
 from sincpro_framework.tenancy.services.per_tenant import PerTenant
 from sincpro_framework.tenancy.services.resolution import CrossTenant, Resolution
 from sincpro_framework.tenancy.services.views import IsolatedRepository
@@ -55,39 +59,6 @@ if TYPE_CHECKING:
 TENANCY_SEQUENCE = -(10**9) + 1
 """Just inside the guard of auth: the tenant is resolved once the caller is known, and before
 any interceptor of the project's reads it."""
-
-DECLARED = "__sincpro_tenancy__"
-"""The attribute a use case's declaration is held in."""
-
-
-@dataclass(frozen=True)
-class TenantDeclaration:
-    """What a use case declared about tenants."""
-
-    isolated: WhenMissing | None = None
-    required: bool = False
-    across: str | None = None
-    """The reason it works across tenants, when it does."""
-    each: int | None = None
-    """How many tenants at once, when it runs once per tenant."""
-    status: TenantStatus = TenantStatus.ACTIVE
-    """The tenants it runs once for, when it does — setting new ones up, taking old ones down."""
-
-
-def _declare[H](handler: H, **declared: Any) -> H:
-    """Adds to what `handler` declared — its own declaration, over what it inherits. Only a
-    class is declared: an option given in the handler's place is refused with how to name it.
-    """
-    if not isinstance(handler, type):
-        raise ProgrammingError(
-            f"a tenancy declaration decorates a use case class, not {handler!r} — options go by "
-            "name: @tenancy.each_tenant(concurrency=8), "
-            "@tenancy.isolated(when_missing=WhenMissing.SKIP)"
-        )
-    current = getattr(handler, DECLARED, None) or TenantDeclaration()
-    setattr(handler, DECLARED, replace(current, **declared))
-    return handler
-
 
 _entered: ContextVar[tuple[tuple["Door", AbstractContextManager[Any]], ...]] = ContextVar(
     "sincpro_tenancy_entered", default=()
@@ -114,11 +85,11 @@ class Door:
         self._declared = declared
 
     def __call__[H](self, handler: H) -> H:
-        return _declare(handler, **self._declared)
+        return TenantDeclaration.add(handler, **self._declared)
 
     def __enter__(self) -> Any:
         if self._refused_in_a_block is not None:
-            raise ProgrammingError(self._refused_in_a_block)
+            raise exceptions.ProgrammingError(self._refused_in_a_block)
         entered = self._run()
         answered = entered.__enter__()
         _entered.set((*_entered.get(), (self, entered)))
@@ -238,13 +209,7 @@ class Tenancy:
 
             self.tenancy.settings(InvoicingSettings, "invoicing").series   ->  "F-ACME"
         """
-        context = use_context()
-        self.resolution.refuse_without_active(context, self.tenants, "the tenant's settings")
-        tenant = self.tenant()
-        values: Any = dict(tenant.settings) if tenant is not None else {}
-        if section is not None:
-            values = values.get(section) or {}
-        return TypeAdapter(shape).validate_python(values)
+        return tenant_settings.read(self.resolution, shape, section)
 
     def per_tenant[T](
         self,
@@ -266,29 +231,6 @@ class Tenancy:
         return PerTenant(build, self.resolution, max_tenants, close, kind)
 
     # --- isolation ----------------------------------------------------------------------
-    @contextmanager
-    def _isolating(
-        self, when_missing: WhenMissing, up_front: bool = True
-    ) -> Generator[TenantContext]:
-        """The isolation use case, with what it does when no tenant is named — over the tenant
-        context validated first, on a bus `on(...)` never reached too. Outside an execution,
-        where resolution writes nothing, the block opens a scope that names it."""
-        context = use_context()
-        tenants = self.resolution.resolved(context)
-        if tenants == TenantContext.of(context):
-            with isolation.isolated(self.discriminators, when_missing, up_front) as isolated:
-                yield isolated
-            return
-        named = {
-            ContextKey.TENANT_ID: tenants.active,
-            ContextKey.TENANT_IDS: list(tenants.selected),
-        }
-        with (
-            context.scoped(named),
-            isolation.isolated(self.discriminators, when_missing, up_front) as isolated,
-        ):
-            yield isolated
-
     @overload
     def isolated[H: type](self, handler: H) -> H: ...
 
@@ -313,7 +255,11 @@ class Tenancy:
             if when_missing is WhenMissing.SKIP
             else None
         )
-        door = Door(lambda: self._isolating(when_missing), refused, isolated=when_missing)
+        door = Door(
+            lambda: isolation.isolated_in(self.resolution, self.discriminators, when_missing),
+            refused,
+            isolated=when_missing,
+        )
         return door if handler is None else door(handler)
 
     def criteria(self, aggregate: type, criteria: Criteria | None = None) -> Criteria:
@@ -322,28 +268,22 @@ class Tenancy:
         An aggregate not partitioned answers `criteria` as given. The execution counts as having
         decided about `aggregate`: a bus that warns about undecided reads says nothing of it.
         """
-        given = criteria or Criteria()
-        scope = self.discriminators.criteria(aggregate, self.tenants, WhenMissing.RAISE)
-        isolation.decided_by_hand(aggregate)
-        return given if scope is None else scope.merged_with(given)
+        return isolation.tenant_criteria(
+            self.discriminators, self.tenants, aggregate, criteria or Criteria()
+        )
 
     def repository[R](
         self, repository: R, when_missing: WhenMissing = WhenMissing.RAISE
     ) -> R:
         """A view of `repository` whose every call runs isolated; the rest of the use case does
         not. Typed as the repository it wraps."""
-        view = IsolatedRepository(repository, lambda: self._isolating(when_missing))
+        view = IsolatedRepository(
+            repository,
+            lambda: isolation.isolated_in(self.resolution, self.discriminators, when_missing),
+        )
         return view  # type: ignore[return-value]
 
     # --- a tenant required, crossing, switching, every tenant ---------------------------
-    @contextmanager
-    def _requiring(self) -> Generator[TenantContext]:
-        """The use case of a tenant required, for a block."""
-        context = use_context()
-        tenants = self.resolution.resolved(context)
-        self.resolution.refuse_without_active(context, tenants, "this block")
-        yield tenants
-
     @overload
     def required[H: type](self, handler: H) -> H: ...
 
@@ -353,7 +293,10 @@ class Tenancy:
     def required(self, handler: Any = None) -> Any:
         """The use case, or the block, runs only with an active tenant — `TenantRequired` before it
         starts; nothing is filtered."""
-        door = Door(self._requiring, required=True)
+        door = Door(
+            lambda: nullcontext(self.resolution.require(use_context(), "this block")),
+            required=True,
+        )
         return door if handler is None else door(handler)
 
     def without_tenant(self, reason: str) -> Door:
@@ -425,86 +368,24 @@ class Tenancy:
             @tenancy.each_tenant(status=TenantStatus.PROVISIONING)    setting new ones up
         """
         if handler is None:
-            return lambda one: _declare(one, each=concurrency, status=status)
-        return _declare(handler, each=concurrency, status=status)
+            return lambda one: TenantDeclaration.add(one, each=concurrency, status=status)
+        return TenantDeclaration.add(handler, each=concurrency, status=status)
 
     # --- what the bus runs --------------------------------------------------------------
-    def _run(
-        self,
-        declared: TenantDeclaration,
-        name: str,
-        dto: Any,
-        call_next: Callable[[Any], Any],
-    ) -> Any:
-        """One execution, as its use case declared.
-
-        1. Every tenant: once per tenant, each run as the rest declares.
-        2. Across tenants: the tenant filter off, logged.
-        3. A tenant required: refused before it runs when none is active.
-        4. Isolated: skipped when it skips and no tenant is named; else isolated.
-        Final: the use case — no longer watched as its caller is, having declared.
-        """
-        if declared.each is not None:
-            once = replace(declared, each=None)
-
-            def run_once() -> None:
-                if self._run(once, name, dto, call_next) is not None:
-                    raise ProgrammingError(
-                        f"{name} runs once per tenant and answers nothing; collect an answer "
-                        "per tenant with self.tenancy.each(...)"
-                    )
-
-            self.each(run_once, concurrency=declared.each, status=declared.status)
-            return None
-        with isolation.unwatched():
-            if declared.across is not None:
-                with crossing.across_tenants(declared.across):
-                    return call_next(dto)
-            if declared.required:
-                self.resolution.refuse_without_active(use_context(), self.tenants, name)
-            if declared.isolated is not None:
-                if isolation.skips(declared.isolated):
-                    return None
-                with self._isolating(declared.isolated):
-                    return call_next(dto)
-            return call_next(dto)
-
     def _attach(self, bus: "UseFramework", when_undeclared: WhenUndeclared) -> None:
         """What `on(bus)` wires, and every generation of the bus wires again: the interceptor
-        that resolves the tenant and runs what the use case declared, and `self.tenancy`."""
+        that resolves the tenant and runs what each use case declared, and `self.tenancy`."""
+        interceptor = TenantInterceptor(
+            self.resolution, self.discriminators, when_undeclared, self._warned
+        )
 
         def resolve_tenant(dto: Any, call_next: Callable[[Any], Any]) -> Any:
-            """Context: a tenant the caller may not use is refused — unless the use case names
-            its own tenants (across them, once per tenant): then it runs without it.
-
-            1. The tenant context resolved and validated.
-            2. Declared: run as the use case declared (`_run`).
-            3. Undeclared, inside an execution that decided already: it inherits that.
-            Final: undeclared and alone — as the bus says: isolated (refused only when it touches
-            something partitioned with no tenant), watched, or left as written.
-            """
             handler = bus.handler_of(type(dto))
-            declared = getattr(handler, DECLARED, None)
-            context = use_context()
-            try:
-                self.resolution.resolved(context)
-            except TenantNotAllowed as refusal:
-                if declared is None or (declared.across is None and declared.each is None):
-                    raise
-                self.resolution.dropped(context, refusal)
-            name = getattr(handler, "__name__", "the use case")
-            with isolation.extended(self.discriminators):
-                if declared is not None:
-                    return self._run(declared, name, dto, call_next)
-                if when_undeclared is WhenUndeclared.IGNORE or isolation.decided():
-                    return call_next(dto)
-                if when_undeclared is WhenUndeclared.ISOLATE:
-                    with self._isolating(WhenMissing.RAISE, up_front=False):
-                        return call_next(dto)
-                with isolation.watched(
-                    self.discriminators, f"{bus.name}.{name}", self._warned
-                ):
-                    return call_next(dto)
+            return interceptor.intercept(
+                f"{bus.name}.{getattr(handler, '__name__', 'the use case')}",
+                TenantDeclaration.of(handler),
+                lambda: call_next(dto),
+            )
 
         bus.interceptor(sequence=TENANCY_SEQUENCE)(resolve_tenant)
         bus.add_dependency("tenancy", self)

@@ -24,8 +24,8 @@ memory, on a database or in a system of the project's own.
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
+from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.memberships import Memberships
 
@@ -124,7 +124,7 @@ class TenantUseCases(Feature):
         """The catalog of the bus's `Tenancy`."""
         catalog = self.tenancy.catalog
         if catalog is None:
-            raise ProgrammingError(
+            raise exceptions.ProgrammingError(
                 f"{type(self).__name__} reads the tenant catalog and Tenancy has none — "
                 "Tenancy(catalog=...)"
             )
@@ -134,7 +134,7 @@ class TenantUseCases(Feature):
         """The memberships of the bus's `Tenancy`."""
         memberships = self.tenancy.memberships
         if memberships is None:
-            raise ProgrammingError(
+            raise exceptions.ProgrammingError(
                 f"{type(self).__name__} reads the memberships and Tenancy has none — "
                 "Tenancy(memberships=...)"
             )
@@ -198,6 +198,6 @@ class TenantUseCases(Feature):
                 return self.join_tenant(dto)
             case LeaveTenant():
                 return self.leave_tenant(dto)
-        raise ProgrammingError(
+        raise exceptions.ProgrammingError(
             f"{type(self).__name__} answers the use cases of tenancy, not {type(dto).__name__}"
         )

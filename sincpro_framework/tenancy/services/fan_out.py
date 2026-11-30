@@ -12,10 +12,9 @@ from concurrent.futures import as_completed
 from typing import Any
 
 from sincpro_framework.context import ContextExecutor
-from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.catalog import TenantStatus
-from sincpro_framework.tenancy.domain.exceptions import TenantRequired
 from sincpro_framework.tenancy.services.resolution import Resolution
 from sincpro_framework.tenancy.services.switching import working_in
 
@@ -27,7 +26,7 @@ def tenants_to_run(
     if tenants is not None:
         return list(tenants)
     if resolution.catalog is None:
-        raise TenantRequired(
+        raise exceptions.TenantRequired(
             "each tenant needs a catalog to list them — Tenancy(catalog=...)"
         )
     return resolution.catalog.ids(status)
@@ -72,12 +71,12 @@ def each(
         for one in names:
             try:
                 answers[one] = _run_in(resolution, run, one, status)
-            except ProgrammingError:
+            except exceptions.ProgrammingError:
                 raise
             except Exception as failure:
                 failures.append(_noted(failure, one))
     else:
-        stopped: ProgrammingError | None = None
+        stopped: exceptions.ProgrammingError | None = None
         with ContextExecutor(max_workers=concurrency) as pool:
             running = {
                 pool.submit(_run_in, resolution, run, one, status): one for one in names
@@ -87,7 +86,7 @@ def each(
                     continue
                 try:
                     answers[running[ended]] = ended.result()
-                except ProgrammingError as error:
+                except exceptions.ProgrammingError as error:
                     stopped = stopped or error
                     for pending in running:
                         pending.cancel()

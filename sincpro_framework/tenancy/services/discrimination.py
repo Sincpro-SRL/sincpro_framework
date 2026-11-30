@@ -15,16 +15,15 @@ from typing import Any
 
 from sincpro_framework.context import use_context
 from sincpro_framework.ddd.criteria import Any_, Condition, Criteria, Operator
-from sincpro_framework.ddd.exceptions import AggregateNotFound
 from sincpro_framework.ddd.importing import ExternalKey
 from sincpro_framework.ddd.repositories.data_filters import DataFilter
 from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.discriminator import (
     Shared,
     TenantDiscriminator,
     WhenMissing,
 )
-from sincpro_framework.tenancy.domain.exceptions import TenantNotAllowed, TenantRequired
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.domain.tenant_owned import TenantOwnedMixin
 
@@ -112,7 +111,7 @@ class Discriminators:
         if tenants.is_empty:
             if when_missing is WhenMissing.SHARED:
                 return Criteria(selection=empty)
-            raise TenantRequired(
+            raise exceptions.TenantRequired(
                 f"{aggregate.__name__} is partitioned by tenant and this execution names none "
                 "— name one (tenant_id), or read across tenants with without_tenant"
             )
@@ -175,7 +174,7 @@ class TenantFilter(DataFilter):
         if tenants.active is not None:
             setattr(record, discriminator.field, tenants.active)
         elif not tenants.is_empty:
-            raise TenantRequired(
+            raise exceptions.TenantRequired(
                 f"{type(record).__name__} is written to the active tenant and several are "
                 "selected with none active — name the one it goes to (tenant_id)"
             )
@@ -191,10 +190,10 @@ class TenantFilter(DataFilter):
         tenants = TenantContext.of(use_context())
         if named and discriminator is not None and discriminator.criteria is None:
             if named not in tenants.selected:
-                return TenantNotAllowed(
+                return exceptions.TenantNotAllowed(
                     f"{type(record).__name__} is written to the tenant {named!r} and this "
                     f"execution works in {', '.join(tenants.selected) or 'no tenant'}"
                 )
-        return AggregateNotFound(
+        return exceptions.AggregateNotFound(
             f"{type(record).__name__} {getattr(record, 'id', '')} not found"
         )
