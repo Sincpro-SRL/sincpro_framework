@@ -525,6 +525,25 @@ class MemoryRepository(
             if self._row_locks.claim(unit, (type(one), identity_of(one)), skip_locked, nowait)
         ]
 
+    def _held_as(self, aggregate: type) -> list[dict[Any, Any]]:
+        """Everything stored as `aggregate` or as an extension of it: a record is read as the class
+        it was saved as, whoever asks."""
+        return [
+            held
+            for kind, held in self._stored.items()
+            if issubclass(kind, aggregate) and held
+        ] or [self._stored.setdefault(aggregate, {})]
+
+    def _found(self, aggregate: type, criteria: Criteria, ids: set[Any]) -> set[Any]:
+        """Which of `ids` this store holds of `aggregate` answering `criteria` — what a data
+        filter requires within reach of a write."""
+        return {
+            key
+            for held in self._held_as(aggregate)
+            for key, one in held.items()
+            if key in ids and holds_for(one, criteria.expression)
+        }
+
     @contextmanager
     def context(self) -> Generator[Self]:
         """One unit of work: committed when the block ends — a change never saved put back —
@@ -669,15 +688,6 @@ class MemoryRepository(
                 related=pointed_at,
             ),
         )
-
-    def _held_as(self, aggregate: type) -> list[dict[Any, Any]]:
-        """Everything stored as `aggregate` or as an extension of it: a record is read as the class
-        it was saved as, whoever asks."""
-        return [
-            held
-            for kind, held in self._stored.items()
-            if issubclass(kind, aggregate) and held
-        ] or [self._stored.setdefault(aggregate, {})]
 
     def _with_computed(self, record: Any) -> Any:
         """The record with its computed fields set from `python`, which is what a store in memory
@@ -1334,6 +1344,8 @@ class MemoryRepository(
         where, _ = self._filterable(aggregate).accept(criteria.expression)
         return _tree(rows, grouping, criteria, tuple(grouping.group_by), meta, where)
 
+    # ---------------------------------------------------------------- writing
+
     def group_by(
         self, target: type, by: Sequence[str], criteria: Criteria | None = None
     ) -> list[dict[str, Any]]:
@@ -1351,8 +1363,6 @@ class MemoryRepository(
             dict(zip(by, path)) | {"count": bucket.count}
             for path, bucket in _flattened_buckets(buckets)
         ]
-
-    # ---------------------------------------------------------------- writing
 
     def group_by_levels(self, target: type, criteria: Criteria | None = None) -> list[Bucket]:
         """The matches folded as a tree, the way `criteria.grouping` describes it — levels,
@@ -1426,16 +1436,6 @@ class MemoryRepository(
             record.created_by = acting
         if not is_new and hasattr(record, "updated_by"):
             record.updated_by = acting
-
-    def _found(self, aggregate: type, criteria: Criteria, ids: set[Any]) -> set[Any]:
-        """Which of `ids` this store holds of `aggregate` answering `criteria` — what a data
-        filter requires within reach of a write."""
-        return {
-            key
-            for held in self._held_as(aggregate)
-            for key, one in held.items()
-            if key in ids and holds_for(one, criteria.expression)
-        }
 
     def _check_references(self, records: list[Any]) -> None:
         """What the records of a write point at, within reach as their filters require — taken
