@@ -25,10 +25,12 @@ is required here.
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, overload
 
 from sincpro_framework.context import use_context
 from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.tenancy.adapters.support import SupportAccesses
 from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.declaration import TenantDeclaration
@@ -42,6 +44,8 @@ from sincpro_framework.tenancy.domain.discriminator import (
 from sincpro_framework.tenancy.domain.events import EventPublisher
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
 from sincpro_framework.tenancy.domain.memberships import Memberships
+from sincpro_framework.tenancy.domain.sessions import TenantSessions
+from sincpro_framework.tenancy.domain.support import SupportAccess
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.services import (
     crossing,
@@ -49,6 +53,7 @@ from sincpro_framework.tenancy.services import (
     fan_out,
     isolation,
     lifecycle,
+    support_access,
     switching,
     tenant_settings,
 )
@@ -123,6 +128,8 @@ class Tenancy:
     Tenancy(cross_tenant=lambda: auth.allows(P.SUPPORT))   who may work in any tenant
     Tenancy(catalog=..., hierarchy=True)            a company's branches selected with it
     Tenancy(catalog=..., publisher=Publisher(queue))   a tenant's changes and support access told
+    Tenancy(memberships=..., support=SupportAccesses(store))   support let in for a reason, a while
+    Tenancy(memberships=..., sessions=issuer)       a member who leaves is signed out of it
     """
 
     def __init__(
@@ -134,16 +141,22 @@ class Tenancy:
         hierarchy: bool = False,
         shared: Shared = Shared.NEVER,
         publisher: EventPublisher | None = None,
+        support: SupportAccesses | None = None,
+        sessions: TenantSessions | None = None,
     ) -> None:
         """`memberships` says which tenants a subject may name, `catalog` which tenants exist
         and are served; `identifiers` find the tenant when the context names none — the first
         that answers; `cross_tenant` who may work in any tenant, auth's to answer; `hierarchy`
         whether a tenant's branches go with it; `shared` whether an empty tenant is everyone's,
         for what is declared without saying; `publisher` where what happened to a tenant is
-        told — added, its status changed, entered by someone of no membership there."""
+        told — added, its status changed, entered by someone of no membership there; `support`
+        the support accesses that let a caller into a tenant for a reason, until each ends;
+        `sessions` where a member who leaves a tenant is signed out of it — auth's
+        `TokenIssuer`."""
         self.resolution = Resolution(
-            memberships, catalog, cross_tenant, identifiers, hierarchy, publisher
+            memberships, catalog, cross_tenant, identifiers, hierarchy, publisher, support
         )
+        self.sessions = sessions
         self.discriminators = Discriminators(shared, self.resolution.ancestors)
         self._warned: set[tuple[str, type]] = set()
         """The undecided use cases already logged, with the aggregate each touched."""
@@ -166,6 +179,11 @@ class Tenancy:
     def publisher(self) -> EventPublisher | None:
         """Where what happened to a tenant is told."""
         return self.resolution.publisher
+
+    @property
+    def support(self) -> SupportAccesses | None:
+        """The support accesses open now."""
+        return self.resolution.support
 
     # --- configuration ------------------------------------------------------------------
     def discriminator(
@@ -270,6 +288,38 @@ class Tenancy:
                 "Tenancy(catalog=...)"
             )
         return lifecycle.put(catalog, tenant, self.publisher)
+
+    def leave(self, subject: str, tenant: str) -> None:
+        """`subject` taken out of `tenant`: its membership ended and — with `sessions` — its
+        sessions working there signed out at once (`TokenIssuer.revoke_subject(subject,
+        tenant=...)`); its other tenants untouched. The memberships' port written by hand
+        (`memberships.leave`) signs nobody out.
+
+            tenancy.leave("user:ana", "globex")
+        """
+        memberships = self.memberships
+        if memberships is None:
+            raise exceptions.ProgrammingError(
+                "a member leaves the memberships — Tenancy(memberships=...)"
+            )
+        lifecycle.left(memberships, self.sessions, subject, tenant)
+
+    def open_support_access(
+        self, tenant: str, reason: str, lasting: timedelta = timedelta(minutes=30)
+    ) -> SupportAccess:
+        """The caller in play let into `tenant` — of which it is no member — for `reason`, until
+        `lasting` from now: a support agent of the platform entering a customer's tenant to help
+        it. Refused again once it ends or is closed; every execution in it is recorded with the
+        reason (`TenantEnteredAcross`), and `SupportAccessOpened` is told. Who may open one is
+        auth's: guard the use case that calls it.
+
+            self.tenancy.open_support_access("acme", "ticket #4127: the invoice will not print")
+        """
+        return support_access.opened(self.resolution, tenant, reason, lasting)
+
+    def close_support_access(self, tenant: str) -> None:
+        """The caller's support access to `tenant` ended now — `SupportAccessClosed` told."""
+        support_access.closed(self.resolution, tenant)
 
     def per_tenant[T](
         self,

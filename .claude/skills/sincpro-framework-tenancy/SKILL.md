@@ -117,8 +117,17 @@ with `tenants=` and `--every-tenant`) — one tenant that stops never stops the 
   `tenancy.discriminator(Purchase, refers_across=["source_sale_id"])`.
 - **What happened to a tenant is told** to `Tenancy(publisher=...)`: `TenantAdded`,
   `TenantStatusChanged` (provisioning listens), `TenantEnteredAcross` (support let in by
-  `cross_tenant`). Write tenants with `self.tenancy.put_tenant(...)` or the built-in `PutTenant` —
-  `catalog.put` by hand tells nobody.
+  `cross_tenant` or a support access — with its reason and end), `SupportAccessOpened/Closed`.
+  Write tenants with `self.tenancy.put_tenant(...)` or the built-in `PutTenant` — `catalog.put`
+  by hand tells nobody.
+- **Support for one customer, for a while**: `Tenancy(support=SupportAccesses(store))` +
+  `self.tenancy.open_support_access(tenant, reason, lasting=)` (or the built-in
+  `OpenSupportAccess`, guarded by auth): the caller enters that tenant only until it ends;
+  `cross_tenant` is the blanket "any tenant, always".
+- **A member who leaves** is `self.tenancy.leave(subject, tenant)` or `LeaveTenant`: with
+  `Tenancy(sessions=issuer)` its sessions in that tenant are signed out at once
+  (`TokenIssuer.revoke_subject(subject, tenant=)`); a session switches tenant with
+  `issuer.refresh(token, tenant=...)`, checked against `TokenIssuer(memberships=...)`.
 - **The nearest declaration wins; no declaration inherits.** A nested use case runs isolated
   inside an isolated one; alone, it gets the bus's `when_undeclared`. One `Tenancy` per bounded
   context or one shared — both hold: a use case of another context, called inside an isolation,

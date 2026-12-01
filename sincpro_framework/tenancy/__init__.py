@@ -29,7 +29,9 @@ The pieces, each usable alone:
 | `IsolatedRepository` | one repository whose every call runs isolated |
 | `TenantOwnedMixin` | a recipe: an aggregate that declares `tenant_id` |
 | `TenantUseCases` and its DTOs | the built-in use cases: the caller's tenant context, the catalog, the memberships |
-| `TenantAdded`, `TenantStatusChanged`, `TenantEnteredAcross` | what tenancy tells `Tenancy(publisher=...)`: a tenant's lifecycle, support let in by `cross_tenant` |
+| `TenantAdded`, `TenantStatusChanged`, `TenantEnteredAcross` | what tenancy tells `Tenancy(publisher=...)`: a tenant's lifecycle, support let in by `cross_tenant` or a support access |
+| `SupportAccess`, `SupportAccesses` | someone of the platform let into a customer's tenant for a reason, until it ends — and where they are held; `SupportAccessOpened`, `SupportAccessClosed` told |
+| `TenantSessions` | where a member who leaves a tenant is signed out of it — auth's `TokenIssuer` |
 
 A project with a multi-tenancy of its own uses none of it: the execution context carries
 `tenant_id` and `tenant_ids` all the same, and data filters take any rule.
@@ -48,6 +50,7 @@ from sincpro_framework.tenancy.adapters.memory import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
 )
+from sincpro_framework.tenancy.adapters.support import SupportAccesses
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.description import TenancyDescription
 from sincpro_framework.tenancy.domain.discriminator import (
@@ -57,6 +60,8 @@ from sincpro_framework.tenancy.domain.discriminator import (
     WhenUndeclared,
 )
 from sincpro_framework.tenancy.domain.events import (
+    SupportAccessClosed,
+    SupportAccessOpened,
     TenancyEvent,
     TenantAdded,
     TenantEnteredAcross,
@@ -68,17 +73,22 @@ from sincpro_framework.tenancy.domain.exceptions import (
 )
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
 from sincpro_framework.tenancy.domain.memberships import Membership, Memberships
+from sincpro_framework.tenancy.domain.sessions import TenantSessions
+from sincpro_framework.tenancy.domain.support import SupportAccess
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.domain.tenant_owned import TenantOwnedMixin
 from sincpro_framework.tenancy.entrypoint.tenancy import Tenancy
 from sincpro_framework.tenancy.entrypoint.use_cases import (
+    CloseSupportAccess,
     GetTenantContext,
     JoinTenant,
     LeaveTenant,
     ListTenantMembers,
     ListTenants,
+    OpenSupportAccess,
     PutTenant,
     ResponseMembership,
+    ResponseSupportAccess,
     ResponseTenant,
     ResponseTenantContext,
     ResponseTenantMembers,
@@ -100,6 +110,7 @@ __all__ = [
     "BySubdomain",
     "CachedMemberships",
     "CachedTenantCatalog",
+    "CloseSupportAccess",
     "PerTenant",
     "TenantIdentifier",
     "Discriminators",
@@ -108,8 +119,10 @@ __all__ = [
     "LeaveTenant",
     "ListTenantMembers",
     "ListTenants",
+    "OpenSupportAccess",
     "PutTenant",
     "ResponseMembership",
+    "ResponseSupportAccess",
     "ResponseTenant",
     "ResponseTenantContext",
     "ResponseTenantMembers",
@@ -123,6 +136,10 @@ __all__ = [
     "MembershipRoles",
     "Memberships",
     "Shared",
+    "SupportAccess",
+    "SupportAccessClosed",
+    "SupportAccessOpened",
+    "SupportAccesses",
     "TENANT_FILTER",
     "Tenancy",
     "TenancyDescription",
@@ -136,6 +153,7 @@ __all__ = [
     "TenantNotAllowed",
     "TenantOwnedMixin",
     "TenantRequired",
+    "TenantSessions",
     "TenancyEvent",
     "TenantStatus",
     "TenantStatusChanged",

@@ -9,6 +9,8 @@ one.
         ->  TenantStatusChanged(entity_id="newco", previous=PROVISIONING, status=ACTIVE)
     a support identity entering acme through cross_tenant
         ->  TenantEnteredAcross(entity_id="acme", tenants=["acme"], actor="user:support-1")
+    tenancy.open_support_access("acme", "ticket #4127", lasting=timedelta(minutes=30))
+        ->  SupportAccessOpened(entity_id="acme", reason="ticket #4127", until=…)
 
 Context: every event names the tenant it is about in `entity_id` (`entity_type` `tenancy.tenant`)
 — never in a `tenant_id` of its own, which a partitioned event base would read as the tenant
@@ -17,6 +19,7 @@ depend on them. A listener is idempotent: two puts at once may tell one change t
 """
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Protocol
 
 from sincpro_framework.ddd.events import DeliverableEventMixin, DomainEvent
@@ -71,8 +74,8 @@ class TenantStatusChanged(DeliverableEventMixin, TenancyEvent):
 
 @dataclass(kw_only=True)
 class TenantEnteredAcross(DeliverableEventMixin, TenancyEvent):
-    """A caller worked in tenants it is no member of, let in by `cross_tenant` — support, a
-    platform: who (`actor`) and where."""
+    """A caller worked in tenants it is no member of — let in by `cross_tenant`, or by a support
+    access: who (`actor`), where, and, for a support access, why and until when."""
 
     name = "tenancy.tenant.v1.entered_across"
     label: dict[str, str] = field(
@@ -82,3 +85,35 @@ class TenantEnteredAcross(DeliverableEventMixin, TenancyEvent):
         }
     )
     tenants: list[str] = field(default_factory=list)
+    reason: str | None = None
+    """Why — the support access that let it in; none for `cross_tenant`."""
+    until: datetime | None = None
+    """When that support access ends."""
+
+
+@dataclass(kw_only=True)
+class SupportAccessOpened(DeliverableEventMixin, TenancyEvent):
+    """Someone of the platform let into a tenant for support (`actor`): why, and until when."""
+
+    name = "tenancy.support.v1.opened"
+    label: dict[str, str] = field(
+        default_factory=lambda: {
+            "default": "Support access opened",
+            "es": "Se abrió un acceso de soporte",
+        }
+    )
+    reason: str = ""
+    until: datetime | None = None
+
+
+@dataclass(kw_only=True)
+class SupportAccessClosed(DeliverableEventMixin, TenancyEvent):
+    """A support access to a tenant closed before it ended."""
+
+    name = "tenancy.support.v1.closed"
+    label: dict[str, str] = field(
+        default_factory=lambda: {
+            "default": "Support access closed",
+            "es": "Se cerró un acceso de soporte",
+        }
+    )

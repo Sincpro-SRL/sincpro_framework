@@ -56,6 +56,25 @@ class AccessRefused(DeliverableEventMixin, AuthEvent):
     tenant: str | None = None
 
 
+CREDENTIAL = "auth.credential"
+"""The `entity_type` of a fact about a credential presented — `entity_id` the provider that judged it."""
+
+
+@dataclass(kw_only=True)
+class CredentialRefused(DeliverableEventMixin, AuthEvent):
+    """A credential presented at the door was refused before anything ran — a token expired,
+    forged, revoked or of another audience; `entity_id` names the provider that refused it."""
+
+    name = "auth.credential.v1.refused"
+    label: dict[str, str] = field(
+        default_factory=lambda: {
+            "default": "Credential refused",
+            "es": "Se rechazó una credencial",
+        }
+    )
+    reason: str = ""
+
+
 USE_CASE = "auth.use_case"
 """The `entity_type` of a fact about a use case — `entity_id` its Command's dotted name."""
 

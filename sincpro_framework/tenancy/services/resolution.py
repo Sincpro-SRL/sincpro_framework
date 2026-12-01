@@ -11,6 +11,7 @@ none, validated against what the caller may reach, widened to a company's branch
     a subdomain the catalog does not hold (`www`)     ->  no tenant
     a header naming a tenant the catalog does not hold ->  TenantNotAllowed
     caller may cross tenants (`cross_tenant`)         ->  any tenant
+    caller names "acme", a support access open there  ->  active acme, entered with its reason
     caller names a tenant the catalog holds suspended ->  TenantNotAllowed
     caller names "acme", hierarchy on                 ->  acme and its active branches selected
 
@@ -36,11 +37,13 @@ from sincpro_framework.context import (
 )
 from sincpro_framework.context.domain.level import OWNED_LEVELS
 from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.tenancy.adapters.support import SupportAccesses
 from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.events import EventPublisher, TenantEnteredAcross
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
 from sincpro_framework.tenancy.domain.memberships import Memberships
+from sincpro_framework.tenancy.domain.support import SupportAccess
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
 from sincpro_framework.tenancy.services import publication
 
@@ -80,6 +83,7 @@ class Resolution:
         identifiers: Sequence[TenantIdentifier] = (),
         hierarchy: bool = False,
         publisher: EventPublisher | None = None,
+        support: SupportAccesses | None = None,
     ) -> None:
         if hierarchy and catalog is None:
             raise exceptions.ProgrammingError(
@@ -92,6 +96,9 @@ class Resolution:
         self.hierarchy = hierarchy
         self.publisher = publisher
         """Where a caller entering tenants it is no member of is told."""
+        self.support = support
+        """The support accesses open now — what lets a caller into a tenant it is no member of,
+        until each ends."""
         self._warned_unvalidated = False
         """Whether a caller's tenant taken with nothing to validate it was logged already."""
 
@@ -170,14 +177,25 @@ class Resolution:
             records[one] = found
         return records
 
+    def _supported(self, context: Any, tenants: Sequence[str]) -> dict[str, SupportAccess]:
+        """The support accesses of the caller open now in `tenants` — none without `support`, or
+        for a caller nobody knows."""
+        subject = context.get(ContextKey.USER_ID)
+        if self.support is None or not subject:
+            return {}
+        found = {one: self.support.find(subject, one) for one in tenants}
+        return {one: access for one, access in found.items() if access is not None}
+
     def allows(self, context: Any, tenant: str) -> bool:
         """Whether the caller may work in `tenant`, asked without raising — the branches under
-        its memberships walked only when no membership names it."""
+        its memberships walked only when no membership names it, a support access asked only
+        when neither reaches it."""
         member_of = self._member_of(context)
         if (
             member_of is not None
             and tenant not in member_of
             and tenant not in self.with_branches(member_of)
+            and not self._supported(context, [tenant])
         ):
             return False
         if self.catalog is None:
@@ -201,14 +219,17 @@ class Resolution:
 
     def _refuse_outside(
         self, context: Any, tenants: TenantContext, member_of: frozenset[str]
-    ) -> None:
+    ) -> dict[str, SupportAccess]:
         """`TenantNotAllowed` for a tenant the caller named and may not select — the branches
-        under its memberships asked of the catalog only when a membership does not cover it.
+        under its memberships asked of the catalog only when a membership does not cover it, a
+        support access only when neither does. Answers the support accesses that let it in.
         """
         outside = [one for one in tenants.selected if one not in member_of]
         if outside and self.hierarchy:
             reachable = self.with_branches(member_of)
             outside = [one for one in outside if one not in reachable]
+        supported = self._supported(context, outside)
+        outside = [one for one in outside if one not in supported]
         if outside:
             user = context.get(ContextKey.USER_ID)
             refused = (
@@ -220,6 +241,7 @@ class Resolution:
                     "tenant as the producer's: QueueOptions(trust_context=True)"
                 )
             raise exceptions.TenantNotAllowed(refused)
+        return supported
 
     def _warn_unvalidated(self, tenant: str | None) -> None:
         """A tenant named by the caller taken with no memberships to validate it — logged once."""
@@ -251,6 +273,27 @@ class Resolution:
             self.publisher, TenantEnteredAcross(entity_id=outside[0], tenants=outside)
         )
 
+    def _record_supported(self, supported: Mapping[str, SupportAccess]) -> None:
+        """Context: a caller let into a tenant by a support access is recorded — logged, and
+        `TenantEnteredAcross` told with the access's reason and end."""
+        for tenant, access in supported.items():
+            logger.info(
+                "a tenant entered for support",
+                actor=access.subject,
+                tenant=tenant,
+                reason=access.reason,
+                until=access.until.isoformat(),
+            )
+            publication.publish(
+                self.publisher,
+                TenantEnteredAcross(
+                    entity_id=tenant,
+                    tenants=[tenant],
+                    reason=access.reason,
+                    until=access.until,
+                ),
+            )
+
     def judged(self, context: Any, tenants: Sequence[str]) -> None:
         """Context: `tenants` judged as the caller's word — what a validated switch names, read
         from the request (a DTO's company) — as an entrance judges them: `TenantNotAllowed` for
@@ -258,12 +301,14 @@ class Resolution:
         logged once."""
         named = TenantContext(None, tuple(tenants))
         member_of = self._member_of(context)
-        if member_of is not None:
-            self._refuse_outside(context, named, member_of)
+        supported = (
+            {} if member_of is None else self._refuse_outside(context, named, member_of)
+        )
         self._served(named, {}, TenantStatus.ACTIVE)
         self._warn_unvalidated(next(iter(named.selected), None))
         if member_of is None and self.memberships is not None:
             self._record_across(context, named.selected)
+        self._record_supported(supported)
 
     def resolved(
         self, context: Any, status: TenantStatus = TenantStatus.ACTIVE
@@ -282,7 +327,8 @@ class Resolution:
         5. What the caller chose, with a hierarchy: its active branches selected with it.
         6. Every selected tenant active in the catalog — or in `status`.
         7. A caller's tenant taken with no memberships to validate it: logged once; a caller
-           let into tenants it is no member of by `cross_tenant`: recorded.
+           let into tenants it is no member of by `cross_tenant`, or by a support access open
+           there: recorded.
         Final: once all of it passed, what was identified, chosen or widened written on the
         execution's node and marked validated for the rest of it — on a node every execution
         shares (the process's, a bus's), answered and never stored.
@@ -303,9 +349,10 @@ class Resolution:
             tenants = TenantContext(tenant, (tenant,))
             known = {} if record is None else {tenant: record}
         member_of = self._member_of(context)
+        supported: dict[str, SupportAccess] = {}
         if member_of is not None:
             if judged:
-                self._refuse_outside(context, tenants, member_of)
+                supported = self._refuse_outside(context, tenants, member_of)
             if tenants.is_empty and len(member_of) == 1:
                 tenants = TenantContext(next(iter(member_of)), tuple(member_of))
                 by_caller = True
@@ -318,6 +365,7 @@ class Resolution:
             self._warn_unvalidated(tenants.active)
         if judged and member_of is None and self.memberships is not None:
             self._record_across(context, tenants.selected)
+        self._record_supported(supported)
         if context.level not in OWNED_LEVELS:
             if tenants.active != said.active:
                 context.set(ContextKey.TENANT_ID, tenants.active)

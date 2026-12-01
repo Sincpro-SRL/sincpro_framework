@@ -17,7 +17,7 @@ session's digest, and comes back into the identity when the token is verified.
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from datetime import timedelta
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import ConfigDict
 
@@ -48,3 +48,13 @@ class SessionAttributes(ABC):
     @abstractmethod
     def delete(self, session: str) -> None:
         """Forget what `session` keeps — the session revoked; nothing when it kept nothing."""
+
+
+class TenantMemberships(Protocol):
+    """The tenants each subject belongs to — the ones a session may switch to
+    (`TokenIssuer.refresh(token, tenant=...)`). Tenancy's `Memberships` answers it:
+    `TokenIssuer(..., memberships=tenancy.memberships)`."""
+
+    def tenants_of(self, subject: str) -> Mapping[str, Any]:
+        """The tenants `subject` belongs to, by id."""
+        ...

@@ -44,6 +44,8 @@ tenancy = Tenancy(catalog=catalog, hierarchy=True)
 | | `catalog=` | which tenants exist, and which are served (`ACTIVE`) | every tenant named is served |
 | | `identifiers=` | where the tenant comes from when the context names none, in order | none |
 | | `cross_tenant=` | who may work in any tenant — auth's answer | nobody |
+| | `support=` | the support accesses that let a caller into one tenant for a reason, until each ends — `SupportAccesses(store)` | none |
+| | `sessions=` | where a member who leaves a tenant is signed out of it — auth's `TokenIssuer` | its sessions live on until they end |
 | | `hierarchy=` | a company's branches selected with it | off |
 | | `shared=` | whether an empty tenant is everyone's, for what is declared without saying | `Shared.NEVER` |
 | | `publisher=` | where what happened to a tenant is told — added, its status changed, entered by support | nothing is told |
@@ -240,6 +242,45 @@ Stepping out is a declaration you can find, never a habit:
 
 What to avoid is stepping out everywhere: a bus whose use cases mostly cross tenants has no
 isolation left. Keep `ISOLATE` on the bus and the few crossings declared, each with its reason.
+
+## Support in a customer's tenant — with a reason, for a while
+
+`cross_tenant` lets a caller into every tenant, always. A support agent who helps one customer
+opens an access to that tenant, says why, and is let in only until it ends:
+
+```python
+tenancy = Tenancy(memberships=..., catalog=..., support=SupportAccesses(RedisKeyValue.from_url(url)))
+
+class CommandOpenSupport(OpenSupportAccess): ...          # tenant, reason, minutes
+class CommandCloseSupport(CloseSupportAccess): ...
+
+@accounts.feature([CommandOpenSupport, CommandCloseSupport])
+@auth.requires(Platform.SUPPORT)                           # who may open one: auth's to say
+class Support(TenantUseCases): ...
+
+self.tenancy.open_support_access("acme", "ticket #4127: the invoice will not print",
+                                 lasting=timedelta(minutes=30))     # the same, by hand
+```
+
+The caller in play is the one let in — a known caller, with a reason, into a tenant the catalog
+serves. Until the access ends or is closed, a call naming that tenant is let in, and each
+execution there is recorded: logged, and `TenantEnteredAcross` told with its `reason` and
+`until`. `SupportAccessOpened` and `SupportAccessClosed` are told too. Past its end the tenant is
+refused again, whatever the store still holds. `SupportAccesses()` holds them in this process; a
+store every replica shares holds them for all of them.
+
+## A member who leaves
+
+```python
+tenancy = Tenancy(memberships=memberships, sessions=issuer)    # auth's TokenIssuer
+tenancy.leave("user:ana", "globex")                            # or the built-in LeaveTenant
+```
+
+The membership ends and, with `sessions`, every session of the member working in that tenant is
+signed out at once (`TokenIssuer.revoke_subject(subject, tenant="globex")`); its sessions in its
+other tenants go on, and switching one back to `globex` is refused — a session switches only to a
+tenant its subject belongs to (`refresh(token, tenant=...)`, [accounts](../auth/accounts.md)). The
+memberships' port written by hand (`memberships.leave`) signs nobody out.
 
 ## What it says about itself
 
@@ -473,7 +514,9 @@ writes it:
 |---|---|---|
 | `TenantAdded` (`tenancy.tenant.v1.added`) | a tenant the catalog did not hold is written | `entity_id`, `status`, `parent` |
 | `TenantStatusChanged` (`tenancy.tenant.v1.status_changed`) | its status moved — set up, suspended, reactivated, offboarded | `entity_id`, `previous`, `status` |
-| `TenantEnteredAcross` (`tenancy.tenant.v1.entered_across`) | a caller worked in tenants it is no member of, let in by `cross_tenant` | `tenants`, `actor` |
+| `TenantEnteredAcross` (`tenancy.tenant.v1.entered_across`) | a caller worked in tenants it is no member of, let in by `cross_tenant` or a support access | `tenants`, `actor`; `reason`, `until` of the support access |
+| `SupportAccessOpened` (`tenancy.support.v1.opened`) | a support access was opened | `entity_id`, `actor`, `reason`, `until` |
+| `SupportAccessClosed` (`tenancy.support.v1.closed`) | it was closed before it ended | `entity_id`, `actor` |
 
 Each carries who did it (`actor`) and the flow it belongs to (`correlation_id`); a publisher that
 fails never undoes what was written — the event is logged whole. Two puts at once may tell one
@@ -599,7 +642,7 @@ cached. Each is still the port: both pass `MembershipsContract` and `TenantCatal
 | **A stored record keeps its tenant** | moved across tenants, or declared `mutable=True`; `update_all` setting the tenant is refused |
 | **A tenant read from the request is the caller's word** | `with_tenant(dto.company, validated=True)` judges it as an entrance does; without it, what the code names is the code's decision |
 | **A record points only at what its tenant reaches** | every `EntityID[X]` of a partitioned `X`, judged at the commit; an inter-company link is declared (`refers_across`) |
-| **Support is recorded** | a caller let into a tenant it is no member of by `cross_tenant` is logged and told (`TenantEnteredAcross`) with who it was |
+| **Support is recorded** | a caller let into a tenant it is no member of — by `cross_tenant`, or by a support access with its reason and end — is logged and told (`TenantEnteredAcross`) with who it was |
 | **Everyone's is written on purpose** | a new record with several tenants selected and none active is `TenantRequired` — an aggregate shared when empty too; a record of no tenant is written across tenants (`without_tenant`) or with `WhenMissing.SHARED` and no tenant named |
 | **Every context's declarations hold in one execution** | an isolation carries the discriminators of each bounded context it passes through: what any of them partitions is narrowed, whichever context's use case reads it |
 | **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other — warned about once, until `discriminator` or `shared` says which |
@@ -636,7 +679,9 @@ class Tenants(TenantUseCases): ...
 
 `GetTenantContext` (a frontend's tenant selector), `ListTenants`, `PutTenant` (adds a tenant, or
 changes what it names: left out or null keeps — whatever a wire sends —, `""` and `{}` clear,
-`parent=""` takes a branch out of its company), `ListTenantMembers`, `JoinTenant`, `LeaveTenant`.
+`parent=""` takes a branch out of its company), `ListTenantMembers`, `JoinTenant`, `LeaveTenant`
+(the member's sessions there signed out, with `sessions=`), `OpenSupportAccess` /
+`CloseSupportAccess` (the caller let into a tenant for a reason, for some minutes).
 By hand, a tenant changed is `tenancy.put_tenant(replace(tenancy.catalog.get("acme"), status=TenantStatus.SUSPENDED))` — told to the publisher, as the built-in tells it; `catalog.put` writes it and tells nobody.
 
 ## Testing
@@ -741,5 +786,4 @@ so rather than pass. As new reads are added to the bus, they are run too.
 - **Refused, never widened.** No tenant named is `TenantRequired`; reading across tenants is asked
   by name and logged.
 
-Not yet: Postgres row-level security as a second line (#345), switching tenant within a session
-of the token issuer (#348).
+Not yet: Postgres row-level security as a second line (#345).

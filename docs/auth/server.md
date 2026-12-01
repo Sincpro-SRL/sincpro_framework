@@ -148,6 +148,31 @@ that does not answer is refused (503) by default, or admitted with a warning
 subject's and its tenant's permission versions in one `get_many`, and a `GrantResolver` on the
 same `Revocations` is answered from that read (`cached_permission_versions()`).
 
+### When the identity provider signs a session out — back-channel logout
+
+Keycloak and Entra tell the services a person signed out of: they `POST` a logout token to the
+back-channel logout URL registered for the client (OpenID Connect Back-Channel Logout 1.0). The
+provider that trusts the issuer receives it:
+
+```python
+def backchannel_logout(logout_token: str) -> int:    # POST /backchannel-logout, the form's field
+    try:
+        provider.logout(logout_token)                # the session it names, refused from now on
+    except Unauthenticated:
+        return 400
+    return 200                                       # with Cache-Control: no-store
+
+
+assert backchannel_logout("not a logout token") == 400
+```
+
+The token is checked as its issuer's — signature, audience, `iat`, `exp`, `jti` — and as a logout
+token: `events` names the back-channel logout, it names a session (`sid`) or a subject, and it
+carries no `nonce`. The session it names is revoked; a token naming only its subject signs out
+every session of it. The revocation holds `holds_for` (an hour): as long as an access token of the
+session could still be accepted. `JwtProvider(publisher=...)` is told `SignedOut`. A logout token
+is never taken for an access token: `ClaimMapping.keycloak()` refuses its `typ` on every call.
+
 ## Where to get a token
 
 A 401 says where to get a credential this service accepts — RFC 6750's `WWW-Authenticate`, with
@@ -585,7 +610,10 @@ request naming none inherits it); `complete` refuses a sign-in of another tenant
 request's with `access_denied` at the client's redirect — `accepts_identity(request, identity)`
 decides, overridable. The tenant reaches every decision: `ResourcePolicy.audience_for`,
 `TokenIssuer.lifetime_for` (by the identity's tenant), `issue_tokens`. A tenant with its own
-issuer, keys or clients is one `AuthorizationServer` per tenant, picked by the transport.
+issuer, keys or clients is one `AuthorizationServer` per tenant, picked by the transport. A
+member of several tenants switches its session with `tenant` on the refresh grant's form —
+`grant_type=refresh_token&refresh_token=…&tenant=globex` — answered `invalid_grant` for a tenant
+it is no member of (`TokenIssuer(memberships=...)`).
 
 ### Clients by their metadata document — CIMD
 

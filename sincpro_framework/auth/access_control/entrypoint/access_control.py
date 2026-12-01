@@ -342,9 +342,10 @@ class AccessControl[P: Permission]:
         they fail. The identity names the provider that answered: the one asked about it.
 
         The providers read what auth stores — revocations, refresh tokens — on the store of
-        `bus`, the one the call runs on; without it, of the first bus this object guards."""
+        `bus`, the one the call runs on; without it, of the first bus this object guards. A
+        credential refused is told to the publisher (`CredentialRefused`)."""
         return authentication.authenticate(
-            self.providers, credentials, bus, self._wiring.roots
+            self.providers, credentials, bus, self._wiring.roots, self.publisher
         )
 
     def challenges(self, refusal: exceptions.Unauthenticated | None = None) -> list[str]:

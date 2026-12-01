@@ -602,10 +602,11 @@ assert (refused.use_case, refused.actor, refused.requirement) == (
 
 | Door | Given `publisher=` | Publishes |
 |---|---|---|
-| `auth` | `AccessControl` | `AccessRefused` — a call refused before its use case or hook ran (not a `SKIP`) |
+| `auth` | `AccessControl` | `AccessRefused` — a call refused before its use case or hook ran (not a `SKIP`); `CredentialRefused` — a credential refused at the door, naming the provider and why |
 | `auth` | `AccessControl(runtime=True)` | `RequirementAdded`, `RequirementRemoved` |
 | `auth.grants` | `Grants` | `RoleAssigned`, `RoleUnassigned`, `LevelChanged`, `TenantEntitled`, `EntitlementWithdrawn`; `RoleDefined`, `RoleChanged`, `RoleRemoved` |
-| `auth.accounts` | `TokenIssuer` | `SignedIn`, `SignedOut`, `SignedOutEverywhere`, `RefreshTokenReused` — a replay: the session was revoked |
+| `auth.accounts` | `TokenIssuer` | `SignedIn`, `SignedOut`, `SignedOutEverywhere`, `TenantSwitched`, `RefreshTokenReused` — a replay: the session was revoked; each with the tenant the session worked in |
+| `auth.server` | `JwtProvider(publisher=...)` | `SignedOut` — an identity provider signed a session out (`logout`) |
 | `auth.accounts` | `LoginAttempts`, `OneTimeTokens` | `AccountLocked`; `OneTimeTokenIssued`, `OneTimeTokenRedeemed` |
 
 - **Who it is about and who did it.** `entity_type` is `auth.subject` or `auth.tenant` and

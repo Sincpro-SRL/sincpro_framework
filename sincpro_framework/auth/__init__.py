@@ -67,6 +67,7 @@ from sincpro_framework.auth.common.domain.administration import (
 from sincpro_framework.auth.common.domain.events import (
     AccessRefused,
     AuthEvent,
+    CredentialRefused,
     EventPublisher,
     RequirementAdded,
     RequirementRemoved,
@@ -150,6 +151,7 @@ __all__ = [
     "AccessDeclaration",
     "AccessDescription",
     "AccessRefused",
+    "CredentialRefused",
     "AddedRequirement",
     "AddedRequirementStore",
     "AdministrationPolicy",
