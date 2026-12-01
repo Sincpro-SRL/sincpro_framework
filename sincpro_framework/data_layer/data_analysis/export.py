@@ -59,6 +59,7 @@ from pydantic_core import to_jsonable_python
 from sincpro_framework.ddd.criteria import CountMode, Criteria, Offset
 from sincpro_framework.ddd.entity.entity_collection import Count, EntityCollection
 from sincpro_framework.ddd.entity.entity_meta import FieldMeta, FieldType, Meta
+from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.importing.excel import SheetWriter
 from sincpro_framework.ddd.importing.writing import find_names, layout_of, loading, rows_of
 from sincpro_framework.ddd.query import (
@@ -145,12 +146,14 @@ def arrow_type(field: FieldMeta, scale: int | None = None) -> Any:
 
 def exported_fields(meta: Meta, criteria: Criteria | None = None) -> dict[str, FieldMeta]:
     """The fields an export writes: every one that is not a relation — the identity first —, or
-    those the criteria's specification names."""
+    those the criteria's specification names; never one the execution in play may not read."""
     named = set(criteria.specification.named) if criteria and criteria.specification else None
+    unreadable = meta.unreadable_fields()
     found = {
         name: field
         for name, field in meta.fields.items()
         if not field.type.is_relational
+        and name not in unreadable
         and (named is None or name in named or name == meta.identity)
     }
     first = {meta.identity: found.pop(meta.identity)} if meta.identity in found else {}
@@ -362,13 +365,16 @@ def jsonl_chunks(
     repository: Any, target: type, criteria: Criteria | None = None, batch: int = EXPORT_BATCH
 ) -> Iterator[bytes]:
     """JSON Lines, one record per line, each written exactly as an answer writes it — decimals
-    as text, a day a day — a page of lines at a time."""
+    as text, a day a day, the fields the execution may not read left out — a page of lines at a
+    time."""
     specification = criteria.specification if criteria else None
     for page in pages(repository, target, criteria, batch):
+        access = FieldAccess.current()
         with writing_out():
             lines = [
                 json.dumps(
-                    _record(record, specification, page.meta, "json"), ensure_ascii=False
+                    _record(record, specification, page.meta, "json", access),
+                    ensure_ascii=False,
                 )
                 for record in page
             ]

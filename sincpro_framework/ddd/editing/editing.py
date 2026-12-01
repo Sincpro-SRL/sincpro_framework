@@ -39,6 +39,7 @@ from sincpro_framework.ddd.entity.entity_meta import (
     without_optional,
 )
 from sincpro_framework.ddd.entity.relations import relation_attribute
+from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.sincpro_logger import logger
 
@@ -91,6 +92,11 @@ def apply_values(record: Any, values: Mapping[str, Any]) -> tuple[str, ...]:
     4. A relation nobody read is replaced by a list without identities, exactly as assigning
        it directly does — blind: a save then leaves what reads it at its stored value, and
        says so.
+    5. A field the execution in play may not read (`FieldAccess`) is refused whatever its
+       value — an answer that told which value is held would read it —; one it may read and
+       not change, when the values change it: never dropped in silence, and sent as it already
+       was it is no change. A line built new is held to the same, against what it is built
+       with otherwise.
     Final: the fields whose value changed, in the order the values came.
 
     Each refusal of the values is an `InvalidValue` — a `ClientError`: they came from whoever
@@ -111,6 +117,11 @@ def apply_values(record: Any, values: Mapping[str, Any]) -> tuple[str, ...]:
             f"{owner.__name__}.{', '.join(written)} is written by the framework, not assigned",
             (written[0],),
         )
+    access = FieldAccess.current()
+    hidden = [name for name in values if name in access.unreadable(owner)]
+    if hidden:
+        raise access.refusal(owner, hidden[0], True)
+    unwritable = access.unwritable(owner)
     changed: list[str] = []
     for name, value in values.items():
         read = _read(record, name, annotations[name], value)
@@ -122,6 +133,8 @@ def apply_values(record: Any, values: Mapping[str, Any]) -> tuple[str, ...]:
             held = {identity_of(one) for one in held or ()} if held is not UNREAD else held
             sent = {identity_of(one) for one in sent}
         if held != sent:
+            if name in unwritable:
+                raise access.refusal(owner, name, True)
             changed.append(name)
         setattr(record, name, read)
     return tuple(changed)
@@ -378,7 +391,9 @@ def _read(record: Any, name: str, annotation: Any, value: Any) -> Any:
 def _built(kind: type, values: Mapping[str, Any]) -> Any:
     """A new nested record built through its own constructor, each value read as its field's
     type. Nothing else the framework writes comes with it; the identity it names, it takes —
-    the one the form minted for it."""
+    the one the form minted for it. A field the execution may not read is refused whatever its
+    value, one it may not change when the value differs from what the record is built with
+    otherwise (`FieldAccess`) — as `apply_values` holds a stored record."""
     identity = _identity_of(kind)
     adopted = values.get(identity) if identity else None
     values = {name: one for name, one in values.items() if not (adopted and name == identity)}
@@ -394,6 +409,10 @@ def _built(kind: type, values: Mapping[str, Any]) -> Any:
             f"{kind.__name__}.{', '.join(written)} is written by the framework, not assigned",
             (written[0],),
         )
+    access = FieldAccess.current()
+    hidden = [name for name in values if name in access.unreadable(kind)]
+    if hidden:
+        raise access.refusal(kind, hidden[0], True)
     read = {name: _plain(kind, name, annotations[name], one) for name, one in values.items()}
     try:
         built = kind(**read)
@@ -401,6 +420,15 @@ def _built(kind: type, values: Mapping[str, Any]) -> Any:
         raise exceptions.InvalidValue(
             f"{kind.__name__} cannot be built from {dict(values)!r}: {error}", ()
         ) from error
+    refused = sorted(access.unwritable(kind) & read.keys())
+    if refused:
+        try:
+            plain = kind(**{name: one for name, one in read.items() if name not in refused})
+        except TypeError:
+            plain = None
+        for name in refused:
+            if plain is None or getattr(plain, name) != getattr(built, name):
+                raise access.refusal(kind, name, True)
     if adopted:
         setattr(built, identity, adopted)
     return built

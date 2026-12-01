@@ -28,6 +28,7 @@ from pydantic import Field
 
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
+from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.query import Query
 from sincpro_framework.ddd.reads.reads import dumped
 from sincpro_framework.references.entity_refs import EntityRefs
@@ -81,20 +82,27 @@ class EntityRefResolution(Feature):
 
     def execute(self, dto: Any) -> ResponseResolve:
         """Each ref with the record it names, its display and the record as JSON — `None` where
-        there is none; a refusal of any `Get` is raised."""
-        records = self.resolver().resolve_many(dto.refs)
+        there is none; a refusal of any `Get` is raised. Each record is written as its own read
+        answered it: without a field its bounded context does not let the caller read, its
+        display included."""
+        reads = self.resolver().read_many(dto.refs)
         resolved: list[ResolvedRecord] = []
-        for ref, record in zip(dto.refs, records):
-            if record is None:
+        for ref, read in zip(dto.refs, reads):
+            if read is None:
                 resolved.append(ResolvedRecord(ref=ref))
                 continue
+            record, access = read
             display = type(record).DEFAULT_DISPLAY()
-            shown = getattr(record, display, None) if display else None
+            shown = (
+                getattr(record, display, None)
+                if display and display not in access.unreadable(type(record))
+                else None
+            )
+            with FieldAccess.applied(access):
+                written = dumped(record)
             resolved.append(
                 ResolvedRecord(
-                    ref=ref,
-                    display="" if shown is None else str(shown),
-                    record=dumped(record),
+                    ref=ref, display="" if shown is None else str(shown), record=written
                 )
             )
         return ResponseResolve(records=resolved)

@@ -19,6 +19,7 @@ from typing import Any
 from sincpro_framework.auth import security
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
+from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.reads.reads import Get, GetMany, key_of, named_in_type
 from sincpro_framework.use_bus import UseFramework
 
@@ -69,17 +70,20 @@ class EntityRefs:
             answer: Any = bus(get(id=ref.key))
         return getattr(answer, answer.record_field())
 
-    def resolve_many(self, refs: Sequence[EntityRef]) -> list[Any]:
-        """The records `refs` name, in the order asked — `None` for one that is not there.
+    def read_many(self, refs: Sequence[EntityRef]) -> list[tuple[Any, FieldAccess] | None]:
+        """The records `refs` name, in the order asked, each with the field access its own read
+        answered it under — what writing it outside its bounded context holds it to; `None` for
+        one that is not there.
 
-            resolve_many([invoice_ref, member_ref, gone_ref])   ->  [Invoice(…), Member(…), None]
+            read_many([invoice_ref, gone_ref])   ->  [(Invoice(…), <its read's access>), None]
 
         1. The refs grouped by bounded context and entity, so each entity is read once.
         2. Each group under the guards of its own reads, decided anew: its `GetMany` when the
            context registered one, else its `Get` ref by ref.
-        Final: one record or `None` per ref asked; a refusal is raised, as any call raises it.
+        Final: one record and its access, or `None`, per ref asked; a refusal is raised, as any
+        call raises it.
         """
-        found: dict[EntityRef, Any] = {}
+        found: dict[EntityRef, tuple[Any, FieldAccess] | None] = {}
         grouped: dict[tuple[str, str], list[EntityRef]] = {}
         for ref in refs:
             grouped.setdefault((ref.bounded_context, ref.entity), []).append(ref)
@@ -90,7 +94,7 @@ class EntityRefs:
                     answer: Any = bus(many(ids=list(dict.fromkeys(one.key for one in group))))
                     key = key_of(named_in_type(get)[0])  # type: ignore[index]
                     held = {
-                        str(getattr(one, key)): one
+                        str(getattr(one, key)): (one, answer.field_access)
                         for one in getattr(answer, answer.records_field())
                     }
                     found.update({one: held.get(one.key) for one in group})
@@ -101,5 +105,16 @@ class EntityRefs:
                     except exceptions.AggregateNotFound:
                         found[one] = None
                         continue
-                    found[one] = getattr(answered, answered.record_field())
+                    found[one] = (
+                        getattr(answered, answered.record_field()),
+                        answered.field_access,
+                    )
         return [found.get(one) for one in refs]
+
+    def resolve_many(self, refs: Sequence[EntityRef]) -> list[Any]:
+        """The records `refs` name, in the order asked — `None` for one that is not there
+        (`read_many`, without the access each was read under).
+
+            resolve_many([invoice_ref, member_ref, gone_ref])   ->  [Invoice(…), Member(…), None]
+        """
+        return [None if one is None else one[0] for one in self.read_many(refs)]

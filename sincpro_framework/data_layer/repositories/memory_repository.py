@@ -1500,10 +1500,15 @@ class MemoryRepository(
         Context: what a filter holds once stored (the tenant that owns it) is judged against the
         record held when a copy is saved over it; the held object changed in place has no
         "before" here — to exercise it against this double, hold copies, as for a stale write.
+        A record saved over one held under its identity that no read handed back — created under
+        an identity another caller's record has — is refused when the filters leave the held one
+        out (`check_replaced`): the database's unique key refuses it there.
         """
         stored = self._stored.setdefault(type(record), {})
         identity = identity_of(record)
         held = stored.get(identity)
+        if held is not None and held is not record:
+            self.filters.check_replaced(record, held)
         names = self.filters.immutable_fields(type(record))
         before = (
             {name: getattr(held, name, None) for name in names}
@@ -1593,6 +1598,10 @@ class MemoryRepository(
         self._refuse_reentrant_write()
         records = records_of(record)
         self.filters.check_writes(records, False)
+        for one in records:
+            held = self._stored.get(type(one), {}).get(identity_of(one))
+            if held is not None and held is not one:
+                self.filters.check_replaced(one, held)
         for one in records:
             self._before_remove(one)
         for one in records:

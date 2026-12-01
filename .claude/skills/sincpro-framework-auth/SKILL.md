@@ -18,9 +18,9 @@ tells the caller: `Unauthenticated` or `PermissionDenied`. This skill stands alo
 - **The framework facilitates; security decisions are the service's.** Which provider, how a token
   is verified, which keys exist, what is open: the project chooses. Nothing is forced — a use
   case/hook that declares nothing is open, and a bus with no `AccessControl` checks nothing.
-- **It is not** a login screen nor a user table — those are the IdP's or the project's own entity —
-  nor field masking (#305). It ships the building blocks a self-managed project needs (hashing,
-  lockout, one-time links, TOTP, `TokenIssuer`) and verifies what an IdP issues (`JwtProvider`).
+- **It is not** a login screen nor a user table — those are the IdP's or the project's own entity.
+  It ships the building blocks a self-managed project needs (hashing, lockout, one-time links,
+  TOTP, `TokenIssuer`) and verifies what an IdP issues (`JwtProvider`).
 - **Two roles, one vocabulary.** *Server*: providers verify what arrives. *Client*: a `TokenSource`
   says what an outgoing request presents — injected in the adapter that calls the API, never in a
   use case. Long form: `docs/auth/{server,grants,client,accounts}.md`, PRD_34.
@@ -53,7 +53,8 @@ names its door: `auth.server` verifies what arrives, `auth.client` presents what
 | `WhenDenied.RAISE` / `.SKIP` | refuse, or answer `None` and log | setting | same |
 | `DeclarationKind.AUTHENTICATED` / `.REQUIRES` | what an `AccessDeclaration` says it declared (`requirements_of(...).kind`) | DTO (enum) | same |
 | `enabled=` | `False` checks nothing | setting | `AccessControl(...)` |
-| `self.auth.allows` / `check` / `has_role` / `identity` / `permitted` / `scope_of` | in-handler decisions — `allows`/`check` take any requirement (permission, role, rule, `any_of`) | function | injected `auth` |
+| `self.auth.allows` / `check` / `has_role` / `identity` / `permitted` / `scope_of` | in-handler decisions — `allows`/`check` take any requirement (permission, role, rule, `any_of`); `scope_of` answers what every read of a guarded call applies, for a `text()` read by hand | function | injected `auth` |
+| `auth.record_rule(Agg, condition, granted_by=P, name=…)` / `auth.field_rule(Agg, read=…, write=…)` | which records of an aggregate a caller reads and writes (grants add up, a rule with no `granted_by` restricts everyone) and which fields it reads and changes — applied by the guard to every read of every guarded call, a provider's `scope()` beside them | function | `AccessControl` |
 | `security.identity` / `security.as_identity` / `security.as_system` | who the execution acts as (a `ContextVar`) | facade | `security` |
 | `AuthError` → `Unauthenticated` (401) / `PermissionDenied` (403) | the two refusals, `ClientError`s; `.http_status`, `.refusal_body()` (`anonymous: true` when nothing was presented); `Unauthenticated.from_error_body(body)` rebuilds one from an answer | DTO (exception) | same |
 | `IdentityMiddleware` | ASGI middleware for a project's own app | adapter | same |
@@ -177,8 +178,17 @@ Silent ones first — the runtime says nothing.
   your kind raises `Unauthenticated`.
 - **`@auth.requires` on a Hook without `auth.on(hooks)`** (or on a use case of a bus never given to
   `auth.on`). Never checked; only `auth.verify()` reports it.
-- **Implementing `scope()` and expecting the repository to filter.** Nothing applies it by itself:
-  call `self.auth.scope_of(Invoice)` and add the `Criteria` to the read.
+- **Narrowing reads by hand on a guarded bus** — `self.auth.scope_of(...)` added to each `search`,
+  an `EntityReads` subclass overriding `get`/`search`. The guard already applies a provider's
+  `scope()` and every `record_rule` to every read of the call (`GetMany`, exports, previews,
+  history, the project's own reads included); by hand only where the store sees no ORM (`text()`).
+- **A record rule that reads the context** (`FromContext`, `use_context()["user_id"]`). The caller
+  writes the context; the rule is a function of the verified identity:
+  `lambda me: Condition(field="seller_id", value=me.subject)`.
+- **Expecting a field rule to stop the code.** It judges what a caller reads and sends (answers,
+  filters, orders, `apply_values` of a form or an import) — not `order.price = …` nor a `pluck`
+  in a Feature. A project Query that takes a criteria from its caller passes it through
+  `readable_criteria` (`sincpro_framework.ddd.reads.readable`) as the built-in reads do.
 - **Handing work to a raw thread** (`threading.Thread`, `executor.submit(self.feature_bus.execute,
   …)`). The thread acts as anonymous. In an ApplicationService submit
   `self.feature_bus.thread_context().execute`; elsewhere run it under `contextvars.copy_context()`.
@@ -343,7 +353,7 @@ Entrypoints, refusal mapping per wire and testing helpers:
 [references/entrypoints-and-testing.md](references/entrypoints-and-testing.md).
 
 Not covered by any contract: Kerberos/NTLM/SPNEGO (the proxy does it), interactive login (the IdP),
-field masking (`SKIP` leaves out a step, not a field), revocation mid-stream.
+revocation mid-stream.
 
 ## Related
 
@@ -358,6 +368,20 @@ the new one, on every bus made of it too. **A provider whose backend does not an
 `ServiceUnavailableError` (503 + `Retry-After`, never 401 nor 500); `AuthProviderContract` checks it
 with `make_provider_whose_backend_is_down()`. A provider should depend on an adapter (with its own
 cache), not run a use case on the bus it guards: that call re-enters the guard as anonymous.
+
+**The data a caller may touch.** `auth.record_rule(Order, lambda me: Condition(field="seller_id",
+value=me.subject), granted_by=P.SELL, name="own orders")` and `auth.record_rule(Order,
+granted_by=P.SUPERVISE)` — a seller reads its own, a supervisor all; a rule with no `granted_by`
+holds for everyone; none met reads none. A record out of reach answers as missing
+(`AggregateNotFound`, `GetMany.missing`), a write outside or over it is `PermissionDenied`.
+`auth.field_rule(Order, read=lambda o: {o.margin: P.READ_MARGIN}, write=lambda o: {o.price:
+P.SET_PRICE})` — left out of every answer (history, drafts and `Resolve` too); in what the
+caller sends, a filter on it dropped (`not_readable`), an order or a fold refused, a form sending
+an unreadable field or changing an unwritable one `PermissionDenied`. The code's own reads and
+the framework's conditions (a key, a rule) read every field. The system passes both.
+`describe()` lists them; `verify()` names a rule over a missing field, a `*_when` hint over a
+more restricted field and a hidden `DEFAULT_GET_ID` / `DEFAULT_ORDER` / `DEFAULT_DISPLAY`. Long form: `docs/auth/README.md` (record rules and field rules), the column half under it:
+`docs/persistence/field-access.md`.
 
 **A requirement the Command chooses, and asking without running.** `@auth.requires(auth.by_field("direction",
 {Direction.INBOUND: P.RECEIVE, Direction.OUTBOUND: P.PAY}))` — never a check inside the Feature

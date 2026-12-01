@@ -44,6 +44,7 @@ from sincpro_framework.ddd.criteria import (
     Specification,
 )
 from sincpro_framework.ddd.entity.entity_collection import identity_name, identity_of
+from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.importing.shaping import Holds, Slot, slots_of
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.reads.reads import key_of
@@ -85,9 +86,11 @@ def _columns(
 
     1. A specification that names fields keeps those; the identity is always written.
     2. Left out: what a form cannot edit (the framework's fields, the computed ones), a to-one
-       record (the file names it by its key field), and a child's key to `owner`.
+       record (the file names it by its key field), a child's key to `owner`, and a field the
+       execution in play may not read (`FieldAccess`).
     """
     model = model_of(entity)
+    unreadable = FieldAccess.current().unreadable(entity)
     fixed = {one.field for one in model.computations if not one.editable} | set(
         model.computed
     )
@@ -103,6 +106,7 @@ def _columns(
         if (
             name in model.framework_fields
             or name in fixed
+            or name in unreadable
             or slot.holds == Holds.RECORD
             or (named is not None and name not in named)
             or (slot.holds == Holds.KEY and owner is not None and slot.target is owner)

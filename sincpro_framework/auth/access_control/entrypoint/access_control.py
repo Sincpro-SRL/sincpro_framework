@@ -34,10 +34,16 @@ from sincpro_framework.auth.access_control.domain.access import Declarations
 from sincpro_framework.auth.access_control.domain.added_requirements import (
     AddedRequirementStore,
 )
+from sincpro_framework.auth.access_control.domain.data_access import (
+    FieldRule,
+    RecordCondition,
+    RecordRule,
+)
 from sincpro_framework.auth.access_control.entrypoint.runtime_requirements import (
     RuntimeRequirements,
 )
 from sincpro_framework.auth.access_control.services import authentication, description
+from sincpro_framework.auth.access_control.services.data_access import RecordRules
 from sincpro_framework.auth.access_control.services.decisions import Decisions
 from sincpro_framework.auth.access_control.services.guarded_buses import (
     find_guarding,
@@ -65,6 +71,8 @@ from sincpro_framework.auth.common.domain.permissions import (
 )
 from sincpro_framework.auth.common.domain.provider import AuthProvider
 from sincpro_framework.auth.common.infrastructure.security_context import current_identity
+from sincpro_framework.ddd.entity.presentation import Fields, field_name
+from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
@@ -127,6 +135,10 @@ class AccessControl[P: Permission]:
         self.declarations = Declarations()
         self.checks: list[Rule] = []
         """What `every_call` registered — asked on every call of every bus guarded."""
+        self.record_rules: dict[type, list[RecordRule]] = {}
+        """Which records of each aggregate a caller reads and writes — `record_rule`."""
+        self.field_rules: dict[type, list[FieldRule]] = {}
+        """Which fields of each aggregate a caller reads and changes — `field_rule`."""
         self._decisions = Decisions(self)
         self._wiring = Wiring(self)
         self._runtime: RuntimeRequirements | None = None
@@ -309,6 +321,76 @@ class AccessControl[P: Permission]:
             )
         return self._runtime
 
+    def record_rule(
+        self,
+        aggregate: type,
+        condition: RecordCondition = None,
+        granted_by: P | str | Requirement | None = None,
+        name: str = "",
+    ) -> RecordRule:
+        """Which records of `aggregate` a caller reads and writes — applied to every read of every
+        bus this object guards, the framework's (`Get`, `Search`, an export, a draft, a tool of an
+        MCP) and the project's alike, for the identity in play: a data filter.
+
+            auth.record_rule(Order, lambda me: Condition(field="seller_id", value=me.subject),
+                             granted_by=SalesPermission.SELL, name="own orders")
+            auth.record_rule(Order, granted_by=SalesPermission.SUPERVISE, name="every order")
+            auth.record_rule(Note, Condition(field="private", value=False), name="never private")
+
+        A rule with `granted_by` grants: a caller meeting it reads what `condition` names. The
+        rules that grant add up — a seller who also supervises reads every order —, and a caller
+        meeting none of an aggregate's reads none of it. A rule without `granted_by` restricts:
+        every caller is held to it, and the rules that restrict all hold. `condition` is an
+        expression, a `Criteria`, or a function of the verified identity answering one — never a
+        value of the context, which a caller writes —; `None` names every record. What a
+        provider's `scope()` narrows an aggregate to holds beside them. A write of a record
+        outside them is `PermissionDenied`; the system (`as_system`) reads and writes every
+        record. A rule every caller is held to that names nothing is refused.
+        """
+        if condition is None and granted_by is None:
+            raise exceptions.ProgrammingError(
+                f"a record rule of {aggregate.__name__} every caller is held to names the "
+                "records it keeps: a condition — or granted_by, for a rule that grants"
+            )
+        rule = RecordRule(aggregate, condition, granted_by, name)
+        self.record_rules.setdefault(aggregate, []).append(rule)
+        return rule
+
+    def field_rule(
+        self,
+        aggregate: type,
+        read: Callable[[Any], Mapping[Any, P | str | Requirement]] | None = None,
+        write: Callable[[Any], Mapping[Any, P | str | Requirement]] | None = None,
+    ) -> FieldRule:
+        """Which fields of `aggregate` a caller reads and changes: each field read through the
+        entity, with what it takes. A caller that does not meet it never sees the field — an
+        answer, an export, a preview, a draft leave it out; a filter on it is dropped; an order,
+        a measure, a grouping on it is refused — and a form that changes it is
+        `PermissionDenied`. A field a caller may not read it may not change either.
+
+            auth.field_rule(Invoice, read=lambda i: {i.margin: FinancePermission.READ_MARGIN},
+                            write=lambda i: {i.price: SalesPermission.SET_PRICE})
+
+        A name the entity does not have is refused here; the system reads and changes every
+        field.
+        """
+        if read is None and write is None:
+            raise exceptions.ProgrammingError(
+                f"a field rule of {aggregate.__name__} names what reading or changing its "
+                "fields takes: read= or write="
+            )
+        fields = Fields(aggregate.__name__, model_of(aggregate).annotations, "field rule")
+        form = "lambda i: {i.margin: Permission.READ_MARGIN}"
+        read_named = {} if read is None else read(fields)
+        write_named = {} if write is None else write(fields)
+        rule = FieldRule(
+            aggregate,
+            read={field_name(one, form): taken for one, taken in read_named.items()},
+            write={field_name(one, form): taken for one, taken in write_named.items()},
+        )
+        self.field_rules.setdefault(aggregate, []).append(rule)
+        return rule
+
     def every_call[F: Callable[[AccessCall], bool]](
         self, check: F | None = None, name: str | None = None
     ) -> Any:
@@ -404,13 +486,15 @@ class AccessControl[P: Permission]:
         return self._decisions.permitted(permission, resources)
 
     def scope_of(self, aggregate: type) -> "Criteria | None":
-        """Which records of `aggregate` the identity in play may read, as its provider filters
-        them — `search(Aggregate, criteria)` or a SQL `narrowed(...)` takes it; `None` for every
-        record (the system, an identity opened by hand); `Unauthenticated` for nobody.
+        """Which records of `aggregate` the identity in play may read: what its provider scopes
+        and what the record rules name (`record_rule`) — the criteria every read of a guarded
+        call applies by itself, asked by hand where the store sees no ORM (`text()`). `None` for
+        every record (the system; no rule declared and no provider scoping); `Unauthenticated`
+        for nobody.
 
             self.auth.scope_of(Invoice)   ->  Criteria.where("tenant", "=", "bo")
         """
-        return self._decisions.scope_of(aggregate)
+        return RecordRules(self, self._decisions).scope_of(aggregate)
 
     # Wiring
 
@@ -462,6 +546,8 @@ class AccessControl[P: Permission]:
         )
         other.declarations = self.declarations
         other.checks = list(self.checks)
+        other.record_rules = self.record_rules
+        other.field_rules = self.field_rules
         if self._runtime is not None:
             other._runtime = self._runtime.with_access(other)
             other._runtime_check = Rule(RUNTIME_CHECK, other._runtime.check)
@@ -521,7 +607,12 @@ class AccessControl[P: Permission]:
                      "billing.Orphan declares access but runs on no bus or hooks this ..."]
         """
         return description.find_problems(
-            self.declarations, list(self._wiring.buses), self._wiring.hooks, self.enabled
+            self.declarations,
+            list(self._wiring.buses),
+            self._wiring.hooks,
+            self.enabled,
+            self.record_rules,
+            self.field_rules,
         )
 
     def describe(self) -> AccessDescription:
@@ -540,4 +631,6 @@ class AccessControl[P: Permission]:
             self.enabled,
             self.providers,
             self.checks,
+            self.record_rules,
+            self.field_rules,
         )

@@ -268,13 +268,12 @@ class Decisions:
 
         return self._evaluate_caller(identity, f"run {use_case}", first_refusal)
 
-    def evaluate_current(
-        self, requirement: str | Requirement, resource: Any
+    def evaluate_for(
+        self, identity: Identity, requirement: str | Requirement, resource: Any = None
     ) -> exceptions.AuthError | None:
-        """What `allows` and `check` decide for the identity in play — as the guard would: the
-        system passes, nobody is refused before any provider or rule is asked, then the
-        requirement's own refusal."""
-        identity = current_identity()
+        """What `allows` and `check` decide for `identity` — as the guard would: the system
+        passes, nobody is refused before any provider or rule is asked, then the requirement's
+        own refusal."""
         return self._evaluate_caller(
             identity,
             str(requirement),
@@ -282,6 +281,12 @@ class Decisions:
                 identity, requirement, resource, context_scopes.live()
             ),
         )
+
+    def evaluate_current(
+        self, requirement: str | Requirement, resource: Any
+    ) -> exceptions.AuthError | None:
+        """What `allows` and `check` decide for the identity in play (`evaluate_for`)."""
+        return self.evaluate_for(current_identity(), requirement, resource)
 
     def evaluate_every_call(
         self,
