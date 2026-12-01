@@ -123,15 +123,23 @@ def test_asked_with_download_it_is_saved_under_its_name():
     assert served.headers["content-disposition"].startswith("attachment;")
 
 
-def test_a_link_that_ended_is_gone_and_one_not_made_here_is_not_found():
+def test_a_link_that_ended_is_gone_and_one_not_made_here_is_forbidden():
+    """Answered as every failure is — the problem shape, a reason to switch on — and a forged
+    signature as a bucket answers one: 403."""
     clock = Clock()
     http, organ = client(clock)
     url = http.get(f"/site/organs/{organ.id}").json()["organ"]["photo"]["url"]
 
     clock.at += timedelta(hours=3)
+    ended = http.get(url)
+    forged = http.get("/files/cGhvdG9z.1.forged")
 
-    assert http.get(url).status_code == 410
-    assert http.get("/files/cGhvdG9z.1.forged").status_code == 404
+    assert ended.status_code == 410
+    assert ended.headers["content-type"] == "application/problem+json"
+    assert ended.json()["reason"] == "PUBLICATION_EXPIRED"
+    assert ended.json()["next_step"] == "refresh_and_retry"
+    assert forged.status_code == 403
+    assert forged.json()["reason"] == "PUBLICATION_FORGED"
 
 
 def test_served_elsewhere_the_route_and_the_links_follow_its_path():

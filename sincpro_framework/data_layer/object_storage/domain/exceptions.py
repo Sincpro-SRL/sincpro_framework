@@ -2,6 +2,9 @@
 does not open, a file that is not taken (`FileRefused`), a file that is not taken as a picture, a URL that cannot be fetched, and a storage
 that failed."""
 
+from collections.abc import Collection
+
+from sincpro_framework.common.failures.problem import NextStep, Problem
 from sincpro_framework.context import EntryConflict
 from sincpro_framework.data_layer.object_storage.domain.fetch import FetchRefusal
 from sincpro_framework.data_layer.object_storage.domain.file_types import (
@@ -21,6 +24,14 @@ from sincpro_framework.exceptions import (
     ServiceUnavailableError,
 )
 
+GONE = {
+    "default": "The link ended or was used: ask for a new one — read the record again, or "
+    "request another upload — and use it.",
+    "es": "El enlace venció o ya se usó: pida uno nuevo — vuelva a leer el registro o solicite "
+    "otra subida — y úselo.",
+}
+"""The guidance of a publication that ended or was used up."""
+
 
 class ObjectNotFound(ClientError):
     """No object is stored under the key asked."""
@@ -35,10 +46,16 @@ class ObjectAlreadyExists(ClientError):
 
 
 class PublicationRefused(ClientError):
-    """A publication's id that does not open its object, and why (`reason`) — the entrypoint
-    answers it as it likes: a 403, a 404, a 410. `publication` is the one refused when it is
-    known (`EXPIRED`, `USED_UP`, `WRONG_ACCESS`): its key and metadata, to say what it was —
-    "already uploaded: invoice.pdf" — or to go on with its object."""
+    """A publication's id — or a signed link — that does not open its object, and why
+    (`reason`). `publication` is the one refused when it is known (`EXPIRED`, `USED_UP`,
+    `WRONG_ACCESS`): its key and metadata, to say what it was — "already uploaded:
+    invoice.pdf" — or to go on with its object.
+
+        PublicationRefused(Refusal.EXPIRED, …)   ->  410, reason PUBLICATION_EXPIRED,
+                                                     next_step refresh_and_retry
+        PublicationRefused(Refusal.FORGED, …)    ->  403, reason PUBLICATION_FORGED — as a bucket
+                                                     answers a signature that does not match
+    """
 
     failure_kind = FailureKind.PERMISSION_DENIED
 
@@ -56,20 +73,67 @@ class PublicationRefused(ClientError):
             else FailureKind.PERMISSION_DENIED
         )
 
+    def refine_problem(self, problem: Problem) -> Problem:
+        """Its refusal as the reason; one that ended or was used up is gone (`410`) — ask
+        whoever gave it for a new one."""
+        from sincpro_framework.ddd.multi_language import MultiLanguage
+
+        update: dict[str, object] = {"reason": f"PUBLICATION_{self.reason.value.upper()}"}
+        if self.reason in (Refusal.EXPIRED, Refusal.USED_UP):
+            update.update(
+                status=410,
+                next_step=NextStep.REFRESH_AND_RETRY,
+                retryable=True,
+                guidance=str(MultiLanguage(GONE)),
+            )
+        return problem.model_copy(update=update)
+
 
 class FileRefused(ClientError):
     """A file not taken, and why (`reason`): empty, too large, or of a type not allowed —
-    `found` is what its first bytes say it is, `None` when they say nothing. Nothing of it is
-    stored."""
+    `found` is what its first bytes say it is, `None` when they say nothing; `allowed` and
+    `max_bytes` what it was held to. Nothing of it is stored.
+
+        FileRefused(FileRefusal.TOO_LARGE, …, max_bytes=10_485_760)
+        ->  413, reason FILE_TOO_LARGE, "max_bytes": 10485760
+        FileRefused(FileRefusal.TYPE_NOT_ALLOWED, …, FileType.PNG, [FileType.PDF])
+        ->  422, reason FILE_TYPE_NOT_ALLOWED, "found": "image/png", "allowed": ["application/pdf"]
+    """
 
     failure_kind = FailureKind.INVALID
 
     def __init__(
-        self, reason: FileRefusal, message: str, found: FileType | None = None
+        self,
+        reason: FileRefusal,
+        message: str,
+        found: FileType | None = None,
+        allowed: Collection[FileType] = (),
+        max_bytes: int | None = None,
     ) -> None:
         super().__init__(message)
         self.reason = reason
         self.found = found
+        self.allowed = list(allowed)
+        self.max_bytes = max_bytes
+
+    def refine_problem(self, problem: Problem) -> Problem:
+        """Its refusal as the reason, `413` when it is the size, and what the caller fixes the
+        file by: the types allowed, the bytes allowed, what it was."""
+        said: dict[str, object] = {}
+        if self.found is not None:
+            said["found"] = self.found.value
+        if self.allowed:
+            said["allowed"] = [one.value for one in self.allowed]
+        if self.max_bytes is not None:
+            said["max_bytes"] = self.max_bytes
+        return problem.model_copy(
+            update={
+                "reason": f"FILE_{self.reason.value.upper()}",
+                "status": 413 if self.reason is FileRefusal.TOO_LARGE else problem.status,
+                "detail": str(self),
+                "extensions": {**problem.extensions, **said},
+            }
+        )
 
 
 class ImageRefused(ClientError):
