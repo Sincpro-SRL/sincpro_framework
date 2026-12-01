@@ -37,12 +37,12 @@ any value, `Idempotency` runs a write once per key — built by hand when a stor
 | `MemcachedKeyValue(client, prefix=)` | Store on Memcached (pymemcache) — extra `[memcached]` | adapter | `sincpro_framework.data_layer.store` |
 | `DynamoKeyValue(table, client=, prefix=)` | Store on an Amazon DynamoDB table (key `key`, TTL on `expires_at`) — extra `[aws]`; contexts, drafts, pipeline runs, cron ticks and idempotency all run on it | adapter | `sincpro_framework.data_layer.store` |
 | `QueryCaching` | Caches Query answers per bus, tagged by the aggregates the repository saw them read; `.on(bus, Query, policy)` installs an interceptor | registry | `sincpro_framework.data_layer.caching` |
-| `QueryCachePolicy` | One Query's `ttl`, `vary_by`, `stale_for`, `jitter`, `early_expiry`, `depends_on`, `max_bytes`, `wait_for_others` | setting | `sincpro_framework.data_layer.caching` |
+| `QueryCachePolicy` | One Query's `ttl`, `owned_by` (who owns an answer: the tenant when unset, `()` = reference data every tenant shares), `vary_by` (partitions within the owner), `stale_for`, `jitter`, `early_expiry`, `depends_on`, `max_bytes`, `wait_for_others` | setting | `sincpro_framework.data_layer.caching` |
 | `invalidate_on_commit(database, caching)` | Invalidates every aggregate a SQL commit wrote, after the commit | function | `sincpro_framework.data_layer.orm` |
 | `QueryCaching.invalidated_by({Event: [Aggregate]})` | A bus that invalidates when another process's events arrive; hand it to the `Subscriber` | function | (method) |
 | `Cache` | Caches any value by its parameters: `get_or_compute(key, compute, CachePolicy, codec)`, `forget` | adapter | `sincpro_framework.data_layer.caching` |
 | `bus.cache` (`CacheFacade`) | A bounded context's cache, nothing built: `@billing.cache` (a minute, 10 s stale, ≤1 s wait), `.ttl(ttl, stale_for, jitter)`, `.sliding(idle_for, at_most)`, `.versioned(current, version_of, trusted_for)` (a `current` with parameters is asked with the function's own arguments — a version per token/tenant), `billing.cache(CachePolicy(...))`; `fail_safe=`, `vary_by=`, `owned_by=` (`()` = nobody's, one value for every caller) and `near=` (also held decoded in this process for that long) on every form; `billing.cache.now = clock.now` in tests; key = bus name + function + arguments (`self` left out) + whose it is (`tenant_id`, `tenant_ids`, `user_id` of the context, empty when unsaid); `.forget(args)`; each configured cache (`ConfiguredCache`) is also `.get(key, compute, codec)` / `.forget(key)` by hand — what an adapter handed `billing.cache` uses | facade / decorator | `sincpro_framework.data_layer.caching` |
-| `bus.cache.queries(Query, QueryCachePolicy)` | The bounded context's `QueryCaching`, on its store under its name (a minute by default); `bus.cache.queries()` answers it — for `invalidate_on_commit` | facade | (on the bus) |
+| `bus.cache.queries(Query, QueryCachePolicy)` | The bounded context's `QueryCaching`, on its store under its name (a minute by default, partitioned by tenant whatever the policy unless `owned_by=()`, and by caller under record or field rules); `bus.cache.queries()` answers it — for `invalidate_on_commit` | facade | (on the bus) |
 | `bus.idempotency` (`IdempotencyFacade`) | `@billing.idempotency` on a Feature/ApplicationService: once per request, 24 h, a duplicate in flight refused at once; `expires_after=`, `in_progress_for=`, `wait_for_completion=`, `vary_by=`; `.exactly_once(records)`; `.declare_for(WriteCommand, ...)` — once for every handler whose Command is that type, registered before or after, every generation, a class's own declaration kept (`idempotency.declare_for` reaches every bus); a dry run (`DryRunnable`, `dry_run=True`) is never claimed, stored or in `outcomes()`, and a run that answers a `Preview` all the same releases its claim and is never replayed; `.run(...)` by hand, `.completed_key(key)` for it; `.completed(dto)` (would it replay? — a preview); `with .outcomes() as seen:` (`REPLAYED` = nothing written, also through `get_async_bus`); `.policies()` | facade / decorator | `sincpro_framework.data_layer.caching` |
 | `cache` / `idempotency` / `store_context_in(store)` | The service's own facades (keys under `global`); the process's store in one line — a `KeyValueStore` or a `ContextStore` | facade / function | `sincpro_framework` |
 | `bus.store()` | Where the bus writes: its `store_context_in(...)`, else the process's, else memory | method | (on the bus) |
@@ -120,7 +120,8 @@ An adapter never imports the bus (layering, and an import cycle): it is handed `
 
 ```
 bus(QueryBalance)  → interceptor from caching.on
-  key = bus + Query + its values + response-schema hash + context keys in vary_by
+  key = bus + Query + its values + response-schema hash + owner (owned_by, the tenant when unset)
+        + context keys in vary_by + the caller, under auth's record or field rules
   held, tag versions unchanged, fresh      → answered, use case not run
   missing / expiring → winner of store.add runs the use case, noting what it read → cached with those tags
 repository.save(Invoice) + commit → invalidate_on_commit → increment tag "Invoice" → next read recomputes
@@ -142,17 +143,20 @@ bus(CommandIssueReceipt) → @billing.idempotency: key = bus name + Command + id
 - **Writes that never invalidate.** A `MemoryRepository`, a raw session without
   `invalidate_on_commit`, another process without `invalidated_by`, or a second `QueryCaching` in
   another `namespace`: answers stay stale until their ttl.
-- **A tenant that is not in the context.** `vary_by` names **context keys only**; the
-  authenticated identity is not put in the context by default, so with nothing in the context
-  every tenant shares one answer. Give the key from the identity with a context provider:
-  `@billing.context_provider(gives=["tenant_id"])` returning `{"tenant_id": security.identity.tenant}`
-  (`references/query-caching.md`).
-- **A tenant or user carried in the context but missing from `vary_by`.** One tenant's answer is
-  served to another. List those keys in `QueryCaching(sensitive=...)`: a call that carries one the
-  policy does not vary by is refused (`ProgrammingError`), checked on every call, not at `on()`.
-- **A tenant that is not in the context, again**: `bus.cache` and `bus.idempotency` key by the
-  context's `tenant_id`, `tenant_ids` and `user_id` with nothing declared — only when the context
-  carries them. Put them there with a context provider, not in `vary_by` by hand.
+- **A tenant that is not in the context.** The owner and `vary_by` read **context keys only**: a
+  guarded bus writes the identity's tenant there, tenancy writes the tenant it resolved (token,
+  header, subdomain); a service with neither gives it with a context provider —
+  `@billing.context_provider(gives=["tenant_id"])` (`references/query-caching.md`). With nothing in
+  the context, every caller shares one answer. `bus.cache` and `bus.idempotency` read the same
+  keys (`tenant_id`, `tenant_ids`, `user_id`).
+- **`owned_by=()` on an answer that depends on the tenant.** It is the explicit form for reference
+  data — currencies, countries —: one answer for every tenant. Leave `owned_by` unset and the
+  tenant owns each answer.
+- **An answer that depends on a context key the policy does not name** — a session, a user on a
+  bus without record rules: one caller's answer is served to another. Add it to `vary_by`, and
+  list it in `QueryCaching(sensitive=...)` so a policy that forgets it is refused
+  (`ProgrammingError`, checked on every call, not at `on()`). Record and field rules need nothing:
+  the key carries the caller they were computed for.
 - **Importing the bus into an adapter** to reach `billing.cache`: hand it the facade in
   `dependencies.py` (`SiatClient(cache=billing.cache)`) and store with `configured.get(key, compute, codec)` (a `ConfiguredCache`).
 - **A cached function with no return type on a shared store**: cached in this process only (said once
@@ -187,7 +191,8 @@ from sincpro_framework.data_layer.caching import QueryCachePolicy, QueryCaching
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 
 caching = QueryCaching(InMemoryKeyValue(), sensitive=("user_id",))
-caching.on(billing, QueryBalance, QueryCachePolicy(ttl=timedelta(minutes=5), vary_by="tenant_id"))
+caching.on(billing, QueryBalance, QueryCachePolicy(ttl=timedelta(minutes=5)))   # per tenant
+caching.on(billing, QueryCurrencies, QueryCachePolicy(ttl=timedelta(hours=1), owned_by=()))
 ```
 
 - Its `execute` must declare its return type — the answer is read back as that type.
@@ -211,7 +216,7 @@ idempotency = Idempotency(InMemoryKeyValue())          # RedisKeyValue(...) on r
     expires_after=timedelta(minutes=2),
     in_progress_for=timedelta(minutes=1),
     wait_for_completion=timedelta(seconds=5),
-    vary_by="tenant_id",
+    vary_by="pos_id",            # beside the tenant and the user, which always partition the key
 )
 class IssueReceipt(Feature): ...
 ```

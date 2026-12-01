@@ -43,6 +43,12 @@ class FieldAccess:
         """The fields of `aggregate` the execution in play may not change."""
         return frozenset()
 
+    def caller_key(self) -> str | None:
+        """Who this policy is computed for, when it depends on the caller — auth's field rules —;
+        `None` by default. An answer written under it and reused by another call (a cached
+        Query's) is partitioned by it, so no caller is served a field it may not read."""
+        return None
+
     def refusal(self, aggregate: type, field: str, writing: bool) -> Exception:
         """What reading — ordering, folding, plucking — or `writing` a field it may not raises:
         an `InvalidCriteria` or an `InvalidValue` by default; auth answers `PermissionDenied`.

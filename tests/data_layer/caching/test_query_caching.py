@@ -209,8 +209,8 @@ def test_the_answer_expires_after_its_ttl():
     assert world.executions == ["c1", "c1"]
 
 
-def test_each_tenant_has_its_own_answer():
-    world = _world(policy=QueryCachePolicy(ttl=timedelta(minutes=5), vary_by=("tenant_id",)))
+def test_each_tenant_has_its_own_answer_with_no_owner_declared():
+    world = _world(policy=QueryCachePolicy(ttl=timedelta(minutes=5)))
 
     with world.billing.context({"tenant_id": "acme"}):
         _balance(world)
@@ -220,6 +220,42 @@ def test_each_tenant_has_its_own_answer():
         _balance(world)
 
     assert world.executions == ["c1", "c1"]
+
+
+def test_vary_by_partitions_within_a_tenant_never_across_tenants():
+    world = _world(policy=QueryCachePolicy(ttl=timedelta(minutes=5), vary_by="branch"))
+
+    with world.billing.context({"tenant_id": "acme", "branch": "main"}):
+        _balance(world)
+    with world.billing.context({"tenant_id": "globex", "branch": "main"}):
+        _balance(world)
+
+    assert world.executions == ["c1", "c1"]
+
+
+def test_an_answer_owned_by_nobody_is_shared_by_every_tenant():
+    world = _world(policy=QueryCachePolicy(ttl=timedelta(minutes=5), owned_by=()))
+
+    with world.billing.context({"tenant_id": "acme"}):
+        _balance(world)
+    with world.billing.context({"tenant_id": "globex"}):
+        _balance(world)
+
+    assert world.executions == ["c1"]
+
+
+def test_a_sensitive_context_key_the_owner_partitions_by_is_accepted():
+    clock = ManualClock(datetime(2026, 9, 27, tzinfo=UTC))
+    executions: list[str] = []
+    billing = _billing(MemoryRepository(), executions)
+    caching = QueryCaching(InMemoryKeyValue(now=clock.now), sensitive=("tenant_id",))
+    caching.on(billing, QueryBalance, QueryCachePolicy(ttl=timedelta(minutes=5)))
+
+    with billing.context({"tenant_id": "acme"}):
+        billing(QueryBalance(customer_id="c1"), ResponseBalance)
+        billing(QueryBalance(customer_id="c1"), ResponseBalance)
+
+    assert executions == ["c1"]
 
 
 def test_a_sensitive_context_key_the_policy_does_not_vary_by_is_refused():

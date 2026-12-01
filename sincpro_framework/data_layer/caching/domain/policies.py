@@ -52,18 +52,23 @@ class CachePolicy[T](DataTransferObject):
 class QueryCachePolicy(DataTransferObject):
     """How `QueryCaching` caches one Query's answers — flat knobs, turned into a `TimeToLive`.
 
-        QueryCachePolicy(ttl=timedelta(minutes=5), vary_by="tenant_id", depends_on=[Invoice])
+        QueryCachePolicy(ttl=timedelta(minutes=5), vary_by="branch", depends_on=[Invoice])
 
-    Built once by the composition and handed to `QueryCaching.on`.
+    Built once by the composition and handed to `QueryCaching.on`. The cache key is partitioned
+    by `owned_by` (the tenant, unless the policy says otherwise), then by `vary_by`.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     ttl: timedelta
     """How long an answer is served as is, before `jitter` spreads it."""
+    owned_by: Sequence[str] | None = None
+    """Context keys that own an answer, so no other owner is served it — `None`: the tenant
+    (`Owner.BY_TENANT`), so two tenants never share an answer; `()`: one answer for every
+    tenant (reference data). One alone or a list, stored as a tuple."""
     vary_by: Sequence[str] = ()
-    """Context keys each answer is cached per — a tenant, a locale; one alone or a list, stored as a
-    tuple."""
+    """Context keys each answer is cached per besides its owner — a branch, a locale; one alone
+    or a list, stored as a tuple."""
     stale_for: timedelta = timedelta(0)
     """How long past its ttl an answer is still served while one caller recomputes it."""
     jitter: float = 0.1
@@ -78,11 +83,14 @@ class QueryCachePolicy(DataTransferObject):
     wait_for_others: timedelta = timedelta(seconds=2)
     """How long a caller that did not win the lock waits for the answer the winner computes."""
 
-    @field_validator("vary_by", "depends_on", mode="before")
+    @field_validator("owned_by", "vary_by", "depends_on", mode="before")
     @classmethod
     def _one_or_several(cls, value: Any) -> Any:
         """A list or a tuple, stored as a tuple so the policy stays hashable; one key alone stands
-        for a list of one: `vary_by="tenant_id"`."""
+        for a list of one: `vary_by="branch"`. `owned_by=None` stays `None`: the default owner.
+        """
+        if value is None:
+            return None
         return (value,) if isinstance(value, str) else tuple(value)
 
     @property
@@ -105,7 +113,7 @@ class QueryCachePolicy(DataTransferObject):
 class IdempotencyPolicy(DataTransferObject):
     """How `Idempotency` limits a write to once per key — how long, and per which context keys.
 
-        IdempotencyPolicy(expires_after=timedelta(hours=24), vary_by="tenant_id")
+        IdempotencyPolicy(expires_after=timedelta(hours=24), vary_by="pos_id")
 
     Built once by the composition and handed to every run.
     """
@@ -121,12 +129,13 @@ class IdempotencyPolicy(DataTransferObject):
     """How long a duplicate arriving mid-run waits for the first answer before
     `AlreadyInProgress`."""
     vary_by: Sequence[str] = ()
-    """Context keys the key is separated by — a tenant, a caller; one alone or a list. What
-    identifies the request, the Command says itself: its `idempotency_key()` method."""
+    """Context keys the key is partitioned by besides its owner — the tenant and the user, always
+    in it —: a point of sale, a device; one alone or a list. What identifies the request, the
+    Command says itself: its `idempotency_key()` method."""
 
     @field_validator("vary_by", mode="before")
     @classmethod
     def _one_or_several(cls, value: Any) -> Any:
-        """One context key alone stands for a list of one: `vary_by="tenant_id"`; stored as a
+        """One context key alone stands for a list of one: `vary_by="pos_id"`; stored as a
         tuple so the policy stays hashable."""
         return (value,) if isinstance(value, str) else tuple(value)

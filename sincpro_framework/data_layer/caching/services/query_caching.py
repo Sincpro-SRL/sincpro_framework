@@ -4,7 +4,7 @@ never knows — and let go of when an aggregate it read is written.
     billing.cache.queries(QueryBalance)                      # a bounded context's: nothing to build
     caching = QueryCaching()                                 # where the context stores what it shares
     caching = QueryCaching(RedisKeyValue(client), near=timedelta(seconds=5))   # a store of its own
-    caching.on(billing, QueryBalance, QueryCachePolicy(ttl=timedelta(minutes=5), vary_by="tenant_id"))
+    caching.on(billing, QueryBalance, QueryCachePolicy(ttl=timedelta(minutes=5), vary_by="branch"))
     invalidate_on_commit(database, caching)                 # writes of this process
     Subscriber(..., caching.invalidated_by({InvoiceIssued: [Invoice]}))   # writes of others
 
@@ -12,8 +12,10 @@ Context — what each answer carries, and why:
 
 - **Its key** is the bus, the Query and its values written canonically (a decimal by its value,
   a date in ISO), the hash of the response's JSON Schema — a deploy that changes the answer's
-  shape never reads the old one — and the context keys the policy varies by. A context key
-  named sensitive and not varied by is refused: two users never share an answer.
+  shape never reads the old one —, its owner (`owned_by`, the tenant by default) and the context
+  keys the policy varies by. Under auth's record or field rules the key also carries the caller
+  the rules were computed for (`caller_key`): two callers never share an answer either could
+  not read. A context key named sensitive and partitioned by neither is refused.
 - **Its dependencies** are what it read: the repository notes every aggregate a unit of
   reading touched (`common.reads`), so nobody declares them. Each is a tag with a
   version in the store; invalidating a tag is one `increment`, and an answer whose tags moved
@@ -50,6 +52,7 @@ from pydantic import TypeAdapter
 
 from sincpro_framework.common.naming import registered_name
 from sincpro_framework.common.reads import aggregate_tag, noting_reads
+from sincpro_framework.context import Owner
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.caching.adapters.keys import KeyEncoder
 from sincpro_framework.data_layer.caching.domain import exceptions
@@ -60,6 +63,8 @@ from sincpro_framework.data_layer.caching.infrastructure.flight import (
     awaited,
 )
 from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.ddd.field_access import FieldAccess
+from sincpro_framework.ddd.repositories.data_filters import DataFilterState
 from sincpro_framework.sincpro_abstractions import Feature
 
 if TYPE_CHECKING:
@@ -213,35 +218,45 @@ class QueryCaching:
 
     def _key(self, cached: _Cached, dto: Any) -> str:
         """The key one answer is cached under — the Query's identity, its response schema, its
-        values and the context keys it varies by, hashed.
+        values, its owner and the context keys it varies by, and the caller its data access was
+        computed for, hashed.
 
             _key(cached, QueryBalance(customer_id="c1"))  ->  "cache:billing:query:9f2c…"
 
-        1. Refused (`ProgrammingError`) when the running context holds a `sensitive` key the
-           policy does not vary by — one caller's answer would reach another.
-        2. The parts written canonically, as JSON with sorted keys.
+        1. The context keys the key is partitioned by: the policy's `owned_by` — the tenant
+           (`Owner.BY_TENANT`) when it names none —, then its `vary_by`.
+        2. Refused (`ProgrammingError`) when the running context holds a `sensitive` key none of
+           them names — one caller's answer would reach another.
+        3. The callers the data access applied to the call was computed for — what each data
+           filter and the field access answer (`caller_key`): under auth's record or field
+           rules, no caller is served an answer computed for another.
+        4. The parts written canonically, as JSON with sorted keys.
         Final: the prefix and the first 32 hex characters of the sha256.
         """
         context = cached.bus.current_context()
+        policy = cached.policy
+        owned_by = Owner.BY_TENANT if policy.owned_by is None else policy.owned_by
+        partitioned_by = (*owned_by, *policy.vary_by)
         exposed = [
-            name
-            for name in self.sensitive
-            if name in context and name not in cached.policy.vary_by
+            name for name in self.sensitive if name in context and name not in partitioned_by
         ]
         if exposed:
             raise exceptions.ProgrammingError(
                 f"{cached.query.__name__} runs with {', '.join(exposed)} in its context and its "
-                f"cache policy does not vary by it: one caller's answer would reach another — "
-                f"add it to vary_by, or do not cache this query"
+                f"cache policy is not partitioned by it: one caller's answer would reach "
+                f"another — add it to owned_by or vary_by, or do not cache this query"
             )
+        data_access = [*DataFilterState.current().applied, FieldAccess.current()]
+        keys = (one.caller_key() for one in data_access)
+        callers = sorted({key for key in keys if key is not None})
         body = {
             "query": registered_name(cached.query, cached.bus.name),
             "schema": cached.schema,
             "values": KeyEncoder.canonical(dto),
             "vary": {
-                name: KeyEncoder.canonical(context.get(name))
-                for name in cached.policy.vary_by
+                name: KeyEncoder.canonical(context.get(name)) for name in partitioned_by
             },
+            "callers": callers,
         }
         digest = hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode())
         return f"{self._prefix()}query:{digest.hexdigest()[:32]}"

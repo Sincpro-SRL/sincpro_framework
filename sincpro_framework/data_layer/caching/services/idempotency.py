@@ -14,7 +14,7 @@
     @billing.idempotency.exactly_once(records)          # the answer in the write's transaction
 
     idempotency = Idempotency(RedisKeyValue(client))    # or built by hand, on a store of its own
-    @idempotency.once(expires_after=timedelta(minutes=2), vary_by="tenant_id")
+    @idempotency.once(expires_after=timedelta(minutes=2), vary_by="pos_id")
 
     receipt = idempotency.run(                          # or by hand, around anything
         ("issue", request_key), issue, IdempotencyPolicy(...), JsonCodec(Receipt), payload=body

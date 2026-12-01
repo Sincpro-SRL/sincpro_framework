@@ -348,7 +348,7 @@ from sincpro_framework.data_layer.caching import QueryCachePolicy, QueryCaching
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 
 caching = QueryCaching(InMemoryKeyValue(), sensitive=("user_id",))
-caching.on(billing, QueryBalance, QueryCachePolicy(ttl=timedelta(minutes=5), vary_by="tenant_id"))
+caching.on(billing, QueryBalance, QueryCachePolicy(ttl=timedelta(minutes=5)))
 
 with billing.context({"tenant_id": "acme"}):
     first = billing(QueryBalance(customer_id="c1"), ResponseBalance)
@@ -356,7 +356,7 @@ with billing.context({"tenant_id": "acme"}):
 
 assert first == again == ResponseBalance(customer="Ana", balance=100)
 assert computed == ["c1"]
-assert caching.depends_on(QueryBalance(customer_id="c1")) == set()  # cached per tenant: asked outside it
+assert caching.depends_on(QueryBalance(customer_id="c1")) == set()  # partitioned by tenant: asked outside it
 ```
 
 `on` registers an interceptor around the Query, so it reaches the Query however it is
@@ -364,9 +364,21 @@ executed — HTTP, MCP, another ApplicationService. Only Queries:
 a Command decides from the database, never from a cache.
 
 **The key** is the bus, the Query and its values written canonically, the hash of the response's
-JSON Schema — a deploy that changes the answer's shape never reads the old one — and the context
-keys the policy varies by. A context key named `sensitive` that the policy does not vary by is
-refused: two users never share an answer.
+JSON Schema — a deploy that changes the answer's shape never reads the old one —, the answer's
+owner and the context keys the policy varies by:
+
+- **Owner.** `owned_by` names the context keys that own an answer. With none named it is the
+  tenant (`tenant_id`, `tenant_ids`): two tenants never share an answer, whatever policy the
+  project writes. `owned_by=()` is reference data every tenant shares — currencies, a country
+  list. `vary_by` partitions further within the owner — a branch, a locale.
+- **Caller.** Under auth's record or field rules the key also carries the caller the rules were
+  computed for — a digest of the verified identity and the tenant it acts in —, with nothing
+  declared: a seller is never served the orders a supervisor's answer lists, and a supervisor
+  never gets a seller's answer with the margins cut. Callers under the same rules each cache
+  their own answer.
+- **Sensitive keys.** A context key named `sensitive` that neither `owned_by` nor `vary_by`
+  names is refused (`ProgrammingError`): the guard for a key the project knows answers depend
+  on — a session, a user.
 
 ## What an answer depends on: what it read
 
@@ -646,7 +658,7 @@ issued: list[int] = []
     expires_after=timedelta(minutes=2),       # a transport retry, not a person on purpose
     in_progress_for=timedelta(minutes=1),     # a claim left by a dead replica expires
     wait_for_completion=timedelta(seconds=5), # a duplicate mid-run waits for the answer
-    vary_by="tenant_id",                   # two tenants never share an answer
+    vary_by="pos_id",                      # beside the tenant and the user, always in the key
 )
 class IssueReceipt(Feature):
     def execute(self, dto: CommandIssueReceipt) -> ResponseIssueReceipt:

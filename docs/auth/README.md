@@ -526,9 +526,10 @@ What the code of a use case assigns (`order.price = …`) or reads (`pluck`, a m
 project's own decision: a field rule judges what a caller sends and what it is answered, never
 the code — nor what the framework adds to a read, so a record found by a key the caller may not
 read is still the one it names, and a record rule over a hidden field still narrows. A Query cached by `QueryCaching` is
-answered as it was computed, for whoever computed it: under record or field rules, vary it by
-the caller (`vary_by="user_id"` — the guard writes the identity's subject there), or name
-`user_id` sensitive so a policy that forgets it is refused. Under the hood a record rule is a
+partitioned by the caller under record or field rules: its cache key carries a digest of the
+verified identity the rules were computed for — subject, permissions, roles, scopes, claims and
+the tenant it acts in —, so no caller is served an answer computed for another, with nothing
+declared ([caching](../caching/README.md)). Under the hood a record rule is a
 [data filter](../persistence/data-filters.md) (`auth.record_rules`) and a field rule a
 [field access](../persistence/field-access.md), applied for the call — a project with no auth
 applies either by itself. Decisions are asked once per identity and tenant within a call: a

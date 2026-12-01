@@ -378,7 +378,9 @@ holds for everyone; none met reads none. A record out of reach answers as missin
 P.SET_PRICE})` — left out of every answer (history, drafts and `Resolve` too); in what the
 caller sends, a filter on it dropped (`not_readable`), an order or a fold refused, a form sending
 an unreadable field or changing an unwritable one `PermissionDenied`. The code's own reads and
-the framework's conditions (a key, a rule) read every field. The system passes both.
+the framework's conditions (a key, a rule) read every field. The system passes both. A Query
+cached by `QueryCaching` is partitioned by the caller the rules were computed for (a digest of the
+verified identity and its acting tenant): nothing to declare, no `vary_by="user_id"`.
 `describe()` lists them; `verify()` names a rule over a missing field, a `*_when` hint over a
 more restricted field and a hidden `DEFAULT_GET_ID` / `DEFAULT_ORDER` / `DEFAULT_DISPLAY`. Long form: `docs/auth/README.md` (record rules and field rules), the column half under it:
 `docs/persistence/field-access.md`.

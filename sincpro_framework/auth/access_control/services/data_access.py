@@ -11,6 +11,8 @@ read when a statement runs, so a block that acts as the system inside the call r
 record and every field.
 """
 
+import hashlib
+import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -40,6 +42,30 @@ def rules_of[R](rules: Mapping[type, Sequence[R]], aggregate: type) -> list[R]:
     """The rules declared for `aggregate` or a class it inherits — an extension's type is held
     to its entity's."""
     return [rule for kind in aggregate.__mro__ for rule in rules.get(kind, ())]
+
+
+def _caller_key(identity: Identity) -> str:
+    """Context: record and field rules are computed from the verified identity — its subject,
+    permissions, roles, scopes and claims — in the tenant it acts in; two callers share a key
+    only when every rule sees them alike. Sets are sorted, so every replica writes one key.
+
+        _caller_key(<user:ana, a seller acting in acme>)   ->  "5d41…" (sha256, hex)
+    """
+    written = json.dumps(
+        [
+            identity.kind,
+            identity.subject,
+            acting_tenant(identity),
+            sorted(identity.permissions),
+            sorted(identity.roles),
+            sorted(identity.scopes),
+            identity.claims,
+            None if identity.actor is None else identity.actor.subject,
+        ],
+        sort_keys=True,
+        default=str,
+    )
+    return hashlib.sha256(written.encode()).hexdigest()
 
 
 def scopes(provider: AuthProvider) -> bool:
@@ -92,6 +118,14 @@ class RecordRules(DataFilter):
         if key not in self._granted:
             self._granted[key] = self.decisions.evaluate_current(granted_by, None) is None
         return self._granted[key]
+
+    def caller_key(self) -> str | None:
+        """The identity in play (`_caller_key`) — `None` for the system, which reads every
+        record."""
+        identity = current_identity()
+        if identity.kind is IdentityKind.SYSTEM:
+            return None
+        return _caller_key(identity)
 
     def criteria(self, aggregate: type) -> Criteria | None:
         """What a read of `aggregate` adds for the identity in play.
@@ -202,6 +236,13 @@ class FieldRules(FieldAccess):
 
     def unwritable(self, aggregate: type) -> frozenset[str]:
         return self._not_met(aggregate, False) | self._not_met(aggregate, True)
+
+    def caller_key(self) -> str | None:
+        """The call's identity (`_caller_key`) — `None` while the system acts, which reads every
+        field."""
+        if current_identity().kind is IdentityKind.SYSTEM:
+            return None
+        return _caller_key(self.identity)
 
     def refusal(self, aggregate: type, field: str, writing: bool) -> Exception:
         """`PermissionDenied`, naming what the field takes — to change it, what changing it
