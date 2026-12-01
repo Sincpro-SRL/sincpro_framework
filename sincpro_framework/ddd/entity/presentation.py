@@ -45,6 +45,11 @@ class Widget(StrEnum):
 
     TEXT = "text"
     TEXTAREA = "textarea"
+    HTML = "html"
+    """A `str` whose value is HTML — a notice's body, an article: an editor when written, the HTML
+    cleaned of anything that runs when read. Never inferred from the type: a presentation names it.
+    The service should store it cleaned (the allow-list a client's sanitiser keeps), because a page
+    rendered on the server draws it before any script can clean it."""
     NUMBER = "number"
     DECIMAL = "decimal"
     MONEY = "money"
