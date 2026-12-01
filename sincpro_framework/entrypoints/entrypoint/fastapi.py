@@ -32,13 +32,7 @@ from sincpro_framework.entrypoints.adapters.fastapi.wire import (
 from sincpro_framework.entrypoints.domain.bindings import RestBinding
 from sincpro_framework.entrypoints.domain.layers import Wrapper
 from sincpro_framework.entrypoints.domain.surface import Exposure, Profile, Resolved
-from sincpro_framework.entrypoints.infrastructure.http import (
-    FileLinks,
-    contract_route,
-    files_route,
-    public_route,
-    upload_route,
-)
+from sincpro_framework.entrypoints.infrastructure.http import contract_route
 from sincpro_framework.entrypoints.services.client_contract import contract_of
 from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.use_bus import UseFramework
@@ -220,6 +214,13 @@ class FastApiGateway(Gateway):
                 contract_route(contract_path, partial(contract_of, self))
             )
         if files is not None:
+            from sincpro_framework.entrypoints.adapters.fastapi.files import (
+                FileLinks,
+                files_route,
+                public_route,
+                upload_route,
+            )
+
             served_public = files.public.prefix is not None and public_path is not None
             app.router.routes.append(files_route(files_path, files))
             app.router.routes.append(upload_route(files_path, files))

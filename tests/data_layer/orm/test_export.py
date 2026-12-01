@@ -188,7 +188,8 @@ def test_nothing_is_read_until_the_first_chunk_is_asked_for(ledger):
 
     assert read_parquet(b"".join(answer)).num_rows == 10
     assert answer.disposition() == {
-        "Content-Disposition": 'attachment; filename="posting.parquet"'
+        "Content-Disposition": 'attachment; filename="posting.parquet"; '
+        "filename*=UTF-8''posting.parquet"
     }
 
 
@@ -225,3 +226,16 @@ def test_an_export_inside_another_unit_of_work_joins_it(ledger):
         answer = b"".join(exported(unit, Posting, None, "jsonl"))
 
     assert len(answer.decode().splitlines()) == 12
+
+
+def test_a_name_in_any_language_is_saved_whole_and_the_header_stays_ascii() -> None:
+    from sincpro_framework.ddd.query import Streamed
+
+    answer = Streamed(media_type="text/csv", filename='Órganos "2026".csv', chunks=[b""])
+    said = answer.disposition()["Content-Disposition"]
+
+    assert said.isascii()
+    assert said == (
+        'attachment; filename="Organos 2026.csv"; '
+        "filename*=UTF-8''%C3%93rganos%20%222026%22.csv"
+    )

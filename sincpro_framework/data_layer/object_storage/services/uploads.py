@@ -44,7 +44,11 @@ def _judged(
     if not head:
         raise FileRefused(FileRefusal.EMPTY, "the file is empty")
     if max_bytes is not None and size is not None and size > max_bytes:
-        raise FileRefused(FileRefusal.TOO_LARGE, f"a file is taken up to {max_bytes} bytes")
+        raise FileRefused(
+            FileRefusal.TOO_LARGE,
+            f"a file is taken up to {max_bytes} bytes",
+            max_bytes=max_bytes,
+        )
     found = sniff(head)
     if types and found not in types:
         allowed = ", ".join(sorted(one.name for one in types))
@@ -52,6 +56,7 @@ def _judged(
             FileRefusal.TYPE_NOT_ALLOWED,
             f"the file is {found.name if found else 'of no known type'}; taken: {allowed}",
             found,
+            types,
         )
     return found
 
@@ -81,7 +86,9 @@ class _Bounded(io.RawIOBase):
         self.read_so_far += count
         if self.max_bytes is not None and self.read_so_far > self.max_bytes:
             raise FileRefused(
-                FileRefusal.TOO_LARGE, f"a file is taken up to {self.max_bytes} bytes"
+                FileRefusal.TOO_LARGE,
+                f"a file is taken up to {self.max_bytes} bytes",
+                max_bytes=self.max_bytes,
             )
         return count
 

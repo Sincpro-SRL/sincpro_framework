@@ -46,7 +46,9 @@ def test_an_export_streams_json_lines_with_the_name_to_save_it_under():
     lines = [json.loads(one) for one in answer.text.splitlines()]
     assert answer.status_code == 200
     assert answer.headers["content-type"].startswith("application/jsonl")
-    assert answer.headers["content-disposition"] == 'attachment; filename="sale.jsonl"'
+    assert answer.headers["content-disposition"] == (
+        "attachment; filename=\"sale.jsonl\"; filename*=UTF-8''sale.jsonl"
+    )
     assert sorted(one["number"] for one in lines) == list(range(1, 8))
     assert {one["total"] for one in lines} >= {"1.50", "7.50"}
 

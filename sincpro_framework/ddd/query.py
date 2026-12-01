@@ -37,6 +37,7 @@ from pydantic.errors import PydanticInvalidForJsonSchema, PydanticSchemaGenerati
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import to_jsonable_python
 
+from sincpro_framework.common.transport.http import disposition
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import Bucket, Criteria, Specification
 from sincpro_framework.ddd.entity import extensions
@@ -949,4 +950,4 @@ class Streamed(DataTransferObject):
         """The headers that make a browser save it under its name."""
         if not self.filename:
             return {}
-        return {"Content-Disposition": f'attachment; filename="{self.filename}"'}
+        return {"Content-Disposition": disposition("attachment", self.filename)}

@@ -144,6 +144,7 @@ def test_nothing_outside_the_public_prefix_is_served(path):
     refused = http.get(path)
 
     assert refused.status_code == 404
+    assert refused.headers["content-type"] == "application/problem+json"
     assert PDF not in refused.content
 
 
@@ -188,12 +189,54 @@ def test_an_upload_of_the_wrong_type_or_size_is_refused_and_its_link_still_works
 
     assert wrong.status_code == 422
     assert wrong.headers["content-type"] == "application/problem+json"
-    assert wrong.json()["reason"] == "type_not_allowed"
-    assert large.status_code == 413 and large.json()["reason"] == "too_large"
+    assert wrong.json()["kind"] == "invalid"
+    assert wrong.json()["reason"] == "FILE_TYPE_NOT_ALLOWED"
+    assert wrong.json()["allowed"] == ["application/pdf"]
+    assert "found" not in wrong.json()
+    assert large.status_code == 413
+    assert (large.json()["reason"], large.json()["max_bytes"]) == ("FILE_TOO_LARGE", 64)
     assert taken.status_code == 201
 
 
-def test_an_upload_link_not_made_here_is_not_found():
-    http, _, _ = client()
+def test_an_upload_link_not_made_here_is_forbidden_and_an_unknown_one_not_found():
+    http, storage, _ = client()
+    revoked = upload_ticket(storage)
+    storage.revoke(revoked)
 
-    assert http.put("/files/uploads/forged.id", content=PDF).status_code == 404
+    forged = http.put("/files/uploads/forged.id", content=PDF)
+    unknown = http.put(f"/files/uploads/{revoked}", content=PDF)
+
+    assert (forged.status_code, forged.json()["reason"]) == (403, "PUBLICATION_FORGED")
+    assert (unknown.status_code, unknown.json()["reason"]) == (404, "PUBLICATION_UNKNOWN")
+
+
+def test_the_store_is_read_on_a_worker_thread_never_on_the_event_loop():
+    """A bucket is network I/O: read on the event loop, one slow response would stall every
+    request of the process."""
+    import asyncio
+
+    on_the_loop: list[bool] = []
+
+    class Watched(InMemoryObjectStore):
+        def stream(self, key, **options):  # type: ignore[no-untyped-def]
+            try:
+                asyncio.get_running_loop()
+                on_the_loop.append(True)
+            except RuntimeError:
+                on_the_loop.append(False)
+            return super().stream(key, **options)
+
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from sincpro_framework.entrypoints import FastApiGateway
+
+    storage = ObjectStorage(Watched(), "the-service-secret", public_prefix="public/")
+    storage.put("public/logo.png", PNG)
+    storage.put("statutes/7.pdf", PDF)
+    bus = UseFramework("site", log_after_execution=False)
+    http = TestClient(FastApiGateway([bus]).app(files=storage))
+
+    assert http.get("/media/public/logo.png").status_code == 200
+    assert http.get(f"/files/{storage.link('statutes/7.pdf')}").status_code == 200
+    assert on_the_loop == [False, False]

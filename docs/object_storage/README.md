@@ -271,14 +271,17 @@ else a part at a time; an upload is a file the store reads to its end.
 from collections.abc import Iterator
 from typing import BinaryIO
 
+from sincpro_framework.common.failures import problem_of
+
 
 def download_route(id: str) -> tuple[int, dict[str, str], Iterator[bytes]]:
     """`GET /files/{id}` of the host's own — what Starlette's `RedirectResponse` or
-    `StreamingResponse` answers, or what the refusal says."""
+    `StreamingResponse` answers, or what the refusal says — its status the problem's, as every
+    wire answers it: 410 ended or used up, 404 unknown, 403 forged."""
     try:
         opened = storage.redeem(id, Access.READ)
     except PublicationRefused as refused:
-        return (410 if refused.reason in (Refusal.EXPIRED, Refusal.USED_UP) else 404), {}, iter(())
+        return problem_of(refused).status, {}, iter(())
     url = storage.direct(opened.key)
     if url:
         return 307, {"Location": url}, iter(())
@@ -394,7 +397,8 @@ The link is the answer's, never the row's: a record answer written inside `linki
 file's `url`, and each rendition's, so whoever may read the record may see its file. `FastApiGateway.app(files=storage)`
 puts every request inside it and serves `GET /files/{token}` — the bytes with their type and the
 name they were sent with, inline, or as an attachment with `?download`; a redirect when the store
-serves them itself (`direct`); `410` once the link ended, `404` for one not made here.
+serves them itself (`direct`); a refusal answered as every failure is (`problem_of`): `410`
+`PUBLICATION_EXPIRED` once the link ended, `403` `PUBLICATION_FORGED` for one not made here.
 
 ```python
 answer = ResponseOrgan(organ=Organ(name="Directorio", photo=photo))
@@ -489,10 +493,17 @@ Content-Type: application/pdf            what the client says; the stored type i
 <the file's bytes, the whole body>
 
 201  {"key": "inbox/invoice.pdf", "size": 48213, "content_type": "application/pdf"}
-413  application/problem+json  {"reason": "too_large", …}            refused while it is read
-422  application/problem+json  {"reason": "type_not_allowed", "found": "image/png", …}
-410  the publication ended or was used · 404 one not made here
+413  {"kind": "invalid", "reason": "FILE_TOO_LARGE", "max_bytes": 10485760, …}   while it is read
+422  {"kind": "invalid", "reason": "FILE_TYPE_NOT_ALLOWED", "allowed": ["application/pdf", …],
+      "found": "application/x-msdownload"?, …}  ·  {"reason": "FILE_EMPTY", …}
+410  {"reason": "PUBLICATION_EXPIRED" | "PUBLICATION_USED_UP", "next_step": "refresh_and_retry", …}
+404  PUBLICATION_UNKNOWN  ·  403  PUBLICATION_FORGED, PUBLICATION_WRONG_ACCESS
 ```
+
+Every refusal is the problem every route answers (`application/problem+json`, `problem_of`):
+`kind`, a `reason` to switch on, `next_step`, `guidance` in the caller's language, `trace_id`. The
+refusals declare it themselves (`refine_problem`), so a route of the project's — any HTTP
+framework — answers them alike with `problem_of(error)`.
 
 The body is spooled — in memory up to one mebibyte, on disk past it — and refused the moment it
 passes `max_bytes`. A file uploaded **straight to the bucket** (`direct(key, Access.WRITE)`, a
@@ -504,11 +515,16 @@ storage.put("inbox/direct.pdf", b"%PDF-1.7 ...")                          # as t
 assert storage.validate("inbox/direct.pdf", [FileType.PDF], 10 * 1024 * 1024) is FileType.PDF
 ```
 
-| `FileRefusal` | when | wire |
-|---|---|---|
-| `EMPTY` | no bytes | `422` |
-| `TOO_LARGE` | past `max_bytes` | `413` |
-| `TYPE_NOT_ALLOWED` | its signature is none of `types`, or it has none (`found` says what it is) | `422` |
+| `FileRefusal` | when | `reason` | status | told beside |
+|---|---|---|---|---|
+| `EMPTY` | no bytes | `FILE_EMPTY` | `422` | |
+| `TOO_LARGE` | past `max_bytes` | `FILE_TOO_LARGE` | `413` | `max_bytes` |
+| `TYPE_NOT_ALLOWED` | its signature is none of `types`, or it has none | `FILE_TYPE_NOT_ALLOWED` | `422` | `allowed`; `found` when it is a known type |
+
+```python
+refused = problem_of(FileRefused(FileRefusal.TOO_LARGE, "a file is taken up to 8 bytes", max_bytes=8))
+assert (refused.status, refused.reason, refused.extensions) == (413, "FILE_TOO_LARGE", {"max_bytes": 8})
+```
 
 ## The stores
 
