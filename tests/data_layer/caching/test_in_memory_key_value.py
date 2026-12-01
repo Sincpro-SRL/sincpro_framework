@@ -62,3 +62,15 @@ def test_what_expired_and_is_never_read_again_is_swept():
     store.set("one more", b"1")
 
     assert len(store._values) == 1
+
+
+def test_sweep_expired_counts_what_it_dropped_and_leaves_the_rest() -> None:
+    clock = ManualClock(datetime(2026, 12, 1, tzinfo=UTC))
+    store = InMemoryKeyValue(now=clock.now)
+    store.set("link:1", b"a", ttl=timedelta(minutes=5))
+    store.set("link:2", b"b", ttl=timedelta(minutes=5))
+    store.set("turn", b"c", ttl=timedelta(hours=1))
+    clock.advance(minutes=6)
+    assert store.sweep_expired() == 2
+    assert store.sweep_expired() == 0
+    assert store.get("turn") == b"c"

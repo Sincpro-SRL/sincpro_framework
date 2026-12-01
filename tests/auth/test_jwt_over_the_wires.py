@@ -13,6 +13,7 @@ from google.protobuf.struct_pb2 import Struct
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, entrypoints
 from sincpro_framework.auth import AccessControl, security
+from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.grants import RolePermissions
 from sincpro_framework.auth.server import JwtProvider
 from sincpro_framework.entrypoints import FastApiGateway, GrpcGateway, RestGateway, RpcGateway
@@ -166,3 +167,39 @@ def test_json_rpc_answers_each_refusal_with_its_own_challenge() -> None:
     assert status == 401 and "error=" not in challenge
     status, challenge = _rpc_challenge(client, "billing.approve_payment", GOOD)
     assert status == 401 and 'error="insufficient_user_authentication"' in challenge
+
+
+class _Disabled:
+    """A resolver that refuses every identity with a sentence in Spanish."""
+
+    def resolve(self, identity: Any) -> Any:
+        raise exceptions.Unauthenticated("cuenta deshabilitada: inicie sesión otra vez")
+
+
+def test_a_refusal_in_spanish_is_an_ascii_challenge_and_a_whole_sentence_in_the_body() -> (
+    None
+):
+    """RFC 6750 §3 allows only printable ASCII in `error_description`: httpx refuses anything
+    else. The header carries the sentence without its accents; the problem body keeps it."""
+    auth = AccessControl[Perm](providers=[JwtProvider(issuer(), resolvers=[_Disabled()])])
+    bus = UseFramework("billing", log_after_execution=False)
+
+    @bus.feature(CommandIssueInvoice)
+    @auth.requires(Perm.ISSUE)
+    @rest.post("/invoices", status=201)
+    class IssueInvoice(Feature):
+        def execute(self, dto: CommandIssueInvoice) -> Issued:
+            return Issued(number="F-1", by=security.identity.subject)
+
+    auth.on(bus)
+    client = TestClient(FastApiGateway([bus]).app())
+
+    refused = client.post(
+        "/billing/invoices", json={"total": 7}, headers={"authorization": f"Bearer {GOOD}"}
+    )
+
+    assert refused.status_code == 401
+    challenge = refused.headers["www-authenticate"]
+    assert challenge.isascii()
+    assert 'error_description="cuenta deshabilitada: inicie sesion otra vez"' in challenge
+    assert "inicie sesión otra vez" in refused.text

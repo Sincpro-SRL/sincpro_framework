@@ -24,6 +24,7 @@ from sincpro_framework.auth.common.domain.events import (
 )
 from sincpro_framework.auth.common.domain.identity import Credentials, Identity
 from sincpro_framework.auth.common.domain.provider import AuthProvider
+from sincpro_framework.auth.common.infrastructure.challenge_text import ascii_challenge
 from sincpro_framework.auth.common.infrastructure.event_publishing import publish_event
 from sincpro_framework.auth.common.infrastructure.security_context import (
     current_access_control,
@@ -154,8 +155,14 @@ def build_challenges(
     providers: Sequence[AuthProvider], refusal: exceptions.Unauthenticated | None
 ) -> list[str]:
     """The `WWW-Authenticate` values a 401 answers with, one per provider that has one — for
-    `refusal` when the wire knows it, so a step-up names what to come back with."""
-    return [challenge for one in providers if (challenge := one.challenge_for(refusal))]
+    `refusal` when the wire knows it, so a step-up names what to come back with — each in
+    printable ASCII (`ascii_challenge`), whatever a provider wrote, so no client refuses the
+    401."""
+    return [
+        ascii_challenge(challenge)
+        for one in providers
+        if (challenge := one.challenge_for(refusal))
+    ]
 
 
 def issue_credentials(

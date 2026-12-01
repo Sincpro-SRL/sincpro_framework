@@ -8,7 +8,8 @@ logins, one-time links, TOTP steps, leases.
 Context: every operation is a short transaction of its own; the atomic ones — `add`, `increment`,
 `take`, `replace` — are decided by the primary key or by a compare-and-set `UPDATE`/`DELETE`
 whose row count says who won, retried when another writer moved first. A row past its
-`expires_at` reads as absent and is overwritten as if it were.
+`expires_at` reads as absent and is overwritten as if it were; one never written again stays
+until `sweep_expired` — a cron's — deletes it.
 """
 
 from collections.abc import Callable
@@ -148,6 +149,17 @@ class DatabaseKeyValue(KeyValueStore):
         """The row deleted — nothing when it is not there."""
         with self.database.session() as session:
             session.execute(delete(self.table).where(self.table.c.key == key))
+
+    def sweep_expired(self) -> int:
+        """One `DELETE` of every row past its `expires_at` — how many."""
+        row = self.table.c
+        with self.database.session() as session:
+            swept = session.execute(
+                delete(self.table).where(
+                    row.expires_at.is_not(None) & (row.expires_at <= self._moment())
+                )
+            )
+            return int(getattr(swept, "rowcount", 0) or 0)
 
     def take(self, key: str) -> bytes | None:
         """The live value read, then deleted on the condition it still holds it — of many

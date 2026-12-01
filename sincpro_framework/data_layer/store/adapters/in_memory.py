@@ -167,6 +167,13 @@ class InMemoryKeyValue(KeyValueStore):
             self._values[key] = (value, self._expiry(ttl))
             return True
 
+    def sweep_expired(self) -> int:
+        """Every expired value dropped now, under the lock — how many."""
+        with self._lock:
+            held = len(self._values)
+            self._swept()
+            return held - len(self._values)
+
     def shared(self) -> bool:
         """Never: what is written here lives in this process only."""
         return False

@@ -56,6 +56,9 @@ try:
 except RateLimited as locked:
     assert locked.retry_after <= timedelta(minutes=15)      # 429 with Retry-After, on every wire
 assert attempts.locked_for("ana@colegio.bo") is not None    # what a screen shows
+assert attempts.unlock("ana@colegio.bo")                    # an admin lifts it: AccountUnlocked
+assert attempts.locked_for("ana@colegio.bo") is None        # and the count starts over
+assert not attempts.unlock("ana@colegio.bo")                # nothing locked, nothing published
 ```
 
 | `with attempts.attempt(key):` | |
@@ -240,7 +243,7 @@ token, a link or a password ([the audit trail](README.md#an-audit-trail-what-aut
 | Piece | Events |
 |---|---|
 | `TokenIssuer` | `SignedIn` (tenant, session, client, methods, scopes), `SignedOut` (tenant, session), `SignedOutEverywhere`, `TenantSwitched` (session, previous, tenant), `RefreshTokenReused` (tenant, session) — a refresh token replayed past its grace: stolen or leaked, its session revoked |
-| `LoginAttempts` | `AccountLocked` — the username counted, for how long |
+| `LoginAttempts` | `AccountLocked` — the username counted, for how long; `AccountUnlocked` — a lock lifted by `unlock` |
 | `OneTimeTokens` | `OneTimeTokenIssued`, `OneTimeTokenRedeemed` — the subject and the purpose |
 
 ## On the project's database
@@ -274,7 +277,13 @@ on_database = TokenIssuer(
     revocations=KeyValueRevocations(DatabaseKeyValue(database, key_values)),
 )
 assert on_database.issue(Identity.user("user:MFAQ0123")).refresh_token is not None
+assert DatabaseKeyValue(database, key_values).sweep_expired() == 0   # what a cron runs
 ```
+
+A row past its expiry reads as absent, but a table keeps it until it is written again: one-time
+links, failed-login counters and turns pile up. `sweep_expired()` deletes them in one statement and
+answers how many — run it from a cron (`@cron.schedule`). Redis, Valkey, Memcached and DynamoDB
+expire by themselves and answer `0`.
 
 | Table (`template_table.…`) | Store |
 |---|---|

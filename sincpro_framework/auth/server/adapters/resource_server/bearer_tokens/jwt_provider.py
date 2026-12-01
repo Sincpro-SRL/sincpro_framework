@@ -36,6 +36,7 @@ from sincpro_framework.auth.common.domain.revocations import (
     related_subjects,
 )
 from sincpro_framework.auth.common.infrastructure import jws
+from sincpro_framework.auth.common.infrastructure.challenge_text import challenge_quoted
 from sincpro_framework.auth.common.infrastructure.claim_mapping import ClaimMapping
 from sincpro_framework.auth.common.infrastructure.event_publishing import publish_event
 from sincpro_framework.auth.common.infrastructure.permission_versions import (
@@ -55,11 +56,6 @@ if TYPE_CHECKING:
 
 BACK_CHANNEL_LOGOUT = "http://schemas.openid.net/event/backchannel-logout"
 """The event a logout token's `events` names (OpenID Connect Back-Channel Logout 1.0)."""
-
-
-def _escape_quoted(text: str) -> str:
-    """`text` safe inside a quoted `WWW-Authenticate` parameter."""
-    return text.replace("\\", "\\\\").replace('"', "'")
 
 
 class JwtProvider(AuthProvider):
@@ -184,16 +180,16 @@ class JwtProvider(AuthProvider):
             Bearer realm="sincpro", error="invalid_token", error_description="token expired"
             Bearer realm="sincpro"                                    nothing was presented
         """
-        parts = [f'Bearer realm="{_escape_quoted(self.realm)}"']
+        parts = [f'Bearer realm="{challenge_quoted(self.realm)}"']
         if refusal is not None and refusal.step_up is not None:
             parts.append('error="insufficient_user_authentication"')
-            parts.append(f'error_description="{_escape_quoted(refusal.reason)}"')
-            parts.append(f'acr_values="{_escape_quoted(refusal.step_up)}"')
+            parts.append(f'error_description="{challenge_quoted(refusal.reason)}"')
+            parts.append(f'acr_values="{challenge_quoted(refusal.step_up)}"')
             if refusal.max_age is not None:
                 parts.append(f"max_age={refusal.max_age}")
         elif refusal is not None and refusal.reason and not refusal.anonymous:
             parts.append('error="invalid_token"')
-            parts.append(f'error_description="{_escape_quoted(refusal.reason)}"')
+            parts.append(f'error_description="{challenge_quoted(refusal.reason)}"')
         if self.resource is not None:
             parts.append(f'resource_metadata="{self.resource.metadata_url}"')
         if self.dpop is not None:

@@ -106,6 +106,17 @@ class KeyValueStore(Protocol):
             return False
         return self.replace(key, held, held, ttl)
 
+    def sweep_expired(self) -> int:
+        """Delete every value past its expiry and answer how many — what a cron runs on an
+        engine that keeps what expired until it is read again (a SQL table).
+
+            DatabaseKeyValue(database, table).sweep_expired()   ->  1834
+            RedisKeyValue(redis).sweep_expired()                ->  0, Redis expires by itself
+
+        Not abstract: `0` by default — an expired value already reads as absent on every
+        engine, and one that expires by itself has nothing to sweep."""
+        return 0
+
     def shared(self) -> bool:
         """Whether other processes read what is written here — every engine but one in this
         process's memory. A component that stores objects rather than bytes when nothing

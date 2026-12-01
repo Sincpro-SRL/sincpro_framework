@@ -7,6 +7,7 @@ nobody holds.
     with attempts.attempt(username):        RateLimited (429, Retry-After) while locked
         verify the password                 Unauthenticated: a failure; ending well: the count starts over
     attempts.locked_for(username)           ->  how long it stays locked, for a screen
+    attempts.unlock(username)               ->  True: the lock lifted, its count started over
 
 Context: attempts at one account take turns — on every replica, through a short lease on the
 store (`Leases`: released only by the attempt that holds it) — so its failures are counted exactly: fifty guesses sent at once are checked one after
@@ -24,7 +25,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import timedelta
 
-from sincpro_framework.auth.accounts.domain.events import AccountLocked
+from sincpro_framework.auth.accounts.domain.events import AccountLocked, AccountUnlocked
 from sincpro_framework.auth.common.adapters.key_value import KeyValueStoreMixin
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.events import SUBJECT, EventPublisher
@@ -163,6 +164,26 @@ class LoginAttempts(KeyValueStoreMixin):
             self.store().delete(self._key("failures", key))
         except StoreUnavailable:
             self._unavailable()
+
+    def unlock(self, key: str) -> bool:
+        """Lift `key`'s lock before its time and start its count over — what an admin screen
+        asks. `True` when it was locked, then `AccountUnlocked` is published; `False` when it
+        was not, or the store does not answer.
+
+            attempts.unlock("ana@colegio.bo")   ->  True, its next attempt runs
+        """
+        if self._bypass.is_open():
+            return False
+        try:
+            store = self.store()
+            lifted = store.take(self._key("lock", key)) is not None
+            store.delete(self._key("failures", key))
+        except StoreUnavailable:
+            self._unavailable()
+            return False
+        if lifted:
+            publish_event(self.publisher, AccountUnlocked(entity_type=SUBJECT, entity_id=key))
+        return lifted
 
     @contextmanager
     def attempt(self, key: str) -> Generator[None, None, None]:

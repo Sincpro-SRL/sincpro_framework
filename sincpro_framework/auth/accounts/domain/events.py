@@ -102,6 +102,20 @@ class AccountLocked(DeliverableEventMixin, AuthEvent):
 
 
 @dataclass(kw_only=True)
+class AccountUnlocked(DeliverableEventMixin, AuthEvent):
+    """A lock lifted before its time — by an admin, a support desk: `entity_id` is the username
+    or key counted."""
+
+    name = "auth.account.v1.unlocked"
+    label: dict[str, str] = field(
+        default_factory=lambda: {
+            "default": "Account unlocked",
+            "es": "Se desbloqueó la cuenta",
+        }
+    )
+
+
+@dataclass(kw_only=True)
 class OneTimeTokenIssued(DeliverableEventMixin, AuthEvent):
     """A one-time link issued to a subject for a purpose — a password reset, an invitation."""
 
