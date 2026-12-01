@@ -97,11 +97,10 @@ DEFAULT_QUERIES = QueryCachePolicy(
     ttl=timedelta(seconds=60),
     stale_for=timedelta(seconds=10),
     wait_for_others=WAIT_FOR_OTHERS,
-    vary_by=Owner.BY_TENANT,
 )
-"""What `bus.cache.queries(Query)` caches an answer by: the same minute as `@cache` — let go of
-sooner, when an aggregate it read is written — and one answer per tenant, as `bus.cache` owns
-an entry by tenant: a service of no tenant keys every answer as before."""
+"""What `bus.cache.queries(Query)` caches an answer by: the same minute as `@cache` — invalidated
+sooner, when an aggregate it read is written — and one answer per tenant, the owner every
+`QueryCachePolicy` defaults to."""
 
 DEFAULT_EXPIRES_AFTER = timedelta(hours=24)
 """How long `@idempotency` replays an answer — a day, what clients that retry by key hold
@@ -396,10 +395,13 @@ class CacheFacade:
         self, query: type | None = None, policy: QueryCachePolicy | None = None
     ) -> QueryCaching:
         """The bounded context's `QueryCaching` — held on its store under its name — with
-        `query`'s answers cached by `policy` (a minute, by default) when one is given.
+        `query`'s answers cached by `policy` (a minute, by default) when one is given. Every
+        policy partitions answers by tenant unless it says `owned_by=()`.
 
             billing.cache.queries(QueryBalance)
             billing.cache.queries(QueryStatement, QueryCachePolicy(ttl=timedelta(minutes=5)))
+            reference_data = QueryCachePolicy(ttl=timedelta(hours=1), owned_by=())
+            billing.cache.queries(QueryCountries, reference_data)
             invalidate_on_commit(database, billing.cache.queries())
 
         1. The global cache holds no Query: a Query runs on its bus.

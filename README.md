@@ -54,11 +54,11 @@ Now you are ready to explore more complex use cases! 🚀
 
 ## 🤖 Skills for AI coding agents
 
-This repository is a Claude Code plugin marketplace. The `sincpro-framework` plugin carries 12
-skills: the framework's context, vocabulary and architecture, the mistakes to avoid, and one
-skill per component (persistence, criteria, events, caching, auth, observability, settings,
-entrypoints, operations, analytics). An agent working in any service that uses the framework
-reads them before writing code.
+This repository is a Claude Code plugin marketplace. The `sincpro-framework` plugin carries a
+router skill — the framework's vocabulary, architecture and the mistakes to avoid — and one skill
+per component: core, context, persistence, criteria, domain events, caching, auth, tenancy,
+extensions, observability, settings, entrypoints, operations and analytics. An agent working in
+any service that uses the framework reads them before writing code.
 
 Install once per machine (needs read access to this repository through your git credentials):
 
@@ -126,6 +126,9 @@ not prove that the refactored APIs were published.
     - [Application Service Orchestration](#-application-service-orchestration)
     - [Jobs of steps, one at a time across replicas](#jobs-of-steps-one-at-a-time-across-replicas)
     - [IDE Support with Typing](#-ide-support-with-typing)
+    - [Caching](#caching)
+    - [Authorization](#authorization)
+    - [Multi-tenancy](#multi-tenancy)
     - [Crons](#crons)
     - [Registry of one process](#registry-of-one-process)
     - [One process, the loops it runs](#one-process-the-loops-it-runs)
@@ -381,12 +384,50 @@ See [docs/events/brokers.md](docs/events/brokers.md).
 
 See [docs/caching/](docs/caching/README.md).
 
-- Infrastructure the use case never sees: the composition says which Queries keep their answers —
-  `QueryCaching(store).on(bus, Query, QueryCachePolicy(ttl=…, vary_by=("tenant_id",)))`.
-- An answer is tagged by what the repository noted it read and let go of when a commit writes it;
-  `KeyValueStore` is the provider contract — memory in the core, Redis/Valkey, Memcached and
-  DynamoDB as extras — and what contexts, drafts, pipeline runs, cron ticks, idempotency and
-  leases share across replicas.
+- Infrastructure the use case never sees: the composition says which Queries cache their answers —
+  `bus.cache.queries(Query)`, or `QueryCaching(store).on(bus, Query, QueryCachePolicy(ttl=…))`.
+- An answer is partitioned by tenant unless its policy says `owned_by=()` (reference data), and by
+  caller under auth's record or field rules: no caller is served an answer computed for another.
+- An answer is tagged by the aggregates the repository noted it read, and invalidated when a commit
+  writes one of them; `KeyValueStore` is the provider contract — memory in the core, Redis/Valkey,
+  Memcached and DynamoDB as extras — and what contexts, drafts, pipeline runs, cron ticks,
+  idempotency and leases share across replicas.
+
+### Authorization
+
+See [docs/auth/](docs/auth/README.md).
+
+- Open by default, decided in the application layer: a use case declares what it requires —
+  `@auth.requires(Permission.X)`, `@auth.authenticated` — and the guard, the outermost interceptor
+  of the bus, decides before any cache, retry or handler runs.
+- Row- and column-level security: `auth.record_rule(Aggregate, condition, granted_by=)` narrows
+  every read and write to the records a caller may touch; `auth.field_rule(Aggregate, read=,
+  write=)` leaves out of every answer a field the caller may not read and refuses a change to one
+  it may not write.
+- One door per job: `auth.server` verifies inbound credentials (JWT from Keycloak, Entra ID or
+  Google, introspection, API keys, webhook signatures, mTLS, DPoP) and serves an OAuth
+  authorization server; `auth.client` presents outbound ones (client credentials per tenant, token
+  exchange); `auth.grants` administers roles at runtime; `auth.accounts` the service's own accounts.
+
+### Multi-tenancy
+
+See [docs/tenancy/](docs/tenancy/README.md).
+
+- Opt-in: `tenancy.on(bus)`. The tenant is resolved from the verified token, a header, the
+  subdomain or the deployment (`TenantIdentifier`); `Memberships` decides which tenants a caller may
+  act in, and a tenant named by a caller who is no member is refused.
+- Isolation is a data filter — a global query filter, as EF Core and ABP call it — applied to every
+  read and checked on every write, in memory and on SQL: a use case declares it
+  (`@tenancy.isolated`), opens it by hand (`self.tenancy.isolated()`), or runs isolated by default
+  (`WhenUndeclared.ISOLATE`). The tenant of a stored record is immutable, and a reference to
+  another tenant's record is refused at commit.
+- Every deployment model: pool (shared tables, a discriminator column), silo (`per_tenant`: a
+  database, schema, Odoo instance or bucket per tenant), bridge (pooled and siloed tenants in one
+  service), one deployment per customer, and hierarchies (a company and its branches).
+- Per tenant: settings, values (`ByTenant[T]`), gapless numbering, migrations, cron runs, cached
+  answers and files; lifecycle events (`TenantAdded`, `TenantStatusChanged`); audited support access
+  with a reason and an expiry; `describe()` / `find_problems()`; `TenantIsolationContract` tests a
+  project's isolation.
 
 ### Registry of one process
 
@@ -1120,7 +1161,7 @@ needs nothing installed. `sincpro_framework.data_layer.orm` is the SQLAlchemy ad
 | Reads | `get`, `get_by`, `exists`, `first`, `one`, `count`, `pluck`, `distinct`, `search`, `fetch_all`, `stream`; `one` with no match is `AggregateNotFound` (404); `get`, `first`, `one`, `get_by` and `search` claim rows with `for_update` / `skip_locked` / `nowait` |
 | Queries | `Criteria`: filters, `all` / `any` / `negate`, ordering, cursor or offset pages, what to bring back of each record |
 | Aggregation | `measures`, `group_by`, `pivot`, `export`, `explain` |
-| Multi-tenant | `narrowed(criteria)`: a repository that only sees — and writes — what the criteria allows |
+| Multi-tenant | Tenant isolation as a data filter on every read and write — [tenancy](docs/tenancy/README.md); `narrowed(criteria)` for a repository restricted by hand |
 | Hooks | `Rule` functions and `Hook` classes on `before_*` / `after_*` of every write and read |
 | Mixins | `ArchivableMixin`, `AuditedMixin` (who wrote it), `ChangeTrackingMixin` (what changed) |
 | Domain events | Recorded by the aggregate, published by a Feature, answered by other buses |

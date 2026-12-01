@@ -19,6 +19,7 @@ to every call, for the identity in play:
 
 import json
 from dataclasses import dataclass, field
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -39,9 +40,11 @@ from sincpro_framework.auth.access_control.services.data_access import scopes
 from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
 from sincpro_framework.auth.server import ResolvingProvider, StaticProvider
 from sincpro_framework.context import use_context
+from sincpro_framework.data_layer.caching import QueryCachePolicy, QueryCaching
 from sincpro_framework.data_layer.orm import Repository, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.ddd import (
     ArchivableMixin,
     ChangeTrackingMixin,
@@ -875,6 +878,82 @@ def test_resolve_writes_a_record_as_its_own_read_answers_it(repository):
     assert answer is not None and answer.records[0].record is not None
     assert answer.records[0].record["number"] == "O-1"
     assert "margin" not in answer.records[0].record
+
+
+# --- a cached answer --------------------------------------------------------------------------
+
+
+class QueryCachedNumbers(ReadOnly):
+    pass
+
+
+class QueryFirstOrder(ReadOnly):
+    pass
+
+
+def with_field_rules_only() -> AccessControl[SalesPermission]:
+    auth = AccessControl[SalesPermission]()
+    auth.field_rule(SalesOrder, read=lambda o: {o.margin: SalesPermission.READ_MARGIN})
+    return auth
+
+
+def cached(
+    auth: AccessControl[SalesPermission], repository: Any
+) -> tuple[UseFramework, list[str | None]]:
+    bus = guarded(auth, repository)
+    executions: list[str | None] = []
+
+    @bus.feature(QueryCachedNumbers)
+    class CachedNumbers(Feature):
+        def execute(self, dto: QueryCachedNumbers) -> ResponseValues:
+            executions.append(use_context().get("user_id"))
+            found = self.repository.search(
+                SalesOrder, Criteria(order=(Sort(field="number"),))
+            )
+            return ResponseValues(values=[one.number for one in found.items])
+
+    @bus.feature(QueryFirstOrder)
+    class FirstOrder(Feature):
+        def execute(self, dto: QueryFirstOrder) -> ResponseOrder:
+            executions.append(use_context().get("user_id"))
+            found = self.repository.search(
+                SalesOrder, Criteria(order=(Sort(field="number"),))
+            )
+            return ResponseOrder(order=found.items[0])
+
+    caching = QueryCaching(InMemoryKeyValue())
+    caching.on(bus, QueryCachedNumbers, QueryCachePolicy(ttl=timedelta(minutes=1)))
+    caching.on(bus, QueryFirstOrder, QueryCachePolicy(ttl=timedelta(minutes=1)))
+    return bus, executions
+
+
+def test_a_cached_answer_is_never_served_to_a_caller_of_another_reach(repository):
+    bus, executions = cached(with_rules(), repository)
+
+    with boss():
+        supervised = bus(QueryCachedNumbers(), ResponseValues)
+    with ana():
+        own = bus(QueryCachedNumbers(), ResponseValues)
+        again = bus(QueryCachedNumbers(), ResponseValues)
+
+    assert supervised is not None and supervised.values == ["O-1", "O-2"]
+    assert own is not None and own.values == ["O-1"]
+    assert again == own
+    assert executions == ["user:boss", "user:ana"]
+
+
+def test_a_cached_answer_carries_the_fields_its_own_caller_may_read(repository):
+    bus, executions = cached(with_field_rules_only(), repository)
+
+    with ana():
+        hers = bus(QueryFirstOrder(), ResponseOrder)
+    with boss():
+        his = bus(QueryFirstOrder(), ResponseOrder)
+
+    assert hers is not None and "margin" not in hers.model_dump(mode="json")["order"]
+    assert his is not None
+    assert Decimal(his.model_dump(mode="json")["order"]["margin"]) == Decimal("10")
+    assert executions == ["user:ana", "user:boss"]
 
 
 # --- decisions per tenant, and what applies them ------------------------------------------------

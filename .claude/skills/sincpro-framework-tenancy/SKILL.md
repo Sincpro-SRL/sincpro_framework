@@ -1,6 +1,6 @@
 ---
 name: sincpro-framework-tenancy
-description: Multi-tenancy with sincpro_framework — every mode (pool, silo, bridge, one deployment per customer, hierarchy); the tenant context (active tenant_id, selected tenant_ids, allowed by Memberships), tenant discriminators derived from an aggregate's field (no base class required), isolation declared or by hand through the injected self.tenancy (@tenancy.isolated, with self.tenancy.isolated(), self.tenancy.repository, self.tenancy.criteria, WhenMissing RAISE/SKIP/SHARED), what a bus does with undeclared use cases (tenancy.on(bus, when_undeclared=WhenUndeclared.ISOLATE/WARN/IGNORE)), @tenancy.required, @tenancy.without_tenant, @tenancy.each_tenant(status=), with_tenant(t, status=) for provisioning/offboarding, with_tenant(dto.company, validated=True) for a tenant the caller sent, allows, cross_tenant, IdentityMemberships (the token's tenants), references checked across tenants from EntityID (refers_across for inter-company links), TenantAdded / TenantStatusChanged / TenantEnteredAcross told to Tenancy(publisher=), put_tenant, Shared.WHEN_EMPTY / READ_ONLY_WHEN_EMPTY, read_by_branches (a company's records in its branches), a stored record that keeps its tenant (mutable=True to move it), identification (ByHeader, BySubdomain, ByDeployment), a resource per tenant (per_tenant), settings per tenant, MembershipRoles, TenantCatalog and its lifecycle, built-in use cases, a cron per company, an event with its company (QueueOptions(trust_context=True)), numbering per company (owned_by=), files per company, SQL recipes (tenant_columns, unique_per_tenant, tenant_foreign_key). Use whenever a task serves several customers/companies/organizations from one service, filters data by tenant, switches tenant, runs work per tenant, or adds a global query filter (DataFilter).
+description: Multi-tenancy with sincpro_framework — every mode (pool, silo, bridge, one deployment per customer, hierarchy); the tenant context (active tenant_id, selected tenant_ids, allowed by Memberships), tenant discriminators derived from an aggregate's field (no base class required), isolation declared or by hand through the injected self.tenancy (@tenancy.isolated, with self.tenancy.isolated(), self.tenancy.repository, self.tenancy.criteria, WhenMissing RAISE/SKIP/SHARED), what a bus does with undeclared use cases (tenancy.on(bus, when_undeclared=WhenUndeclared.ISOLATE/WARN/IGNORE)), @tenancy.required, @tenancy.without_tenant, @tenancy.each_tenant(status=), with_tenant(t, status=) for provisioning/offboarding, with_tenant(dto.company, validated=True) for a tenant the caller sent, allows, cross_tenant, IdentityMemberships (the token's tenants), references checked across tenants from EntityID (refers_across for inter-company links), TenantAdded / TenantStatusChanged / TenantEnteredAcross told to Tenancy(publisher=), put_tenant, Shared.WHEN_EMPTY / READ_ONLY_WHEN_EMPTY, read_by_branches (a company's records in its branches), an immutable tenant on a stored record (mutable=True to move it), identification (ByHeader, BySubdomain, ByDeployment), a resource per tenant (per_tenant), settings per tenant, MembershipRoles, TenantCatalog and its lifecycle, built-in use cases, a cron per company, an event with its company (QueueOptions(trust_context=True)), numbering per company (owned_by=), files per company, SQL recipes (tenant_columns, unique_per_tenant, tenant_foreign_key). Use whenever a task serves several customers/companies/organizations from one service, filters data by tenant, switches tenant, runs work per tenant, or adds a global query filter (DataFilter).
 ---
 
 # sincpro-framework-tenancy
@@ -58,9 +58,11 @@ header naming one is refused.
 dropped. A project's own port proves itself with `MembershipsContract` / `TenantCatalogContract`;
 a port asked on every request goes behind `CachedMemberships(port, ttl=, cache=)` /
 `CachedTenantCatalog(...)` — what changes through it is forgotten at once, on every replica
-sharing the cache's store.
+sharing the cache's store. What the framework stores for a caller is partitioned by tenant with
+nothing declared: a cached Query's answer (whatever its `QueryCachePolicy`, unless `owned_by=()`
+for reference data), `bus.cache`, idempotency records and drafts (tenant and user), pipeline runs.
 
-## The modes
+## Tenancy models — pool, silo, bridge
 
 | Mode | How |
 |---|---|
@@ -96,7 +98,7 @@ with `tenants=` and `--every-tenant`) — one tenant that stops never stops the 
   read and written by every company — ERP master data), `Shared.READ_ONLY_WHEN_EMPTY` (a
   platform's catalog: read by all, written only across tenants), `read_by_branches=True` (a
   company's chart of accounts read in its branches, written only by it).
-- **A stored record keeps its tenant**: setting its tenant field inside an isolation is
+- **The tenant of a stored record is immutable**: setting its tenant field inside an isolation is
   `TenantNotAllowed`; a move is `without_tenant(reason=...)`, or `mutable=True` on the aggregate.
 - **The token as the only word**: `Tenancy(memberships=IdentityMemberships())` — a token of no
   tenant names none; `claim="organization"` for a token that lists several.

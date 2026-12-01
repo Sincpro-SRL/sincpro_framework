@@ -1,9 +1,9 @@
-# Tenancy — many customers, one service, none seeing another
+# Multi-tenancy — tenant resolution, isolation and placement
 
 `sincpro_framework.tenancy` serves many tenants — customers, companies, organizations — from one
 service: which tenant a call works in, who may name it, what each use case reads and writes, and
 where each tenant's data lives. It is opt-in and stands alone: a bus without it reads `tenant_id`
-from its context as always, and a project with a multi-tenancy of its own keeps it.
+from its context as always, and a project with a multi-tenancy of its own goes on using it.
 
 Everything it does is reachable two ways, and both are first-class: **declared** on a use case (a
 decorator, or what the bus does with the ones that declare nothing), or **by hand** through
@@ -79,7 +79,7 @@ tenancy = Tenancy(catalog=catalog, hierarchy=True)
 | selected | `tenant_ids` | what a read sees (`IN`) | the caller, validated; a company's branches with it |
 | allowed | — | what the caller may select | `Memberships` — or anything, for whom `cross_tenant` says |
 
-## The modes
+## Tenancy models — pool, silo, bridge
 
 | Mode | What it is | How |
 |---|---|---|
@@ -125,7 +125,7 @@ the caller's decision, and the isolation learns what the callee's context partit
 isolated use case asking inventory for stock reads only the tenant's stock, whatever inventory's
 bus does with what declares nothing.
 
-## How the tenant arrives
+## Tenant resolution
 
 First what the context already names, then the identifiers in order:
 
@@ -152,7 +152,7 @@ named in the context is. A host the catalog does not hold (`www`) names none, an
 identifier is asked; a header naming one it does not hold is refused — a typo never lands in
 another tenant. An identifier of the project's own says which it is with `ignores_unknown`.
 
-## Declared or by hand — the same use cases
+## Isolation — declared or by hand
 
 Every behaviour is **one use case** in `tenancy/services`. A decorator declares it for a whole
 use case of the bus; `self.tenancy` reaches it from a handler, for a block or one call — the same
@@ -209,7 +209,7 @@ class CloseBranches(Feature):                            # by hand: the tenants 
 class ConsolidatedReport(ApplicationService): ...
 ```
 
-## What a use case that declares nothing gets
+## Undeclared use cases — `when_undeclared`
 
 The bus says it once, where tenancy is put on it — and what a use case declares, or a block it
 opens by hand, always wins:
@@ -225,9 +225,9 @@ decided. `ISOLATE` is the default: what a person or an agent forgets to declare 
 tenant — it fails closed. `WARN` finds what a service adopting tenancy has left undecided;
 `IGNORE` is for a service that decides by hand everywhere.
 
-## Stepping out, safely
+## Cross-tenant access
 
-Stepping out is a declaration you can find, never a habit:
+Cross-tenant access is a declaration you can find, never a habit:
 
 - **An entity added later is read by every tenant until it is declared** — nothing is partitioned
   by convention. One that holds a field named as a discriminator (`tenant_id`, or the field a
@@ -241,9 +241,9 @@ Stepping out is a declaration you can find, never a habit:
   about them.
 
 What to avoid is stepping out everywhere: a bus whose use cases mostly cross tenants has no
-isolation left. Keep `ISOLATE` on the bus and the few crossings declared, each with its reason.
+isolation left. Leave `ISOLATE` on the bus and the few crossings declared, each with its reason.
 
-## Support in a customer's tenant — with a reason, for a while
+## Support access — a reason and an expiry
 
 `cross_tenant` lets a caller into every tenant, always. A support agent who helps one customer
 opens an access to that tenant, says why, and is let in only until it ends:
@@ -271,7 +271,7 @@ default, `SupportAccesses(store, longest=timedelta(hours=2))` —: a while, neve
 `SupportAccesses()` holds them in this process; a store every replica shares holds them for all
 of them.
 
-## A member who leaves
+## Offboarding a member — revocation
 
 ```python
 tenancy = Tenancy(memberships=memberships, sessions=issuer)    # auth's TokenIssuer
@@ -284,7 +284,7 @@ other tenants go on, and switching one back to `globex` is refused — a session
 tenant its subject belongs to (`refresh(token, tenant=...)`, [accounts](../auth/accounts.md)). The
 memberships' port written by hand (`memberships.leave`) signs nobody out.
 
-## What it says about itself
+## Introspection — `describe()` and `find_problems()`
 
 Like auth, tenancy answers what it decides — read off the buses it is on, without building one:
 
@@ -319,7 +319,7 @@ agent whether a tool works in one; a bus with no `Tenancy` publishes nothing of 
 "post": {"x-sincpro-dto": "CommandIssueInvoice", "x-sincpro-tenancy": "isolated", ...}
 ```
 
-## Who reads a record, who writes it, who owns it
+## Record ownership — reads, writes and references
 
 The same isolation serves an ERP's companies and a SaaS's customers; what differs is said per
 aggregate, where it is declared:
@@ -334,12 +334,12 @@ tenancy.discriminator(Vehicle, mutable=True)                           # moved b
 
 | A record of… | Read by | Written by |
 |---|---|---|
-| one tenant | the executions that select it | the same — a stored record keeps its tenant |
+| one tenant | the executions that select it | the same — the tenant of a stored record is immutable |
 | no tenant, `Shared.WHEN_EMPTY` | every tenant | every tenant — Odoo's `company_id = False`: master data the companies share |
 | no tenant, `Shared.READ_ONLY_WHEN_EMPTY` | every tenant | only across tenants (`without_tenant`), or with no tenant named (`WhenMissing.SHARED`) — a platform's catalog |
 | a company, `read_by_branches=True` | the company, and every active branch under it | the company — a branch's write is `TenantNotAllowed` |
 
-**A stored record keeps its tenant.** Inside an isolation, a record that changes its tenant field
+**The tenant of a stored record is immutable.** Inside an isolation, a record that changes its tenant field
 — to another tenant the execution selects, or from no tenant into one — is `TenantNotAllowed`,
 whichever door the write takes: a save, `update_all` setting the field, a flush of a plain
 session. Moving it is a decision across tenants, written as one —
@@ -367,7 +367,7 @@ declared where tenancy is configured:
 tenancy.discriminator(Purchase, refers_across=["source_sale_id"])   # globex's purchase names acme's sale
 ```
 
-## A resource per tenant — the silo and the bridge
+## Per-tenant resources — silo and bridge
 
 ```python
 def repository_of(tenant: Tenant) -> Repository:
@@ -399,7 +399,7 @@ tenant's resource, never in a circle. The routed stand-in answers `isinstance` f
 
 ## Recipes
 
-### A cron, once per company
+### A cron per tenant
 
 ```python
 @billing.app_service(CommandDunning)
@@ -450,13 +450,13 @@ QueueGateway(broker, [accounting], options=QueueOptions(trust_context=True))
 ```
 
 Then what a message nobody signed carries is the producer's word: the consumer works in the
-company the message names, checked only against the catalog — auth on that bus keeps it too. A
+company the message names, checked only against the catalog — auth on that bus no longer drops it. A
 message an identity signed is judged by that identity as any caller's is, trusted queue or not:
 auth refuses a tenant that is not the identity's own, and tenancy validates the tenant against
 the memberships of the user it acts as — a service identity reaches a tenant through
 `cross_tenant` or a membership of its own.
 
-### A transaction between two companies
+### An inter-company transaction
 
 Acme sells to globex, a company of the same group: confirming the sale creates globex's purchase
 in the same unit of work — both or neither. The application layer composes it; the purchase names
@@ -481,7 +481,7 @@ user is a member of it; a company the caller sent goes through `with_tenant(dto.
 validated=True)` instead. Every other reference of the purchase still names globex's own records,
 and a refusal anywhere undoes the sale too.
 
-### Numbers per company
+### Gapless numbering per tenant
 
 ```python
 numbering = DatabaseNumbering(database, counters, owned_by=[ContextKey.TENANT_ID])
@@ -494,7 +494,7 @@ class IssueInvoice(Feature):
 Each company numbers on its own, and a `scope` asked for lives inside it. Without `owned_by`
 there is one series for everybody — the tenant is written into `scope` by hand if wanted.
 
-### Files per company
+### Object storage per tenant
 
 ```python
 def storage_of(tenant: Tenant) -> ObjectStorage:
@@ -506,7 +506,7 @@ billing.add_dependency("storage", tenancy.per_tenant(storage_of).routed())
 `self.storage.put(...)` writes under the active company's prefix — or its own bucket, if
 `storage_of` says so.
 
-### Setting a tenant up, taking it down
+### Provisioning and offboarding a tenant
 
 What happens to a tenant is told to `Tenancy(publisher=...)` — the framework's `Publisher`, or
 anything with `publish(event)` —, when the built-in `PutTenant` or `self.tenancy.put_tenant(...)`
@@ -557,7 +557,7 @@ a deploy reaches them through the migrations command line:
 `command_line(migrations, tenants=tenant_migrations)` takes `upgrade --every-tenant` and
 `status --tenant acme` ([migrations](../migrations/README.md#a-database-per-tenant)).
 
-## A company and its branches
+## Tenant hierarchies — a company and its branches
 
 ```python
 catalog.put(Tenant("acme"))
@@ -580,7 +580,7 @@ recursive CTE). A suspended company takes its branches out with it. `MembershipR
 catalog)` gives auth the member's roles, a branch adding its company's. A hierarchy is read from
 the catalog: `hierarchy=True` without one is refused when `Tenancy` is built.
 
-## The settings of a tenant
+## Per-tenant settings
 
 ```python
 class InvoicingSettings(DataTransferObject):
@@ -596,10 +596,10 @@ a secret as the value it holds; every catalog, the one in memory included, hands
 What a tenant is *entitled* to — a plan's features — is auth's (`GrantStore.entitle`); how it is
 *configured* is here.
 
-## A value per company
+## Per-tenant values — `ByTenant[T]`
 
 A field whose value is each company's own — a product's cost, the account an invoice posts to —
-is one record with a `ByTenant[T]` field, kept in one JSON column:
+is one record with a `ByTenant[T]` field, stored in one JSON column:
 
 ```python
 @dataclass
@@ -614,7 +614,7 @@ What a use case answers carries the tenant in play's value only — never anothe
 form's value sets it alone, and criteria filter and order by it, in memory and in SQL
 ([a value per tenant](../ddd/by-tenant.md)).
 
-## A member's role is its role in auth
+## Roles per tenant — `MembershipRoles`
 
 ```python
 GrantResolver(grant_catalog, MembershipRoles(tenancy.memberships, tenancy.catalog))
@@ -625,7 +625,7 @@ the roles of the tenant the identity acts in. Roles add up down the hierarchy, a
 assignments on a scope do: a company's admin is an admin in every branch, whatever membership it
 also holds there.
 
-## Asked on every request — a cache in front of the ports
+## Caching the membership and catalog ports
 
 Each request validates its tenant against the memberships and the catalog. A service that asks a
 database or an identity provider for them puts a cache in front:
@@ -645,7 +645,7 @@ it until it expires. What another system writes behind the port waits for the en
 `ttl` is how long a revocation may wait. A tenant's members, an administration read, are never
 cached. Each is still the port: both pass `MembershipsContract` and `TenantCatalogContract`.
 
-## The rules
+## Guarantees
 
 | Rule | What it means |
 |---|---|
@@ -656,10 +656,10 @@ cached. Each is still the port: both pass `MembershipsContract` and `TenantCatal
 | **The caller is judged, the code decides** | a tenant a caller sends — in the context or a header — is validated against its memberships (an anonymous caller names none in the context; the request's own tenant is the catalog's to judge for it); what the code sets is the code's decision |
 | **A caller reaches only what is served** | a tenant provisioning, suspended or offboarded is refused to a caller; the code reaches it by naming its `status` |
 | **A use case that names its own tenants is never refused for the caller's** | `without_tenant` and `each_tenant` run without a tenant the caller may not use — dropped, logged; a use case that works in it is refused |
-| **Validated once per execution, cached never across** | a nested call in the same tenants is not validated again; a member taken out of a tenant, or a tenant suspended, is refused from the next request on; nothing is written before it passed, and outside an execution — a project's own route — it is validated at each read and kept nowhere |
+| **Validated once per execution, cached never across** | a nested call in the same tenants is not validated again; a member taken out of a tenant, or a tenant suspended, is refused from the next request on; nothing is written before it passed, and outside an execution — a project's own route — it is validated at each read and cached nowhere |
 | **What is mine and what is not** | another tenant's record is never found by id — the answer a record that does not exist gets; a record that names another tenant is `TenantNotAllowed` on save, judged by its own field, stored or not |
 | **Only a new record is stamped** | editing a shared record inside a tenant never moves it |
-| **A stored record keeps its tenant** | moved across tenants, or declared `mutable=True`; `update_all` setting the tenant is refused |
+| **The tenant of a stored record is immutable** | moved across tenants, or declared `mutable=True`; `update_all` setting the tenant is refused |
 | **A tenant read from the request is the caller's word** | `with_tenant(dto.company, validated=True)` judges it as an entrance does; without it, what the code names is the code's decision |
 | **A record points only at what its tenant reaches** | every `EntityID[X]` of a partitioned `X`, judged at the commit; an inter-company link is declared (`refers_across`) |
 | **Support is recorded** | a caller let into a tenant it is no member of — by `cross_tenant`, or by a support access with its reason and end — is logged and told (`TenantEnteredAcross`) with who it was |
@@ -668,7 +668,7 @@ cached. Each is still the port: both pass `MembershipsContract` and `TenantCatal
 | **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other — warned about once, until `discriminator` or `shared` says which |
 | **Threads and tasks inherit it** | `ContextExecutor`, `ContextThread`, `aio` copy the context; a bare `threading.Thread` does not |
 
-## The rest of the framework
+## Integration with the rest of the framework
 
 | Piece | With tenancy |
 |---|---|
@@ -679,7 +679,9 @@ cached. Each is still the port: both pass `MembershipsContract` and `TenantCatal
 | Gapless numbers | `owned_by=[ContextKey.TENANT_ID]`: one series per tenant |
 | Object storage | a store per tenant with `per_tenant` — a prefix, or a bucket, each |
 | External keys | `ExternalKey.scope` is the tenant: two tenants importing the same file never collide |
-| Query cache, drafts, `bus.cache`, idempotency, pipeline runs | owned by tenant |
+| Query cache | partitioned by tenant whatever the `QueryCachePolicy` — `owned_by=()` for reference data every tenant shares —, and by caller under auth's record or field rules |
+| `bus.cache`, idempotency, drafts | partitioned by tenant and user — `@bus.cache(owned_by=...)` and `drafts(by=...)` name another owner |
+| Pipeline runs | partitioned by tenant |
 | Rate limits | `RateLimiter("orders", 100, per=timedelta(minutes=1), by="tenant_id")` — one tenant never spends another's |
 | Observability | `tenant` on every log, span and error; what tenancy decided on each use case's span (`sincpro.tenancy`); the deployment's tenant on metric series (a request's, as a label you declare); a crossing is logged with its reason |
 | Auth | `acting_tenant(identity)` for requirements, roles per tenant, entitlements, outgoing credentials; `cross_tenant` is auth's answer, asked by tenancy; `MembershipRoles` |
@@ -792,7 +794,7 @@ so rather than pass. As new reads are added to the bus, they are run too.
 - **Expecting another service to be isolated because this one is.** The tenant travels; each bus
   declares its own isolation.
 
-## Why it is this shape
+## Design rationale
 
 - **Isolation is not authorization.** Auth says who may run a use case; tenancy which rows it
   touches. `cross_tenant` and `MembershipRoles` are where they meet.

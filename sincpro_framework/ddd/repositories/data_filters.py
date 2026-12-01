@@ -100,6 +100,13 @@ class DataFilter:
         """The name it is turned off by."""
         return self.name or type(self).__name__
 
+    def caller_key(self) -> str | None:
+        """Who this execution's criteria are computed for, when they depend on the caller —
+        auth's record rules —; `None` by default: criteria every caller of a tenant shares, as a
+        tenant's isolation. An answer read through the filter and reused by another call (a
+        cached Query's) is partitioned by it, so no caller is served what another may read."""
+        return None
+
     def criteria(self, aggregate: type) -> Criteria | None:
         """What every read of `aggregate` adds — `None` when the filter does not apply to it,
         or has nothing to add for this execution. Read when the statement runs, so a value of

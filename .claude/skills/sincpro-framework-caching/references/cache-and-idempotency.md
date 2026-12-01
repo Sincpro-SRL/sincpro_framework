@@ -121,7 +121,7 @@ idempotency = Idempotency(InMemoryKeyValue())  # by hand, on a store of its own;
     expires_after=timedelta(minutes=2),        # a transport retry, not a person
     in_progress_for=timedelta(minutes=1),      # a claim left by a dead replica expires
     wait_for_completion=timedelta(seconds=5),  # a duplicate mid-run waits for the answer
-    vary_by="tenant_id",
+    vary_by="pos_id",                          # beside the tenant and the user, always in the key
 )
 class IssueReceipt(Feature): ...
 ```
