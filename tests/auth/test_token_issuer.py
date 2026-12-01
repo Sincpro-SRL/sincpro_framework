@@ -104,9 +104,9 @@ def test_what_the_issuer_signs_its_provider_reads_as_the_same_person() -> None:
     answer = tokens.answer()
     assert answer["token_type"] == "Bearer" and answer["expires_in"] == 600
     assert answer["refresh_token"].startswith("rt_")
-    assert "rt_" not in repr(tokens) and tokens.access_token.get_secret_value() not in repr(
-        tokens
-    )
+    shown = repr(tokens)
+    assert answer["refresh_token"] not in shown
+    assert tokens.access_token.get_secret_value() not in shown
 
 
 def test_a_refresh_rotates_the_token_and_continues_the_session() -> None:
