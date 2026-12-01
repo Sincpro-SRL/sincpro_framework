@@ -39,6 +39,11 @@ Nothing declared still publishes: framework fields (`id`, `created_at`, `updated
 `version`, mixin fields) are read-only, a field with no default that is not `Optional` is
 required, and each plain dataclass default is the `default`.
 
+Each field's `widget` comes from its type; `widgets=lambda i: {i.notes: Widget.TEXTAREA, i.body:
+Widget.HTML}` names another — `TEXTAREA` for prose, `HTML` for a `str` holding formatted text (an
+editor written, cleaned HTML read; store it cleaned), or any name a client registers. `HTML` is
+never inferred from `str`: name it.
+
 ## 2. What a client receives
 
 The property `partner_id` of the entity's contract (`contract_of(Invoice)`, published in the
