@@ -63,8 +63,6 @@ from sincpro_framework.data_layer.caching.infrastructure.flight import (
     awaited,
 )
 from sincpro_framework.data_layer.store import KeyValueStore
-from sincpro_framework.ddd.field_access import FieldAccess
-from sincpro_framework.ddd.repositories.data_filters import DataFilterState
 from sincpro_framework.sincpro_abstractions import Feature
 
 if TYPE_CHECKING:
@@ -246,6 +244,10 @@ class QueryCaching:
                 f"cache policy is not partitioned by it: one caller's answer would reach "
                 f"another — add it to owned_by or vary_by, or do not cache this query"
             )
+        # Deferred: a bus that caches no Query never loads the ddd layer (the classic path).
+        from sincpro_framework.ddd.field_access import FieldAccess
+        from sincpro_framework.ddd.repositories.data_filters import DataFilterState
+
         data_access = [*DataFilterState.current().applied, FieldAccess.current()]
         keys = (one.caller_key() for one in data_access)
         callers = sorted({key for key in keys if key is not None})
