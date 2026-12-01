@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+from sincpro_framework.data_layer.object_storage.domain.file_types import FileType
 from sincpro_framework.data_layer.object_storage.domain.object_store import Access
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
@@ -58,6 +59,11 @@ class Publication(DataTransferObject):
     metadata: dict[str, Any] = {}
     """What the publisher said of it — a filename, who may use it, what to do after — read back
     by whoever checks or redeems it, to judge by rules of its own."""
+    types: list[FileType] = []
+    """To write: the types the upload may be (`sniff`) — any, when empty. The conditions of an
+    S3 presigned POST policy, kept by the storage."""
+    max_bytes: int | None = None
+    """To write: the most bytes the upload may have — no bound when `None`."""
     then: Grant | None = None
     """What it opens to once this access is spent — `None` once it has, or when it opens to
     nothing more."""

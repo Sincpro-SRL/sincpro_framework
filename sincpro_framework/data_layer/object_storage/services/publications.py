@@ -19,7 +19,7 @@ uses are spent, for its own time from that moment.
 """
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
@@ -27,6 +27,7 @@ from typing import Any
 from sincpro_framework.context import ContextStore, use_context
 from sincpro_framework.context.entrypoint.resolution import key_value_store_of
 from sincpro_framework.data_layer.object_storage.domain import exceptions
+from sincpro_framework.data_layer.object_storage.domain.file_types import FileType
 from sincpro_framework.data_layer.object_storage.domain.object_store import Access
 from sincpro_framework.data_layer.object_storage.domain.publication import (
     Grant,
@@ -72,9 +73,12 @@ class Publications:
         max_uses: int | None,
         metadata: Mapping[str, Any],
         then: Grant | None = None,
+        types: Collection[FileType] = (),
+        max_bytes: int | None = None,
     ) -> Publication:
         """Make the object under `key` reachable by a new id, to `access` it, for `expires_in`,
-        `max_uses` times — every time with `None` — and, once those are spent, to `then`.
+        `max_uses` times — every time with `None` — and, once those are spent, to `then`; an
+        upload with it (`Uploads.upload`) taken only of `types` and up to `max_bytes`.
         Nothing is asked of the object: one published to write is not there yet. A `then` on
         uses without end would never open: `ProgrammingError`."""
         if then is not None and max_uses is None:
@@ -90,6 +94,8 @@ class Publications:
             max_uses=max_uses,
             metadata=dict(metadata),
             then=then,
+            types=list(types),
+            max_bytes=max_bytes,
         )
         life = expires_in + (then.expires_in if then is not None else timedelta()) + GRACE
         record = published.model_dump_json(exclude={"id", "uses"}).encode()
