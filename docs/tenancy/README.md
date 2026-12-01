@@ -483,11 +483,21 @@ nobody.
 ```python
 tenancy.put_tenant(Tenant("newco", status=TenantStatus.PROVISIONING, placement={"url": url}))
 
+def billing_migrations_of(tenant: Tenant) -> Migrations:     # one tenant's, on its database
+    billing = ContextMigrations("billing", BILLING_STEPS)
+    billing.store("main", AlembicEngine(billing_tables, repositories.of(tenant.id).database))
+    return Migrations([billing])
+
+tenant_migrations = tenancy.migrations(billing_migrations_of)
+
 @billing.app_service(CommandProvision)
 @tenancy.each_tenant(status=TenantStatus.PROVISIONING)
 class Provision(ApplicationService):              # every tenant being set up
     def execute(self, dto: CommandProvision) -> None:
-        migrate(repositories.current.database)     # its database, before it is served
+        tenant = self.tenancy.active
+        migrated = tenant_migrations.upgrade(tenants=[tenant], status=TenantStatus.PROVISIONING)
+        if migrated[tenant].failure is not None:
+            raise migrated[tenant].failure         # still provisioning: the next run tries again
         seed(self.repository)
         self.tenancy.put_tenant(replace(self.tenancy.tenant(), status=TenantStatus.ACTIVE))
 
@@ -496,8 +506,11 @@ with tenancy.with_tenant("oldco", status=TenantStatus.OFFBOARDED):
 ```
 
 A caller never names a tenant that is not served; the code that sets one up or takes it down
-names its status. Migrating every active tenant's database is
-`tenancy.each(lambda: migrate(repositories.current.database))`.
+names its status. Every active tenant's database is migrated with `tenant_migrations.upgrade()`,
+each answering what it applied or why it stopped — one that stops never stops the others —, and
+a deploy reaches them through the migrations command line:
+`command_line(migrations, tenants=tenant_migrations)` takes `upgrade --every-tenant` and
+`status --tenant acme` ([migrations](../migrations/README.md#a-database-per-tenant)).
 
 ## A company and its branches
 

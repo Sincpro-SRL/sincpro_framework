@@ -54,12 +54,14 @@ from sincpro_framework.tenancy.services import (
 )
 from sincpro_framework.tenancy.services.discrimination import Discriminators
 from sincpro_framework.tenancy.services.interception import TenantInterceptor
+from sincpro_framework.tenancy.services.migrations_per_tenant import MigrationsPerTenant
 from sincpro_framework.tenancy.services.per_tenant import PerTenant
 from sincpro_framework.tenancy.services.resolution import CrossTenant, Resolution
 from sincpro_framework.tenancy.services.tenant_buses import tenant_buses
 from sincpro_framework.tenancy.services.views import IsolatedRepository
 
 if TYPE_CHECKING:
+    from sincpro_framework.data_layer.migrations import Migrations
     from sincpro_framework.use_bus import UseFramework
 
 TENANCY_SEQUENCE = -(10**9) + 1
@@ -287,6 +289,22 @@ class Tenancy:
             billing.add_dependency("repository", tenancy.per_tenant(repository_of).routed())
         """
         return PerTenant(build, self.resolution, max_tenants, close, kind)
+
+    def migrations(
+        self, migrations_of: Callable[[Tenant], "Migrations"]
+    ) -> MigrationsPerTenant:
+        """Each tenant's own stores migrated tenant by tenant — `migrations_of(tenant)` answers
+        the `Migrations` of one, on its database: what a deploy runs for every customer, and
+        what a command line reaches with `--tenant` / `--every-tenant`. One tenant that stops
+        never stops the others.
+
+            tenants = tenancy.migrations(lambda tenant: billing_migrations(databases.of(tenant.id)))
+            tenants.upgrade()                                          every active tenant
+            tenants.upgrade(tenants=["nuevo"], status=TenantStatus.PROVISIONING)
+            tenants.status()                                           where each one stands
+            command_line(migrations, tenants=tenants)
+        """
+        return MigrationsPerTenant(self.resolution, migrations_of)
 
     # --- isolation ----------------------------------------------------------------------
     @overload

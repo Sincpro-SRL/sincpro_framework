@@ -83,7 +83,9 @@ case the cron calls once); an event with its company (`tenant_id` on the event; 
 system's own services: `QueueOptions(trust_context=True)` for messages nobody signed, else a
 message with no user is refused — a signed one is always judged by its identity); numbers per company (`DatabaseNumbering(..., owned_by=[ContextKey.TENANT_ID])`); files
 per company (`per_tenant(lambda t: ObjectStorage(S3CompatibleObjectStore(..., prefix=f"{t.id}/"), secret))`);
-provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`).
+provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`); every tenant's own
+database migrated (`tenancy.migrations(migrations_of).upgrade()`, or the migrations command line
+with `tenants=` and `--every-tenant`) — one tenant that stops never stops the others.
 
 ## Rules
 
