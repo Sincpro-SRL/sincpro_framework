@@ -47,6 +47,7 @@ from pydantic_core import PydanticSerializationError
 
 from sincpro_framework.context import use_context
 from sincpro_framework.ddd import exceptions
+from sincpro_framework.ddd.by_tenant import by_tenant_value
 from sincpro_framework.ddd.criteria import (
     MULTI_VALUED,
     RESOLVERS,
@@ -491,12 +492,14 @@ def logical_type(annotation: Any) -> FieldType:
         in  int              →  out  FieldType.INTEGER
         in  list[str]        →  out  FieldType.TEXT_LIST
         in  dict[str, str]   →  out  FieldType.TRANSLATED  a text in several languages
+        in  ByTenant[Decimal]  →  out  FieldType.NUMBER    as each tenant's value is
         in  SomeOddClass     →  out  FieldType.UNKNOWN     nothing is offered over it
 
     Read from the annotation and not the column, because `column_names` is `Text` on disk and
     `list[str]` in the model — and only the second admits `contains`.
 
-    1. The optional stripped: `int | None` is read as `int`.
+    1. The optional stripped: `int | None` is read as `int`; a value per tenant as the value
+       each tenant has (`ByTenant[Decimal]` as `Decimal`).
     2. A list: `TEXT_LIST` when it holds `str`, else `UNKNOWN`.
     3. `dict[str, str]`: `TRANSLATED`.
     4. An enum: as the primitive it is — a `StrEnum` text, an `IntEnum` integer — and
@@ -506,6 +509,9 @@ def logical_type(annotation: Any) -> FieldType:
        a list of text keys (`list[EntityID[MoveLine]]`) as `TEXT_LIST`.
     Final: the primitive's type by `LOGICAL_TYPES` — `UNKNOWN` for any other class.
     """
+    per_tenant = by_tenant_value(annotation)
+    if per_tenant is not None:
+        return logical_type(per_tenant)
     base = without_optional(annotation)
     key = key_of(base)
     if key is not None and key.many:

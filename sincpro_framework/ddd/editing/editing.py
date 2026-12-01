@@ -19,6 +19,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.ddd import exceptions
+from sincpro_framework.ddd.by_tenant import ByTenant, by_tenant_value
 from sincpro_framework.ddd.editing.preview import (
     is_read_only,
     located,
@@ -331,8 +332,19 @@ def _read(record: Any, name: str, annotation: Any, value: Any) -> Any:
     in      list[InvoiceLine], [{"qty": 2, "price": "10"}]   →  [InvoiceLine(qty=2, price=10)]
     in      list[InvoiceLine], [{"id": "l1", "qty": 5}]      →  [the held line l1, qty now 5]
     in      Decimal, "50"                                     →  Decimal("50")
+    in      ByTenant[Decimal], "11", in acme                 →  the held values, acme's now 11
+
+    A value per tenant sent as one is the tenant in play's: the others the record holds stay.
     """
     owner = type(record)
+    per_tenant = by_tenant_value(annotation)
+    if per_tenant is not None:
+        held = getattr(record, name, None)
+        merged = (
+            ByTenant(held.values, held.default) if isinstance(held, ByTenant) else ByTenant()
+        )
+        merged.set(_read(record, name, per_tenant | None, value))
+        return merged
     base = without_optional(annotation)
     kind, many = records_class(base)
     if many and kind is not None and _is_record_class(kind):

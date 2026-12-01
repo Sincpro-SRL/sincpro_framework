@@ -79,6 +79,9 @@ class Operation(DataTransferObject):
     access: str
     """What it declared — `authenticated`, the requirements — or `open`: it declared nothing,
     or its bus has no `AccessControl`; anyone may call it."""
+    tenancy: str | None = None
+    """What tenancy does with it, in `tenancy.describe()`'s words — `isolated`, `across tenants:
+    …`, `undeclared: isolated by the bus` —; `None` when its bus has no `Tenancy`."""
     run: RunFn
     call: CallFn
     """`run` inside the context, the trace and the identity a wire carried — what a wire calls."""
@@ -123,6 +126,8 @@ class ManifestEntry(DataTransferObject):
     """The binding's method when it has one — REST's verb, gRPC's method."""
     access: str
     """What it declared, or `open`."""
+    tenancy: str | None = None
+    """What tenancy does with it — `None` when its bus has no `Tenancy`."""
     deprecated: bool
     sunset: date | None
     replacement: str | None

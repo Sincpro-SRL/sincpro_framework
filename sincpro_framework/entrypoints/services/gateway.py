@@ -60,6 +60,7 @@ from sincpro_framework.entrypoints.services.readiness import ReadinessChecks
 from sincpro_framework.introspection import inspector
 from sincpro_framework.introspection.entity_tags import only_reads
 from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.tenancy import Tenancy
 from sincpro_framework.use_bus import UseFramework
 
 DEFAULT_LAYERS = (Layer.APP_SERVICES, Layer.FEATURES)
@@ -464,8 +465,10 @@ class Gateway:
 
     def _operation(self, published: Published, handler: type) -> Operation:
         """The facts of one published use case a wire derives from — its kind, schemas,
-        access, whether it runs once, and the `run` and `call` that go through the bus."""
+        access, what tenancy does with it, whether it runs once, and the `run` and `call` that
+        go through the bus."""
         alias, bus, packed = published
+        tenancy = Tenancy.of(bus)
         return Operation(
             alias=alias,
             bus=bus,
@@ -479,6 +482,7 @@ class Gateway:
             is_query=(isinstance(packed.dto, type) and issubclass(packed.dto, Query)),
             idempotent=Idempotency.declared_by(handler),
             access=self._access_of(bus, packed.dto),
+            tenancy=None if tenancy is None else tenancy.decision_of(bus, packed.dto),
             run=packed.run,
             call=packed.call,
             entities=packed.entities,
@@ -817,6 +821,7 @@ class Gateway:
             kind=f"{operation.layer}.{'query' if operation.reads else 'command'}",
             method=getattr(binding, "method", None),
             access=operation.access,
+            tenancy=operation.tenancy,
             deprecated=deprecation is not None,
             sunset=None if deprecation is None else deprecation.sunset,
             replacement=(

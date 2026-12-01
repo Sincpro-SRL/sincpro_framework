@@ -55,7 +55,10 @@ caller. A request that names its tenant for nobody (a sign-in on the subdomain) 
 catalog serves it — auth decides what it may do; a host the catalog does not hold names none, a
 header naming one is refused.
 `without_tenant` / `each_tenant` never fail for the caller's tenant: one it may not use is
-dropped. A project's own port proves itself with `MembershipsContract` / `TenantCatalogContract`.
+dropped. A project's own port proves itself with `MembershipsContract` / `TenantCatalogContract`;
+a port asked on every request goes behind `CachedMemberships(port, ttl=, cache=)` /
+`CachedTenantCatalog(...)` — what changes through it is forgotten at once, on every replica
+sharing the cache's store.
 
 ## The modes
 
@@ -80,7 +83,9 @@ case the cron calls once); an event with its company (`tenant_id` on the event; 
 system's own services: `QueueOptions(trust_context=True)` for messages nobody signed, else a
 message with no user is refused — a signed one is always judged by its identity); numbers per company (`DatabaseNumbering(..., owned_by=[ContextKey.TENANT_ID])`); files
 per company (`per_tenant(lambda t: ObjectStorage(S3CompatibleObjectStore(..., prefix=f"{t.id}/"), secret))`);
-provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`).
+provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`); every tenant's own
+database migrated (`tenancy.migrations(migrations_of).upgrade()`, or the migrations command line
+with `tenants=` and `--every-tenant`) — one tenant that stops never stops the others.
 
 ## Rules
 
@@ -97,7 +102,12 @@ provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`).
   tenant names none; `claim="organization"` for a token that lists several.
 - **Ask it what it decided**: `tenancy.describe()` (every use case and aggregate, as auth's
   `describe()`); a test asserts `tenancy.find_problems() == []`. Each use case's span carries
-  `sincpro.tenancy`.
+  `sincpro.tenancy`; every wire publishes it as `x-sincpro-tenancy` (OpenAPI, OpenRPC, MCP
+  `_meta`) and `tenancy` on the manifest.
+- **Prove the isolation in CI**: a test class inherits `TenantIsolationContract`
+  (`sincpro_framework.runtime.testing`) with `make_bus()` and `seed(bus, tenant) -> [ids]`; every
+  read of the bus runs as each tenant, every `Get`/`GetMany` names the other's records —
+  `reads` / `reads_of` add the reads that take arguments.
 - **Two companies in one write** is an ApplicationService: one unit of work,
   `with self.tenancy.with_tenant(sale.buyer_company)` — the company the data names, never the
   DTO's —, the link declared with `refers_across`.
@@ -107,8 +117,21 @@ provisioning (`@tenancy.each_tenant(status=TenantStatus.PROVISIONING)`).
   `tenancy.discriminator(Purchase, refers_across=["source_sale_id"])`.
 - **What happened to a tenant is told** to `Tenancy(publisher=...)`: `TenantAdded`,
   `TenantStatusChanged` (provisioning listens), `TenantEnteredAcross` (support let in by
-  `cross_tenant`). Write tenants with `self.tenancy.put_tenant(...)` or the built-in `PutTenant` —
-  `catalog.put` by hand tells nobody.
+  `cross_tenant` or a support access — with its reason and end), `SupportAccessOpened/Closed`.
+  Write tenants with `self.tenancy.put_tenant(...)` or the built-in `PutTenant` — `catalog.put`
+  by hand tells nobody.
+- **Support for one customer, for a while**: `Tenancy(support=SupportAccesses(store))` +
+  `self.tenancy.open_support_access(tenant, reason, lasting=)` (or the built-in
+  `OpenSupportAccess`, guarded by auth): the caller enters that tenant only until it ends;
+  `cross_tenant` is the blanket "any tenant, always".
+- **A value per company** (Odoo's company-dependent) is a `ByTenant[T]` field
+  (`from sincpro_framework.ddd import ByTenant`, column `TypedJson(ByTenant[T])`): `.current` /
+  `.set(v)` in the tenant in play; answers carry that tenant's value only; criteria filter and
+  order by it — never a child table per company, never picking the value by hand.
+- **A member who leaves** is `self.tenancy.leave(subject, tenant)` or `LeaveTenant`: with
+  `Tenancy(sessions=issuer)` its sessions in that tenant are signed out at once
+  (`TokenIssuer.revoke_subject(subject, tenant=)`); a session switches tenant with
+  `issuer.refresh(token, tenant=...)`, checked against `TokenIssuer(memberships=...)`.
 - **The nearest declaration wins; no declaration inherits.** A nested use case runs isolated
   inside an isolated one; alone, it gets the bus's `when_undeclared`. One `Tenancy` per bounded
   context or one shared — both hold: a use case of another context, called inside an isolation,

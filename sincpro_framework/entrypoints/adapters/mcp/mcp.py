@@ -23,6 +23,7 @@ from sincpro_framework.exceptions import FailureKind
 from sincpro_framework.introspection import metamodel_of
 from sincpro_framework.observability import process
 from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.tenancy import Tenancy
 
 if TYPE_CHECKING:
     from sincpro_framework.auth import AccessControl
@@ -236,13 +237,16 @@ def catalog_server(
     mcp = FastMCP(name, auth=verifier)
     listed = list(operations)
     publish_metamodel(mcp, name, bus, [one.name for one in listed])
+    tenancy = Tenancy.of(bus)
     for operation in listed:
+        decided = None if tenancy is None else tenancy.decision_of(bus, operation.dto)
         mcp.tool(
             fastmcp_callable(operation, bus),
             name=operation.name,
             description=operation.description,
             tags={operation.layer, *(one.__name__ for one in operation.entities)},
             annotations=catalog_hints(operation),
+            meta=None if decided is None else {"x-sincpro-tenancy": decided},
         )
     return mcp
 
@@ -295,5 +299,10 @@ def surface_server(
             description=tool.description,
             tags={str(operation.layer), *(one.__name__ for one in operation.entities)},
             annotations=tool.annotations,
+            meta=(
+                None
+                if operation.tenancy is None
+                else {"x-sincpro-tenancy": operation.tenancy}
+            ),
         )
     return mcp

@@ -15,6 +15,7 @@ from decimal import Decimal
 from typing import Any
 
 from sincpro_framework.ddd import exceptions
+from sincpro_framework.ddd.by_tenant import by_tenant_value
 from sincpro_framework.ddd.entity.entity import Entity
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.entity.entity_meta import (
@@ -62,7 +63,25 @@ def _shape_of(annotation: Any) -> tuple[type | None, bool]:
 def _column(annotation: Any, nullable: bool) -> FieldMeta:
     """A field kept as a value of its own type: text, a number, a date, a choice, a list of
     texts — with what its value object holds, when it says, and whose record it names, when it
-    is a key (`EntityID[Project]`: a text whose `relation` is `Project`)."""
+    is a key (`EntityID[Project]`: a text whose `relation` is `Project`). A value per tenant
+    (`ByTenant[Decimal]`) is described as the value each tenant has, filtered and ordered by the
+    tenant in play's, shown as `by_tenant` — absent for a tenant with none and no default, so
+    nullable; never grouped nor folded: a total over every company's value says nothing. A date
+    per tenant is shown, not filtered nor ordered: no cast reads it as a date on every engine.
+    """
+    per_tenant = by_tenant_value(annotation)
+    if per_tenant is not None:
+        held = _column(per_tenant, True)
+        dated = held.type in (FieldType.DATE, FieldType.DATETIME)
+        return held.model_copy(
+            update={
+                "widget": Widget.BY_TENANT,
+                "groupable": False,
+                "aggregates": (),
+                "sortable": held.sortable and not dated,
+                "ops": () if dated else held.ops,
+            }
+        )
     column = FieldMeta.for_column(
         logical_type(annotation),
         nullable,

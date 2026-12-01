@@ -175,6 +175,8 @@ except Unauthenticated as refused:
 | "sign out this device" | `revoke_session(session, subject)` — a session by its id, from `sessions_of`; what the authorization server calls when a code is replayed |
 | the roles | the ones the identity carried at sign-in, stored with the session and carried by every refreshed token — never the ones a resolver added from a store: those are resolved again by whoever verifies the token, so a role taken away there is gone at once |
 | "sign out everywhere" | `revoke_subject(subject)`: a password changed, an account disabled — every session of the subject ends; a new sign-in in that same second works |
+| out of one tenant | `revoke_subject(subject, tenant="globex")` — only the sessions working in that tenant end, each `SignedOut` with it; the subject's other tenants untouched. Tenancy calls it when a member leaves: `Tenancy(sessions=issuer)` |
+| another tenant, the same session | `refresh(refresh_token, tenant="globex")` — the subject is a member there (`memberships=`, tenancy's `Memberships`) or `PermissionDenied`, the token left unused; the new tokens, and every later refresh, are of that tenant; the roles the sign-in gave stay behind — the new tenant's are the resolvers' (`MembershipRoles`); `TenantSwitched` told. Over OAuth, `tenant` on the refresh grant's form — `invalid_request` from a server whose issuer has no `memberships` |
 | "signed in on…" | `sessions_of(subject)` — one per live session, none signed out of |
 | other services | `SigningKeys.private({...}, "ES256")` (`[jwt]`): they verify with `jwks()` and `TrustedIssuer(..., mapping=TokenIssuer.mapping)`, no secret shared |
 
@@ -237,7 +239,7 @@ token, a link or a password ([the audit trail](README.md#an-audit-trail-what-aut
 
 | Piece | Events |
 |---|---|
-| `TokenIssuer` | `SignedIn` (session, client, methods, scopes), `SignedOut`, `SignedOutEverywhere`, `RefreshTokenReused` — a refresh token replayed past its grace: stolen or leaked, its session revoked |
+| `TokenIssuer` | `SignedIn` (tenant, session, client, methods, scopes), `SignedOut` (tenant, session), `SignedOutEverywhere`, `TenantSwitched` (session, previous, tenant), `RefreshTokenReused` (tenant, session) — a refresh token replayed past its grace: stolen or leaked, its session revoked |
 | `LoginAttempts` | `AccountLocked` — the username counted, for how long |
 | `OneTimeTokens` | `OneTimeTokenIssued`, `OneTimeTokenRedeemed` — the subject and the purpose |
 

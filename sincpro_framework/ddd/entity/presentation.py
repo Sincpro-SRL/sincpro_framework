@@ -54,6 +54,8 @@ class Widget(StrEnum):
     SELECT = "select"
     TAGS = "tags"
     TRANSLATED = "translated"
+    BY_TENANT = "by_tenant"
+    """A value per tenant (`ByTenant`): the form edits the tenant in play's, as the field's type."""
     MANY2ONE = "many2one"
     LINES = "lines"
     MANY2MANY = "many2many"

@@ -38,9 +38,14 @@ from sincpro_framework.auth.accounts.domain.events import (
     SignedIn,
     SignedOut,
     SignedOutEverywhere,
+    TenantSwitched,
 )
 from sincpro_framework.auth.accounts.domain.refresh_tokens import RefreshRecord, RefreshTokens
-from sincpro_framework.auth.accounts.domain.sessions import SessionAttributes, SessionLifetime
+from sincpro_framework.auth.accounts.domain.sessions import (
+    SessionAttributes,
+    SessionLifetime,
+    TenantMemberships,
+)
 from sincpro_framework.auth.accounts.services.http_basic import (
     BasicProvider,
     HashedCredentials,
@@ -85,6 +90,8 @@ __all__ = [
     "SignedOut",
     "SignedOutEverywhere",
     "SigningKeys",
+    "TenantMemberships",
+    "TenantSwitched",
     "TokenIssuer",
     "Totp",
     "TotpAlgorithm",

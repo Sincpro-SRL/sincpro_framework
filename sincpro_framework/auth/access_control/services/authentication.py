@@ -17,8 +17,14 @@ from sincpro_framework.auth.access_control.services.guarded_buses import (
     guarded_buses,
 )
 from sincpro_framework.auth.common.domain import exceptions
+from sincpro_framework.auth.common.domain.events import (
+    CREDENTIAL,
+    CredentialRefused,
+    EventPublisher,
+)
 from sincpro_framework.auth.common.domain.identity import Credentials, Identity
 from sincpro_framework.auth.common.domain.provider import AuthProvider
+from sincpro_framework.auth.common.infrastructure.event_publishing import publish_event
 from sincpro_framework.auth.common.infrastructure.security_context import (
     current_access_control,
     current_identity,
@@ -80,11 +86,25 @@ def find_clashing_names(providers: Sequence[AuthProvider]) -> set[str]:
     }
 
 
-def _ask_providers(providers: Sequence[AuthProvider], credentials: Credentials) -> Identity:
+def _ask_providers(
+    providers: Sequence[AuthProvider],
+    credentials: Credentials,
+    publisher: EventPublisher | None,
+) -> Identity:
     """The first provider that recognizes `credentials`, its identity stamped with its name;
-    `Identity.anonymous()` when none does."""
+    `Identity.anonymous()` when none does. One that recognizes them and refuses them is told to
+    `publisher` — `CredentialRefused`, naming it — before the refusal goes on."""
     for provider in providers:
-        identity = provider.authenticate(credentials)
+        try:
+            identity = provider.authenticate(credentials)
+        except exceptions.Unauthenticated as refused:
+            publish_event(
+                publisher,
+                CredentialRefused(
+                    entity_type=CREDENTIAL, entity_id=provider.name, reason=refused.reason
+                ),
+            )
+            raise
         if identity is not None:
             if identity.provider != provider.name:
                 identity = identity.model_copy(update={"provider": provider.name})
@@ -97,10 +117,11 @@ def authenticate(
     credentials: Credentials,
     bus: "UseFramework | None" = None,
     guarded: Iterable["UseFramework"] = (),
+    publisher: EventPublisher | None = None,
 ) -> Identity:
     """Who the credentials say is calling — the first provider that recognizes them, or
     `Identity.anonymous()` when none does. `Unauthenticated` when one recognizes them and
-    they fail.
+    they fail — told to `publisher` first (`CredentialRefused`).
 
         # providers=[jwt, api_keys]
         x-api-key: sk_3f9…      ->  Identity("apikey:ops-bot", provider="api-keys")
@@ -124,9 +145,9 @@ def authenticate(
         (found for one in buses if (found := one.current_context().store()) is not None), None
     )
     if store is None:
-        return _ask_providers(providers, credentials)
+        return _ask_providers(providers, credentials, publisher)
     with use_context().scoped({ContextStore: store}):
-        return _ask_providers(providers, credentials)
+        return _ask_providers(providers, credentials, publisher)
 
 
 def build_challenges(

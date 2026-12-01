@@ -17,9 +17,25 @@ from sincpro_framework.tenancy.domain.discriminator import WhenUndeclared
 from sincpro_framework.tenancy.services.discrimination import Discriminators
 from sincpro_framework.tenancy.services.interception import UNDECLARED
 from sincpro_framework.tenancy.services.resolution import Resolution
+from sincpro_framework.tenancy.services.tenant_buses import tenant_buses
 
 if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
+
+
+def decision_of(bus: "UseFramework", command: type) -> str | None:
+    """What tenancy does with `command` on `bus`, in `describe()`'s words — what a wire publishes
+    beside each operation (`x-sincpro-tenancy`); `None` when no `Tenancy` is on the bus.
+
+        decision_of(billing, CommandIssueInvoice)   ->  "isolated"
+        decision_of(billing, QueryHealth)           ->  "undeclared: isolated by the bus"
+        decision_of(<a bus with no Tenancy>, X)     ->  None
+    """
+    found = tenant_buses.get(bus)
+    if found is None:
+        return None
+    declared = TenantDeclaration.of(bus.handler_of(command))
+    return str(declared) if declared is not None else UNDECLARED[found[1]]
 
 
 def describe(

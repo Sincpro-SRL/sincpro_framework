@@ -15,6 +15,7 @@ from sqlalchemy import (
     ColumnElement,
     DateTime,
     Integer,
+    Numeric,
     Select,
     String,
     Text,
@@ -37,6 +38,7 @@ from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import QueryableAttribute
 from sqlalchemy.sql.elements import UnaryExpression
 
+from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry import (
     mapping_registry,
@@ -45,6 +47,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services import extension_typin
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
 )
+from sincpro_framework.ddd.by_tenant import DEFAULT_KEY, by_tenant_value
 from sincpro_framework.ddd.criteria import (
     All,
     Any_,
@@ -66,7 +69,12 @@ from sincpro_framework.ddd.criteria.domain.accents import (
     TO_LETTERS,
 )
 from sincpro_framework.ddd.entity import ArchivableMixin, extensions
-from sincpro_framework.ddd.entity.entity_meta import Meta, related_class
+from sincpro_framework.ddd.entity.entity_meta import (
+    FieldType,
+    Meta,
+    logical_type,
+    related_class,
+)
 from sincpro_framework.ddd.entity.relations import RelationKind, key_pair
 from sincpro_framework.ddd.metamodel import model_of
 
@@ -361,16 +369,48 @@ def stored_by_an_extension(entity: type, field: str) -> Any:
     )
 
 
+def _in_play(column: Any, held: Any) -> ColumnElement[Any]:
+    """A value per tenant as SQL reads it: the tenant in play's — its default (`@default`) where it holds
+    none, or with no tenant in play — cast to what each tenant's value is, so it is compared and
+    ordered as one on every engine (SQLite's `json_extract` answers a decimal stored as JSON text
+    as text, which no number compares with).
+
+        in      Product.cost (ByTenant[Decimal]), acme in play
+        out     coalesce(CAST(product.cost ->> 'acme' AS NUMERIC(38, 10)),
+                         CAST(product.cost ->> '@default' AS NUMERIC(38, 10)))
+    """
+    kind = logical_type(held)
+
+    def typed(key: str) -> ColumnElement[Any]:
+        element = column[key]
+        match kind:
+            case FieldType.INTEGER:
+                return cast(element.as_string(), Integer)
+            case FieldType.NUMBER:
+                return cast(element.as_string(), Numeric(38, 10))
+            case FieldType.BOOLEAN:
+                return element.as_boolean()
+            case _:
+                return element.as_string()
+
+    tenant = use_context().get(ContextKey.TENANT_ID)
+    default = typed(DEFAULT_KEY)
+    return default if not tenant else func.coalesce(typed(tenant), default)
+
+
 def column_attribute(entity: type, field: str) -> Any:
-    """The mapped attribute a field filters: itself, or the attribute its column is mapped to.
+    """The mapped attribute a field filters: itself, or the attribute its column is mapped to —
+    a value per tenant read as the tenant in play's (`_in_play`).
 
         in      Invoice, "total"           →  out  Invoice.total
         in      LedgerEvent, "name"        →  out  LedgerEvent.wire_name    the `name` column
+        in      Product, "cost"            →  out  coalesce(product.cost ->> 'acme', … '@default')
 
     An event's `name` is a class attribute — its wire name — so the table's `name` column is
     mapped under another attribute; a criteria still names it `name`.
 
-    1. An attribute of that name the mapper instruments is the answer.
+    1. An attribute of that name the mapper instruments is the answer — a value per tenant, the
+       tenant in play's.
     2. Otherwise a field an extension below the entity adds — its column, or a correlated
        subquery into the extension's table.
     3. Otherwise the table's column of that name, as the attribute it is mapped under.
@@ -378,7 +418,8 @@ def column_attribute(entity: type, field: str) -> Any:
     """
     attribute = getattr(entity, field, None)
     if isinstance(attribute, QueryableAttribute):
-        return attribute
+        held = by_tenant_value(model_of(entity).annotations.get(field))
+        return attribute if held is None else _in_play(attribute, held)
     stored = stored_by_an_extension(entity, field)
     if stored is not None:
         return stored

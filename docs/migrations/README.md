@@ -359,6 +359,53 @@ with existing.engine.begin() as connection:
 
 A fresh database — CI, a new developer — runs the baseline with `upgrade` like any step.
 
+## A database per tenant
+
+A service with a database per tenant — tenancy's silo mode — migrates each one with the same
+steps. `migrations_of(tenant)` answers the `Migrations` of one tenant, on its database, and
+`tenancy.migrations(...)` runs them tenant by tenant, each in its tenant context:
+
+```python
+from sincpro_framework.data_layer.migrations import command_line
+from sincpro_framework.tenancy import InMemoryTenantCatalog, Tenancy, Tenant, TenantStatus
+
+ledger_tables = MetaData()
+Table("entry", ledger_tables, Column("id", Integer, primary_key=True), Column("amount", Integer))
+databases = {one: Database(f"sqlite:///{one}.sqlite3") for one in ("acme", "globex", "newco")}
+
+def ledger_migrations_of(tenant: Tenant) -> Migrations:        # one tenant's, on its database
+    ledger = ContextMigrations("ledger", Path("domains/ledger/entrypoints/migrations"))
+    ledger.store("main", AlembicEngine(ledger_tables, databases[tenant.id]))
+    return Migrations([ledger])
+
+ledger_migrations_of(Tenant("acme")).revision("ledger", "main", "create entry")  # written once
+
+tenancy = Tenancy(catalog=InMemoryTenantCatalog.of("acme", "globex"))
+tenant_migrations = tenancy.migrations(ledger_migrations_of)
+tenant_migrations.upgrade()     # every active tenant: {"acme": TenantMigration(applied=…), …}
+tenant_migrations.status()      # where each one stands
+
+tenancy.put_tenant(Tenant("newco", status=TenantStatus.PROVISIONING))
+tenant_migrations.upgrade(tenants=["newco"], status=TenantStatus.PROVISIONING)  # being set up
+
+if __name__ == "__main__":
+    raise SystemExit(command_line(migrations, tenants=tenant_migrations))
+```
+
+```make
+migrate-tenants:  ## every active tenant's database, 4 at a time
+	$(MIGRATIONS) upgrade --every-tenant --concurrency 4
+tenant-status:    ## make tenant-status [tenant=acme]
+	$(MIGRATIONS) status $(if $(tenant),--tenant $(tenant),--every-tenant)
+```
+
+Each tenant's database keeps its own position — its own `alembic_version__<context>__<store>`
+tables. A tenant that stops — a step that failed, a store left dirty or ahead, a database it
+could not reach, a tenant not served in that status — is that tenant's answer
+(`TenantMigration.failure`), and the others go on; the command prints it on stderr and exits 1.
+A `ProgrammingError` of the code stops every tenant: it would be the same in each. Tenants that
+share one database, a schema each, would share one position: this is for a database per tenant.
+
 ## Guidelines
 
 - A step never imports domain or ORM models — they change, and the step must still run as it was

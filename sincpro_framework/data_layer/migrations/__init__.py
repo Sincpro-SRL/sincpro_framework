@@ -36,6 +36,10 @@ from sincpro_framework.data_layer.migrations.domain.step import (
     Position,
     Step,
 )
+from sincpro_framework.data_layer.migrations.domain.tenant_migrations import (
+    TenantMigration,
+    TenantMigrations,
+)
 from sincpro_framework.data_layer.migrations.entrypoint.command_line import command_line
 from sincpro_framework.data_layer.migrations.entrypoint.orchestrator import Migrations
 
@@ -52,5 +56,7 @@ __all__ = [
     "Migrations",
     "Position",
     "Step",
+    "TenantMigration",
+    "TenantMigrations",
     "command_line",
 ]

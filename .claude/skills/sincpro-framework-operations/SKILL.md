@@ -217,7 +217,10 @@ The Makefile calls `python -m myapp.entrypoints.migrations upgrade|status|revisi
 (`--plan` on upgrade/downgrade runs nothing). Writing a step: `revision` → read and adjust the
 body → `hash` → `upgrade`. `requires` names steps of other chains that must run first.
 `downgrade --to` reverts every later applied step across all contexts, newest first. CI migrates
-a fresh store, then `check`. Full detail: [references/migrations.md](references/migrations.md);
+a fresh store, then `check`. A database per tenant: `tenancy.migrations(migrations_of)` — where
+`migrations_of(tenant)` answers that tenant's `Migrations` — and
+`command_line(migrations, tenants=...)` takes `upgrade --every-tenant [--concurrency N]` and
+`status --tenant acme`; a tenant that stops is its own answer, never stops the others. Full detail: [references/migrations.md](references/migrations.md);
 deep doc in the framework repo: `docs/migrations/README.md`, PRD_05.
 
 ## References

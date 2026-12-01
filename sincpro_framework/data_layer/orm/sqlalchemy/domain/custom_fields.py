@@ -16,7 +16,12 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql.operators import OperatorType
 from sqlalchemy.types import TypeEngine
 
+from sincpro_framework.ddd.by_tenant import STORED
 from sincpro_framework.ddd.multi_language import MultiLanguage
+
+STORED_FORM = {STORED: True}
+"""The serialization context of what a column stores — the whole value, never the part a caller
+reads (a value per tenant writes every tenant's)."""
 
 
 class TypedJson[T](TypeDecorator[T]):
@@ -30,6 +35,7 @@ class TypedJson[T](TypeDecorator[T]):
 
     Whatever pydantic can validate is a type here: a `Decimal` is written as text and read back
     a `Decimal`, a `StrEnum` as its value, a date in ISO. `None` is SQL `NULL`, not a JSON `null`.
+    A value is written as the column stores it (`STORED`): a `ByTenant` with every tenant's value.
 
     **A value changed inside is written** — `invoice.address.city = "Sucre"` and a save — like
     any column of a `Database`'s session (`in_place_changes.py`).
@@ -65,11 +71,28 @@ class TypedJson[T](TypeDecorator[T]):
         """
         if value is None:
             return None
-        return self.adapter.dump_python(self.adapter.validate_python(value), mode="json")
+        return self.adapter.dump_python(
+            self.adapter.validate_python(value, context=STORED_FORM),
+            mode="json",
+            context=STORED_FORM,
+        )
+
+    def stored_json(self, value: Any) -> bytes:
+        """`value` as JSON, the way the column stores it — what a change made inside it is
+        compared by."""
+        return self.adapter.dump_json(value, warnings=False, context=STORED_FORM)
+
+    def from_stored_json(self, stored: bytes) -> T:
+        """The value JSON stored by `stored_json` holds."""
+        return self.adapter.validate_json(stored, context=STORED_FORM)
 
     def process_result_value(self, value: Any, dialect: Dialect) -> T | None:
         """The stored JSON validated back into the declared type — never a bare dict."""
-        return None if value is None else self.adapter.validate_python(value)
+        return (
+            None
+            if value is None
+            else self.adapter.validate_python(value, context=STORED_FORM)
+        )
 
     def coerce_compared_value(self, op: OperatorType | None, value: Any) -> TypeEngine[Any]:
         """A value of the declared type is compared as this column writes it; anything else —

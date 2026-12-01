@@ -35,13 +35,31 @@ class SignedIn(DeliverableEventMixin, AuthEvent):
 
 @dataclass(kw_only=True)
 class SignedOut(DeliverableEventMixin, AuthEvent):
-    """A session ended by a logout — its tokens refused from now on."""
+    """A session ended — a logout, the subject taken out of its tenant, its identity provider
+    signing it out — its tokens refused from now on."""
 
     name = "auth.session.v1.signed_out"
     label: dict[str, str] = field(
         default_factory=lambda: {"default": "Signed out", "es": "Cerró sesión"}
     )
+    tenant: str | None = None
+    """The tenant the session worked in, when it is known."""
     session: str = ""
+
+
+@dataclass(kw_only=True)
+class TenantSwitched(DeliverableEventMixin, AuthEvent):
+    """A session moved to another tenant of its subject — `TokenIssuer.refresh(token,
+    tenant=...)`: the same session, its tokens of the new tenant from now on."""
+
+    name = "auth.session.v1.tenant_switched"
+    label: dict[str, str] = field(
+        default_factory=lambda: {"default": "Switched tenant", "es": "Cambió de tenant"}
+    )
+    session: str = ""
+    previous: str | None = None
+    """The tenant it worked in until now — none for a session of no tenant."""
+    tenant: str = ""
 
 
 @dataclass(kw_only=True)
@@ -68,6 +86,7 @@ class RefreshTokenReused(DeliverableEventMixin, AuthEvent):
             "es": "Se reutilizó un token — sesión revocada",
         }
     )
+    tenant: str | None = None
     session: str = ""
 
 

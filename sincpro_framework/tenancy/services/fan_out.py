@@ -22,9 +22,10 @@ from sincpro_framework.tenancy.services.switching import working_in
 def tenants_to_run(
     resolution: Resolution, tenants: Iterable[str] | None, status: TenantStatus
 ) -> list[str]:
-    """The tenants named, or every one of the catalog in `status`."""
+    """The tenants named — each once, in the order named — or every one of the catalog in
+    `status`."""
     if tenants is not None:
-        return list(tenants)
+        return list(dict.fromkeys(tenants))
     if resolution.catalog is None:
         raise exceptions.TenantRequired(
             "each tenant needs a catalog to list them — Tenancy(catalog=...)"
@@ -46,18 +47,21 @@ def _noted(failure: Exception, tenant: str) -> Exception:
     return failure
 
 
-def each(
+def ran(
     resolution: Resolution,
     run: Callable[[], Any],
     tenants: Iterable[str] | None = None,
     concurrency: int = 1,
     status: TenantStatus = TenantStatus.ACTIVE,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], dict[str, Exception]]:
     """`run` once per tenant — the ones named, or the catalog's in `status` —, each in its own
-    tenant context; every failure logged as it ends and
-    raised at the end as an `ExceptionGroup`, each noted with its tenant. A `ProgrammingError` is
-    the code's, the same in every tenant: no tenant starts after it, and it is raised once the
-    ones running ended.
+    tenant context: what each answered, in the order named, and what stopped each one that
+    failed — entering it included —, logged as it ended and noted with its tenant. A
+    `ProgrammingError` is the code's, the same in every tenant: no tenant starts after it, and it
+    is raised once the ones running ended.
+
+        ran(resolution, run, ["acme", "globex"])
+            ->  ({"acme": …}, {"globex": TimeoutError(...)})
 
     Context: one at a time runs on the caller's thread — inside its unit of work, if one is
     open, all of it committed or undone together. `concurrency` above one runs that many on
@@ -66,7 +70,7 @@ def each(
     """
     names = tenants_to_run(resolution, tenants, status)
     answers: dict[str, Any] = {}
-    failures: list[Exception] = []
+    failures: dict[str, Exception] = {}
     if concurrency <= 1:
         for one in names:
             try:
@@ -74,7 +78,7 @@ def each(
             except exceptions.ProgrammingError:
                 raise
             except Exception as failure:
-                failures.append(_noted(failure, one))
+                failures[one] = _noted(failure, one)
     else:
         stopped: exceptions.ProgrammingError | None = None
         with ContextExecutor(max_workers=concurrency) as pool:
@@ -91,9 +95,22 @@ def each(
                     for pending in running:
                         pending.cancel()
                 except Exception as failure:
-                    failures.append(_noted(failure, running[ended]))
+                    failures[running[ended]] = _noted(failure, running[ended])
         if stopped is not None:
             raise stopped
+    return {one: answers[one] for one in names if one in answers}, failures
+
+
+def each(
+    resolution: Resolution,
+    run: Callable[[], Any],
+    tenants: Iterable[str] | None = None,
+    concurrency: int = 1,
+    status: TenantStatus = TenantStatus.ACTIVE,
+) -> dict[str, Any]:
+    """`run` once per tenant, as `ran` runs it: `{tenant: answer}` in the order named — every
+    failure raised at the end as an `ExceptionGroup`, each noted with its tenant."""
+    answers, failures = ran(resolution, run, tenants, concurrency, status)
     if failures:
-        raise ExceptionGroup(f"{len(failures)} tenant(s) failed", failures)
-    return {one: answers[one] for one in names}
+        raise ExceptionGroup(f"{len(failures)} tenant(s) failed", list(failures.values()))
+    return answers

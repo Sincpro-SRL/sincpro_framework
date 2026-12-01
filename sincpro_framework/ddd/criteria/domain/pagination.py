@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import Field
 
+from sincpro_framework.ddd.by_tenant import ByTenant
 from sincpro_framework.ddd.criteria.domain.strict import Strict
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
@@ -104,13 +105,15 @@ class CursorKeys(DataTransferObject):
 
     @classmethod
     def of(cls, record: Any, sorts: tuple["Sort", ...]) -> "CursorKeys":
-        """Where a page ended, read off its last row.
+        """Where a page ended, read off its last row — a value per tenant as the tenant in
+        play's, which the order compared.
 
         >>> CursorKeys.of(Thing(thing_id="th_9", size=3), Sort.parse("size,-thing_id"))
         CursorKeys(keys=(3, 'th_9'), ordering='size,-thing_id')
         """
+        read = (getattr(record, sort.field) for sort in sorts)
         return cls(
-            keys=tuple(getattr(record, sort.field) for sort in sorts),
+            keys=tuple(one.current if isinstance(one, ByTenant) else one for one in read),
             ordering=cls.signature(sorts),
         )
 

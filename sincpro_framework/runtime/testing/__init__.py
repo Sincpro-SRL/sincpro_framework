@@ -38,7 +38,11 @@ from .contracts.object_store import ObjectStoreContract
 from .contracts.refresh_tokens import RefreshTokensContract
 from .contracts.revocations import RevocationsContract
 from .contracts.session_attributes import SessionAttributesContract
-from .contracts.tenancy import MembershipsContract, TenantCatalogContract
+from .contracts.tenancy import (
+    MembershipsContract,
+    TenantCatalogContract,
+    TenantIsolationContract,
+)
 from .contracts.token_source import TokenSourceContract
 from .doubles.auth import RecordingProvider, granting, signed_token
 from .doubles.clock import ManualClock
@@ -58,6 +62,7 @@ __all__ = [
     "GrantStoreContract",
     "MembershipsContract",
     "TenantCatalogContract",
+    "TenantIsolationContract",
     "FreshnessContract",
     "IdempotencyRecordsContract",
     "ImportCycle",

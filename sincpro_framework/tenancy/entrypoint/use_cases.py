@@ -15,13 +15,15 @@ guards anything else:
 | `ListTenants` | `ResponseTenants` | the catalog's tenants in a status |
 | `PutTenant` | `ResponseTenant` | adds a tenant, or changes what it names — name, status (suspend, reactivate, offboard), parent, placement, settings; null leaves a field as it is; the change told to `Tenancy(publisher=...)` |
 | `ListTenantMembers` | `ResponseTenantMembers` | the subjects of a tenant, with their role |
-| `JoinTenant` / `LeaveTenant` | `ResponseMembership` | a subject joins or leaves a tenant |
+| `JoinTenant` / `LeaveTenant` | `ResponseMembership` | a subject joins or leaves a tenant — leaving, its sessions there signed out with `Tenancy(sessions=...)` |
+| `OpenSupportAccess` / `CloseSupportAccess` | `ResponseSupportAccess` | the caller let into a tenant for support, with a reason, for some minutes — or closed before it ends |
 
 Each reads and writes the ports `Tenancy` was given — the catalog and the memberships, in
 memory, on a database or in a system of the project's own.
 """
 
 from dataclasses import replace
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
@@ -115,6 +117,27 @@ class ResponseMembership(DataTransferObject):
     member: bool = True
 
 
+class OpenSupportAccess(DataTransferObject):
+    """The caller let into `tenant` for `reason`, for `minutes`."""
+
+    tenant: str
+    reason: str
+    minutes: int = 30
+
+
+class CloseSupportAccess(DataTransferObject):
+    """The caller's support access to `tenant` closed now."""
+
+    tenant: str
+
+
+class ResponseSupportAccess(DataTransferObject):
+    tenant: str
+    reason: str = ""
+    until: datetime | None = None
+    open: bool = True
+
+
 class TenantUseCases(Feature):
     """The Feature that answers every built-in use case of tenancy, each overridable alone."""
 
@@ -181,8 +204,20 @@ class TenantUseCases(Feature):
         return ResponseMembership(subject=dto.subject, tenant=dto.tenant, role=dto.role)
 
     def leave_tenant(self, dto: LeaveTenant) -> ResponseMembership:
-        self._memberships().leave(dto.subject, dto.tenant)
+        self.tenancy.leave(dto.subject, dto.tenant)
         return ResponseMembership(subject=dto.subject, tenant=dto.tenant, member=False)
+
+    def open_support_access(self, dto: OpenSupportAccess) -> ResponseSupportAccess:
+        opened = self.tenancy.open_support_access(
+            dto.tenant, dto.reason, timedelta(minutes=dto.minutes)
+        )
+        return ResponseSupportAccess(
+            tenant=opened.tenant, reason=opened.reason, until=opened.until
+        )
+
+    def close_support_access(self, dto: CloseSupportAccess) -> ResponseSupportAccess:
+        self.tenancy.close_support_access(dto.tenant)
+        return ResponseSupportAccess(tenant=dto.tenant, open=False)
 
     def execute(self, dto: Any) -> Any:
         """Routes the DTO to the use case its base names."""
@@ -199,6 +234,10 @@ class TenantUseCases(Feature):
                 return self.join_tenant(dto)
             case LeaveTenant():
                 return self.leave_tenant(dto)
+            case OpenSupportAccess():
+                return self.open_support_access(dto)
+            case CloseSupportAccess():
+                return self.close_support_access(dto)
         raise exceptions.ProgrammingError(
             f"{type(self).__name__} answers the use cases of tenancy, not {type(dto).__name__}"
         )

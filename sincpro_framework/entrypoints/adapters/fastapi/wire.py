@@ -60,6 +60,7 @@ from sincpro_framework.entrypoints.adapters.fastapi.problems import (
 from sincpro_framework.entrypoints.adapters.fastapi.tagged import TaggedDocument
 from sincpro_framework.entrypoints.adapters.rest.openapi import (
     operation_security,
+    operation_tenancy,
     security_schemes,
 )
 from sincpro_framework.entrypoints.adapters.rest.routing import (
@@ -173,7 +174,8 @@ def _body_without(command: type, path_fields: Sequence[str]) -> dict[str, Any]:
 
 def operation_extra(bus: UseFramework, command: type) -> dict[str, Any]:
     """`openapi_extra` of the operation answering `command` on `bus` — its `security`, what it
-    requires (`x-sincpro-requires`), the schemes it names, whether it runs once.
+    requires (`x-sincpro-requires`), what tenancy does with it (`x-sincpro-tenancy`), the
+    schemes it names, whether it runs once.
 
     Context: a hand-written route passes it to `openapi_extra=` so its document says what a
     generated route's says — who may call it and the `Idempotency-Key` it needs.
@@ -190,6 +192,7 @@ def operation_extra(bus: UseFramework, command: type) -> dict[str, Any]:
        does not identify itself.
     """
     extra = dict(operation_security(bus, command))
+    extra.update(operation_tenancy(bus, command))
     if extra.get("security"):
         extra[SCHEMES_EXTENSION] = security_schemes([bus])
     handler = bus.handler_of(command)

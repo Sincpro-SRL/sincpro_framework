@@ -21,9 +21,13 @@ that cannot be fetched are `EndpointUnavailable` (503) — the caller's token di
 
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from sincpro_framework.auth.accounts import SignedOut
 from sincpro_framework.auth.common.domain import exceptions
+from sincpro_framework.auth.common.domain.events import SUBJECT, EventPublisher
 from sincpro_framework.auth.common.domain.identity import Credentials, Identity
 from sincpro_framework.auth.common.domain.provider import AuthProvider
 from sincpro_framework.auth.common.domain.resolver import IdentityResolver, resolved
@@ -33,6 +37,7 @@ from sincpro_framework.auth.common.domain.revocations import (
 )
 from sincpro_framework.auth.common.infrastructure import jws
 from sincpro_framework.auth.common.infrastructure.claim_mapping import ClaimMapping
+from sincpro_framework.auth.common.infrastructure.event_publishing import publish_event
 from sincpro_framework.auth.common.infrastructure.permission_versions import (
     cached_permission_versions,
 )
@@ -46,6 +51,10 @@ if TYPE_CHECKING:
     from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.dpop_proofs import (
         DpopProofs,
     )
+
+
+BACK_CHANNEL_LOGOUT = "http://schemas.openid.net/event/backchannel-logout"
+"""The event a logout token's `events` names (OpenID Connect Back-Channel Logout 1.0)."""
 
 
 def _escape_quoted(text: str) -> str:
@@ -71,10 +80,12 @@ class JwtProvider(AuthProvider):
         name: str = "jwt",
         clock: Callable[[], float] = time.time,
         dpop: "DpopProofs | None" = None,
+        publisher: EventPublisher | None = None,
     ) -> None:
         """`issuers` trusted, by their `iss`; `resolvers` run on every identity; `revocations`
-        asked about every token; `resource` named in a 401 (RFC 9728); `clock` in seconds.
-        Two issuers of one name are a `ProgrammingError`."""
+        asked about every token; `resource` named in a 401 (RFC 9728); `clock` in seconds;
+        `publisher` told a session an issuer signed out (`logout`). Two issuers of one name are a
+        `ProgrammingError`."""
         listed = [issuers] if isinstance(issuers, TrustedIssuer) else list(issuers)
         self.issuers = {one.issuer: one for one in listed}
         if len(self.issuers) != len(listed):
@@ -86,6 +97,7 @@ class JwtProvider(AuthProvider):
         self.name = name
         self.clock = clock
         self.dpop = dpop
+        self.publisher = publisher
 
     @classmethod
     def for_token_issuer(
@@ -197,14 +209,15 @@ class JwtProvider(AuthProvider):
         named = parsed.claims.get("iss")
         return self.issuers.get(named) if isinstance(named, str) else None
 
-    def _verify_signature(self, parsed: jws.Jws, issuer: TrustedIssuer) -> None:
-        """The token's header, signature and claims checked against `issuer`.
+    def _verify_signature(
+        self, parsed: jws.Jws, issuer: TrustedIssuer, rules: jws.ClaimRules
+    ) -> None:
+        """The token's header, signature and registered claims checked against `issuer`.
 
         1. A critical header it does not understand, or an algorithm the issuer does not use:
            refused before any key is looked up.
         2. The key the issuer's source answers for the `kid` and the algorithm; its signature.
-        3. The registered claims; a `typ` the mapping refuses (an ID or refresh token).
-        Final: an authorized party outside the allowed clients is refused.
+        Final: the registered claims, by `rules` — an access token's or a logout token's.
         """
         if "crit" in parsed.header:
             raise exceptions.Unauthenticated("token names a critical header not understood")
@@ -217,7 +230,19 @@ class JwtProvider(AuthProvider):
             parsed.signing_input, parsed.signature
         ):
             raise exceptions.Unauthenticated("token signature does not match")
-        issuer.rules().check(parsed.claims, now=self.clock())
+        rules.check(parsed.claims, now=self.clock())
+
+    def _verify_access_token(self, parsed: jws.Jws, issuer: TrustedIssuer) -> None:
+        """What only an access token must say: a logout token — its `events` name the
+        back-channel logout, or its header is `logout+jwt` — is refused whatever the mapping, a
+        `typ` the mapping refuses (an ID or refresh token) too, and so is an authorized party
+        outside the allowed clients.
+        """
+        events = parsed.claims.get("events")
+        if (isinstance(events, dict) and BACK_CHANNEL_LOGOUT in events) or str(
+            parsed.header.get("typ", "")
+        ).lower() == "logout+jwt":
+            raise exceptions.Unauthenticated("a logout token is not an access token")
         kind = parsed.claims.get("typ")
         if isinstance(kind, str) and kind in issuer.mapping.refused_types:
             raise exceptions.Unauthenticated(f"a {kind} token is not an access token")
@@ -279,7 +304,7 @@ class JwtProvider(AuthProvider):
         1. No bearer, or one that is not a compact JWS: `None` — an opaque token is
            introspection's.
         2. An `iss` this provider does not trust: `None`.
-        3. Verified against that issuer (`_verify_signature`).
+        3. Verified against that issuer — its signature and claims, an access token's.
         4. Mapped to an identity; refused when revoked.
         Final: the identity through every resolver — which ask no permission version the
         revocation check already read.
@@ -291,9 +316,82 @@ class JwtProvider(AuthProvider):
         issuer = self._issuer_of(parsed)
         if issuer is None:
             return None
-        self._verify_signature(parsed, issuer)
+        self._verify_signature(parsed, issuer, issuer.rules())
+        self._verify_access_token(parsed, issuer)
         self._verify_binding(credentials, token, parsed.claims)
         identity = issuer.mapping.identity(parsed.claims, provider=self.name)
         with cached_permission_versions():
             self._ensure_not_revoked(identity, parsed)
             return resolved(identity, self.resolvers)
+
+    def logout(
+        self,
+        logout_token: str,
+        audience: str | Iterable[str] | None = None,
+        holds_for: timedelta = timedelta(hours=1),
+    ) -> None:
+        """An OIDC back-channel logout (OpenID Connect Back-Channel Logout 1.0): a trusted
+        issuer — Keycloak, Entra — says a session of its ended, posting `logout_token` to this
+        service's back-channel logout URL. The session it names (`sid`) — naming none, every
+        session of its subject — is refused from now on, for `holds_for`: as long as an access
+        token of it could still be accepted. `SignedOut` is told to the publisher. `audience` is
+        the client the issuer addresses its logout tokens to — the one the URL is registered
+        for, often not the API's audience; the issuer's audience when none is named.
+
+            @app.post("/backchannel-logout")              # the URL registered with the issuer
+            def backchannel_logout(logout_token: str = Form()):
+                jwt.logout(logout_token, audience="billing-web")   # 200; Unauthenticated -> 400
+
+        1. A compact JWS of an issuer this provider trusts, its signature and registered
+           claims checked — `iat`, `exp` and `jti` required, addressed to `audience`.
+        2. A logout token: `events` names the back-channel logout, it names a session or a
+           subject, and carries no `nonce` — `Unauthenticated` otherwise.
+        Final: its session revoked — or its subject's every session — and `SignedOut` told.
+        """
+        if self.revocations is None:
+            raise exceptions.ProgrammingError(
+                "a back-channel logout revokes sessions: JwtProvider(..., revocations=...)"
+            )
+        if not jws.looks_like_jws(logout_token):
+            raise exceptions.Unauthenticated("a logout token is a signed JWT")
+        parsed = jws.parse(logout_token)
+        issuer = self._issuer_of(parsed)
+        if issuer is None:
+            raise exceptions.Unauthenticated("a logout token of an issuer not trusted")
+        rules = replace(
+            issuer.rules(), required=frozenset({"iat", "exp", "jti"}), what="logout token"
+        )
+        if audience is not None:
+            named = [audience] if isinstance(audience, str) else list(audience)
+            rules = replace(rules, audiences=frozenset(named), accepts_audience=None)
+        self._verify_signature(parsed, issuer, rules)
+        claims = parsed.claims
+        events = claims.get("events")
+        if not isinstance(events, dict) or BACK_CHANNEL_LOGOUT not in events:
+            raise exceptions.Unauthenticated(
+                "not a logout token: no back-channel logout event"
+            )
+        if "nonce" in claims:
+            raise exceptions.Unauthenticated("a logout token carries no nonce")
+        session = claims.get("sid")
+        named = claims.get("sub")
+        if not isinstance(session, str) and not isinstance(named, str):
+            raise exceptions.Unauthenticated("a logout token names a session or a subject")
+        subject = (
+            issuer.mapping.identity(claims, provider=self.name).subject
+            if isinstance(named, str)
+            else ""
+        )
+        until = datetime.fromtimestamp(self.clock(), UTC) + holds_for
+        if isinstance(session, str):
+            self.revocations.revoke_session(session, until)
+        else:
+            self.revocations.revoke_subject(subject, until)
+        publish_event(
+            self.publisher,
+            SignedOut(
+                entity_type=SUBJECT,
+                entity_id=subject,
+                session=session if isinstance(session, str) else "",
+            ),
+        )

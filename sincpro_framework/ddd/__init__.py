@@ -9,6 +9,7 @@ Nothing here imports an ORM. Running a criteria against a database is `sincpro_f
 an optional extra; carrying events is `sincpro_framework.event_driven`.
 """
 
+from sincpro_framework.ddd.by_tenant import ByTenant
 from sincpro_framework.ddd.criteria import (
     TEXT,
     All,
@@ -237,6 +238,7 @@ __all__ = [
     "InvalidCriteria",
     "LiteralSearch",
     "Meta",
+    "ByTenant",
     "Money",
     "MultiCurrency",
     "MultiLanguage",

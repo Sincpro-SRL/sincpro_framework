@@ -1,6 +1,7 @@
 """A tenant written to the catalog and its change told — the use case behind the built-in
 `PutTenant` and `self.tenancy.put_tenant(...)`: a provisioning listens for `TenantAdded`, or a
-`TenantStatusChanged` to `PROVISIONING`; an archive for one to `OFFBOARDED`.
+`TenantStatusChanged` to `PROVISIONING`; an archive for one to `OFFBOARDED`. A member taken out
+of a tenant — `LeaveTenant`, `self.tenancy.leave(...)` — is signed out of it too.
 
     put(catalog, Tenant("newco", status=TenantStatus.PROVISIONING), publisher)
         ->  None, and TenantAdded told
@@ -18,6 +19,8 @@ from sincpro_framework.tenancy.domain.events import (
     TenantAdded,
     TenantStatusChanged,
 )
+from sincpro_framework.tenancy.domain.memberships import Memberships
+from sincpro_framework.tenancy.domain.sessions import TenantSessions
 from sincpro_framework.tenancy.services import publication
 
 
@@ -50,3 +53,13 @@ def put(
             ),
         )
     return held.status
+
+
+def left(
+    memberships: Memberships, sessions: TenantSessions | None, subject: str, tenant: str
+) -> None:
+    """`subject` out of `tenant`: its membership ended, then — with `sessions` — every session of
+    it working in that tenant signed out at once; its other tenants untouched."""
+    memberships.leave(subject, tenant)
+    if sessions is not None:
+        sessions.revoke_subject(subject, tenant=tenant)

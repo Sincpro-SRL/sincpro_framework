@@ -44,6 +44,8 @@ tenancy = Tenancy(catalog=catalog, hierarchy=True)
 | | `catalog=` | which tenants exist, and which are served (`ACTIVE`) | every tenant named is served |
 | | `identifiers=` | where the tenant comes from when the context names none, in order | none |
 | | `cross_tenant=` | who may work in any tenant — auth's answer | nobody |
+| | `support=` | the support accesses that let a caller into one tenant for a reason, until each ends — `SupportAccesses(store)` | none |
+| | `sessions=` | where a member who leaves a tenant is signed out of it — auth's `TokenIssuer` | its sessions live on until they end |
 | | `hierarchy=` | a company's branches selected with it | off |
 | | `shared=` | whether an empty tenant is everyone's, for what is declared without saying | `Shared.NEVER` |
 | | `publisher=` | where what happened to a tenant is told — added, its status changed, entered by support | nothing is told |
@@ -58,6 +60,7 @@ tenancy = Tenancy(catalog=catalog, hierarchy=True)
 | `with_tenant(t, ...)` · `with_tenants(...)` | `branches=`, `status=`, `validated=` | the subtree too, a tenant being set up or taken down, a tenant read from the request judged as the caller's word | exact, `ACTIVE`, the code's decision |
 | `tenancy.per_tenant(build, ...)` | `max_tenants=`, `close=`, `kind=` | how many resources are held, how one is let go, the class it answers | `256` |
 | `QueueOptions(...)` | `trust_context=` | whether what a message nobody signed carries is the producer's word | a caller's word |
+| `CachedMemberships(port, ...)` · `CachedTenantCatalog(port, ...)` | `ttl=`, `cache=` | how long what another system writes behind the port may wait, where the entries are held — this process, or a store every replica shares | `30 s`, this process |
 | `DatabaseNumbering(...)` · `MemoryNumbering(...)` | `owned_by=` | the context keys that own a series — `[ContextKey.TENANT_ID]` | one series for everybody |
 
 ## What it is
@@ -240,6 +243,47 @@ Stepping out is a declaration you can find, never a habit:
 What to avoid is stepping out everywhere: a bus whose use cases mostly cross tenants has no
 isolation left. Keep `ISOLATE` on the bus and the few crossings declared, each with its reason.
 
+## Support in a customer's tenant — with a reason, for a while
+
+`cross_tenant` lets a caller into every tenant, always. A support agent who helps one customer
+opens an access to that tenant, says why, and is let in only until it ends:
+
+```python
+tenancy = Tenancy(memberships=..., catalog=..., support=SupportAccesses(RedisKeyValue.from_url(url)))
+
+class CommandOpenSupport(OpenSupportAccess): ...          # tenant, reason, minutes
+class CommandCloseSupport(CloseSupportAccess): ...
+
+@accounts.feature([CommandOpenSupport, CommandCloseSupport])
+@auth.requires(Platform.SUPPORT)                           # who may open one: auth's to say
+class Support(TenantUseCases): ...
+
+self.tenancy.open_support_access("acme", "ticket #4127: the invoice will not print",
+                                 lasting=timedelta(minutes=30))     # the same, by hand
+```
+
+The caller in play is the one let in — a known caller, with a reason, into a tenant the catalog
+serves. Until the access ends or is closed, a call naming that tenant is let in, and each
+execution there is recorded: logged, and `TenantEnteredAcross` told with its `reason` and
+`until`. `SupportAccessOpened` and `SupportAccessClosed` are told too. Past its end the tenant is
+refused again, whatever the store still holds. One lasts at most `longest` — eight hours by
+default, `SupportAccesses(store, longest=timedelta(hours=2))` —: a while, never a membership.
+`SupportAccesses()` holds them in this process; a store every replica shares holds them for all
+of them.
+
+## A member who leaves
+
+```python
+tenancy = Tenancy(memberships=memberships, sessions=issuer)    # auth's TokenIssuer
+tenancy.leave("user:ana", "globex")                            # or the built-in LeaveTenant
+```
+
+The membership ends and, with `sessions`, every session of the member working in that tenant is
+signed out at once (`TokenIssuer.revoke_subject(subject, tenant="globex")`); its sessions in its
+other tenants go on, and switching one back to `globex` is refused — a session switches only to a
+tenant its subject belongs to (`refresh(token, tenant=...)`, [accounts](../auth/accounts.md)). The
+memberships' port written by hand (`memberships.leave`) signs nobody out.
+
 ## What it says about itself
 
 Like auth, tenancy answers what it decides — read off the buses it is on, without building one:
@@ -265,6 +309,15 @@ tenant with no catalog, a discriminator or a `refers_across` naming what the agg
 hold. Every execution's span says what tenancy decided — `sincpro.tenancy`, in the same words —
 and the interceptor is `Tenancy.interceptor[billing]` in the build log and in
 `introspection.describe(bus, Command)`.
+
+Every wire publishes it beside each operation, the way auth's access is: `x-sincpro-tenancy` on
+the OpenAPI operation and the OpenRPC method, `tenancy` on the gateway's manifest, and
+`x-sincpro-tenancy` in an MCP tool's `_meta`. A frontend reads whether it must name a tenant, an
+agent whether a tool works in one; a bus with no `Tenancy` publishes nothing of it.
+
+```json
+"post": {"x-sincpro-dto": "CommandIssueInvoice", "x-sincpro-tenancy": "isolated", ...}
+```
 
 ## Who reads a record, who writes it, who owns it
 
@@ -463,7 +516,9 @@ writes it:
 |---|---|---|
 | `TenantAdded` (`tenancy.tenant.v1.added`) | a tenant the catalog did not hold is written | `entity_id`, `status`, `parent` |
 | `TenantStatusChanged` (`tenancy.tenant.v1.status_changed`) | its status moved — set up, suspended, reactivated, offboarded | `entity_id`, `previous`, `status` |
-| `TenantEnteredAcross` (`tenancy.tenant.v1.entered_across`) | a caller worked in tenants it is no member of, let in by `cross_tenant` | `tenants`, `actor` |
+| `TenantEnteredAcross` (`tenancy.tenant.v1.entered_across`) | a caller worked in tenants it is no member of, let in by `cross_tenant` or a support access | `tenants`, `actor`; `reason`, `until` of the support access |
+| `SupportAccessOpened` (`tenancy.support.v1.opened`) | a support access was opened | `entity_id`, `actor`, `reason`, `until` |
+| `SupportAccessClosed` (`tenancy.support.v1.closed`) | it was closed before it ended | `entity_id`, `actor` |
 
 Each carries who did it (`actor`) and the flow it belongs to (`correlation_id`); a publisher that
 fails never undoes what was written — the event is logged whole. Two puts at once may tell one
@@ -473,11 +528,21 @@ nobody.
 ```python
 tenancy.put_tenant(Tenant("newco", status=TenantStatus.PROVISIONING, placement={"url": url}))
 
+def billing_migrations_of(tenant: Tenant) -> Migrations:     # one tenant's, on its database
+    billing = ContextMigrations("billing", BILLING_STEPS)
+    billing.store("main", AlembicEngine(billing_tables, repositories.of(tenant.id).database))
+    return Migrations([billing])
+
+tenant_migrations = tenancy.migrations(billing_migrations_of)
+
 @billing.app_service(CommandProvision)
 @tenancy.each_tenant(status=TenantStatus.PROVISIONING)
 class Provision(ApplicationService):              # every tenant being set up
     def execute(self, dto: CommandProvision) -> None:
-        migrate(repositories.current.database)     # its database, before it is served
+        tenant = self.tenancy.active
+        migrated = tenant_migrations.upgrade(tenants=[tenant], status=TenantStatus.PROVISIONING)
+        if migrated[tenant].failure is not None:
+            raise migrated[tenant].failure         # still provisioning: the next run tries again
         seed(self.repository)
         self.tenancy.put_tenant(replace(self.tenancy.tenant(), status=TenantStatus.ACTIVE))
 
@@ -486,8 +551,11 @@ with tenancy.with_tenant("oldco", status=TenantStatus.OFFBOARDED):
 ```
 
 A caller never names a tenant that is not served; the code that sets one up or takes it down
-names its status. Migrating every active tenant's database is
-`tenancy.each(lambda: migrate(repositories.current.database))`.
+names its status. Every active tenant's database is migrated with `tenant_migrations.upgrade()`,
+each answering what it applied or why it stopped — one that stops never stops the others —, and
+a deploy reaches them through the migrations command line:
+`command_line(migrations, tenants=tenant_migrations)` takes `upgrade --every-tenant` and
+`status --tenant acme` ([migrations](../migrations/README.md#a-database-per-tenant)).
 
 ## A company and its branches
 
@@ -528,6 +596,24 @@ a secret as the value it holds; every catalog, the one in memory included, hands
 What a tenant is *entitled* to — a plan's features — is auth's (`GrantStore.entitle`); how it is
 *configured* is here.
 
+## A value per company
+
+A field whose value is each company's own — a product's cost, the account an invoice posts to —
+is one record with a `ByTenant[T]` field, kept in one JSON column:
+
+```python
+@dataclass
+class Product(Entity):
+    cost: ByTenant[Decimal] = field(default_factory=ByTenant[Decimal])
+
+product.cost.current              # the tenant in play's — the default where it has none
+product.cost.set(Decimal("11"))   # the tenant in play's alone
+```
+
+What a use case answers carries the tenant in play's value only — never another company's —, a
+form's value sets it alone, and criteria filter and order by it, in memory and in SQL
+([a value per tenant](../ddd/by-tenant.md)).
+
 ## A member's role is its role in auth
 
 ```python
@@ -538,6 +624,26 @@ Who belongs where, and with which role, is written once — in the memberships �
 the roles of the tenant the identity acts in. Roles add up down the hierarchy, as role
 assignments on a scope do: a company's admin is an admin in every branch, whatever membership it
 also holds there.
+
+## Asked on every request — a cache in front of the ports
+
+Each request validates its tenant against the memberships and the catalog. A service that asks a
+database or an identity provider for them puts a cache in front:
+
+```python
+tenancy = Tenancy(
+    memberships=CachedMemberships(DatabaseMemberships(...)),
+    catalog=CachedTenantCatalog(DatabaseTenantCatalog(...), ttl=timedelta(minutes=1)),
+)
+CachedMemberships(..., cache=Cache(RedisKeyValue(redis), namespace="billing"))   # every replica
+```
+
+What changes through the cached port — the built-in use cases, `put_tenant`, `join`, `leave` —
+is forgotten at once: a member who left, or a tenant suspended, is refused on the next request,
+by every replica sharing the cache's store; a replica holding an entry in its own process answers
+it until it expires. What another system writes behind the port waits for the entry to expire:
+`ttl` is how long a revocation may wait. A tenant's members, an administration read, are never
+cached. Each is still the port: both pass `MembershipsContract` and `TenantCatalogContract`.
 
 ## The rules
 
@@ -556,7 +662,7 @@ also holds there.
 | **A stored record keeps its tenant** | moved across tenants, or declared `mutable=True`; `update_all` setting the tenant is refused |
 | **A tenant read from the request is the caller's word** | `with_tenant(dto.company, validated=True)` judges it as an entrance does; without it, what the code names is the code's decision |
 | **A record points only at what its tenant reaches** | every `EntityID[X]` of a partitioned `X`, judged at the commit; an inter-company link is declared (`refers_across`) |
-| **Support is recorded** | a caller let into a tenant it is no member of by `cross_tenant` is logged and told (`TenantEnteredAcross`) with who it was |
+| **Support is recorded** | a caller let into a tenant it is no member of — by `cross_tenant`, or by a support access with its reason and end — is logged and told (`TenantEnteredAcross`) with who it was |
 | **Everyone's is written on purpose** | a new record with several tenants selected and none active is `TenantRequired` — an aggregate shared when empty too; a record of no tenant is written across tenants (`without_tenant`) or with `WhenMissing.SHARED` and no tenant named |
 | **Every context's declarations hold in one execution** | an isolation carries the discriminators of each bounded context it passes through: what any of them partitions is narrowed, whichever context's use case reads it |
 | **Declared, never by convention** | a `tenant_id` nobody declared is a field like any other — warned about once, until `discriminator` or `shared` says which |
@@ -593,7 +699,9 @@ class Tenants(TenantUseCases): ...
 
 `GetTenantContext` (a frontend's tenant selector), `ListTenants`, `PutTenant` (adds a tenant, or
 changes what it names: left out or null keeps — whatever a wire sends —, `""` and `{}` clear,
-`parent=""` takes a branch out of its company), `ListTenantMembers`, `JoinTenant`, `LeaveTenant`.
+`parent=""` takes a branch out of its company), `ListTenantMembers`, `JoinTenant`, `LeaveTenant`
+(the member's sessions there signed out, with `sessions=`), `OpenSupportAccess` /
+`CloseSupportAccess` (the caller let into a tenant for a reason, for some minutes).
 By hand, a tenant changed is `tenancy.put_tenant(replace(tenancy.catalog.get("acme"), status=TenantStatus.SUSPENDED))` — told to the publisher, as the built-in tells it; `catalog.put` writes it and tells nobody.
 
 ## Testing
@@ -610,6 +718,27 @@ with tenancy.with_tenant("acme"), tenancy.isolated():
 caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheriting
 `MembershipsContract` / `TenantCatalogContract` (`sincpro_framework.runtime.testing`). One line
 keeps the wiring honest as the service grows: `assert tenancy.find_problems() == []`.
+
+A bus proves it never answers one tenant what another holds by inheriting
+`TenantIsolationContract`:
+
+```python
+class TestBillingIsolation(TenantIsolationContract):
+    def make_bus(self) -> UseFramework:
+        return build_billing(MemoryRepository())          # new for each test
+
+    def seed(self, bus: UseFramework, tenant: str) -> list[str]:
+        issued = bus(CommandIssueInvoice(total=100), ResponseInvoice)
+        return [issued.id, issued.number]                 # the text that names each record
+```
+
+It seeds both tenants (`tenants = ("acme", "globex")`) and runs every read of the bus as each —
+the ones built with no argument, an `Export` as JSON Lines with its rows read; `reads` adds the
+rest —, failing on the read that answered the other's records. It runs every `Get` and `GetMany` naming each record of the other — `reads_of`
+adds the project's reads by identity — and fails unless the read answers as it answers for a
+record nobody holds: "not yours" tells the caller the record exists. A read declared across
+tenants is left out, as it declared; and when no read answers a tenant its own records, it says
+so rather than pass. As new reads are added to the bus, they are run too.
 
 ## Extending it
 
@@ -650,6 +779,8 @@ keeps the wiring honest as the service grows: `assert tenancy.find_problems() ==
   few declared crossings, each with its reason.
 - **Building a client per call** for a tenant's Odoo or database: `tenancy.per_tenant(build)`
   holds one per tenant and lets it go.
+- **A cache of memberships written by hand** — a dict, an `lru_cache`: nothing forgets a member
+  who left. `CachedMemberships` / `CachedTenantCatalog` forget what changes through them.
 - **One numbering for every company.** `owned_by=[ContextKey.TENANT_ID]` on the store.
 - **`@tenancy.each_tenant` on a use case that answers something.** It answers nothing; an answer
   per tenant is `self.tenancy.each(run)`.
@@ -675,5 +806,4 @@ keeps the wiring honest as the service grows: `assert tenancy.find_problems() ==
 - **Refused, never widened.** No tenant named is `TenantRequired`; reading across tenants is asked
   by name and logged.
 
-Not yet: Postgres row-level security as a second line (#345), switching tenant within a session
-of the token issuer (#348).
+Not yet: Postgres row-level security as a second line (#345).

@@ -43,6 +43,7 @@ BROKERS = ROOT / "docs" / "events" / "brokers.md"
 CACHING = ROOT / "docs" / "caching" / "README.md"
 OBJECT_STORAGE = ROOT / "docs" / "object_storage" / "README.md"
 MONEY = ROOT / "docs" / "ddd" / "money.md"
+BY_TENANT = ROOT / "docs" / "ddd" / "by-tenant.md"
 AUTH = ROOT / "docs" / "auth" / "README.md"
 AUTH_SERVER = ROOT / "docs" / "auth" / "server.md"
 AUTH_GRANTS = ROOT / "docs" / "auth" / "grants.md"
@@ -106,6 +107,7 @@ def _failing_line(error: Exception, path: Path) -> int:
         CACHING,
         OBJECT_STORAGE,
         MONEY,
+        BY_TENANT,
         AUTH,
         AUTH_SERVER,
         AUTH_GRANTS,

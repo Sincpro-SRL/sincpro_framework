@@ -146,7 +146,7 @@ def _copied(column: TypeEngine[Any], value: Any) -> Any:
     """A copy to compare with later. A record may hold what was assigned to it — a `dict` of the
     shape — until it is read again: its JSON is copied all the same, without a warning."""
     if isinstance(column, TypedJson):
-        return column.adapter.dump_json(value, warnings=False)
+        return column.stored_json(value)
     return copy.deepcopy(value)
 
 
@@ -155,7 +155,7 @@ def _differs(column: TypeEngine[Any], value: Any, copied: Any) -> bool:
     changed: the write says what is wrong with it."""
     if isinstance(column, TypedJson):
         try:
-            return column.adapter.dump_json(value, warnings=False) != copied
+            return column.stored_json(value) != copied
         except ValueError:
             return True
     return value != copied
@@ -248,7 +248,7 @@ def changed_in_place(session: Session, records: Iterable[Any] | None = None) -> 
                 # The value before, from its copy: a `TypedJson` copy is JSON, read back as
                 # its type.
                 state.committed_state[key] = (
-                    column.adapter.validate_json(copied)
+                    column.from_stored_json(copied)
                     if isinstance(column, TypedJson)
                     else copied
                 )
