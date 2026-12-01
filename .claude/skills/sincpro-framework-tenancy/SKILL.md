@@ -124,6 +124,10 @@ with `tenants=` and `--every-tenant`) — one tenant that stops never stops the 
   `self.tenancy.open_support_access(tenant, reason, lasting=)` (or the built-in
   `OpenSupportAccess`, guarded by auth): the caller enters that tenant only until it ends;
   `cross_tenant` is the blanket "any tenant, always".
+- **A value per company** (Odoo's company-dependent) is a `ByTenant[T]` field
+  (`from sincpro_framework.ddd import ByTenant`, column `TypedJson(ByTenant[T])`): `.current` /
+  `.set(v)` in the tenant in play; answers carry that tenant's value only; criteria filter and
+  order by it — never a child table per company, never picking the value by hand.
 - **A member who leaves** is `self.tenancy.leave(subject, tenant)` or `LeaveTenant`: with
   `Tenancy(sessions=issuer)` its sessions in that tenant are signed out at once
   (`TokenIssuer.revoke_subject(subject, tenant=)`); a session switches tenant with

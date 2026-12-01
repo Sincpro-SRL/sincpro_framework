@@ -594,6 +594,24 @@ a secret as the value it holds; every catalog, the one in memory included, hands
 What a tenant is *entitled* to — a plan's features — is auth's (`GrantStore.entitle`); how it is
 *configured* is here.
 
+## A value per company
+
+A field whose value is each company's own — a product's cost, the account an invoice posts to —
+is one record with a `ByTenant[T]` field, kept in one JSON column:
+
+```python
+@dataclass
+class Product(Entity):
+    cost: ByTenant[Decimal] = field(default_factory=ByTenant[Decimal])
+
+product.cost.current              # the tenant in play's — the default where it has none
+product.cost.set(Decimal("11"))   # the tenant in play's alone
+```
+
+What a use case answers carries the tenant in play's value only — never another company's —, a
+form's value sets it alone, and criteria filter and order by it, in memory and in SQL
+([a value per tenant](../ddd/by-tenant.md)).
+
 ## A member's role is its role in auth
 
 ```python
