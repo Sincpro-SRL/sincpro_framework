@@ -99,6 +99,14 @@ def test_a_context_it_does_not_serve_is_a_404_problem_and_a_none_path_serves_not
 
     assert missing.status_code == 404
     assert missing.headers["content-type"].startswith("application/problem+json")
+    assert {
+        name: missing.json()[name] for name in ("kind", "reason", "next_step", "instance")
+    } == {
+        "kind": "not_found",
+        "reason": "CLIENT_CONTRACT_NOT_FOUND",
+        "next_step": "do_not_retry",
+        "instance": "/client-contract/nowhere.json",
+    }
     assert unserved.status_code == 404
 
 
@@ -138,3 +146,15 @@ def test_the_live_contract_is_named_by_the_alias_the_gateway_publishes():
     assert served.status_code == 200
     assert (served.json()["alias"], served.json()["bounded_context"]) == ("issues", "tracker")
     assert client.get("/client-contract/tracker.json").status_code == 404
+
+
+def test_the_fastapi_gateway_answers_an_unserved_contract_with_the_same_problem():
+    pytest.importorskip("fastapi")
+    from sincpro_framework.entrypoints import FastApiGateway
+
+    missing = TestClient(FastApiGateway([tracker()]).app()).get(
+        "/client-contract/nowhere.json"
+    )
+
+    assert missing.status_code == 404
+    assert missing.json()["reason"] == "CLIENT_CONTRACT_NOT_FOUND"
