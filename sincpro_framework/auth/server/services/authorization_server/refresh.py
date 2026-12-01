@@ -35,8 +35,15 @@ class RefreshTokenGrant(AuthorizationServerCore):
         """A new pair for `refresh_token` — `invalid_grant` when it is unknown, expired, revoked,
         replayed or another client's; `scopes`, a subset of the grant for the access token
         (RFC 6749 §6) — `invalid_scope` past it; `tenant`, another tenant of the session's
-        subject to move it to — `invalid_grant` when the subject is no member of it."""
+        subject to move it to — `invalid_grant` when the subject is no member of it,
+        `invalid_request` when this server moves no session (its issuer has no memberships).
+        """
         self.authenticate_client(client_id, client_secret, GrantType.REFRESH_TOKEN)
+        if tenant is not None and self.token_issuer.memberships is None:
+            raise OAuthError(
+                OAuthErrorCode.INVALID_REQUEST,
+                "this server moves no session to another tenant",
+            )
         try:
             return self.token_issuer.refresh(
                 refresh_token, client=client_id, scopes=scopes, tenant=tenant

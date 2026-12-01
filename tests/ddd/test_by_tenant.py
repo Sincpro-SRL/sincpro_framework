@@ -2,19 +2,21 @@
 tenant in play:
 
 - `current` is the tenant in play's value, the default where it has none or no tenant plays;
-  `set` writes one tenant's, and never with no tenant to write it for;
+  `set` writes one tenant's — the default, with no tenant in play;
 - what a use case answers carries the tenant in play's value only — never another company's —;
-  what a store keeps carries every tenant's, and reads back whole;
+  what a store keeps carries every tenant's, and reads back whole; a caller sending the map is
+  refused: it never writes another company's value;
 - the metamodel describes it as its value — a number here —, `by_tenant`, never grouped;
 - a form's value sets the tenant in play's alone (`Edit`), the others untouched;
-- criteria filter, order and page by the tenant in play's value in memory.
+- criteria filter, order and page by the tenant in play's value in memory, and `pluck` and the
+  measures read it as SQL does.
 """
 
 from dataclasses import dataclass, field
 from decimal import Decimal
 
 import pytest
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from sincpro_framework import DataTransferObject
 from sincpro_framework.context import ContextKey, use_context
@@ -24,7 +26,6 @@ from sincpro_framework.ddd.by_tenant import STORED, ByTenant
 from sincpro_framework.ddd.editing.editing import apply_values
 from sincpro_framework.ddd.entity.presentation import Widget
 from sincpro_framework.ddd.metamodel import description_of
-from sincpro_framework.exceptions import ProgrammingError
 
 
 @dataclass
@@ -71,8 +72,8 @@ def test_each_tenant_reads_its_own_value_and_the_default_where_it_has_none():
         cost.set(None, tenant="acme")
     assert cost.current == Decimal("9")
     assert cost.values == {"globex": Decimal("12")} and cost.of("acme") == Decimal("9")
-    with pytest.raises(ProgrammingError, match="none is in play"):
-        cost.set(Decimal("1"))
+    cost.set(Decimal("1"))
+    assert cost.default == Decimal("1") and cost.of("acme") == Decimal("1")
 
 
 def test_an_answer_carries_the_tenant_in_play_s_value_and_never_another_company_s():
@@ -96,10 +97,23 @@ def test_a_store_keeps_every_tenant_s_value_and_reads_it_back_whole():
 
     with in_tenant("acme"):
         kept = adapter.dump_python(cost, mode="json", context={STORED: True})
-        read = adapter.validate_python(kept)
+        read = adapter.validate_python(kept, context={STORED: True})
 
     assert kept == {"acme": "10", "globex": "30", "@default": "5"}
     assert read == cost
+
+
+def test_a_caller_sending_the_map_never_writes_another_company_s_value():
+    adapter = TypeAdapter(ByTenant[Decimal])
+
+    with in_tenant("acme"):
+        with pytest.raises(ValidationError):
+            adapter.validate_python({"globex": "0", "@default": "0"})
+        with pytest.raises(ValidationError):
+            adapter.validate_json(b'{"globex": "0"}')
+        sent = adapter.validate_json(b'"12"')
+
+    assert sent.values == {"acme": Decimal("12")} and sent.default is None
 
 
 def test_the_metamodel_describes_it_as_its_value_per_tenant_never_grouped():
@@ -119,6 +133,16 @@ def test_a_form_s_value_sets_the_tenant_in_play_s_alone():
     assert changed == ("cost",)
     assert product.cost.values == {"acme": Decimal("11"), "globex": Decimal("30")}
     assert product.cost.default == Decimal("5")
+
+
+def test_with_no_tenant_in_play_a_form_s_value_sets_the_default():
+    product = products()[0]
+
+    with in_tenant(None):
+        apply_values(product, {"cost": "7"})
+
+    assert product.cost.default == Decimal("7")
+    assert product.cost.values == {"acme": Decimal("10"), "globex": Decimal("30")}
 
 
 def codes(found) -> list[str]:
@@ -162,3 +186,14 @@ def test_a_keyset_page_resumes_after_the_tenant_in_play_s_value():
         second = repository.search(Product, criteria.resuming_from(first.cursor))
 
     assert codes(first) + codes(second) == ["P4", "P2", "P3", "P1"]
+
+
+def test_pluck_and_the_measures_read_the_tenant_in_play_s_value():
+    repository = MemoryRepository().add(*products())
+
+    with in_tenant("globex"):
+        plucked = repository.pluck(Product, "cost", Criteria(order=(Sort(field="code"),)))
+        summed = repository.measures(Product, None, total=("sum", "cost"))
+
+    assert plucked == [Decimal("30"), Decimal("15"), Decimal("25"), Decimal("5")]
+    assert summed == {"total": Decimal("75")}

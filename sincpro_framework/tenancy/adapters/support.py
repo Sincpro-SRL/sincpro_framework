@@ -26,12 +26,15 @@ class SupportAccesses:
         store: KeyValueStore | None = None,
         prefix: str = "sincpro:tenancy:support",
         now: Callable[[], datetime] = partial(datetime.now, UTC),
+        longest: timedelta = timedelta(hours=8),
     ) -> None:
         """`store` — this process's when none is given; `prefix` before every key; `now` the
-        clock an access's end is judged by."""
+        clock an access's end is judged by; `longest` the most one access may last — a support
+        access is a while, never a membership."""
         self.store = store or InMemoryKeyValue(now=now)
         self.prefix = prefix
         self.now = now
+        self.longest = longest
 
     def _key(self, subject: str, tenant: str) -> str:
         """`<prefix>:<sha256 of subject>:<tenant>`."""

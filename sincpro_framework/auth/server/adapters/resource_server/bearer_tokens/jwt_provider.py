@@ -233,9 +233,16 @@ class JwtProvider(AuthProvider):
         rules.check(parsed.claims, now=self.clock())
 
     def _verify_access_token(self, parsed: jws.Jws, issuer: TrustedIssuer) -> None:
-        """What only an access token must say: a `typ` the mapping refuses (an ID, refresh or
-        logout token) is refused, and so is an authorized party outside the allowed clients.
+        """What only an access token must say: a logout token — its `events` name the
+        back-channel logout, or its header is `logout+jwt` — is refused whatever the mapping, a
+        `typ` the mapping refuses (an ID or refresh token) too, and so is an authorized party
+        outside the allowed clients.
         """
+        events = parsed.claims.get("events")
+        if (isinstance(events, dict) and BACK_CHANNEL_LOGOUT in events) or str(
+            parsed.header.get("typ", "")
+        ).lower() == "logout+jwt":
+            raise exceptions.Unauthenticated("a logout token is not an access token")
         kind = parsed.claims.get("typ")
         if isinstance(kind, str) and kind in issuer.mapping.refused_types:
             raise exceptions.Unauthenticated(f"a {kind} token is not an access token")
@@ -317,19 +324,26 @@ class JwtProvider(AuthProvider):
             self._ensure_not_revoked(identity, parsed)
             return resolved(identity, self.resolvers)
 
-    def logout(self, logout_token: str, holds_for: timedelta = timedelta(hours=1)) -> None:
+    def logout(
+        self,
+        logout_token: str,
+        audience: str | Iterable[str] | None = None,
+        holds_for: timedelta = timedelta(hours=1),
+    ) -> None:
         """An OIDC back-channel logout (OpenID Connect Back-Channel Logout 1.0): a trusted
         issuer — Keycloak, Entra — says a session of its ended, posting `logout_token` to this
         service's back-channel logout URL. The session it names (`sid`) — naming none, every
         session of its subject — is refused from now on, for `holds_for`: as long as an access
-        token of it could still be accepted. `SignedOut` is told to the publisher.
+        token of it could still be accepted. `SignedOut` is told to the publisher. `audience` is
+        the client the issuer addresses its logout tokens to — the one the URL is registered
+        for, often not the API's audience; the issuer's audience when none is named.
 
             @app.post("/backchannel-logout")              # the URL registered with the issuer
             def backchannel_logout(logout_token: str = Form()):
-                jwt.logout(logout_token)                   # 200; Unauthenticated -> 400
+                jwt.logout(logout_token, audience="billing-web")   # 200; Unauthenticated -> 400
 
         1. A compact JWS of an issuer this provider trusts, its signature and registered
-           claims checked — `iat`, `exp` and `jti` required, its audience the issuer's.
+           claims checked — `iat`, `exp` and `jti` required, addressed to `audience`.
         2. A logout token: `events` names the back-channel logout, it names a session or a
            subject, and carries no `nonce` — `Unauthenticated` otherwise.
         Final: its session revoked — or its subject's every session — and `SignedOut` told.
@@ -347,6 +361,9 @@ class JwtProvider(AuthProvider):
         rules = replace(
             issuer.rules(), required=frozenset({"iat", "exp", "jti"}), what="logout token"
         )
+        if audience is not None:
+            named = [audience] if isinstance(audience, str) else list(audience)
+            rules = replace(rules, audiences=frozenset(named), accepts_audience=None)
         self._verify_signature(parsed, issuer, rules)
         claims = parsed.claims
         events = claims.get("events")

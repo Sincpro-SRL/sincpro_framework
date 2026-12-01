@@ -173,13 +173,17 @@ def _measure_of(values: list[Any], measure: Measure) -> Any:
     return MEASURES[measure.function](values)
 
 
+def _field_of(record: Any, field: str) -> Any:
+    """A record's field as a statement reads it — a value per tenant as the tenant in play's,
+    what SQL compares, orders, groups and answers."""
+    found = getattr(record, field)
+    return found.current if isinstance(found, ByTenant) else found
+
+
 def _placed(value: Any) -> tuple[bool, Any]:
     """A value as the order places it: NULL before every value, as ascending puts it first.
     Descending reverses that, so NULL lands last — the placement the database's
-    `NULLS FIRST` / `NULLS LAST` gives. The flag keeps `None` out of every comparison. A value
-    per tenant is placed by the tenant in play's."""
-    if isinstance(value, ByTenant):
-        value = value.current
+    `NULLS FIRST` / `NULLS LAST` gives. The flag keeps `None` out of every comparison."""
     return (value is not None, value)
 
 
@@ -189,7 +193,7 @@ def _sorted(records: list[Any], sorts: tuple[Sort, ...]) -> list[Any]:
     ordered = list(records)
     for sort in reversed(sorts):
         ordered.sort(
-            key=lambda record: _placed(getattr(record, sort.field)), reverse=sort.descending
+            key=lambda record: _placed(_field_of(record, sort.field)), reverse=sort.descending
         )
     return ordered
 
@@ -205,7 +209,7 @@ def _after(records: list[Any], keys: CursorKeys, sorts: tuple[Sort, ...]) -> lis
     def beyond(record: Any) -> bool:
         """Whether `record` comes after the cursor — the first key that differs decides."""
         for value, sort in zip(keys.keys, sorts):
-            mine, theirs = _placed(getattr(record, sort.field)), _placed(value)
+            mine, theirs = _placed(_field_of(record, sort.field)), _placed(value)
             if mine == theirs:
                 continue
             return bool(mine < theirs) if sort.descending else bool(mine > theirs)
@@ -316,7 +320,7 @@ def _ordered_buckets(buckets: list[Bucket], grouping: Grouping) -> list[Bucket]:
 
 def _value_of(record: Any, level: GroupingLevel) -> Any:
     """The group a record lands in for a level: its field, or the part of a date it holds."""
-    value = getattr(record, level.field)
+    value = _field_of(record, level.field)
     return value if level.part is None else level.part.of(value)
 
 
@@ -364,9 +368,9 @@ def _tree(
             {
                 name: _measure_of(
                     [
-                        getattr(record, measure.field)
+                        _field_of(record, measure.field)
                         for record in mine
-                        if getattr(record, measure.field) is not None
+                        if _field_of(record, measure.field) is not None
                     ],
                     measure,
                 )
@@ -1267,7 +1271,7 @@ class MemoryRepository(
         self.definition(aggregate).field(field)
         rows, _ = self._matching(aggregate, criteria or Criteria(), handed_back=False)
         return [
-            getattr(record, field)
+            _field_of(record, field)
             for record in _sorted(rows, self._ordering(aggregate, criteria or Criteria()))
         ]
 
@@ -1316,9 +1320,9 @@ class MemoryRepository(
             measure = Measure.read(written)
             meta.field(measure.field)
             values = [
-                getattr(record, measure.field)
+                _field_of(record, measure.field)
                 for record in rows
-                if getattr(record, measure.field) is not None
+                if _field_of(record, measure.field) is not None
             ]
             answer[name] = _measure_of(values, measure)
         return answer

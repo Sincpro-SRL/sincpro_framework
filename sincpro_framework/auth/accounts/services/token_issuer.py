@@ -514,7 +514,9 @@ class TokenIssuer:
         when given, narrows the access token to a subset of what the session was granted; the
         refresh token keeps the whole grant. `tenant`, when it names another than the session's,
         moves the session there — a member of several companies switching without signing in
-        again (WorkOS's `switchToOrganization`).
+        again (WorkOS's `switchToOrganization`). The roles the sign-in gave held in the tenant it
+        signed in to: a moved session carries none of them, and its roles in the new tenant are
+        the resolvers' (`MembershipRoles` reads the member's role there).
 
         1. Unknown, past its idle time or its session's end, or issued to another client than
            the one named: `Unauthenticated`, the token left unused.
@@ -569,7 +571,7 @@ class TokenIssuer:
         now_in = (
             record
             if switched_to is None
-            else record.model_copy(update={"tenant": switched_to})
+            else record.model_copy(update={"tenant": switched_to, "roles": frozenset()})
         )
         successor = self._build_refresh_record(successor_token, now_in, now)
         self._rotate(self.refresh_tokens, record, successor, now)
@@ -581,7 +583,7 @@ class TokenIssuer:
             subject=record.subject,
             kind=IdentityKind(record.kind),
             tenant=now_in.tenant,
-            roles=record.roles,
+            roles=now_in.roles,
             scopes=granted,
             client=record.client,
             claims=kept,
@@ -665,14 +667,15 @@ class TokenIssuer:
         password changed, an account disabled. With `tenant`, only the sessions working in it
         end — a member taken out of one company stays signed in to its others; each `SignedOut`.
 
-        1. With `tenant`: each session whose newest token is of that tenant ended, and nothing
-           else.
+        1. With `tenant`: each live session whose newest token is of that tenant ended — one
+           already signed out of, or past its end, left as it is —, and nothing else.
         2. The subject revoked from this second on — what a token's `iat` can say.
         Final: each of its sessions revoked too, so one begun earlier in that same second ends.
         """
         if tenant is not None:
-            for record in self._newest_sessions(subject).values():
-                if record.tenant == tenant:
+            now = self._now()
+            for record in self.sessions_of(subject):
+                if record.tenant == tenant and record.ends_at > now:
                     self._signed_out(record.session, subject, record)
             return
         revocations = self._require_revocations()

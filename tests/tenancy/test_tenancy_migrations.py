@@ -127,6 +127,15 @@ def test_with_no_catalog_the_tenants_named_are_migrated(stores):
     assert stores.seen == [("acme", TenantStatus.ACTIVE)]
 
 
+def test_a_tenant_named_twice_is_migrated_once(tenancy, stores):
+    tenants = tenancy.migrations(stores.migrations_of)
+
+    answered = tenants.upgrade(tenants=["acme", "acme"], concurrency=2)
+
+    assert list(answered) == ["acme"]
+    assert stores.seen == [("acme", TenantStatus.ACTIVE)]
+
+
 def test_a_tenant_not_served_in_that_status_is_its_own_answer(tenancy, stores):
     tenants = tenancy.migrations(stores.migrations_of)
 

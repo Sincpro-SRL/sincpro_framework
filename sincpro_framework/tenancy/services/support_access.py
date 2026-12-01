@@ -41,7 +41,8 @@ def opened(
     """The caller let into `tenant` for `reason` until `lasting` from now.
 
     1. The support accesses and the caller in play.
-    2. A reason, and a time it lasts — `InvalidValue` otherwise.
+    2. A reason, and a time it lasts — at most what the support accesses allow (`longest`) —:
+       `InvalidValue` otherwise.
     3. A tenant the catalog serves — `TenantNotAllowed` otherwise.
     Final: the access held until it ends, `SupportAccessOpened` told.
     """
@@ -52,6 +53,10 @@ def opened(
         )
     if lasting <= timedelta(0):
         raise exceptions.InvalidValue("a support access lasts some time", field="lasting")
+    if lasting > support.longest:
+        raise exceptions.InvalidValue(
+            f"a support access lasts at most {support.longest}", field="lasting"
+        )
     found = None if resolution.catalog is None else resolution.catalog.get(tenant)
     if resolution.catalog is not None and (found is None or not found.is_active):
         state = "unknown" if found is None else found.status.value

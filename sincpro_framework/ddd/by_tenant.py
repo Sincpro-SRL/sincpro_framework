@@ -23,15 +23,20 @@ from collections.abc import Mapping
 from types import UnionType
 from typing import Any, Union, get_args, get_origin
 
-from pydantic import GetCoreSchemaHandler, SerializationInfo
+from pydantic import (
+    GetCoreSchemaHandler,
+    SerializationInfo,
+    TypeAdapter,
+    ValidationError,
+    ValidationInfo,
+)
 from pydantic_core import CoreSchema, core_schema
 
 from sincpro_framework.context import ContextKey, use_context
-from sincpro_framework.ddd import exceptions
 
 STORED = "sincpro.stored"
-"""The serialization context key a store dumps with: `{STORED: True}` writes every tenant's
-value; anything else, the tenant in play's."""
+"""The context key a store validates and serializes with: `{STORED: True}` reads and writes every
+tenant's value; anything else — a request, a form, an answer — only the tenant in play's."""
 
 DEFAULT_KEY = "@default"
 """The key of the default in the stored form — what a tenant with no value of its own reads. A
@@ -63,14 +68,12 @@ class ByTenant[T]:
 
     def set(self, value: T | None, tenant: str | None = None) -> None:
         """`value` as `tenant`'s — the tenant in play's when none is named; `None` removes it, so
-        the tenant reads the default. With no tenant named nor in play: `ProgrammingError`."""
+        the tenant reads the default. With no tenant named nor in play, the default is set: what
+        `current` reads there too."""
         named = tenant or use_context().get(ContextKey.TENANT_ID)
         if not named:
-            raise exceptions.ProgrammingError(
-                "a value per tenant is set for a tenant, and none is in play — "
-                "work in one (with_tenant) or name it: set(value, tenant=...)"
-            )
-        if value is None:
+            self.default = value
+        elif value is None:
             self.values.pop(named, None)
         else:
             self.values[named] = value
@@ -104,10 +107,9 @@ class ByTenant[T]:
     def _in_play(cls, value: Any) -> "ByTenant[Any]":
         """A value sent as one — a form's, a request's: the tenant in play's, or the default
         with none in play."""
-        tenant = use_context().get(ContextKey.TENANT_ID)
-        if not tenant:
-            return cls(default=value)
-        return cls({tenant: value} if value is not None else {})
+        sent = cls()
+        sent.set(value)
+        return sent
 
     def _serialized(self, info: SerializationInfo) -> Any:
         """The stored form when a store asks (`STORED`), the tenant in play's value otherwise."""
@@ -123,20 +125,31 @@ class ByTenant[T]:
     def __get_pydantic_core_schema__(
         cls, source: Any, handler: GetCoreSchemaHandler
     ) -> CoreSchema:
-        """What pydantic validates and writes: a `ByTenant`, the stored form or one value in;
-        the tenant in play's value out — the stored form for a store. Its JSON schema is one
-        value's: what a client sends and reads."""
-        held = get_args(source)
-        value = core_schema.nullable_schema(handler.generate_schema(held[0] if held else Any))
-        stored = core_schema.no_info_after_validator_function(
-            cls._from_stored, core_schema.dict_schema(core_schema.str_schema(), value)
-        )
-        one = core_schema.no_info_after_validator_function(cls._in_play, value)
-        return core_schema.json_or_python_schema(
-            json_schema=core_schema.union_schema([stored, one]),
-            python_schema=core_schema.union_schema(
-                [core_schema.is_instance_schema(cls), stored, one]
-            ),
+        """What pydantic validates and writes. In: a `ByTenant`, or one value — the tenant in
+        play's —; the stored form only when a store validates (`STORED`), so a caller never
+        writes another company's value by sending the map. Out: the tenant in play's value — the
+        stored form for a store. Its JSON schema is one value's: what a client sends and reads.
+        """
+        held = get_args(source)[0] if get_args(source) else Any
+        one: TypeAdapter[Any] = TypeAdapter(held | None)
+        stored: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, held | None])
+
+        def validated(sent: Any, info: ValidationInfo) -> "ByTenant[Any]":
+            if isinstance(sent, cls):
+                return sent
+            context = info.context if isinstance(info.context, Mapping) else {}
+            try:
+                if context.get(STORED):
+                    return cls._from_stored(
+                        stored.validate_python(sent, context=info.context)
+                    )
+                return cls._in_play(one.validate_python(sent, context=info.context))
+            except ValidationError as refused:
+                raise ValueError(refused.errors()[0]["msg"]) from refused
+
+        value = core_schema.nullable_schema(handler.generate_schema(held))
+        return core_schema.with_info_plain_validator_function(
+            validated,
             serialization=core_schema.plain_serializer_function_ser_schema(
                 cls._serialized, info_arg=True
             ),

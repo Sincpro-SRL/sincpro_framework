@@ -266,8 +266,10 @@ The caller in play is the one let in — a known caller, with a reason, into a t
 serves. Until the access ends or is closed, a call naming that tenant is let in, and each
 execution there is recorded: logged, and `TenantEnteredAcross` told with its `reason` and
 `until`. `SupportAccessOpened` and `SupportAccessClosed` are told too. Past its end the tenant is
-refused again, whatever the store still holds. `SupportAccesses()` holds them in this process; a
-store every replica shares holds them for all of them.
+refused again, whatever the store still holds. One lasts at most `longest` — eight hours by
+default, `SupportAccesses(store, longest=timedelta(hours=2))` —: a while, never a membership.
+`SupportAccesses()` holds them in this process; a store every replica shares holds them for all
+of them.
 
 ## A member who leaves
 

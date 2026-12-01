@@ -22,9 +22,10 @@ from sincpro_framework.tenancy.services.switching import working_in
 def tenants_to_run(
     resolution: Resolution, tenants: Iterable[str] | None, status: TenantStatus
 ) -> list[str]:
-    """The tenants named, or every one of the catalog in `status`."""
+    """The tenants named — each once, in the order named — or every one of the catalog in
+    `status`."""
     if tenants is not None:
-        return list(tenants)
+        return list(dict.fromkeys(tenants))
     if resolution.catalog is None:
         raise exceptions.TenantRequired(
             "each tenant needs a catalog to list them — Tenancy(catalog=...)"

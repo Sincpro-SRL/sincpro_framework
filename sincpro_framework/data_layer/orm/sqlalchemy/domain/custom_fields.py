@@ -72,7 +72,9 @@ class TypedJson[T](TypeDecorator[T]):
         if value is None:
             return None
         return self.adapter.dump_python(
-            self.adapter.validate_python(value), mode="json", context=STORED_FORM
+            self.adapter.validate_python(value, context=STORED_FORM),
+            mode="json",
+            context=STORED_FORM,
         )
 
     def stored_json(self, value: Any) -> bytes:
@@ -80,9 +82,17 @@ class TypedJson[T](TypeDecorator[T]):
         compared by."""
         return self.adapter.dump_json(value, warnings=False, context=STORED_FORM)
 
+    def from_stored_json(self, stored: bytes) -> T:
+        """The value JSON stored by `stored_json` holds."""
+        return self.adapter.validate_json(stored, context=STORED_FORM)
+
     def process_result_value(self, value: Any, dialect: Dialect) -> T | None:
         """The stored JSON validated back into the declared type — never a bare dict."""
-        return None if value is None else self.adapter.validate_python(value)
+        return (
+            None
+            if value is None
+            else self.adapter.validate_python(value, context=STORED_FORM)
+        )
 
     def coerce_compared_value(self, op: OperatorType | None, value: Any) -> TypeEngine[Any]:
         """A value of the declared type is compared as this column writes it; anything else —

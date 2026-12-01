@@ -248,7 +248,7 @@ def changed_in_place(session: Session, records: Iterable[Any] | None = None) -> 
                 # The value before, from its copy: a `TypedJson` copy is JSON, read back as
                 # its type.
                 state.committed_state[key] = (
-                    column.adapter.validate_json(copied)
+                    column.from_stored_json(copied)
                     if isinstance(column, TypedJson)
                     else copied
                 )

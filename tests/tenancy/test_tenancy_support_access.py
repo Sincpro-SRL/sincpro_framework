@@ -3,7 +3,8 @@ taken out of a tenant signed out of it:
 
 - a support access lets its caller into a tenant it is no member of, every execution recorded
   with the reason and the end (`TenantEnteredAcross`); refused again once it ends or is closed;
-- one is opened by a known caller, with a reason, for some time, in a tenant the catalog serves;
+- one is opened by a known caller, with a reason, for a while — eight hours at most by default —,
+  in a tenant the catalog serves;
 - the built-in use cases open and close one;
 - a member who leaves a tenant — `tenancy.leave`, the built-in `LeaveTenant` — is signed out of
   its sessions in that tenant, and only there, through auth's `TokenIssuer`.
@@ -178,6 +179,8 @@ def test_one_is_opened_by_a_known_caller_with_a_reason_for_a_while_in_a_served_t
             tenancy.open_support_access("acme", "  ")
         with pytest.raises(InvalidValue, match="lasts some time"):
             tenancy.open_support_access("acme", "ticket", timedelta(0))
+        with pytest.raises(InvalidValue, match="at most 8:00:00"):
+            tenancy.open_support_access("acme", "ticket", timedelta(days=3650))
         with pytest.raises(TenantNotAllowed, match="suspended"):
             tenancy.open_support_access("hooli", "ticket")
         with pytest.raises(TenantNotAllowed, match="unknown"):

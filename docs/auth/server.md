@@ -157,7 +157,7 @@ provider that trusts the issuer receives it:
 ```python
 def backchannel_logout(logout_token: str) -> int:    # POST /backchannel-logout, the form's field
     try:
-        provider.logout(logout_token)                # the session it names, refused from now on
+        provider.logout(logout_token, audience="billing-web")   # the client the URL is for
     except Unauthenticated:
         return 400
     return 200                                       # with Cache-Control: no-store
@@ -166,12 +166,14 @@ def backchannel_logout(logout_token: str) -> int:    # POST /backchannel-logout,
 assert backchannel_logout("not a logout token") == 400
 ```
 
-The token is checked as its issuer's — signature, audience, `iat`, `exp`, `jti` — and as a logout
-token: `events` names the back-channel logout, it names a session (`sid`) or a subject, and it
-carries no `nonce`. The session it names is revoked; a token naming only its subject signs out
-every session of it. The revocation holds `holds_for` (an hour): as long as an access token of the
-session could still be accepted. `JwtProvider(publisher=...)` is told `SignedOut`. A logout token
-is never taken for an access token: `ClaimMapping.keycloak()` refuses its `typ` on every call.
+The token is checked as its issuer's — signature, `iat`, `exp`, `jti` — addressed to `audience`:
+the client the logout URL is registered for, which is often not the API's audience (the issuer's
+audience when none is named). As a logout token: `events` names the back-channel logout, it names
+a session (`sid`) or a subject, and it carries no `nonce`. The session it names is revoked; a
+token naming only its subject signs out every session of it. The revocation holds `holds_for` (an
+hour): as long as an access token of the session could still be accepted.
+`JwtProvider(publisher=...)` is told `SignedOut`. A logout token is never taken for an access
+token, whatever the mapping: its `events`, or a `logout+jwt` header, refuse it on every call.
 
 ## Where to get a token
 

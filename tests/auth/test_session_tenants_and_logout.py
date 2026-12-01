@@ -2,12 +2,14 @@
 
 - a session moves to another tenant of its subject without signing in again — `refresh(token,
   tenant=...)`, or `tenant` on the token endpoint's form —, refused, the token left unused, for
-  a tenant its subject is no member of; `TenantSwitched` told;
-- a subject taken out of one tenant is signed out of that tenant's sessions only;
+  a tenant its subject is no member of; the roles of its sign-in stay behind; `TenantSwitched`
+  told; a server that moves no session answers `invalid_request`;
+- a subject taken out of one tenant is signed out of that tenant's live sessions only;
 - every session event says the tenant it worked in;
 - a credential refused at the door is told (`CredentialRefused`);
 - an OIDC back-channel logout token revokes the session it names, and is refused unless it is
-  one: signed by a trusted issuer, naming the logout event and a session or subject, no nonce.
+  one: signed by a trusted issuer, addressed to the client it names, naming the logout event and
+  a session or subject, no nonce — and never taken for an access token, whatever the mapping.
 """
 
 import base64
@@ -126,6 +128,17 @@ def test_a_tenant_the_subject_is_no_member_of_is_refused_and_the_token_left_unus
     assert claims_of(tokens.refresh(refresh_of(signed_in)))["tenant"] == "acme"
 
 
+def test_the_roles_of_the_sign_in_stay_in_the_tenant_it_signed_in_to():
+    tokens = issuer(memberships=Members({"user:ana": ["acme", "globex"]}))
+    signed_in = tokens.issue(Identity.user("user:ana", tenant="acme", roles={"admin"}))
+
+    switched = tokens.refresh(refresh_of(signed_in), tenant="globex")
+    back = tokens.refresh(refresh_of(switched), tenant="acme")
+
+    assert claims_of(signed_in)["roles"] == ["admin"]
+    assert "roles" not in claims_of(switched) and "roles" not in claims_of(back)
+
+
 def test_naming_the_session_s_own_tenant_switches_nothing_and_switching_needs_memberships():
     told = Recorder()
     tokens = issuer(told)
@@ -173,6 +186,9 @@ def test_the_token_endpoint_switches_with_a_tenant_on_its_form():
     assert claims_of(switched)["tenant"] == "globex"
     with pytest.raises(exceptions.OAuthError, match="^invalid_grant"):
         oauth.token({**form, "refresh_token": refresh_of(switched), "tenant": "initech"})
+    oauth.token_issuer.memberships = None
+    with pytest.raises(exceptions.OAuthError, match="^invalid_request"):
+        oauth.token({**form, "refresh_token": refresh_of(switched), "tenant": "acme"})
 
 
 # --- out of one tenant ----------------------------------------------------------------------
@@ -191,6 +207,9 @@ def test_a_subject_taken_out_of_one_tenant_is_signed_out_of_its_sessions_there_o
     assert claims_of(tokens.refresh(refresh_of(in_acme)))["tenant"] == "acme"
     [event] = told.of(SignedOut)
     assert (event.tenant, event.session) == ("globex", in_globex.session)
+
+    tokens.revoke_subject("user:ana", tenant="globex")
+    assert len(told.of(SignedOut)) == 1
 
 
 def test_every_session_event_says_the_tenant_it_worked_in():
@@ -296,6 +315,17 @@ def test_a_logout_token_revokes_the_session_it_names_and_its_access_tokens_with_
     assert (event.entity_id, event.session) == ("user:4c1d", "kc-session-7")
 
 
+def test_a_logout_token_is_addressed_to_the_client_its_url_is_registered_for():
+    jwt, revocations = keycloak()
+    for_the_web = mint(logout_claims(aud="erp-web"))
+
+    with pytest.raises(exceptions.Unauthenticated, match="another audience"):
+        jwt.logout(for_the_web)
+    jwt.logout(for_the_web, audience="erp-web")
+
+    assert revocations.state("user:4c1d", session="kc-session-7").session_revoked
+
+
 def test_a_logout_token_naming_only_its_subject_signs_out_every_session_of_it():
     jwt, _ = keycloak()
 
@@ -341,13 +371,21 @@ def test_a_logout_token_of_an_issuer_not_trusted_or_with_no_revocations_is_refus
         unrevocable.logout(mint(logout_claims()))
 
 
-def test_the_logout_token_is_never_taken_for_an_access_token():
-    jwt, _ = keycloak()
+@pytest.mark.parametrize("mapping", [ClaimMapping.keycloak(client="erp-api"), ClaimMapping()])
+def test_the_logout_token_is_never_taken_for_an_access_token_whatever_the_mapping(mapping):
+    jwt = JwtProvider(
+        TrustedIssuer(
+            KEYCLOAK,
+            audience="erp-api",
+            keys=SharedSecrets({"2026-11": SECRET}),
+            mapping=mapping,
+        )
+    )
+    untyped = {key: value for key, value in logout_claims().items() if key != "typ"}
 
     with pytest.raises(exceptions.Unauthenticated, match="not an access token"):
         jwt.authenticate(
             Credentials(
-                transport="http",
-                headers={"authorization": f"Bearer {mint(logout_claims())}"},
+                transport="http", headers={"authorization": f"Bearer {mint(untyped)}"}
             )
         )

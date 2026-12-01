@@ -58,9 +58,10 @@ assert pen.cost.of("acme") == Decimal("11")
 ```
 
 The tenant in play is the execution's active one: inside a use case declared
-`@tenancy.isolated`, its tenant; `self.tenancy.with_tenant(...)` to work in another. `set` with
-no tenant in play, nor one named (`set(value, tenant="acme")`), is a `ProgrammingError`. A value
-changed in place is written by the next save, as any value inside a `TypedJson` column.
+`@tenancy.isolated`, its tenant; `self.tenancy.with_tenant(...)` to work in another;
+`set(value, tenant="acme")` names one. With no tenant in play, `current` reads the default and
+`set` writes it — a service of one company edits the default as any value. A value changed in
+place is written by the next save, as any value inside a `TypedJson` column.
 
 ## What a use case answers, what a form sends
 
@@ -78,6 +79,9 @@ assert answered == '{"code":"PEN","cost":"11"}'               # acme's value, as
 
 - **An answer carries the tenant in play's value**, as the field's type — never the map, never
   another company's, whatever the caller selected. Its JSON schema is the value's.
+- **A caller sends one value, never the map.** A request — a DTO with a `ByTenant` field, a
+  form — is read as the tenant in play's value; the map sent instead is refused. Only a store
+  reads it whole (`STORED` in the validation context, as `TypedJson` passes it).
 - **A form's value sets the tenant in play's alone.** `Edit` with `{"cost": "12"}` in acme
   changes acme's; globex's and the default stay as they were.
 - **The metamodel describes it as its value** — `number` here, exact —, with the `by_tenant`
@@ -90,4 +94,5 @@ default where it has none — in memory and in SQL alike: SQLite, Postgres and D
 `coalesce(CAST(cost ->> 'acme' AS NUMERIC(38, 10)), CAST(cost ->> '@default' AS NUMERIC(38, 10)))`.
 A list is ordered and paged by it, a tenant with no value and no default first ascending. It is
 never grouped nor summed: a total over every company's cost says nothing. A date per tenant is
-shown, not filtered nor ordered: no cast reads it as a date on every engine.
+shown, not filtered nor ordered: no cast reads it as a date on every engine. `pluck` and the
+measures read the tenant in play's value too, in memory as in SQL.

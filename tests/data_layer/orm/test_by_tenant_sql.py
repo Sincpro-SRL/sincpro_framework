@@ -140,3 +140,16 @@ def test_a_keyset_page_resumes_after_the_tenant_in_play_s_value(stored):
         second = stored.search(PricedProduct, criteria.resuming_from(first.cursor))
 
     assert codes(first) + codes(second) == ["P4", "P2", "P3", "P1"]
+
+
+def test_pluck_answers_the_tenant_in_play_s_value_as_memory_does(stored):
+    memory = MemoryRepository().add(*products())
+    criteria = Criteria(order=(Sort(field="code"),))
+
+    with in_tenant("globex"):
+        from_sql = stored.pluck(PricedProduct, "cost", criteria)
+        from_memory = memory.pluck(PricedProduct, "cost", criteria)
+
+    assert (
+        from_sql == from_memory == [Decimal("30"), Decimal("15"), Decimal("25"), Decimal("5")]
+    )
