@@ -193,6 +193,15 @@ The route translates and calls; it orchestrates nothing. Two use cases chained t
 ApplicationService in `services/`. Runnable version, in the framework repo: `docs/entrypoints/fastapi.md`, "A DTO that
 cannot travel as JSON".
 
+A file the client uploads needs no route of yours: publish an id to write with what it may be
+(`storage.publish(key, Access.WRITE, ..., types=[FileType.PDF], max_bytes=...)`), the client
+`PUT`s the bytes to `/files/uploads/{id}` (`FastApiGateway.app(files=storage)`) — or to the bucket's
+presigned URL (`storage.direct(key, Access.WRITE)`), and the claiming use case then asks
+`storage.validate(key, types, max_bytes)` — and the Command carries the key or the id. Never base64
+in JSON. A file anybody may read (a logo, a public picture) lives under the storage's
+`public_prefix`: its `url` is stable — the CDN's (`public_base_url`) or `/media/{key}`
+(`docs/object_storage/README.md`, "Public files" and "What an upload may be").
+
 A file that should not sit in memory goes through `ObjectStorage` (`docs/object_storage/README.md`,
 "Whole, or by parts" and "The entrypoint's side"): the route puts the upload's file
 (`storage.put(key, upload.file, ...)`, read to its end by the store), the Command carries the key or

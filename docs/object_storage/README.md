@@ -408,6 +408,108 @@ with linking(lambda key: f"/files/{storage.link(key)}"):
 assert [one["name"] for one in shown["renditions"]] == ["thumb", "view"]   # each with its url
 ```
 
+## Public files: a URL for good
+
+A logo, a picture on a public page, a video a prerendered page keeps for days: anybody may read it,
+and its URL must never change — a signed link ends, and a CDN cannot cache a URL that is new every
+minute. The objects under one prefix are public; the rest stay behind signed links.
+
+```python
+from sincpro_framework.data_layer.object_storage import ObjectNotFound
+
+site = ObjectStorage(
+    InMemoryObjectStore(),
+    "the-service-secret",
+    public_prefix="public/",                       # a folder: "public" would open "publicity/"
+    public_base_url="https://cdn.acme.bo",         # the bucket's or the CDN's
+)
+site.put("public/organs/logo.png", b"\x89PNG\r\n\x1a\n")
+assert site.public_url("public/organs/logo.png") == "https://cdn.acme.bo/public/organs/logo.png"
+assert site.public_url("receipts/7.pdf") is None                  # private: signed, as always
+try:
+    site.stream_public("public/../receipts/7.pdf")                # never outside the prefix
+except ObjectNotFound:
+    pass
+```
+
+In production the bucket or the CDN serves them — django-storages' `custom_domain`, an
+ActiveStorage public service: the service is never in the path, and a record answer writes their
+`url` at the CDN. Without one — a disk, a development machine — leave `public_base_url` out:
+`FastApiGateway.app(files=site)` serves them at `GET /media/{key}` (`public_path=` moves it) and the
+answers write `/media/public/…`, the URL a CDN may also pull from as its origin.
+
+| `GET /media/{key}` | |
+|---|---|
+| a public key | `200`, `ETag`, `Cache-Control: public, max-age=31536000, immutable`, `X-Content-Type-Options: nosniff` |
+| `If-None-Match` with its `ETag` | `304` |
+| `Range: bytes=0-1023` (one range, a store that seeks) | `206` and `Content-Range` — audio and video seek; several ranges answer the whole |
+| a range past the end | `416`, `Content-Range: bytes */<size>` |
+| `HEAD` | the same headers, no body |
+| any other key — private, `..`, `//`, `\`, a control character, missing | `404`, telling nothing more |
+
+## What an upload may be
+
+A file from outside is judged by what it **is** — its first bytes, its magic number
+(`sniff`, the WHATWG MIME sniffing) — never by its name nor by the `Content-Type` it came with: a
+`.pdf` that is an executable is an executable. `FileType` names the formats with a signature; its
+value is the MIME type the object is stored with. Text — CSV, JSON, SVG — has none and answers
+`None`: a project judges it by parsing it.
+
+```python
+from sincpro_framework.data_layer.object_storage import FileRefusal, FileRefused, FileType, sniff
+
+assert sniff(b"%PDF-1.7") is FileType.PDF and FileType.PDF == "application/pdf"
+assert sniff(b"name,total\n") is None
+
+ticket = storage.publish(
+    "inbox/invoice.pdf",
+    Access.WRITE,
+    timedelta(minutes=5),
+    max_uses=1,
+    metadata={"filename": "Factura 7.pdf"},
+    types=[FileType.PDF, FileType.PNG, FileType.JPEG],    # what the upload may be
+    max_bytes=10 * 1024 * 1024,                           # and how large
+)
+try:
+    storage.upload(ticket.id, b"MZ\x90\x00 an executable", "application/pdf")
+except FileRefused as refused:
+    assert refused.reason is FileRefusal.TYPE_NOT_ALLOWED  # nothing stored, the use not spent
+stored = storage.upload(ticket.id, io.BytesIO(b"%PDF-1.7 ..."), "text/plain")
+assert stored.content_type == "application/pdf"            # what its bytes say
+assert stored.metadata == {"filename": "Factura 7.pdf"}
+```
+
+The conditions travel with the publication — as a bucket keeps those of a presigned POST policy —
+so the route that takes the bytes decides nothing. `FastApiGateway.app(files=storage)` takes them
+at `PUT /files/uploads/{id}`, the same request a client sends to a bucket's presigned URL:
+
+```
+PUT /files/uploads/{publication id}
+Content-Type: application/pdf            what the client says; the stored type is what the bytes say
+<the file's bytes, the whole body>
+
+201  {"key": "inbox/invoice.pdf", "size": 48213, "content_type": "application/pdf"}
+413  application/problem+json  {"reason": "too_large", …}            refused while it is read
+422  application/problem+json  {"reason": "type_not_allowed", "found": "image/png", …}
+410  the publication ended or was used · 404 one not made here
+```
+
+The body is spooled — in memory up to one mebibyte, on disk past it — and refused the moment it
+passes `max_bytes`. A file uploaded **straight to the bucket** (`direct(key, Access.WRITE)`, a
+presigned `PUT`) never passes through the service and the bucket checks nothing of its content: the
+use case that claims it asks `validate` first.
+
+```python
+storage.put("inbox/direct.pdf", b"%PDF-1.7 ...")                          # as the bucket took it
+assert storage.validate("inbox/direct.pdf", [FileType.PDF], 10 * 1024 * 1024) is FileType.PDF
+```
+
+| `FileRefusal` | when | wire |
+|---|---|---|
+| `EMPTY` | no bytes | `422` |
+| `TOO_LARGE` | past `max_bytes` | `413` |
+| `TYPE_NOT_ALLOWED` | its signature is none of `types`, or it has none (`found` says what it is) | `422` |
+
 ## The stores
 
 | Store | For |

@@ -232,7 +232,11 @@ assert (removed.status_code, removed.content) == (204, b"")
   (`app(contract_path=None)` serves none), out of the document.
 - `app(files=storage)` serves the files records hold (`StoredFile`): each record answer carries
   their `url`, and `GET /files/{token}` gives the bytes back with the name they were sent with
-  (`files_path` moves it) — see `docs/object_storage`, «A record that holds a file».
+  (`files_path` moves it) — see `docs/object_storage`, «A record that holds a file». It takes an
+  upload at `PUT /files/uploads/{id}`, judged by the publication's `types` and `max_bytes`
+  («What an upload may be»), and — when the storage has a `public_prefix` and no CDN in front —
+  serves the public files at `GET /media/{key}` with `ETag`, `Range` and a cache for good
+  (`public_path` moves it, `None` serves none; «Public files: a URL for good»).
 - The route calls the bus. It never calls `execute`, and never the dictionary-in executor, which
   would validate again. That is also why `add(..., wrap=...)` is refused on this gateway: use an
   interceptor.

@@ -36,6 +36,8 @@ from sincpro_framework.entrypoints.infrastructure.http import (
     FileLinks,
     contract_route,
     files_route,
+    public_route,
+    upload_route,
 )
 from sincpro_framework.entrypoints.services.client_contract import contract_of
 from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses, Gateway
@@ -174,6 +176,7 @@ class FastApiGateway(Gateway):
         contract_path: str | None = "/client-contract",
         files: "ObjectStorage | None" = None,
         files_path: str = "/files",
+        public_path: str | None = "/media",
         **fastapi_kwargs: Any,
     ) -> "FastAPI":
         """Every context's router in one FastAPI app, its problem handlers installed, the
@@ -187,11 +190,19 @@ class FastApiGateway(Gateway):
             ->  no health check, no Swagger UI
             GET /client-contract/billing.json ->  what `export_client_contract` writes, its ETag
             gateway.app(files=storage)        ->  every `StoredFile` answered with its `url`,
-                                                  served at `{files_path}/{token}`
+                                                  served at `{files_path}/{token}`; uploads
+                                                  taken at PUT `{files_path}/uploads/{id}`
+            ObjectStorage(..., public_prefix="public/")
+            ->  its public files served for good at `{public_path}/{key}` — or, with
+                `public_base_url`, answered at the CDN's URL
 
         A `None` path serves nothing there. With `files` — the `ObjectStorage`, with its
         secret, that the records' files are stored in — each record answer writes a file with
-        a link to it, and `GET {files_path}/{token}` serves it (`files_route`, `FileLinks`).
+        a link to it, and `GET {files_path}/{token}` serves it (`files_route`, `FileLinks`);
+        `PUT {files_path}/uploads/{id}` takes an upload by its publication's id (`upload_route`);
+        and, when the storage has a `public_prefix`, `{public_path}/{key}` serves its public
+        files with `ETag`, `Range` and a cache for good (`public_route`) — a `None`
+        `public_path` serves none, for a CDN that reads the bucket itself.
         """
         app = fastapi_app(
             self._title,
@@ -209,8 +220,17 @@ class FastApiGateway(Gateway):
                 contract_route(contract_path, partial(contract_of, self))
             )
         if files is not None:
+            served_public = files.public.prefix is not None and public_path is not None
             app.router.routes.append(files_route(files_path, files))
-            app.add_middleware(FileLinks, path=files_path, storage=files)
+            app.router.routes.append(upload_route(files_path, files))
+            if served_public:
+                app.router.routes.append(public_route(str(public_path), files))
+            app.add_middleware(
+                FileLinks,
+                path=files_path,
+                storage=files,
+                public_path=public_path if served_public else None,
+            )
         return app
 
     def verify(self, app: "FastAPI | None" = None) -> list[str]:

@@ -23,6 +23,7 @@ from sincpro_framework.auth import (
 )
 from sincpro_framework.auth.accounts import (
     AccountLocked,
+    AccountUnlocked,
     InMemoryRefreshTokens,
     LoginAttempts,
     OneTimeTokenIssued,
@@ -300,3 +301,21 @@ def test_through_the_frameworks_publisher_an_audit_context_keeps_them_in_the_flo
     (assigned,) = kept
     assert isinstance(assigned, RoleAssigned) and assigned.actor == "user:admin"
     assert assigned.causation_id is not None and assigned.correlation_id is not None
+
+
+def test_an_account_unlocked_by_an_admin_is_published_once_and_its_next_attempt_runs() -> (
+    None
+):
+    audit = Recorder()
+    attempts = LoginAttempts(InMemoryKeyValue(), max_failures=1, publisher=audit)
+    with pytest.raises(Unauthenticated), attempts.attempt("ana@colegio.bo"):
+        raise Unauthenticated("wrong username or password")
+
+    assert attempts.unlock("ana@colegio.bo") is True
+    assert attempts.unlock("ana@colegio.bo") is False
+
+    with attempts.attempt("ana@colegio.bo"):
+        pass
+    locked, unlocked = audit.events
+    assert isinstance(locked, AccountLocked)
+    assert isinstance(unlocked, AccountUnlocked) and unlocked.entity_id == "ana@colegio.bo"

@@ -113,6 +113,20 @@ class KeyValueStoreContract:
         if store.increment("kept") != 2:
             raise AssertionError("a counter without a ttl expired")
 
+    def test_sweep_expired_drops_only_what_expired(self) -> None:
+        """`sweep_expired` answers how many it deleted — 0 from an engine that expires by
+        itself — and a live key, or one with no expiry, is still there. Uses `expire`."""
+        store = self.make_store()
+        store.set("gone", b"1", ttl=timedelta(seconds=1))
+        store.set("live", b"2", ttl=timedelta(hours=1))
+        store.set("kept", b"3")
+        self.expire(store, 1.5)
+        swept = store.sweep_expired()
+        if swept not in (0, 1):
+            raise AssertionError(f"one value expired, {swept} swept")
+        if store.get_many(["gone", "live", "kept"]) != [None, b"2", b"3"]:
+            raise AssertionError("a sweep took a live value, or kept an expired one")
+
     def test_touch_gives_a_live_key_a_new_expiry_and_its_value_stays(self) -> None:
         """`touch` renews a live key's expiry — or takes it away — without changing its value,
         and answers `False` for a key that is not there. Uses `expire`."""

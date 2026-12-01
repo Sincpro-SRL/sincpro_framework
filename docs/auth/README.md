@@ -759,7 +759,7 @@ assert (refused.use_case, refused.actor, refused.requirement) == (
 | `auth.grants` | `Grants` | `RoleAssigned`, `RoleUnassigned`, `LevelChanged`, `TenantEntitled`, `EntitlementWithdrawn`; `RoleDefined`, `RoleChanged`, `RoleRemoved` |
 | `auth.accounts` | `TokenIssuer` | `SignedIn`, `SignedOut`, `SignedOutEverywhere`, `TenantSwitched`, `RefreshTokenReused` — a replay: the session was revoked; each with the tenant the session worked in |
 | `auth.server` | `JwtProvider(publisher=...)` | `SignedOut` — an identity provider signed a session out (`logout`) |
-| `auth.accounts` | `LoginAttempts`, `OneTimeTokens` | `AccountLocked`; `OneTimeTokenIssued`, `OneTimeTokenRedeemed` |
+| `auth.accounts` | `LoginAttempts`, `OneTimeTokens` | `AccountLocked`, `AccountUnlocked`; `OneTimeTokenIssued`, `OneTimeTokenRedeemed` |
 
 - **Who it is about and who did it.** `entity_type` is `auth.subject` or `auth.tenant` and
   `entity_id` names it. `actor` is the identity in play, as a provider verified it — never the

@@ -1,13 +1,17 @@
 """What the HTTP entrypoints read off a request's headers — the context the caller carried —,
-how a discovery document is tagged for a client to revalidate it, and the files a record holds
-served by their links."""
+how a discovery document is tagged for a client to revalidate it, the files a record holds
+served by their links, the public ones served for good, and an upload taken by its publication's
+id. The wire only: what is public, what an upload may be and what is refused is decided by
+`ObjectStorage`'s services."""
 
 import hashlib
 import json
+import re
+import tempfile
 import unicodedata
-from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Generator, Mapping
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, cast
 from urllib.parse import quote
 
 from sincpro_framework.context import context_propagation
@@ -50,12 +54,21 @@ def document_tag(document: Mapping[str, Any]) -> str:
     return f'"{hashlib.sha256(written.encode()).hexdigest()}"'
 
 
-def _problem(status: int, title: str, detail: str) -> Any:
-    """An RFC 9457 problem, as every refusal of these routes is answered."""
+def _problem(
+    status: int, title: str, detail: str, extra: Mapping[str, Any] | None = None
+) -> Any:
+    """An RFC 9457 problem, as every refusal of these routes is answered — `extra` its members
+    of their own (`reason`)."""
     from starlette.responses import JSONResponse
 
     return JSONResponse(
-        {"type": "about:blank", "title": title, "status": status, "detail": detail},
+        {
+            "type": "about:blank",
+            "title": title,
+            "status": status,
+            "detail": detail,
+            **(extra or {}),
+        },
         status_code=status,
         media_type="application/problem+json",
     )
@@ -163,32 +176,226 @@ def files_route(path: str, storage: "ObjectStorage") -> Any:
     return Route(f"{path.rstrip('/')}/{{token}}", served, methods=["GET"])
 
 
+UPLOAD_SPOOL_BYTES = 1024 * 1024
+"""An upload's body kept in memory up to one mebibyte, on disk past it — as Starlette does with a
+multipart file."""
+
+PUBLIC_MAX_AGE = timedelta(days=365)
+"""How long a client and a CDN keep a public object: a year, the most RFC 9111 advises."""
+
+_RANGE = re.compile(r"bytes=(\d*)-(\d*)")
+
+
+def _byte_range(header: str | None, size: int) -> tuple[int, int] | None | Literal[False]:
+    """The one range a `Range: bytes=…` header asks of `size` bytes, as `(first, last)`; `None`
+    to answer the whole (no header, several ranges, a form not read — RFC 9110 §14.2 lets a
+    server ignore it); `False` when it asks past the end (`416`)."""
+    found = _RANGE.fullmatch((header or "").strip())
+    if found is None or found.group(1) == found.group(2) == "":
+        return None
+    first, last = found.group(1), found.group(2)
+    if first == "":
+        start, end = max(0, size - int(last)), size - 1
+    else:
+        start, end = int(first), min(int(last), size - 1) if last else size - 1
+    if start >= size or start > end:
+        return False
+    return start, end
+
+
+def _part(stream: Any, start: int, length: int) -> Generator[bytes, None, None]:
+    """`length` bytes of `stream` from `start`, a part at a time — closed when they end."""
+    try:
+        if start:
+            stream.seek(start)
+        while length > 0 and (read := stream.read(min(length, 64 * 1024))):
+            length -= len(read)
+            yield read
+    finally:
+        stream.close()
+
+
+def public_route(
+    path: str, storage: "ObjectStorage", max_age: timedelta = PUBLIC_MAX_AGE
+) -> Any:
+    """`GET`/`HEAD {path}/{key}` as a Starlette route: an object anybody may read
+    (`ObjectStorage.stream_public`), cached for good — for a disk with no CDN, or as a CDN's
+    origin.
+
+        GET /media/public/organs/01a1e.jpg            ->  200, ETag, Cache-Control: public, immutable
+        GET … If-None-Match: <its ETag>               ->  304
+        GET … Range: bytes=0-1023                     ->  206, Content-Range: bytes 0-1023/2481203
+        GET … Range: bytes=9999999-                   ->  416
+        GET /media/receipts/7.pdf                     ->  404, as for /media/public/../receipts/7.pdf
+
+    1. The object, when its key is public — anything else a 404, telling nothing more.
+    2. Its `ETag` from its key, size and time it was put: unchanged, a `304`.
+    3. One range, when the store's stream can seek: a `206` of it, a `416` past the end.
+    Final: the whole, a part at a time.
+    """
+    from starlette.responses import Response, StreamingResponse
+    from starlette.routing import Route
+
+    from sincpro_framework.data_layer.object_storage import ObjectNotFound
+
+    seconds = int(max_age.total_seconds())
+
+    async def served(request: Any) -> Any:
+        """The public object the path names."""
+        try:
+            streamed = storage.stream_public(request.path_params["key"])
+        except ObjectNotFound:
+            return _problem(404, "Not Found", "no public file here")
+        ref = streamed.ref
+        version = f"{ref.key}|{ref.size}|{ref.modified_at}".encode()
+        tag = f'"{hashlib.sha256(version).hexdigest()[:32]}"'
+        headers = {
+            "ETag": tag,
+            "Cache-Control": f"public, max-age={seconds}, immutable",
+            "Accept-Ranges": "bytes" if streamed.seekable() else "none",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": disposition(
+                "inline", ref.metadata.get("filename") or ref.key.rsplit("/", 1)[-1]
+            ),
+        }
+        if request.headers.get("if-none-match") == tag:
+            streamed.close()
+            return Response(status_code=304, headers=headers)
+        seekable = streamed.seekable()
+        wanted = _byte_range(request.headers.get("range"), ref.size) if seekable else None
+        if wanted is False:
+            streamed.close()
+            past = _problem(416, "Range Not Satisfiable", "the range asked is past the end")
+            past.headers["Content-Range"] = f"bytes */{ref.size}"
+            return past
+        start, end = wanted if wanted is not None else (0, ref.size - 1)
+        headers["Content-Length"] = str(end - start + 1)
+        status = 200 if wanted is None else 206
+        if wanted is not None:
+            headers["Content-Range"] = f"bytes {start}-{end}/{ref.size}"
+        if request.method == "HEAD":
+            streamed.close()
+            return Response(status_code=status, headers=headers, media_type=ref.content_type)
+        return StreamingResponse(
+            _part(streamed, start, end - start + 1),
+            status_code=status,
+            media_type=ref.content_type,
+            headers=headers,
+        )
+
+    return Route(f"{path.rstrip('/')}/{{key:path}}", served, methods=["GET", "HEAD"])
+
+
+def upload_route(path: str, storage: "ObjectStorage") -> Any:
+    """`PUT {path}/uploads/{id}` as a Starlette route: the request's body stored under the key
+    the publication `id` opens to write (`ObjectStorage.upload`) — the same request a client
+    sends to a bucket's presigned URL (`direct(key, Access.WRITE)`), so its code is one.
+
+        PUT /files/uploads/0b9c….Zk3   Content-Type: application/pdf   <the bytes>
+        ->  201 {"key": "inbox/scan.pdf", "size": 48213, "content_type": "application/pdf"}
+        ->  413 {"reason": "too_large", …} · 422 {"reason": "type_not_allowed", "found": …}
+        ->  410 the publication ended or was used · 404 one not made here
+
+    1. The publication opens to write — nothing spent — and says how many bytes it takes.
+    2. The body read to a spooled file — in memory up to `UPLOAD_SPOOL_BYTES`, then on disk —
+       and refused `413` the moment it passes them, before the rest is read.
+    Final: `upload` judges and stores it, on a worker thread; what it refuses is the answer.
+    """
+    from starlette.concurrency import run_in_threadpool
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    from sincpro_framework.data_layer.object_storage import (
+        Access,
+        FileRefusal,
+        FileRefused,
+        PublicationRefused,
+        Refusal,
+    )
+
+    def refused_publication(refused: PublicationRefused) -> Any:
+        if refused.reason in (Refusal.EXPIRED, Refusal.USED_UP):
+            return _problem(410, "Gone", "the upload link has ended or was used")
+        return _problem(404, "Not Found", "no upload at this link")
+
+    async def received(request: Any) -> Any:
+        """The body, stored when the publication takes it."""
+        id = request.path_params["id"]
+        try:
+            limit = storage.check(id, Access.WRITE).max_bytes
+        except PublicationRefused as refused:
+            return refused_publication(refused)
+        with tempfile.SpooledTemporaryFile(max_size=UPLOAD_SPOOL_BYTES) as body:
+            read = 0
+            async for chunk in request.stream():
+                read += len(chunk)
+                if limit is not None and read > limit:
+                    return _problem(
+                        413,
+                        "Content Too Large",
+                        f"a file is taken up to {limit} bytes",
+                        {"reason": FileRefusal.TOO_LARGE.value},
+                    )
+                body.write(chunk)
+            body.seek(0)
+            try:
+                ref = await run_in_threadpool(
+                    storage.upload,
+                    id,
+                    cast(BinaryIO, body),
+                    request.headers.get("content-type"),
+                )
+            except PublicationRefused as refused:
+                return refused_publication(refused)
+            except FileRefused as refused:
+                status = 413 if refused.reason is FileRefusal.TOO_LARGE else 422
+                title = "Content Too Large" if status == 413 else "Unprocessable Content"
+                said = {"reason": refused.reason.value}
+                if refused.found is not None:
+                    said["found"] = refused.found.value
+                return _problem(status, title, str(refused), said)
+        return JSONResponse(
+            {"key": ref.key, "size": ref.size, "content_type": ref.content_type},
+            status_code=201,
+        )
+
+    return Route(f"{path.rstrip('/')}/uploads/{{id}}", received, methods=["PUT"])
+
+
 class FileLinks:
     """An ASGI middleware: inside each HTTP request, every record answer writes each
-    `StoredFile` and `Rendition` with its link — `{root_path}{path}/{token}`, the route `files_route` serves.
+    `StoredFile` and `Rendition` with its link — `{root_path}{path}/{token}`, the route `files_route` serves
+    — or, for a public one, its URL for good (`ObjectStorage.public_url`): the CDN's, else
+    `{root_path}{public_path}/{key}`, the route `public_route` serves.
 
-        app.add_middleware(FileLinks, path="/files", storage=storage)
+        app.add_middleware(FileLinks, path="/files", storage=storage, public_path="/media")
         GET /v1/organs/7    ->  {"photo": {"name": "directorio.jpg", …, "url": "/files/cGhv…"}}
+                                {"logo": {…, "url": "https://cdn.acme.bo/public/logo.png"}}
 
     Context: the link is the answer's — whoever may read the record may see its file — and is
     made while the answer is written, after the use case ran; `linking` carries it there.
     """
 
-    def __init__(self, app: Any, path: str, storage: "ObjectStorage") -> None:
+    def __init__(
+        self, app: Any, path: str, storage: "ObjectStorage", public_path: str | None = None
+    ) -> None:
         """`app` the ASGI app it wraps; `path` where `files_route` is mounted; `storage` whose
-        secret signs the links."""
+        secret signs the links; `public_path` where `public_route` is, when it is."""
         self.app = app
         self.path = path.rstrip("/")
         self.storage = storage
+        self.public_path = public_path
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        base = f"{scope.get('root_path', '')}{self.path}"
+        root = scope.get("root_path", "")
+        base = f"{root}{self.path}"
+        public = f"{root}{self.public_path}" if self.public_path else ""
 
         def link(key: str) -> str:
-            return f"{base}/{self.storage.link(key)}"
+            return self.storage.public_url(key, public) or f"{base}/{self.storage.link(key)}"
 
         with linking(link):
             await self.app(scope, receive, send)

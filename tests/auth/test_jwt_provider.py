@@ -356,3 +356,29 @@ def test_a_token_naming_no_subject_is_refused_never_a_shared_one() -> None:
         entra.authenticate(bearer(mint(claims())))  # a `sub`, but no `oid`
     with pytest.raises(exceptions.Unauthenticated, match="names no subject"):
         JwtProvider(issuer()).authenticate(bearer(mint(claims(sub=""))))
+
+
+def test_a_challenge_is_printable_ascii_whatever_the_reason_says() -> None:
+    """RFC 6750 §3: `error_description` is `%x20-21 / %x23-5B / %x5D-7E` — accents dropped,
+    a quote turned, a control character left out."""
+    provider = JwtProvider(issuer(), realm="Facturación")
+    said = provider.challenge_for(
+        exceptions.Unauthenticated('sesión "vencida"\r\nX-Injected: ñandú ✓')
+    )
+    assert said == (
+        'Bearer realm="Facturacion", error="invalid_token", '
+        "error_description=\"sesion 'vencida'X-Injected: nandu \""
+    )
+    assert said is not None and said.isascii() and said.isprintable()
+
+
+def test_every_challenge_reaches_the_header_in_ascii_whoever_wrote_it() -> None:
+    from sincpro_framework.auth.access_control.services.authentication import (
+        build_challenges,
+    )
+
+    class Spanish(JwtProvider):
+        def challenge_for(self, refusal: Any) -> str | None:
+            return 'Basic realm="Facturación"'
+
+    assert build_challenges([Spanish(issuer())], None) == ['Basic realm="Facturacion"']

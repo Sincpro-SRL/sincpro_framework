@@ -1,9 +1,13 @@
 """What object storage refuses: an object that is not there, one that already is, a publication that
-does not open, a file that is not taken as a picture, a URL that cannot be fetched, and a storage
+does not open, a file that is not taken (`FileRefused`), a file that is not taken as a picture, a URL that cannot be fetched, and a storage
 that failed."""
 
 from sincpro_framework.context import EntryConflict
 from sincpro_framework.data_layer.object_storage.domain.fetch import FetchRefusal
+from sincpro_framework.data_layer.object_storage.domain.file_types import (
+    FileRefusal,
+    FileType,
+)
 from sincpro_framework.data_layer.object_storage.domain.images import ImageRefusal
 from sincpro_framework.data_layer.object_storage.domain.publication import (
     Publication,
@@ -51,6 +55,21 @@ class PublicationRefused(ClientError):
             if reason is Refusal.UNKNOWN
             else FailureKind.PERMISSION_DENIED
         )
+
+
+class FileRefused(ClientError):
+    """A file not taken, and why (`reason`): empty, too large, or of a type not allowed —
+    `found` is what its first bytes say it is, `None` when they say nothing. Nothing of it is
+    stored."""
+
+    failure_kind = FailureKind.INVALID
+
+    def __init__(
+        self, reason: FileRefusal, message: str, found: FileType | None = None
+    ) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.found = found
 
 
 class ImageRefused(ClientError):

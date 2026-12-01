@@ -32,6 +32,7 @@ from sincpro_framework.auth.accounts.adapters.signing_keys import SigningKeys
 from sincpro_framework.auth.accounts.domain.credential_verifier import CredentialVerifier
 from sincpro_framework.auth.accounts.domain.events import (
     AccountLocked,
+    AccountUnlocked,
     OneTimeTokenIssued,
     OneTimeTokenRedeemed,
     RefreshTokenReused,
@@ -64,6 +65,7 @@ from sincpro_framework.auth.accounts.services.totp import Totp, TotpAlgorithm
 
 __all__ = [
     "AccountLocked",
+    "AccountUnlocked",
     "BasicProvider",
     "CredentialVerifier",
     "HashScheme",
