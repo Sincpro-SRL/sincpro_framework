@@ -36,7 +36,7 @@ a library, an authorization server, a store), `infrastructure` (the low-level me
 | `Permission` | the `StrEnum` base a bounded context extends with its permissions |
 | `Credentials` → `Identity` | what the caller presented, and who they turned out to be |
 | `AuthProvider`, `IdentityResolver` | **the contract**: authenticate, and answer about permissions; resolve what an identity holds |
-| `AccessControl` | the declarations (`requires`, `authenticated`), what `requires` takes besides a permission (`role`, `rule`, `any_of`, `by_field`, `assurance`), the checks asked on every call (`every_call`) and by hand (`check`, `allows`, `has_role`, `scope_of`); `AccessControl.of(bus)` is the one guarding a bus |
+| `AccessControl` | the declarations (`requires`, `authenticated`), what `requires` takes besides a permission (`role`, `rule`, `any_of`, `by_field`, `assurance`), the checks asked on every call (`every_call`) and by hand (`check`, `allows`, `has_role`, `scope_of`), the records and fields a caller may touch (`record_rule`, `field_rule`); `AccessControl.of(bus)` is the one guarding a bus |
 | `security` | who the execution acts as (`identity`, `as_identity`, `as_system`), and what every entrypoint hands auth (`authenticated_as`, `as_authenticated` for an identity the transport verified, `challenges`, `identity_headers`, `credentials`) |
 | `IdentityMiddleware` | an ASGI app of the project's — FastAPI, Starlette — acting as its requests |
 | `AuthError` and its kinds | the caller's: `Unauthenticated` (401), `PermissionDenied` (403, `NoCredentialsFor` among them) — caught from one place. The doors' other failures retain the framework base of their layer, which every wire already answers: `ClientError` (`InvalidGrant`, `ConcurrentChange` 409, `PasswordRejected`), `ExternalServiceError` (`CredentialsRejected`, `GrantRejected`), `ServiceUnavailableError` (`EndpointUnavailable`, 503) |
@@ -147,7 +147,7 @@ auth = AccessControl[BillingPermission](providers=[keys])
 | `authenticate(credentials)` | yes | — | turning a token, key, cookie or certificate into an `Identity`; `None` = not my kind, `Unauthenticated` = mine and it fails |
 | `has_permission(identity, permission, resource, context)` | no | `permission in identity.permissions` | asking an API, a policy engine (Cedar, OPA), a relationship store (OpenFGA); `False`, or `PermissionDenied(reason)` to say why |
 | `permitted(identity, permission, resources, context)` | no | `has_permission` per resource | answering a batch in one call |
-| `scope(identity, aggregate)` | no | `None` — every record | the records an identity may read, as `Criteria` |
+| `scope(identity, aggregate)` | no | `None` — every record | the records an identity may read, as `Criteria` — applied to every read of a guarded call, beside the [record rules](#the-data-a-caller-may-touch-record-rules-and-field-rules) |
 | `challenge()` | no | `None` | the `WWW-Authenticate` of a 401 — where to get a credential |
 | `credentials_for(identity)` | no | `None` | what to send another service on the identity's behalf |
 
@@ -387,6 +387,157 @@ when it authenticates**, into `Identity.permissions` (what ASP.NET calls a claim
 `has_permission` then answers from the identity, and a catalog of fifty use cases asks nothing
 more. A copy of the decision in the catalog — its own "is this agent in the set" — is what this is
 for: it would drift from the guard the day a declaration changes.
+
+## The data a caller may touch: record rules and field rules
+
+A use case's declaration says whether a caller may run it; a record rule says which records of an
+aggregate it reads and writes, a field rule which of their fields — Odoo's `ir.rule` and
+`fields.X(groups=...)`. Both are declared once per aggregate and applied by the guard to every
+call of every bus it guards, for the identity in play: every read of every store the call
+touches, the framework's own (`Get`, `GetMany`, `Search`, `LiteralSearch`, `PreviewEntity`,
+`DomainEvents`, `Export`, `Edit`, `Delete`, `Import`, a tool of an MCP) and the project's alike, in
+memory and on SQL.
+
+```python
+from dataclasses import dataclass
+from decimal import Decimal
+
+from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.ddd import (
+    Condition,
+    Entity,
+    EntityReads,
+    Get,
+    ResponsePaginatedQuery,
+    ResponseRecord,
+    Search,
+)
+
+
+class SalesPermission(Permission):
+    SELL = "sales.order.sell"
+    SUPERVISE = "sales.order.supervise"
+    READ_MARGIN = "sales.margin.read"
+
+
+@dataclass
+class Order(Entity):
+    number: str = ""
+    seller_id: str = ""
+    margin: Decimal = Decimal("0")
+
+
+class ResponseOrder(ResponseRecord):
+    order: Order
+
+
+class ResponseOrders(ResponsePaginatedQuery):
+    orders: list[Order]
+
+
+class QueryGetOrder(Get[Order, ResponseOrder]):
+    pass
+
+
+class QueryListOrders(Search[Order, ResponseOrders]):
+    pass
+
+
+sales = UseFramework("sales-data", log_after_execution=False)
+sales.add_dependency(
+    "repository",
+    MemoryRepository().add(
+        Order(number="O-1", seller_id="user:ana", margin=Decimal("10")),
+        Order(number="O-2", seller_id="user:bea", margin=Decimal("20")),
+    ),
+)
+
+
+@sales.feature([QueryGetOrder, QueryListOrders])
+class Orders(EntityReads[Order]):
+    pass
+
+
+sales_auth = AccessControl[SalesPermission]()
+sales_auth.record_rule(
+    Order,
+    lambda me: Condition(field="seller_id", value=me.subject),
+    granted_by=SalesPermission.SELL,
+    name="own orders",
+)
+sales_auth.record_rule(Order, granted_by=SalesPermission.SUPERVISE, name="every order")
+sales_auth.field_rule(Order, read=lambda o: {o.margin: SalesPermission.READ_MARGIN})
+sales_auth.on(sales)
+
+seller = Identity.user("user:ana", permissions={SalesPermission.SELL})
+supervisor = Identity.user(
+    "user:boss", permissions={SalesPermission.SUPERVISE, SalesPermission.READ_MARGIN}
+)
+
+with security.as_identity(seller):
+    listed = sales(QueryListOrders(), ResponseOrders)
+    assert [one.number for one in listed.orders] == ["O-1"]
+    assert "margin" not in listed.model_dump(mode="json")["orders"][0]
+with security.as_identity(supervisor):
+    listed = sales(QueryListOrders(), ResponseOrders)
+    assert sorted(one.number for one in listed.orders) == ["O-1", "O-2"]
+    assert "margin" in listed.model_dump(mode="json")["orders"][0]
+
+assert sales_auth.describe().record_rules["Order"] == [
+    "own orders — granted by sales.order.sell",
+    "every order — granted by sales.order.supervise",
+]
+assert sales_auth.verify() == []
+```
+
+| Declared | What a caller is held to |
+|---|---|
+| `record_rule(Agg, condition, granted_by=P, name=…)` | a rule that grants: a caller meeting `P` — a permission, a role, any requirement `allows` takes — reads and writes what `condition` names. The rules that grant add up: a seller who also supervises reads every order; a caller meeting none of an aggregate's reads none of it |
+| `record_rule(Agg, condition, name=…)` | a rule every caller is held to — a company, a state; the rules that restrict all hold. One that names nothing is refused where it is declared |
+| `condition` | an expression, a `Criteria`, or a function of the verified identity answering one — never a value of the context, which a caller writes; `None` names every record |
+| a provider's `scope(identity, aggregate)` | holds beside the rules, for the identity it vouched for |
+| `field_rule(Agg, read=…, write=…)` | each field read through the entity, with what reading it — or changing it — takes; a name the entity lacks is refused where it is declared. A field a caller may not read it may not change |
+| `self.auth.scope_of(Agg)` | what every read applies — the provider's scope and the rules —, for a read the store never sees as ORM (`text()`); nobody calling is `Unauthenticated` |
+
+What a caller meets:
+
+- **Reads.** A record out of reach is one that does not exist: `Get`, `PreviewEntity`, a
+  record's history and a `Delete` answer `AggregateNotFound`, `GetMany` lists it as missing, a
+  list, a select, an export and a count leave it out. The project's own reads through the
+  repository are narrowed the same way. A record's history is read once the record is found
+  within reach — in the trash too; a deleted one's, as the system. A draft shared with others
+  (`drafts_by = ()`) is answered only when the record it holds is within the reader's reach.
+- **Writes.** A record saved outside the rules is `PermissionDenied`, and so is one created under
+  the identity of a record out of reach: it is never overwritten.
+- **Fields.** A field the caller may not read is left out of every answer — a record, a page, a
+  preview and a new record's defaults, a draft, an export, `Resolve`, a history's changes —
+  wherever the answer is written, by the wire after the use case returned too. In what the
+  caller sends: a filter on it is dropped and reported (`dropped`, reason `not_readable`) — the
+  page is never narrowed by a value its caller may not see —, an order, a grouping or a measure
+  on it is `PermissionDenied`, and a form or an import that sends it is `PermissionDenied`
+  whatever the value. A change to a field the caller may read and not change is
+  `PermissionDenied`, naming what it takes — never dropped in silence; sent as it was, it is no
+  change, and what a computation of the entity writes is not the caller's change.
+- **Who passes.** The system (`as_system`) reads and writes every record and every field. A
+  caller nobody verified, on a use case open to anyone, is held to the rules alone — no provider
+  scopes nobody: a rule that grants is met by no one, a rule every caller is held to still holds.
+
+What the code of a use case assigns (`order.price = …`) or reads (`pluck`, a measure) is the
+project's own decision: a field rule judges what a caller sends and what it is answered, never
+the code — nor what the framework adds to a read, so a record found by a key the caller may not
+read is still the one it names, and a record rule over a hidden field still narrows. A Query cached by `QueryCaching` is
+answered as it was computed, for whoever computed it: under record or field rules, vary it by
+the caller (`vary_by="user_id"` — the guard writes the identity's subject there), or name
+`user_id` sensitive so a policy that forgets it is refused. Under the hood a record rule is a
+[data filter](../persistence/data-filters.md) (`auth.record_rules`) and a field rule a
+[field access](../persistence/field-access.md), applied for the call — a project with no auth
+applies either by itself. Decisions are asked once per identity and tenant within a call: a
+block that enters another company asks again. `describe()` lists each aggregate's rules
+(`record_rules`, `field_rules`); `verify()` names a rule written out over a field its aggregate
+lacks, a form hint (`readonly_when`, `required_when`, `visible_when`) whose condition reads a
+field more restricted than the one it covers, and a field rule over a field the entity is found,
+ordered or named by by default (`DEFAULT_GET_ID`, `DEFAULT_ORDER`, `DEFAULT_DISPLAY`) — a caller
+without it would reach records by a value it may not see.
 
 ## Acting as someone
 
@@ -748,5 +899,4 @@ assert refused["error"]["data"]["kind"] == "unauthenticated"
 - **A login screen, a user table, SAML, passkeys** — the identity provider's, or the project's
   own entity; what a service that manages its own accounts needs to hash, lock, link and issue is
   [accounts](accounts.md).
-- **Masking fields of a response, record rules on every framework read** — #305.
 - **Revocation in the middle of a long stream** — a WebSocket is authenticated when it connects.

@@ -53,6 +53,7 @@ from sincpro_framework.ddd.entity.entity_meta import (
     records_class,
 )
 from sincpro_framework.ddd.events.domain_event import NAME, DomainEvent
+from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.stored_file import answer_context
 from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
@@ -160,10 +161,11 @@ def _record(
     specification: Specification | None,
     meta: Meta | None,
     mode: Literal["json", "python"],
+    access: FieldAccess,
 ) -> dict[str, Any]:
     """One record as the answer shows it: the cut it is given, with the fields of its
     extensions flat or under their keys as its entity asks."""
-    return _delegated(record, _cut(record, specification, meta, mode), specification)
+    return _delegated(record, _cut(record, specification, meta, mode, access), specification)
 
 
 def _cut(
@@ -171,6 +173,7 @@ def _cut(
     specification: Specification | None,
     meta: Meta | None,
     mode: Literal["json", "python"],
+    access: FieldAccess,
 ) -> dict[str, Any]:
     """One record as the answer shows it: the scalars the mask selects, then the relations
     it names.
@@ -180,13 +183,14 @@ def _cut(
              "lines": {"items": [{"id": …, "qty": 2}], "count": {…}, "cursor": None}}
 
     1. The whole record dumped, its relation attributes taken out — they are written below
-       from what was resolved, never from the attribute. A domain event carries its `name`
+       from what was resolved, never from the attribute — and the fields `access` says may not
+       be read: the field access the answer was built under. A domain event carries its `name`
        first: which event it is, what a reader tells one from another by.
     2. No mask: that is the answer, every scalar.
     3. A mask selects the identity and what it names — through the model's definition when
        there is one, else the names as given, or the entity's display when none —, and an
        event's `name`, always.
-    4. Each named field the model knows:
+    4. Each named field the model knows and the execution may read:
     4.1 an embedded value is cut to its own node (`_shaped`);
     4.2 a to-many relation is written as a page — items, count, cursor — of what the reading
         resolved, an empty page when nothing was;
@@ -198,7 +202,10 @@ def _cut(
     if event:
         written = {NAME: record.name, **written}
     relations = set(meta.relations) if meta is not None else set()
+    unreadable = access.unreadable(type(record))
     for name in relations:
+        written.pop(name, None)
+    for name in unreadable:
         written.pop(name, None)
     if specification is None:
         return written
@@ -213,7 +220,7 @@ def _cut(
         selected.add(NAME)
     written = {name: value for name, value in written.items() if name in selected}
     for name, node in specification.root.items():
-        if meta is None or name not in meta.fields:
+        if meta is None or name not in meta.fields or name in unreadable:
             continue
         field = meta.fields[name]
         if field.type is FieldType.EMBEDDED:
@@ -230,7 +237,8 @@ def _cut(
             page = value if isinstance(value, EntityCollection) else EntityCollection()
             written[name] = {
                 "items": [
-                    _record(c, node.specification, related.definition, mode) for c in page
+                    _record(c, node.specification, related.definition, mode, access)
+                    for c in page
                 ],
                 "count": page.count.model_dump(mode=mode) if page.count else None,
                 "cursor": page.cursor,
@@ -239,7 +247,7 @@ def _cut(
             written[name] = (
                 None
                 if value is None
-                else _record(value, node.specification, related.definition, mode)
+                else _record(value, node.specification, related.definition, mode, access)
             )
     return written
 
@@ -419,6 +427,15 @@ class ResponsePaginatedQuery(DataTransferObject):
 
     _specification: Specification | None = PrivateAttr(default=None)
     _meta: Meta | None = PrivateAttr(default=None)
+    _field_access: FieldAccess = PrivateAttr(default_factory=FieldAccess.current)
+    """The field access in play when the answer was built — what it is written by, wherever
+    and whenever it is written: a wire writes it after its use case returned."""
+
+    @property
+    def field_access(self) -> FieldAccess:
+        """The field access the answer was built under — what writing one of its records
+        anywhere else holds it to (`Resolve`)."""
+        return self._field_access
 
     @classmethod
     def records_field(cls) -> str:
@@ -462,11 +479,12 @@ class ResponsePaginatedQuery(DataTransferObject):
             if self.groups is not None
             else {}
         )
+        specification, meta, access = self._specification, self._meta, self._field_access
         with writing_out():
             written = {
                 **grouped,
                 records: [
-                    _record(item, self._specification, self._meta, mode)
+                    _record(item, specification, meta, mode, access)
                     for item in getattr(self, records)
                 ],
                 "cursor": self.cursor,
@@ -652,6 +670,15 @@ class ResponseRecord(DataTransferObject):
 
     _specification: Specification | None = PrivateAttr(default=None)
     _meta: Meta | None = PrivateAttr(default=None)
+    _field_access: FieldAccess = PrivateAttr(default_factory=FieldAccess.current)
+    """The field access in play when the answer was built — what it is written by, wherever
+    and whenever it is written: a wire writes it after its use case returned."""
+
+    @property
+    def field_access(self) -> FieldAccess:
+        """The field access the answer was built under — what writing one of its records
+        anywhere else holds it to (`Resolve`)."""
+        return self._field_access
 
     @classmethod
     def record_field(cls) -> str:
@@ -684,7 +711,13 @@ class ResponseRecord(DataTransferObject):
         field = self.record_field()
         with writing_out():
             written = {
-                field: _record(getattr(self, field), self._specification, self._meta, mode),
+                field: _record(
+                    getattr(self, field),
+                    self._specification,
+                    self._meta,
+                    mode,
+                    self._field_access,
+                ),
                 "model_version": self.model_version,
                 "dropped": [one.model_dump(mode=mode) for one in self.dropped],
             }
@@ -756,6 +789,15 @@ class ResponseRecords(DataTransferObject):
 
     _specification: Specification | None = PrivateAttr(default=None)
     _meta: Meta | None = PrivateAttr(default=None)
+    _field_access: FieldAccess = PrivateAttr(default_factory=FieldAccess.current)
+    """The field access in play when the answer was built — what it is written by, wherever
+    and whenever it is written: a wire writes it after its use case returned."""
+
+    @property
+    def field_access(self) -> FieldAccess:
+        """The field access the answer was built under — what writing one of its records
+        anywhere else holds it to (`Resolve`)."""
+        return self._field_access
 
     @classmethod
     def records_field(cls) -> str:
@@ -777,10 +819,11 @@ class ResponseRecords(DataTransferObject):
         """On the wire, each record shows what the specification named plus its identity."""
         mode: Literal["json", "python"] = "json" if info.mode == "json" else "python"
         field = self.records_field()
+        specification, meta, access = self._specification, self._meta, self._field_access
         with writing_out():
             written = {
                 field: [
-                    _record(one, self._specification, self._meta, mode)
+                    _record(one, specification, meta, mode, access)
                     for one in getattr(self, field)
                 ],
                 "missing": list(self.missing),

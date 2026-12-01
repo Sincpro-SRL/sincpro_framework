@@ -13,7 +13,7 @@ blocks that thread only.
 | `authenticate(credentials)` | yes | — | `None` = not my kind (next provider); raise `Unauthenticated` = mine and it fails |
 | `has_permission(identity, permission, resource, context)` | no | `permission in identity.permissions` | an API, a policy engine (Cedar/OPA), a relationship store; `False`, or raise `PermissionDenied(subject, permission, reason)` to say why |
 | `permitted(identity, permission, resources, context)` | no | `has_permission` per resource | a batch in one call |
-| `scope(identity, aggregate)` | no | `None` (every record) | the records an identity may read, as `Criteria` — applied only where a use case calls `self.auth.scope_of(Aggregate)` |
+| `scope(identity, aggregate)` | no | `None` (every record) | the records an identity may read, as `Criteria` — applied by the guard to every read of a guarded call, beside the `record_rule`s; `self.auth.scope_of(Aggregate)` answers the same for a `text()` read |
 | `security_scheme()` | no | `None` | how OpenAPI describes it |
 | `challenge()` | no | `None` | the `WWW-Authenticate` of a 401 |
 | `credentials_for(identity)` | no | `None` | what to send another service on the identity's behalf |

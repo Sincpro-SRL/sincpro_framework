@@ -79,6 +79,7 @@ from sincpro_framework.ddd.entity.presentation import (
     When,
     field_name,
 )
+from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
@@ -908,12 +909,28 @@ class Meta(DataTransferObject):
     _related: Callable[[str], "Meta | None"] | None = PrivateAttr(default=None)
     """How the store that described this aggregate describes the aggregate a relation points at,
     by the relation's name — what a filter crossing it (`Through`) is checked against."""
+    _entity: type | None = PrivateAttr(default=None)
+    """The class described — what the field access of the execution in play is asked about;
+    `None` for a statement's rows, which no access names."""
 
     def with_related(self, related: Callable[[str], "Meta | None"]) -> "Meta":
         """This description, able to check a filter that crosses a relation: `related` answers
         the description of what a relation points at, by its name."""
         self._related = related
         return self
+
+    def of_entity(self, entity: type) -> "Meta":
+        """This description, as the description of `entity`: what an export writes of it is held
+        to the field access of the execution in play (`unreadable_fields`)."""
+        self._entity = entity
+        return self
+
+    def unreadable_fields(self) -> frozenset[str]:
+        """The fields the execution in play may not read — `FieldAccess` asked about the class
+        described; none for a statement's rows."""
+        if self._entity is None:
+            return frozenset()
+        return FieldAccess.current().unreadable(self._entity)
 
     @property
     def relations(self) -> dict[str, FieldMeta]:

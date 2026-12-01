@@ -50,7 +50,7 @@ developer may need to do differently. Decided 2026-10-09 after the research in �
 |---|---|---|
 | How a record is read and shown — display, search, order, detail, **form hints** | `presentation` on the entity | publishes it on `Meta`; **never enforces it** |
 | A rule the server must keep | the project's own hook (`before_save`, `on()` with `after=`/`sequence=`) | runs it; nothing new to learn |
-| Who may see or change what (groups, permissions) | the client, or the optional auth module | nothing in the entity |
+| Who may see or change what (groups, permissions) | the client, or the optional auth module — `record_rule` and `field_rule` (#305, [auth](../auth/README.md#the-data-a-caller-may-touch-record-rules-and-field-rules)) | nothing in the entity |
 | What differs per tenant or company | a hook with its dependencies and `self.context` | nothing in the entity |
 
 - **A hint is a default, never a rule.** `readonly`, `required`, `default`, `readonly_when`,

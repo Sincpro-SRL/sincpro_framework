@@ -55,7 +55,8 @@ nobody wrote yet, and goes stale).
 | Built-in reads | ✅ | `EntityReads`: get, get many, select by text, list, history | `tests/ddd/reads/test_reads.py` |
 | Forms over several requests | ✅ | `Edit`: keep, save, discard a draft held by the context | `tests/ddd/editing/test_edits.py` |
 | Wire contract | ✅ | JSON Schema generated from the models; hand-written resolution cases | `tests/ddd/criteria/test_criteria_contract.py` |
-| Rules bound to the request (tenant, company) on every read | ⬜ | `narrowed` is applied by hand | — |
+| Rules bound to the request (tenant, company, the caller's records) on every read | ✅ | data filters applied to the execution: tenancy's isolation, auth's record rules (`record_rule` — grants add up, restrictions all hold), a provider's `scope()` beside them; a record's history read within reach | `tests/auth/test_data_access.py`, `tests/tenancy/test_tenancy_explicit_modes.py` |
+| Fields by permission | ✅ | a field access applied to the execution (`field_rule`): left out of answers, previews, drafts, histories, `Resolve` and exports; in what the caller sends, a filter on it dropped, an order or a fold refused, a value refused; the framework's own conditions and the code read every field | `tests/auth/test_data_access.py` |
 | As-of reads | ⬜ | | — |
 
 ## 3. Analysis from the model

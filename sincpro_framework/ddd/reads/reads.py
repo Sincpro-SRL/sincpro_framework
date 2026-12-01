@@ -91,8 +91,10 @@ from sincpro_framework.ddd.entity.entity_meta import (
     records_class,
     related_class,
 )
+from sincpro_framework.ddd.entity.mixins.archivable import ArchivableMixin
 from sincpro_framework.ddd.entity.relations import relation_attribute
 from sincpro_framework.ddd.events import DomainEvent
+from sincpro_framework.ddd.field_access import UNRESTRICTED, FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.query import (
     ACCEPTED_FORMATS,
@@ -108,7 +110,9 @@ from sincpro_framework.ddd.query import (
     writing_out,
 )
 from sincpro_framework.ddd.reads.defaults import detail_of, matching
+from sincpro_framework.ddd.reads.readable import readable_criteria
 from sincpro_framework.ddd.repositories.capabilities import Analyzes
+from sincpro_framework.ddd.repositories.data_filters import DataFilterState
 from sincpro_framework.ddd.repositories.repository import IRepository
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
 
@@ -409,6 +413,27 @@ def history_of(*records: Any) -> Criteria:
     return Criteria(selection=pairs[0] if len(pairs) == 1 else Any_(any=pairs))
 
 
+def told(event: Any, unreadable: frozenset[str], display: str) -> Any:
+    """`event` as a caller who may not read `unreadable` of its record is told it: the changes
+    and their labels of those fields left out, the record's display blank when its display is
+    one of them — a copy; the stored event is never touched.
+
+        EntityUpdated(changes={"margin": (10, 12), "number": ("O-1", "O-1b")}), {"margin"}
+            ->  EntityUpdated(changes={"number": ("O-1", "O-1b")})
+    """
+    changes = getattr(event, "changes", None)
+    labels = getattr(event, "field_labels", None)
+    hidden = display in unreadable
+    if not hidden and not (isinstance(changes, dict) and unreadable & changes.keys()):
+        return event
+    update: dict[str, Any] = {"entity_display": ""} if hidden else {}
+    if isinstance(changes, dict):
+        update["changes"] = {k: v for k, v in changes.items() if k not in unreadable}
+    if isinstance(labels, dict):
+        update["field_labels"] = {k: v for k, v in labels.items() if k not in unreadable}
+    return dataclasses.replace(event, **update)
+
+
 class EntityReads[T](Feature):
     """The Feature that answers `Get`, `LiteralSearch` and `Search` for one entity.
 
@@ -659,11 +684,17 @@ class EntityReads[T](Feature):
             # only drafted, never stored  ->  a blank Invoice keyed "F-7" with the values
 
         A draft of a record never stored is never stale: there is nothing to move on. One whose
-        record was deleted since it started is.
+        record was deleted since it started is. A draft is read, never written: its values are
+        put on the record whatever the reader may change, and answered only when the record they
+        make is within the reader's reach (`DataFilterState.admits`) — `AggregateNotFound`
+        otherwise, as for a stored record out of reach.
         """
         stored = self.stored(entity, key)
         record = stored if stored is not None else keyed(blank(entity), entity, key)
-        apply_values(record, self.referenced(type(record), draft.values))
+        with FieldAccess.applied(UNRESTRICTED):
+            apply_values(record, self.referenced(type(record), draft.values))
+        if not DataFilterState.current().admits(record):
+            raise exceptions.AggregateNotFound(f"{entity.__name__} {key} does not exist")
         answer = response.of(record, self.described(entity, criteria), criteria)
         answer.draft = DraftState(
             version=draft.version,
@@ -680,27 +711,31 @@ class EntityReads[T](Feature):
             QueryGetAccount(id="01a1…")               ->  ResponseAccount(account=Account(…))
             QueryGetAccount(id="01a1…", draft=True)   ->  the saved draft, with `draft` state
 
-        1. With `draft` asked, the caller's saved draft of this record, when there is one, is
+        1. The caller's criteria held to the fields it may read (`readable_criteria`).
+        2. With `draft` asked, the caller's saved draft of this record, when there is one, is
            answered instead (`drafted`), over the criteria a stored one would be read by.
-        2. Otherwise a page of one, filtered by the entity's key and read as the entity reads
+        3. Otherwise a page of one, filtered by the entity's key and read as the entity reads
            itself, the caller's criteria replacing it part by part (`by_identity`).
-        Final: an empty page is `AggregateNotFound`; else the record, its page and criteria.
+        Final: an empty page is `AggregateNotFound`; else the record, its page and criteria,
+        what the caller asked and may not read among the drops.
         """
         entity, response = declared_by(type(dto))
-        if dto.draft:
-            draft = self.drafts().read(self.draft_subject(entity, dto.id))
-            if draft is not None:
-                criteria = self.by_identity(
-                    entity, Condition(field=key_of(entity), value=dto.id), 1, dto.criteria
-                )
-                return self.drafted(entity, response, dto.id, draft, criteria)
+        asked, dropped = readable_criteria(entity, dto.criteria)
         criteria = self.by_identity(
-            entity, Condition(field=key_of(entity), value=dto.id), 1, dto.criteria
+            entity, Condition(field=key_of(entity), value=dto.id), 1, asked
         )
-        page = self.reads_from().search(entity, criteria)
-        if not page.items:
-            raise exceptions.AggregateNotFound(f"{entity.__name__} {dto.id} does not exist")
-        return response.of(page.items[0], page, criteria)
+        draft = self.drafts().read(self.draft_subject(entity, dto.id)) if dto.draft else None
+        if draft is not None:
+            answer = self.drafted(entity, response, dto.id, draft, criteria)
+        else:
+            page = self.reads_from().search(entity, criteria)
+            if not page.items:
+                raise exceptions.AggregateNotFound(
+                    f"{entity.__name__} {dto.id} does not exist"
+                )
+            answer = response.of(page.items[0], page, criteria)
+        answer.dropped = [*dropped, *answer.dropped]
+        return answer
 
     def get_many(self, dto: Any) -> Any:
         """The records of `ids`, in that order, each as the entity reads it; the ids with no
@@ -713,22 +748,30 @@ class EntityReads[T](Feature):
         read by the entity's key (`DEFAULT_GET_ID`), not necessarily its identity.
         """
         entity, response = declared_by(type(dto))
+        asked, dropped = readable_criteria(entity, dto.criteria)
         ids = list(dict.fromkeys(dto.ids))
         identity = key_of(entity)
         criteria = self.by_identity(
             entity,
             Condition(field=identity, value=ids, operator=Operator.IN),
             len(ids),
-            dto.criteria,
+            asked,
         )
         page = self.reads_from().search(entity, criteria)
-        return response.of(ids, page, criteria, identity)
+        answer = response.of(ids, page, criteria, identity)
+        answer.dropped = [*dropped, *answer.dropped]
+        return answer
 
     def literal_search(self, dto: Any) -> Any:
-        """The short page a select shows for the literal."""
+        """The short page a select shows for the literal — matched only in the fields the caller
+        may read: what it typed never finds a record by a value it may not see."""
         entity, response = declared_by(type(dto))
-        criteria = matching(entity, dto.text).replaced_by(dto.criteria)
-        return response.of(self.reads_from().search(entity, criteria), criteria)
+        template, _ = readable_criteria(entity, matching(entity, dto.text))
+        asked, dropped = readable_criteria(entity, dto.criteria)
+        criteria = template.replaced_by(asked)
+        answer = response.of(self.reads_from().search(entity, criteria), criteria)
+        answer.dropped = [*dropped, *answer.dropped]
+        return answer
 
     def drafted_page(self, entity: type, criteria: Criteria) -> EntityCollection[Any]:
         """The caller's drafts of `entity` as one page: each as the record it holds, selected
@@ -746,7 +789,9 @@ class EntityReads[T](Feature):
         1. Each subject the caller has a draft of, the most recently saved first — only those
            of this entity, in this bounded context.
            1.1 The record it holds: the stored one, or a blank one under its key, with the
-               draft's values put on it.
+               draft's values put on it — whatever the reader may change: a draft is read here.
+           1.2 Left out when that record is out of the reader's reach (`admits`): a draft
+               shared with others never tells a record their reads hide.
         2. The records selected by the criteria's filter, in memory, as the engine would.
         3. Sorted by each of the criteria's sorts — the last first, so the first one wins.
         4. Cut to the criteria's limit, when it asks for a page.
@@ -755,6 +800,7 @@ class EntityReads[T](Feature):
         """
         drafts = self.drafts()
         prefix = self.draft_subject(entity, "")
+        reach = DataFilterState.current()
         records = []
         for subject in drafts.subjects():
             draft = drafts.read(subject) if subject.startswith(prefix) else None
@@ -763,8 +809,10 @@ class EntityReads[T](Feature):
             key = subject.removeprefix(prefix)
             stored = self.stored(entity, key)
             record = stored if stored is not None else keyed(blank(entity), entity, key)
-            apply_values(record, self.referenced(type(record), draft.values))
-            records.append(record)
+            with FieldAccess.applied(UNRESTRICTED):
+                apply_values(record, self.referenced(type(record), draft.values))
+            if reach.admits(record):
+                records.append(record)
         page = EntityCollection(items=tuple(records)).filtered_by(criteria.expression)
         for sort in reversed(criteria.order):
             page = page.sorted_by(
@@ -801,11 +849,12 @@ class EntityReads[T](Feature):
         through the bus reads. A store that cannot group (`Analyzes`) refuses it.
         """
         entity, response = declared_by(type(dto))
-        criteria = (detail_of(entity) or Criteria()).replaced_by(dto.criteria)
-        if dto.drafts:
-            return response.of(self.drafted_page(entity, criteria), criteria)
+        asked, dropped = readable_criteria(entity, dto.criteria)
+        criteria = (detail_of(entity) or Criteria()).replaced_by(asked)
         repository = self.reads_from()
-        if criteria.grouping.asked:
+        if dto.drafts:
+            answer = response.of(self.drafted_page(entity, criteria), criteria)
+        elif criteria.grouping.asked:
             if not isinstance(repository, Analyzes):
                 raise exceptions.ProgrammingError(
                     f"{type(repository).__name__} cannot group: a store that answers a "
@@ -813,12 +862,14 @@ class EntityReads[T](Feature):
                 )
             answer = response.of(repository.search(entity, criteria), criteria)
             answer.groups = repository.group_by_levels(entity, criteria)
-            return answer
-        if encoding_of(dto, criteria) == PageFormat.PARQUET:
+        elif encoding_of(dto, criteria) == PageFormat.PARQUET:
             from sincpro_framework.data_layer.data_analysis.export import searched_as_parquet
 
-            return searched_as_parquet(self.reads_from(), entity, criteria, response)
-        return response.of(self.reads_from().search(entity, criteria), criteria)
+            return searched_as_parquet(repository, entity, criteria, response)
+        else:
+            answer = response.of(repository.search(entity, criteria), criteria)
+        answer.dropped = [*dropped, *answer.dropped]
+        return answer
 
     def export(self, dto: Any) -> Any:
         """Every record the criteria matches, as the file its format names, streamed a page at a
@@ -830,7 +881,8 @@ class EntityReads[T](Feature):
         from sincpro_framework.data_layer.data_analysis.export import exported
 
         entity, _ = declared_by(type(dto))
-        return exported(self.reads_from(), entity, dto.criteria, dto.format)
+        asked, _ = readable_criteria(entity, dto.criteria)
+        return exported(self.reads_from(), entity, asked, dto.format)
 
     def domain_events(self, dto: Any) -> Any:
         """The record's events, oldest first, each filtered by the record's type and identity.
@@ -844,11 +896,16 @@ class EntityReads[T](Feature):
         1. The event class is what the response holds (`events: list[ProjectEvent]`); one that
            is not a `DomainEvent` is refused.
         2. A blank key is refused: it would read every event about no record.
-        3. The identity the events name: the key itself when the key is the identity, otherwise
-           the identity of the record the key finds (`AggregateNotFound` when none).
+        3. The identity the events name: the key itself when the key is the identity and no
+           filter the execution applied guards the history (`hides_history`); otherwise the
+           identity of the record the key finds within reach, in the trash too
+           (`AggregateNotFound` when none) — a history never tells what its record's reads
+           hide. A record no longer stored is then read with that filter off, or as the system.
         4. `entity_type` is the entity's own name and `entity_id` that identity, and `name` one
            of `names` when any; the caller's criteria is laid over it — its `where` adds, its
            order and page replace.
+        5. Each event as the caller is told it (`told`): what it carries of a field of the
+           record the caller may not read left out.
         Final: the page, answered as the response declares it.
         """
         entity, response = declared_by(type(dto))
@@ -860,13 +917,24 @@ class EntityReads[T](Feature):
                 "every event about no record"
             )
         identity = key
-        if key_of(entity) != identity_name(entity):
+        if key_of(entity) != identity_name(entity) or DataFilterState.current().hides_history(
+            entity
+        ):
+            by_key: Expression = Condition(field=key_of(entity), value=key)
+            if issubclass(entity, ArchivableMixin):
+                live_or_trashed = Any_(
+                    any=[
+                        Condition(field="archived_at", operator=Operator.IS_NULL, value=True),
+                        Condition(
+                            field="archived_at", operator=Operator.IS_NULL, value=False
+                        ),
+                    ]
+                )
+                by_key = All(all=[by_key, live_or_trashed])
             found = self.reads_from().search(
                 entity,
                 Criteria(
-                    selection=Condition(field=key_of(entity), value=key),
-                    pagination=Pagination(limit=1),
-                    count=CountMode.NONE,
+                    selection=by_key, pagination=Pagination(limit=1), count=CountMode.NONE
                 ),
             )
             if not found.items:
@@ -879,7 +947,14 @@ class EntityReads[T](Feature):
                 where, Condition(field="name", value=cast(Any, wanted), operator=Operator.IN)
             )
         criteria = Criteria(selection=where, order=Sort.parse("id")).replaced_by(dto.criteria)
-        return response.of(self.reads_from().search(events, criteria), criteria)
+        page = self.reads_from().search(events, criteria)
+        unreadable = FieldAccess.current().unreadable(entity)
+        if unreadable:
+            display = model_of(entity).presented.display
+            page = dataclasses.replace(
+                page, items=tuple(told(one, unreadable, display) for one in page.items)
+            )
+        return response.of(page, criteria)
 
     def preview(self, dto: Any) -> Any:
         """What the record becomes with the form's values, computed over a record nobody saves.
@@ -1154,14 +1229,18 @@ def dumped(record: Any) -> dict[str, Any]:
 
         Invoice(number="F-1", lines=<not resolved>)   ->  {"number": "F-1", ...}   no "lines"
 
-    1. Each annotated field, read; a `RelationNotResolved` skips it.
+    1. Each annotated field the execution in play may read (`FieldAccess`), read; a
+       `RelationNotResolved` skips it.
     2. A collection written as the list of its records.
     Final: dumped as JSON through the field's own adapter, inside `writing_out()` so nested
     records do not try to resolve what nobody loaded.
     """
     annotations = model_of(type(record)).annotations
+    unreadable = FieldAccess.current().unreadable(type(record))
     written: dict[str, Any] = {}
     for name, annotation in annotations.items():
+        if name in unreadable:
+            continue
         try:
             value = getattr(record, name)
         except exceptions.RelationNotResolved:

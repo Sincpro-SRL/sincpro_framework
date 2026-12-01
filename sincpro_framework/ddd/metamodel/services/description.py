@@ -307,7 +307,7 @@ def described(model: Model, facts: StoreFacts) -> Meta:
         detail=presented.detail,
         fields=fields,
         name=MultiLanguage(dict(model.title)),
-    )
+    ).of_entity(model.entity)
     return (
         described_meta.with_related(facts.related)
         if facts.related is not None

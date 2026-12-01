@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable
 from typing import Protocol
 from weakref import WeakKeyDictionary, WeakValueDictionary
 
+from sincpro_framework.auth.access_control.domain.data_access import FieldRule, RecordRule
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.events import EventPublisher
 from sincpro_framework.auth.common.domain.permissions import (
@@ -109,6 +110,10 @@ class Access(Protocol):
     publisher: EventPublisher | None
     checks: list[Rule]
     """What `every_call` registered."""
+    record_rules: dict[type, list[RecordRule]]
+    """Which records of each aggregate a caller reads and writes — `record_rule`."""
+    field_rules: dict[type, list[FieldRule]]
+    """Which fields of each aggregate a caller reads and changes — `field_rule`."""
 
     @property
     def needs_body(self) -> bool:

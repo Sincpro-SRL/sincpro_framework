@@ -88,6 +88,13 @@ class DataFilter:
     """Whether a record saved or removed outside the filter is refused — `False` for a default
     view (what is shown), `True` for an isolation (what may be touched)."""
 
+    guards_history: bool = False
+    """Whether a record's history (`DomainEvents`) is read only once the record is found within
+    the filter's reach — `True` for a filter its events cannot answer for, one that filters by a
+    field of the record no event carries (auth's record rules). `False` reads a history by the
+    record's identity, narrowed by what filters the events themselves (a tenant's events carry
+    the tenant)."""
+
     @property
     def key(self) -> str:
         """The name it is turned off by."""
@@ -185,6 +192,36 @@ class DataFilterState:
         return DataFilterState(
             tuple(one for one in self.applied if one.key not in off), self.disabled | off
         )
+
+    def hides_history(self, aggregate: type) -> bool:
+        """Whether a filter the execution applied that guards history (`guards_history`) adds to
+        a read of `aggregate` — what a read of a record's history asks before it trusts the
+        record's identity alone.
+
+            with DataFilters.applied(RecordRules(...)):        # a seller, own orders
+                DataFilterState.current().hides_history(Order)   ->  True
+        """
+        for one in self.applied:
+            if not one.guards_history:
+                continue
+            added = one.criteria(aggregate)
+            if added is not None and added.expression is not None:
+                return True
+        return False
+
+    def admits(self, record: Any) -> bool:
+        """Whether every filter the execution applied lets a read hand `record` back — what a
+        record no store answered asks: one built from a draft.
+
+            with DataFilters.applied(RecordRules(...)):        # a seller, own orders
+                DataFilterState.current().admits(Order(seller_id="user:bea"))   ->  False
+        """
+        expression: Expression | None = None
+        for one in self.applied:
+            added = one.criteria(type(record))
+            if added is not None and added.expression is not None:
+                expression = Node.combined(expression, added.expression)
+        return holds_for(record, expression)
 
 
 def _resolved(expression: Expression | None) -> Expression | None:
@@ -386,6 +423,20 @@ class DataFilters:
         the hooks of a save run, so they read the record as it will be stored."""
         for one in self.active():
             one.stamp(record)
+
+    def check_replaced(self, record: Any, held: Any) -> None:
+        """Refuses `record` when it would replace `held` — what a store holds under its identity
+        and no read of this execution handed back: a record created under an identity another
+        caller's record already has, a copy saved over the stored one —, when a filter that
+        guards writes leaves `held` out. A write never reaches, as it was stored, a record its
+        reader could not see.
+
+        Context: the refusal is the filter's for `record`, judged by what the written record
+        says — never by `held`, so nothing stored is told.
+        """
+        for one in self.active():
+            if one.guards_writes and not holds_for(held, _write_expression(one, type(held))):
+                raise one.refusal(record)
 
     def check_write(
         self, record: Any, is_new: bool, stored: Mapping[str, Any] | None = None

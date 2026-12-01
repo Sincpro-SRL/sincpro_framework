@@ -258,3 +258,9 @@ class AccessDescription(DataTransferObject):
     """Each use case of the guarded buses, by its DTO's name: what it declared, or `open`."""
     hooks: dict[str, str]
     """Each hook of the guarded collections that declared something, by its name."""
+    record_rules: dict[str, list[str]] = {}
+    """Each aggregate with record rules, by name: each rule — its name, and what grants it, or
+    that every caller is held to it."""
+    field_rules: dict[str, dict[str, str]] = {}
+    """Each aggregate with field rules, by name: each field, with what reading and changing it
+    take."""

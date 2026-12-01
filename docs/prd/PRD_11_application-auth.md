@@ -388,8 +388,9 @@ stays out of the `Identity`, resolved from the tenant by the adapter that alread
 2. **Odoo as the identity provider** — should the Odoo SDKs issue OIDC tokens for Odoo users?
 3. **The JWT library of the `[jwt]` extra** — PyJWT, decided in PRD_34: it signs and verifies the
    asymmetric signatures; the claims are checked by the framework's own code.
-4. **Reads filtered by default** — should a repository apply `scope_of` by itself while an identity
-   is in play, or stay explicit as in phase 1?
+4. **Reads filtered by default** — decided in #305: the guard applies a provider's `scope()` and
+   the record rules to every read of a guarded call, as a data filter; `scope_of` answers the
+   same for a read by hand ([auth](../auth/README.md#the-data-a-caller-may-touch-record-rules-and-field-rules)).
 
 ## Phases
 
@@ -419,5 +420,6 @@ stays out of the `Identity`, resolved from the tenant by the adapter that alread
    extras run.
 3. `JwtProvider` behind `[jwt]` — JWKS cached, refetched on an unknown `kid`; revocation by a deny
    list in `KeyValueStore` or introspection, cached; MCP's OAuth metadata.
-4. Reads filtered by `scope_of` where the project asks for it, per decision 4.
+4. **Built.** Reads filtered on every guarded call — a provider's `scope()` and the record rules —,
+   and fields by permission, per decision 4 (#305).
 5. An Odoo SDK provider: `res.groups` as permissions, the session cookie, API keys.

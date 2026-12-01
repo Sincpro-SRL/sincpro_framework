@@ -26,6 +26,7 @@ Read in this order:
 | [Edits](edits.md) | The life of a form in one command: `Edit` saves the caller's draft, saves the record or discards the draft; `Get(draft=True)` / `Search(drafts=True)` find it after the client lost its state; creating and updating, two tabs, someone who saved meanwhile |
 | [Importing](importing.md) | Records of one entity from CSV, JSON or an Excel sheet, saved as a save saves them: references by natural key, external key (`@key`, kept in `ExternalKey`) or identity; children from the rows below; one unit of work, every invalid cell named; a dry run |
 | [Drafts](../core/drafts.md) | What a form holds between requests — stored by the context, by user or session, where it stores everything (memory or Redis); optimistic versions, a TTL, `refuse_stale` before activating |
+| [Field access](field-access.md) | The fields an execution may not read, nor change: left out of answers, previews and exports, a filter on them dropped, an order refused, a change refused — the column half of [data filters](data-filters.md), applied by auth's field rules |
 | [Relations](relations.md) | The paper: the model, the precedence, the resolution algorithm per kind, cost, and how to add a new way to resolve |
 | [Transactions](transactions.md) | The unit of work and its options, locks, what the engine refuses and `retrying`, `after_commit`, `upsert` and writes by criteria — runnable |
 | [Lifecycle](lifecycle.md) | What runs when something is written, and who each layer reaches |

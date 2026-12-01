@@ -3,7 +3,9 @@
 A data filter is what EF Core calls a *global query filter*, ABP a *data filter* and Hibernate
 `@Filter`: a condition the store adds to every read of the aggregates it applies to, read when
 the statement runs, and checked against every record written. It knows nothing of tenants,
-owners or states; tenancy is one filter, a row-level access rule another.
+owners or states; tenancy is one filter, auth's record rules another
+([auth](../auth/README.md#the-data-a-caller-may-touch-record-rules-and-field-rules)). Its column
+half is the [field access](field-access.md): the fields an execution may not read, nor change.
 
 ## What it is
 
@@ -26,6 +28,7 @@ class OnlyPublished(DataFilter):
 | `criteria(aggregate)` | what every read of `aggregate` adds — `None` when it does not apply; read per statement, so a `FromContext` value or `use_context()` is the request's own |
 | `stamp(record)` | fills what a new record leaves empty, before the write is checked |
 | `guards_writes` | `True` (the default): a record saved or removed outside is refused — an isolation; `False`: a default view |
+| `guards_history` | `False` (the default): a record's history is read by its identity, narrowed by what filters the events themselves; `True`: the record is found within reach first, archived too — for a filter no event answers for (auth's record rules) |
 | `refusal(record)` | what that refusal raises — `ProgrammingError` by default; tenancy answers *not found* |
 | `write_criteria(aggregate)` | what a record written must answer and what a write by criteria reaches — `criteria` by default; narrower for a filter that reads wider than it lets write (a catalog every tenant reads and none writes) |
 | `immutable(aggregate)` | the fields a stored record keeps — none by default; tenancy answers the tenant field |
@@ -74,6 +77,13 @@ and the one it names are written in either order, and a refusal leaves the commi
 store in memory judges a write outside a unit of work at once, its own batch counting as held. The fingerprint of a read — what a query cache keys by — includes the
 filters with the request's values.
 
+A record's history (`DomainEvents`) is read where the record is: when a filter the execution
+applied guards history and narrows the aggregate (`DataFilterState.hides_history`), the record
+is found within reach — in the trash too — before its events are read: a history never tells
+what its record's reads hide. A record no longer stored is then read with that filter off, or as
+the system. A record no store answered — one built from a draft — is handed back only when the
+filters the execution applied admit it (`DataFilterState.admits`).
+
 ## Edges
 
 What SQLAlchemy never sees as ORM is not filtered: `text()`, a Core statement on a `Table`,
@@ -85,7 +95,10 @@ An upsert is bounded by what the active filters let write: a key held outside is
 taken. A filter naming a field the aggregate cannot answer is refused (`ProgrammingError`) rather
 than dropped — a filter silently left out reads wide. The store in memory hands back the record it
 holds, so it knows what a record had only when a copy is saved over it — the way a stale write
-is exercised against it.
+is exercised against it. A record saved or removed over one it holds under the same identity,
+which the filters that guard writes leave out — a record created under the identity of another
+caller's — is refused with the filter's refusal of the record written, never of the one held:
+the database's unique key refuses it there, and nothing stored is told.
 
 ## Why both
 

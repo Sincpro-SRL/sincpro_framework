@@ -11,11 +11,17 @@ for anyone, entered from outside or nested. The `every_call` checks of the `Acce
 every use case, declared or open — the project's own interceptor, in the guard's place.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
+from contextlib import ExitStack, contextmanager
 from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
 
 from sincpro_framework.auth.access_control.domain.access import Access
+from sincpro_framework.auth.access_control.services.data_access import (
+    FieldRules,
+    RecordRules,
+    scopes,
+)
 from sincpro_framework.auth.access_control.services.decisions import Decisions
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.identity import Identity, IdentityKind
@@ -34,6 +40,8 @@ from sincpro_framework.context import (
     said_by_caller,
     use_context,
 )
+from sincpro_framework.ddd.field_access import FieldAccess
+from sincpro_framework.ddd.repositories.data_filters import DataFilters
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
@@ -197,6 +205,22 @@ class BusGuard:
         found = next(self._refusals(command, identity, dto, context), None)
         return None if found is None else found[0]
 
+    @contextmanager
+    def _data_access(self, identity: Identity) -> Generator[None]:
+        """The records and fields `identity` may touch, applied to the call: the record rules —
+        and what a provider's `scope()` narrows — as a data filter, the field rules as a field
+        access; nothing when nothing is declared."""
+        with ExitStack() as applied:
+            if self.access.record_rules or any(scopes(one) for one in self.access.providers):
+                applied.enter_context(
+                    DataFilters.applied(RecordRules(self.access, self.decisions))
+                )
+            if self.access.field_rules:
+                applied.enter_context(
+                    FieldAccess.applied(FieldRules(self.access, self.decisions, identity))
+                )
+            yield
+
     def __call__(self, dto: Any, call_next: Callable[[Any], Any]) -> Any:
         """Decide whether the identity in play may run the use case `dto` enters, and run it.
 
@@ -207,7 +231,8 @@ class BusGuard:
         2. Disabled: it runs.
         3. The first refusal (`_refusals`): skipped (`None`) when its declaration said
            `WhenDenied.SKIP`, else raised.
-        Final: it runs, this `AccessControl` in play.
+        Final: it runs, this `AccessControl` in play, with the records and fields the identity
+        may touch applied (`_data_access`).
         """
         identity = current_identity()
         context = use_context()
@@ -220,7 +245,7 @@ class BusGuard:
         if found is not None:
             _reject(self.decisions, found[0], found[1], identity, command.__name__)
             return None
-        with as_access_control(self.access):
+        with as_access_control(self.access), self._data_access(identity):
             return call_next(dto)
 
 
