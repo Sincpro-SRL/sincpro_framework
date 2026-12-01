@@ -372,7 +372,7 @@ def stored_by_an_extension(entity: type, field: str) -> Any:
 def _in_play(column: Any, held: Any) -> ColumnElement[Any]:
     """A value per tenant as SQL reads it: the tenant in play's — its default (`@default`) where it holds
     none, or with no tenant in play — cast to what each tenant's value is, so it is compared and
-    ordered as one on every engine (SQLite's `json_extract` answers a decimal kept as JSON text
+    ordered as one on every engine (SQLite's `json_extract` answers a decimal stored as JSON text
     as text, which no number compares with).
 
         in      Product.cost (ByTenant[Decimal]), acme in play

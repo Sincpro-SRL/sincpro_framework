@@ -663,7 +663,7 @@ class TokenIssuer:
     def revoke_subject(self, subject: str, tenant: str | None = None) -> None:
         """ "Sign out everywhere": every token of `subject` issued until now is refused — a
         password changed, an account disabled. With `tenant`, only the sessions working in it
-        end — a member taken out of one company keeps its others; each `SignedOut`.
+        end — a member taken out of one company stays signed in to its others; each `SignedOut`.
 
         1. With `tenant`: each session whose newest token is of that tenant ended, and nothing
            else.

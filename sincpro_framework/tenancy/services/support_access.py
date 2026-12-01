@@ -27,7 +27,7 @@ def _support_and_subject(resolution: Resolution) -> tuple[SupportAccesses, str]:
     `TenantNotAllowed` for a caller nobody knows."""
     if resolution.support is None:
         raise exceptions.ProgrammingError(
-            "support accesses are kept somewhere — Tenancy(support=SupportAccesses(...))"
+            "support accesses are stored somewhere — Tenancy(support=SupportAccesses(...))"
         )
     subject = use_context().get(ContextKey.USER_ID)
     if not subject:

@@ -340,11 +340,11 @@ def _read(record: Any, name: str, annotation: Any, value: Any) -> Any:
     per_tenant = by_tenant_value(annotation)
     if per_tenant is not None:
         held = getattr(record, name, None)
-        kept = (
+        merged = (
             ByTenant(held.values, held.default) if isinstance(held, ByTenant) else ByTenant()
         )
-        kept.set(_read(record, name, per_tenant | None, value))
-        return kept
+        merged.set(_read(record, name, per_tenant | None, value))
+        return merged
     base = without_optional(annotation)
     kind, many = records_class(base)
     if many and kind is not None and _is_record_class(kind):

@@ -15,7 +15,7 @@ tenant in play.
 Context: the tenant in play is the execution's active one (`ContextKey.TENANT_ID`). What a use
 case answers is that tenant's value — `"10.50"` — never another company's, and what a form sends
 sets it alone (`Edit`). Criteria filter and order by it, in memory and in SQL. What a store
-keeps is every tenant's value, and the default under `@default`: the stored form, which a store
+holds is every tenant's value, and the default under `@default`: the stored form, which a store
 asks for by serializing with `STORED` in the context.
 """
 
