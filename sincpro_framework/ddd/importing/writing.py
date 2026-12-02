@@ -18,7 +18,9 @@ other reads:
    import would refuse the first and compute the others again.
 3. A key to another record is written as that record's natural key (`DEFAULT_GET_ID`) — `BO`,
    not `0192…` —, each looked up once per export (`find_names`); a many-to-many as its keys,
-   separated by commas.
+   separated by commas. A key to another bounded context's record (a `Reference`) is written as
+   the identity it holds: that record is not in this context's store, and the import carries it
+   back as written.
 4. A child's key to the record that holds it is left out: the row already says whose it is.
 5. A value one cell cannot hold — a list, a value object — is written as its JSON, which the
    import reads back.
@@ -182,7 +184,12 @@ def _wanted(
     """The identities `record` names through a key column and nobody has looked up yet."""
     for column in columns:
         slot = column.slot
-        if slot is None or slot.target is None or slot.holds not in (Holds.KEY, Holds.KEYS):
+        if (
+            slot is None
+            or slot.target is None
+            or slot.bounded_context
+            or slot.holds not in (Holds.KEY, Holds.KEYS)
+        ):
             continue
         value = getattr(record, column.name)
         held = value if slot.holds == Holds.KEYS else [value]
@@ -240,12 +247,17 @@ def written(value: Any) -> Any:
 
 def _cell(column: Column, record: Any, names: Mapping[type, Mapping[str, str]]) -> Any:
     """What one column holds for `record`. A key whose record was not found is written as the
-    identity itself, so importing it again says which one is missing."""
+    identity itself, so importing it again says which one is missing; another bounded context's
+    as the value it holds, never looked up."""
     value = getattr(record, column.name)
     slot = column.slot
     if slot is None:
         return str(value)
-    if slot.target is None or slot.holds == Holds.VALUE:
+    if (
+        slot.target is None
+        or slot.holds == Holds.VALUE
+        or (slot.bounded_context and slot.holds == Holds.KEY)
+    ):
         return written(value)
     known = names.get(slot.target, {})
     match slot.holds:

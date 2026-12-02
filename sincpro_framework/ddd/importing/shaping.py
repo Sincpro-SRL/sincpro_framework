@@ -8,9 +8,11 @@ its field reads, and each record it names marked to be looked up.
 Context: a file names another record the three ways a person can — by its natural key
 (`DEFAULT_GET_ID`), by the name another system gives it (`{"@key": …}`), or by its identity
 (`{"id": …}`) — and which record that is, is only known once the store is asked. A `Lookup`
-holds the question until `resolve` answers it with an identity. Everything else is left for
-`apply_values`, which reads each value as its field's type exactly as a form's. What each field
-holds is worked out once per entity (`slots_of`), not once per row.
+holds the question until `resolve` answers it with an identity. A record of another bounded
+context (a `Reference`) is not in this context's store: the file names it by its identity, which
+is carried as written, never looked up. Everything else is left for `apply_values`, which reads
+each value as its field's type exactly as a form's. What each field holds is worked out once per
+entity (`slots_of`), not once per row.
 """
 
 import dataclasses
@@ -26,7 +28,7 @@ from typing import Any, get_origin
 from pydantic import BaseModel
 
 from sincpro_framework.ddd import exceptions
-from sincpro_framework.ddd.entity import Entity, entity_id
+from sincpro_framework.ddd.entity import Entity, Reference, entity_id
 from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.entity_meta import records_class, without_optional
 from sincpro_framework.ddd.entity.relations import relation_attribute
@@ -41,6 +43,10 @@ NUMBERS = (int, float, Decimal)
 
 STRUCTURES = (list, dict, set, tuple, frozenset)
 """The collections a field may hold, which a cell writes as JSON."""
+
+IDENTITY = "id"
+"""The name a file gives the identity of another bounded context's record (`{"id": …}`): the
+identity an `Entity` declares, since that record's class is not known here."""
 
 
 class Holds(StrEnum):
@@ -67,6 +73,12 @@ class Slot:
     """The annotation without its `| None`: what a cell is made into."""
     target: type | None = None
     """The entity a key, a record or the records name."""
+    bounded_context: str = ""
+    """The bounded context that owns the records a key names, when it is another — the key's
+    entity is a `Reference` —: the key is carried as the file writes it, never looked up."""
+    empty: Any = None
+    """What a blank cell writes: an empty text in a field that holds a text and is never
+    `None`, `None` in any other."""
     by_id: bool = False
     """The records are named by id — a many-to-many the store manages —, never owned."""
     structured: bool = False
@@ -103,8 +115,15 @@ def slots_of(entity: type) -> dict[str, Slot]:
         key = entity_id.key_of(annotation)
         kind, many = records_class(annotation)
         if key is not None and key.entity is not None:
+            text = key.held is str and without_optional(annotation) is annotation
             slots[name] = Slot(
-                Holds.KEYS if key.many else Holds.KEY, annotation, target=key.entity
+                Holds.KEYS if key.many else Holds.KEY,
+                annotation,
+                target=key.entity,
+                bounded_context=(
+                    key.entity.bounded_context if issubclass(key.entity, Reference) else ""
+                ),
+                empty=[] if key.many else "" if text else None,
             )
         elif isinstance(kind, type) and issubclass(kind, Entity):
             attribute = relation_attribute(entity, name)
@@ -121,7 +140,13 @@ def slots_of(entity: type) -> dict[str, Slot]:
                     or dataclasses.is_dataclass(base)
                 )
             )
-            slots[name] = Slot(Holds.VALUE, annotation, base=base, structured=structured)
+            slots[name] = Slot(
+                Holds.VALUE,
+                annotation,
+                base=base,
+                structured=structured,
+                empty="" if annotation is str else None,
+            )
     return slots
 
 
@@ -168,13 +193,32 @@ def unknown_names(entity: type, values: Mapping[str, Any], path: str = "") -> se
     return unknown
 
 
+def _carried(kind: type[Reference], value: Any, path: tuple[str | int, ...]) -> Any:
+    """The identity of another bounded context's record, as the cell writes it — alone
+    (`"0192…"`) or named (`{"id": "0192…"}`) —, for its field's type to read: this context
+    carries the key and cannot look the record up, so any other key is refused at its cell."""
+    if not isinstance(value, Mapping):
+        return value
+    named = [name for name in value if not is_blank(value[name])]
+    if named == [IDENTITY]:
+        return value[IDENTITY]
+    raise exceptions.InvalidValue(
+        f"a {kind.__name__} belongs to the {kind.bounded_context} bounded context: name it by "
+        f"its {IDENTITY}, not by {', '.join(named) or 'nothing'}",
+        path,
+    )
+
+
 def _lookup(
     kind: type, value: Any, path: tuple[str | int, ...], record: bool = False
-) -> Lookup | None:
+) -> Lookup | Any:
     """The record a cell names: by the natural key of `kind` (`"BO"`), its external key
-    (`{"@key": "base.bo"}`) or its identity (`{"id": "0192…"}`); `None` for a blank cell."""
+    (`{"@key": "base.bo"}`) or its identity (`{"id": "0192…"}`); another bounded context's by
+    its identity alone, carried as written (`_carried`); `None` for a blank cell."""
     if is_blank(value):
         return None
+    if issubclass(kind, Reference):
+        return _carried(kind, value, path)
     natural, identity = key_of(kind), identity_name(kind)
     if not isinstance(value, Mapping):
         return Lookup(kind, natural, str(value), path, record)
@@ -190,7 +234,7 @@ def _lookup(
 
 def _lookups(
     kind: type, value: Any, path: tuple[str | int, ...], record: bool = False
-) -> list[Lookup]:
+) -> list[Lookup | Any]:
     """The records a cell names: a list, or one text with several keys separated by commas
     (`"vip,retail"`, `{"@key": "vip,retail"}`)."""
     if isinstance(value, list):
@@ -213,14 +257,14 @@ def _lookups(
 def _scalar(slot: Slot, value: Any, decimal: str) -> Any:
     """A cell made what its field reads, the rest left for the field's type to read.
 
-    1. A blank cell clears the field: an empty text for a text, `None` for anything else.
+    1. A blank cell clears the field (`Slot.empty`).
     2. A number in a text field is its text — Excel holds `1020304050` as a number.
     3. A moment in a date field is its day — Excel holds a date as a moment.
     4. A decimal comma is read as a point, the point as the thousands' separator.
     5. A text in a field holding a structure is read as its JSON, when it is JSON.
     """
     if is_blank(value):
-        return "" if slot.annotation is str else None
+        return slot.empty
     base = slot.base
     if base is str and isinstance(value, (int, float)) and not isinstance(value, bool):
         return str(int(value)) if float(value).is_integer() else str(value)
@@ -250,9 +294,13 @@ def shaped(
             ->  {"lines": [{"product_id": Lookup(Product, "code", "SKU-7"), "quantity": "2"}]}
         shaped(Ticket, {"labels": "vip,retail"})
             ->  {"labels": [Lookup(Label, "name", "vip"), Lookup(Label, "name", "retail")]}
+        shaped(Payment, {"member_id": {"id": "0192…"}})     # EntityID[Member], a Reference
+            ->  {"member_id": "0192…"}
 
     1. A name that is not a field of `entity` is left out (`unknown_names` says which).
-    2. A key to another entity (`EntityID[Country]`, `list[EntityID[Label]]`) is looked up.
+    2. A key to another entity (`EntityID[Country]`, `list[EntityID[Label]]`) is looked up; one
+       to another bounded context's (`EntityID[Member]`, a `Reference`) is carried as written; a
+       blank cell clears it (`Slot.empty`).
     3. Records of another entity are looked up when the store names them by id (a many-to-many)
        or the cell names one by a key alone; otherwise each is a child the record owns, read as
        a record of its own.
@@ -269,7 +317,7 @@ def shaped(
         target: type = slot.target or entity
         match slot.holds:
             case Holds.KEY:
-                out[name] = _lookup(target, value, here)
+                out[name] = slot.empty if is_blank(value) else _lookup(target, value, here)
             case Holds.KEYS:
                 out[name] = _lookups(target, value, here)
             case Holds.RECORDS:

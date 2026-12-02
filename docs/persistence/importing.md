@@ -83,6 +83,7 @@ fields:
 | `id` | this record's identity, a UUID v7 | `01a0fb9a7e01…` |
 | `lines/product_id`, `lines/quantity` | a child of the record; a row whose own cells are blank continues the record above it | `SKU-7`, `2` |
 | `labels`, `labels/@key` | a many-to-many: the records it names, several in one cell separated by commas | `vip,retail` |
+| `member_id`, `member_id/id` | a record of another bounded context (a key to a `Reference`): its identity, carried as written ([below](#a-record-of-another-bounded-context)) | `01a0fb9a7e01…` |
 
 `/` walks from a field into the record it names; `@key` is that record's external key, which lives
 beside the record ([below](#naming-a-record-from-outside)).
@@ -151,6 +152,45 @@ ordering by id is ordering by time, `moment_of` reads it — and a derived one w
 and the identity would hang on a name another system owns: the day it corrects that name, every
 foreign key would have to change. Odoo does the same: an external id is a row of `ir.model.data`
 that points at the record, never the record's id.
+
+### A record of another bounded context
+
+A key to a `Reference` — `member_id: EntityID[Member]`, where `class Member(Reference,
+bounded_context="members")` — names a record this context does not store, so the import cannot
+look it up: it **carries the identity the file writes**, alone (`01a0…`, a list `01a0…,01a1…`) or
+named (`{"id": "01a0…"}`, the header `member_id/id`).
+
+- **The field's type reads it**, as a form's: an `EntityID` takes a UUID v7, an
+  `EntityKey[Member, int]` a whole number, an `EntityKey[Member]` any text. A cell it does not read
+  is refused at its cell.
+- **A key that needs a lookup is refused at its cell** — a natural key (`{"document": "100"}`) or
+  `@key` —, naming the bounded context the record belongs to: the external keys and the natural
+  keys are that context's. With `skip_invalid=True` the rest of the file is written.
+- **That the record exists is the store's to judge**: a foreign key, when the contexts share a
+  database. Nothing else is asked.
+- **The export writes the identity it holds**, so the file comes back as it went.
+
+Demo data across contexts follows from it: each context's file carries the identities it gives its
+records, and the files are imported in the order the contexts depend on each other — the owner
+first.
+
+```csv
+id,document,name
+01a0fb9a7e017c3d9a5b2f4e6c8d0a1b,100,Ana
+```
+
+```csv
+member_id,amount
+01a0fb9a7e017c3d9a5b2f4e6c8d0a1b,150
+```
+
+```python
+members(CommandImportMembers(content=members_csv, format=ImportFormat.CSV), ResponseImport)
+payments(CommandImportPayments(content=payments_csv, format=ImportFormat.CSV), ResponseImport)
+```
+
+Importing both again updates the same records (`CREATE_OR_UPDATE`); `dry_run=True` judges a file
+first.
 
 ### `ExternalKey`: one table per bounded context
 
@@ -310,6 +350,7 @@ What it writes, column by column:
 | a field | its value as a cell shows it — in Excel a day is a date cell, a number a number |
 | `country_id` | the natural key of the record it names (`BO`), each looked up once per export |
 | `labels` | a many-to-many: the keys of its records, comma-separated |
+| `member_id` | a key to another bounded context's record (a `Reference`): the identity it holds, never looked up |
 | `lines/id`, `lines/…` | the children, the first beside its record, the rest in the rows below |
 | a list, a value object | its JSON, which the import reads back into the field |
 
