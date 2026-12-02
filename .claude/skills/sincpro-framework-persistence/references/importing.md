@@ -21,6 +21,11 @@ sales(CommandImportPartners(content=data, format=ImportFormat.CSV), ResponseImpo
 # -> ResponseImport(created=…, updated=…, unchanged=…, skipped=[FieldError…])
 ```
 
+`Import.content` is bytes: the bus only (console, demo loader, tests). **Over REST/MCP use
+`ImportUpload[Partner, ResponseImport]`** — same options, `upload: str` (a publication id the
+client `PUT` the file with, `then=Grant(READ)`), read from the dependency named `storage`
+(`ObjectStorage`); a dry run checks the id, the import redeems it. Never base64 in a DTO.
+
 ## 2. How the file names records
 
 | Header | Means |
@@ -30,11 +35,23 @@ sales(CommandImportPartners(content=data, format=ImportFormat.CSV), ResponseImpo
 | `country_id/@key` | the Country whose external key is this, in the import's `origin` |
 | `@key` / `id` | this record's own external key / identity |
 | `lines/quantity` | a child; a row with blank own cells continues the record above (one level in flat files; JSON nests any depth) |
-| `labels` | a many-to-many: several keys in one cell, comma-separated |
+| `lines/id`, `lines/@key` | which stored child the line is; no key → its natural key, else its position |
+| `labels` | a many-to-many: several keys in one cell, comma-separated, or a JSON list when a key holds a comma |
 | `member_id`, `member_id/id` | a key to another bounded context (`EntityID[Member]`, `Member` a `Reference`): its identity, carried as written, read by the field's type |
 
 A reference names a record **stored, or earlier in the file**. JSON names one by `"BO"`,
 `{"code": "BO"}`, `{"@key": …}` or `{"id": …}`.
+
+An `id` is a UUID v7 in any spelling, or the text the project gave a fixed record
+(`Organo(id="DIRECTORIO")`): created under it, and found by it from a key (`EntityKey[Organo]`).
+A blank cell, `[]` or `{}` writes `""`, `[]`, `{}` in a field that is never `None`; `None` in an
+optional one. A field the file does not give keeps its default or what a `@compute`/save hook
+writes; a `NOT NULL` the store still refuses fails at its row (the dry run cannot see it).
+
+**Children of a stored record** are matched, not rebuilt: by `id`, by `@key` (stored per child),
+by the child's natural key, else by position in creation order — the same file twice is
+`unchanged`, ids kept. A child the file no longer writes is dropped: the relation's `orphans`
+must say what that does. Name a child by a key when other records point at it.
 
 A record of **another bounded context** (a key to a `Reference`) is never looked up: the file
 names it by its identity (`"01a0…"` or `{"id": "01a0…"}`); a natural key or `@key` is refused at
@@ -57,9 +74,16 @@ the identity from the outside key** (no `uuid5`): `EntityID` is a UUID v7 and a 
 - One unit of work. `skip_invalid=False` (default): an invalid record refuses the whole file with
   `ImportRefused` (422), every failure a `FieldError` pointing at its cell
   (`#/content/12/country_id`). `skip_invalid=True`: invalid records go to `skipped`, the rest is
-  written.
+  written. A `DomainError` from a rule and a refusal of the store (unique, FK, NOT NULL) are the
+  record's, at its row: a batch that cannot be written whole is written again a record at a time,
+  each in a savepoint (`write_each`). `TransactionConflict` is raised, to run the unit again.
 - `dry_run=True` judges the whole file and answers a `Preview` (or refuses the same way).
 - `mode=ImportMode.CREATE` / `UPDATE` refuses what exists / what does not.
+- A cell is read as a person writes it: an enum member by value, name or label (any language);
+  `date_format="%d/%m/%Y"`; `booleans={"sí": True}`; a CSV not in UTF-8 read as Windows-1252
+  unless `encoding=` names one.
+- A header is matched to its field by name or label (any language), case and accents aside —
+  `RAZON SOCIAL`, `C.I.`, `Lines/Product Id`; `columns=` renames what labels do not cover.
 - Not restrictive by default: a column that names no field is left out and listed in `ignored`; a
   key repeated in the file updates the record above (Odoo's rule); a record naming one left out is
   left out too, so nothing dangles.

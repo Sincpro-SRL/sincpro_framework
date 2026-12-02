@@ -59,3 +59,24 @@ def began(session: Session, transaction: Transaction) -> None:
             f"timeout={transaction.timeout} is not honoured on {dialect}: "
             "the statements of this unit of work run unbounded"
         )
+
+
+def begun_before_a_savepoint(session: Session) -> None:
+    """Context: Python's `sqlite3` begins a transaction only before a statement that writes, so
+    a `SAVEPOINT` written first would begin it itself, and its `RELEASE` would commit it. On
+    SQLite through `sqlite3`, the transaction is begun on the driver first — with the
+    `isolation_level` the driver holds, `DEFERRED`, `IMMEDIATE` or `EXCLUSIVE` — as its next
+    write would begin it; any other engine or driver, or a transaction already begun, is left
+    as it is.
+
+        with store.context() as unit:
+            unit.search(...)                    a read: the driver begins nothing
+            with unit.savepoint(): unit.save(note)
+            raise ...                           ->  the note is undone with the unit
+    """
+    connection = session.connection()
+    if connection.dialect.name != "sqlite" or connection.dialect.driver != "pysqlite":
+        return
+    driver = connection.connection.driver_connection
+    if driver is not None and not driver.in_transaction:
+        driver.execute(f"BEGIN {driver.isolation_level or ''}".strip())

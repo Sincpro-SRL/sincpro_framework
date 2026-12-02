@@ -25,6 +25,7 @@ under two seconds here.
 
 from itertools import batched
 from typing import Any
+from weakref import WeakSet
 
 from sqlalchemy import event, select, tuple_
 from sqlalchemy.orm import InstanceState, Mapper, Session, attributes, load_only, sessionmaker
@@ -38,8 +39,10 @@ CHUNK = 1000
 
 def _noted(session: Session, _context: Any) -> None:
     """The `after_flush` hook: what this flush wrote, noted for the commit. A record the flush
-    left alone is noted too — nothing expired on it, so the commit reads nothing for it."""
-    written: set[InstanceState] = session.info.setdefault(WRITTEN, set())
+    left alone is noted too — nothing expired on it, so the commit reads nothing for it. Noted
+    weakly: a record nobody holds any more is nobody's to read, and a long unit of work (an
+    import of 100k rows) holds only the records still in play."""
+    written: WeakSet[InstanceState] = session.info.setdefault(WRITTEN, WeakSet())
     written.update(attributes.instance_state(one) for one in (*session.new, *session.dirty))
 
 

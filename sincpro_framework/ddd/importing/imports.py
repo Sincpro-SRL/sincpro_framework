@@ -14,10 +14,12 @@ lookup to another record turned into that record's identity.
 
 Context: a file is read once, a batch at a time, inside one unit of work — the size of the file
 decides how long it takes, never how much memory it holds. Five steps, each a method to override:
-`rows` reads the file, `records` reads each row as a record of the entity, `resolve` turns every
-key into an identity — the record's own, to find the one it updates, and each lookup —,
-`build` puts the values on the record and judges it, `write` saves the batch. A key is looked up
-once per import, with one search per entity and kind of key per batch, never one per row.
+`rows` reads the file (`content_of` brings it: carried, or uploaded), `records` reads each row as
+a record of the entity, `resolve` turns every key into an identity — the record's own, to find
+the one it updates, each lookup, each child's `@key` —, `build` matches the children and puts the
+values on the record and judges it, `write` saves the batch. A batch that cannot be written
+whole is written a record at a time (`write_each`), so every failure is a row's. A key is looked
+up once per import, with one search per entity and kind of key per batch, never one per row.
 """
 
 from collections import Counter
@@ -32,6 +34,7 @@ from pydantic import ConfigDict, Field
 
 from sincpro_framework.common.failures.problem import FieldError, pointer
 from sincpro_framework.common.ids import new_entity_id
+from sincpro_framework.data_layer.object_storage import Access
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import (
     All,
@@ -54,12 +57,16 @@ from sincpro_framework.ddd.importing.external_key import ExternalKey
 from sincpro_framework.ddd.importing.reading import ImportFormat, ImportRow, rows_of
 from sincpro_framework.ddd.importing.shaping import (
     KEY,
+    CellFormat,
     Holds,
     Lookup,
+    children_in,
     is_blank,
     lookups_in,
+    named_as_fields,
     shaped,
     slots_of,
+    spelled,
     unknown_names,
 )
 from sincpro_framework.ddd.metamodel import model_of
@@ -76,6 +83,11 @@ from sincpro_framework.sincpro_logger import logger
 
 FLAT = (ImportFormat.CSV, ImportFormat.EXCEL)
 """The formats that write a record's children on the rows below it."""
+
+
+class _Undone(Exception):
+    """A savepoint rolled back on purpose: a record of it failed, and what it changed is undone
+    with it."""
 
 
 class ImportMode(StrEnum):
@@ -112,14 +124,11 @@ class ResponseImport(DataTransferObject):
     left out, not refused. `columns={"Notas": None}` drops one on purpose."""
 
 
-class Import[T, R: ResponseImport](DryRunnable):
-    """The records of one entity, from a file: `dry_run=True` reads, resolves and judges them
-    all, and writes nothing."""
+class ImportOptions(DryRunnable):
+    """What an import is told, whatever brings it the file: how to read the file and what to do
+    with each record. `dry_run=True` reads, resolves and judges them all, and writes nothing.
+    """
 
-    model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
-
-    content: bytes
-    """The file. As JSON — over HTTP, JSON-RPC, MCP — it travels in base64."""
     format: ImportFormat
     sheet: str = ""
     """The sheet of a workbook; its first sheet when blank."""
@@ -134,10 +143,41 @@ class Import[T, R: ResponseImport](DryRunnable):
     decimal: str = "."
     """The decimal separator of the numbers written as text; with `","` the point separates
     thousands."""
-    encoding: str = "utf-8-sig"
-    """The encoding of a CSV or a JSON file."""
+    date_format: str = ""
+    """The format a date or a moment written as text is read in — `"%d/%m/%Y"`; blank, ISO 8601."""
+    booleans: dict[str, bool] = {}
+    """The words the file writes for a boolean beyond `true/false`, `yes/no`, `1/0` —
+    `{"sí": True, "x": True, "no": False}` —, read with case and accents aside."""
+    encoding: str = ""
+    """The encoding of a CSV or a JSON file. Blank: UTF-8, else Windows-1252 — what Excel writes
+    on Windows; one named is the only one tried."""
     batch_size: int = Field(default=500, gt=0)
     """How many records are read, resolved and saved at a time."""
+
+
+class Import[T, R: ResponseImport](ImportOptions):
+    """The records of one entity, from a file the command carries — on the bus: a console, a
+    demo loader, a test. A `bytes` field travels on no JSON wire; `ImportUpload` does."""
+
+    model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
+
+    content: bytes
+    """The file."""
+
+
+class ImportUpload[T, R: ResponseImport](ImportOptions):
+    """The records of one entity, from a file uploaded beforehand and named by its id — the
+    command REST and MCP publish, as every file travels: uploaded once by its own `PUT`, never
+    inside a command.
+
+        ticket = storage.publish(key, Access.WRITE, timedelta(minutes=10), max_uses=1,
+                                 then=Grant(access=Access.READ, expires_in=timedelta(hours=1)))
+        PUT /files/uploads/{ticket.id}                       the client sends the file
+        CommandImportPartners(upload=ticket.id, format=ImportFormat.CSV)
+    """
+
+    upload: str
+    """The id of the publication the file was uploaded with; it must open the file to read."""
 
 
 @dataclass
@@ -164,6 +204,9 @@ class ImportRecord:
     """The aggregate to save, once built."""
     lookups: list[Lookup] = field(default_factory=list)
     """Every record it names, its children's included."""
+    child_keys: list[tuple[type, str, str]] = field(default_factory=list)
+    """The external keys of the new children it writes — `(entity, identity, @key)` —, stored
+    with it."""
     ignored: set[str] = field(default_factory=set)
     """The names it holds that the entity has no field for: left out."""
     outcome: ImportOutcome | None = None
@@ -196,9 +239,7 @@ def whole_records(
     for row in rows:
         values = dict(row.cells)
         owned = {
-            name: values.pop(name)
-            for name in children
-            if isinstance(values.get(name), dict) and set(values[name]) != {KEY}
+            name: values.pop(name) for name in children if isinstance(values.get(name), dict)
         }
         if held is not None and is_blank(values):
             for name, child in owned.items():
@@ -289,6 +330,100 @@ def leave_out_dependents(
             del keys[named]
 
 
+def written_relations(entity: type, records: list[dict[str, Any]]) -> Specification | None:
+    """The relations the file writes on `records`, at every level — what a stored record is read
+    with, so each child, and each child's child, is matched to the one it names.
+
+        written_relations(Invoice, [{"lines": [{"taxes": [{…}]}]}])
+            ->  Specification({"lines": Criteria(specification=Specification({"taxes": …}))})
+    """
+    slots = slots_of(entity)
+    children: dict[str, list[dict[str, Any]]] = {}
+    for values in records:
+        for name, value in values.items():
+            slot = slots.get(name)
+            if slot is None or slot.holds != Holds.RECORDS:
+                continue
+            held = children.setdefault(name, [])
+            if not slot.by_id and isinstance(value, list):
+                held.extend(one for one in value if isinstance(one, dict))
+    if not children:
+        return None
+    return Specification(
+        {
+            name: Criteria(
+                specification=written_relations(slots[name].target or entity, held)
+            )
+            for name, held in children.items()
+        }
+    )
+
+
+def matched_children(
+    entity: type, values: dict[str, Any], record: Any
+) -> Iterator[tuple[type, str, str]]:
+    """Each child the file writes made the child of `record` it names — that child's identity
+    put among its values, so `apply_values` edits it in place —, and the external key of each new
+    child yielded, for `write` to store with it.
+
+        record.lines = [L1(code="A"), L2(code="B")]
+        values["lines"] = [{"code": "B", "qty": 3}, {"qty": 1}, {"@key": "x-9", "qty": 2}]
+            ->  [{"id": L2.id, …}, {"id": L1.id, …}, {"id": <new>, …}]
+                yields (InvoiceLine, <new>, "x-9")
+
+    1. A child the file names by its `id` — or by an `@key` `resolve` found — is that child.
+    2. One naming its natural key (`DEFAULT_GET_ID`, when it is not the identity) is the child
+       holding it, or a new one.
+    3. One naming no key takes the place of the child at its position among those no key
+       named, in the order they were created — a UUID v7 orders by time —: the same file
+       imported twice changes nothing, and a line added at the end is one new line.
+    4. A new one with an `@key` takes a new identity, and its key is yielded.
+    Final: the children of each matched child matched the same way, against that child.
+    """
+    for name, slot in slots_of(entity).items():
+        children = values.get(name)
+        if slot.holds != Holds.RECORDS or slot.by_id or not isinstance(children, list):
+            continue
+        kind: type = slot.target or entity
+        identity, natural = identity_name(kind), key_of(kind)
+        try:
+            held = list(getattr(record, name, None) or ()) if record is not None else []
+        except exceptions.RelationNotResolved:
+            held = []
+        by_identity = {str(identity_of(one)): one for one in held}
+        by_natural = (
+            {str(getattr(one, natural)): one for one in held} if natural != identity else {}
+        )
+        mappings = [one for one in children if isinstance(one, dict)]
+        unnamed: list[dict[str, Any]] = []
+        for child in mappings:
+            if child.get(identity) or KEY in child:
+                continue
+            if natural != identity and not is_blank(child.get(natural)):
+                found = by_natural.get(str(child[natural]))
+                if found is not None:
+                    child[identity] = str(identity_of(found))
+                continue
+            unnamed.append(child)
+        taken = {str(child[identity]) for child in mappings if child.get(identity)}
+        free = sorted(
+            (one for one in held if str(identity_of(one)) not in taken),
+            key=lambda one: str(identity_of(one)),
+        )
+        for child, one in zip(unnamed, free):
+            child[identity] = str(identity_of(one))
+        for child in mappings:
+            key = child.pop(KEY, None)
+            if key is not None and not child.get(identity):
+                child[identity] = new_entity_id()
+                yield kind, child[identity], key
+            elif key is not None:
+                yield kind, str(child[identity]), key
+            yield from matched_children(
+                kind, child, by_identity.get(str(child.get(identity)))
+            )
+
+
 def applied(value: Any, records: dict[type, dict[str, Any]]) -> Any:
     """The values with each record they name resolved: the identity a key field holds, the record
     a relation holds."""
@@ -299,6 +434,22 @@ def applied(value: Any, records: dict[type, dict[str, Any]]) -> Any:
     if isinstance(value, list):
         return [applied(one, records) for one in value if one is not None]
     return value
+
+
+def identity_read(kind: type, value: Any) -> Any:
+    """An identity as the file writes it, read as `kind` holds it: a UUID v7 in its one
+    spelling, whatever spelling the file uses; any other value as `kind`'s identity field reads
+    it — an `Entity`'s is a text, so a fixed record keeps the project's own (`DIRECTORIO`).
+
+        identity_read(Country, "01A23786-4575-75AD-…")    ->  "01a23786457575ad…"
+        identity_read(Organo, "DIRECTORIO")               ->  "DIRECTORIO"
+
+    Raises `ValueError` when the identity field does not read it either."""
+    try:
+        return adapter_of(EntityID).validate_python(value)
+    except ValueError:
+        held = model_of(kind).annotations[identity_name(kind)]
+        return adapter_of(held).validate_python(value)
 
 
 class EntityImports[T](EntityReads[T]):
@@ -316,20 +467,42 @@ class EntityImports[T](EntityReads[T]):
     """Where the external keys are: `ExternalKey`, or the bounded context's subclass of it when
     two contexts share a mapper registry."""
 
+    def content_of(self, dto: Any) -> bytes:
+        """The file: what an `Import` carries, or the object the publication an `ImportUpload`
+        names opens to read, from the dependency named `storage` (an `ObjectStorage`) — checked
+        by a dry run, which spends no use, redeemed by the import. Override it to read the file
+        from elsewhere."""
+        if isinstance(dto, Import):
+            return dto.content
+        storage = getattr(self, "storage", None)
+        if storage is None:
+            raise exceptions.ProgrammingError(
+                f"{type(dto).__name__} names an upload, and the bus has no dependency named "
+                "'storage': add the ObjectStorage it was uploaded to, or override content_of()"
+            )
+        found = storage.check if dto.dry_run else storage.redeem
+        return storage.get(found(dto.upload, Access.READ).key)
+
     def rows(self, dto: Any) -> Iterator[ImportRow]:
         """The rows of the file, as its format reads them. Override it to read a format of
         its own — each row's cells nested, as JSON writes a record."""
-        return rows_of(dto.content, dto.format, dto.sheet, dto.columns, dto.encoding)
+        return rows_of(self.content_of(dto), dto.format, dto.sheet, dto.columns, dto.encoding)
 
     def records(self, dto: Any, rows: Iterable[ImportRow]) -> Iterator[ImportRecord]:
-        """Each record of the file, read as a record of the entity: its values made what their
+        """Each record of the file, read as a record of the entity: each name read as the field
+        it names, by its name or its label (`named_as_fields`), its values made what their
         fields read and the records they name marked (`shaped`), the keys the file names it by,
         and the names it holds that the entity has no field for — the header's, once, for a
         flat file. A record that does not read carries why."""
         entity, _ = declared_by(type(dto))
         natural, identity = key_of(entity), identity_name(entity)
+        cells = CellFormat(
+            dto.decimal,
+            dto.date_format,
+            {spelled(word): value for word, value in dto.booleans.items()},
+        )
         flat = dto.format in FLAT
-        rows = iter(rows)
+        rows = (ImportRow(row.at, named_as_fields(entity, row.cells)) for row in rows)
         first = next(rows, None)
         if first is None:
             return
@@ -342,13 +515,14 @@ class EntityImports[T](EntityReads[T]):
                 own = {name: values.pop(name, None) for name in (KEY, identity)}
                 if not is_blank(own[identity]):
                     try:
-                        own[identity] = adapter_of(EntityID).validate_python(own[identity])
+                        own[identity] = identity_read(entity, own[identity])
                     except ValueError as error:
                         raise exceptions.InvalidValue(
-                            f"{identity} {own[identity]!r} is not an identity: a UUID v7",
+                            f"{identity} {own[identity]!r} is not an identity of "
+                            f"{entity.__name__}",
                             (identity,),
                         ) from error
-                one.values = shaped(entity, values, dto.decimal)
+                one.values = shaped(entity, values, cells)
                 if natural != identity:
                     own[natural] = one.values.get(natural)
                 one.keys = [(by, str(key)) for by, key in own.items() if not is_blank(key)]
@@ -395,14 +569,15 @@ class EntityImports[T](EntityReads[T]):
             for named in stored:
                 found[(kind, by, named.key)].append(named.entity_id)
             return found
-        reader = adapter_of(
-            EntityID if by == identity_name(kind) else model_of(kind).annotations[by]
-        )
+        reader = adapter_of(model_of(kind).annotations[by])
+        by_identity = by == identity_name(kind)
         typed: dict[str, Any] = {}
         written: dict[str, list[str]] = {}
         for one in keys:
             try:
-                value = reader.validate_python(one)
+                value = (
+                    identity_read(kind, one) if by_identity else reader.validate_python(one)
+                )
             except ValueError:
                 continue
             typed[str(value)] = value
@@ -419,6 +594,38 @@ class EntityImports[T](EntityReads[T]):
                 found[(kind, by, one)].append(str(identity_of(record)))
         return found
 
+    def read_stored(self, dto: Any, updated: list[ImportRecord]) -> None:
+        """The stored records `updated` change, read in one search with the relations the file
+        writes at every level (`written_relations`) and those their computations read; one that
+        is no longer stored fails, naming the key that found it."""
+        if not updated:
+            return
+        entity, _ = declared_by(type(dto))
+        criteria = with_computed_relations(
+            entity,
+            Criteria(
+                selection=Condition(
+                    field=identity_name(entity),
+                    operator=Operator.IN,
+                    value=[one.identity for one in updated],
+                ),
+                specification=written_relations(entity, [one.values for one in updated]),
+                pagination=Pagination(limit=len(updated)),
+                count=CountMode.NONE,
+            ),
+        )
+        stored = {
+            str(identity_of(record)): record
+            for record in self.reads_from().fetch_all(entity, criteria)
+        }
+        for one in updated:
+            one.stored = stored.get(one.identity)
+            if one.stored is None:
+                by, key = one.keys[0]
+                one.failure = exceptions.InvalidValue(
+                    f"the {entity.__name__} {by} {key!r} names does not exist anymore", (by,)
+                )
+
     def resolve(
         self,
         dto: Any,
@@ -429,7 +636,8 @@ class EntityImports[T](EntityReads[T]):
         stored record it updates — and each record it names.
 
         1. The keys not known yet are searched, one search per entity and kind of key: the
-           records' own for this batch alone, the references kept in `keys` for the whole import.
+           records' own for this batch alone, the references kept in `keys` for the whole import,
+           and the `@key` of each child, which a child found by it takes as its `id`.
         2. Each record, in the file's order:
            2.1 found by the record above it in the batch with one of its keys — it updates that
                one —, else by the first of its keys a stored record holds; two records holding a
@@ -458,6 +666,20 @@ class EntityImports[T](EntityReads[T]):
             own.update(self.identities(dto, entity, by, sorted(wanted)))
         for (kind, by), wanted in asked.items():
             keys.update(self.identities(dto, kind, by, sorted(wanted)))
+        named_children: dict[type, dict[str, list[dict[str, Any]]]] = {}
+        for one in alive:
+            for kind, child in children_in(entity, one.values):
+                if KEY in child and not child.get(identity_name(kind)):
+                    named_children.setdefault(kind, {}).setdefault(child[KEY], []).append(
+                        child
+                    )
+        for kind, by_key in named_children.items():
+            found = self.identities(dto, kind, KEY, sorted(by_key))
+            for key, children in by_key.items():
+                ids = found.get((kind, KEY, key), [])
+                for child in children if len(ids) == 1 else []:
+                    child[identity_name(kind)] = ids[0]
+                    del child[KEY]
         remembers = any(lookup.entity is entity for one in alive for lookup in one.lookups)
         seen: dict[tuple[str, str], ImportRecord] = {}
         for one in alive:
@@ -511,59 +733,30 @@ class EntityImports[T](EntityReads[T]):
                     lookup.identity = found[0]
             except exceptions.InvalidValue as error:
                 one.failure = error
-        updated = [
-            one
-            for one in alive
-            if one.failure is None
-            and one.outcome == ImportOutcome.UPDATED
-            and one.repeats is None
-        ]
-        if not updated:
-            return
-        slots = slots_of(entity)
-        written = sorted(
-            {
-                name
-                for one in updated
-                for name in one.values
-                if slots[name].holds == Holds.RECORDS
-            }
+        self.read_stored(
+            dto,
+            [
+                one
+                for one in alive
+                if one.failure is None
+                and one.outcome == ImportOutcome.UPDATED
+                and one.repeats is None
+            ],
         )
-        criteria = with_computed_relations(
-            entity,
-            Criteria(
-                selection=Condition(
-                    field=identity,
-                    operator=Operator.IN,
-                    value=[one.identity for one in updated],
-                ),
-                specification=(
-                    Specification({name: Criteria() for name in written}) if written else None
-                ),
-                pagination=Pagination(limit=len(updated)),
-                count=CountMode.NONE,
-            ),
-        )
-        stored = {
-            str(identity_of(record)): record
-            for record in self.reads_from().fetch_all(entity, criteria)
-        }
-        for one in updated:
-            one.stored = stored.get(one.identity)
-            if one.stored is None:
-                by, key = one.keys[0]
-                one.failure = exceptions.InvalidValue(
-                    f"the {entity.__name__} {by} {key!r} names does not exist anymore", (by,)
-                )
 
     def build(self, dto: Any, batch: list[ImportRecord]) -> None:
-        """Each record of the batch built: the stored one, or a new one under its identity, with
-        the file's values on it (`apply_values`), its computed fields up to date and every
-        `@check` judged (`recompute_whole`) — what a save would refuse is refused here, before
-        anything is written. A stored record the file changes nothing of is `UNCHANGED`.
+        """Each record of the batch built and judged — what a save would refuse is refused here,
+        at its row, before anything is written.
 
-        The records a relation holds (a many-to-many) are read in one search per entity for the
-        whole batch."""
+        1. The records a relation holds (a many-to-many) are read in one search per entity for
+           the whole batch.
+        2. Each record: the stored one, or a new one under its identity, each child it writes
+           matched to the child it names (`matched_children`), and the file's values put on it
+           (`apply_values`).
+        3. Its computed fields brought up to date and every `@check` judged (`recompute_whole`);
+           a `DomainError` a rule raises is this record's failure, as an `InvalidValue` is.
+        Final: a stored record the file changes nothing of is `UNCHANGED`.
+        """
         entity, _ = declared_by(type(dto))
         alive = [one for one in batch if one.failure is None]
         wanted: dict[type, set[str]] = {}
@@ -612,24 +805,27 @@ class EntityImports[T](EntityReads[T]):
                     record = blank(extensions.class_for(entity, set(one.values)))
                     setattr(record, identity_name(entity), one.identity)
                 one.record = record
-                changed = apply_values(record, applied(one.values, records))
+                values = applied(one.values, records)
+                one.child_keys = list(matched_children(type(record), values, record))
+                changed = apply_values(record, values)
                 recompute_whole(record)
                 if one.outcome == ImportOutcome.UPDATED and not changed:
                     one.outcome = ImportOutcome.UNCHANGED
             except exceptions.InvalidValue as error:
                 one.failure = error
+            except exceptions.DomainError as error:
+                one.failure = exceptions.InvalidValue(str(error))
 
-    def write(self, dto: Any, batch: list[ImportRecord]) -> None:
-        """The batch saved: the records created or changed, then the external keys the store
-        did not hold — in the unit of work of the import, so a record and its key are stored
-        together or not at all."""
+    def write(self, dto: Any, records: list[ImportRecord]) -> None:
+        """`records` saved: the aggregates created or changed, then the external keys the store
+        did not hold — the records' own and their new children's —, in the unit of work of the
+        import, so a record and its keys are stored together or not at all."""
         entity, _ = declared_by(type(dto))
         repository = self.reads_from()
-        alive = [one for one in batch if one.failure is None]
         changed = list(
             {
                 id(one.record): one.record
-                for one in alive
+                for one in records
                 if one.outcome in (ImportOutcome.CREATED, ImportOutcome.UPDATED)
             }.values()
         )
@@ -642,19 +838,131 @@ class EntityImports[T](EntityReads[T]):
                 entity_id=one.identity,
                 key=dict(one.keys)[KEY],
             )
-            for one in alive
+            for one in records
             if one.new_key
+        ] + [
+            self.external_keys(
+                origin=dto.origin, entity_type=kind.__name__, entity_id=identity, key=key
+            )
+            for one in records
+            for kind, identity, key in one.child_keys
         ]
         if named:
             repository.save(named)
 
+    def write_each(self, dto: Any, batch: list[ImportRecord]) -> None:
+        """The batch written a record at a time, once it could not be written whole: a record
+        failed while the batch was built, or the store refused it — a value it holds unique, a
+        foreign key, a `NOT NULL`, a rule a save hook enforces.
+
+        1. Each record still alive, with the records of the file that repeat it, is one group.
+        2. On a store with savepoints, each group is read, built and written in a savepoint of
+           its own (`read_stored`, `build`, `write`) — the batch's was undone, so nothing it built
+           is held —, and a group that fails is undone alone. On a store without them, each group
+           is written again as it was built.
+        3. A group that fails is failed at its rows — with the store's answer when the store
+           refused it —; one naming a new record that failed fails too, naming it.
+        Final: each record of the batch written, or failed. A `TransactionConflict` is the whole
+        unit of work's, never a record's: it is raised, for the unit to be run again.
+        """
+        savepoint = getattr(self.reads_from(), "savepoint", None)
+        groups: dict[int, list[ImportRecord]] = {}
+        for one in batch:
+            if one.failure is None:
+                first = one
+                while first.repeats is not None:
+                    first = first.repeats
+                groups.setdefault(id(first), []).append(one)
+        gone: set[str] = set()
+        for group in groups.values():
+            named = next(
+                (
+                    lookup
+                    for one in group
+                    for lookup in one.lookups
+                    if lookup.identity in gone
+                ),
+                None,
+            )
+            try:
+                if named is not None:
+                    raise exceptions.InvalidValue(
+                        f"the {named.entity.__name__} {named.by} {named.key!r} names is left out",
+                        named.path,
+                    )
+                if savepoint is None:
+                    self.write(dto, group)
+                    continue
+                with savepoint():
+                    for one in group:
+                        one.record = None
+                        if one.stored is not None:
+                            one.outcome = ImportOutcome.UPDATED
+                    self.read_stored(dto, [one for one in group if one.stored is not None])
+                    self.build(dto, group)
+                    if any(one.failure is not None for one in group):
+                        raise _Undone
+                    self.write(dto, group)
+                continue
+            except exceptions.TransactionConflict:
+                raise
+            except _Undone:
+                failure = next(one.failure for one in group if one.failure is not None)
+            except exceptions.InvalidValue as error:
+                failure = error
+            except exceptions.DomainError as error:
+                failure = exceptions.InvalidValue(str(error))
+            for one in group:
+                one.failure = one.failure or failure
+                if one.outcome == ImportOutcome.CREATED:
+                    gone.add(one.identity)
+
+    def write_batch(
+        self,
+        dto: Any,
+        batch: list[ImportRecord],
+        keys: dict[tuple[type, str, str], list[str]],
+    ) -> bool:
+        """The batch built and written — in one savepoint when the store offers them — and
+        whether the import goes on writing.
+
+        1. Built and judged; the records naming one left out are left out (`build`).
+        2. With no record left out, written whole: one write per batch.
+        3. A batch that cannot be written whole — a record left out while it was built, or one
+           the store refused (`DomainError`, or an `InvalidValue` a save hook raised) — is
+           undone, and written a record at a time (`write_each`) when the import skips invalid
+           records; with a record left out and none skipped, nothing more is written.
+        Final: `True` while the import may write; a `TransactionConflict` is the whole unit of
+        work's, raised for it to be run again.
+        """
+        savepoint = getattr(self.reads_from(), "savepoint", None)
+        try:
+            with savepoint() if savepoint is not None else nullcontext():
+                self.build(dto, batch)
+                leave_out_dependents(batch, keys)
+                if any(one.failure is not None for one in batch):
+                    raise _Undone
+                self.write(dto, batch)
+            return True
+        except exceptions.TransactionConflict:
+            raise
+        except _Undone:
+            if not dto.skip_invalid:
+                return False
+        except (exceptions.DomainError, exceptions.InvalidValue):
+            pass
+        self.write_each(dto, batch)
+        leave_out_dependents(batch, keys)
+        return dto.skip_invalid or all(one.failure is None for one in batch)
+
     def import_records(self, dto: Any) -> Any:
         """The file imported, batch by batch, in one unit of work.
 
-        1. Each batch is resolved and built; its invalid records are located in the file.
-        2. It is written unless the import is a dry run, or a record was invalid and the import
-           does not skip them: from then on the file is only read, so the refusal names every
-           invalid record, not only the first.
+        1. Each batch is resolved, then built and written (`write_batch`) — unless the import is
+           a dry run, or a record was invalid and the import does not skip them: from then on
+           the file is only built and judged, so the refusal names every invalid record, not
+           only the first.
+        2. Its invalid records are located in the file.
         3. A store that does not transact writes batch by batch, and says so once.
         Final: `ImportRefused` with every failure — nothing written —, or what was done.
         """
@@ -679,17 +987,15 @@ class EntityImports[T](EntityReads[T]):
             for chunk in batched(self.records(dto, self.rows(dto)), dto.batch_size):
                 batch = list(chunk)
                 self.resolve(dto, batch, keys)
-                self.build(dto, batch)
-                leave_out_dependents(batch, keys)
-                invalid = False
+                if writing:
+                    writing = self.write_batch(dto, batch, keys)
+                else:
+                    self.build(dto, batch)
+                    leave_out_dependents(batch, keys)
                 for one in batch:
                     ignored |= one.ignored
                     if one.failure is not None:
-                        invalid = True
                         failures.extend(located(one.failure, one.at, one.record))
-                writing = writing and (dto.skip_invalid or not invalid)
-                if writing:
-                    self.write(dto, batch)
                 done.update(
                     one.outcome for one in batch if one.failure is None and one.outcome
                 )
@@ -712,7 +1018,7 @@ class EntityImports[T](EntityReads[T]):
         """A dry run of an `Import`: the whole file read, resolved and judged, nothing written —
         refused as the import would refuse it, or what it would do. Any other DTO is the
         `PreviewEntity` `EntityReads` answers."""
-        if not isinstance(dto, Import):
+        if not isinstance(dto, ImportOptions):
             return super().preview(dto)
         answer = self.import_records(dto)
         skipped = f", skip {len(answer.skipped)}" if answer.skipped else ""
@@ -727,6 +1033,6 @@ class EntityImports[T](EntityReads[T]):
 
     def execute(self, dto: Any) -> Any:
         """An `Import` is imported; every other DTO is a read `EntityReads` answers."""
-        if isinstance(dto, Import):
+        if isinstance(dto, ImportOptions):
             return self.import_records(dto)
         return super().execute(dto)

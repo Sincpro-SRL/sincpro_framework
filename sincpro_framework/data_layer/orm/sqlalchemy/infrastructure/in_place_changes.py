@@ -42,6 +42,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import Any
 from uuid import UUID
+from weakref import WeakSet
 
 from sqlalchemy import (
     Boolean,
@@ -161,10 +162,11 @@ def _differs(column: TypeEngine[Any], value: Any, copied: Any) -> bool:
     return value != copied
 
 
-def _watched(session: Session) -> set[InstanceState[Any]]:
-    """A plain set: a state holds its record weakly, as the identity map does, and the set lives
-    as long as the session."""
-    return session.info.setdefault(WATCHED, set())
+def _watched(session: Session) -> WeakSet[InstanceState[Any]]:
+    """Context: held weakly, as the identity map holds its records — a record nobody holds any
+    more leaves the set with its copies, so a long unit of work (an import of 100k rows) keeps
+    only the records still in play, never every record it ever read or wrote."""
+    return session.info.setdefault(WATCHED, WeakSet())
 
 
 def _copy_values(

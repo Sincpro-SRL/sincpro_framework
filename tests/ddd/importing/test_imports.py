@@ -11,6 +11,7 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from enum import StrEnum
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,7 @@ from sincpro_framework.ddd import (
     check,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.repositories import Hook, Hooks
 
 WORKBOOK = Path(__file__).parent / "partners.xlsx"
 
@@ -578,16 +580,6 @@ def test_two_keys_of_one_row_naming_two_records_are_refused():
         )
 
 
-def test_an_id_that_is_no_identity_is_refused_at_its_cell():
-    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
-        bus_with(MemoryRepository())(
-            CommandImportPartners(content=b"id,name\n42,ACME SRL\n", format=ImportFormat.CSV)
-        )
-
-    assert problem_of(refused.value).errors[0].pointer == "#/content/2/id"
-    assert "is not an identity: a UUID v7" in problem_of(refused.value).errors[0].detail
-
-
 def test_each_reference_is_looked_up_once_per_import_whatever_the_number_of_batches():
     repository = MemoryRepository().add(BOLIVIA)
     asked: list[str] = []
@@ -628,3 +620,198 @@ def test_a_step_is_overridden_to_add_a_rule_of_the_import_alone():
     bus(CommandImportPartners(content=b"name\nacme srl\n", format=ImportFormat.CSV))
 
     assert stored(repository, Partner)[0].name == "ACME SRL"
+
+
+@dataclass
+class Album(Entity):
+    name: str = ""
+    year: int = 0
+
+    @check(lambda album: album.year)
+    def not_protected(self) -> None:
+        if self.year == 2025:
+            raise ddd_exceptions.DomainError("2025 is protected")
+
+
+class CommandImportAlbums(Import[Album, ResponseImport]):
+    pass
+
+
+def albums_bus(repository: MemoryRepository) -> UseFramework:
+    bus = UseFramework("imports-albums", log_after_execution=False)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature(CommandImportAlbums)
+    class AlbumImports(EntityImports[Album]):
+        pass
+
+    return bus
+
+
+def test_a_domain_error_of_one_record_fails_at_its_row_and_the_rest_is_judged():
+    repository = MemoryRepository()
+    content = b"name,year\nA,2024\nB,2025\nC,2025\n"
+
+    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+        albums_bus(repository)(CommandImportAlbums(content=content, format=ImportFormat.CSV))
+    skipped = albums_bus(repository)(
+        CommandImportAlbums(content=content, format=ImportFormat.CSV, skip_invalid=True),
+        ResponseImport,
+    )
+
+    assert [one.path for one in refused.value.failures] == [(3,), (4,)]
+    assert (skipped.created, [one.pointer for one in skipped.skipped]) == (
+        1,
+        ["#/content/3", "#/content/4"],
+    )
+    assert [one.name for one in repository.fetch_all(Album)] == ["A"]
+
+
+@dataclass
+class Member(Entity):
+    ci: str = field(default="", metadata={"label": {"default": "ID card", "es": "C.I."}})
+    business_name: str = field(
+        default="", metadata={"label": {"default": "Business name", "es": "Razón social"}}
+    )
+
+
+class CommandImportMembers(Import[Member, ResponseImport]):
+    pass
+
+
+def test_a_header_names_its_field_by_its_name_or_label_case_and_accents_aside():
+    repository = MemoryRepository()
+    bus = UseFramework("imports-members", log_after_execution=False)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature(CommandImportMembers)
+    class MemberImports(EntityImports[Member]):
+        pass
+
+    done = bus(
+        CommandImportMembers(
+            content="C.I.,RAZON SOCIAL,Notas\n4455,Pérez SRL,call\n".encode(),
+            format=ImportFormat.CSV,
+        ),
+        ResponseImport,
+    )
+
+    assert (done.created, done.ignored) == (1, ["Notas"])
+    [member] = repository.fetch_all(Member)
+    assert (member.ci, member.business_name) == ("4455", "Pérez SRL")
+
+
+def test_a_nested_header_names_its_field_in_its_own_entity():
+    repository = MemoryRepository().add(Product(code="SKU-7"))
+
+    bus_with(repository)(
+        CommandImportInvoices(
+            content=b"Number,Lines/Product Id,LINES/QUANTITY\nF-1,SKU-7,3\n",
+            format=ImportFormat.CSV,
+        )
+    )
+
+    [invoice] = repository.fetch_all(Invoice)
+    assert (invoice.number, [line.quantity for line in invoice.lines]) == ("F-1", [3])
+
+
+class Standing(StrEnum):
+    ACTIVE = "ACTIVE"
+    OBSERVED = "OBSERVED"
+
+    @classmethod
+    def choice_translations(cls) -> dict:
+        return {
+            cls.ACTIVE: {"default": "Active", "es": "Activo"},
+            cls.OBSERVED: {"default": "Observed", "es": "Observado"},
+        }
+
+
+@dataclass
+class Associate(Entity):
+    name: str = ""
+    standing: Standing = Standing.ACTIVE
+    since: date | None = None
+    honorary: bool = False
+
+
+class CommandImportAssociates(Import[Associate, ResponseImport]):
+    pass
+
+
+def associates_bus(repository: MemoryRepository) -> UseFramework:
+    bus = UseFramework("imports-associates", log_after_execution=False)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature(CommandImportAssociates)
+    class AssociateImports(EntityImports[Associate]):
+        pass
+
+    return bus
+
+
+SPREADSHEET = (
+    "name,standing,since,honorary\nPérez,observado,15/03/2010,Sí\nAna,active,01/02/2011,no\n"
+)
+
+
+def test_a_spreadsheet_a_person_keeps_is_read_as_a_person_reads_it():
+    repository = MemoryRepository()
+
+    done = associates_bus(repository)(
+        CommandImportAssociates(
+            content=SPREADSHEET.encode("cp1252"),
+            format=ImportFormat.CSV,
+            date_format="%d/%m/%Y",
+            booleans={"sí": True},
+        ),
+        ResponseImport,
+    )
+
+    assert done.created == 2
+    found = {one.name: one for one in repository.fetch_all(Associate)}
+    assert (found["Pérez"].standing, found["Pérez"].since, found["Pérez"].honorary) == (
+        Standing.OBSERVED,
+        date(2010, 3, 15),
+        True,
+    )
+    assert (found["Ana"].standing, found["Ana"].honorary) == (Standing.ACTIVE, False)
+
+
+def test_an_encoding_the_import_names_is_the_only_one_tried():
+    with pytest.raises(ddd_exceptions.InvalidValue, match="not utf-8 text"):
+        associates_bus(MemoryRepository())(
+            CommandImportAssociates(
+                content=SPREADSHEET.encode("cp1252"),
+                format=ImportFormat.CSV,
+                encoding="utf-8",
+            )
+        )
+
+
+def test_a_save_hook_that_refuses_a_record_refuses_it_at_its_row():
+    bus = UseFramework("imports-hooked", log_after_execution=False)
+    hooks = Hooks(None).inject(bus)
+
+    @hooks.on(Album)
+    class NoDrafts(Hook):
+        def before_save(self, album: Album) -> None:
+            if album.name.startswith("draft"):
+                raise ddd_exceptions.InvalidValue("a draft is not published", ("name",))
+
+    repository = MemoryRepository(hooks=hooks)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature(CommandImportAlbums)
+    class AlbumImports(EntityImports[Album]):
+        pass
+
+    done = bus(
+        CommandImportAlbums(
+            content=b"name\nA\ndraft B\nC\n", format=ImportFormat.CSV, skip_invalid=True
+        ),
+        ResponseImport,
+    )
+
+    assert (done.created, [one.pointer for one in done.skipped]) == (2, ["#/content/3/name"])
+    assert sorted(one.name for one in repository.fetch_all(Album)) == ["A", "C"]

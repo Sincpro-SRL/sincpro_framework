@@ -83,6 +83,19 @@ def test_a_savepoint_undoes_one_group_and_the_unit_of_work_goes_on(store):
     assert len(titled(store, "undone")) == 0
 
 
+def test_a_savepoint_opened_before_any_write_is_undone_with_its_unit_of_work(store):
+    """The savepoint is the first statement the unit writes with: undoing the unit undoes what
+    the savepoint released — it never committed on its own."""
+    with pytest.raises(ValueError, match="the unit of work fails"):
+        with store.context() as repository:
+            titled(repository, "first")
+            with repository.savepoint():
+                repository.save(Note(title="released"))
+            raise ValueError("the unit of work fails")
+
+    assert len(titled(store, "released")) == 0
+
+
 def test_flush_makes_a_write_visible_to_the_next_read_before_the_commit(store):
     with store.context() as repository:
         note = Note(title="flushed")

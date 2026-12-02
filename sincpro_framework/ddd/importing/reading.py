@@ -9,6 +9,7 @@ Every reader is a stream: the file is decoded once and rows are handed on as the
 standard library reads them all; nothing here knows an entity.
 """
 
+import codecs
 import csv
 import io
 import json
@@ -85,15 +86,26 @@ def _flat(
 
 
 def _text(content: bytes, encoding: str) -> str:
-    """The content as text, refused naming the encoding it was read in."""
-    try:
-        return content.decode(encoding)
-    except UnicodeDecodeError as error:
-        raise exceptions.InvalidValue(
-            f'the content is not {encoding} text: name its encoding (`encoding="cp1252"`)',
-            (),
-            "content",
-        ) from error
+    """The content as text: in `encoding`, or — none named — UTF-16 when it opens with its mark
+    (Excel's «Unicode text»), else UTF-8 with or without its mark, else Windows-1252, what Excel
+    writes a CSV in on Windows. Refused naming what was tried."""
+    if encoding:
+        tried = [encoding]
+    elif content.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        tried = ["utf-16"]
+    else:
+        tried = ["utf-8-sig", "cp1252"]
+    for one in tried:
+        try:
+            return content.decode(one)
+        except UnicodeDecodeError:
+            continue
+    raise exceptions.InvalidValue(
+        f"the content is not {' nor '.join(tried)} text: name its encoding "
+        '(`encoding="latin-1"`)',
+        (),
+        "content",
+    )
 
 
 def _csv_rows(text: str, columns: Mapping[str, str | None]) -> Iterator[ImportRow]:
@@ -106,9 +118,13 @@ def _csv_rows(text: str, columns: Mapping[str, str | None]) -> Iterator[ImportRo
     header = _renamed(next(reader, []), columns)
 
     def lines() -> Iterator[tuple[tuple[str | int, ...], list[Any]]]:
+        """Each record at the line it starts on: `line_num` is the line it ended on, and a
+        cell may span several."""
+        starts = reader.line_num + 1
         for values in reader:
             if any(one.strip() for one in values):
-                yield (reader.line_num,), list(values)
+                yield (starts,), list(values)
+            starts = reader.line_num + 1
 
     return _flat(header, lines())
 
@@ -153,7 +169,7 @@ def rows_of(
     format: ImportFormat,
     sheet: str = "",
     columns: Mapping[str, str | None] | None = None,
-    encoding: str = "utf-8-sig",
+    encoding: str = "",
 ) -> Iterator[ImportRow]:
     """Every row of the content, in the file's order: a flat file by its header, renamed or
     dropped as `columns` says (`{"Razón social": "name", "Notas": None}`), a JSON record as it is.

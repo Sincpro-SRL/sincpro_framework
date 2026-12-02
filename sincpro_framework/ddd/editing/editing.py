@@ -26,6 +26,7 @@ from sincpro_framework.ddd.editing.preview import (
     warn_form_at,
     warnings_at,
 )
+from sincpro_framework.ddd.entity.entity import Entity
 from sincpro_framework.ddd.entity.entity_collection import (
     EntityCollection,
     identity_name,
@@ -65,6 +66,38 @@ def _current(record: Any, name: str) -> Any:
         return getattr(record, name, None)
     except exceptions.RelationNotResolved:
         return UNREAD
+
+
+def _as_held(value: Any) -> Any:
+    """What a field holds, to be compared with what it holds after: a collection of records as
+    their fields, at every level, and a collection of entities by identity.
+
+        [InvoiceLine(id="l2", qty=1), InvoiceLine(id="l1", qty=2)]
+            ->  [{"id": "l1", "qty": 2, …}, {"id": "l2", "qty": 1, …}]
+        [Step("a"), Step("b")]   ->  [{"name": "a"}, {"name": "b"}]     a value's order is kept
+
+    Context: the fields are copied before `_read` edits a held record in place — a line, or a
+    line's own line —, which would make the record after equal to itself before; they are read
+    off each record's own dictionary, never resolving a relation it did not read. Entities are
+    ordered by identity because a store hands its children back in an order of its own — an
+    order that matters is a field of the child, and changing it is a change; a list of values
+    holds its order, and reordering it is a change.
+    """
+    if not isinstance(value, (list, EntityCollection)) or not all(
+        dataclasses.is_dataclass(item) for item in value
+    ):
+        return value
+    items = list(value)
+    if all(isinstance(item, Entity) for item in items):
+        items.sort(key=lambda item: str(identity_of(item)))
+    return [
+        {
+            key: _as_held(one) if isinstance(one, (list, EntityCollection)) else one
+            for key, one in vars(item).items()
+            if not key.startswith("_sa_")
+        }
+        for item in items
+    ]
 
 
 def apply_values(record: Any, values: Mapping[str, Any]) -> tuple[str, ...]:
@@ -124,18 +157,19 @@ def apply_values(record: Any, values: Mapping[str, Any]) -> tuple[str, ...]:
     unwritable = access.unwritable(owner)
     changed: list[str] = []
     for name, value in values.items():
-        read = _read(record, name, annotations[name], value)
         current = _current(record, name)
-        held = list(current) if isinstance(current, EntityCollection) else current
-        sent = list(read) if isinstance(read, EntityCollection) else read
+        held = _as_held(current)
+        read = _read(record, name, annotations[name], value)
+        sent = _as_held(read)
         attribute = relation_attribute(owner, name) if isinstance(sent, list) else None
         if attribute is not None and attribute.named_by_id():
-            held = {identity_of(one) for one in held or ()} if held is not UNREAD else held
-            sent = {identity_of(one) for one in sent}
-        if held != sent:
-            if name in unwritable:
-                raise access.refusal(owner, name, True)
-            changed.append(name)
+            held = {identity_of(one) for one in current or ()} if held is not UNREAD else held
+            sent = {identity_of(one) for one in read}
+        if held == sent:
+            continue
+        if name in unwritable:
+            raise access.refusal(owner, name, True)
+        changed.append(name)
         setattr(record, name, read)
     return tuple(changed)
 

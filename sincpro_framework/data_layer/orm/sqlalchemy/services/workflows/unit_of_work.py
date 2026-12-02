@@ -29,6 +29,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_hook
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_opening import (
     began,
+    begun_before_a_savepoint,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import playing
 from sincpro_framework.data_layer.orm.sqlalchemy.services.workflows.repository_state import (
@@ -176,6 +177,7 @@ class UnitOfWork(RepositoryState):
         did not is rolled back to here, and the unit of work goes on.
         """
         session = self.session
+        begun_before_a_savepoint(session)
         opened_savepoint(session)
         try:
             with session.begin_nested():
