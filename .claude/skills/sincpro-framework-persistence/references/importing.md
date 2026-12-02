@@ -74,6 +74,9 @@ the identity from the outside key** (no `uuid5`): `EntityID` is a UUID v7 and a 
   each in a savepoint (`write_each`). `TransactionConflict` is raised, to run the unit again.
 - `dry_run=True` judges the whole file and answers a `Preview` (or refuses the same way).
 - `mode=ImportMode.CREATE` / `UPDATE` refuses what exists / what does not.
+- A cell is read as a person writes it: an enum member by value, name or label (any language);
+  `date_format="%d/%m/%Y"`; `booleans={"sí": True}`; a CSV not in UTF-8 read as Windows-1252
+  unless `encoding=` names one.
 - A header is matched to its field by name or label (any language), case and accents aside —
   `RAZON SOCIAL`, `C.I.`, `Lines/Product Id`; `columns=` renames what labels do not cover.
 - Not restrictive by default: a column that names no field is left out and listed in `ignored`; a

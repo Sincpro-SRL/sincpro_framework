@@ -126,13 +126,19 @@ F-2,p-2,SKU-7,5
   "Notas": None}` renames a header the labels do not name, or drops one on purpose.
 - **A cell is made what its field reads.** A number in a text field is its text (Excel keeps a tax
   id as a number); a date Excel keeps is a date; a CSV's text is read by the field's type, dates as
-  ISO 8601; with `decimal=","` a comma is the decimal separator and a point the thousands'.
+  ISO 8601 unless the import says its `date_format` (`"%d/%m/%Y"`); with `decimal=","` a comma is
+  the decimal separator and a point the thousands'.
+- **A member of an enum is written as a person writes it**: its value, its name or its label in
+  any language (`choice_translations()`), case and accents aside — `Observado`, `observed`,
+  `OBSERVED`. A boolean takes `true/false`, `yes/no`, `1/0`, and the file's own words when the
+  import names them: `booleans={"sí": True, "x": True}`.
 - **The columns present are the fields written.** A column the file does not have leaves its field
   as stored; a blank cell — or `[]`, `{}` in JSON — clears it to what a field that is never
   `None` holds empty: an empty text, an empty list or mapping. An optional field (`| None`) takes
   `None`.
 - **A CSV's delimiter is read off its header** — `,`, `;`, a tab or `|` —, and its encoding is
-  `encoding` (`utf-8-sig` unless the import says `cp1252`).
+  UTF-8 (with or without its mark), else Windows-1252 — what Excel writes on Windows. An
+  `encoding` the import names is the only one tried.
 - **A key repeated in the file updates the record above it**, as Odoo does, whether the two rows
   fall in one batch or in two. A dry run counts a key repeated in two batches as two records:
   nothing it read was stored for the second batch to find.
@@ -418,7 +424,7 @@ its repository answers the port, `ExternalKey` one more collection there.
 
 1. **One line**: the defaults above.
 2. **Options of the same call**: `format`, `sheet`, `origin`, `mode`, `skip_invalid`, `columns`,
-   `decimal`, `encoding`, `batch_size`, `dry_run`. They are fields of the DTO, so a project fixes
+   `decimal`, `date_format`, `booleans`, `encoding`, `batch_size`, `dry_run`. They are fields of the DTO, so a project fixes
    its own by declaring them again:
 
    ```python

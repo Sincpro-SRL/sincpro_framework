@@ -18,10 +18,10 @@ entity (`slots_of`), not once per row.
 import dataclasses
 import json
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
-from enum import StrEnum
+from enum import Enum, StrEnum
 from functools import cache
 from typing import Any, get_origin
 
@@ -32,6 +32,7 @@ from sincpro_framework.ddd.criteria.domain.accents import fold
 from sincpro_framework.ddd.entity import Entity, Reference, entity_id
 from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.entity_meta import (
+    choice_translations_of,
     field_translations,
     records_class,
     without_optional,
@@ -105,6 +106,23 @@ class Lookup:
     """Whether the field holds the record itself — a many-to-many — rather than its key."""
     identity: str = ""
     """The record's identity, once resolved."""
+
+
+@dataclass(frozen=True)
+class CellFormat:
+    """How a file writes what its cells hold, where only the file can say it.
+
+    CellFormat(decimal=",", date_format="%d/%m/%Y", booleans={"si": True, "x": True})
+    """
+
+    decimal: str = "."
+    """The decimal separator of a number written as text; with `","` the point separates
+    thousands."""
+    date_format: str = ""
+    """The format a date or a moment written as text is read in (`"%d/%m/%Y"`); blank, ISO 8601."""
+    booleans: Mapping[str, bool] = field(default_factory=dict)
+    """The words the file writes for a boolean beyond `true/false`, `yes/no`, `1/0`, as
+    `spelled` reads them."""
 
 
 @cache
@@ -214,6 +232,30 @@ def named_as_fields(entity: type, cells: Mapping[str, Any]) -> dict[str, Any]:
             ]
         out[field] = value
     return out
+
+
+@cache
+def members_by_word(kind: type[Enum]) -> dict[str, Enum]:
+    """Each way a cell may write a member of `kind` — its value, its name, its label in any
+    language (`choice_translations()`), as `spelled` reads them — and the member. A spelling two
+    members share names neither.
+
+        members_by_word(State)   ->  {"active": State.ACTIVE, "activo": State.ACTIVE, …}
+    """
+    labels = choice_translations_of(kind)
+    found: dict[str, set[Enum]] = {}
+    for member in kind:
+        for written in (
+            str(member.value),
+            member.name,
+            *labels.get(str(member.value), {}).values(),
+        ):
+            found.setdefault(spelled(written), set()).add(member)
+    return {
+        spelling: next(iter(members))
+        for spelling, members in found.items()
+        if len(members) == 1
+    }
 
 
 def is_blank(value: Any) -> bool:
@@ -346,14 +388,18 @@ def _lookups(
     return [one for one in found if one is not None]
 
 
-def _scalar(slot: Slot, value: Any, decimal: str) -> Any:
+def _scalar(slot: Slot, value: Any, cells: CellFormat) -> Any:
     """A cell made what its field reads, the rest left for the field's type to read.
 
     1. A blank cell clears the field (`Slot.empty`).
     2. A number in a text field is its text — Excel holds `1020304050` as a number.
     3. A moment in a date field is its day — Excel holds a date as a moment.
-    4. A decimal comma is read as a point, the point as the thousands' separator.
-    5. A text in a field holding a structure is read as its JSON, when it is JSON.
+    4. A text in a date or moment field is read in the file's `date_format`, when it says one.
+    5. A text in an enum field is the member it writes by value, name or label
+       (`members_by_word`); in a boolean field, one of the file's own `booleans`.
+    6. A decimal comma is read as a point, the point as the thousands' separator.
+    7. A text in a field holding a structure is read as its JSON, when it is JSON.
+    Final: whatever none of these reads is left as it came, for the field to read or refuse.
     """
     if is_blank(value):
         return slot.empty
@@ -362,8 +408,18 @@ def _scalar(slot: Slot, value: Any, decimal: str) -> Any:
         return str(int(value)) if float(value).is_integer() else str(value)
     if base is date and isinstance(value, datetime):
         return value.date()
-    if base in NUMBERS and isinstance(value, str) and decimal != ".":
-        return value.replace(".", "").replace(decimal, ".")
+    if base in (date, datetime) and isinstance(value, str) and cells.date_format:
+        try:
+            moment = datetime.strptime(value.strip(), cells.date_format)
+        except ValueError:
+            return value
+        return moment.date() if base is date else moment
+    if isinstance(base, type) and issubclass(base, Enum) and isinstance(value, str):
+        return members_by_word(base).get(spelled(value), value)
+    if base is bool and isinstance(value, str) and spelled(value) in cells.booleans:
+        return cells.booleans[spelled(value)]
+    if base in NUMBERS and isinstance(value, str) and cells.decimal != ".":
+        return value.replace(".", "").replace(cells.decimal, ".")
     if slot.structured and isinstance(value, str) and value.lstrip()[:1] in ("[", "{"):
         try:
             return json.loads(value)
@@ -375,7 +431,7 @@ def _scalar(slot: Slot, value: Any, decimal: str) -> Any:
 def shaped(
     entity: type,
     values: Mapping[str, Any],
-    decimal: str = ".",
+    cells: CellFormat = CellFormat(),
     path: tuple[str | int, ...] = (),
 ) -> dict[str, Any]:
     """A record's values as `apply_values` takes them, each record they name a `Lookup`.
@@ -433,7 +489,7 @@ def shaped(
                         if found is not None:
                             related.append(found)
                     elif not is_blank(item):
-                        related.append(shaped(target, item, decimal, (*here, index)))
+                        related.append(shaped(target, item, cells, (*here, index)))
                 out[name] = related
             case Holds.RECORD:
                 raise exceptions.InvalidValue(
@@ -441,5 +497,5 @@ def shaped(
                     here,
                 )
             case Holds.VALUE:
-                out[name] = _scalar(slot, value, decimal)
+                out[name] = _scalar(slot, value, cells)
     return out

@@ -57,6 +57,7 @@ from sincpro_framework.ddd.importing.external_key import ExternalKey
 from sincpro_framework.ddd.importing.reading import ImportFormat, ImportRow, rows_of
 from sincpro_framework.ddd.importing.shaping import (
     KEY,
+    CellFormat,
     Holds,
     Lookup,
     children_in,
@@ -65,6 +66,7 @@ from sincpro_framework.ddd.importing.shaping import (
     named_as_fields,
     shaped,
     slots_of,
+    spelled,
     unknown_names,
 )
 from sincpro_framework.ddd.metamodel import model_of
@@ -144,8 +146,14 @@ class Import[T, R: ResponseImport](DryRunnable):
     decimal: str = "."
     """The decimal separator of the numbers written as text; with `","` the point separates
     thousands."""
-    encoding: str = "utf-8-sig"
-    """The encoding of a CSV or a JSON file."""
+    date_format: str = ""
+    """The format a date or a moment written as text is read in — `"%d/%m/%Y"`; blank, ISO 8601."""
+    booleans: dict[str, bool] = {}
+    """The words the file writes for a boolean beyond `true/false`, `yes/no`, `1/0` —
+    `{"sí": True, "x": True, "no": False}` —, read with case and accents aside."""
+    encoding: str = ""
+    """The encoding of a CSV or a JSON file. Blank: UTF-8, else Windows-1252 — what Excel writes
+    on Windows; one named is the only one tried."""
     batch_size: int = Field(default=500, gt=0)
     """How many records are read, resolved and saved at a time."""
 
@@ -442,6 +450,11 @@ class EntityImports[T](EntityReads[T]):
         flat file. A record that does not read carries why."""
         entity, _ = declared_by(type(dto))
         natural, identity = key_of(entity), identity_name(entity)
+        cells = CellFormat(
+            dto.decimal,
+            dto.date_format,
+            {spelled(word): value for word, value in dto.booleans.items()},
+        )
         flat = dto.format in FLAT
         rows = (ImportRow(row.at, named_as_fields(entity, row.cells)) for row in rows)
         first = next(rows, None)
@@ -463,7 +476,7 @@ class EntityImports[T](EntityReads[T]):
                             f"{entity.__name__}",
                             (identity,),
                         ) from error
-                one.values = shaped(entity, values, dto.decimal)
+                one.values = shaped(entity, values, cells)
                 if natural != identity:
                     own[natural] = one.values.get(natural)
                 one.keys = [(by, str(key)) for by, key in own.items() if not is_blank(key)]

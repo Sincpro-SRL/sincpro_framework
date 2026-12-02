@@ -85,15 +85,21 @@ def _flat(
 
 
 def _text(content: bytes, encoding: str) -> str:
-    """The content as text, refused naming the encoding it was read in."""
-    try:
-        return content.decode(encoding)
-    except UnicodeDecodeError as error:
-        raise exceptions.InvalidValue(
-            f'the content is not {encoding} text: name its encoding (`encoding="cp1252"`)',
-            (),
-            "content",
-        ) from error
+    """The content as text: in `encoding`, or — none named — UTF-8 with or without its mark,
+    else Windows-1252, what Excel writes a CSV in on Windows. Refused naming what was tried.
+    """
+    tried = [encoding] if encoding else ["utf-8-sig", "cp1252"]
+    for one in tried:
+        try:
+            return content.decode(one)
+        except UnicodeDecodeError:
+            continue
+    raise exceptions.InvalidValue(
+        f"the content is not {' nor '.join(tried)} text: name its encoding "
+        '(`encoding="latin-1"`)',
+        (),
+        "content",
+    )
 
 
 def _csv_rows(text: str, columns: Mapping[str, str | None]) -> Iterator[ImportRow]:
@@ -157,7 +163,7 @@ def rows_of(
     format: ImportFormat,
     sheet: str = "",
     columns: Mapping[str, str | None] | None = None,
-    encoding: str = "utf-8-sig",
+    encoding: str = "",
 ) -> Iterator[ImportRow]:
     """Every row of the content, in the file's order: a flat file by its header, renamed or
     dropped as `columns` says (`{"Razón social": "name", "Notas": None}`), a JSON record as it is.

@@ -11,6 +11,7 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from enum import StrEnum
 from pathlib import Path
 
 import pytest
@@ -727,3 +728,77 @@ def test_a_nested_header_names_its_field_in_its_own_entity():
 
     [invoice] = repository.fetch_all(Invoice)
     assert (invoice.number, [line.quantity for line in invoice.lines]) == ("F-1", [3])
+
+
+class Standing(StrEnum):
+    ACTIVE = "ACTIVE"
+    OBSERVED = "OBSERVED"
+
+    @classmethod
+    def choice_translations(cls) -> dict:
+        return {
+            cls.ACTIVE: {"default": "Active", "es": "Activo"},
+            cls.OBSERVED: {"default": "Observed", "es": "Observado"},
+        }
+
+
+@dataclass
+class Associate(Entity):
+    name: str = ""
+    standing: Standing = Standing.ACTIVE
+    since: date | None = None
+    honorary: bool = False
+
+
+class CommandImportAssociates(Import[Associate, ResponseImport]):
+    pass
+
+
+def associates_bus(repository: MemoryRepository) -> UseFramework:
+    bus = UseFramework("imports-associates", log_after_execution=False)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature(CommandImportAssociates)
+    class AssociateImports(EntityImports[Associate]):
+        pass
+
+    return bus
+
+
+SPREADSHEET = (
+    "name,standing,since,honorary\nPérez,observado,15/03/2010,Sí\nAna,active,01/02/2011,no\n"
+)
+
+
+def test_a_spreadsheet_a_person_keeps_is_read_as_a_person_reads_it():
+    repository = MemoryRepository()
+
+    done = associates_bus(repository)(
+        CommandImportAssociates(
+            content=SPREADSHEET.encode("cp1252"),
+            format=ImportFormat.CSV,
+            date_format="%d/%m/%Y",
+            booleans={"sí": True},
+        ),
+        ResponseImport,
+    )
+
+    assert done.created == 2
+    found = {one.name: one for one in repository.fetch_all(Associate)}
+    assert (found["Pérez"].standing, found["Pérez"].since, found["Pérez"].honorary) == (
+        Standing.OBSERVED,
+        date(2010, 3, 15),
+        True,
+    )
+    assert (found["Ana"].standing, found["Ana"].honorary) == (Standing.ACTIVE, False)
+
+
+def test_an_encoding_the_import_names_is_the_only_one_tried():
+    with pytest.raises(ddd_exceptions.InvalidValue, match="not utf-8 text"):
+        associates_bus(MemoryRepository())(
+            CommandImportAssociates(
+                content=SPREADSHEET.encode("cp1252"),
+                format=ImportFormat.CSV,
+                encoding="utf-8",
+            )
+        )
