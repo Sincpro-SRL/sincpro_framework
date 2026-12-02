@@ -18,9 +18,9 @@ other reads:
    import would refuse the first and compute the others again.
 3. A key to another record is written as that record's natural key (`DEFAULT_GET_ID`) — `BO`,
    not `0192…` —, each looked up once per export (`find_names`); a many-to-many as its keys,
-   separated by commas. A key to another bounded context's record (a `Reference`) is written as
-   the identity it holds: that record is not in this context's store, and the import carries it
-   back as written.
+   separated by commas — as their JSON list when a key holds a comma. A key to another bounded
+   context's record (a `Reference`) is written as the identity it holds: that record is not in
+   this context's store, and the import carries it back as written.
 4. A child's key to the record that holds it is left out: the row already says whose it is.
 5. A value one cell cannot hold — a list, a value object — is written as its JSON, which the
    import reads back.
@@ -245,6 +245,16 @@ def written(value: Any) -> Any:
     return json.dumps(to_jsonable_python(value), ensure_ascii=False)
 
 
+def _keys_cell(keys: list[str]) -> str | None:
+    """Several keys in one cell: joined by commas, as a person writes them, or as their JSON list
+    when one of them holds a comma (`["Pérez, Juan", "vip"]`) — the import reads both."""
+    if not keys:
+        return None
+    if any("," in one for one in keys):
+        return json.dumps(keys, ensure_ascii=False)
+    return ",".join(keys)
+
+
 def _cell(column: Column, record: Any, names: Mapping[type, Mapping[str, str]]) -> Any:
     """What one column holds for `record`. A key whose record was not found is written as the
     identity itself, so importing it again says which one is missing; another bounded context's
@@ -264,11 +274,10 @@ def _cell(column: Column, record: Any, names: Mapping[type, Mapping[str, str]]) 
         case Holds.KEY:
             return None if value is None else known.get(str(value), str(value))
         case Holds.KEYS:
-            keys = [known.get(str(one), str(one)) for one in value or ()]
-            return ",".join(keys) or None
+            return _keys_cell([known.get(str(one), str(one)) for one in value or ()])
         case _:
             natural = key_of(slot.target)
-            return ",".join(str(getattr(one, natural)) for one in value or ()) or None
+            return _keys_cell([str(getattr(one, natural)) for one in value or ()])
 
 
 def rows_of(

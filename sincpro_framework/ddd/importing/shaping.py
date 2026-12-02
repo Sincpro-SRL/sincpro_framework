@@ -160,6 +160,26 @@ def is_blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+def children_in(
+    entity: type, values: Mapping[str, Any]
+) -> Iterator[tuple[type, dict[str, Any]]]:
+    """Each child a record's values hold — the records it owns, at every level — with its
+    entity: what the import matches to the stored children.
+
+        children_in(Invoice, {"lines": [{"@key": "l-1", "taxes": [{…}]}]})
+            ->  (InvoiceLine, {"@key": "l-1", …}), (LineTax, {…})
+    """
+    for name, slot in slots_of(entity).items():
+        children = values.get(name)
+        if slot.holds != Holds.RECORDS or slot.by_id or not isinstance(children, list):
+            continue
+        kind: type = slot.target or entity
+        for child in children:
+            if isinstance(child, dict):
+                yield kind, child
+                yield from children_in(kind, child)
+
+
 def lookups_in(value: Any) -> Iterator[Lookup]:
     """Every record a record's values name, its children's included."""
     if isinstance(value, Lookup):
@@ -183,13 +203,13 @@ def unknown_names(entity: type, values: Mapping[str, Any], path: str = "") -> se
     unknown: set[str] = set()
     for name, value in values.items():
         slot = slots.get(name)
-        if name == KEY and not path:
+        if name == KEY:
             continue
         if slot is None:
             unknown.add(f"{path}{name}")
         elif slot.holds == Holds.RECORDS and slot.target is not None and not slot.by_id:
             for item in value if isinstance(value, list) else [value]:
-                if isinstance(item, Mapping) and set(item) != {KEY}:
+                if isinstance(item, Mapping):
                     unknown |= unknown_names(slot.target, item, f"{path}{name}/")
     return unknown
 
@@ -236,8 +256,14 @@ def _lookup(
 def _lookups(
     kind: type, value: Any, path: tuple[str | int, ...], record: bool = False
 ) -> list[Lookup | Any]:
-    """The records a cell names: a list, or one text with several keys separated by commas
-    (`"vip,retail"`, `{"@key": "vip,retail"}`)."""
+    """The records a cell names: a list — each item one key, never split —, the JSON list of
+    them a cell writes (`'["Pérez, Juan", "vip"]'`), or one text with several keys separated by
+    commas (`"vip,retail"`, `{"@key": "vip,retail"}`)."""
+    if isinstance(value, str) and value.lstrip().startswith("["):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass
     if isinstance(value, list):
         items = value
     elif (
@@ -303,8 +329,10 @@ def shaped(
        to another bounded context's (`EntityID[Member]`, a `Reference`) is carried as written; a
        blank cell clears it (`Slot.empty`).
     3. Records of another entity are looked up when the store names them by id (a many-to-many)
-       or the cell names one by a key alone; otherwise each is a child the record owns, read as
-       a record of its own.
+       or the cell names one by a key alone (`"SKU-7"`); a mapping is a child the record owns,
+       read as a record of its own, its `@key` kept for the import to find the stored child it
+       names (`EntityImports.resolve`). One cell names several by keys separated by commas, or
+       as their JSON list; each item of a list is one key, never split.
     4. A to-one record is refused: the file names it by its key field.
     Final: every other value made what its field reads (`_scalar`).
     """
@@ -313,6 +341,8 @@ def shaped(
     for name, value in values.items():
         here = (*path, name)
         slot = slots.get(name)
+        if name == KEY and not is_blank(value):
+            out[KEY] = str(value)
         if slot is None:
             continue
         target: type = slot.target or entity
@@ -322,13 +352,21 @@ def shaped(
             case Holds.KEYS:
                 out[name] = _lookups(target, value, here)
             case Holds.RECORDS:
-                items = (
-                    value if isinstance(value, list) else [] if is_blank(value) else [value]
-                )
                 related: list[Any] = []
+                items: list[Any] = []
+                if isinstance(value, list):
+                    items = value
+                elif is_blank(value):
+                    pass
+                elif slot.by_id or not isinstance(value, Mapping):
+                    related = _lookups(target, value, here, True)
+                else:
+                    items = [value]
                 for index, item in enumerate(items):
-                    if slot.by_id or not isinstance(item, Mapping) or set(item) == {KEY}:
-                        related.extend(_lookups(target, item, (*here, index), True))
+                    if slot.by_id or not isinstance(item, Mapping):
+                        found = _lookup(target, item, (*here, index), True)
+                        if found is not None:
+                            related.append(found)
                     elif not is_blank(item):
                         related.append(shaped(target, item, decimal, (*here, index)))
                 out[name] = related

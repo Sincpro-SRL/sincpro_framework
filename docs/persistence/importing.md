@@ -82,7 +82,8 @@ fields:
 | `@key` | this record's own external key: the next import finds the record by it; the first creates the record and stores the key | `res_partner_42` |
 | `id` | this record's identity: a UUID v7, or the text the project gives a fixed record | `01a0fb9a7e01…`, `DIRECTORIO` |
 | `lines/product_id`, `lines/quantity` | a child of the record; a row whose own cells are blank continues the record above it | `SKU-7`, `2` |
-| `labels`, `labels/@key` | a many-to-many: the records it names, several in one cell separated by commas | `vip,retail` |
+| `lines/id`, `lines/@key` | the child of the stored record this line is ([below](#children-of-a-stored-record)) | `l-17` |
+| `labels`, `labels/@key` | a many-to-many: the records it names, several in one cell separated by commas — or as their JSON list, when a key holds a comma | `vip,retail`, `["Pérez, Juan", "vip"]` |
 | `member_id`, `member_id/id` | a record of another bounded context (a key to a `Reference`): its identity, carried as written ([below](#a-record-of-another-bounded-context)) | `01a0fb9a7e01…` |
 
 `/` walks from a field into the record it names; `@key` is that record's external key, which lives
@@ -131,6 +132,9 @@ F-2,p-2,SKU-7,5
 - **A key repeated in the file updates the record above it**, as Odoo does, whether the two rows
   fall in one batch or in two. A dry run counts a key repeated in two batches as two records:
   nothing it read was stored for the second batch to find.
+- **A field the class requires is refused when the file gives it no value** — `Partner.name`
+  with no column for it —, at its cell, by the dry run as by the import: the store never meets a
+  `NULL` it would refuse.
 - **An `id` is the record's identity, as the entity holds it.** A UUID v7 is read in any spelling
   (dashes, capitals); any other text is the identity the project gave — a fixed record a migration
   inserts, `Organo(id="DIRECTORIO")` —, so the file creates it under that id and a key names it by
@@ -212,7 +216,8 @@ origin TEXT                               who named it: "odoo", "legacy_excel"
 entity_type TEXT                          whose record: "Partner"
 entity_id TEXT                            the record's identity
 key TEXT                                  the name the origin gives it
-UNIQUE (origin, entity_type, key)         one name, one record
+scope TEXT NOT NULL DEFAULT ''            the partition a name lives in: a tenant's, under tenancy
+UNIQUE (scope, origin, entity_type, key)  one name, one record
 INDEX (entity_type, entity_id)            the names of one record
 ```
 
@@ -228,6 +233,24 @@ INDEX (entity_type, entity_id)            the names of one record
   that brings an `@key` the store does not hold yet has it stored, so the next import finds it by
   that name.
 
+### Children of a stored record
+
+When the import updates a stored record, each child the file writes is the child of that record
+it names — the first of these that names one:
+
+1. its `id` (`lines/id`) — an export writes it;
+2. its `@key` (`lines/@key`), an `ExternalKey` of the child's entity in the import's origin; a new
+   child with an `@key` has it stored, so the next import finds it;
+3. its natural key (`DEFAULT_GET_ID` of the child, when it declares one);
+4. else its **position**: the n-th child the file writes with no key is the n-th child no key
+   named, in the order they were created.
+
+A child it names is updated in place and keeps its identity; one it names nowhere is new. So the
+same file imported twice changes nothing, and a line added at the end is one insert. A stored
+child the file no longer writes is dropped, as an assignment drops it: the relation's `orphans`
+decides what that does, and one that does not say refuses it. When other records point at a
+child, name it by a key — a position follows the file, not the child.
+
 ## The process
 
 Five steps, each a method of `EntityImports`, run a batch at a time (`batch_size`, 500). Override
@@ -237,9 +260,10 @@ one to change it; call `super()` to keep it and add.
 |---|---|---|
 | `rows(dto)` | reads `content` as its `format` says | each row's cells, nested as JSON writes a record, with its place in the file: `(12,)` a CSV line, `("Partners", 12)` a sheet's row, `(3,)` a JSON item |
 | `records(dto, rows)` | gathers each record's children, checks every name, makes each cell what its field reads, marks every record it names to be looked up | one `ImportRecord` per record: its values and the keys the file names it by |
-| `resolve(dto, batch, keys)` | turns every key into an identity — each record's own, finding the record it updates, and each record it names | each record's identity and whether it is created or updated, the stored records it updates |
-| `build(dto, batch)` | puts the values on the stored record or a new one (`apply_values`, as an `Edit` does), computes its fields and judges every `@check` (`recompute_whole`) | the aggregates to save; `UNCHANGED` when the file changes nothing of a stored one |
-| `write(dto, batch)` | `repository.save` the batch, then the external keys the store did not hold | — |
+| `resolve(dto, batch, keys)` | turns every key into an identity — each record's own, finding the record it updates, each record it names, and each child's `@key` | each record's identity and whether it is created or updated, the stored records it updates (`read_stored`) |
+| `build(dto, batch)` | matches each child to the stored child it names, puts the values on the stored record or a new one (`apply_values`, as an `Edit` does), refuses a required field left empty, computes its fields and judges every `@check` (`recompute_whole`) | the aggregates to save; `UNCHANGED` when the file changes nothing of a stored one |
+| `write(dto, records)` | `repository.save` the records, then the external keys the store did not hold — theirs and their new children's | — |
+| `write_each(dto, batch)` | a batch that cannot be written whole, a record at a time | each record written, or failed at its row |
 
 - **A key is looked up once per import.** `resolve` asks the store only for the keys it has not
   seen, with one search per entity and kind of key per batch (`identities`, a method too): two
@@ -249,7 +273,13 @@ one to change it; call `super()` to keep it and add.
   written with their root and the version is raised, as when a form is saved. What a save would
   refuse, `build` refuses first, so a refusal names the cell and nothing half-written waits.
 - **A failure points at its cell**: the place in the file, then the field — a child by its
-  position in the record, not by an identity the file never had.
+  position in the record, not by an identity the file never had. A `DomainError` a rule raises
+  is that record's failure, as an `InvalidValue` is.
+- **One write per batch, a record at a time only when it must.** On a store with savepoints a
+  batch is built and written inside one. A batch that cannot be written whole — a record
+  `skip_invalid` leaves out, or one the store refuses — is undone and written again a record at a
+  time, each in a savepoint of its own (`write_each`): what the store takes is written, a refused
+  record fails at its row with the store's answer.
 - **A record that names a record left out is left out too**, and the keys of a record left out
   are forgotten: nothing written points at a record that never was.
 
@@ -262,8 +292,10 @@ An import is one unit of work: it commits whole or rolls back whole.
 | `False` (default) | nothing is written. From that record on the file is only read, so `ImportRefused` names every invalid record of the file, not only the first |
 | `True` | the record is left out and named in the answer; the rest is written |
 
-- **A refusal of the database** — a unique constraint a key did not foresee — rolls the whole
-  import back, whatever `skip_invalid` says.
+- **A refusal of the database** — a unique value, a foreign key, a `NOT NULL` — is the record's,
+  at its row: with `skip_invalid=False` it refuses the file like any invalid record, with `True`
+  that record is left out. A store without savepoints writes the batch's records again one by one
+  to find it. A `TransactionConflict` is the unit of work's: it is raised, to be run again.
 - **An `ApplicationService` that opened a unit of work already runs the import inside it**: what
   the import writes commits or rolls back with the rest.
 - **A store that does not transact** (it does not claim `Transacts`) writes batch by batch, and
@@ -425,6 +457,9 @@ batches of 500, one transaction.
 The write rows were measured in one run, back to back; on a laptop a run moves them ±15%, together.
 What holds is the ratio: the whole import runs at about 60% of a bare `save`.
 
+- **Memory is a batch's, not the file's.** The unit of work holds the records still in play —
+  a batch —, never every record it read or wrote: 100,000 partners imported, then the same file
+  again, peak at about 150 MB of the whole process on SQLite, as 20,000 do.
 - **The write is most of it.** The import adds reading the cells, looking keys up and judging the
   rules to a `save` that would run anyway; a million partners import in about a minute and a
   half.

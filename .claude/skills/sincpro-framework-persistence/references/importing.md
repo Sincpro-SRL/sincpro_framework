@@ -30,7 +30,8 @@ sales(CommandImportPartners(content=data, format=ImportFormat.CSV), ResponseImpo
 | `country_id/@key` | the Country whose external key is this, in the import's `origin` |
 | `@key` / `id` | this record's own external key / identity |
 | `lines/quantity` | a child; a row with blank own cells continues the record above (one level in flat files; JSON nests any depth) |
-| `labels` | a many-to-many: several keys in one cell, comma-separated |
+| `lines/id`, `lines/@key` | which stored child the line is; no key → its natural key, else its position |
+| `labels` | a many-to-many: several keys in one cell, comma-separated, or a JSON list when a key holds a comma |
 | `member_id`, `member_id/id` | a key to another bounded context (`EntityID[Member]`, `Member` a `Reference`): its identity, carried as written, read by the field's type |
 
 A reference names a record **stored, or earlier in the file**. JSON names one by `"BO"`,
@@ -39,7 +40,13 @@ A reference names a record **stored, or earlier in the file**. JSON names one by
 An `id` is a UUID v7 in any spelling, or the text the project gave a fixed record
 (`Organo(id="DIRECTORIO")`): created under it, and found by it from a key (`EntityKey[Organo]`).
 A blank cell, `[]` or `{}` writes `""`, `[]`, `{}` in a field that is never `None`; `None` in an
-optional one.
+optional one. A required field (no default, never `None`) the file gives no value is refused at
+its cell — by the dry run too.
+
+**Children of a stored record** are matched, not rebuilt: by `id`, by `@key` (stored per child),
+by the child's natural key, else by position in creation order — the same file twice is
+`unchanged`, ids kept. A child the file no longer writes is dropped: the relation's `orphans`
+must say what that does. Name a child by a key when other records point at it.
 
 A record of **another bounded context** (a key to a `Reference`) is never looked up: the file
 names it by its identity (`"01a0…"` or `{"id": "01a0…"}`); a natural key or `@key` is refused at
@@ -62,7 +69,9 @@ the identity from the outside key** (no `uuid5`): `EntityID` is a UUID v7 and a 
 - One unit of work. `skip_invalid=False` (default): an invalid record refuses the whole file with
   `ImportRefused` (422), every failure a `FieldError` pointing at its cell
   (`#/content/12/country_id`). `skip_invalid=True`: invalid records go to `skipped`, the rest is
-  written.
+  written. A `DomainError` from a rule and a refusal of the store (unique, FK, NOT NULL) are the
+  record's, at its row: a batch that cannot be written whole is written again a record at a time,
+  each in a savepoint (`write_each`). `TransactionConflict` is raised, to run the unit again.
 - `dry_run=True` judges the whole file and answers a `Preview` (or refuses the same way).
 - `mode=ImportMode.CREATE` / `UPDATE` refuses what exists / what does not.
 - Not restrictive by default: a column that names no field is left out and listed in `ignored`; a

@@ -618,3 +618,64 @@ def test_a_step_is_overridden_to_add_a_rule_of_the_import_alone():
     bus(CommandImportPartners(content=b"name\nacme srl\n", format=ImportFormat.CSV))
 
     assert stored(repository, Partner)[0].name == "ACME SRL"
+
+
+@dataclass
+class Album(Entity):
+    name: str = ""
+    year: int = 0
+
+    @check(lambda album: album.year)
+    def not_protected(self) -> None:
+        if self.year == 2025:
+            raise ddd_exceptions.DomainError("2025 is protected")
+
+
+class CommandImportAlbums(Import[Album, ResponseImport]):
+    pass
+
+
+def albums_bus(repository: MemoryRepository) -> UseFramework:
+    bus = UseFramework("imports-albums", log_after_execution=False)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature(CommandImportAlbums)
+    class AlbumImports(EntityImports[Album]):
+        pass
+
+    return bus
+
+
+def test_a_domain_error_of_one_record_fails_at_its_row_and_the_rest_is_judged():
+    repository = MemoryRepository()
+    content = b"name,year\nA,2024\nB,2025\nC,2025\n"
+
+    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+        albums_bus(repository)(CommandImportAlbums(content=content, format=ImportFormat.CSV))
+    skipped = albums_bus(repository)(
+        CommandImportAlbums(content=content, format=ImportFormat.CSV, skip_invalid=True),
+        ResponseImport,
+    )
+
+    assert [one.path for one in refused.value.failures] == [(3,), (4,)]
+    assert (skipped.created, [one.pointer for one in skipped.skipped]) == (
+        1,
+        ["#/content/3", "#/content/4"],
+    )
+    assert [one.name for one in repository.fetch_all(Album)] == ["A"]
+
+
+def test_a_required_field_the_file_does_not_hold_is_refused_by_the_dry_run_too():
+    repository = MemoryRepository()
+    content = b"Nombre,vat\nACME,1020\n"
+
+    for dry_run in (True, False):
+        with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+            bus_with(repository)(
+                CommandImportPartners(
+                    content=content, format=ImportFormat.CSV, dry_run=dry_run
+                )
+            )
+        assert problem_of(refused.value).errors[0].pointer == "#/content/2/name"
+        assert "Partner.name is required" in problem_of(refused.value).errors[0].detail
+    assert stored(repository, Partner) == []

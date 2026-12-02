@@ -317,3 +317,172 @@ def test_a_many_to_many_is_written_as_its_keys_and_a_reference_by_its_natural_ke
     assert sorted(found["ACME SRL"]["labels"].split(",")) == ["retail", "vip"]
     assert found["ACME Santa Cruz"]["parent_id"] == found["ACME SRL"]["id"]
     assert found["Andes Ltda"]["labels"] == ""
+
+
+LINES = b"""number,lines/product_id,lines/quantity
+F-1,SKU-7,2
+,SKU-9,1
+"""
+
+
+def stored_invoice(store: Repository) -> Invoice:
+    invoice = store.get_by(Invoice, number="F-1")
+    assert invoice is not None
+    return invoice
+
+
+def line_ids(store: Repository) -> list[str]:
+    with store.context() as unit:
+        invoice = unit.get_by(Invoice, number="F-1")
+        assert invoice is not None
+        return sorted(line.id for line in invoice.lines)
+
+
+def again(store: Repository, extra: bytes) -> bytes:
+    """`LINES` with the invoice named by its identity, as an edited export names it, and the
+    `extra` rows after."""
+    return (
+        "id,number,lines/product_id,lines/quantity\n"
+        f"{stored_invoice(store).id},F-1,SKU-7,2\n,,SKU-9,1\n"
+    ).encode() + extra
+
+
+def test_a_record_the_store_refuses_fails_at_its_row_and_the_rest_is_written(bus, store):
+    content = b"number\nF-1\nF-1\nF-2\n"
+
+    done = bus(
+        CommandImportInvoices(content=content, format=ImportFormat.CSV, skip_invalid=True),
+        ResponseImport,
+    )
+
+    assert done.created == 2
+    assert [one.pointer for one in done.skipped] == ["#/content/3"]
+    assert "imp_invoice.number" in done.skipped[0].detail
+    assert sorted(one.number for one in store.fetch_all(Invoice)) == ["F-1", "F-2"]
+
+
+def test_a_record_the_store_refuses_refuses_the_file_and_nothing_is_written(bus, store):
+    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+        bus(
+            CommandImportInvoices(content=b"number\nF-1\nF-1\nF-2\n", format=ImportFormat.CSV)
+        )
+
+    assert [one.path for one in refused.value.failures] == [(3,)]
+    assert len(store.fetch_all(Invoice)) == 0
+
+
+def test_a_record_the_store_refuses_on_update_keeps_the_others_values(bus, store):
+    bus(CommandImportPartners(content=PARTNERS, format=ImportFormat.CSV))
+    bus(CommandImportInvoices(content=b"number\nF-1\nF-2\n", format=ImportFormat.CSV))
+    first, second = sorted(store.fetch_all(Invoice), key=lambda one: one.number)
+    content = (
+        f"id,number,partner_id/@key\n{first.id},F-1,res_partner_3\n{second.id},F-1,\n"
+    ).encode()
+
+    done = bus(
+        CommandImportInvoices(content=content, format=ImportFormat.CSV, skip_invalid=True),
+        ResponseImport,
+    )
+
+    assert (done.updated, [one.pointer for one in done.skipped]) == (1, ["#/content/3"])
+    with store.context() as unit:
+        andes = unit.get_by(Partner, name="Andes Ltda")
+        stored = {one.id: one for one in unit.fetch_all(Invoice)}
+    assert (stored[first.id].number, stored[first.id].partner_id) == ("F-1", andes.id)
+    assert stored[second.id].number == "F-2"
+
+
+def test_the_same_lines_imported_again_are_the_same_lines(bus, store):
+    bus(CommandImportInvoices(content=LINES, format=ImportFormat.CSV))
+    before = line_ids(store)
+
+    done = bus(
+        CommandImportInvoices(content=again(store, b""), format=ImportFormat.CSV),
+        ResponseImport,
+    )
+
+    assert (done.updated, done.unchanged) == (0, 1)
+    assert line_ids(store) == before
+
+
+def test_a_line_added_at_the_end_is_one_new_line_and_the_others_keep_their_identity(
+    bus, store
+):
+    bus(CommandImportInvoices(content=LINES, format=ImportFormat.CSV))
+    before = set(line_ids(store))
+
+    done = bus(
+        CommandImportInvoices(content=again(store, b",,SKU-7,5\n"), format=ImportFormat.CSV),
+        ResponseImport,
+    )
+
+    assert done.updated == 1
+    after = set(line_ids(store))
+    assert before < after and len(after) == 3
+
+
+def test_a_line_named_by_its_external_key_is_found_by_it_and_updated_in_place(bus, store):
+    first = (
+        b"@key,number,lines/@key,lines/product_id,lines/quantity\n"
+        b"inv_1,F-1,line_1,SKU-7,2\n,,line_2,SKU-9,1\n"
+    )
+    bus(CommandImportInvoices(content=first, format=ImportFormat.CSV))
+    with store.context() as unit:
+        keys = {
+            one.key: one.entity_id
+            for one in unit.fetch_all(SalesExternalKey)
+            if one.entity_type == "InvoiceLine"
+        }
+
+    done = bus(
+        CommandImportInvoices(
+            content=b"@key,lines/@key,lines/quantity\ninv_1,line_2,7\n,line_1,2\n",
+            format=ImportFormat.CSV,
+        ),
+        ResponseImport,
+    )
+
+    assert done.updated == 1
+    with store.context() as unit:
+        quantities = {
+            line.id: line.quantity for line in unit.get_by(Invoice, number="F-1").lines
+        }
+    assert quantities == {keys["line_1"]: 2, keys["line_2"]: 7}
+
+
+def test_a_key_holding_a_comma_comes_back_from_its_export(bus, store):
+    with store.context() as unit:
+        unit.save(Label(name="Pérez, Juan"))
+    content = b'[{"name": "ACME SRL", "labels": ["P\\u00e9rez, Juan", "vip"]}]'
+    bus(CommandImportPartners(content=content, format=ImportFormat.JSON))
+
+    exported = b"".join(bus(QueryExportPartners(format=ExportFormat.CSV), Streamed))
+    again = bus(
+        CommandImportPartners(content=exported, format=ImportFormat.CSV), ResponseImport
+    )
+
+    assert '"[""Pérez, Juan"", ""vip""]"' in exported.decode("utf-8-sig") or (
+        '"[""vip"", ""Pérez, Juan""]"' in exported.decode("utf-8-sig")
+    )
+    assert (again.unchanged, again.skipped) == (1, [])
+
+
+def test_an_update_refused_while_built_leaves_the_stored_record_as_it_was(bus, store):
+    bus(CommandImportInvoices(content=b"number\nF-1\nF-2\n", format=ImportFormat.CSV))
+    first, second = sorted(store.fetch_all(Invoice), key=lambda one: one.number)
+    content = (
+        "id,number,lines/product_id,lines/quantity\n"
+        f"{first.id},F-9,SKU-7,two\n"
+        f"{second.id},F-8,SKU-7,1\n"
+    ).encode()
+
+    done = bus(
+        CommandImportInvoices(content=content, format=ImportFormat.CSV, skip_invalid=True),
+        ResponseImport,
+    )
+
+    assert (done.updated, [one.pointer for one in done.skipped]) == (
+        1,
+        ["#/content/2/lines/0/quantity"],
+    )
+    assert sorted(one.number for one in store.fetch_all(Invoice)) == ["F-1", "F-8"]
