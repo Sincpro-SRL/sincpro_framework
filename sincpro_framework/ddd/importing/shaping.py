@@ -28,9 +28,14 @@ from typing import Any, get_origin
 from pydantic import BaseModel
 
 from sincpro_framework.ddd import exceptions
+from sincpro_framework.ddd.criteria.domain.accents import fold
 from sincpro_framework.ddd.entity import Entity, Reference, entity_id
 from sincpro_framework.ddd.entity.entity_collection import identity_name
-from sincpro_framework.ddd.entity.entity_meta import records_class, without_optional
+from sincpro_framework.ddd.entity.entity_meta import (
+    field_translations,
+    records_class,
+    without_optional,
+)
 from sincpro_framework.ddd.entity.relations import relation_attribute
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.reads.reads import key_of
@@ -149,6 +154,66 @@ def slots_of(entity: type) -> dict[str, Slot]:
                 Holds.VALUE, annotation, base=base, structured=structured, empty=empty
             )
     return slots
+
+
+@cache
+def spelled(text: str) -> str:
+    """A name as a person may write it, reduced to what tells it apart: case, accents, spaces
+    and punctuation aside — `"Razón social"`, `"razon_social"` and `"RAZON SOCIAL"` read alike.
+    """
+    return "".join(char for char in fold(text) if char.isalnum())
+
+
+@cache
+def names_of(entity: type) -> dict[str, str]:
+    """Each way a header may name a field of `entity` — the field's name or its label in any
+    language, as `spelled` reads them — and the field it names. A spelling two fields share
+    names neither.
+
+        names_of(Partner)   ->  {"name": "name", "razonsocial": "name", "ci": "ci", …}
+    """
+    labels = field_translations(entity, "label")
+    found: dict[str, set[str]] = {}
+    for name in slots_of(entity):
+        for written in (name, *labels.get(name, {}).values()):
+            found.setdefault(spelled(written), set()).add(name)
+    return {
+        spelling: next(iter(names)) for spelling, names in found.items() if len(names) == 1
+    }
+
+
+def named_as_fields(entity: type, cells: Mapping[str, Any]) -> dict[str, Any]:
+    """A record's cells with each name that is no field's read as the field it names — by its
+    name or its label, case and accents aside —, a nested one against its own entity.
+
+        named_as_fields(Invoice, {"Número": "F-1", "Líneas": [{"Producto": "SKU-7"}]})
+            ->  {"number": "F-1", "lines": [{"product_id": "SKU-7"}]}
+
+    A field's exact name is kept; a header that would name a field the record already holds
+    by its exact name, or that names no field, is kept as it came — `unknown_names` lists it.
+    """
+    slots = slots_of(entity)
+    names = names_of(entity)
+    out: dict[str, Any] = {}
+    for name, value in cells.items():
+        field = name if name in slots or name == KEY else names.get(spelled(name), name)
+        if field != name and field in cells:
+            field = name
+        slot = slots.get(field)
+        nested = (
+            slot.target
+            if slot is not None and slot.target is not None and not slot.bounded_context
+            else None
+        )
+        if nested is not None and isinstance(value, Mapping):
+            value = named_as_fields(nested, value)
+        elif nested is not None and isinstance(value, list):
+            value = [
+                named_as_fields(nested, one) if isinstance(one, Mapping) else one
+                for one in value
+            ]
+        out[field] = value
+    return out
 
 
 def is_blank(value: Any) -> bool:

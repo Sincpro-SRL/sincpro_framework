@@ -117,9 +117,13 @@ F-2,p-2,SKU-7,5
   its parent because `p-1` comes first; the other way round, `p-2` is refused with
   `no Partner has @key 'p-1', stored or earlier in the file`. It is what lets the import read the
   file once.
+- **A header names its field by the field's name or its label in any language**, with case,
+  accents, spaces and punctuation aside: `Name`, `RAZON SOCIAL` (a field labelled «Razón social»),
+  `C.I.`, `Lines/Product Id` — the labels the entity already declares, nothing new. A field's
+  exact name wins; a spelling two fields share names neither.
 - **A column that names no field is left out, not refused**, and the answer names it in
   `ignored` — a nested one by its path, `lines/colour`. `columns={"Razón social": "name",
-  "Notas": None}` renames a header the file cannot change, or drops one on purpose.
+  "Notas": None}` renames a header the labels do not name, or drops one on purpose.
 - **A cell is made what its field reads.** A number in a text field is its text (Excel keeps a tax
   id as a number); a date Excel keeps is a date; a CSV's text is read by the field's type, dates as
   ISO 8601; with `decimal=","` a comma is the decimal separator and a point the thousands'.

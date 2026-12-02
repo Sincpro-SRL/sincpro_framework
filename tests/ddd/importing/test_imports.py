@@ -679,3 +679,51 @@ def test_a_required_field_the_file_does_not_hold_is_refused_by_the_dry_run_too()
         assert problem_of(refused.value).errors[0].pointer == "#/content/2/name"
         assert "Partner.name is required" in problem_of(refused.value).errors[0].detail
     assert stored(repository, Partner) == []
+
+
+@dataclass
+class Member(Entity):
+    ci: str = field(default="", metadata={"label": {"default": "ID card", "es": "C.I."}})
+    business_name: str = field(
+        default="", metadata={"label": {"default": "Business name", "es": "Razón social"}}
+    )
+
+
+class CommandImportMembers(Import[Member, ResponseImport]):
+    pass
+
+
+def test_a_header_names_its_field_by_its_name_or_label_case_and_accents_aside():
+    repository = MemoryRepository()
+    bus = UseFramework("imports-members", log_after_execution=False)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature(CommandImportMembers)
+    class MemberImports(EntityImports[Member]):
+        pass
+
+    done = bus(
+        CommandImportMembers(
+            content="C.I.,RAZON SOCIAL,Notas\n4455,Pérez SRL,call\n".encode(),
+            format=ImportFormat.CSV,
+        ),
+        ResponseImport,
+    )
+
+    assert (done.created, done.ignored) == (1, ["Notas"])
+    [member] = repository.fetch_all(Member)
+    assert (member.ci, member.business_name) == ("4455", "Pérez SRL")
+
+
+def test_a_nested_header_names_its_field_in_its_own_entity():
+    repository = MemoryRepository().add(Product(code="SKU-7"))
+
+    bus_with(repository)(
+        CommandImportInvoices(
+            content=b"Number,Lines/Product Id,LINES/QUANTITY\nF-1,SKU-7,3\n",
+            format=ImportFormat.CSV,
+        )
+    )
+
+    [invoice] = repository.fetch_all(Invoice)
+    assert (invoice.number, [line.quantity for line in invoice.lines]) == ("F-1", [3])

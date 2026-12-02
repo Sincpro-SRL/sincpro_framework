@@ -74,6 +74,8 @@ the identity from the outside key** (no `uuid5`): `EntityID` is a UUID v7 and a 
   each in a savepoint (`write_each`). `TransactionConflict` is raised, to run the unit again.
 - `dry_run=True` judges the whole file and answers a `Preview` (or refuses the same way).
 - `mode=ImportMode.CREATE` / `UPDATE` refuses what exists / what does not.
+- A header is matched to its field by name or label (any language), case and accents aside —
+  `RAZON SOCIAL`, `C.I.`, `Lines/Product Id`; `columns=` renames what labels do not cover.
 - Not restrictive by default: a column that names no field is left out and listed in `ignored`; a
   key repeated in the file updates the record above (Odoo's rule); a record naming one left out is
   left out too, so nothing dangles.

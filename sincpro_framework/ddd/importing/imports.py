@@ -62,6 +62,7 @@ from sincpro_framework.ddd.importing.shaping import (
     children_in,
     is_blank,
     lookups_in,
+    named_as_fields,
     shaped,
     slots_of,
     unknown_names,
@@ -434,14 +435,15 @@ class EntityImports[T](EntityReads[T]):
         return rows_of(dto.content, dto.format, dto.sheet, dto.columns, dto.encoding)
 
     def records(self, dto: Any, rows: Iterable[ImportRow]) -> Iterator[ImportRecord]:
-        """Each record of the file, read as a record of the entity: its values made what their
+        """Each record of the file, read as a record of the entity: each name read as the field
+        it names, by its name or its label (`named_as_fields`), its values made what their
         fields read and the records they name marked (`shaped`), the keys the file names it by,
         and the names it holds that the entity has no field for — the header's, once, for a
         flat file. A record that does not read carries why."""
         entity, _ = declared_by(type(dto))
         natural, identity = key_of(entity), identity_name(entity)
         flat = dto.format in FLAT
-        rows = iter(rows)
+        rows = (ImportRow(row.at, named_as_fields(entity, row.cells)) for row in rows)
         first = next(rows, None)
         if first is None:
             return
