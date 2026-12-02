@@ -22,6 +22,7 @@ from sincpro_framework.ddd import (
     ResponseImport,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.importing.imports import written_relations
 
 
 @dataclass
@@ -176,3 +177,57 @@ def test_a_blank_cell_of_a_list_or_a_mapping_clears_it_to_the_empty_one():
     assert (done.updated, done.skipped) == (1, [])
     [curso] = repository.fetch_all(Curso)
     assert (curso.expositores, curso.horarios, curso.temas) == ([], {}, None)
+
+
+@dataclass
+class Tax(Entity):
+    rate: int = 0
+
+
+@dataclass
+class OrderLine(Entity):
+    product: str = ""
+    taxes: list[Tax] = field(default_factory=list)
+
+
+@dataclass
+class Order(Entity):
+    number: str = ""
+    lines: list[OrderLine] = field(default_factory=list)
+
+
+class CommandImportOrders(Import[Order, ResponseImport]):
+    pass
+
+
+def test_a_child_of_a_child_is_matched_and_edited_in_place():
+    repository = MemoryRepository()
+    bus = UseFramework("nested-children", log_after_execution=False)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature(CommandImportOrders)
+    class OrderImports(EntityImports[Order]):
+        pass
+
+    def imported(rate: int) -> ResponseImport:
+        content = [{"id": "O-1", "lines": [{"product": "pan", "taxes": [{"rate": rate}]}]}]
+        return bus(
+            CommandImportOrders(content=json_of(content), format=ImportFormat.JSON),
+            ResponseImport,
+        )
+
+    imported(13)
+    [tax] = repository.fetch_all(Order)[0].lines[0].taxes
+    same, changed = imported(13), imported(15)
+
+    assert (same.unchanged, changed.updated) == (1, 1)
+    [after] = repository.fetch_all(Order)[0].lines[0].taxes
+    assert (after.id, after.rate) == (tax.id, 15)
+
+
+def test_a_stored_record_is_read_with_the_relations_the_file_writes_at_every_level():
+    found = written_relations(Order, [{"lines": [{"taxes": [{"rate": 1}]}]}])
+
+    assert found is not None
+    lines = found.root["lines"].specification
+    assert lines is not None and list(lines.root) == ["taxes"]

@@ -486,3 +486,15 @@ def test_an_update_refused_while_built_leaves_the_stored_record_as_it_was(bus, s
         ["#/content/2/lines/0/quantity"],
     )
     assert sorted(one.number for one in store.fetch_all(Invoice)) == ["F-1", "F-8"]
+
+
+def test_a_value_the_store_requires_and_the_file_does_not_hold_fails_at_its_row(bus, store):
+    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
+        bus(
+            CommandImportPartners(
+                content=b"Nombre,country_id\nACME,BO\n", format=ImportFormat.CSV
+            )
+        )
+
+    assert [one.path for one in refused.value.failures] == [(2,)]
+    assert len(store.fetch_all(Partner)) == 0

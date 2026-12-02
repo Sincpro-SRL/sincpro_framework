@@ -32,6 +32,7 @@ from sincpro_framework.ddd import (
     check,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.repositories import Hook, Hooks
 
 WORKBOOK = Path(__file__).parent / "partners.xlsx"
 
@@ -666,22 +667,6 @@ def test_a_domain_error_of_one_record_fails_at_its_row_and_the_rest_is_judged():
     assert [one.name for one in repository.fetch_all(Album)] == ["A"]
 
 
-def test_a_required_field_the_file_does_not_hold_is_refused_by_the_dry_run_too():
-    repository = MemoryRepository()
-    content = b"Nombre,vat\nACME,1020\n"
-
-    for dry_run in (True, False):
-        with pytest.raises(ddd_exceptions.ImportRefused) as refused:
-            bus_with(repository)(
-                CommandImportPartners(
-                    content=content, format=ImportFormat.CSV, dry_run=dry_run
-                )
-            )
-        assert problem_of(refused.value).errors[0].pointer == "#/content/2/name"
-        assert "Partner.name is required" in problem_of(refused.value).errors[0].detail
-    assert stored(repository, Partner) == []
-
-
 @dataclass
 class Member(Entity):
     ci: str = field(default="", metadata={"label": {"default": "ID card", "es": "C.I."}})
@@ -802,3 +787,31 @@ def test_an_encoding_the_import_names_is_the_only_one_tried():
                 encoding="utf-8",
             )
         )
+
+
+def test_a_save_hook_that_refuses_a_record_refuses_it_at_its_row():
+    bus = UseFramework("imports-hooked", log_after_execution=False)
+    hooks = Hooks(None).inject(bus)
+
+    @hooks.on(Album)
+    class NoDrafts(Hook):
+        def before_save(self, album: Album) -> None:
+            if album.name.startswith("draft"):
+                raise ddd_exceptions.InvalidValue("a draft is not published", ("name",))
+
+    repository = MemoryRepository(hooks=hooks)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature(CommandImportAlbums)
+    class AlbumImports(EntityImports[Album]):
+        pass
+
+    done = bus(
+        CommandImportAlbums(
+            content=b"name\nA\ndraft B\nC\n", format=ImportFormat.CSV, skip_invalid=True
+        ),
+        ResponseImport,
+    )
+
+    assert (done.created, [one.pointer for one in done.skipped]) == (2, ["#/content/3/name"])
+    assert sorted(one.name for one in repository.fetch_all(Album)) == ["A", "C"]

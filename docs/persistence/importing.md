@@ -171,9 +171,10 @@ F-2,p-2,SKU-7,5
 - **A key repeated in the file updates the record above it**, as Odoo does, whether the two rows
   fall in one batch or in two. A dry run counts a key repeated in two batches as two records:
   nothing it read was stored for the second batch to find.
-- **A field the class requires is refused when the file gives it no value** — `Partner.name`
-  with no column for it —, at its cell, by the dry run as by the import: the store never meets a
-  `NULL` it would refuse.
+- **A field the file gives no value keeps what the record holds**: a new record's default, or
+  what a `@compute` or a save hook writes — a number a numbering gives. One the store then
+  refuses empty (`NOT NULL`) fails at its row, as any refusal of the store; the dry run, which
+  writes nothing, cannot see it.
 - **An `id` is the record's identity, as the entity holds it.** A UUID v7 is read in any spelling
   (dashes, capitals); any other text is the identity the project gave — a fixed record a migration
   inserts, `Organo(id="DIRECTORIO")` —, so the file creates it under that id and a key names it by
@@ -300,7 +301,7 @@ one to change it; call `super()` to keep it and add.
 | `rows(dto)` | reads `content` as its `format` says | each row's cells, nested as JSON writes a record, with its place in the file: `(12,)` a CSV line, `("Partners", 12)` a sheet's row, `(3,)` a JSON item |
 | `records(dto, rows)` | gathers each record's children, checks every name, makes each cell what its field reads, marks every record it names to be looked up | one `ImportRecord` per record: its values and the keys the file names it by |
 | `resolve(dto, batch, keys)` | turns every key into an identity — each record's own, finding the record it updates, each record it names, and each child's `@key` | each record's identity and whether it is created or updated, the stored records it updates (`read_stored`) |
-| `build(dto, batch)` | matches each child to the stored child it names, puts the values on the stored record or a new one (`apply_values`, as an `Edit` does), refuses a required field left empty, computes its fields and judges every `@check` (`recompute_whole`) | the aggregates to save; `UNCHANGED` when the file changes nothing of a stored one |
+| `build(dto, batch)` | matches each child to the stored child it names, puts the values on the stored record or a new one (`apply_values`, as an `Edit` does), computes its fields and judges every `@check` (`recompute_whole`) | the aggregates to save; `UNCHANGED` when the file changes nothing of a stored one |
 | `write(dto, records)` | `repository.save` the records, then the external keys the store did not hold — theirs and their new children's | — |
 | `write_each(dto, batch)` | a batch that cannot be written whole, a record at a time | each record written, or failed at its row |
 

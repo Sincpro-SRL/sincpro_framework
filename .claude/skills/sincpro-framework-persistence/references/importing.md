@@ -45,8 +45,8 @@ A reference names a record **stored, or earlier in the file**. JSON names one by
 An `id` is a UUID v7 in any spelling, or the text the project gave a fixed record
 (`Organo(id="DIRECTORIO")`): created under it, and found by it from a key (`EntityKey[Organo]`).
 A blank cell, `[]` or `{}` writes `""`, `[]`, `{}` in a field that is never `None`; `None` in an
-optional one. A required field (no default, never `None`) the file gives no value is refused at
-its cell — by the dry run too.
+optional one. A field the file does not give keeps its default or what a `@compute`/save hook
+writes; a `NOT NULL` the store still refuses fails at its row (the dry run cannot see it).
 
 **Children of a stored record** are matched, not rebuilt: by `id`, by `@key` (stored per child),
 by the child's natural key, else by position in creation order — the same file twice is

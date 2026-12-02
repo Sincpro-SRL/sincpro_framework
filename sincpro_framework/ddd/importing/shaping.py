@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum, StrEnum
-from functools import cache
+from functools import cache, lru_cache
 from typing import Any, get_origin
 
 from pydantic import BaseModel
@@ -173,7 +173,7 @@ def slots_of(entity: type) -> dict[str, Slot]:
     return slots
 
 
-@cache
+@lru_cache(maxsize=4096)
 def spelled(text: str) -> str:
     """A name as a person may write it, reduced to what tells it apart: case, accents, spaces
     and punctuation aside — `"Razón social"`, `"razon_social"` and `"RAZON SOCIAL"` read alike.
@@ -182,12 +182,12 @@ def spelled(text: str) -> str:
 
 
 @cache
-def names_of(entity: type) -> dict[str, str]:
+def fields_by_spelling(entity: type) -> dict[str, str]:
     """Each way a header may name a field of `entity` — the field's name or its label in any
     language, as `spelled` reads them — and the field it names. A spelling two fields share
     names neither.
 
-        names_of(Partner)   ->  {"name": "name", "razonsocial": "name", "ci": "ci", …}
+        fields_by_spelling(Partner)   ->  {"name": "name", "razonsocial": "name", "ci": "ci", …}
     """
     labels = model_of(entity).labels
     found: dict[str, set[str]] = {}
@@ -210,7 +210,7 @@ def named_as_fields(entity: type, cells: Mapping[str, Any]) -> dict[str, Any]:
     by its exact name, or that names no field, is kept as it came — `unknown_names` lists it.
     """
     slots = slots_of(entity)
-    names = names_of(entity)
+    names = fields_by_spelling(entity)
     out: dict[str, Any] = {}
     for name, value in cells.items():
         field = name if name in slots or name == KEY else names.get(spelled(name), name)

@@ -56,3 +56,36 @@ def test_a_value_sent_as_it_is_held_is_not_assigned():
     changed = apply_values(order, {"number": "O-1"})
 
     assert (changed, order.assigned) == ((), [])
+
+
+@dataclass
+class Step:
+    name: str = ""
+
+
+@dataclass
+class Recipe(Entity):
+    steps: list[Step] = field(default_factory=list)
+    orders: list[Order] = field(default_factory=list)
+
+
+def test_a_list_of_values_reordered_is_a_change():
+    recipe = Recipe(steps=[Step("a"), Step("b")])
+
+    changed = apply_values(recipe, {"steps": [{"name": "b"}, {"name": "a"}]})
+
+    assert changed == ("steps",)
+    assert [step.name for step in recipe.steps] == ["b", "a"]
+
+
+def test_a_line_of_a_line_edited_in_place_is_a_change_of_the_root():
+    line = Line(product="pan", qty=2)
+    order = Order(number="O-1", lines=[line])
+    recipe = Recipe(orders=[order])
+
+    changed = apply_values(
+        recipe, {"orders": [{"id": order.id, "lines": [{"id": line.id, "qty": 9}]}]}
+    )
+
+    assert changed == ("orders",)
+    assert line.qty == 9

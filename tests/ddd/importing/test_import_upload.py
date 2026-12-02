@@ -22,7 +22,7 @@ from sincpro_framework.ddd import (
     ImportUpload,
     ResponseImport,
 )
-from sincpro_framework.entrypoints.services.catalog import Catalog
+from sincpro_framework.entrypoints import Catalog
 
 
 @dataclass

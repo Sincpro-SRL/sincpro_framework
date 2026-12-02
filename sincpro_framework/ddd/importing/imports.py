@@ -22,13 +22,11 @@ whole is written a record at a time (`write_each`), so every failure is a row's.
 up once per import, with one search per entity and kind of key per batch, never one per row.
 """
 
-import dataclasses
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
-from functools import cache
 from itertools import batched, chain
 from typing import Any, ClassVar
 
@@ -36,7 +34,7 @@ from pydantic import ConfigDict, Field
 
 from sincpro_framework.common.failures.problem import FieldError, pointer
 from sincpro_framework.common.ids import new_entity_id
-from sincpro_framework.data_layer.object_storage.domain.object_store import Access
+from sincpro_framework.data_layer.object_storage import Access
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import (
     All,
@@ -55,7 +53,6 @@ from sincpro_framework.ddd.entity.entity_collection import (
     identity_name,
     identity_of,
 )
-from sincpro_framework.ddd.entity.entity_meta import without_optional
 from sincpro_framework.ddd.importing.external_key import ExternalKey
 from sincpro_framework.ddd.importing.reading import ImportFormat, ImportRow, rows_of
 from sincpro_framework.ddd.importing.shaping import (
@@ -333,24 +330,32 @@ def leave_out_dependents(
             del keys[named]
 
 
-@cache
-def required_of(entity: type) -> tuple[str, ...]:
-    """The fields a new record of `entity` cannot be written without: those its class requires
-    — no default — and that never hold `None`. `blank` starts them at `None`, for the file to
-    fill.
+def written_relations(entity: type, records: list[dict[str, Any]]) -> Specification | None:
+    """The relations the file writes on `records`, at every level — what a stored record is read
+    with, so each child, and each child's child, is matched to the one it names.
 
-        required_of(Partner)   ->  ("name",)     # name: str; vat: str = ""; country_id: … | None
+        written_relations(Invoice, [{"lines": [{"taxes": [{…}]}]}])
+            ->  Specification({"lines": Criteria(specification=Specification({"taxes": …}))})
     """
-    if not dataclasses.is_dataclass(entity):
-        return ()
-    annotations = model_of(entity).annotations
-    return tuple(
-        one.name
-        for one in dataclasses.fields(entity)
-        if one.init
-        and one.default is dataclasses.MISSING
-        and one.default_factory is dataclasses.MISSING
-        and without_optional(annotations[one.name]) is annotations[one.name]
+    slots = slots_of(entity)
+    children: dict[str, list[dict[str, Any]]] = {}
+    for values in records:
+        for name, value in values.items():
+            slot = slots.get(name)
+            if slot is None or slot.holds != Holds.RECORDS:
+                continue
+            held = children.setdefault(name, [])
+            if not slot.by_id and isinstance(value, list):
+                held.extend(one for one in value if isinstance(one, dict))
+    if not children:
+        return None
+    return Specification(
+        {
+            name: Criteria(
+                specification=written_relations(slots[name].target or entity, held)
+            )
+            for name, held in children.items()
+        }
     )
 
 
@@ -591,20 +596,11 @@ class EntityImports[T](EntityReads[T]):
 
     def read_stored(self, dto: Any, updated: list[ImportRecord]) -> None:
         """The stored records `updated` change, read in one search with the relations the file
-        writes and those their computations read; one that is no longer stored fails, naming the
-        key that found it."""
+        writes at every level (`written_relations`) and those their computations read; one that
+        is no longer stored fails, naming the key that found it."""
         if not updated:
             return
         entity, _ = declared_by(type(dto))
-        slots = slots_of(entity)
-        written = sorted(
-            {
-                name
-                for one in updated
-                for name in one.values
-                if slots[name].holds == Holds.RECORDS
-            }
-        )
         criteria = with_computed_relations(
             entity,
             Criteria(
@@ -613,9 +609,7 @@ class EntityImports[T](EntityReads[T]):
                     operator=Operator.IN,
                     value=[one.identity for one in updated],
                 ),
-                specification=(
-                    Specification({name: Criteria() for name in written}) if written else None
-                ),
+                specification=written_relations(entity, [one.values for one in updated]),
                 pagination=Pagination(limit=len(updated)),
                 count=CountMode.NONE,
             ),
@@ -759,8 +753,7 @@ class EntityImports[T](EntityReads[T]):
         2. Each record: the stored one, or a new one under its identity, each child it writes
            matched to the child it names (`matched_children`), and the file's values put on it
            (`apply_values`).
-        3. A field its class requires (`required_of`) and the file gave no value is refused.
-        4. Its computed fields brought up to date and every `@check` judged (`recompute_whole`);
+        3. Its computed fields brought up to date and every `@check` judged (`recompute_whole`);
            a `DomainError` a rule raises is this record's failure, as an `InvalidValue` is.
         Final: a stored record the file changes nothing of is `UNCHANGED`.
         """
@@ -815,16 +808,6 @@ class EntityImports[T](EntityReads[T]):
                 values = applied(one.values, records)
                 one.child_keys = list(matched_children(type(record), values, record))
                 changed = apply_values(record, values)
-                kind = type(record)
-                missing = next(
-                    (name for name in required_of(kind) if getattr(record, name) is None),
-                    None,
-                )
-                if missing is not None:
-                    raise exceptions.InvalidValue(
-                        f"{kind.__name__}.{missing} is required: the file has no value for it",
-                        (missing,),
-                    )
                 recompute_whole(record)
                 if one.outcome == ImportOutcome.UPDATED and not changed:
                     one.outcome = ImportOutcome.UNCHANGED
@@ -934,19 +917,53 @@ class EntityImports[T](EntityReads[T]):
                 if one.outcome == ImportOutcome.CREATED:
                     gone.add(one.identity)
 
+    def write_batch(
+        self,
+        dto: Any,
+        batch: list[ImportRecord],
+        keys: dict[tuple[type, str, str], list[str]],
+    ) -> bool:
+        """The batch built and written — in one savepoint when the store offers them — and
+        whether the import goes on writing.
+
+        1. Built and judged; the records naming one left out are left out (`build`).
+        2. With no record left out, written whole: one write per batch.
+        3. A batch that cannot be written whole — a record left out while it was built, or one
+           the store refused (`DomainError`, or an `InvalidValue` a save hook raised) — is
+           undone, and written a record at a time (`write_each`) when the import skips invalid
+           records; with a record left out and none skipped, nothing more is written.
+        Final: `True` while the import may write; a `TransactionConflict` is the whole unit of
+        work's, raised for it to be run again.
+        """
+        savepoint = getattr(self.reads_from(), "savepoint", None)
+        try:
+            with savepoint() if savepoint is not None else nullcontext():
+                self.build(dto, batch)
+                leave_out_dependents(batch, keys)
+                if any(one.failure is not None for one in batch):
+                    raise _Undone
+                self.write(dto, batch)
+            return True
+        except exceptions.TransactionConflict:
+            raise
+        except _Undone:
+            if not dto.skip_invalid:
+                return False
+        except (exceptions.DomainError, exceptions.InvalidValue):
+            pass
+        self.write_each(dto, batch)
+        leave_out_dependents(batch, keys)
+        return dto.skip_invalid or all(one.failure is None for one in batch)
+
     def import_records(self, dto: Any) -> Any:
         """The file imported, batch by batch, in one unit of work.
 
-        1. Each batch is resolved, then built and written — on a store with savepoints, inside
-           one, so a batch that fails is undone whole and nothing it built is held.
-        2. It is written unless the import is a dry run, or a record was invalid and the import
-           does not skip them: from then on the file is only read, so the refusal names every
-           invalid record, not only the first.
-        3. A batch that cannot be written whole — a record skipped while it was built, or one
-           the store refused — is written a record at a time (`write_each`): one write per batch
-           stays the path of a batch with nothing to leave out.
-        4. Its invalid records are located in the file.
-        5. A store that does not transact writes batch by batch, and says so once.
+        1. Each batch is resolved, then built and written (`write_batch`) — unless the import is
+           a dry run, or a record was invalid and the import does not skip them: from then on
+           the file is only built and judged, so the refusal names every invalid record, not
+           only the first.
+        2. Its invalid records are located in the file.
+        3. A store that does not transact writes batch by batch, and says so once.
         Final: `ImportRefused` with every failure — nothing written —, or what was done.
         """
         entity, response = declared_by(type(dto))
@@ -961,7 +978,6 @@ class EntityImports[T](EntityReads[T]):
         ignored: set[str] = set()
         done: Counter[ImportOutcome] = Counter()
         writing = not dto.dry_run
-        savepoint = getattr(repository, "savepoint", None)
         keys: dict[tuple[type, str, str], list[str]] = {}
         if dto.dry_run:
             unit = read_only()
@@ -971,39 +987,11 @@ class EntityImports[T](EntityReads[T]):
             for chunk in batched(self.records(dto, self.rows(dto)), dto.batch_size):
                 batch = list(chunk)
                 self.resolve(dto, batch, keys)
-                if writing and savepoint is not None:
-                    try:
-                        with savepoint():
-                            self.build(dto, batch)
-                            leave_out_dependents(batch, keys)
-                            if any(one.failure is not None for one in batch):
-                                raise _Undone
-                            self.write(dto, batch)
-                    except exceptions.TransactionConflict:
-                        raise
-                    except _Undone:
-                        writing = dto.skip_invalid
-                        if writing:
-                            self.write_each(dto, batch)
-                    except exceptions.DomainError:
-                        self.write_each(dto, batch)
+                if writing:
+                    writing = self.write_batch(dto, batch, keys)
                 else:
                     self.build(dto, batch)
                     leave_out_dependents(batch, keys)
-                    writing = writing and (
-                        dto.skip_invalid or all(one.failure is None for one in batch)
-                    )
-                    if writing:
-                        try:
-                            self.write(dto, [one for one in batch if one.failure is None])
-                        except exceptions.TransactionConflict:
-                            raise
-                        except exceptions.DomainError:
-                            self.write_each(dto, batch)
-                leave_out_dependents(batch, keys)
-                writing = writing and (
-                    dto.skip_invalid or all(one.failure is None for one in batch)
-                )
                 for one in batch:
                     ignored |= one.ignored
                     if one.failure is not None:

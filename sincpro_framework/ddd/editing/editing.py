@@ -26,6 +26,7 @@ from sincpro_framework.ddd.editing.preview import (
     warn_form_at,
     warnings_at,
 )
+from sincpro_framework.ddd.entity.entity import Entity
 from sincpro_framework.ddd.entity.entity_collection import (
     EntityCollection,
     identity_name,
@@ -69,28 +70,33 @@ def _current(record: Any, name: str) -> Any:
 
 def _as_held(value: Any) -> Any:
     """What a field holds, to be compared with what it holds after: a collection of records as
-    their fields, by identity.
+    their fields, at every level, and a collection of entities by identity.
 
         [InvoiceLine(id="l2", qty=1), InvoiceLine(id="l1", qty=2)]
             ->  [{"id": "l1", "qty": 2, …}, {"id": "l2", "qty": 1, …}]
+        [Step("a"), Step("b")]   ->  [{"name": "a"}, {"name": "b"}]     a value's order is kept
 
-    Context: the fields are copied before `_read` edits a held record in place, which would make
-    the record after equal to itself before; they are read off each record's own dictionary,
-    never resolving a relation it did not read. Ordered by identity because a store hands its
-    children back in an order of its own — an order that matters is a field of the child, and
-    changing it is a change.
+    Context: the fields are copied before `_read` edits a held record in place — a line, or a
+    line's own line —, which would make the record after equal to itself before; they are read
+    off each record's own dictionary, never resolving a relation it did not read. Entities are
+    ordered by identity because a store hands its children back in an order of its own — an
+    order that matters is a field of the child, and changing it is a change; a list of values
+    holds its order, and reordering it is a change.
     """
     if not isinstance(value, (list, EntityCollection)) or not all(
         dataclasses.is_dataclass(item) for item in value
     ):
         return value
+    items = list(value)
+    if all(isinstance(item, Entity) for item in items):
+        items.sort(key=lambda item: str(identity_of(item)))
     return [
         {
-            key: list(one) if isinstance(one, (list, EntityCollection)) else one
+            key: _as_held(one) if isinstance(one, (list, EntityCollection)) else one
             for key, one in vars(item).items()
             if not key.startswith("_sa_")
         }
-        for item in sorted(value, key=lambda item: str(identity_of(item)))
+        for item in items
     ]
 
 

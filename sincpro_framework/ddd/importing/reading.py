@@ -9,6 +9,7 @@ Every reader is a stream: the file is decoded once and rows are handed on as the
 standard library reads them all; nothing here knows an entity.
 """
 
+import codecs
 import csv
 import io
 import json
@@ -85,10 +86,15 @@ def _flat(
 
 
 def _text(content: bytes, encoding: str) -> str:
-    """The content as text: in `encoding`, or — none named — UTF-8 with or without its mark,
-    else Windows-1252, what Excel writes a CSV in on Windows. Refused naming what was tried.
-    """
-    tried = [encoding] if encoding else ["utf-8-sig", "cp1252"]
+    """The content as text: in `encoding`, or — none named — UTF-16 when it opens with its mark
+    (Excel's «Unicode text»), else UTF-8 with or without its mark, else Windows-1252, what Excel
+    writes a CSV in on Windows. Refused naming what was tried."""
+    if encoding:
+        tried = [encoding]
+    elif content.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        tried = ["utf-16"]
+    else:
+        tried = ["utf-8-sig", "cp1252"]
     for one in tried:
         try:
             return content.decode(one)

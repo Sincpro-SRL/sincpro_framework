@@ -63,10 +63,11 @@ def began(session: Session, transaction: Transaction) -> None:
 
 def begun_before_a_savepoint(session: Session) -> None:
     """Context: Python's `sqlite3` begins a transaction only before a statement that writes, so
-    a `SAVEPOINT` written first begins it itself — and its `RELEASE` commits it: what the
-    savepoint released outlived a unit of work that rolled back. On SQLite the transaction is
-    begun on the driver first, as its next write would have begun it; any other engine, or a
-    transaction already begun, is left as it is.
+    a `SAVEPOINT` written first would begin it itself, and its `RELEASE` would commit it. On
+    SQLite through `sqlite3`, the transaction is begun on the driver first — with the
+    `isolation_level` the driver holds, `DEFERRED`, `IMMEDIATE` or `EXCLUSIVE` — as its next
+    write would begin it; any other engine or driver, or a transaction already begun, is left
+    as it is.
 
         with store.context() as unit:
             unit.search(...)                    a read: the driver begins nothing
@@ -74,8 +75,8 @@ def begun_before_a_savepoint(session: Session) -> None:
             raise ...                           ->  the note is undone with the unit
     """
     connection = session.connection()
-    if connection.dialect.name != "sqlite":
+    if connection.dialect.name != "sqlite" or connection.dialect.driver != "pysqlite":
         return
     driver = connection.connection.driver_connection
-    if driver is not None and not getattr(driver, "in_transaction", True):
-        driver.execute("BEGIN")
+    if driver is not None and not driver.in_transaction:
+        driver.execute(f"BEGIN {driver.isolation_level or ''}".strip())
