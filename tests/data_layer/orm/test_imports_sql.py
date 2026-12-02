@@ -357,7 +357,7 @@ def test_a_record_the_store_refuses_fails_at_its_row_and_the_rest_is_written(bus
 
     assert done.created == 2
     assert [one.pointer for one in done.skipped] == ["#/content/3"]
-    assert "imp_invoice.number" in done.skipped[0].detail
+    assert "collides with a record already stored" in done.skipped[0].detail
     assert sorted(one.number for one in store.fetch_all(Invoice)) == ["F-1", "F-2"]
 
 

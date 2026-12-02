@@ -33,7 +33,6 @@ from sincpro_framework.ddd.entity import Entity, Reference, entity_id
 from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.entity_meta import (
     choice_translations_of,
-    field_translations,
     records_class,
     without_optional,
 )
@@ -190,7 +189,7 @@ def names_of(entity: type) -> dict[str, str]:
 
         names_of(Partner)   ->  {"name": "name", "razonsocial": "name", "ci": "ci", …}
     """
-    labels = field_translations(entity, "label")
+    labels = model_of(entity).labels
     found: dict[str, set[str]] = {}
     for name in slots_of(entity):
         for written in (name, *labels.get(name, {}).values()):

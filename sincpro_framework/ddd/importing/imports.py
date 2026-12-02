@@ -14,10 +14,12 @@ lookup to another record turned into that record's identity.
 
 Context: a file is read once, a batch at a time, inside one unit of work — the size of the file
 decides how long it takes, never how much memory it holds. Five steps, each a method to override:
-`rows` reads the file, `records` reads each row as a record of the entity, `resolve` turns every
-key into an identity — the record's own, to find the one it updates, and each lookup —,
-`build` puts the values on the record and judges it, `write` saves the batch. A key is looked up
-once per import, with one search per entity and kind of key per batch, never one per row.
+`rows` reads the file (`content_of` brings it: carried, or uploaded), `records` reads each row as
+a record of the entity, `resolve` turns every key into an identity — the record's own, to find
+the one it updates, each lookup, each child's `@key` —, `build` matches the children and puts the
+values on the record and judges it, `write` saves the batch. A batch that cannot be written
+whole is written a record at a time (`write_each`), so every failure is a row's. A key is looked
+up once per import, with one search per entity and kind of key per batch, never one per row.
 """
 
 import dataclasses
@@ -587,6 +589,49 @@ class EntityImports[T](EntityReads[T]):
                 found[(kind, by, one)].append(str(identity_of(record)))
         return found
 
+    def read_stored(self, dto: Any, updated: list[ImportRecord]) -> None:
+        """The stored records `updated` change, read in one search with the relations the file
+        writes and those their computations read; one that is no longer stored fails, naming the
+        key that found it."""
+        if not updated:
+            return
+        entity, _ = declared_by(type(dto))
+        slots = slots_of(entity)
+        written = sorted(
+            {
+                name
+                for one in updated
+                for name in one.values
+                if slots[name].holds == Holds.RECORDS
+            }
+        )
+        criteria = with_computed_relations(
+            entity,
+            Criteria(
+                selection=Condition(
+                    field=identity_name(entity),
+                    operator=Operator.IN,
+                    value=[one.identity for one in updated],
+                ),
+                specification=(
+                    Specification({name: Criteria() for name in written}) if written else None
+                ),
+                pagination=Pagination(limit=len(updated)),
+                count=CountMode.NONE,
+            ),
+        )
+        stored = {
+            str(identity_of(record)): record
+            for record in self.reads_from().fetch_all(entity, criteria)
+        }
+        for one in updated:
+            one.stored = stored.get(one.identity)
+            if one.stored is None:
+                by, key = one.keys[0]
+                one.failure = exceptions.InvalidValue(
+                    f"the {entity.__name__} {by} {key!r} names does not exist anymore", (by,)
+                )
+
     def resolve(
         self,
         dto: Any,
@@ -704,49 +749,6 @@ class EntityImports[T](EntityReads[T]):
                 and one.repeats is None
             ],
         )
-
-    def read_stored(self, dto: Any, updated: list[ImportRecord]) -> None:
-        """The stored records `updated` change, read in one search with the relations the file
-        writes and those their computations read; one that is no longer stored fails, naming the
-        key that found it."""
-        if not updated:
-            return
-        entity, _ = declared_by(type(dto))
-        slots = slots_of(entity)
-        written = sorted(
-            {
-                name
-                for one in updated
-                for name in one.values
-                if slots[name].holds == Holds.RECORDS
-            }
-        )
-        criteria = with_computed_relations(
-            entity,
-            Criteria(
-                selection=Condition(
-                    field=identity_name(entity),
-                    operator=Operator.IN,
-                    value=[one.identity for one in updated],
-                ),
-                specification=(
-                    Specification({name: Criteria() for name in written}) if written else None
-                ),
-                pagination=Pagination(limit=len(updated)),
-                count=CountMode.NONE,
-            ),
-        )
-        stored = {
-            str(identity_of(record)): record
-            for record in self.reads_from().fetch_all(entity, criteria)
-        }
-        for one in updated:
-            one.stored = stored.get(one.identity)
-            if one.stored is None:
-                by, key = one.keys[0]
-                one.failure = exceptions.InvalidValue(
-                    f"the {entity.__name__} {by} {key!r} names does not exist anymore", (by,)
-                )
 
     def build(self, dto: Any, batch: list[ImportRecord]) -> None:
         """Each record of the batch built and judged — what a save would refuse is refused here,
