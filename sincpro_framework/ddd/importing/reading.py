@@ -106,9 +106,13 @@ def _csv_rows(text: str, columns: Mapping[str, str | None]) -> Iterator[ImportRo
     header = _renamed(next(reader, []), columns)
 
     def lines() -> Iterator[tuple[tuple[str | int, ...], list[Any]]]:
+        """Each record at the line it starts on: `line_num` is the line it ended on, and a
+        cell may span several."""
+        starts = reader.line_num + 1
         for values in reader:
             if any(one.strip() for one in values):
-                yield (reader.line_num,), list(values)
+                yield (starts,), list(values)
+            starts = reader.line_num + 1
 
     return _flat(header, lines())
 
