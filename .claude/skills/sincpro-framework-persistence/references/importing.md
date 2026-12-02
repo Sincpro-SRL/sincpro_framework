@@ -31,9 +31,15 @@ sales(CommandImportPartners(content=data, format=ImportFormat.CSV), ResponseImpo
 | `@key` / `id` | this record's own external key / identity |
 | `lines/quantity` | a child; a row with blank own cells continues the record above (one level in flat files; JSON nests any depth) |
 | `labels` | a many-to-many: several keys in one cell, comma-separated |
+| `member_id`, `member_id/id` | a key to another bounded context (`EntityID[Member]`, `Member` a `Reference`): its identity, carried as written, read by the field's type |
 
 A reference names a record **stored, or earlier in the file**. JSON names one by `"BO"`,
 `{"code": "BO"}`, `{"@key": …}` or `{"id": …}`.
+
+A record of **another bounded context** (a key to a `Reference`) is never looked up: the file
+names it by its identity (`"01a0…"` or `{"id": "01a0…"}`); a natural key or `@key` is refused at
+its cell, naming the owning context; the export writes the identity back. Demo data across
+contexts: each file carries the ids its context gives its records, imported owner first.
 
 ## 3. External keys (`@key`)
 
