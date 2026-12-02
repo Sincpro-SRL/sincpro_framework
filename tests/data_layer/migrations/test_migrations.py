@@ -359,6 +359,25 @@ def test_hash_refuses_a_step_its_store_already_applied(tmp_path):
         migrations.hash()
 
 
+def test_hash_offline_takes_an_edit_to_an_applied_step_without_asking_any_store(tmp_path):
+    migrations, engine = _project(tmp_path)
+    step = migrations.revision("common", "main", "1")
+    migrations.upgrade()
+    (migrations.chain("common", "main").folder / step.file).write_text("edited\n")
+
+    def unreachable(chain):
+        raise ConnectionError("no database")
+
+    engine.position = unreachable  # the store the settings point to is not there
+
+    assert migrations.hash(offline=True) == [step.key]
+    manifest = json.loads((tmp_path / "common" / "meta_migration.json").read_text())
+
+    fresh, _ = _project(tmp_path)  # the same files, over empty stores
+    assert fresh.hash() == []
+    assert json.loads((tmp_path / "common" / "meta_migration.json").read_text()) == manifest
+
+
 def test_two_contexts_on_one_folder_are_refused(tmp_path):
     first = ContextMigrations("common", tmp_path / "shared")
     second = ContextMigrations("billing", tmp_path / "shared")
