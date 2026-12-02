@@ -66,8 +66,37 @@ As with `Get` and `Edit`, the base of the DTO names the entity and the response,
 reads both off the DTO, and the DTO has whatever name the project gives it. `EntityImports` is an
 `EntityReads`: one Feature can serve an entity's screens and its imports.
 
-`content` is the file's bytes. Over JSON (HTTP, JSON-RPC, MCP) it travels in base64, so an Excel
-workbook reaches the bus through any wire without a route of its own.
+`content` is the file's bytes — the command of the bus: a console, a demo loader, a test. A
+`bytes` field travels on no JSON wire, so REST and MCP leave an `Import` out.
+
+### Over REST and MCP: the file uploaded, the command by its id
+
+A file travels the way every file does: uploaded once by its own `PUT`, then named in the
+command by its id ([object storage](../object_storage/README.md)). `ImportUpload` takes the
+same options as `Import`, with `upload` — the id — instead of `content`, and every JSON wire
+publishes it. One `EntityImports` answers both.
+
+```python
+class CommandImportPartners(ImportUpload[Partner, ResponseImport]):
+    pass
+
+sales.add_dependency("storage", ObjectStorage(store, secret))
+
+ticket = storage.publish(                    # a use case of the project hands the client a ticket
+    "imports/partners.xlsx", Access.WRITE, timedelta(minutes=10), max_uses=1,
+    then=Grant(access=Access.READ, expires_in=timedelta(hours=1), max_uses=1),
+    types=[FileType.XLSX],
+)
+# client:  PUT /files/uploads/{ticket.id}   the workbook
+#          CommandImportPartners(upload=ticket.id, format="excel", dry_run=true)   the «Probar»
+#          CommandImportPartners(upload=ticket.id, format="excel")
+```
+
+- **The file is read from the dependency named `storage`**, the `ObjectStorage` it was uploaded
+  to (`EntityImports.content_of`, a method: override it to read the file from elsewhere).
+- **A dry run checks the publication, the import redeems it**: the rehearsal spends no use, so
+  one read is enough for both. An expired or spent id answers the problem the publication
+  declares.
 
 ## The file
 

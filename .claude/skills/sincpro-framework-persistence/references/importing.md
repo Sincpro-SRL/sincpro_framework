@@ -21,6 +21,11 @@ sales(CommandImportPartners(content=data, format=ImportFormat.CSV), ResponseImpo
 # -> ResponseImport(created=…, updated=…, unchanged=…, skipped=[FieldError…])
 ```
 
+`Import.content` is bytes: the bus only (console, demo loader, tests). **Over REST/MCP use
+`ImportUpload[Partner, ResponseImport]`** — same options, `upload: str` (a publication id the
+client `PUT` the file with, `then=Grant(READ)`), read from the dependency named `storage`
+(`ObjectStorage`); a dry run checks the id, the import redeems it. Never base64 in a DTO.
+
 ## 2. How the file names records
 
 | Header | Means |

@@ -118,6 +118,7 @@ from sincpro_framework.ddd.importing import (
     Import,
     ImportFormat,
     ImportMode,
+    ImportUpload,
     ResponseImport,
 )
 from sincpro_framework.ddd.money import Currency, ExchangeRate, Money
@@ -233,6 +234,7 @@ __all__ = [
     "ImportFormat",
     "ImportMode",
     "ImportRefused",
+    "ImportUpload",
     "InMemoryExchangeRates",
     "Increment",
     "InvalidCriteria",

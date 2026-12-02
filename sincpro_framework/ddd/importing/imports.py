@@ -34,6 +34,7 @@ from pydantic import ConfigDict, Field
 
 from sincpro_framework.common.failures.problem import FieldError, pointer
 from sincpro_framework.common.ids import new_entity_id
+from sincpro_framework.data_layer.object_storage.domain.object_store import Access
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import (
     All,
@@ -124,14 +125,11 @@ class ResponseImport(DataTransferObject):
     left out, not refused. `columns={"Notas": None}` drops one on purpose."""
 
 
-class Import[T, R: ResponseImport](DryRunnable):
-    """The records of one entity, from a file: `dry_run=True` reads, resolves and judges them
-    all, and writes nothing."""
+class ImportOptions(DryRunnable):
+    """What an import is told, whatever brings it the file: how to read the file and what to do
+    with each record. `dry_run=True` reads, resolves and judges them all, and writes nothing.
+    """
 
-    model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
-
-    content: bytes
-    """The file. As JSON — over HTTP, JSON-RPC, MCP — it travels in base64."""
     format: ImportFormat
     sheet: str = ""
     """The sheet of a workbook; its first sheet when blank."""
@@ -156,6 +154,31 @@ class Import[T, R: ResponseImport](DryRunnable):
     on Windows; one named is the only one tried."""
     batch_size: int = Field(default=500, gt=0)
     """How many records are read, resolved and saved at a time."""
+
+
+class Import[T, R: ResponseImport](ImportOptions):
+    """The records of one entity, from a file the command carries — on the bus: a console, a
+    demo loader, a test. A `bytes` field travels on no JSON wire; `ImportUpload` does."""
+
+    model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
+
+    content: bytes
+    """The file."""
+
+
+class ImportUpload[T, R: ResponseImport](ImportOptions):
+    """The records of one entity, from a file uploaded beforehand and named by its id — the
+    command REST and MCP publish, as every file travels: uploaded once by its own `PUT`, never
+    inside a command.
+
+        ticket = storage.publish(key, Access.WRITE, timedelta(minutes=10), max_uses=1,
+                                 then=Grant(access=Access.READ, expires_in=timedelta(hours=1)))
+        PUT /files/uploads/{ticket.id}                       the client sends the file
+        CommandImportPartners(upload=ticket.id, format=ImportFormat.CSV)
+    """
+
+    upload: str
+    """The id of the publication the file was uploaded with; it must open the file to read."""
 
 
 @dataclass
@@ -437,10 +460,26 @@ class EntityImports[T](EntityReads[T]):
     """Where the external keys are: `ExternalKey`, or the bounded context's subclass of it when
     two contexts share a mapper registry."""
 
+    def content_of(self, dto: Any) -> bytes:
+        """The file: what an `Import` carries, or the object the publication an `ImportUpload`
+        names opens to read, from the dependency named `storage` (an `ObjectStorage`) — checked
+        by a dry run, which spends no use, redeemed by the import. Override it to read the file
+        from elsewhere."""
+        if isinstance(dto, Import):
+            return dto.content
+        storage = getattr(self, "storage", None)
+        if storage is None:
+            raise exceptions.ProgrammingError(
+                f"{type(dto).__name__} names an upload, and the bus has no dependency named "
+                "'storage': add the ObjectStorage it was uploaded to, or override content_of()"
+            )
+        found = storage.check if dto.dry_run else storage.redeem
+        return storage.get(found(dto.upload, Access.READ).key)
+
     def rows(self, dto: Any) -> Iterator[ImportRow]:
         """The rows of the file, as its format reads them. Override it to read a format of
         its own — each row's cells nested, as JSON writes a record."""
-        return rows_of(dto.content, dto.format, dto.sheet, dto.columns, dto.encoding)
+        return rows_of(self.content_of(dto), dto.format, dto.sheet, dto.columns, dto.encoding)
 
     def records(self, dto: Any, rows: Iterable[ImportRow]) -> Iterator[ImportRecord]:
         """Each record of the file, read as a record of the entity: each name read as the field
@@ -989,7 +1028,7 @@ class EntityImports[T](EntityReads[T]):
         """A dry run of an `Import`: the whole file read, resolved and judged, nothing written —
         refused as the import would refuse it, or what it would do. Any other DTO is the
         `PreviewEntity` `EntityReads` answers."""
-        if not isinstance(dto, Import):
+        if not isinstance(dto, ImportOptions):
             return super().preview(dto)
         answer = self.import_records(dto)
         skipped = f", skip {len(answer.skipped)}" if answer.skipped else ""
@@ -1004,6 +1043,6 @@ class EntityImports[T](EntityReads[T]):
 
     def execute(self, dto: Any) -> Any:
         """An `Import` is imported; every other DTO is a read `EntityReads` answers."""
-        if isinstance(dto, Import):
+        if isinstance(dto, ImportOptions):
             return self.import_records(dto)
         return super().execute(dto)

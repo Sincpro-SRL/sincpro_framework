@@ -20,6 +20,7 @@ from sincpro_framework.ddd.importing.imports import (
     ImportMode,
     ImportOutcome,
     ImportRecord,
+    ImportUpload,
     ResponseImport,
 )
 from sincpro_framework.ddd.importing.reading import ImportFormat, ImportRow
@@ -33,5 +34,6 @@ __all__ = [
     "ImportOutcome",
     "ImportRecord",
     "ImportRow",
+    "ImportUpload",
     "ResponseImport",
 ]
