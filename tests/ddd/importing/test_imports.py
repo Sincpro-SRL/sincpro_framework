@@ -578,16 +578,6 @@ def test_two_keys_of_one_row_naming_two_records_are_refused():
         )
 
 
-def test_an_id_that_is_no_identity_is_refused_at_its_cell():
-    with pytest.raises(ddd_exceptions.ImportRefused) as refused:
-        bus_with(MemoryRepository())(
-            CommandImportPartners(content=b"id,name\n42,ACME SRL\n", format=ImportFormat.CSV)
-        )
-
-    assert problem_of(refused.value).errors[0].pointer == "#/content/2/id"
-    assert "is not an identity: a UUID v7" in problem_of(refused.value).errors[0].detail
-
-
 def test_each_reference_is_looked_up_once_per_import_whatever_the_number_of_batches():
     repository = MemoryRepository().add(BOLIVIA)
     asked: list[str] = []

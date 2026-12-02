@@ -77,8 +77,8 @@ class Slot:
     """The bounded context that owns the records a key names, when it is another — the key's
     entity is a `Reference` —: the key is carried as the file writes it, never looked up."""
     empty: Any = None
-    """What a blank cell writes: an empty text in a field that holds a text and is never
-    `None`, `None` in any other."""
+    """What a blank cell writes in a field that is never `None`: an empty text for a text, the
+    empty collection for a list, a mapping or a set (`[]`, `{}`); `None` in any other."""
     by_id: bool = False
     """The records are named by id — a many-to-many the store manages —, never owned."""
     structured: bool = False
@@ -133,19 +133,20 @@ def slots_of(entity: type) -> dict[str, Slot]:
             )
         else:
             base = without_optional(annotation)
-            structured = get_origin(base) in STRUCTURES or (
+            origin = get_origin(base) or base
+            collection = isinstance(origin, type) and issubclass(origin, STRUCTURES)
+            structured = collection or (
                 isinstance(base, type)
-                and (
-                    issubclass(base, (BaseModel, *STRUCTURES))
-                    or dataclasses.is_dataclass(base)
-                )
+                and (issubclass(base, BaseModel) or dataclasses.is_dataclass(base))
             )
+            optional = base is not annotation
+            empty = None
+            if not optional and annotation is str:
+                empty = ""
+            elif not optional and collection:
+                empty = origin()
             slots[name] = Slot(
-                Holds.VALUE,
-                annotation,
-                base=base,
-                structured=structured,
-                empty="" if annotation is str else None,
+                Holds.VALUE, annotation, base=base, structured=structured, empty=empty
             )
     return slots
 

@@ -36,6 +36,11 @@ sales(CommandImportPartners(content=data, format=ImportFormat.CSV), ResponseImpo
 A reference names a record **stored, or earlier in the file**. JSON names one by `"BO"`,
 `{"code": "BO"}`, `{"@key": …}` or `{"id": …}`.
 
+An `id` is a UUID v7 in any spelling, or the text the project gave a fixed record
+(`Organo(id="DIRECTORIO")`): created under it, and found by it from a key (`EntityKey[Organo]`).
+A blank cell, `[]` or `{}` writes `""`, `[]`, `{}` in a field that is never `None`; `None` in an
+optional one.
+
 A record of **another bounded context** (a key to a `Reference`) is never looked up: the file
 names it by its identity (`"01a0…"` or `{"id": "01a0…"}`); a natural key or `@key` is refused at
 its cell, naming the owning context; the export writes the identity back. Demo data across

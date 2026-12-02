@@ -80,7 +80,7 @@ fields:
 | `country_id` | the country named by its `DEFAULT_GET_ID`: the natural key it declares, or its identity | `BO` |
 | `country_id/@key` | the country whose external key is this, in the import's origin | `base.bo` |
 | `@key` | this record's own external key: the next import finds the record by it; the first creates the record and stores the key | `res_partner_42` |
-| `id` | this record's identity, a UUID v7 | `01a0fb9a7e01…` |
+| `id` | this record's identity: a UUID v7, or the text the project gives a fixed record | `01a0fb9a7e01…`, `DIRECTORIO` |
 | `lines/product_id`, `lines/quantity` | a child of the record; a row whose own cells are blank continues the record above it | `SKU-7`, `2` |
 | `labels`, `labels/@key` | a many-to-many: the records it names, several in one cell separated by commas | `vip,retail` |
 | `member_id`, `member_id/id` | a record of another bounded context (a key to a `Reference`): its identity, carried as written ([below](#a-record-of-another-bounded-context)) | `01a0fb9a7e01…` |
@@ -123,14 +123,18 @@ F-2,p-2,SKU-7,5
   id as a number); a date Excel keeps is a date; a CSV's text is read by the field's type, dates as
   ISO 8601; with `decimal=","` a comma is the decimal separator and a point the thousands'.
 - **The columns present are the fields written.** A column the file does not have leaves its field
-  as stored; a blank cell clears it — an empty text, or `None`.
+  as stored; a blank cell — or `[]`, `{}` in JSON — clears it to what a field that is never
+  `None` holds empty: an empty text, an empty list or mapping. An optional field (`| None`) takes
+  `None`.
 - **A CSV's delimiter is read off its header** — `,`, `;`, a tab or `|` —, and its encoding is
   `encoding` (`utf-8-sig` unless the import says `cp1252`).
 - **A key repeated in the file updates the record above it**, as Odoo does, whether the two rows
   fall in one batch or in two. A dry run counts a key repeated in two batches as two records:
   nothing it read was stored for the second batch to find.
-- **An `id` is a UUID v7**, read in any spelling (dashes, capitals); anything else is refused at
-  its cell.
+- **An `id` is the record's identity, as the entity holds it.** A UUID v7 is read in any spelling
+  (dashes, capitals); any other text is the identity the project gave — a fixed record a migration
+  inserts, `Organo(id="DIRECTORIO")` —, so the file creates it under that id and a key names it by
+  it (`organo_id: DIRECTORIO`, `organo_id/id: DIRECTORIO`).
 
 ## Naming a record from outside
 

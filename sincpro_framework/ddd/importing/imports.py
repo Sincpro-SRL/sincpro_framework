@@ -301,6 +301,22 @@ def applied(value: Any, records: dict[type, dict[str, Any]]) -> Any:
     return value
 
 
+def identity_read(kind: type, value: Any) -> Any:
+    """An identity as the file writes it, read as `kind` holds it: a UUID v7 in its one
+    spelling, whatever spelling the file uses; any other value as `kind`'s identity field reads
+    it — an `Entity`'s is a text, so a fixed record keeps the project's own (`DIRECTORIO`).
+
+        identity_read(Country, "01A23786-4575-75AD-…")    ->  "01a23786457575ad…"
+        identity_read(Organo, "DIRECTORIO")               ->  "DIRECTORIO"
+
+    Raises `ValueError` when the identity field does not read it either."""
+    try:
+        return adapter_of(EntityID).validate_python(value)
+    except ValueError:
+        held = model_of(kind).annotations[identity_name(kind)]
+        return adapter_of(held).validate_python(value)
+
+
 class EntityImports[T](EntityReads[T]):
     """The Feature that answers `Import` for one entity — and every read `EntityReads` answers,
     so one Feature can serve an entity's screens and its imports.
@@ -342,10 +358,11 @@ class EntityImports[T](EntityReads[T]):
                 own = {name: values.pop(name, None) for name in (KEY, identity)}
                 if not is_blank(own[identity]):
                     try:
-                        own[identity] = adapter_of(EntityID).validate_python(own[identity])
+                        own[identity] = identity_read(entity, own[identity])
                     except ValueError as error:
                         raise exceptions.InvalidValue(
-                            f"{identity} {own[identity]!r} is not an identity: a UUID v7",
+                            f"{identity} {own[identity]!r} is not an identity of "
+                            f"{entity.__name__}",
                             (identity,),
                         ) from error
                 one.values = shaped(entity, values, dto.decimal)
@@ -395,14 +412,15 @@ class EntityImports[T](EntityReads[T]):
             for named in stored:
                 found[(kind, by, named.key)].append(named.entity_id)
             return found
-        reader = adapter_of(
-            EntityID if by == identity_name(kind) else model_of(kind).annotations[by]
-        )
+        reader = adapter_of(model_of(kind).annotations[by])
+        by_identity = by == identity_name(kind)
         typed: dict[str, Any] = {}
         written: dict[str, list[str]] = {}
         for one in keys:
             try:
-                value = reader.validate_python(one)
+                value = (
+                    identity_read(kind, one) if by_identity else reader.validate_python(one)
+                )
             except ValueError:
                 continue
             typed[str(value)] = value
