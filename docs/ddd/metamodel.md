@@ -27,7 +27,7 @@ Nothing new is registered anywhere: the model is read off what the class already
 | `ValueObject(Decimal, name="Discount", holds=lambda v: 0 <= v <= 30)` | `minimum` / `maximum` / `enum` where JSON Schema says it, the expression whole under `x-sincpro.holds` |
 | `@compute(lambda s: s.total, depends=lambda s: s.lines)` | `affects` on each field it depends on, `readonly` on the computed one, and `computes` — a formula — when its body is one `return` of `+`, `-`, `*` over the record's own fields, or a `sum(… for one in self.lines)` of such |
 | `@check(lambda s: [s.state, s.lines])` | `judged_by` on each field it watches |
-| `presentation = Presentation["Sale"](readonly_when=lambda s: When(s.state != State.DRAFT, s.note), widgets=…)` | the hints and their conditions as expressions; `widget`, the kind's own unless the presentation names another |
+| `presentation = Presentation["Sale"](readonly_when=lambda s: When(s.state != State.DRAFT, s.note), widgets=…)` | the hints and their conditions as expressions; `widget`, the kind's own unless the presentation names another — `Widget.TEXTAREA` for prose, `Widget.HTML` for formatted text (an editor written, cleaned HTML read; store it cleaned), or a name a client registers |
 | `field(metadata={"label": {...}})`, an enum's translations | `title`, `x-sincpro.label`, `choice_labels` |
 | `field(metadata={"groupable": False})` — the framework's own on an identity, a version, a trace id | no `groupable`: a grouping never splits by it, each value being its own group |
 | a relation the store keeps | `relation`, `many`, `navigable`, its keys, a `$ref` to the related entity's contract |

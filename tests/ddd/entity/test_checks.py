@@ -484,3 +484,19 @@ def test_each_field_has_a_widget_from_its_type_and_presentation_overrides_it():
         "price": "money",
         "prices": "money",
     }
+
+
+def test_a_text_of_html_is_published_as_html_only_when_its_presentation_says_so():
+    @dataclass
+    class Notice(Entity):
+        title: str = ""
+        body: str = ""
+
+        presentation = Presentation["Notice"](widgets=lambda n: {n.body: Widget.HTML})
+
+    fields = MemoryRepository().definition(Notice).fields
+
+    assert Widget.HTML == "html"
+    assert fields["body"].widget == "html"
+    # A `str` is never taken for HTML by its type.
+    assert fields["title"].widget == "text"
