@@ -80,8 +80,8 @@ db-status:
 	$(MIGRATIONS) status
 db-revision:  ## make db-revision ctx=billing store=main m="add due date" [args="--requires common/main/<id>"]
 	$(MIGRATIONS) revision $(ctx) $(store) -m "$(m)" $(args)
-db-hash:      ## after writing or reviewing a step body
-	$(MIGRATIONS) hash
+db-hash:      ## after writing or reviewing a step body [args="--offline" before a first release]
+	$(MIGRATIONS) hash $(args)
 db-down:      ## make db-down to=<step id, or its start>
 	$(MIGRATIONS) downgrade --to $(to)
 db-resolve:   ## make db-resolve ctx=chat store=messages [at=<step id>]
@@ -117,6 +117,13 @@ steps it approved — then `upgrade`. `upgrade` and `downgrade` refuse a body th
 it was hashed, and `hash` refuses a step its store already applied: an applied step is never
 edited, a new step changes what it did. Autogenerate needs the store on the chain's last step;
 a table removed from the `MetaData` is not dropped for you — write the drop in a step.
+
+The stores `hash` asks are the ones the settings point to — on a developer's machine, a working
+copy. Before a first release, each schema change is folded into the context's first step instead
+of a new one: `hash --offline` (`migrations.hash(offline=True)`) asks no store, refuses nothing
+and writes the checksums `hash` writes over empty stores. A store that applied the old body still
+holds it — `upgrade` does not run an applied step again — so rebuild it; `check` reports its
+drift meanwhile.
 
 The checksum is of what a Python body does, not of how it is laid out: `make format` (black,
 isort, autoflake) may rewrite a body at any time and it still verifies — comments, quotes,

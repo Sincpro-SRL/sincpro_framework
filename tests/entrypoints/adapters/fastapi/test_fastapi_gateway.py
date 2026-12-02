@@ -21,6 +21,7 @@ from sincpro_framework.ddd.query import Query
 from sincpro_framework.entrypoints import FastApiGateway, Profile
 from sincpro_framework.entrypoints.adapters.fastapi import (
     BusCall,
+    FastApiWire,
     bus_call,
     install_problem_handlers,
     operation_extra,
@@ -248,6 +249,88 @@ def test_two_operations_on_one_method_and_path_are_refused() -> None:
         exceptions.ProgrammingError, match="GET /clash/invoices/.* answers both"
     ):
         api.app()
+
+
+class QueryAccount(Query):
+    id: str
+
+
+class QueryAccountNames(Query):
+    users: str = ""
+
+
+class Answered(DataTransferObject):
+    by: str
+
+
+def _accounts(parameter_first: bool) -> UseFramework:
+    """`/cuentas/{id}` and `/cuentas/nombres` on one context, registered in either order."""
+    bus = UseFramework("cuentas", log_after_execution=False)
+
+    def one(bus: UseFramework) -> None:
+        @bus.feature(QueryAccount)
+        @rest.get("/{id}")
+        class GetAccount(Feature):
+            def execute(self, dto: QueryAccount) -> Answered:
+                return Answered(by=f"account {dto.id}")
+
+    def names(bus: UseFramework) -> None:
+        @bus.feature(QueryAccountNames)
+        @rest.get("/nombres")
+        class AccountNames(Feature):
+            def execute(self, dto: QueryAccountNames) -> Answered:
+                return Answered(by="names")
+
+    for register in (one, names) if parameter_first else (names, one):
+        register(bus)
+    return bus
+
+
+@pytest.mark.parametrize("parameter_first", [True, False])
+def test_a_fixed_path_is_reached_whichever_order_it_was_registered_in(
+    parameter_first: bool,
+) -> None:
+    client = TestClient(FastApiGateway([_accounts(parameter_first)]).app())
+
+    assert client.get("/cuentas/nombres").json() == {"by": "names"}
+    assert client.get("/cuentas/123").json() == {"by": "account 123"}
+
+
+def test_verify_finds_a_route_of_its_own_that_a_generated_one_never_lets_through() -> None:
+    api = FastApiGateway([_accounts(parameter_first=True)])
+    app = api.app()
+    mine = APIRouter(prefix="/cuentas")
+
+    @mine.get("/activos")
+    async def active_accounts() -> Any:
+        return {"by": "mine"}
+
+    @mine.get("/{year:int}/cierre")
+    async def closing(year: int) -> Any:
+        return {"by": year}
+
+    app.include_router(mine)
+    problems = api.verify(app)
+
+    assert any(
+        "GET /cuentas/activos is never reached" in one and "GET /cuentas/{id}" in one
+        for one in problems
+    )
+    assert not any("cierre" in one for one in problems)  # another number of segments
+
+
+def test_a_wire_of_the_projects_own_decides_the_order_of_its_routes() -> None:
+    class AsDeclared(FastApiWire):
+        def ordered(self, surface):
+            return list(surface)
+
+    api = FastApiGateway(
+        [_accounts(parameter_first=False)], port=AsDeclared(Profile.RESOURCE)
+    )
+    client = TestClient(api.app())
+
+    assert client.get("/cuentas/nombres").json() == {"by": "account nombres"}  # as it said
+    assert api.profile == Profile.RESOURCE
 
 
 def test_one_name_on_two_contexts_is_qualified_by_its_group() -> None:

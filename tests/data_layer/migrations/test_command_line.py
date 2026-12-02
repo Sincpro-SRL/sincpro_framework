@@ -53,6 +53,23 @@ def test_check_exits_with_one_when_it_finds_a_problem(tmp_path, capsys):
     assert command_line(migrations, ["check"]) == 0
 
 
+def test_hash_offline_rehashes_an_applied_step_and_says_to_rebuild_its_store(
+    tmp_path, capsys
+):
+    migrations = _migrations(tmp_path)
+    step = migrations.revision("common", "main", "create partner")
+    migrations.upgrade()
+    (migrations.chain("common", "main").folder / step.file).write_text("edited\n")
+
+    assert command_line(migrations, ["hash"]) == 1
+    assert "--offline" in capsys.readouterr().err
+
+    assert command_line(migrations, ["hash", "--offline"]) == 0
+    out = capsys.readouterr().out
+    assert step.key in out and "rebuild" in out
+    assert command_line(migrations, ["check"]) == 0
+
+
 def test_every_command_a_makefile_calls(tmp_path, capsys):
     common = ContextMigrations("common", tmp_path / "common")
     common.store("main", InMemoryEngine(transactional=False))

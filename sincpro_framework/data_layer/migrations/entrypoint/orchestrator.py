@@ -148,7 +148,7 @@ class Migrations:
         """
         return self.moves.adopt(context, store)
 
-    def hash(self) -> list[str]:
+    def hash(self, offline: bool = False) -> list[str]:
         """Checksum every step body again and rewrite each manifest — after writing the body of a
         new step, or reviewing an edit to one its store has not applied. Answers the steps whose
         body changed. Refused, before anything is written, when one of them is applied: an
@@ -159,8 +159,14 @@ class Migrations:
             migrations.hash()   ->  []                      every checksum already matched
             migrations.hash()   ->  MigrationRefused("billing/main/0192…a1 changed, and is
                                     already applied — revert the edit and write a new step …")
+            migrations.hash(offline=True)
+                                ->  ["billing/main/0192…a1"]  no store asked, nothing refused
+
+        `offline` asks no store where it stands — for a project not yet released, whose first
+        step takes each schema change: the checksums are the ones `hash` writes over empty
+        stores, and a store that applied the old body is rebuilt.
         """
-        return self.authoring.hash()
+        return self.authoring.hash(offline)
 
     def check(self) -> list[str]:
         """What CI refuses, as sentences: a store the code does not register, a chain that is not

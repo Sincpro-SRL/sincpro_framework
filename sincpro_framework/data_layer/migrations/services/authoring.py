@@ -83,20 +83,28 @@ class Authoring:
         self.system.logger.info(f"revision {step.key} ({message}) at {step.file}")
         return step
 
-    def hash(self) -> list[str]:
+    def hash(self, offline: bool = False) -> list[str]:
         """Checksum every step body again and rewrite each manifest, answering the steps whose
         body changed.
 
-        1. The steps applied anywhere, from `status`.
+        Context: the stores asked are the ones the settings point to — on a developer's
+        machine, a working copy. `offline` asks none: before a first release, folding a change
+        into a step is the intended workflow, and a store that applied the old body is rebuilt.
+
+        1. The steps applied in the stores, from `status` — none asked when `offline`.
         2. For every context's manifest, read fresh, and each of its stores:
            2.1 a step whose body no longer matches its checksum is one that changed;
            2.2 every step takes the checksum of its body now, with the current algorithm.
         3. Refused, writing nothing, when a step that changed is applied.
         Final: every manifest written — its `sum` recomputed — and the changed steps answered.
         """
-        applied = {
-            step.key for step, is_applied in self.system.status().timeline if is_applied
-        }
+        applied = (
+            set()
+            if offline
+            else {
+                step.key for step, is_applied in self.system.status().timeline if is_applied
+            }
+        )
         manifests: list[tuple[ContextMigrations, Manifest]] = []
         changed: list[str] = []
         for context in self.system.contexts.values():
@@ -117,7 +125,8 @@ class Authoring:
         if edited:
             raise exceptions.MigrationRefused(
                 f"{', '.join(edited)} changed, and is already applied — revert the edit and write "
-                "a new step instead"
+                "a new step instead; before a first release, hash --offline takes the edit and "
+                "every store that applied it is rebuilt"
             )
         for context, manifest in manifests:
             manifest.write(context.folder)

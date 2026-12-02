@@ -65,11 +65,20 @@ class FastApiGateway(Gateway):
         version: str = "1.0.0",
         profile: Profile = Profile.RESOURCE,
         exposure: Exposure | None = None,
+        port: FastApiWire | None = None,
     ) -> None:
         """`Profile.RPC` publishes the catalog unless `exposure` says otherwise. Every route
-        runs on its bus's async threads (`docs/core/async-threads.md`)."""
-        self._wire = FastApiWire(profile)
-        mode = exposure or (Exposure.CATALOG if profile == Profile.RPC else Exposure.DECLARED)
+        runs on its bus's async threads (`docs/core/async-threads.md`).
+
+            FastApiGateway([billing], port=MyWire(Profile.RESOURCE))   ->  over that wire
+
+        `port` brings a wire of the project's own — a `FastApiWire` that derives, orders or
+        names its routes its way; its profile is then the gateway's, and `profile` is unused.
+        """
+        self._wire = port or FastApiWire(profile)
+        mode = exposure or (
+            Exposure.CATALOG if self._wire.profile == Profile.RPC else Exposure.DECLARED
+        )
         super().__init__(
             instances,
             layers,

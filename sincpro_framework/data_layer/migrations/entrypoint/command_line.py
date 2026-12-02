@@ -84,8 +84,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     revision.add_argument("--irreversible", action="store_true")
     commands.add_parser("check", help="for CI: sums, linear chains, requires, drift")
-    commands.add_parser(
+    hashing = commands.add_parser(
         "hash", help="checksum every step body again, after reviewing an edit"
+    )
+    hashing.add_argument(
+        "--offline",
+        action="store_true",
+        help="ask no store what it applied — before a first release; rebuild what applied it",
     )
     resolve = commands.add_parser("resolve", help="record where a dirty store really stands")
     resolve.add_argument("context")
@@ -177,11 +182,13 @@ def _dispatch(migrations: Migrations, arguments: argparse.Namespace) -> int:
             print(problem, file=sys.stderr)
         return 1 if problems else 0
     elif arguments.command == "hash":
-        changed = migrations.hash()
+        changed = migrations.hash(arguments.offline)
         for key in changed:
             print(f"hashed {key}")
         if not changed:
             print("every checksum already matched")
+        elif arguments.offline:
+            print("a store that applied these steps holds their old body: rebuild it")
     elif arguments.command == "resolve":
         migrations.resolve(arguments.context, arguments.store, arguments.at)
     elif arguments.command == "adopt":
@@ -203,6 +210,7 @@ def command_line(
         command_line(migrations, ["upgrade"])            ->  0, "applied 2 step(s)" on stdout
         command_line(migrations, ["upgrade", "--plan"])  ->  0, "would apply 2 step(s)"
         command_line(migrations, ["check"])              ->  1 when a problem was found
+        command_line(migrations, ["hash", "--offline"])  ->  0, no store asked
         command_line(migrations, ["downgrade", "--to", "base"])
             ->  1 when refused, the reason on stderr
         command_line(migrations, ["upgrade", "--every-tenant"], tenants=...)
