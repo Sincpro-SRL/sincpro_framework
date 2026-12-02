@@ -30,6 +30,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ValidationError
+from starlette.convertors import CONVERTOR_TYPES
 
 from sincpro_framework.auth import AccessControl
 from sincpro_framework.common import failures
@@ -83,6 +84,7 @@ from sincpro_framework.sincpro_abstractions import DryRunnable, Preview
 from sincpro_framework.use_bus import UseFramework
 
 TEMPLATE_FIELD = re.compile(r"\{([^{}]+)\}")
+PATH_PARAMETER = re.compile(r"\{[^{}:]+(?::([^{}]+))?\}")
 READ_FROM_URL = ("GET", "DELETE")
 NO_CONTENT = 204
 
@@ -104,6 +106,53 @@ def _joined(*parts: str) -> str:
     No part at all answers `/`.
     """
     return "/" + "/".join(one.strip("/") for one in parts if one.strip("/"))
+
+
+def _covers(general: str, specific: str) -> bool:
+    """Whether every request `specific` matches is matched by `general` too — what leaves
+    `specific` unreachable when `general` was added before it.
+
+        _covers("/cuentas/{id}", "/cuentas/nombres")     ->  True
+        _covers("/cuentas/nombres", "/cuentas/{id}")     ->  False
+        _covers("/files/{key:path}", "/files/a/b")       ->  True
+        _covers("/items/{n:int}", "/items/nombres")      ->  False
+
+    Context: Starlette answers with the first route added whose template matches. A segment
+    with text around a parameter (`{id}.json`) is compared as written, and a converter Starlette
+    does not know covers nothing — no route is ever said unreachable by a guess.
+
+    1. Both templates split in segments.
+    2. For each segment of `general`:
+       2.1 `specific` has no segment there — not covered;
+       2.2 a `path` parameter takes every segment left — covered;
+       2.3 a literal covers only the same literal;
+       2.4 a parameter covers a literal its converter matches, a parameter of the same
+           converter, and — a `str` — any single-segment parameter.
+    Final: covered when every segment was and `specific` has none left over.
+    """
+    wide = general.strip("/").split("/")
+    narrow = specific.strip("/").split("/")
+    for index, segment in enumerate(wide):
+        if index >= len(narrow):
+            return False
+        parameter = PATH_PARAMETER.fullmatch(segment)
+        convertor = (parameter.group(1) or "str") if parameter else None
+        if convertor == "path":
+            return True
+        other = PATH_PARAMETER.fullmatch(narrow[index])
+        if convertor is None:
+            covered = other is None and segment == narrow[index]
+        elif other is not None:
+            taken = other.group(1) or "str"
+            covered = taken == convertor or (convertor == "str" and taken != "path")
+        else:
+            known = CONVERTOR_TYPES.get(convertor)
+            covered = (
+                known is not None and re.fullmatch(known.regex, narrow[index]) is not None
+            )
+        if not covered:
+            return False
+    return len(narrow) == len(wide)
 
 
 def _url_parameters(
@@ -585,8 +634,49 @@ class FastApiWire(Wire[RestBinding]):
                 **common,
             )
 
+    def ordered(
+        self, surface: Sequence[Resolved[RestBinding]]
+    ) -> list[Resolved[RestBinding]]:
+        """The surface in the order its routes are added: each route before the first one of
+        its bounded context that would take every request of it on a method they share —
+        `GET /cuentas/nombres` before `GET /cuentas/{id}`, whichever was declared first.
+
+            ordered([GET /cuentas/{id}, POST /cuentas, GET /cuentas/nombres])
+            ->  [GET /cuentas/nombres, GET /cuentas/{id}, POST /cuentas]
+
+        Context: Starlette answers with the first route added whose template matches, and the
+        surface's order is the registration's, which a project neither sees nor controls. Only
+        a route that would answer nothing moves, so every route that answers today answers
+        the same and the document keeps its order; two routes that each take some requests of
+        the other (`/x/{a}/b`, `/x/c/{d}`) keep theirs. A wire of the project's own overrides
+        this for an order of its own.
+
+        1. Each route's full path and methods, read once.
+        2. Each route, in the surface's order, inserted before the first route already placed
+           of its context, sharing a method, that covers its path and is not covered by it.
+        Final: the routes in that order.
+        """
+        reached = {id(one): (self.full_path(one), set(self._methods(one))) for one in surface}
+        placed: list[Resolved[RestBinding]] = []
+        for one in surface:
+            path, methods = reached[id(one)]
+            position = next(
+                (
+                    index
+                    for index, earlier in enumerate(placed)
+                    if earlier.operation.alias == one.operation.alias
+                    and methods & reached[id(earlier)][1]
+                    and _covers(reached[id(earlier)][0], path)
+                    and not _covers(path, reached[id(earlier)][0])
+                ),
+                len(placed),
+            )
+            placed.insert(position, one)
+        return placed
+
     def build(self, surface: Sequence[Resolved[RestBinding]]) -> dict[str, APIRouter]:
-        """One `APIRouter` per bounded context, its group's prefix on it.
+        """One `APIRouter` per bounded context, its group's prefix on it, its routes added in
+        the order `ordered` gives — a fixed path before a parameter that would take it.
 
             build([<billing: IssueInvoice, Group(version="v1")>, <billing: QueryInvoice>,
                    <stock: Reserve>])
@@ -595,7 +685,7 @@ class FastApiWire(Wire[RestBinding]):
         The router's prefix is the one of the first operation of that bounded context.
         """
         routers: dict[str, APIRouter] = {}
-        for one in surface:
+        for one in self.ordered(surface):
             alias = one.operation.alias
             router = routers.get(alias)
             if router is None:
@@ -825,28 +915,55 @@ def fastapi_app(
 
 def app_problems(app: FastAPI) -> list[str]:
     """What `app`'s routes break together, generated and hand-written: one method and path
-    twice, one `operationId` twice, problem handlers never installed.
+    twice, a route never reached, one `operationId` twice, problem handlers never installed.
 
         app_problems(<app with a route of its own on POST /v1/billing/invoices>)
         ->  ["rest: POST /v1/billing/invoices answered twice — ... and issue_by_hand"]
+        app_problems(<app with GET /v1/cuentas/{id} included before GET /v1/cuentas/nombres>)
+        ->  ["rest: GET /v1/cuentas/nombres is never reached — GET /v1/cuentas/{id}
+             (ObtenerCuenta) is added before it and takes every request of it"]
+
+    Context: the generated routes of one context are already ordered (`FastApiWire.ordered`);
+    what is left is a route of the project's own, or two contexts under one prefix.
 
     1. Each route the app serves, by its full path:
        1.1 each method and normalized path seen once — a second one named with both;
-       1.2 each `operationId` seen once — a second one named with both paths.
+       1.2 a route an earlier one on a method they share covers, and is not covered by —
+           named with the one that takes its requests;
+       1.3 each `operationId` seen once — a second one named with both paths.
     Final: the problem handlers not installed on the app.
     """
     problems: list[str] = []
     taken: dict[tuple[str, str], str] = {}
+    earlier: list[tuple[set[str], str, str]] = []
     ids: dict[str, str] = {}
     for path, route in _served(app):
         name = getattr(route.endpoint, "__qualname__", route.name)
-        for method in sorted(route.methods or ()):
+        methods = set(route.methods or ())
+        for method in sorted(methods):
             key = (method, _normalized(path))
             if key in taken:
                 problems.append(
                     f"rest: {method} {path} answered twice — {taken[key]} and {name}"
                 )
             taken[key] = name
+        shadow = next(
+            (
+                (sorted(methods & other_methods)[0], other_path, other_name)
+                for other_methods, other_path, other_name in earlier
+                if methods & other_methods
+                and _covers(other_path, path)
+                and not _covers(path, other_path)
+            ),
+            None,
+        )
+        if shadow is not None:
+            method, other_path, other_name = shadow
+            problems.append(
+                f"rest: {method} {path} is never reached — {method} {other_path} "
+                f"({other_name}) is added before it and takes every request of it"
+            )
+        earlier.append((methods, path, name))
         if route.operation_id:
             if route.operation_id in ids:
                 problems.append(

@@ -210,6 +210,23 @@ removed = client.delete("/v1/billing/invoices/F-10", headers=token)
 assert (removed.status_code, removed.content) == (204, b"")
 ```
 
+## A fixed path before a parameter
+
+Starlette answers with the first route added whose template matches, so `GET /cuentas/{id}` added
+before `GET /cuentas/nombres` would take `nombres` as an id. The order use cases are registered in
+never decides it: each context's router adds a route before the first one that would take every
+request of it (`FastApiWire.ordered`). Only a route that would answer nothing moves, so the
+document keeps its order. Two routes that each take some requests of the other — `/x/{a}/b` and
+`/x/c/{d}` — keep the order they were declared in.
+
+A converter narrows what a parameter takes: `/items/{n:int}` never takes `/items/nombres`. A wire
+of the project's own decides the order itself — `FastApiGateway(..., port=MyWire(profile))`, with
+`MyWire(FastApiWire)` overriding `ordered`, or anything else the wire derives or names.
+
+What one router cannot see is a route of the project's own included after a generated one, or two
+contexts under one prefix; `api.verify(app)` reports each such route as never reached, naming the
+route that takes its requests.
+
 ## Validate once, call the bus once
 
 - A Command's body is annotated with its DTO. FastAPI validates it once and passes the instance
@@ -345,8 +362,8 @@ print(json.dumps(issue_doc["responses"]["401"]))
 What is exported for full control: `bus_call`, `acting_credentials` (async, no I/O),
 `request_context` (the `Idempotency-Key` and trace headers), `install_problem_handlers`,
 `problem_responses`, `operation_extra`, and `api.verify(app)`. `verify` walks the app's routes and
-reports generated and hand-written routes that collide, repeated `operationId`s, and a missing
-`install_problem_handlers`. A FastAPI dependency is never authorization: `AccessControl` inside
+reports generated and hand-written routes that collide, a route another one added before it never
+lets through, repeated `operationId`s, and a missing `install_problem_handlers`. A FastAPI dependency is never authorization: `AccessControl` inside
 the bus stays the only guard. `BackgroundTasks` must not carry domain work, because it runs after
 the answer, outside idempotency.
 
