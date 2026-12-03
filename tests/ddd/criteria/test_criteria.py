@@ -177,6 +177,23 @@ def test_the_grouping_declares_its_levels_and_its_folds():
     }
 
 
+def test_what_groups_are_filtered_and_ordered_by_is_refused_before_any_store_reads_it():
+    """One rule for every store: `count` is the rows of a group, never a measure's name, and a
+    filter or an order over groups names what a group answers — or the criteria is refused."""
+    by_state = {"group_by": [{"field": "state"}]}
+
+    with pytest.raises(exceptions.InvalidCriteria, match="how many rows a group holds"):
+        Criteria.model_validate(
+            {"grouping": by_state | {"measures": {"count": ["sum", "total"]}}}
+        )
+    with pytest.raises(exceptions.InvalidCriteria, match="is not something a group folded"):
+        Criteria.model_validate(
+            {"grouping": by_state | {"where_measures": {"field": "total", "value": 1}}}
+        )
+    with pytest.raises(exceptions.InvalidCriteria, match="ordered by a level"):
+        Criteria.model_validate({"grouping": by_state | {"order": [{"field": "total"}]}})
+
+
 def test_a_misspelt_level_or_fold_is_refused():
     with pytest.raises(exceptions.InvalidCriteria, match="a level is written"):
         Criteria.model_validate({"grouping": {"group_by": ["produced_by"]}})

@@ -14,6 +14,10 @@ from sincpro_framework.ddd.criteria.domain.strict import Strict
 from sincpro_framework.ddd.criteria.domain.values import Grain, Part
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
+GROUP_COUNT = "count"
+"""What `where_measures` and `order` call the number of rows in a group — `bucket.count`. A name
+no measure may take, or «count» would read two different numbers."""
+
 
 class MeasureFunction(StrEnum):
     """The functions a measure may ask for — and a list adds a column up with
@@ -255,18 +259,57 @@ class Grouping(Strict):
     `where`: it reads measures, not fields."""
 
     order: tuple[Sort, ...] = ()
-    """How the groups of each level come back: by the level's own field, by a name in `measures`
-    or by `count`. Empty means by the level's field, ascending, which is how a list of groups
-    reads when nobody asked for anything else. It orders the GROUPS; `Criteria.order` orders
-    the rows, and with a page asked for it decides which rows each group shows first."""
+    """How the groups of each level come back: by a level's field, by a name in `measures` or
+    by `count`. A level's field orders that level's groups and leaves the levels above it as
+    they were. The groups' own value always breaks what is left tied — ascending — so a page of
+    groups is the same page every time it is asked. It orders the GROUPS; `Criteria.order`
+    orders the rows, and with a page asked for it decides which rows each group shows first."""
 
     pagination: Pagination | None = None
     """How many groups of the FIRST level come back, and from where. `None`, the default, is
     every group: a grouping is a set of counts and a client asked for all of them. When a page
-    is asked, the deeper levels answer only for the groups that survived it.
+    is asked, the deeper levels answer whole, and only for the groups that survived it.
+
+    The level below is paged by opening a group: `bucket.criteria` with that level as a grouping
+    of its own, where it is the first level. A screen draws one level at a time, so that is the
+    page it needs, and it is the same on every store.
 
     A page and not a keyset: ordering by an aggregate has no stable key to resume from, so
     `Offset` is the honest strategy here and a cursor is not minted."""
+
+    @model_validator(mode="after")
+    def _names_a_group_answers(self) -> "Grouping":
+        """What `where_measures` and `order` may name, the same on every store: the measures and
+        `count` — and, for an order, a level too. A name outside them is refused rather than
+        dropped: a filter or an order that vanished would answer groups nobody asked for.
+
+        >>> Grouping(group_by=(state,), measures={"count": Measure(sum, total)})
+        InvalidCriteria: 'count' is how many rows a group holds; name the measure otherwise
+        >>> Grouping(group_by=(state,), where_measures=Condition(size > 1))
+        InvalidCriteria: 'size' is not something a group folded; `where_measures` reads count
+        >>> Grouping(group_by=(state,), order=Sort.parse("name"))
+        InvalidCriteria: a grouping is ordered by a level, by a total or by count; 'name' is …
+        """
+        if GROUP_COUNT in self.measures:
+            raise exceptions.InvalidCriteria(
+                f"'{GROUP_COUNT}' is how many rows a group holds; name the measure otherwise"
+            )
+        folded = {GROUP_COUNT, *self.measures}
+        filtered = self.where_measures.conditions() if self.where_measures else []
+        for condition in filtered:
+            if condition.field not in folded:
+                raise exceptions.InvalidCriteria(
+                    f"'{condition.field}' is not something a group folded; `where_measures` "
+                    f"reads {', '.join(sorted(folded))} — a filter over the rows is `where`"
+                )
+        orderable = folded | {level.field for level in self.group_by}
+        for sort in self.order:
+            if sort.field not in orderable:
+                raise exceptions.InvalidCriteria(
+                    "a grouping is ordered by a level, by a total or by count; "
+                    f"'{sort.field}' is none of those"
+                )
+        return self
 
     @property
     def paged(self) -> bool:
@@ -285,6 +328,35 @@ class Grouping(Strict):
         False
         """
         return bool(self.group_by)
+
+    def first_level(self) -> "Grouping":
+        """The first level alone, in no order and unpaged: the groups a count of groups counts.
+
+        >>> Grouping(group_by=(state, city), order=Sort.parse("-count"), pagination=…).first_level()
+        Grouping(group_by=(state,), measures=…, where_measures=…)
+        """
+        return self.model_copy(
+            update={"group_by": self.group_by[:1], "order": (), "pagination": None}
+        )
+
+    def groups_count_from(self, answered: int) -> int | None:
+        """How many groups the first level makes, when the page it answered already says so.
+
+            no page, 7 groups answered                     ->  7
+            page limit=5 from 5, 2 answered (it ran out)   ->  7
+            page limit=5 from 0, nothing answered          ->  0
+            page limit=5 from 0, 5 answered                ->  None — maybe more
+            page limit=5 from 20, nothing answered         ->  None — past the end
+
+        Context: `None` is «only the store can count them» (`Analyzes.count_groups`). Most pages
+        a screen asks for are short or the first one empty, so most never pay that statement.
+        """
+        if self.pagination is None:
+            return answered
+        start = self.pagination.skipped()
+        if answered < self.pagination.limit and (answered or not start):
+            return start + answered
+        return None
 
     def check_levels(self, rows_page: Pagination) -> None:
         """Refuses a grouping its levels cannot answer over rows paged by `rows_page` — the

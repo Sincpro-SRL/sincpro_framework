@@ -145,10 +145,12 @@ here ([tenancy](../tenancy/README.md)).
   deep lists: a caller that wants a light one names a specification.
 - **A `Search` whose criteria groups answers its groups too.** The same DTO, the same route,
   the same criteria with `grouping`: the answer gains `groups`, as many levels deep as
-  `group_by` names — each group's `value`, its `count` over the whole set, its `measures`, the
-  `criteria` that opens it and, with a page asked, the `ids` of its first page and the `cursor`
-  inside it. The records beside them are what the store answers for that criteria (on SQL, the
-  first of every group). `groups` goes first on the wire, and is not written when nothing was
+  `group_by` names — each group's `value`, its `count` over the whole set, its `measures` and the
+  `criteria` that opens it — and `groups_count`, how many groups the first level makes. A group
+  of the deepest level, with a page of rows asked, also carries the `ids` of its first page and
+  the `cursor` inside it. The records beside them are what the store answers for that criteria
+  (on SQL, the first of every group on the page); a page of no rows reads none and still counts
+  them. `groups` and `groups_count` go first on the wire, and are not written when nothing was
   grouped, so a client that reads the one array beside the envelope reads the groups. A store
   that cannot group (`Analyzes`) refuses the criteria.
 
@@ -159,8 +161,35 @@ by_state = Criteria.model_validate({
     "pagination": {"limit": 20},
 })
 answer = bus(QueryListInvoices(criteria=by_state), ResponseListInvoices)
-answer.groups   # [Bucket(value="paid", count=187, measures={"total": …}, ids=[…20], cursor="…"), …]
+answer.groups        # [Bucket(value="paid", count=187, measures={"total": …}, ids=[…20], cursor="…"), …]
+answer.groups_count  # 3
 ```
+
+**Navigating a grouped list.** A list grouped by a field with many values — 2 300 members by
+surname make 800 groups — is walked the way Odoo walks a grouped list, with nothing but the
+criteria:
+
+```python
+# 1. a page of groups, how many there are, and no records: «1–80 of 800 groups»
+first = {"grouping": {"group_by": [{"field": "surname"}], "pagination": {"limit": 80}},
+         "pagination": {"limit": 0}}
+# 2. «more groups»: the next page of the same level
+more = first | {"grouping": first["grouping"] | {"pagination": {"limit": 80, "strategy": {"rows": 80}}}}
+# 3. opening a group: its criteria, with the level below as a grouping of its own
+below = bucket.criteria.model_dump(mode="json") | {
+    "grouping": {"group_by": [{"field": "city"}], "pagination": {"limit": 80}},
+    "pagination": {"limit": 0},
+}
+# 4. the rows of the group reached: its criteria, paged by its cursor
+rows = bucket.criteria.model_dump(mode="json") | {"pagination": {"limit": 50}}
+```
+
+- `grouping.pagination` pages the **first** level; the levels below come whole for the groups on
+  the page. The level below is paged by opening a group (step 3), where it is the first level.
+- `groups_count` is counted by the store only when the page cannot tell: a page that came back
+  short, or an empty first page, already says how many there are.
+- The groups come in the grouping's `order` — a level's field, a measure or `count` — and their
+  own value breaks a tie, so «more groups» never repeats a group or skips one.
 
 `Get` and `GetMany` read as a page filtered by the key, not through `repository.get`. That
 way the model's version (`model_version`) and the relations come back the same from every store,

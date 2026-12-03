@@ -400,6 +400,16 @@ def test_an_enum_lists_every_choice_even_the_ones_with_no_rows(bills: Any):
     assert got == {"open": 3, "overdue": 0, "paid": 2}
 
 
+def test_the_groups_with_no_rows_are_counted_as_groups_too(bills: Any):
+    """`count_groups` says how many groups a screen pages through; a filled level draws the
+    choices with no rows as groups, so they count."""
+    every_state = Criteria(
+        grouping=Grouping(group_by=(GroupingLevel(field="state", fill=True),))
+    )
+
+    assert bills.count_groups(Bill, every_state) == 3
+
+
 def test_a_boolean_lists_both_values(bills: Any):
     only_open = Condition(field="state", value="open")
 

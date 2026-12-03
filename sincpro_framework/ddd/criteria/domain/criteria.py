@@ -68,7 +68,7 @@ class Bucket(DataTransferObject):
     criteria: "Criteria"
     ids: list[Any] = []
     """The identities of this group's first page, in the criteria's order; empty unless the
-    criteria asked for a page."""
+    criteria asked for a page, and on a group with a level below it — that one shows groups."""
     cursor: str | None = None
     """Where the next page inside this group starts; `None` when there is none, or none asked."""
     groups: list["Bucket"] = []

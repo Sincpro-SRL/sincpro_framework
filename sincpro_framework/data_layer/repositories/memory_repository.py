@@ -74,6 +74,7 @@ from sincpro_framework.ddd.criteria import (
     Sort,
     Through,
 )
+from sincpro_framework.ddd.criteria.domain.grouping import GROUP_COUNT
 from sincpro_framework.ddd.editing import bulk_rules
 from sincpro_framework.ddd.editing.editing import recompute_row
 from sincpro_framework.ddd.entity import ArchivableMixin, Entity, extensions, utc_now
@@ -273,49 +274,42 @@ def _page_of_ids(
     return [getattr(record, meta.identity) for record in page], cursor
 
 
-def _bucket_key(bucket: Bucket, name: str) -> Any:
-    """What a group is sorted by for one key of the grouping's order: `count`, one of its
-    measures, or else its own value as text with nothing last.
-    """
-    if name == "count":
-        return bucket.count
-    if name in bucket.measures:
-        return bucket.measures[name]
-    return (bucket.value is None, str(bucket.value))
-
-
 def _by_value(bucket: Bucket) -> tuple[bool, Any]:
     """A group's own value as the database orders it: numbers as numbers, text as text, and
     nothing last."""
     return (bucket.value is None, 0 if bucket.value is None else bucket.value)
 
 
-def _ordered_buckets(buckets: list[Bucket], grouping: Grouping) -> list[Bucket]:
-    """The groups of one level in the grouping's order, cut to its page — the `ORDER BY` and
-    `LIMIT/OFFSET` the database applies to a `GROUP BY`.
+def _ordered_buckets(
+    buckets: list[Bucket], grouping: Grouping, level: GroupingLevel
+) -> list[Bucket]:
+    """The groups of one level in the grouping's order — the `ORDER BY` the database applies to
+    a `GROUP BY`.
 
-    1. No order asked: by the group's own value — numbers as numbers, text as text, nothing
-       last; values that cannot be compared with each other fall back to their text.
-    2. An order asked: one stable sort per key, from the last to the first, so the first key
-       wins — by `count`, a measure, or the value.
-    3. No page on the grouping: every group.
-    Final: the groups of the page asked for.
+    1. By the group's own value — numbers as numbers, text as text, nothing last; values that
+       cannot be compared with each other fall back to their text. This is the order when
+       none is asked, and what breaks a tie when one is.
+    2. One stable sort per key of the grouping's order, from the last to the first, so the
+       first key wins: `count`, a measure, or this level's own field — by the place step 1
+       gave it. A key that names another level is that level's to apply.
+    Final: the groups, ordered.
     """
-    if not grouping.order:
-        try:
-            buckets.sort(key=_by_value)
-        except TypeError:
-            buckets.sort(key=lambda bucket: (bucket.value is None, str(bucket.value)))
-    else:
-        for sort in reversed(grouping.order):
+    try:
+        buckets.sort(key=_by_value)
+    except TypeError:
+        buckets.sort(key=lambda bucket: (bucket.value is None, str(bucket.value)))
+    place = {id(bucket): position for position, bucket in enumerate(buckets)}
+    for sort in reversed(grouping.order):
+        if sort.field == GROUP_COUNT:
+            buckets.sort(key=lambda bucket: bucket.count, reverse=sort.descending)
+        elif sort.field in grouping.measures:
             buckets.sort(
-                key=lambda bucket, name=sort.field: _bucket_key(bucket, name),
+                key=lambda bucket, name=sort.field: bucket.measures[name],
                 reverse=sort.descending,
             )
-    if grouping.pagination is None:
-        return buckets
-    start = grouping.pagination.skipped()
-    return buckets[start : start + grouping.pagination.limit]
+        elif sort.field == level.field:
+            buckets.sort(key=lambda bucket: place[id(bucket)], reverse=sort.descending)
+    return buckets
 
 
 def _value_of(record: Any, level: GroupingLevel) -> Any:
@@ -332,8 +326,8 @@ def _tree(
     meta: Meta,
     where: Any,
 ) -> list[Bucket]:
-    """One level of groups and the levels below it, with the same having, order and page the
-    database would apply. A level that fills lists the values with no rows as groups of 0."""
+    """One level of groups and the levels below it, with the same having and order the database
+    would apply. A level that fills lists the values with no rows as groups of 0."""
     if not levels:
         return []
     level, rest = levels[0], levels[1:]
@@ -383,7 +377,9 @@ def _tree(
             _Measured(count=len(mine), **measures), having
         ):
             continue
-        ids, cursor = _page_of_ids(mine, criteria, meta)
+        # A group above another shows the groups below it, not rows: only the deepest
+        # level reads the ids of its first page, as the database does.
+        ids, cursor = ([], None) if rest else _page_of_ids(mine, criteria, meta)
         buckets.append(
             Bucket(
                 field=level.field,
@@ -397,7 +393,7 @@ def _tree(
                 openable=level.opens,
             )
         )
-    return _ordered_buckets(buckets, grouping)
+    return _ordered_buckets(buckets, grouping, level)
 
 
 class _Measured:
@@ -1352,7 +1348,12 @@ class MemoryRepository(
         )
         rows, _ = self._matching(aggregate, criteria, handed_back=False)
         where, _ = self._filterable(aggregate).accept(criteria.expression)
-        return _tree(rows, grouping, criteria, tuple(grouping.group_by), meta, where)
+        buckets = _tree(rows, grouping, criteria, tuple(grouping.group_by), meta, where)
+        # The page cuts the first level only; the levels below come whole for its groups.
+        page = grouping.pagination
+        if page is None:
+            return buckets
+        return buckets[page.skipped() : page.skipped() + page.limit]
 
     # ---------------------------------------------------------------- writing
 
