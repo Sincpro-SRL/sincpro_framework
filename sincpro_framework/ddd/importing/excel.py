@@ -141,7 +141,9 @@ def _value(cell: Element, strings: list[str], dates: frozenset[int], epoch: date
         inline = cell.find(f"{MAIN}is")
         return None if inline is None else _text(inline)
     raw = cell.findtext(f"{MAIN}v")
-    if raw is None:
+    # An empty value is no value: LibreOffice and openpyxl write a styled empty cell as
+    # `<c s="3" t="n"></c>`, and a formula whose cached value was dropped keeps `<v></v>`.
+    if raw is None or raw == "":
         return None
     if kind == "s":
         return strings[int(raw)]
