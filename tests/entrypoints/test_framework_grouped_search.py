@@ -76,11 +76,12 @@ def test_a_grouped_list_answers_its_groups_where_the_client_reads_the_records():
     assert groups["paid"]["measures"] == {"total": 3}
     assert len(groups["paid"]["ids"]) == 1 and groups["paid"]["cursor"]
     assert groups["paid"]["criteria"]["selection"]["value"] == "paid"
+    assert answered.json()["groups_count"] == 2
 
 
 def test_a_list_that_groups_nothing_answers_its_records_as_always():
     answered = _client().get("/dues/fees")
 
     assert answered.status_code == 200, answered.text
-    assert "groups" not in answered.json()
+    assert "groups" not in answered.json() and "groups_count" not in answered.json()
     assert len(_held(answered.json())) == 4

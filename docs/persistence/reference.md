@@ -168,7 +168,7 @@ with self.repository.context() as repository:                         # several 
 | `export` | read | Every page as dictionaries, one at a time: a report or a CSV without holding the set |
 | `pivot` | read | Groups crossed by groups with their margins; four statements whatever the volume |
 | `explain` | neither | What the criteria will become, what it dropped and how many statements it costs, without running it |
-| `count`, `group_by`, `group_by_levels`, `measures` | read | Answered in SQL over the whole result set, never over a page; `group_by_levels` with a page asked also gives every group the ids of its first page and a cursor |
+| `count`, `group_by`, `group_by_levels`, `count_groups`, `measures` | read | Answered in SQL over the whole result set, never over a page; `group_by_levels` with a page asked also gives every group of the deepest level the ids of its first page and a cursor; `count_groups` is how many groups the first level makes, whatever page of them was asked |
 | `statement` / `run` | read | The escape hatch: a real `Select` out, the usual envelope back in |
 | `fetch_all` | read | Every page, as one complete collection — hands a bounded set to the in-memory algebra |
 | `save`, `remove` | write | Take the aggregate, whole: the children it owns are written and removed with it ([relations §8](relations.md#8-an-aggregate-is-saved-whole)) |

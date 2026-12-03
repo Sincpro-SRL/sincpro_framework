@@ -844,9 +844,11 @@ class EntityReads[T](Feature):
 
         The entity's `DEFAULT_READING` is the starting point; the caller's criteria replaces
         it part by part. A criteria that groups is answered with its groups
-        (`group_by_levels`), as many levels deep as it named, beside the records the store
-        answers for it — with a page asked, the first of every group, which a relation resolved
-        through the bus reads. A store that cannot group (`Analyzes`) refuses it.
+        (`group_by_levels`), as many levels deep as it named, how many groups the first level
+        makes (`groups_count`, counted by the store only when the page cannot tell), and beside
+        them the records the store answers for it — with a page asked, the first of every group
+        on the page, which a relation resolved through the bus reads; with a page of no rows,
+        none, and the count of every record. A store that cannot group (`Analyzes`) refuses it.
         """
         entity, response = declared_by(type(dto))
         asked, dropped = readable_criteria(entity, dto.criteria)
@@ -862,6 +864,10 @@ class EntityReads[T](Feature):
                 )
             answer = response.of(repository.search(entity, criteria), criteria)
             answer.groups = repository.group_by_levels(entity, criteria)
+            counted = criteria.grouping.groups_count_from(len(answer.groups))
+            answer.groups_count = (
+                repository.count_groups(entity, criteria) if counted is None else counted
+            )
         elif encoding_of(dto, criteria) == PageFormat.PARQUET:
             from sincpro_framework.data_layer.data_analysis.export import searched_as_parquet
 

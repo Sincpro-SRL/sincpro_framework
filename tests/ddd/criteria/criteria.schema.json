@@ -313,7 +313,7 @@
         },
         "order": {
           "default": [],
-          "description": "How the groups of each level come back: by the level's own field, by a name in `measures`\nor by `count`. Empty means by the level's field, ascending, which is how a list of groups\nreads when nobody asked for anything else. It orders the GROUPS; `Criteria.order` orders\nthe rows, and with a page asked for it decides which rows each group shows first.",
+          "description": "How the groups of each level come back: by a level's field, by a name in `measures` or\nby `count`. A level's field orders that level's groups and leaves the levels above it as\nthey were. The groups' own value always breaks what is left tied — ascending — so a page of\ngroups is the same page every time it is asked. It orders the GROUPS; `Criteria.order`\norders the rows, and with a page asked for it decides which rows each group shows first.",
           "items": {
             "$ref": "#/$defs/Sort"
           },
@@ -330,7 +330,7 @@
             }
           ],
           "default": null,
-          "description": "How many groups of the FIRST level come back, and from where. `None`, the default, is\nevery group: a grouping is a set of counts and a client asked for all of them. When a page\nis asked, the deeper levels answer only for the groups that survived it.\n\nA page and not a keyset: ordering by an aggregate has no stable key to resume from, so\n`Offset` is the honest strategy here and a cursor is not minted."
+          "description": "How many groups of the FIRST level come back, and from where. `None`, the default, is\nevery group: a grouping is a set of counts and a client asked for all of them. When a page\nis asked, the deeper levels answer whole, and only for the groups that survived it.\n\nThe level below is paged by opening a group: `bucket.criteria` with that level as a grouping\nof its own, where it is the first level. A screen draws one level at a time, so that is the\npage it needs, and it is the same on every store.\n\nA page and not a keyset: ordering by an aggregate has no stable key to resume from, so\n`Offset` is the honest strategy here and a cursor is not minted."
         }
       },
       "title": "Grouping",

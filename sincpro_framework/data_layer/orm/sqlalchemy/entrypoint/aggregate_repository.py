@@ -155,6 +155,14 @@ class DatabaseAggregateRepository[T](AggregateRepository[T]):
         that opens it — `Repository.group_by_levels`."""
         return self.repository.group_by_levels(self.aggregate, criteria)
 
+    def count_groups(self, criteria: Criteria) -> int:
+        """How many groups the first level of the criteria's grouping makes, whatever page of
+        them was asked — `Repository.count_groups`.
+
+        members.count_groups(by_surname)   ->  812
+        """
+        return self.repository.count_groups(self.aggregate, criteria)
+
     def pivot(
         self,
         rows: Sequence[str | GroupingLevel],

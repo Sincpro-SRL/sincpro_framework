@@ -449,6 +449,25 @@ def test_a_page_of_groups_carries_the_levels_below_it_and_nothing_else(store, qu
     assert "IN (" in statements[1] or "IS NULL" in statements[1].upper()
 
 
+def test_how_many_groups_there_are_is_one_statement_whatever_the_page(
+    store, things, queries_run
+):
+    """«1–2 of N groups»: the store counts the groups the page left out in one statement and
+    builds none of them, after `where_measures`."""
+    crowded = Grouping(
+        group_by=(GroupingLevel(field="owner"), GroupingLevel(field="size")),
+        where_measures=Condition(field="count", value=8, operator=Operator.GT),
+        pagination=Pagination(limit=1),
+    )
+    per_owner = [sum(t.owner == owner for t in things) for owner in {t.owner for t in things}]
+
+    with queries_run() as statements:
+        counted = store.count_groups(Things, Criteria(grouping=crowded))
+
+    assert counted == sum(n > 8 for n in per_owner)
+    assert len(statements) == 1
+
+
 def test_one_reading_says_everything_at_once(store):
     """**The complex case, end to end.** Ten things asked in one object: a filter with AND, OR
     and NOT over four fields; the order and the page of the ROWS; two grouping levels, the

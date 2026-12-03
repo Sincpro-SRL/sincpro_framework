@@ -4,7 +4,7 @@ the capabilities a store adds when it can honour them.
     ReadsAggregates      get · search · count · browse · fetch_all · stream    the baseline
                          first · one · get_by · exists · pluck · fingerprint
     WritesAggregates     save · remove · archive                               the baseline
-    Analyzes             distinct · measures · group_by · group_by_levels
+    Analyzes             distinct · measures · group_by · group_by_levels · count_groups
     WritesInBulk         upsert · update_all · remove_all
     Extends              extend · reclassify
     Transacts            context · after_commit · after_rollback
@@ -411,6 +411,20 @@ class Analyzes(ABC):
     @abstractmethod
     def group_by_levels(self, target: type, criteria: Criteria | None = None) -> list[Bucket]:
         """The same folding as a tree, the way the criteria's grouping describes it."""
+
+    def count_groups(self, target: type, criteria: Criteria) -> int:
+        """How many groups the first level of the criteria's grouping makes — after
+        `where_measures`, whatever page of groups it asked for. What a screen shows as «1–80 of
+        800 groups».
+
+        Context: answered here by grouping the first level whole, which every store can do; a
+        store that counts them without building them (one `count` over the `GROUP BY`) overrides
+        it. Its order and the rows' page do not change a count, so neither is asked.
+        """
+        whole = Criteria(
+            selection=criteria.selection, grouping=criteria.grouping.first_level()
+        )
+        return len(self.group_by_levels(target, whole))
 
 
 class WritesInBulk(ABC):

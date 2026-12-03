@@ -5,7 +5,7 @@ import types
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import distinct, func, or_, select
+from sqlalchemy import Select, and_, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
 from sincpro_framework.data_layer import exceptions
@@ -24,14 +24,12 @@ from sincpro_framework.ddd.criteria import (
     PivotCell,
     Resolution,
 )
+from sincpro_framework.ddd.criteria.domain.grouping import GROUP_COUNT
 from sincpro_framework.ddd.entity.entity_meta import FieldType, Meta, ambient_resolution
 
 WITHOUT_PERCENTILES = frozenset({"sqlite"})
 """The dialects with no `percentile_cont`. Named here so the refusal happens before a
 statement exists, and says which engine could not."""
-
-COUNT = "count"
-"""What a grouping's `where_measures` and `order` call the number of rows in a group."""
 
 
 def level_of(one: str | GroupingLevel) -> GroupingLevel:
@@ -132,55 +130,122 @@ def one_of(column: Any, values: list[Any]) -> Any:
 
 
 def where_measures_clause(grouping: Grouping, measures: dict[str, Any]) -> Any:
-    """`having` as a clause over what the groups folded, every name checked first.
+    """`having` as a clause over what the groups folded.
 
-        in      Condition(count, GT, 10), measures {'debit': sum(debit)}
+        in      Condition(count, GT, 10), measures {'debit': sum(debit), 'count': count(*)}
         out     count(*) > 10
 
-    The names it may use are the ones in `measures` and `count`; a name outside them is
-    refused rather than dropped, because a filter that vanishes here would answer groups
-    the caller ruled out.
+    Context: the names it may read are `Grouping`'s rule, checked when the grouping was built.
     """
     having = grouping.where_measures
     if having is None:
         return None
     if Resolution.has_dynamic_values(having):
         having = Resolution.resolve(having, ambient_resolution())
-    for condition in having.conditions() if having is not None else []:
-        if condition.field not in measures:
-            raise exceptions.InvalidCriteria(
-                f"'{condition.field}' is not something a group folded; `where_measures` reads "
-                f"{', '.join(sorted(measures))} — a filter over the rows is `where`"
-            )
     return sql_translator.clause_over(measures.__getitem__, having)
 
 
 def group_order(grouping: Grouping, keys: list[Any], measures: dict[str, Any]) -> list[Any]:
-    """How the groups of a level come back: by its own columns, or by what they folded.
+    """How the groups of a level come back: by what the grouping's order names, then by the
+    level's own columns — the tiebreak that makes a page of groups the same page twice.
 
         keys [journal_id], measures {"debit": sum(debit), "count": count(*)}
-        nothing asked                  ->  [journal_id]       the group columns as they are
-        order count, descending        ->  [count(*) DESC]
-        order "debit", descending      ->  [sum(debit) DESC]
-        order "journal_id"             ->  [journal_id ASC]
+        nothing asked                  ->  [journal_id]
+        order count, descending        ->  [count(*) DESC, journal_id]
+        order "debit", descending      ->  [sum(debit) DESC, journal_id]
+        order "-journal_id"            ->  [journal_id DESC]
+        order "state", a deeper level  ->  [journal_id]       that level orders its own groups
 
-    A name that is neither a measure, `count`, nor a level of the grouping is refused as
-    `InvalidCriteria`.
+    Context: what an order may name is `Grouping`'s rule; a level not reached yet is skipped.
     """
-    if not grouping.order:
-        return list(keys)
     by_field = {level.field: column for level, column in zip(grouping.group_by, keys)}
-    clauses = []
+    clauses, named = [], set()
     for sort in grouping.order:
         # `or` would ask a column for its truth, which SQLAlchemy refuses on purpose.
         column = measures[sort.field] if sort.field in measures else by_field.get(sort.field)
-        if column is None:
-            raise exceptions.InvalidCriteria(
-                f"a grouping is ordered by a level, by a total or by count; "
-                f"'{sort.field}' is none of those"
-            )
-        clauses.append(column.desc() if sort.descending else column.asc())
-    return clauses
+        if column is not None:
+            clauses.append(column.desc() if sort.descending else column.asc())
+            named.add(sort.field)
+    return clauses + [column for field, column in by_field.items() if field not in named]
+
+
+def level_statement(
+    model: type,
+    keys: list[Any],
+    selected: list[Any],
+    clause: Any,
+    grouping: Grouping,
+    measures: dict[str, Any],
+) -> Select:
+    """One level of groups: the rows `clause` selects grouped by `keys`, kept by what they
+    measured (`where_measures`) and in the grouping's order. The tree, the count of groups and
+    the page of groups are this statement, so the three never disagree on which groups exist.
+
+        keys [owner], selected [count(*), sum(size)]
+            ->  SELECT owner, count(*), sum(size) FROM … WHERE … GROUP BY owner
+                HAVING … ORDER BY …, owner
+    """
+    statement = select(*keys, *selected).select_from(model)
+    if clause is not None:
+        statement = statement.where(clause)
+    statement = statement.group_by(*keys)
+    where_measures = where_measures_clause(grouping, measures)
+    if where_measures is not None:
+        statement = statement.having(where_measures)
+    return statement.order_by(*group_order(grouping, keys, measures))
+
+
+def measured(model: type, meta: Meta, grouping: Grouping, dialect: str) -> dict[str, Any]:
+    """What every group answers, by the name `where_measures` and `order` read it.
+
+        measures {"weight": sum size}   ->  {"weight": sum(size) AS weight, "count": count(*)}
+
+    Context: the same `measure_columns` the standalone folds and the pivot use, so a percentile
+    is refused here too instead of reaching the database as `percentile(size)`.
+    """
+    folded = measure_columns(model, meta, dict(grouping.measures), dialect)
+    return dict(zip(grouping.measures, folded)) | {
+        GROUP_COUNT: func.count().label(GROUP_COUNT)
+    }
+
+
+def first_level_columns(
+    model: type, grouping: Grouping, dialect: str
+) -> tuple[Any, dict[str, Any]]:
+    """The first level's grouping column, its field checked, and what its groups measure."""
+    meta = ModelIntrospection.describe(model)
+    level = grouping.group_by[0]
+    meta.field(level.field)
+    column = sql_translator.grouping_column(model, level, dialect)
+    return column, measured(model, meta, grouping, dialect)
+
+
+def groups_counted(
+    session: Session, model: type, grouping: Grouping, clause: Any, dialect: str
+) -> int:
+    """How many groups the first level makes, in one statement and none of them built.
+
+        SELECT count(*) FROM (SELECT owner FROM … GROUP BY owner HAVING …)
+
+    Context: a level that fills also counts the values with no rows, which no `GROUP BY`
+    answers; `Analyzes.count_groups` builds those instead of calling this.
+    """
+    column, measures = first_level_columns(model, grouping, dialect)
+    groups = level_statement(model, [column], [], clause, grouping, measures).order_by(None)
+    return session.execute(select(func.count()).select_from(groups.subquery())).scalar_one()
+
+
+def first_level_page(
+    session: Session, model: type, grouping: Grouping, clause: Any, dialect: str
+) -> list[Any]:
+    """The values of the first level's groups on the page the grouping asked for — what the
+    rows read beside a page of groups are narrowed to (`one_of`)."""
+    column, measures = first_level_columns(model, grouping, dialect)
+    statement = level_statement(model, [column], [], clause, grouping, measures)
+    page = grouping.pagination
+    if page is not None:
+        statement = statement.limit(page.limit).offset(page.skipped())
+    return [row[0] for row in session.execute(statement).all()]
 
 
 def ids_per_group(
@@ -353,38 +418,27 @@ def bucketed(
     for level in resolved:
         meta.field(level.field)
         columns.append(sql_translator.grouping_column(model, level, dialect))
-    counted = func.count().label(COUNT)
-    # The same `measure_columns` the standalone folds and the pivot use, so a percentile is
-    # refused here too instead of reaching the database as `percentile(size)`.
-    folded = measure_columns(model, meta, dict(grouping.measures), dialect)
-    measures = {name: column for name, column in zip(grouping.measures, folded)} | {
-        COUNT: counted
-    }
-    where_measures = where_measures_clause(grouping, measures)
+    measures = measured(model, meta, grouping, dialect)
+    # Count first, then each measure: the layout a row is read by, and `filled_levels` writes.
+    answered = [measures[GROUP_COUNT], *(measures[name] for name in grouping.measures)]
 
     rows_by_level: list[Sequence[Any]] = []
-    first_page: list[Any] | None = None
+    # Everything after the first level — the levels below, the ids of each group — answers for
+    # the groups on its page and for nothing else: a page of groups that dragged the whole tree
+    # behind it would cost what the page was asked to save.
+    within_page = clause
     for how_deep in range(1, len(resolved) + 1):
-        keys = columns[:how_deep]
-        statement = select(*keys, counted, *folded).select_from(model)
-        if clause is not None:
-            statement = statement.where(clause)
-        if first_page is not None:
-            # The deeper levels answer for the groups on the first level's page, and for
-            # nothing else: a page of groups that dragged the whole tree behind it would
-            # cost what the page was asked to save.
-            statement = statement.where(one_of(columns[0], first_page))
-        statement = statement.group_by(*keys)
-        if where_measures is not None:
-            statement = statement.having(where_measures)
-        statement = statement.order_by(*group_order(grouping, keys, measures))
-        page = grouping.pagination
-        if how_deep == 1 and page is not None:
+        statement = level_statement(
+            model, columns[:how_deep], answered, within_page, grouping, measures
+        )
+        page = grouping.pagination if how_deep == 1 else None
+        if page is not None:
             statement = statement.limit(page.limit).offset(page.skipped())
         rows = session.execute(statement).all()
         rows_by_level.append(rows)
-        if how_deep == 1 and grouping.paged:
-            first_page = [row[0] for row in rows]
+        if page is not None:
+            on_the_page = one_of(columns[0], [row[0] for row in rows])
+            within_page = on_the_page if clause is None else and_(clause, on_the_page)
 
     if any(level.fill for level in resolved):
         rows_by_level = filled_levels(rows_by_level, resolved, grouping, meta, criteria)
@@ -406,9 +460,10 @@ def bucketed(
                 )
             ).model_copy(update={"grouping": Grouping()})
 
+    # A page of no rows is «the groups, not the rows»: no group has ids to read.
     pages = (
-        ids_per_group(session, model, meta, criteria, clause, columns)
-        if criteria.pagination.asked
+        ids_per_group(session, model, meta, criteria, within_page, columns)
+        if criteria.pagination.asked and criteria.limit
         else {}
     )
 

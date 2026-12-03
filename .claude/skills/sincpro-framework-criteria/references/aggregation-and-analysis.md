@@ -48,16 +48,22 @@ for bucket in repository.group_by_levels(Invoice, criteria):
 
 - `where_measures` filters the groups the rows made; it reads the names in `measures` plus
   `count`, and a name outside them is refused rather than dropped.
-- `grouping.order` orders the groups (by a level, a measure or `count`); `Criteria.order` orders
-  rows.
-- `grouping.pagination` pages the first level's groups (an `Offset`, no cursor).
+- `grouping.order` orders the groups (by a level, a measure or `count`; anything else is refused);
+  a level's field orders that level only; the groups' own value breaks every tie. `Criteria.order`
+  orders rows.
+- `grouping.pagination` pages the **first** level's groups (an `Offset`, no cursor); the levels
+  below come whole for the groups on the page. To page a level below, open a group: its
+  `bucket.criteria` with that level as a grouping of its own — the same rule on every store.
+- `repository.count_groups(Invoice, criteria)` is how many groups the first level makes after
+  `where_measures`, whatever page was asked — one `count` in SQL.
 - With `Criteria.pagination` asked too, every deepest bucket carries the `ids` of its first page and
-  a `cursor` to continue inside that group.
-- `search` with both `grouping` and `pagination` answers "the first `limit` rows of every group" in
-  one statement — what the other side of a relation resolved through a bus receives.
+  a `cursor` to continue inside that group; a bucket above another carries none.
+- `search` with both `grouping` and `pagination` answers "the first `limit` rows of every group" on
+  the page of groups in one statement — what the other side of a relation resolved through a bus
+  receives. `pagination.limit: 0` reads no rows.
 - **The generic `Search` answers the groups.** A `Search[T, R]` answered by `EntityReads`, sent a
-  criteria with `grouping`, answers `groups` (`list[Bucket]`, every level `group_by` names) beside
-  its records. It is the same DTO, the same route and the same criteria, over REST, JSON-RPC and MCP alike.
+  criteria with `grouping`, answers `groups` (`list[Bucket]`, every level `group_by` names) and
+  `groups_count` (how many first-level groups there are, for «more groups») beside its records. It is the same DTO, the same route and the same criteria, over REST, JSON-RPC and MCP alike.
   `groups` is written first and only when the criteria groups. A screen or an agent groups a list
   by sending `grouping` to the list it already reads: never write a Feature, a route or a second
   DTO for groups.
@@ -65,6 +71,7 @@ for bucket in repository.group_by_levels(Invoice, criteria):
 ```python
 answer = bus(QueryListInvoices(criteria=criteria), ResponseListInvoices)
 answer.groups      # [Bucket(value="paid", count=187, measures={…}, criteria=…, ids=[…], cursor="…"), …]
+answer.groups_count  # 3 — the screen's «1–80 of 800 groups»
 answer.invoices    # the records the store answers for the same criteria
 ```
 

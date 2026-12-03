@@ -17,8 +17,11 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry
 from sincpro_framework.data_layer.orm.sqlalchemy.services import sql_translator
 from sincpro_framework.data_layer.orm.sqlalchemy.services.aggregation import (
     bucketed,
+    first_level_page,
+    groups_counted,
     level_of,
     measure_columns,
+    one_of,
     pivot_cells,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.event_mapping import (
@@ -396,8 +399,9 @@ class Reading(RepositoryState):
            inside `context()`, never both `skip_locked` and `nowait`.
         2. The model and the collection it answers as; the criteria prepared once — clause,
            ordering, definition, what was dropped.
-        3. A grouping with a page asked: a page of ids per group (`_partitioned_page`), read
-           in one session — no row lock is taken on this path.
+        3. A grouping with a page of rows asked: the first rows of every group
+           (`_partitioned_page`), read in one session — no row lock is taken on this path. A
+           page of no rows reads none, so it takes the plain path, which still counts them.
         4. Otherwise the select built from what was prepared, `FOR UPDATE` when asked.
         Final: in one session, the page read one past its limit and counted, answered as the
         collection `target` names.
@@ -409,7 +413,7 @@ class Reading(RepositoryState):
         # describe the model, coerce the values and prune the expression twice per search.
         model, holder = model_and_collection(target)
         prepared = self.prepare(model, criteria)
-        if criteria.grouping.asked and criteria.pagination.asked:
+        if criteria.grouping.asked and criteria.pagination.asked and criteria.limit:
             with self._session() as session:
                 return self._searched(
                     target, self._partitioned_page(session, model, holder, criteria, prepared)
@@ -550,7 +554,8 @@ class Reading(RepositoryState):
 
         This is what the other side of a relation resolved through a bus receives, so that no
         parent starves the others of a shared page. The count is the number of rows returned,
-        exact; there is no cursor, because a page per group continues inside each group.
+        exact; there is no cursor, because a page per group continues inside each group. With a
+        page of groups asked, only the groups on that page are read (`first_level_page`).
         """
         clause, sorts, meta, dropped = prepared
         dialect = self.database.engine.dialect.name
@@ -572,6 +577,13 @@ class Reading(RepositoryState):
         inner = select(model, *keys, position)
         if clause is not None:
             inner = inner.where(clause)
+        if criteria.grouping.paged:
+            inner = inner.where(
+                one_of(
+                    columns[0],
+                    first_level_page(session, model, criteria.grouping, clause, dialect),
+                )
+            )
         sub = inner.subquery()
         alias = aliased(model, sub)
         statement = (
@@ -895,6 +907,27 @@ class Reading(RepositoryState):
                 criteria.grouping,
                 clause,
                 self.database.engine.dialect.name,
+            )
+
+    def count_groups(self, target: type, criteria: Criteria) -> int:
+        """How many groups the first level of the criteria's grouping makes, counted by the
+        database in one statement — `Analyzes.count_groups`.
+
+            in      Member, Criteria(grouping={"group_by": [{"field": "surname"}]})
+            out     812
+
+        Context: a first level that fills lists groups with no rows, which only building them
+        places, so then they are built and counted.
+        """
+        first = criteria.grouping.first_level()
+        if first.group_by[0].fill:
+            whole = Criteria(selection=criteria.selection, grouping=first)
+            return len(self.group_by_levels(target, whole))
+        model, _ = model_and_collection(target)
+        with self._session() as session:
+            clause, _, _, _ = self.prepare(model, criteria)
+            return groups_counted(
+                session, model, first, clause, self.database.engine.dialect.name
             )
 
     def measures(

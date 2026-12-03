@@ -421,10 +421,17 @@ class ResponsePaginatedQuery(DataTransferObject):
     against, and a dropped filter always widens the result."""
 
     groups: list[Bucket] | None = None
-    """The groups the criteria asked for (`grouping`), as many levels deep as it named: each with
-    its value, how many records it holds — all of them, not the page's —, its measures, the
-    criteria that opens it and, when a page was asked, the ids of its first page and the cursor
-    to go on inside it. `None`, and not written, when the criteria grouped nothing."""
+    """The groups the criteria asked for (`grouping`), as many levels deep as it named — the
+    first level paged when the grouping asked for a page, the levels below whole. Each with its
+    value, how many records it holds — all of them, not the page's —, its measures and the
+    criteria that opens it; a group of the deepest level, when a page of rows was asked, also
+    with the ids of its first page and the cursor to go on inside it. `None`, and not written,
+    when the criteria grouped nothing."""
+
+    groups_count: int | None = None
+    """How many groups the first level makes — after `where_measures`, whatever page of them
+    `groups` holds: what a screen shows as «1–80 of 800 groups» and offers «more groups» by.
+    `None`, and not written, when the criteria grouped nothing."""
 
     _specification: Specification | None = PrivateAttr(default=None)
     _meta: Meta | None = PrivateAttr(default=None)
@@ -476,7 +483,10 @@ class ResponsePaginatedQuery(DataTransferObject):
         # The groups go first: a client that reads the one array beside the envelope
         # (`@sincpro/criteria`'s `recordsOf`) reads the groups of a grouped answer.
         grouped = (
-            {"groups": [one.model_dump(mode=mode) for one in self.groups]}
+            {
+                "groups": [one.model_dump(mode=mode) for one in self.groups],
+                "groups_count": self.groups_count,
+            }
             if self.groups is not None
             else {}
         )
@@ -494,7 +504,7 @@ class ResponsePaginatedQuery(DataTransferObject):
                 "dropped": [one.model_dump(mode=mode) for one in self.dropped],
             }
         for name in type(self).model_fields:
-            if name not in written and name != "groups":
+            if name not in written and name not in ("groups", "groups_count"):
                 value = getattr(self, name)
                 written[name] = to_jsonable_python(value) if mode == "json" else value
         return written
@@ -534,7 +544,9 @@ class ResponsePaginatedQuery(DataTransferObject):
                 "identity, and nothing else."
             ),
             "properties": _properties(cls, fields, handler, cls.records_field()),
-            "required": sorted(name for name in fields if name != "groups"),
+            "required": sorted(
+                name for name in fields if name not in ("groups", "groups_count")
+            ),
         }
 
     @classmethod

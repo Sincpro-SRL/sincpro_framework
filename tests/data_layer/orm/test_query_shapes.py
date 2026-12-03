@@ -114,10 +114,12 @@ class TestWhatTheOpenApiPublishes:
             "cursor",
             "dropped",
             "groups",
+            "groups_count",
             "model_version",
             "things",
         ]
-        assert "groups" not in published["required"]  # written only when the criteria grouped
+        # written only when the criteria grouped
+        assert not {"groups", "groups_count"} & set(published["required"])
         assert published["properties"]["things"]["items"]["$ref"].endswith("Thing")
         assert "Count" in str(published["properties"]["count"])
         assert published["properties"]["model_version"]["type"] == "string"
@@ -148,8 +150,8 @@ class TestWhatTheOpenApiPublishes:
         assert "specification" in published["description"]
 
     def test_what_it_publishes_is_what_it_writes(self):
-        """The claim under the schema: these are the keys a real answer carries — `groups` only
-        when its criteria grouped."""
+        """The claim under the schema: these are the keys a real answer carries — `groups` and
+        `groups_count` only when its criteria grouped."""
 
         class ResponseListThings(ResponsePaginatedQuery):
             things: list[Thing] = []
@@ -162,4 +164,4 @@ class TestWhatTheOpenApiPublishes:
         published = ResponseListThings.model_json_schema(mode="serialization")
 
         assert sorted(written) == sorted(published["required"])
-        assert sorted(published["properties"]) == sorted([*written, "groups"])
+        assert sorted(published["properties"]) == sorted([*written, "groups", "groups_count"])
