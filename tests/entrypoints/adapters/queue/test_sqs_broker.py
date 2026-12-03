@@ -130,12 +130,15 @@ def test_sqs_holds_a_retry_for_its_wait_and_the_consumer_never_waits():
         options=QueueOptions(retry_jitter=False),
     ).build()
     issue(0)  # the database went away: a retry, a second's wait
+    # Built before the clock starts: a cold client takes most of a second on a busy runner,
+    # and the message is visible again once its one second has passed.
+    sqs, queue_url = boto3.client("sqs"), a_queue(queue_name(ISSUE_CHANNEL))
 
     started = time.monotonic()
     polled(broker)
+    held = sqs.receive_message(QueueUrl=queue_url)
 
     assert time.monotonic() - started < 1
-    held = boto3.client("sqs").receive_message(QueueUrl=a_queue(queue_name(ISSUE_CHANNEL)))
     assert "Messages" not in held  # invisible until its wait passes
 
 
