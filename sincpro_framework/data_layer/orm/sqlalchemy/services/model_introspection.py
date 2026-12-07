@@ -205,6 +205,7 @@ class ModelIntrospection:
                 navigable=relation is None
                 or relation.kind in (RelationKind.FOREIGN_KEY, RelationKind.MANY_TO_MANY),
                 reference=_is_reference(relation),
+                groupable=relation is not None and relation.kind is RelationKind.FOREIGN_KEY,
             )
             if relation is not None:
                 targets[name] = relation.related

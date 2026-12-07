@@ -145,8 +145,10 @@ here ([tenancy](../tenancy/README.md)).
   deep lists: a caller that wants a light one names a specification.
 - **A `Search` whose criteria groups answers its groups too.** The same DTO, the same route,
   the same criteria with `grouping`: the answer gains `groups`, as many levels deep as
-  `group_by` names — each group's `value`, its `count` over the whole set, its `measures` and the
-  `criteria` that opens it — and `groups_count`, how many groups the first level makes. A group
+  `group_by` names — each group's `value`, its `display` when the value is the key of another
+  record (`customer`, `customer.country`: the record's name, in the call's language), its
+  `count` over the whole set, its `measures` and the `criteria` that opens it — and
+  `groups_count`, how many groups the first level makes. A group
   of the deepest level, with a page of rows asked, also carries the `ids` of its first page and
   the `cursor` inside it. The records beside them are what the store answers for that criteria
   (on SQL, the first of every group on the page); a page of no rows reads none and still counts

@@ -179,6 +179,7 @@ def held_relations(model: Model, navigable: bool) -> dict[str, FieldMeta]:
                 None,
                 nullable=not many,
                 navigable=navigable,
+                groupable=navigable,
             )
     return relations
 

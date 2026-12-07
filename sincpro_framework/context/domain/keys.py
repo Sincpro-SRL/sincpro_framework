@@ -8,6 +8,8 @@
     ContextKey.CORRELATION_ID   "correlation_id"   the flow it belongs to
     ContextKey.LANG             "lang"             the language of the call
     ContextKey.PREFERRED_LANGS  "preferred_langs"  the languages the caller prefers, best first
+    ContextKey.TIMEZONE         "timezone"         the IANA zone the call reads dates on
+    ContextKey.WEEK_STARTS_ON   "week_starts_on"   the weekday a week of the call begins on
     ContextKey.PIPELINE_CONTEXT       the pipeline run a step belongs to, and its runs in the store
     ContextKey.ENTITY_DRAFT_CONTEXT   the drafts in the store
     CONTEXT_NODE                      the node in play, handed on when a store shares the context
@@ -42,6 +44,12 @@ class ContextKey(StrEnum):
     """The languages the caller prefers, best first — what an entrance read off
     `Accept-Language`: `["es-BO", "es", "en"]`. The first one is the call's language when
     nothing set `lang`."""
+    TIMEZONE = "timezone"
+    """The IANA zone the call reads dates on (`America/La_Paz`), UTC when nothing set it: the
+    day `today` is, and the calendar a date grain or a date part of a grouping cuts instants by."""
+    WEEK_STARTS_ON = "week_starts_on"
+    """The weekday a week of the call begins on, as `date.weekday()` counts — 0 is Monday, the
+    default: where `start_of: week` snaps a date."""
     PIPELINE_CONTEXT = "SINCPRO_PIPELINE_CONTEXT"
     """The run a pipeline's steps belong to — `{"pipeline": …, "run_id": …}` on the node of its
     execution, so a run at the same time is another branch; in the store, the namespace of every

@@ -68,7 +68,8 @@ The goal: **define the model and get the analysis**, without writing a query. A 
 |---|---|---|---|
 | Group by a field, fold with `measures`, `where_measures` (having) | ✅ | `sum avg min max count count_distinct percentile` | `tests/data_layer/orm/test_grouping.py` |
 | Group by a **computed field** | ✅ | `GroupingLevel(field="balance")`; folds over it too | `tests/data_layer/orm/test_model_driven_analytics.py` |
-| Date **grain** | ✅ | `day week month quarter year`; labels like `2026-Q3`; ranges, in UTC | `tests/data_layer/orm/test_grouping.py` |
+| Group by a **field of another record** | ✅ | `GroupingLevel(field="customer.country")`: to-one relations the database keeps, one `LEFT JOIN` each, `Bucket.display` names the record, read within the data filters; a to-many is refused | `tests/data_layer/orm/test_grouping_across_relations.py` |
+| Date **grain** | ✅ | `day week month quarter year`; labels like `2026-Q3`; half-open ranges | `tests/data_layer/orm/test_grouping.py` |
 | Date **part** | ✅ | `year quarter month iso_week day_of_week day_of_month hour`, as numbers; Monday is 1 | `tests/data_layer/orm/test_model_driven_analytics.py` |
 | **Groups with no rows** | ✅ | `GroupingLevel(fill=True)`: enum choices, booleans, part numbers, a bounded date grain | `tests/data_layer/orm/test_model_driven_analytics.py` |
 | More folds | 🟡 | `median`, `bool_and`, `bool_or` built; `array_agg`, `first`, `last` not | `tests/data_layer/orm/test_model_driven_analytics.py` |
@@ -78,7 +79,8 @@ The goal: **define the model and get the analysis**, without writing a query. A 
 | Named measures and dimensions on the entity | ⬜ | `margin = sum(total) - sum(cost)`; an «age band» | — |
 | Totals in one statement | ⬜ | `GROUPING SETS`/`ROLLUP` where the engine has them; today one statement per level | — |
 | Window measures | ⬜ | running total, rank, share of total, previous period | — |
-| Grouping in the context's timezone | ⬜ | grains cut in UTC | — |
+| Grouping in the context's timezone | ✅ | grains and parts of a date-time on the context's `timezone` (IANA); a `date` is never moved | `tests/data_layer/orm/test_grouping_across_relations.py` |
+| Group across a **to-many** relation | ⬜ | refused today: a record would be in as many groups as it holds | — |
 | Money conversion in a sum | ⬜ | a sum converted by the rate of a date | — |
 | Volume (millions of rows, DataFrames) | 🟡 | SQL side solid; client side hydrates — see the landscape | `tests/data_layer/orm/test_duckdb_parquet.py` |
 
@@ -103,6 +105,20 @@ The goal: **define the model and get the analysis**, without writing a query. A 
 - **`median` is the 0.5 percentile and takes no argument**; SQLite has neither and refuses by
   name, a memory store answers both.
 - **Numbers sort as numbers in memory** as in SQL: a group `10` follows `9`.
+- **A path crosses to-one relations only.** Across a to-many, a record is in as many groups as
+  it holds and every measure folds it once per related record. Refused by name until a grouping
+  says which of the two answers it means.
+- **A group of a relation is its key, named by its record.** The `value` is what the row holds,
+  so a group opens by it; the name is `display`, in the call's language. A record the caller may
+  not read is not joined: its group keeps the key and names nothing.
+- **The empty group is a group.** A `LEFT JOIN`, never an inner one: a row whose path reaches
+  nothing is counted, and its criteria («no record reached has a value») opens exactly it. It is
+  last ascending and first descending on every engine.
+- **A date is cut on the caller's clock.** Instants are stored in UTC and converted with the IANA
+  database where they are cut — the engine's `timezone()`, or `zoneinfo` in SQLite and memory.
+  A group's range goes back to instants, half-open, so a clock change inside it moves nothing.
+- **A measure takes what its type folds** (`FieldMeta.aggregates`). `Money` folds nothing: a sum
+  across currencies is refused, not converted.
 
 ## 4. Writing
 
@@ -139,7 +155,7 @@ columns alone. The memory store has none of it: an extension is a mapped class.
 - A computed field with only `sql` is invisible to a memory store (it refuses, it does not guess).
 - A record not yet read from a store holds the field's default (`None` once the class is mapped).
 - A date compared with an instant column is that date's midnight in the context's timezone,
-  as a UTC instant; grain buckets are cut in UTC.
+  as a UTC instant; grain and part groups are cut on the same zone.
 - Date-part SQL for DuckDB is verified by compilation only. PostgreSQL's runs against a server when
   `SINCPRO_POSTGRES_URL` is set (it passes on PostgreSQL 17); this repository's default run is SQLite.
 - A membership test with 2,000 values or more (`in` / `not in`) travels on PostgreSQL as one array
