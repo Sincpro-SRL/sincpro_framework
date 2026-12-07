@@ -69,7 +69,7 @@ What it is not:
 |---|---|---|
 | `domain/` | DTOs shared by several use cases, aggregates, value objects, ports (`Protocol`) the use cases call, pure rules, policy constants | its own `domain/`, a lower context's `domain/`, `sincpro_framework.ddd` |
 | `adapters/` | One class per external system or replaceable mechanism (client, repository impl, classifier) | `domain/`; never another adapter |
-| `services/` | One file per use case: DTOs + `@bus.feature`/`@bus.app_service` handler | `domain/`, the context package (for `bus`, `Feature`), other services' **DTOs only** |
+| `services/` | One file per use case: DTOs + `@bus.feature`/`@bus.app_service` handler — **only that**: no module-level function, no helper module shared by use cases | `domain/`, the context package (for `bus`, `Feature`), other services' **DTOs only** |
 | `settings.py` (context root) | The context's settings shape and its object, built at `<pkg>.<ctx>` | `common/settings.py`, the framework |
 | `infrastructure/` | Wiring: `framework.py`, `dependencies.py`, tables, logger | everything inside the context |
 | `entrypoints/` | Gateways and, at most, hand-written routes that translate and call the bus | the buses and their DTOs; nothing imports `entrypoints/` |
@@ -171,6 +171,7 @@ Silent ones first: the top rows work in a demo and fail in production without ra
 | Calling `Feature().execute(dto)` or `handler.execute(...)` directly, in code or tests | No span, no Sentry event, no context, no interceptors, no auth; dependencies are missing | `bus(Command(...), Response)`; `self.feature_bus(...)` inside an ApplicationService |
 | Importing a Feature class (or a helper function) from another service | Bypasses the bus: no span, no error report, no interceptors | Import that use case's DTOs and execute them on the bus |
 | A function `def x(feature_bus, ...)` or `def x(client, ...)` exported from `services/` or `domain/` | Hidden dispatcher; orchestration nobody traces | Execute the Command; shared I/O is an adapter |
+| A module-level `def` (or a helper module) in `services/` that two use cases share — `def chosen_dues(repository, selection)` | Outside the bus: no span, no context, no interceptor, an untyped dependency; the rule it holds has no owner, and the next use case copies it | Only Features and ApplicationServices live in `services/`. A rule over what was read → a method on the domain model (`selection.pending_of(read)`), the read stays in each handler; logic of one handler → its own method; shared I/O → an adapter; a whole step reused → a Feature an ApplicationService composes |
 | Writing request data to `self` in `execute` | Concurrent calls read each other's data | Locals; pass values as arguments |
 | `class X(sincpro_framework.Feature)` in `services/`, or `Feature[Command, Response]` with two parameters | No typed dependencies — `self.<dep>` without autocomplete, a rename missed; two parameters is a `TypeError` | Inherit the context's `Feature` from `framework.py`; type `self.context` with all three parameters or none |
 | Registering after the first execution or after a gateway was built, expecting the error at startup | The registration answers from the next execution, and its wiring error waits for it | Follow the bootstrap order above; `bus.build_root_bus()` after installing modules |
