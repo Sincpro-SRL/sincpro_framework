@@ -41,6 +41,7 @@ connection = self.common_mcp(CommandResolveTenantConnection(...), TenantConnecti
 | A `lambda` dependency | A named class (or named factory) in `dependencies.py` |
 | A function in `domain/` whose first argument is an adapter | An adapter on the bus; domain is vocabulary |
 | Any module-level `def` in `domain/`, even a pure one | A method on the type it constrains (below) |
+| Any module-level `def` in `services/`, or a helper module there two use cases import | `services/` holds Features and ApplicationServices only: the rule goes to the domain type it constrains, the read stays in each handler, a step reused is a Feature an ApplicationService composes |
 
 Recognise the smell in review: `from ...services.<other> import <a handler class or a function>`, a function
 whose first argument is `bus`/`feature_bus`/a client, or a comment saying "thin wrapper so other
@@ -227,6 +228,7 @@ from my_context import Feature                   # the context's own, not sincpr
 - Every use case is `@bus.feature` / `@bus.app_service`; nothing dispatches by hand.
 - No import of a handler class or a function from another service module.
 - No function in `services/` or `domain/` whose first argument is a bus or a client.
+- Nothing in `services/` but Features and ApplicationServices with their DTOs: no module-level `def`, no helper module.
 - `dependencies.py` registers named instances; `DependencyContextType` names match.
 - Every handler inherits the context's own `Feature` / `ApplicationService` / `Hook` from `framework.py`.
 - Nothing request-scoped is written to `self`.
