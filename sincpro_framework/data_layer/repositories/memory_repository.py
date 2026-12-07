@@ -41,6 +41,7 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Se
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import copy
+from datetime import tzinfo
 from decimal import Decimal
 from functools import partial
 from typing import Any, Self, overload
@@ -312,10 +313,11 @@ def _ordered_buckets(
     return buckets
 
 
-def _value_of(record: Any, level: GroupingLevel) -> Any:
-    """The group a record lands in for a level: its field, or the part of a date it holds."""
+def _value_of(record: Any, level: GroupingLevel, timezone: tzinfo) -> Any:
+    """The group a record lands in for a level: its field, or the part of a date it holds on
+    the clock of `timezone`."""
     value = _field_of(record, level.field)
-    return value if level.part is None else level.part.of(value)
+    return value if level.part is None else level.part.of(value, timezone)
 
 
 def _tree(
@@ -325,19 +327,21 @@ def _tree(
     levels: tuple[GroupingLevel, ...],
     meta: Meta,
     where: Any,
+    timezone: tzinfo,
 ) -> list[Bucket]:
     """One level of groups and the levels below it, with the same having and order the database
-    would apply. A level that fills lists the values with no rows as groups of 0."""
+    would apply, dates read on the clock of `timezone`. A level that fills lists the values with
+    no rows as groups of 0."""
     if not levels:
         return []
     level, rest = levels[0], levels[1:]
     by_value: dict[Any, list[Any]] = {}
     for record in rows:
-        by_value.setdefault(_value_of(record, level), []).append(record)
+        by_value.setdefault(_value_of(record, level, timezone), []).append(record)
     if level.fill:
         field = meta.field(level.field)
         for value in Aggregation.axis_values(
-            level, field.choices, field.type.value == "boolean", where
+            level, field.choices, field.type.value == "boolean", where, timezone
         ):
             by_value.setdefault(value, [])
 
@@ -389,7 +393,7 @@ def _tree(
                 criteria=opens,
                 ids=ids,
                 cursor=cursor,
-                groups=_tree(mine, grouping, opens, rest, meta, where),
+                groups=_tree(mine, grouping, opens, rest, meta, where, timezone),
                 openable=level.opens,
             )
         )
@@ -1326,16 +1330,22 @@ class MemoryRepository(
     def _grouped(self, target: type, criteria: Criteria, grouping: Grouping) -> list[Bucket]:
         """The levels the grouping names, split in memory. A **grain** is the adapter's: cutting a
         date to a month is SQL a database writes, and a double that guessed it would be a second
-        implementation to maintain in step. A **part** is extraction — a number a date holds — so it is
-        answered here, by the same arithmetic the database does."""
+        implementation to maintain in step. So is a level across a **relation** (`customer`,
+        `customer.country`): joining tables, and reading what each relation reads. A **part** is
+        extraction — a number a date holds — so it is answered here, by the same arithmetic the
+        database does, on the call's clock."""
         aggregate, holder = model_and_collection(target)
         meta = self.definition(aggregate)
         grouping.check_levels(criteria.pagination)
         grouping.check_measures(
-            {name: field.type.value for name, field in meta.fields.items()}
+            {name: field.aggregates for name, field in meta.fields.items()}
         )
         for level in grouping.group_by:
-            meta.field(level.field)
+            if len(level.path) > 1 or meta.field(level.field).kind == "relation":
+                raise exceptions.ProgrammingError(
+                    f"a memory repository cannot group by '{level.field}' across a relation; a "
+                    "path to another record is answered by the database adapter"
+                )
             if level.grain is not None:
                 raise exceptions.ProgrammingError(
                     f"a memory repository cannot cut '{level.field}' to a {level.grain}; "
@@ -1348,7 +1358,15 @@ class MemoryRepository(
         )
         rows, _ = self._matching(aggregate, criteria, handed_back=False)
         where, _ = self._filterable(aggregate).accept(criteria.expression)
-        buckets = _tree(rows, grouping, criteria, tuple(grouping.group_by), meta, where)
+        buckets = _tree(
+            rows,
+            grouping,
+            criteria,
+            tuple(grouping.group_by),
+            meta,
+            where,
+            ambient_resolution().timezone,
+        )
         # The page cuts the first level only; the levels below come whole for its groups.
         page = grouping.pagination
         if page is None:

@@ -42,6 +42,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_hook
     install as hooks_per_transaction,
 )
 from sincpro_framework.ddd.criteria.domain.accents import FOLDING_FUNCTION, fold
+from sincpro_framework.ddd.criteria.domain.local_time import LOCAL_TIME_FUNCTION, local_text
 from sincpro_framework.ddd.editing.preview import is_read_only
 from sincpro_framework.ddd.entity import utc_now
 from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
@@ -125,6 +126,14 @@ def _folding_text(connection: Any, _record: Any) -> None:
     )
 
 
+def _local_time(connection: Any, _record: Any) -> None:
+    """SQLite has no time zones, so reading an instant on the caller's clock is a function this
+    connection is given: `local_text`, the conversion the in-memory store uses, over the IANA
+    database Python carries — daylight saving included. Django gives SQLite its date truncation
+    with time zones the same way. Given on every new connection, as `fold` is."""
+    connection.create_function(LOCAL_TIME_FUNCTION, 2, local_text, deterministic=True)
+
+
 ENGINES: "weakref.WeakSet[Engine]" = weakref.WeakSet()
 """Every engine built here: what has to forget its compiled statements when a mapper changes."""
 
@@ -204,6 +213,7 @@ class Database:
             event.listen(self.engine, "connect", _enforcing_foreign_keys)
         if self.engine.dialect.name == "sqlite":
             event.listen(self.engine, "connect", _folding_text)
+            event.listen(self.engine, "connect", _local_time)
 
         self.filters = filters if isinstance(filters, DataFilters) else DataFilters(*filters)
         """The data filters of this database: read by every statement, checked on every write."""

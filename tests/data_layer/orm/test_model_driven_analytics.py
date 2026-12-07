@@ -7,7 +7,7 @@ a difference of taste.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -523,7 +523,9 @@ def test_all_or_any_of_a_boolean(bills: Any):
 
 
 def test_a_boolean_fold_is_refused_for_anything_that_is_not_a_boolean(bills: Any):
-    with pytest.raises(ddd_exceptions.InvalidCriteria, match="folds a boolean"):
+    with pytest.raises(
+        ddd_exceptions.InvalidCriteria, match="'bool_and' does not fold 'total'"
+    ):
         grouped(
             bills,
             GroupingLevel(field="owner"),
@@ -576,11 +578,14 @@ def test_numbers_are_ordered_as_numbers_in_memory_as_in_sql(bills: Any):
 def test_a_part_is_written_in_the_words_of_each_dialect(dialect, part, expected):
     from sqlalchemy.dialects import postgresql, sqlite
 
-    from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
-        grouping_column,
+    from sincpro_framework.data_layer.orm.sqlalchemy.services.field_paths import (
+        GroupingColumn,
+        Joins,
     )
 
-    column = grouping_column(Bill, GroupingLevel(field="posted_at", part=part), dialect)
+    column = GroupingColumn.of(
+        Joins(Bill), GroupingLevel(field="posted_at", part=part), dialect, UTC
+    ).key
     engine_dialect = {"postgresql": postgresql.dialect(), "sqlite": sqlite.dialect()}.get(
         dialect, postgresql.dialect()
     )
@@ -592,12 +597,15 @@ def test_a_part_is_written_in_the_words_of_each_dialect(dialect, part, expected)
 
 
 def test_a_dialect_with_no_part_translation_is_refused_naming_how_to_add_one():
-    from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
-        grouping_column,
+    from sincpro_framework.data_layer.orm.sqlalchemy.services.field_paths import (
+        GroupingColumn,
+        Joins,
     )
 
     with pytest.raises(exceptions.ProgrammingError, match="register_part_translator"):
-        grouping_column(Bill, GroupingLevel(field="posted_at", part=Part.MONTH), "oracle")
+        GroupingColumn.of(
+            Joins(Bill), GroupingLevel(field="posted_at", part=Part.MONTH), "oracle", UTC
+        ).key
 
 
 def test_the_boolean_folds_use_the_native_function_where_there_is_one():
@@ -728,8 +736,9 @@ def test_the_iso_week_and_weekday_use_nothing_newer_than_sqlite_has_always_had()
     answers NULL for them. The week is computed from the Thursday of its week instead."""
     from sqlalchemy.dialects import sqlite
 
-    from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
-        grouping_column,
+    from sincpro_framework.data_layer.orm.sqlalchemy.services.field_paths import (
+        GroupingColumn,
+        Joins,
     )
 
     for level in (
@@ -738,7 +747,7 @@ def test_the_iso_week_and_weekday_use_nothing_newer_than_sqlite_has_always_had()
         GroupingLevel(field="posted_at", grain=Grain.WEEK),
     ):
         rendered = str(
-            grouping_column(Bill, level, "sqlite").compile(
+            GroupingColumn.of(Joins(Bill), level, "sqlite", UTC).key.compile(
                 dialect=sqlite.dialect(), compile_kwargs={"literal_binds": True}
             )
         )

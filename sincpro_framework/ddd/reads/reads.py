@@ -110,7 +110,7 @@ from sincpro_framework.ddd.query import (
     writing_out,
 )
 from sincpro_framework.ddd.reads.defaults import detail_of, matching
-from sincpro_framework.ddd.reads.readable import readable_criteria
+from sincpro_framework.ddd.reads.readable import readable_criteria, readable_groups
 from sincpro_framework.ddd.repositories.capabilities import Analyzes
 from sincpro_framework.ddd.repositories.data_filters import DataFilterState
 from sincpro_framework.ddd.repositories.repository import IRepository
@@ -863,7 +863,9 @@ class EntityReads[T](Feature):
                     f"criteria's grouping claims Analyzes ({type(dto).__name__})"
                 )
             answer = response.of(repository.search(entity, criteria), criteria)
-            answer.groups = repository.group_by_levels(entity, criteria)
+            answer.groups = readable_groups(
+                entity, criteria.grouping, repository.group_by_levels(entity, criteria)
+            )
             counted = criteria.grouping.groups_count_from(len(answer.groups))
             answer.groups_count = (
                 repository.count_groups(entity, criteria) if counted is None else counted

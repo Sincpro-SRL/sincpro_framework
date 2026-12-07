@@ -8,13 +8,14 @@ The connectives get the same treatment, because `and_`/`or_`/`not_` over a prune
 an empty branch could quietly widen or empty a result.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
 from sincpro_framework import exceptions
-from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
-    grouping_column,
+from sincpro_framework.data_layer.orm.sqlalchemy.services.field_paths import (
+    GroupingColumn,
+    Joins,
 )
 from sincpro_framework.ddd.criteria import (
     All,
@@ -220,16 +221,17 @@ def test_a_date_grain_is_translated_for_postgres_as_well():
     `to_char`, and a `CAST` in between so a timestamp stored as ISO text groups the same."""
     from sqlalchemy.dialects import postgresql
 
-    from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
-        grouping_column,
+    from sincpro_framework.data_layer.orm.sqlalchemy.services.field_paths import (
+        GroupingColumn,
+        Joins,
     )
     from sincpro_framework.ddd.criteria import GroupingLevel
 
     from .models import Thing
 
-    monthly = grouping_column(
-        Thing, GroupingLevel(field="made_at", grain=Grain.MONTH), "postgresql"
-    )
+    monthly = GroupingColumn.of(
+        Joins(Thing), GroupingLevel(field="made_at", grain=Grain.MONTH), "postgresql", UTC
+    ).key
     rendered = str(
         monthly.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
     )
@@ -238,15 +240,18 @@ def test_a_date_grain_is_translated_for_postgres_as_well():
 
 
 def test_a_dialect_with_no_grain_translation_is_refused_rather_than_guessed():
-    from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
-        grouping_column,
+    from sincpro_framework.data_layer.orm.sqlalchemy.services.field_paths import (
+        GroupingColumn,
+        Joins,
     )
     from sincpro_framework.ddd.criteria import GroupingLevel
 
     from .models import Thing
 
     with pytest.raises(exceptions.ProgrammingError, match="register_grain_translator"):
-        grouping_column(Thing, GroupingLevel(field="made_at", grain=Grain.MONTH), "oracle")
+        GroupingColumn.of(
+            Joins(Thing), GroupingLevel(field="made_at", grain=Grain.MONTH), "oracle", UTC
+        ).key
 
 
 def test_the_week_grain_reads_the_same_on_both_dialects():
@@ -258,12 +263,12 @@ def test_the_week_grain_reads_the_same_on_both_dialects():
         bucket_range,
     )
 
-    weekly_sqlite = grouping_column(
-        Thing, GroupingLevel(field="made_at", grain=Grain.WEEK), "sqlite"
-    )
-    weekly_pg = grouping_column(
-        Thing, GroupingLevel(field="made_at", grain=Grain.WEEK), "postgresql"
-    )
+    weekly_sqlite = GroupingColumn.of(
+        Joins(Thing), GroupingLevel(field="made_at", grain=Grain.WEEK), "sqlite", UTC
+    ).key
+    weekly_pg = GroupingColumn.of(
+        Joins(Thing), GroupingLevel(field="made_at", grain=Grain.WEEK), "postgresql", UTC
+    ).key
 
     # The week is worked out from the Thursday of its week, not with `%G-W%V`, which SQLite only
     # reads from 3.46: a Python built on an older library answers NULL for it. The weeks it

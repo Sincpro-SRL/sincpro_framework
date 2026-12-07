@@ -15,10 +15,12 @@ so. An order or a fold cannot be dropped without answering something else: refus
 """
 
 from sincpro_framework.ddd.criteria import (
+    Bucket,
     Condition,
     Criteria,
     Expression,
     FromField,
+    Grouping,
     Specification,
     Through,
 )
@@ -68,25 +70,40 @@ def _selection(
     return expression.mapped(leaf, crossed)
 
 
+def _refuse_an_unreadable_step(access: FieldAccess, entity: type, written: str) -> None:
+    """Refuses a field, or a path to one, that crosses a field the execution may not read — each
+    step judged on the aggregate it is a field of: `customer.country` asks `Order` about
+    `customer` and `Customer` about `country`.
+
+    Context: a step that is no relation ends the walk; the store judges what is left.
+    """
+    owner: type | None = entity
+    for name in written.split("."):
+        if owner is None:
+            return
+        if name in access.unreadable(owner):
+            raise access.refusal(owner, name, False)
+        owner = _related(owner, name)
+
+
 def _held(
     access: FieldAccess, entity: type, criteria: Criteria, dropped: list[Dropped], path: str
 ) -> Criteria:
     """`criteria` of `entity` held to what the execution may read.
 
-    1. An order, a grouping level or a measure on a field it may not read: the refusal.
+    1. An order, a grouping level or a measure on a field it may not read — a level's path
+       judged step by step (`_refuse_an_unreadable_step`): the refusal.
     2. The selection without the conditions on one (`_selection`).
     3. Each relation the specification names: its own criteria, held to the related aggregate.
     Final: the criteria with what survived.
     """
-    unreadable = access.unreadable(entity)
     folded = [
         *(sort.field for sort in criteria.order),
         *(level.field for level in criteria.grouping.group_by),
         *(measure.field for measure in criteria.grouping.measures.values()),
     ]
     for name in folded:
-        if name in unreadable:
-            raise access.refusal(entity, name, False)
+        _refuse_an_unreadable_step(access, entity, name)
     selection = _selection(access, entity, criteria.expression, dropped, path)
     specification = criteria.specification
     if specification is not None:
@@ -117,3 +134,43 @@ def readable_criteria(entity: type, criteria: Criteria) -> tuple[Criteria, list[
         return criteria, []
     dropped: list[Dropped] = []
     return _held(access, entity, criteria, dropped, ""), dropped
+
+
+def readable_groups(entity: type, grouping: Grouping, groups: list[Bucket]) -> list[Bucket]:
+    """The groups a grouping of `entity` answered, without the display of a record whose display
+    field the execution in play may not read — as they came when nothing is restricted.
+
+        a level `customer`, `Customer.name` unreadable
+            ->  every group of that level with `display=None`; its value, count and criteria kept
+
+    Context: the group is not withheld — the caller grouped by a field it may read, and its key
+    and count are what that field says; only the name of the record behind it is the related
+    aggregate's to show. A record the caller may not read at all never reached a display: the
+    execution's data filters kept it out of the store's join.
+    """
+    access = FieldAccess.current()
+    if access is UNRESTRICTED:
+        return groups
+    hidden = []
+    for level in grouping.group_by:
+        named: type | None = entity
+        for name in level.path:
+            named = _related(named, name) if named is not None else None
+        display = model_of(named).presented.display if named is not None else ""
+        hidden.append(
+            named is not None and bool(display) and display in access.unreadable(named)
+        )
+
+    def held(buckets: list[Bucket], depth: int) -> list[Bucket]:
+        """One level's groups and those below them, each display kept or withheld."""
+        return [
+            one.model_copy(
+                update={
+                    "display": None if depth < len(hidden) and hidden[depth] else one.display,
+                    "groups": held(one.groups, depth + 1),
+                }
+            )
+            for one in buckets
+        ]
+
+    return held(groups, 0) if any(hidden) else groups

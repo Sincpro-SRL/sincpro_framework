@@ -6,7 +6,7 @@ group. Pure: the dates and the choices come in as arguments, the groups come out
 """
 
 from collections.abc import Sequence
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
 
 from sincpro_framework.ddd import exceptions
@@ -17,35 +17,40 @@ from sincpro_framework.ddd.criteria.domain.expression import (
     Operator,
 )
 from sincpro_framework.ddd.criteria.domain.grouping import GroupingLevel
+from sincpro_framework.ddd.criteria.domain.local_time import local_time
 from sincpro_framework.ddd.criteria.domain.values import PART_VALUES
 
 
-def _as_datetime(value: Any) -> datetime:
-    """A bound of a date range as a naive datetime, whatever it was written as.
+def _as_datetime(value: Any, timezone: tzinfo) -> datetime:
+    """A bound of a date range as the clock in `timezone` reads it, whatever it was written as.
 
-        date(2026, 1, 1)              ->  datetime(2026, 1, 1, 0, 0)
-        "2026-01-01T10:00:00+00:00"   ->  datetime(2026, 1, 1, 10, 0)      zone dropped
-        42                            ->  InvalidCriteria
+        date(2026, 1, 1), UTC                       ->  datetime(2026, 1, 1, 0, 0)
+        "2026-01-01T10:00:00+00:00", UTC            ->  datetime(2026, 1, 1, 10, 0)
+        "2026-12-01T04:00:00+00:00", La Paz         ->  datetime(2026, 12, 1, 0, 0)   its midnight
+        42                                          ->  InvalidCriteria
 
-    Context: the axis is counted in calendar steps, where a zone only gets in the way of
-    comparing one bound with another.
+    Context: the axis is counted in calendar steps on the clock the groups are cut on
+    (`local_time`), with no zone left to get in the way of comparing one bound with another.
     """
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
     if isinstance(value, datetime):
-        return value.replace(tzinfo=None)
+        return local_time(value, timezone)
     if isinstance(value, date):
         return datetime.combine(value, time.min)
-    if isinstance(value, str):
-        return datetime.fromisoformat(value).replace(tzinfo=None)
     raise exceptions.InvalidCriteria(f"a date range is bounded by dates; got {value!r}")
 
 
-def bounds_of(expression: Expression | None, field: str) -> tuple[datetime, datetime] | None:
+def bounds_of(
+    expression: Expression | None, field: str, timezone: tzinfo = UTC
+) -> tuple[datetime, datetime] | None:
     """The range a filter holds a date field to, `[low, high)`, when it bounds both ends.
 
         in      All([made_at >= 2026-01-01, made_at < 2026-04-01]), "made_at"
         out     (2026-01-01, 2026-04-01)
 
-    Only the conditions that every row must meet count — the parts of an `all` — and `between`
+    Each bound is read on the clock of `timezone` (`_as_datetime`). Only the conditions that
+    every row must meet count — the parts of an `all` — and `between`
     is closed at both ends, so its upper bound is nudged to the instant after it. A filter that
     leaves either end open does not bound the field.
 
@@ -63,15 +68,15 @@ def bounds_of(expression: Expression | None, field: str) -> tuple[datetime, date
         if not isinstance(part, Condition) or part.field != field:
             continue
         if part.operator in (Operator.GTE, Operator.GT):
-            low = _as_datetime(part.value)
+            low = _as_datetime(part.value, timezone)
         elif part.operator is Operator.LT:
-            high = _as_datetime(part.value)
+            high = _as_datetime(part.value, timezone)
         elif part.operator is Operator.LTE:
-            high = _as_datetime(part.value) + timedelta(microseconds=1)
+            high = _as_datetime(part.value, timezone) + timedelta(microseconds=1)
         elif part.operator is Operator.BETWEEN and isinstance(part.value, list):
             low, high = (
-                _as_datetime(part.value[0]),
-                _as_datetime(part.value[1]) + timedelta(microseconds=1),
+                _as_datetime(part.value[0], timezone),
+                _as_datetime(part.value[1], timezone) + timedelta(microseconds=1),
             )
     return (low, high) if low is not None and high is not None else None
 
@@ -81,6 +86,7 @@ def axis_values(
     choices: Sequence[Any],
     boolean: bool,
     where: Expression | None,
+    timezone: tzinfo = UTC,
 ) -> list[Any]:
     """Every value a level can take, in ascending order.
 
@@ -106,7 +112,7 @@ def axis_values(
         known = PART_VALUES[level.part]
         if known is not None:
             return list(range(known[0], known[1] + 1))
-        span = bounds_of(where, level.field)
+        span = bounds_of(where, level.field, timezone)
         if span is None:
             raise exceptions.InvalidCriteria(
                 f"'{level.field}' filled by year needs the filter to bound it at both ends"
@@ -114,7 +120,7 @@ def axis_values(
         return list(range(span[0].year, (span[1] - timedelta(microseconds=1)).year + 1))
 
     if level.grain is not None:
-        span = bounds_of(where, level.field)
+        span = bounds_of(where, level.field, timezone)
         if span is None:
             raise exceptions.InvalidCriteria(
                 f"'{level.field}' filled by {level.grain.value} needs the filter to bound it at "

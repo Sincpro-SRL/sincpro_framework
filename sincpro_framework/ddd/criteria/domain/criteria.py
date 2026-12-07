@@ -63,6 +63,12 @@ class Bucket(DataTransferObject):
 
     field: str
     value: Any
+    display: str | None = None
+    """What a screen shows for `value` when the level splits by a relation — `customer`,
+    `customer.country`: the display of the record the value refers to, read in the call's
+    language. `None` when the value refers to nothing (a value of the record's own, the empty
+    group) and when the caller may not read that record or its display: the group is still
+    there, counted and openable; its name is what is withheld."""
     count: int
     measures: dict[str, Any] = {}
     criteria: "Criteria"

@@ -45,7 +45,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticSerializationError
 
-from sincpro_framework.context import use_context
+from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.by_tenant import by_tenant_value
 from sincpro_framework.ddd.criteria import (
@@ -707,10 +707,13 @@ class FieldMeta(DataTransferObject):
         related_field: str | None = None,
         navigable: bool = False,
         reference: bool = False,
+        groupable: bool = False,
     ) -> "FieldMeta":
         """A field that points at another aggregate. Nothing to filter or order by directly:
         the key it hangs on is a scalar field of its own, and that one takes the operators; a
-        filter crosses it (`Through`) when it is `navigable`."""
+        filter crosses it (`Through`) when it is `navigable`; a grouping splits by the record it
+        points at — and by its fields, `customer.country` — when the store says it is
+        `groupable`: a to-one it can join."""
         return cls(
             type=logical,
             nullable=nullable,
@@ -723,6 +726,7 @@ class FieldMeta(DataTransferObject):
             related_field=related_field,
             navigable=navigable,
             reference=reference and logical is not FieldType.MANY2ONE,
+            groupable=groupable and logical is FieldType.MANY2ONE,
         )
 
     @classmethod
@@ -862,7 +866,7 @@ def ambient_resolution() -> ResolutionContext:
     A timezone that is not an IANA name is the server's wiring mistake, not the caller's.
     """
     context = use_context()
-    zone = context.get("timezone", "UTC")
+    zone = context.get(ContextKey.TIMEZONE, "UTC")
     try:
         timezone = ZoneInfo(zone)
     except ZoneInfoNotFoundError as error:
@@ -872,7 +876,7 @@ def ambient_resolution() -> ResolutionContext:
     return ResolutionContext(
         now=datetime.now(UTC),
         timezone=timezone,
-        week_starts_on=context.get("week_starts_on", 0),
+        week_starts_on=context.get(ContextKey.WEEK_STARTS_ON, 0),
         context=context,
     )
 

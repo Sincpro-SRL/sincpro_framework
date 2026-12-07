@@ -1,5 +1,6 @@
 """How a project maps its models: aggregates to their tables (`map_aggregates`), a context's events
-to its event table (`map_events`), and how another engine cuts a date (`register_grain_translator`).
+to its event table (`map_events`), and how another engine cuts a date (`register_grain_translator`)
+and reads it on a time zone's clock (`register_local_time_translator`).
 The machinery each one stands on is in `services/`."""
 
 from collections.abc import Collection, Mapping
@@ -37,6 +38,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection im
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
     GrainTranslator,
+    LocalTimeTranslator,
     PartTranslator,
 )
 from sincpro_framework.ddd.entity import Entity, extensions, relations
@@ -263,6 +265,18 @@ def register_grain_translator(dialect: str, translator: GrainTranslator) -> None
     way everywhere.
     """
     sql_translator.GRAIN_TRANSLATORS[dialect] = translator
+
+
+def register_local_time_translator(dialect: str, translator: LocalTimeTranslator) -> None:
+    """Teaches the translator how another engine reads an instant on a time zone's clock.
+
+        register_local_time_translator("mysql", lambda column, zone, aware: func.convert_tz(column, "UTC", zone))
+
+    The translator receives the column, the zone's IANA name (`America/La_Paz`) and whether the
+    column holds a zone itself, and must answer the wall-clock date-time there — what a grain or a
+    part then cuts — so a group of a date reads the same everywhere.
+    """
+    sql_translator.LOCAL_TIME_TRANSLATORS[dialect] = translator
 
 
 def register_part_translator(dialect: str, translator: PartTranslator) -> None:

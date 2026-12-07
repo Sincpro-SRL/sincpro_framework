@@ -24,6 +24,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import ConfigDict, Field, model_validator
 
 from sincpro_framework.ddd import exceptions
+from sincpro_framework.ddd.criteria.domain.local_time import local_time
 from sincpro_framework.ddd.criteria.domain.resolution import ResolutionContext
 from sincpro_framework.ddd.criteria.domain.strict import Strict
 
@@ -125,28 +126,33 @@ class Part(StrEnum):
     DAY_OF_MONTH = "day_of_month"
     HOUR = "hour"
 
-    def of(self, value: Any) -> int | None:
-        """The number this part is of a date: what a database extracts from the column.
+    def of(self, value: Any, timezone: tzinfo = UTC) -> int | None:
+        """The number this part is of a date, on the clock of `timezone`: what a database
+        extracts from the column.
 
             Part.MONTH.of(datetime(2026, 3, 14, 15, 9))   ->  3
             Part.DAY_OF_WEEK.of(date(2026, 3, 14))        ->  6     # Saturday; Monday 1
             Part.QUARTER.of("2026-08-14")                 ->  3     # text read as ISO
             Part.HOUR.of(date(2026, 3, 14))               ->  0     # a date has no hour
             Part.MONTH.of(None)                           ->  None
+            Part.MONTH.of(datetime(2026, 12, 1, 2), ZoneInfo("America/La_Paz"))
+                                                          ->  11    # 22:00 on 30 November there
 
         1. No value: `None` — a row with no date has no part.
         2. Text is read as an ISO date or datetime.
-        3. The part:
-           3.1 `YEAR`, `MONTH`, `DAY_OF_MONTH`, `HOUR` — the field of the value, a date's hour 0;
-           3.2 `QUARTER` — the month's quarter, 1 to 4;
-           3.3 `ISO_WEEK` — the ISO week number;
-           3.4 `DAY_OF_WEEK` — the ISO weekday, Monday 1 to Sunday 7.
+        3. An instant is read on the clock of `timezone` (`local_time`); a date stays the day it is.
+        4. The part:
+           4.1 `YEAR`, `MONTH`, `DAY_OF_MONTH`, `HOUR` — the field of the value, a date's hour 0;
+           4.2 `QUARTER` — the month's quarter, 1 to 4;
+           4.3 `ISO_WEEK` — the ISO week number;
+           4.4 `DAY_OF_WEEK` — the ISO weekday, Monday 1 to Sunday 7.
         Final: that number, as a database's `EXTRACT` would answer it.
         """
         if value is None:
             return None
         if isinstance(value, str):
             value = datetime.fromisoformat(value)
+        value = local_time(value, timezone)
         match self:
             case Part.YEAR:
                 return value.year

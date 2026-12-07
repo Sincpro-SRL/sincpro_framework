@@ -7,6 +7,8 @@ protects nothing, a session outside one does not exist — and that the provider
 engine.
 """
 
+from datetime import UTC
+
 import pytest
 from sqlalchemy import func, select
 
@@ -14,9 +16,12 @@ from sincpro_framework import exceptions
 from sincpro_framework.data_layer.orm import register_grain_translator
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
+from sincpro_framework.data_layer.orm.sqlalchemy.services.field_paths import (
+    GroupingColumn,
+    Joins,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
     GRAIN_TRANSLATORS,
-    grouping_column,
 )
 from sincpro_framework.ddd.criteria import (
     Condition,
@@ -152,16 +157,18 @@ def test_a_provider_registers_the_grain_translation_for_its_engine():
     register_grain_translator("acmedb", by_hand)
     try:
         rendered = str(
-            grouping_column(
-                Thing, GroupingLevel(field="made_at", grain=Grain.MONTH), "acmedb"
-            )
+            GroupingColumn.of(
+                Joins(Thing), GroupingLevel(field="made_at", grain=Grain.MONTH), "acmedb", UTC
+            ).key
         )
         assert "my_trunc" in rendered
     finally:
         del GRAIN_TRANSLATORS["acmedb"]
 
     with pytest.raises(exceptions.ProgrammingError, match="register_grain_translator"):
-        grouping_column(Thing, GroupingLevel(field="made_at", grain=Grain.MONTH), "acmedb")
+        GroupingColumn.of(
+            Joins(Thing), GroupingLevel(field="made_at", grain=Grain.MONTH), "acmedb", UTC
+        ).key
     assert Operator.GT in Operator
 
 

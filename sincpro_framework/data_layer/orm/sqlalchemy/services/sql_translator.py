@@ -5,7 +5,7 @@ what a different backend would cost. See `docs/persistence/reference.md`.
 """
 
 from collections.abc import Callable, Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from functools import partial
 from typing import Any
 
@@ -68,6 +68,7 @@ from sincpro_framework.ddd.criteria.domain.accents import (
     FROM_LETTERS,
     TO_LETTERS,
 )
+from sincpro_framework.ddd.criteria.domain.local_time import LOCAL_TIME_FUNCTION, is_utc
 from sincpro_framework.ddd.entity import ArchivableMixin, extensions
 from sincpro_framework.ddd.entity.entity_meta import (
     FieldType,
@@ -430,6 +431,31 @@ def column_attribute(entity: type, field: str) -> Any:
     return getattr(entity, mapper.get_property_by_column(column).key)
 
 
+def relation_reading(relation: Any, asked: Expression | None = None) -> Expression | None:
+    """What a relation reads, with `asked` on top: its own scope and, for an archivable record,
+    the archived left out — unless what is asked names `archived_at` itself.
+
+        Order.customer, nothing asked          ->  customer.archived_at is null
+        Order.customer, name like "ana"        ->  All([name like "ana", archived_at is null])
+        Order.lines (scope: qty > 0), nothing  ->  qty > 0
+
+    Context: the one rule for «a record this relation reaches»: a filter that crosses it
+    (`Through`) and a grouping that joins it (`field_paths.Joins`) both read it, so a group never
+    counts a record that opening it would not select.
+    """
+    inner = Node.combined(
+        relation.scope.expression if relation.scope is not None else None, asked
+    )
+    if issubclass(relation.related, ArchivableMixin) and not any(
+        one.field == "archived_at"
+        for one in (inner.conditions() if inner is not None else [])
+    ):
+        inner = Node.combined(
+            inner, Condition(field="archived_at", operator=Operator.IS_NULL, value=True)
+        )
+    return inner
+
+
 def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
     """A filter that crosses a relation as a correlated `EXISTS`: some record the relation holds,
     read as the relation reads it, answers the selection.
@@ -442,8 +468,9 @@ def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
 
     1. The relation as the data mapper declared or inferred it; one the database does not keep
        — a resolver, a bus — has been dropped by the model already, and is refused here.
-    2. Inside, what the relation reads too: its own scope and, for an archivable record, the
-       archived left out — so a filter never looks at a record the reading would not bring.
+    2. Inside, what the relation reads too (`relation_reading`): its own scope and, for an
+       archivable record, the archived left out — so a filter never looks at a record the
+       reading would not bring.
     3. A to-many or a to-one meets by the two fields the relation declares (`key_pair`); a
        many-to-many through its table in between. An `EXISTS` either way, so no parent row is
        repeated.
@@ -459,16 +486,7 @@ def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
             "cannot cross it"
         )
     related: Any = relation.related  # a mapped class: its mapper is there
-    inner = Node.combined(
-        relation.scope.expression if relation.scope is not None else None, node.selection
-    )
-    if issubclass(related, ArchivableMixin) and not any(
-        one.field == "archived_at"
-        for one in (inner.conditions() if inner is not None else [])
-    ):
-        inner = Node.combined(
-            inner, Condition(field="archived_at", operator=Operator.IS_NULL, value=True)
-        )
+    inner = relation_reading(relation, node.selection)
     identity = sqlalchemy.inspect(entity).primary_key[0].key
     related_mapper: Any = sqlalchemy.inspect(related)
     related_identity = related_mapper.primary_key[0].key
@@ -792,31 +810,87 @@ GRAIN_TRANSLATORS: dict[str, GrainTranslator] = {
 }
 
 
-def grouping_column(
-    model: type, level: GroupingLevel, dialect: str = "sqlite"
+LocalTimeTranslator = Callable[[Any, str, bool], ColumnElement[Any]]
+
+
+def _sqlite_local_time(column: Any, zone: str, aware: bool) -> ColumnElement[Any]:
+    """SQLite has no time zones: the conversion is the function its connections are given
+    (`local_time.local_text`), which answers the text `strftime` reads."""
+    return getattr(func, LOCAL_TIME_FUNCTION)(column, zone)
+
+
+def _timezone_local_time(column: Any, zone: str, aware: bool) -> ColumnElement[Any]:
+    """PostgreSQL and DuckDB read an instant on a zone's clock with `timezone(zone, instant)`. A
+    column with a zone is an instant already; one without holds UTC, made an instant first —
+    never read on the server session's zone, which is the server's and not the caller's."""
+    instant = column if aware else func.timezone("UTC", cast(column, DateTime))
+    return func.timezone(zone, instant)
+
+
+LOCAL_TIME_TRANSLATORS: dict[str, LocalTimeTranslator] = {
+    "sqlite": _sqlite_local_time,
+    "postgresql": _timezone_local_time,
+    "duckdb": _timezone_local_time,
+}
+
+
+def local_column(column: Any, timezone: tzinfo, dialect: str) -> ColumnElement[Any]:
+    """A date-time column as the clock in `timezone` reads it, before a grain or a part cuts it.
+
+        in      order.placed_at, UTC, any engine         ->  order.placed_at      nothing to move
+        in      order.placed_at, La Paz, "postgresql"
+            ->  timezone('America/La_Paz', timezone('UTC', CAST(order.placed_at AS TIMESTAMP)))
+        in      order.placed_at, La Paz, "sqlite"
+            ->  sincpro_local_time(order.placed_at, 'America/La_Paz')
+
+    1. A column with no zone read on UTC is already the clock asked: as it is.
+    2. Otherwise the dialect's translator, given the zone's IANA name and whether the column
+       holds a zone — refused when the dialect has none.
+    Final: the column on the caller's clock.
+    """
+    aware = bool(getattr(getattr(column, "type", None), "timezone", False))
+    if is_utc(timezone) and not aware:
+        return column
+    translator = LOCAL_TIME_TRANSLATORS.get(dialect)
+    if translator is None:
+        raise exceptions.ProgrammingError(
+            f"no time zone translator for dialect {dialect!r}; the built-in ones are "
+            f"{sorted(LOCAL_TIME_TRANSLATORS)} — add yours with register_local_time_translator()"
+        )
+    return translator(column, getattr(timezone, "key", "UTC"), aware)
+
+
+def cut(
+    column: Any,
+    level: GroupingLevel,
+    dialect: str = "sqlite",
+    timezone: tzinfo = UTC,
+    instants: bool = False,
 ) -> ColumnElement[Any]:
-    """The column a grouping splits by, read at the grain asked for.
+    """A column as a grouping level splits by it: as it is, or cut to the level's grain or part.
 
-        in      Dataset, GroupingLevel(field='produced_by')
-        out     dataset.produced_by                          as is
-
-        in      Dataset, GroupingLevel(field='registered_at', grain='month'), "sqlite"
-        out     strftime('%Y-%m', dataset.registered_at)     one bucket per month
-
+        in      order.state, GroupingLevel(state)                      ->  order.state
+        in      order.placed_at, GroupingLevel(placed_at, grain=month), "sqlite"
+            ->  strftime('%Y-%m', order.placed_at)                        one group per month
         in      …, "postgresql"
-        out     to_char(CAST(registered_at AS TIMESTAMP), 'YYYY-MM')
+            ->  to_char(CAST(order.placed_at AS TIMESTAMP), 'YYYY-MM')
+        in      …, La Paz, instants=True
+            ->  the same cut over `local_column`: the month as La Paz reads it
 
     Without a grain, grouping a catalogue by date answers one bucket per row: a listing with
     extra steps. A dialect with no translator is refused, naming how to register one.
 
-    1. The field's column on the model.
-    2. A part of a date (`level.part`): the dialect's part translator over it — refused when
-       the dialect has none.
-    3. No grain: the column as it is.
+    1. No grain and no part: the column as it is.
+    2. A column that holds instants (`instants`, a date-time field) is read on the clock of
+       `timezone` first (`local_column`); a date is the same day everywhere.
+    3. A part of a date: the dialect's part translator over it — refused when it has none.
     4. A grain that is not one of `GRAINS` is refused.
     Final: the dialect's grain translator over the column — refused when it has none.
     """
-    column = column_attribute(model, level.field)
+    if level.grain is None and level.part is None:
+        return column
+    if instants:
+        column = local_column(column, timezone, dialect)
     if level.part is not None:
         part_translator = PART_TRANSLATORS.get(dialect)
         if part_translator is None:
@@ -825,8 +899,6 @@ def grouping_column(
                 f"{sorted(PART_TRANSLATORS)} — add yours with register_part_translator()"
             )
         return part_translator(column, level.part.value)
-    if level.grain is None:
-        return column
 
     if level.grain not in GRAINS:
         raise exceptions.InvalidCriteria(
@@ -887,30 +959,62 @@ def bucket_range(grain: str, value: str) -> tuple[datetime, datetime]:
     )
 
 
-def bucket_condition(level: GroupingLevel, value: Any) -> Expression:
-    """The condition that opens a bucket: what to ask to see its rows.
+def bucket_condition(
+    field: str,
+    level: GroupingLevel,
+    value: Any,
+    timezone: tzinfo = UTC,
+    dates: bool = False,
+) -> Expression:
+    """The condition on `field` that opens a group of `level` holding `value`: what to ask to see
+    its rows.
 
-        in   GroupingLevel(field="encoding"), "utf-8"
+        in   "encoding", GroupingLevel(encoding), "utf-8"
         out  Condition(encoding = 'utf-8')
 
-        in   GroupingLevel(field="registered_at", grain="year"), "2026"
-        out  All([registered_at >= 2026-01-01, registered_at < 2027-01-01])
+        in   "registered_at", GroupingLevel(registered_at, grain=year), "2026"
+        out  All([registered_at >= 2026-01-01T00:00:00, registered_at < 2027-01-01T00:00:00])
+
+        in   …, "2026-12" by month, La Paz
+        out  All([… >= 2026-12-01T04:00:00+00:00, … < 2027-01-01T04:00:00+00:00])
+                                                    La Paz's midnights, as instants
+
+        in   "due_on", GroupingLevel(due_on, grain=month), "2026-12", dates=True
+        out  All([due_on >= 2026-12-01, due_on < 2027-01-01])          days, not instants
+
+        in   "registered_at", GroupingLevel(registered_at, grain=year), None
+        out  Condition(registered_at = None)          the rows with no date: is null
 
     **Without a grain it is an equality; with a grain it CANNOT be.** The value of a cut
     bucket is what `strftime` answered — the text "2026" — and asking a date column whether it
     equals "2026" cannot be answered: the model drops it as an unreadable value, the condition
     vanishes, and opening the bucket returns the whole catalogue as if the cut never existed.
+    The range is the calendar's (`bucket_range`), read back as the field holds it: a date field
+    compares days, a date-time compares the instants where the caller's calendar turns.
+
+    1. No value, or no grain: an equality — `None` is the empty group, `is null`.
+    2. The calendar range of the group's text.
+    3. A date field: the two days. A date-time: the two local midnights in `timezone`, as UTC
+       instants — kept as they were when the zone is UTC.
+    Final: the half-open range `[start, end)`, its bounds in ISO.
     """
-    if level.grain is None:
-        return Condition(field=level.field, operator=Operator.EQ, value=value)
+    if value is None or level.grain is None:
+        return Condition(field=field, operator=Operator.EQ, value=value)
 
     start, end = bucket_range(level.grain, str(value))
+    low: date = start
+    high: date = end
+    if dates:
+        low, high = start.date(), end.date()
+    elif not is_utc(timezone):
+        low = start.replace(tzinfo=timezone).astimezone(UTC)
+        high = end.replace(tzinfo=timezone).astimezone(UTC)
     # In ISO and not as `datetime`: the bucket's criteria travels to the client as JSON, and
     # a `datetime` is not a JSON value. The model reads it back into a date when it accepts
     # it, the same path any filter written by hand in a URL takes.
     return All(
         all=[
-            Condition(field=level.field, operator=Operator.GTE, value=start.isoformat()),
-            Condition(field=level.field, operator=Operator.LT, value=end.isoformat()),
+            Condition(field=field, operator=Operator.GTE, value=low.isoformat()),
+            Condition(field=field, operator=Operator.LT, value=high.isoformat()),
         ]
     )

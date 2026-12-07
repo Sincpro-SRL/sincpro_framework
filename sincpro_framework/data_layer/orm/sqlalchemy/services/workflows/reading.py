@@ -31,6 +31,10 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.event_mapping import (
     readable_names,
     warn_unreadable,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.services.field_paths import (
+    GroupingColumn,
+    Joins,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
 )
@@ -62,7 +66,7 @@ from sincpro_framework.ddd.entity.entity_collection import (
     identity_name,
     model_and_collection,
 )
-from sincpro_framework.ddd.entity.entity_meta import Meta
+from sincpro_framework.ddd.entity.entity_meta import Meta, ambient_resolution
 from sincpro_framework.ddd.repositories.fingerprint import fingerprint_of
 from sincpro_framework.ddd.repositories.repository import refuse_writing_in_preview
 from sincpro_framework.sincpro_abstractions import DataTransferObject
@@ -559,12 +563,12 @@ class Reading(RepositoryState):
         """
         clause, sorts, meta, dropped = prepared
         dialect = self.database.engine.dialect.name
+        timezone = ambient_resolution().timezone
+        joins = Joins(model)
         columns = [
-            sql_translator.grouping_column(model, level, dialect)
+            GroupingColumn.of(joins, level, dialect, timezone).key
             for level in criteria.grouping.group_by
         ]
-        for level in criteria.grouping.group_by:
-            meta.field(level.field)
         keys = [
             column.label(f"{sql_translator.GROUP_KEY}{index}")
             for index, column in enumerate(columns)
@@ -574,7 +578,7 @@ class Reading(RepositoryState):
             .over(partition_by=columns, order_by=sql_translator.order_clauses(model, sorts))
             .label(sql_translator.POSITION)
         )
-        inner = select(model, *keys, position)
+        inner = joins.joined(select(model, *keys, position).select_from(model), session)
         if clause is not None:
             inner = inner.where(clause)
         if criteria.grouping.paged:
@@ -1235,10 +1239,10 @@ class Reading(RepositoryState):
         Decimal('18240.50')
 
         1. Refused unless each axis names at least one field.
-        2. The criteria prepared into its clause; each axis read as levels (`"field:grain"`),
-           every field checked on the model.
+        2. The criteria prepared into its clause; each axis read as levels (`"field:grain"`, a
+           path as `"customer.country"`).
         3. The measures as labelled aggregates, and each level as its grouping column for
-           this dialect.
+           this dialect, on the call's clock, with the joins its path needs (`GroupingColumn`).
         4. In one session, four `GROUP BY`s: both axes (the cells), the rows alone, the
            columns alone, and neither (the total).
         Final: the pivot — its row and column headers taken from the margins, and a total of
@@ -1252,29 +1256,27 @@ class Reading(RepositoryState):
         model, _ = model_and_collection(target)
         clause, _, meta, _ = self.prepare(model, criteria)
         dialect = self.database.engine.dialect.name
-        down = [level_of(one) for one in rows]
-        across = [level_of(one) for one in columns]
-        for level in [*down, *across]:
-            meta.field(level.field)
+        timezone = ambient_resolution().timezone
+        joins = Joins(model)
         folded = measure_columns(model, meta, measures, self._dialect())
         row_columns = [
-            sql_translator.grouping_column(model, level, dialect) for level in down
+            GroupingColumn.of(joins, level_of(one), dialect, timezone).key for one in rows
         ]
         column_columns = [
-            sql_translator.grouping_column(model, level, dialect) for level in across
+            GroupingColumn.of(joins, level_of(one), dialect, timezone).key for one in columns
         ]
 
         with self._session() as session:
             cells = pivot_cells(
-                session, model, clause, row_columns, column_columns, folded, measures
+                session, joins, clause, row_columns, column_columns, folded, measures
             )
             row_margin = pivot_cells(
-                session, model, clause, row_columns, [], folded, measures
+                session, joins, clause, row_columns, [], folded, measures
             )
             column_margin = pivot_cells(
-                session, model, clause, [], column_columns, folded, measures
+                session, joins, clause, [], column_columns, folded, measures
             )
-            whole = pivot_cells(session, model, clause, [], [], folded, measures)
+            whole = pivot_cells(session, joins, clause, [], [], folded, measures)
 
         return Pivot(
             rows=[one.row for one in row_margin],

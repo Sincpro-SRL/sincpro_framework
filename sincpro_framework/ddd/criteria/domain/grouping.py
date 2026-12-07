@@ -155,9 +155,19 @@ class GroupingLevel(Strict):
     in      "produced_by"           →  GroupingLevel(field='produced_by')
     in      "registered_at:month"   →  GroupingLevel(field='registered_at', grain=Grain.MONTH)
     in      {"field": "registered_at", "part": "month"}   →  every March, whatever the year
+    in      {"field": "customer.country"}                 →  by the country of each customer
+
+    **A field, or a path to one.** `customer.country` splits by a field of the record the
+    aggregate reaches through its to-one relations, one name per relation crossed. A path that
+    ends at a relation splits by the record it refers to — its key is the group's value, its
+    display the group's `display`. A record the path cannot reach — no customer, or a customer
+    with no country — is the empty group, whose value is `None`. Only a store that holds the
+    relations answers a path; a to-many relation is never crossed, because a record would fall in
+    as many groups as it has related records.
 
     A **grain** cuts a date into ranges of time (`2026-03`); a **part** extracts a number from it
-    (`3`). One level takes one or the other, never both.
+    (`3`). One level takes one or the other, never both. Both read an instant on the clock of the
+    call's `timezone`, so an order placed at 02:00 UTC on 1 December is November's in La Paz.
 
     `fill` lists every value the level can take, including the ones with no rows, as groups with
     a count of 0: all the choices of an enum, both values of a boolean, every number a part can
@@ -169,6 +179,20 @@ class GroupingLevel(Strict):
     grain: Grain | None = None
     part: Part | None = None
     fill: bool = False
+
+    @field_validator("field")
+    @classmethod
+    def _a_path_of_names(cls, field: str) -> str:
+        """Refuses a path with an empty step: `customer..country` names nothing in between.
+
+        >>> GroupingLevel(field="customer.")
+        InvalidCriteria: 'customer.' is not a path of fields; write it as `customer.country`
+        """
+        if not all(field.split(".")):
+            raise exceptions.InvalidCriteria(
+                f"{field!r} is not a path of fields; write it as `customer.country`"
+            )
+        return field
 
     @field_validator("grain", mode="before")
     @classmethod
@@ -203,6 +227,17 @@ class GroupingLevel(Strict):
                 "a level takes a grain (a range of time) or a part (a number), not both"
             )
         return self
+
+    @property
+    def path(self) -> tuple[str, ...]:
+        """The names the level's field is reached by, the aggregate's own first.
+
+        >>> GroupingLevel(field="customer.country").path
+        ('customer', 'country')
+        >>> GroupingLevel(field="state").path
+        ('state',)
+        """
+        return tuple(self.field.split("."))
 
     @property
     def opens(self) -> bool:
@@ -388,20 +423,27 @@ class Grouping(Strict):
                     "place the groups that have no rows: drop `fill`, or the filter and the page"
                 )
 
-    def check_measures(self, types: Mapping[str, str]) -> None:
-        """Refuses a fold the field's type cannot take: `bool_and` and `bool_or` fold a boolean.
+    def check_measures(self, folds: Mapping[str, Sequence[MeasureFunction]]) -> None:
+        """Refuses a fold the field's type does not take — `folds` is, per field, what its type
+        folds: the `aggregates` its definition publishes, the list a client is offered.
 
-        in      Measure(bool_and, settled), {'settled': 'boolean'}   →  accepted
-        in      Measure(bool_and, total), {'total': 'number'}        →  InvalidCriteria
+        in      Measure(sum, total),       {'total': (sum, avg, …)}          →  accepted
+        in      Measure(bool_and, total),  {'total': (sum, avg, …)}          →  InvalidCriteria
+        in      Measure(sum, price),       {'price': ()}  # a Money          →  InvalidCriteria
+
+        **This is what keeps two currencies out of one sum.** A `Money` is an amount with its
+        currency, held as one value; its type folds nothing, so `sum` over it is refused instead
+        of adding bolivianos to dollars. A total in money is summed over a column that holds the
+        amount of one currency (docs/ddd/money-storage.md).
         """
         for measure in self.measures.values():
-            if (
-                measure.function in (MeasureFunction.BOOL_AND, MeasureFunction.BOOL_OR)
-                and types.get(measure.field) != "boolean"
-            ):
+            if measure.field not in folds:
+                raise exceptions.InvalidCriteria(f"'{measure.field}': no such field to fold")
+            taken = folds[measure.field]
+            if measure.function not in taken:
                 raise exceptions.InvalidCriteria(
-                    f"'{measure.function}' folds a boolean field; '{measure.field}' is a "
-                    f"{types.get(measure.field, 'field that does not exist')}"
+                    f"'{measure.function}' does not fold '{measure.field}': its type folds "
+                    f"{', '.join(taken) or 'nothing'}"
                 )
 
 

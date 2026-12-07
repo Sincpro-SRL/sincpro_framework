@@ -1,6 +1,7 @@
 """`Aggregation`: what an engine that groups rows asks besides the grouping itself."""
 
 from collections.abc import Sequence
+from datetime import UTC, tzinfo
 from typing import Any
 
 from sincpro_framework.ddd.criteria.domain.expression import Expression
@@ -25,7 +26,9 @@ class Aggregation:
         choices: Sequence[Any],
         boolean: bool,
         where: Expression | None,
+        timezone: tzinfo = UTC,
     ) -> list[Any]:
         """Every value a level can take, in ascending order — what `fill` completes an axis
-        with, so a group with no rows is still a group."""
-        return axes.axis_values(level, choices, boolean, where)
+        with, so a group with no rows is still a group. A date range the filter bounds is read
+        on the clock of `timezone`, the one the groups are cut on."""
+        return axes.axis_values(level, choices, boolean, where, timezone)
