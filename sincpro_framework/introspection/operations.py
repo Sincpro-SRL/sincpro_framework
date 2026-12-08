@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from sincpro_framework.ddd.reads.reads import named_in_type
+from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection.entity_tags import role_of
 from sincpro_framework.introspection.inspector import app_services, features
 from sincpro_framework.introspection.schemas import schema_of
@@ -111,8 +112,11 @@ def operations_of(bus: UseFramework) -> dict[str, OperationDescription]:
             metadata.response,
             metadata.description,
             metadata.entities,
-            getattr(metadata.dto, "_interaction", None),
-            getattr(metadata.dto, "_member", None),
+            *(
+                (metadata.type.__name__, metadata.type.declaration.steps[metadata.dto].member)
+                if issubclass(metadata.type, Interaction)
+                else (None, None)
+            ),
         )
         for name, metadata in sorted(described.items())
     }

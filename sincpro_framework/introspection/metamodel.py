@@ -71,7 +71,7 @@ from sincpro_framework.ddd.metamodel import contract_of
 from sincpro_framework.ddd.metamodel.services.contract import entities_in
 from sincpro_framework.ddd.query import ResponsePaginatedQuery
 from sincpro_framework.ddd.reads.reads import events_of, named_in_type, parquet_written
-from sincpro_framework.interactions.registration import classes_of
+from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection.entity_tags import Role, only_reads
 from sincpro_framework.introspection.operations import OperationDescription, operations_of
 from sincpro_framework.introspection.schemas import adapter
@@ -252,35 +252,40 @@ def _targets(operation: OperationDescription) -> dict[str, str]:
     return targets
 
 
-def _interactions(context: str, operations: dict[str, Any]) -> dict[str, Any]:
-    """The sessions this context publishes, keyed by class name — omitted when it has none.
+def _interactions(bus: UseFramework, operations: dict[str, Any]) -> dict[str, Any]:
+    """The interactions this bounded context publishes, keyed by class name — empty when it has
+    none.
 
-    Each one carries the state the client reads, the transitions the class declared (release
-    stays callable from every status either way), how long an entry lasts, and the operation
-    identities. A class registered on another bus is not here.
+    Each one carries what a client needs to drive it: the state it reads, whose it is
+    (`owned_by`, the context keys), whether a write must send the version it read
+    (`concurrency`), the writes allowed from each status, how long it lasts, and its
+    operations' identities. An operation's own entry names its class and method
+    (`interaction`, `member`). A class whose operations are all left out of the contract is
+    left out too.
     """
-    names = {
-        operation["interaction"]
-        for operation in operations.values()
-        if operation.get("interaction")
-    }
     section: dict[str, Any] = {}
-    for cls in classes_of(context):
-        if cls.__name__ not in names:
+    for handler in dict.fromkeys(bus.app_service_handlers().values()):
+        if not issubclass(handler, Interaction):
             continue
-        transitions = getattr(cls, "transitions", None)
-        expires = getattr(cls, "expires", None)
-        section[cls.__name__] = {
-            "state": cls._interaction_state.__name__,
+        published = sorted(
+            identity
+            for identity, operation in operations.items()
+            if operation.get("interaction") == handler.__name__
+        )
+        if not published:
+            continue
+        declaration = handler.declaration
+        expires = declaration.expires
+        section[handler.__name__] = {
+            "state": declaration.state.__name__,
+            "owned_by": [str(key) for key in declaration.owned_by],
+            "concurrency": str(declaration.concurrency),
             "transitions": {
-                status: sorted(allowed) for status, allowed in (transitions or {}).items()
+                status: sorted(allowed)
+                for status, allowed in (declaration.transitions or {}).items()
             },
             "expires": None if expires is None else f"PT{int(expires.total_seconds())}S",
-            "operations": sorted(
-                identity
-                for identity, operation in operations.items()
-                if operation.get("interaction") == cls.__name__
-            ),
+            "operations": published,
         }
     return section
 
@@ -621,9 +626,9 @@ def metamodel_of(
         "operations": written_operations,
         "$defs": definitions,
     }
-    sessions = _interactions(bus.name, written_operations)
-    if sessions:
-        content["interactions"] = sessions
+    interactions = _interactions(bus, written_operations)
+    if interactions:
+        content["interactions"] = interactions
     if events is not False:
         content["events"] = {
             name: _event(event, shapes[(name, "event")], bases, handled)
