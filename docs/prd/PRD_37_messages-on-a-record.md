@@ -1,6 +1,7 @@
 # PRD_37: Messages on a record
 
-- **Status**: the API is built. Files, mail, `awaiting_reply` and the screen are not.
+- **Status**: the API is built, including the files a message carries. Mail, `awaiting_reply` and
+  the screen are not.
 - **Builds on**: the record's history (`DomainEvents`, the context's `event_table`), `DeliverableEventMixin`
   (an event opts into a column).
 - **Asked by**: customer_cauor — an order, an enrollment and a payment each need the words people
@@ -40,8 +41,23 @@ class OrderDesk(EntityEdits[Order]):
 ```
 
 `CommandPostOrder(id=order.id, body="I paid")` stores an `OrderMessage` and does not move the
-record's version. `html` and `markdown` are optional and stored as sent; at least one of the
-three texts has to say something. Nothing here renders them.
+record's version. `html` and `markdown` are optional and stored as sent. A file alone is a
+message too. Nothing here renders text or moves bytes.
+
+```python
+CommandPostOrder(id=order.id, media=[
+    MessageMedia(kind=MessageMedia.IMAGE, file=photo),    # renditions stay on the StoredFile
+    MessageMedia(kind=MessageMedia.AUDIO, file=voice),
+    MessageMedia(kind=MessageMedia.VIDEO, file=clip),
+    MessageMedia(kind="plan", file=drawing),              # a kind the project adds
+])
+```
+
+`kind` is what a screen projects the file as. `image`, `audio`, `video` and `file` are the words
+the framework names. Any other word is kept, so a screen grows a kind without a new field and
+without a new table. The bytes stay in object storage. The row keeps the `StoredFile`: its key,
+its name, its type, its size, and a picture's renditions. A screen that does not know a kind
+shows the file.
 
 `QueryOrderConversation(id=order.id)` is that record's public messages, oldest first, fifty at
 a time unless the criteria names a page. `notes=True` includes notes. A project that decides
@@ -61,8 +77,9 @@ An entity without `messages` has no conversation. One entity names one message e
 
 ## Not in this PRD's build
 
-- A file on the message.
 - Mail, WhatsApp, or any push. The text is stored; a channel is a later reader of it.
+- Playing the audio or the video, or making a rendition. A picture's renditions are the ones
+  `StoredFile` already carries from `put_image`.
 - `awaiting_reply` on a list of records.
 - The screen (`useConversation`, `RecordConversation`). The contract says `conversation` and
   `post_message`, and a message event says `message: true`.

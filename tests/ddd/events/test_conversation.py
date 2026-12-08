@@ -1,6 +1,7 @@
 """A record's conversation: a message is one more event of its context, paged, and a note is a
 column the page can leave out. Plain text, HTML and markdown are optional texts of that one
-event — stored as sent, never rendered.
+event — stored as sent, never rendered. A file rides with it, projected by a kind a screen
+can grow: image, audio, video, file, or the project's own word.
 """
 
 from dataclasses import dataclass
@@ -18,8 +19,11 @@ from sincpro_framework.ddd import (
     Entity,
     EntityEdits,
     MessageEventMixin,
+    MessageMedia,
     PostMessage,
+    Rendition,
     ResponsePaginatedQuery,
+    StoredFile,
     exceptions,
 )
 from sincpro_framework.ddd.criteria import Pagination
@@ -287,6 +291,139 @@ def test_a_project_can_ignore_the_notes_flag():
     seen = bus(QueryOrderConversation(id=order.id, notes=True), ResponseMessages)
 
     assert seen.events == []
+
+
+def _file(kind: str, key: str) -> MessageMedia:
+    return MessageMedia(
+        kind=kind,
+        file=StoredFile(
+            key=key,
+            name=key.rsplit("/", 1)[-1],
+            content_type="application/octet-stream",
+            size=4,
+        ),
+    )
+
+
+def test_a_picture_is_a_message_and_comes_back_on_the_page():
+    bus, repository = shop()
+    order = Order(title="mug")
+    repository.save(order)
+    picture = MessageMedia(
+        kind=" image ",
+        file=StoredFile(
+            key="orders/a.jpg",
+            name="a.jpg",
+            content_type="image/jpeg",
+            size=12,
+            width=4,
+            height=3,
+            renditions=[
+                Rendition(
+                    name="thumb",
+                    key="orders/a@thumb.webp",
+                    content_type="image/webp",
+                    size=2,
+                    width=1,
+                    height=1,
+                )
+            ],
+        ),
+    )
+
+    posted = bus(CommandPostOrder(id=order.id, media=[picture]), ResponseOrderMessage)
+    page = bus(QueryOrderConversation(id=order.id), ResponseMessages)
+    again = OrderMessage.from_json(posted.message.as_json())
+
+    assert posted.message.body == ""
+    assert posted.message.media[0].kind == MessageMedia.IMAGE
+    assert page.events[0].media[0].file.renditions[0].name == "thumb"
+    assert again.media[0].file.key == "orders/a.jpg"
+    assert again.media[0].file.width == 4
+
+
+def test_audio_video_and_a_project_kind_are_the_same_list():
+    bus, repository = shop()
+    order = Order(title="mug")
+    repository.save(order)
+    bus(
+        CommandPostOrder(
+            id=order.id,
+            body="listen",
+            media=[
+                _file(MessageMedia.AUDIO, "orders/a.ogg"),
+                _file(MessageMedia.VIDEO, "orders/a.mp4"),
+                _file("plan", "orders/a.pdf"),
+            ],
+        ),
+        ResponseOrderMessage,
+    )
+
+    page = bus(QueryOrderConversation(id=order.id), ResponseMessages)
+
+    assert [one.kind for one in page.events[0].media] == ["audio", "video", "plan"]
+
+
+def test_a_blank_kind_and_too_many_files_are_refused():
+    bus = UseFramework("shop-tight", log_after_execution=False)
+    repository = MemoryRepository()
+    bus.add_dependency("repository", repository)
+
+    @dataclass(kw_only=True)
+    class TightMessage(MessageEventMixin, ShopEvent):
+        name = "shop.order.v1.tight"
+        media_max = 1
+
+    @dataclass
+    class Tight(ChatterMixin, Entity):
+        messages = TightMessage
+
+    class ResponseTight(DataTransferObject):
+        message: TightMessage
+
+    class CommandPostTight(PostMessage[Tight, ResponseTight]):
+        pass
+
+    @bus.feature(CommandPostTight)
+    class TightDesk(EntityEdits[Tight]):
+        pass
+
+    tight = Tight()
+    repository.save(tight)
+    with pytest.raises(exceptions.InvalidValue, match="kind"):
+        bus(
+            CommandPostTight(id=tight.id, media=[_file("", "orders/a.jpg")]),
+            ResponseTight,
+        )
+    with pytest.raises(exceptions.InvalidValue, match="negative"):
+        bus(
+            CommandPostTight(
+                id=tight.id,
+                media=[
+                    MessageMedia(
+                        kind=MessageMedia.FILE,
+                        file=StoredFile(
+                            key="orders/a.pdf",
+                            name="a.pdf",
+                            content_type="application/pdf",
+                            size=-1,
+                        ),
+                    )
+                ],
+            ),
+            ResponseTight,
+        )
+    with pytest.raises(exceptions.InvalidValue, match="at most 1"):
+        bus(
+            CommandPostTight(
+                id=tight.id,
+                media=[
+                    _file(MessageMedia.FILE, "orders/a.pdf"),
+                    _file(MessageMedia.FILE, "orders/b.pdf"),
+                ],
+            ),
+            ResponseTight,
+        )
 
 
 def test_the_contract_names_the_conversation_and_the_message_event():

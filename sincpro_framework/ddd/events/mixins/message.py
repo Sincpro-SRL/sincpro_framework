@@ -1,48 +1,92 @@
-"""What an event carries to be a message of its record.
+"""What an event carries to be a message of its record — the record's chat.
 
 A message is one more fact in the context's event table, under that record. It is not a chat
-and not a second table: a context that holds millions of facts still holds them in its one
-event table, and a conversation is a page of one record's messages.
+across the process and not a second table: a context that holds millions of facts still holds
+them in its one event table, and a conversation is a page of one record's messages.
+
+What a message shows besides its text is a `MessageMedia`: a `StoredFile` and a kind. `image`,
+`audio`, `video` and `file` are the kinds the framework names. Any other word is the project's,
+so a screen can grow a kind without a new table and without a new field. The bytes stay in
+object storage; the row keeps the reference, and a picture keeps the renditions `StoredFile`
+already has.
 """
 
+import re
 from dataclasses import dataclass, field
 from typing import ClassVar
 
 from sincpro_framework.ddd.events.domain_event import DomainEvent
 from sincpro_framework.ddd.exceptions import InvalidValue, ProgrammingError
+from sincpro_framework.ddd.stored_file import StoredFile
+from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 BODY_MAX = 100_000
 """The most characters one text of a message keeps — plain, HTML or markdown, each. A project
 lowers it with `body_max` on its event class."""
 
+MEDIA_MAX = 20
+"""The most files one message carries. A project lowers it with `media_max` on its event class.
+The bytes are not in the row: each file is a reference."""
+
 MESSAGE_FIELDS = frozenset({"internal"})
 """What a message filters by, stored as a column of the context's event table — never in
-`payload`, which a criteria cannot read."""
+`payload`, which a criteria cannot read. A file is not filtered: it rides in the payload of the
+page the record already asks for."""
+
+_KIND = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
+"""A kind a screen can switch on: a letter, then letters, digits, `_` or `-`, at most 32."""
+
+
+class MessageMedia(DataTransferObject):
+    """One file a message carries, and what a screen projects it as.
+
+        MessageMedia(kind=MessageMedia.IMAGE, file=photo)
+        MessageMedia(kind=MessageMedia.AUDIO, file=voice)
+        MessageMedia(kind="plan", file=drawing)          the project's own kind
+
+    `file` is a `StoredFile`: its key, its name, its type, its size, and — for a picture — its
+    pixels and its renditions. `kind` is not the content type. A screen that does not know a
+    kind shows the file.
+    """
+
+    IMAGE: ClassVar[str] = "image"
+    AUDIO: ClassVar[str] = "audio"
+    VIDEO: ClassVar[str] = "video"
+    FILE: ClassVar[str] = "file"
+
+    kind: str
+    """What a screen projects this file as. One of the four above, or a word the project adds."""
+    file: StoredFile
 
 
 @dataclass(kw_only=True)
 class MessageEventMixin:
-    """The texts of a message, and whether it is a note. An event of the context opts in.
+    """The texts of a message, the files it carries, and whether it is a note.
 
         @dataclass(kw_only=True)
         class OrderMessage(MessageEventMixin, ShopEvent):
             name = "shop.order.v1.message"
 
     `body` is the plain text. `html` and `markdown` are optional and stored as they were sent:
-    nothing here renders or sanitises them — a screen decides which one it shows. At least one
-    of the three has to say something. `internal` is a note; it is a column, so a page can
-    leave notes out without reading them.
+    nothing here renders or sanitises them. A file alone is a message too. `internal` is a note;
+    it is a column, so a page can leave notes out without reading them.
 
-    `body_max` on the event class lowers the cap, for that class alone.
+    `body_max` and `media_max` on the event class lower the caps, for that class alone.
     """
 
     body_max: ClassVar[int] = BODY_MAX
+    media_max: ClassVar[int] = MEDIA_MAX
 
     body: str = field(default="", metadata={"label": {"default": "Message", "es": "Mensaje"}})
     html: str = field(default="", metadata={"label": {"default": "HTML", "es": "HTML"}})
     markdown: str = field(
         default="", metadata={"label": {"default": "Markdown", "es": "Markdown"}}
     )
+    media: list[MessageMedia] = field(
+        default_factory=list,
+        metadata={"label": {"default": "Files", "es": "Archivos"}},
+    )
+    """The files the message carries. Empty when it is only text."""
     internal: bool = field(
         default=False,
         metadata={"label": {"default": "Internal note", "es": "Nota interna"}},
@@ -50,32 +94,83 @@ class MessageEventMixin:
     """A note. A conversation leaves it out unless the read asks for notes."""
 
 
-def body_limit(event: type) -> int:
-    """How long one text of `event` may be: its `body_max`, or the framework's cap."""
-    limit = getattr(event, "body_max", BODY_MAX)
+def _cap(event: type, name: str, default: int) -> int:
+    """`event`'s positive int `name`, or `default` when it names none."""
+    limit = getattr(event, name, default)
     if isinstance(limit, int) and limit > 0:
         return limit
-    return BODY_MAX
+    return default
 
 
-def spoken(body: str, html: str, markdown: str, limit: int) -> tuple[str, str, str]:
-    """The three texts as they are kept — trimmed —, refused when every one is empty or one
-    is past `limit`.
+def body_limit(event: type) -> int:
+    """How long one text of `event` may be: its `body_max`, or the framework's cap."""
+    return _cap(event, "body_max", BODY_MAX)
 
-        ("  I paid ", "", "")     ->  ("I paid", "", "")
-        ("", "<p>I paid</p>", "") ->  ("", "<p>I paid</p>", "")
-        ("", "", "")              ->  InvalidValue, at body
-        ("x" * limit + "x", "", "") ->  InvalidValue, at body
+
+def media_limit(event: type) -> int:
+    """How many files `event` may carry: its `media_max`, or the framework's cap."""
+    return _cap(event, "media_max", MEDIA_MAX)
+
+
+def spoken(
+    body: str, html: str, markdown: str, limit: int, media: int = 0
+) -> tuple[str, str, str]:
+    """The three texts as they are kept — trimmed —, refused when every one is empty and the
+    message carries no file, or when one text is past `limit`.
+
+        ("  I paid ", "", "", 0)  ->  ("I paid", "", "")
+        ("", "<p>I paid</p>", "", 0) ->  ("", "<p>I paid</p>", "")
+        ("", "", "", 1)           ->  ("", "", "")          a file alone is a message
+        ("", "", "", 0)           ->  InvalidValue, at body
+        ("x" * limit + "x", "", "", 0) ->  InvalidValue, at body
     """
     kept = (body.strip(), html.strip(), markdown.strip())
-    if not any(kept):
+    if not any(kept) and media == 0:
         raise InvalidValue("Write a message.", field="body")
     for text, name in zip(kept, ("body", "html", "markdown"), strict=True):
         if len(text) > limit:
+            raise InvalidValue(f"A message is at most {limit} characters.", field=name)
+    return kept
+
+
+def carried(media: list[MessageMedia], limit: int) -> list[MessageMedia]:
+    """The files a message keeps, each kind a word, refused when there are more than `limit`
+    or a file does not say where its bytes are.
+
+        [MessageMedia(kind=" image ", file=photo)], 20
+            ->  [MessageMedia(kind="image", file=photo)]
+        [twenty-one files], 20     ->  InvalidValue, at media
+        [MessageMedia(kind="", file=photo)], 20
+            ->  InvalidValue, at media/0/kind
+    """
+    if len(media) > limit:
+        raise InvalidValue(f"A message carries at most {limit} files.", field="media")
+    kept: list[MessageMedia] = []
+    for index, one in enumerate(media):
+        kind = one.kind.strip()
+        if _KIND.fullmatch(kind) is None:
             raise InvalidValue(
-                f"A message is at most {limit} characters.",
-                field=name,
+                "A kind is a word — image, audio, video, file, or the project's own.",
+                (index, "kind"),
+                field="media",
             )
+        if (
+            not one.file.key.strip()
+            or not one.file.name.strip()
+            or not one.file.content_type.strip()
+        ):
+            raise InvalidValue(
+                "A file needs its key, its name and its type.",
+                (index, "file"),
+                field="media",
+            )
+        if one.file.size < 0:
+            raise InvalidValue(
+                "A file's size cannot be negative.",
+                (index, "file"),
+                field="media",
+            )
+        kept.append(one if kind == one.kind else one.model_copy(update={"kind": kind}))
     return kept
 
 

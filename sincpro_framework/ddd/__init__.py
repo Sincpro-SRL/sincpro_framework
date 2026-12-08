@@ -100,6 +100,7 @@ from sincpro_framework.ddd.events import (
     EntityRestored,
     EntityUpdated,
     MessageEventMixin,
+    MessageMedia,
 )
 from sincpro_framework.ddd.exceptions import (
     AggregateNotFound,
@@ -199,6 +200,7 @@ __all__ = [
     "Delete",
     "DeliverableEventMixin",
     "MessageEventMixin",
+    "MessageMedia",
     "DomainError",
     "DomainEvent",
     "DomainEvents",

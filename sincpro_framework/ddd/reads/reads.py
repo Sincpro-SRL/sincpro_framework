@@ -256,8 +256,9 @@ class Conversation[T, R: ResponsePaginatedQuery](DomainEvents[T, R]):
     The record names its message event (`messages` on a `ChatterMixin`). This read asks that
     class, for this record only — fifty at a time when the caller names no page (`Pagination`).
     `notes` defaults to false. A project that decides who may read notes overrides
-    `include_notes` on the Feature. The record's other facts stay on `DomainEvents`: a message
-    is one of them, and the history still shows it.
+    `include_notes` on the Feature. Each message brings the files it carries (`media`). The
+    record's other facts stay on `DomainEvents`: a message is one of them, and the history
+    still shows it.
     """
 
     notes: bool = False

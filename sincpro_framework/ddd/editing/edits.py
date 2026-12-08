@@ -73,7 +73,14 @@ from sincpro_framework.ddd.editing.preview import FormWarning, read_only
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity import utc_now
 from sincpro_framework.ddd.entity.mixins.archivable import ArchivableMixin
-from sincpro_framework.ddd.events.mixins.message import body_limit, messages_of, spoken
+from sincpro_framework.ddd.events.mixins.message import (
+    MessageMedia,
+    body_limit,
+    carried,
+    media_limit,
+    messages_of,
+    spoken,
+)
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.ddd.query import DraftState, ResponseRecord
@@ -216,9 +223,12 @@ class PostMessage[T, R: DataTransferObject](DataTransferObject):
         CommandPostOrderMessage(id="0192…", body="I paid")
         CommandPostOrderMessage(id="0192…", html="<p>I paid</p>")
         CommandPostOrderMessage(id="0192…", markdown="**I paid**", internal=True)
+        CommandPostOrderMessage(id="0192…", media=[MessageMedia(kind="image", file=photo)])
 
-    At least one of `body`, `html` and `markdown`, stored as sent — nothing here renders them.
-    `body` is the plain text. `internal` is a note. The entity names the event (`messages`).
+    At least one of `body`, `html`, `markdown` or a file, stored as sent — nothing here renders
+    them or moves their bytes. `body` is the plain text. `media` is what a screen projects:
+    `image`, `audio`, `video`, `file`, or a word the project adds. `internal` is a note. The
+    entity names the event (`messages`).
     """
 
     id: str
@@ -228,6 +238,8 @@ class PostMessage[T, R: DataTransferObject](DataTransferObject):
     markdown: str = ""
     internal: bool = False
     """A note. Stored either way; a conversation leaves it out unless the read asks."""
+    media: list[MessageMedia] = Field(default_factory=list)
+    """The files it carries. A picture, a sound, a video, any file — or only text, when empty."""
 
 
 WOULD = {
@@ -794,7 +806,8 @@ class EntityEdits[T](EntityReads[T]):
             CommandPostOrderMessage(id="missing", body="I paid")
                 ->  raises AggregateNotFound
 
-        1. The texts checked — one of them says something, none past the event's `body_max`.
+        1. The texts and the files checked — something said or a file carried, no text past
+           the event's `body_max`, no more files than its `media_max`.
         2. The response names `message`; one that does not is refused.
         3. The record read within the caller's reach (`AggregateNotFound` otherwise). Its
            version is not part of the write.
@@ -803,7 +816,10 @@ class EntityEdits[T](EntityReads[T]):
         """
         entity, response = declared_by(type(dto))
         event_cls = messages_of(entity)
-        body, html, markdown = spoken(dto.body, dto.html, dto.markdown, body_limit(event_cls))
+        media = carried(dto.media, media_limit(event_cls))
+        body, html, markdown = spoken(
+            dto.body, dto.html, dto.markdown, body_limit(event_cls), len(media)
+        )
         if not isinstance(response, type) or "message" not in getattr(
             response, "model_fields", {}
         ):
@@ -819,7 +835,13 @@ class EntityEdits[T](EntityReads[T]):
             )
         record = self.previewed(entity, key)
         stamped = record.record(
-            event_cls(body=body, html=html, markdown=markdown, internal=bool(dto.internal))
+            event_cls(
+                body=body,
+                html=html,
+                markdown=markdown,
+                media=media,
+                internal=bool(dto.internal),
+            )
         )
         self.reads_from().save(stamped)
         return response(message=stamped)

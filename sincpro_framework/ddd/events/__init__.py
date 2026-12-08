@@ -23,13 +23,14 @@ from sincpro_framework.ddd.events.mixins.change_tracking import (
     EntityUpdated,
 )
 from sincpro_framework.ddd.events.mixins.deliverable import DeliverableEventMixin
-from sincpro_framework.ddd.events.mixins.message import MessageEventMixin
+from sincpro_framework.ddd.events.mixins.message import MessageEventMixin, MessageMedia
 
 __all__ = [
     "NAME",
     "ChangeTrackingMixin",
     "DeliverableEventMixin",
     "MessageEventMixin",
+    "MessageMedia",
     "DomainEvent",
     "EntityArchived",
     "EntityDeleted",
