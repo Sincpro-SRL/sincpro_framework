@@ -174,6 +174,22 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         answers from the next execution."""
         ...
 
+    @overload
+    def interaction[T: type](self, cls: T) -> T:
+        """Register the class as an Interaction: each public method is its own use case.
+
+            @sales.interaction
+            class BuyTicket(Interaction[PurchaseState]): ...
+
+        The base adds `start`, `read`, `heartbeat` and `presence` when the class did not.
+        """
+        ...
+
+    @overload
+    def interaction[T: type](self) -> Callable[[T], T]:
+        """The same registration, written `@sales.interaction()`."""
+        ...
+
     def handler_of(self, dto: type) -> type | None:
         """The Feature or ApplicationService registered now for `dto` — what a `replaces=` names."""
         ...

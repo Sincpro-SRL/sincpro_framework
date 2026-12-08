@@ -1,0 +1,27 @@
+"""A session a client drives: one class, its state in the context store, its methods on the bus.
+
+    from sincpro_framework.interactions import Interaction, InteractionCommand
+
+    @sales.interaction
+    class BuyTicket(Interaction[PurchaseState]):
+        owned_by = ()                                  # everybody's; the default is one user
+        transitions = {"new": {"validate", "release"}, "quoted": {"hold", "release"}}
+
+        def validate(self, dto: ValidatePurchase) -> Quote:
+            quote = self.feature_bus(CommandQuote(dto.seats), Quote)
+            self.state.quote = quote
+            self.state.status = "quoted"
+            return quote
+
+    sales(BuyTicket.Start())                            # generated when start is not written
+    sales(ValidatePurchase(id=opened.id, version=opened.version, seats=["a"]))
+
+Whose it is comes from the context of the call (`owned_by`), never from the DTO. The same user
+on two devices shares one entry and loses a stale `version` with `EntryConflict`. Two users do
+not, unless `owned_by` is `()` or the keys an API puts on the context (`("api_key",)`).
+"""
+
+from sincpro_framework.interactions.command import InteractionCommand
+from sincpro_framework.interactions.interaction import Interaction
+
+__all__ = ["Interaction", "InteractionCommand"]

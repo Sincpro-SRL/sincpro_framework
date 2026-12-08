@@ -2,7 +2,8 @@
 
 How a Sincpro service talks to the world beyond its buses: what an execution announces and who
 hears it, how events leave the process and how messages come in through any broker, the cloud
-services it speaks, where settings come from, and the jobs of several steps it runs. Updated in
+services it speaks, where settings come from, the jobs of several steps it runs, and a session
+a client drives. Updated in
 place with every change (see [how a specification is kept](README.md)).
 
 **Status:** ✅ built and held by a test · 🟡 partly · ⬜ not built.
@@ -96,3 +97,23 @@ Page: [pipelines](../core/pipelines.md).
 **Rejected:** replaying a function as Lambda durable functions and Temporal do. It asks the code to be
 deterministic; here each step is a use case with its own checkpoint — the run in the context — which
 the bus already runs, observes and exposes.
+
+## 6. A session the client drives: `Interaction`
+
+[PRD_39](../prd/PRD_39_interaction.md). A Pipeline walks a plan. An Interaction is the
+session a person calls (`validate`, `hold`, `release`), shared by the clients of its owner,
+releasing what it held when it ends. Whose the entry is comes from the context of the call:
+the tenant and the user, everybody (`owned_by = ()`), or a key an API puts on the context
+(`("api_key",)`). With no `transitions`, every write is legal. `release` stays legal either way.
+
+| Capability | Status | What it is | Held by |
+|---|---|---|---|
+| One class, a graph of operations | ✅ | `transitions` optional; a call may repeat; an illegal one is `DomainError`. No entity required | `tests/interactions/test_interactions.py` |
+| State in the context store | ✅ | owner and version, as a draft; two writers, one `EntryConflict`. Same user, two devices, share it | `tests/interactions/test_interactions.py` |
+| `release`, and a sweep that calls it | ✅ | `release` from any status. `sweep` calls it for expired entries of the owner in play, once | `tests/interactions/test_interactions.py` |
+| Features through `feature_bus` | ✅ | the atomic work, including a seat two sessions want. One root-bus call, after `save`. No `app_service_bus` | `tests/interactions/test_interactions.py` |
+| Presence, apart from the version | ✅ | per `client_id`, short TTL. A heartbeat does not race a reserve | `tests/interactions/test_interactions.py` |
+| `{Class}Interaction` on the client | ✅ | the contract publishes `interaction` and `member`, and an `interactions` section when the bus has one. The generator in @sincpro/client-framework groups `client.buyTicketInteraction.validate()`. A record's on-change stays `preview` | the fields: `tests/interactions/test_interactions.py`. The grouping: the client's `generation.test.ts` |
+
+**Rejected:** stretching `Pipeline`, injecting `app_service_bus`, an actor runtime, and a CRDT for
+the session. The count is in the PRD.

@@ -35,6 +35,10 @@ class OperationDescription:
     description: str
     entities: tuple[type, ...] = ()
     """The entities it concerns (`entity_tags`) — a category to group it by."""
+    interaction: str | None = None
+    """The Interaction class this operation is a step of — none for every other use case."""
+    member: str | None = None
+    """The method name inside that class, which the generated client keeps."""
 
     @property
     def role(self) -> Role:
@@ -101,7 +105,13 @@ def operations_of(bus: UseFramework) -> dict[str, OperationDescription]:
     described = {**features(bus), **app_services(bus)}
     return {
         name: OperationDescription(
-            name, metadata.dto, metadata.response, metadata.description, metadata.entities
+            name,
+            metadata.dto,
+            metadata.response,
+            metadata.description,
+            metadata.entities,
+            getattr(metadata.dto, "_interaction", None),
+            getattr(metadata.dto, "_member", None),
         )
         for name, metadata in sorted(described.items())
     }
