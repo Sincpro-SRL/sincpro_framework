@@ -1,13 +1,14 @@
 # Discussion on a record — recipe
 
-The full page is `docs/persistence/discussion.md`. This is the shape to copy.
+The full page is `docs/discussion/README.md`. `sincpro_framework.discussion` is an opt-in module: the core never imports it. This is the shape to copy.
 
 ## 1. Domain: the context's comment, amendment and base
 
 ```python
 from dataclasses import dataclass
 
-from sincpro_framework.ddd import CommentAmended, CommentPosted, DiscussionMixin, DomainEvent, Entity
+from sincpro_framework.ddd import DomainEvent, Entity
+from sincpro_framework.discussion import CommentAmended, CommentPosted, DiscussionMixin
 
 
 @dataclass(kw_only=True)
@@ -34,21 +35,21 @@ class SalesEntity(DiscussionMixin, Entity):
 
 ```python
 from sincpro_framework.data_layer.orm import map_events, template_table
+from sincpro_framework.discussion.adapters.tables import comment_columns
 
 sales_events = template_table.event_table(
-    "sales_events", mapper_registry.metadata, *template_table.comment_columns()
+    "sales_events", mapper_registry.metadata, *comment_columns()
 )
 map_events(mapper_registry, SalesEvent, sales_events)
 ```
 
-Without them, `map_events` raises `ProgrammingError`: SQL could not filter notes.
+Without them, `map_events` raises `ProgrammingError`: a filter on a field in the payload is dropped, so the read could not work.
 
 ## 3. Use cases: three DTOs, one Feature
 
 ```python
-from sincpro_framework.ddd import (
-    AmendComment, EntityDiscussion, PostComment, ResponsePaginatedQuery, Timeline,
-)
+from sincpro_framework.ddd import ResponsePaginatedQuery
+from sincpro_framework.discussion import AmendComment, EntityDiscussion, PostComment, Timeline
 
 
 class ResponseSalesComment(DataTransferObject):
@@ -81,5 +82,7 @@ class OrderDiscussion(EntityDiscussion[Order]):
   purpose: the record's version and `before_save` stay untouched.
 - **Filtering notes after the page.** `reads_internal` is applied in the query; a page cut first
   and filtered after is short and its cursor wrong.
+- **Expecting rules by default.** Notes and changes are open to whoever reads the record until
+  the Feature overrides `reads_internal` / `writes_internal` / `may_amend`.
 - **A chat as a discussion.** A conversation under a channel, with participants and read
   positions, is not a record's discussion; both share `MessageContent` only.

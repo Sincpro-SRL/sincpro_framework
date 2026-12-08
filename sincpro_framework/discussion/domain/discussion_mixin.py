@@ -19,18 +19,19 @@ writing the record — what `EntityDiscussion` does, so a comment never runs the
 
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from sincpro_framework.ddd import exceptions
-from sincpro_framework.ddd.discussion.comment import Amendment, CommentAmended, CommentPosted
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
-from sincpro_framework.ddd.messages.blocks import Block
-from sincpro_framework.ddd.messages.content import BodyFormat
 from sincpro_framework.ddd.stored_file import StoredFile
+from sincpro_framework.discussion.domain import exceptions
+from sincpro_framework.discussion.domain.comment import (
+    Amendment,
+    CommentAmended,
+    CommentPosted,
+)
+from sincpro_framework.messages.blocks import Block
+from sincpro_framework.messages.content import BodyFormat
 
 if TYPE_CHECKING:
     from sincpro_framework.ddd.events.domain_event import DomainEvent
-
-EMOJI_MAX = 32
-"""The longest emoji a reaction takes — a sequence with its modifiers fits; a sentence does not."""
 
 
 class DiscussionMixin:
@@ -150,7 +151,7 @@ class DiscussionMixin:
         if amendment is Amendment.EDITED:
             built = built.checked()
         if amendment in (Amendment.REACTED, Amendment.UNREACTED) and not (
-            0 < len(built.emoji) <= EMOJI_MAX
+            0 < len(built.emoji) <= built.emoji_max
         ):
             raise exceptions.InvalidValue("A reaction is one emoji.", field="emoji")
         return cast(CommentAmended, self.record(built))

@@ -11,8 +11,6 @@
       ImportRefused         every record a file could not import, each at its cell
     CurrencyMismatch      two currencies added, subtracted or compared      (invalid, 422)
     AggregateNotFound     the record the caller named is not there          (not found, 404)
-    CommentRefused        a note or a change to a comment the caller may not make
-                                                                            (permission denied, 403)
     TimedOut              the engine stopped at a bound it was given        (unavailable, 503)
     RelationNotResolved   the code read a relation nobody asked for         (internal, 500)
 
@@ -256,17 +254,6 @@ class AggregateNotFound(ClientError):
     """
 
     failure_kind = FailureKind.NOT_FOUND
-
-
-class CommentRefused(ClientError):
-    """A discussion's write the caller may not make: a note without the right to write notes, or
-    an edit, a deletion or a restoration of a comment that is somebody else's.
-
-    Not a missing record — the caller reads it —, so not `AggregateNotFound`: a screen keeps the
-    comment and says why it cannot be changed.
-    """
-
-    failure_kind = FailureKind.PERMISSION_DENIED
 
 
 class Unreadable(ValueError):

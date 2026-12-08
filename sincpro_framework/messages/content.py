@@ -21,10 +21,10 @@ from enum import StrEnum
 from html.parser import HTMLParser
 from typing import ClassVar, Self
 
+from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
-from sincpro_framework.ddd.exceptions import InvalidValue
-from sincpro_framework.ddd.messages.blocks import Block
 from sincpro_framework.ddd.stored_file import StoredFile
+from sincpro_framework.messages.blocks import Block
 
 
 class BodyFormat(StrEnum):
@@ -65,7 +65,7 @@ class MessageContent:
     """
 
     body_max: ClassVar[int] = 100_000
-    """The most characters of text one message keeps."""
+    """The most characters of text one message holds."""
     files_max: ClassVar[int] = 20
     """The most files one message carries. The bytes are in object storage, not in the row."""
     blocks_max: ClassVar[int] = 20
@@ -101,9 +101,11 @@ class MessageContent:
         cls = type(self)
         body = self.body.strip()
         if not (body or self.files or self.blocks):
-            raise InvalidValue("Write a message, attach a file or add a card.", field="body")
+            raise exceptions.InvalidValue(
+                "Write a message, attach a file or add a card.", field="body"
+            )
         if len(body) > cls.body_max:
-            raise InvalidValue(
+            raise exceptions.InvalidValue(
                 f"A message is at most {cls.body_max} characters.", field="body"
             )
         limits = (
@@ -113,7 +115,9 @@ class MessageContent:
         )
         for name, held, most in limits:
             if len(held) > most:
-                raise InvalidValue(f"A message holds at most {most} {name}.", field=name)
+                raise exceptions.InvalidValue(
+                    f"A message holds at most {most} {name}.", field=name
+                )
         return dataclasses.replace(self, body=body)
 
     def plain(self) -> str:

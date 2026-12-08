@@ -6,46 +6,53 @@ The cases are a shop: an order is opened (a fact), and people comment on it — 
 (`order.comment(...)` and a save) and through the bus (`PostComment`, `AmendComment`, `Timeline`).
 """
 
+import ast
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 
+import sincpro_framework
 from sincpro_framework import Feature, UseFramework
+from sincpro_framework.context import ContextKey
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
-    AmendComment,
-    Amendment,
-    BodyFormat,
-    CommentAmended,
-    CommentPosted,
     Criteria,
     Cursor,
     DeliverableEventMixin,
-    DiscussionMixin,
     DomainEvent,
     DomainEvents,
     Entity,
-    EntityDiscussion,
     EntityRef,
     Pagination,
-    PostComment,
     ResponsePaginatedQuery,
     StoredFile,
-    Timeline,
-    exceptions,
 )
-from sincpro_framework.ddd.messages import (
+from sincpro_framework.discussion import (
+    AmendComment,
+    Amendment,
+    CommentAmended,
+    CommentPosted,
+    DiscussionMixin,
+    DiscussionRole,
+    EntityDiscussion,
+    PostComment,
+    Timeline,
+)
+from sincpro_framework.discussion.domain import exceptions
+from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.introspection import metamodel_of, operations_of
+from sincpro_framework.messages import (
     ApprovalBlock,
     AudioBlock,
     BlockAction,
+    BodyFormat,
     CustomBlock,
     MessageContent,
     TemplateBlock,
     TemplateButton,
 )
-from sincpro_framework.ddd.messages.blocks import ButtonKind
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
-from sincpro_framework.introspection import Role, metamodel_of, operations_of
+from sincpro_framework.messages.blocks import ButtonKind
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 
@@ -145,6 +152,7 @@ def shop(
     writes_internal: bool = True,
     files: bool = False,
     repository: MemoryRepository | None = None,
+    authors_only: bool = False,
 ) -> tuple[UseFramework, MemoryRepository]:
     bus = UseFramework("shop", log_after_execution=False)
     repository = repository or MemoryRepository()
@@ -162,6 +170,11 @@ def shop(
 
         def author_name(self, dto) -> str:
             return str(self.context.get("user_id") or "").title()
+
+        def may_amend(self, comment, amendment, dto) -> bool:
+            if not authors_only or amendment in (Amendment.REACTED, Amendment.PINNED):
+                return True
+            return comment.actor == self.context.get(ContextKey.USER_ID)
 
         def files_of(self, dto) -> list[StoredFile]:
             if not files:
@@ -317,17 +330,35 @@ def test_a_deleted_comment_keeps_its_place_without_its_content_until_restored():
     assert (restored.deleted_at, restored.body) == (None, "wrong order")
 
 
-def test_only_its_author_changes_what_a_comment_says_and_anybody_reacts():
+def test_anybody_changes_a_comment_unless_the_project_leaves_it_to_its_author():
     bus, repository = shop()
     order = an_open_order(repository)
     comment = post(bus, order, user="ana", body="I paid")
+    assert (
+        amend(bus, order, comment, user="luis", amendment=Amendment.EDITED, body="ok").body
+        == "ok"
+    )
 
+    strict, _ = shop(authors_only=True, repository=repository)
     with pytest.raises(exceptions.CommentRefused):
-        amend(bus, order, comment, user="luis", amendment=Amendment.EDITED, body="no")
+        amend(strict, order, comment, user="luis", amendment=Amendment.EDITED, body="no")
     with pytest.raises(exceptions.CommentRefused):
-        amend(bus, order, comment, user="luis", amendment=Amendment.DELETED)
-    reacted = amend(bus, order, comment, user="luis", amendment=Amendment.REACTED, emoji="👀")
+        amend(strict, order, comment, user="luis", amendment=Amendment.DELETED)
+    reacted = amend(
+        strict, order, comment, user="luis", amendment=Amendment.REACTED, emoji="👀"
+    )
     assert reacted.reactions[0].by == ["luis"]
+    assert (
+        amend(
+            strict,
+            order,
+            comment,
+            user="ana",
+            amendment=Amendment.EDITED,
+            body="I paid twice",
+        ).body
+        == "I paid twice"
+    )
 
 
 def test_a_reply_answers_a_comment_of_the_same_record_only():
@@ -491,18 +522,41 @@ def test_a_deliverable_comment_is_what_its_handler_hears_once_committed():
     assert heard == ["paid"]
 
 
-def test_the_contract_names_the_discussion_and_marks_its_comments():
+def test_the_contract_names_each_operation_s_role_and_the_events_its_timeline_pages():
     bus, _repository = shop()
 
     described = operations_of(bus)
-    assert described["QueryOrderTimeline"].role is Role.TIMELINE
-    assert described["CommandCommentOrder"].role is Role.POST_COMMENT
-    assert described["CommandAmendOrderComment"].role is Role.AMEND_COMMENT
+    assert described["QueryOrderTimeline"].role is DiscussionRole.TIMELINE
+    assert described["CommandCommentOrder"].role is DiscussionRole.POST_COMMENT
+    assert described["CommandAmendOrderComment"].role is DiscussionRole.AMEND_COMMENT
     published = metamodel_of(bus, events=True)
     operations = published["operations"]
+    assert operations["shop.QueryOrderTimeline"]["role"] == "timeline"
     assert operations["shop.QueryOrderTimeline"]["query"] is True
     assert operations["shop.CommandCommentOrder"]["query"] is False
-    events = published["events"]
-    assert events["shop.v1.comment"]["comment"] is True
-    assert events["shop.v1.comment_amended"]["amendment"] is True
-    assert "comment" not in events["shop.order.v1.opened"]
+    assert operations["shop.CommandAmendOrderComment"]["query"] is False
+    assert {"shop.v1.comment", "shop.order.v1.opened"} <= set(published["events"])
+
+
+def test_the_core_never_imports_the_discussion():
+    """Plug and play: the discussion and its messages depend on the core, never the other way —
+    a context that does not name them does not load them."""
+    framework = Path(sincpro_framework.__file__).parent
+    plugin = ("sincpro_framework.discussion", "sincpro_framework.messages")
+    reaching = []
+    for path in framework.rglob("*.py"):
+        if path.relative_to(framework).parts[0] in ("discussion", "messages"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text())):
+            names = (
+                [node.module or ""]
+                if isinstance(node, ast.ImportFrom)
+                else (
+                    [alias.name for alias in node.names]
+                    if isinstance(node, ast.Import)
+                    else []
+                )
+            )
+            if any(name.startswith(plugin) for name in names):
+                reaching.append(str(path.relative_to(framework)))
+    assert reaching == []

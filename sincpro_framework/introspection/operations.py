@@ -10,12 +10,13 @@ exists.
 """
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel
 
 from sincpro_framework.ddd.reads.reads import named_in_type
-from sincpro_framework.introspection.entity_tags import Role, role_of
+from sincpro_framework.introspection.entity_tags import role_of
 from sincpro_framework.introspection.inspector import app_services, features
 from sincpro_framework.introspection.schemas import schema_of
 from sincpro_framework.use_bus import UseFramework
@@ -41,9 +42,9 @@ class OperationDescription:
     """The method name inside that class, which the generated client keeps."""
 
     @property
-    def role(self) -> Role:
-        """What it is for its entity — `get`, `search`, `edit`, … or `command` —, read off its
-        Command's type (`role_of`)."""
+    def role(self) -> StrEnum:
+        """What it is for its entity — `get`, `search`, `edit`, …, a role a module declares, or
+        `command` —, read off its Command's type (`role_of`)."""
         return role_of(self.input)
 
     @property

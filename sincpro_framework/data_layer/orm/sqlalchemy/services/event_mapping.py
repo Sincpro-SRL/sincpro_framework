@@ -32,11 +32,6 @@ from sqlalchemy.exc import NoInspectionAvailable
 from sqlalchemy.orm import registry
 
 from sincpro_framework.data_layer import exceptions
-from sincpro_framework.ddd.discussion.comment import (
-    DISCUSSION_FIELDS,
-    CommentAmended,
-    CommentPosted,
-)
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.entity.utils.annotations import own_annotations
 from sincpro_framework.ddd.events import DomainEvent
@@ -80,7 +75,7 @@ def _is_mapped(cls: type) -> bool:
 def packed(mapper: Any, _connection: Any, target: Any) -> None:
     """Before an event is inserted: what has no column of its own goes to `payload` — what its
     class adds, and a field of the envelope the table was made before (`actor`, say): a table
-    made by an older release keeps storing every event whole, and gains the column when its
+    made by an older release goes on storing every event whole, and gains the column when its
     migration adds it. Its `name` and a deliverable one's delivery are never part of the
     payload."""
     columns = set(mapper.columns.keys())
@@ -142,24 +137,27 @@ def claim(table: Table, cls: type) -> None:
 
 
 def needs_columns(table: Table, cls: type) -> None:
-    """Refuses `cls` when it is a comment or an amendment and `table` lacks the columns a
-    discussion filters by.
+    """Refuses `cls` when a field it stores as a column of its event table
+    (`field(metadata={"column": True})`) has no column in `table`.
 
-        in      ShopComment, a table made with event_table(name, metadata)
-        out     ProgrammingError: pass *comment_columns() to event_table
+        in      ShopComment, whose `internal` is a column; a table made without `internal`
+        out     ProgrammingError naming the field and the table
 
-    Without them `internal` and `target_id` would ride in the payload, where no read filters:
-    a timeline would show every note to every reader. Refused when the class is mapped, before
-    any read can.
+    A field without its column rides in the payload, where no read filters: a filter on it is
+    dropped (`unknown_field`) and the read answers as if it were not there — the whole table.
+    It cannot work, so it is refused when the class is mapped, before any read. The module that
+    declares the field ships its columns (`comment_columns()`).
     """
-    if not issubclass(cls, (CommentPosted, CommentAmended)):
-        return
-    missing = sorted(DISCUSSION_FIELDS - set(table.c.keys()))
+    missing = [
+        one.name
+        for one in dataclasses.fields(cls)
+        if one.metadata.get("column") and one.name not in table.c
+    ]
     if missing:
         raise exceptions.ProgrammingError(
-            f"{cls.__name__} is a comment of a record's discussion and the event table "
-            f"{table.name} has no {', '.join(missing)}: build it with "
-            f'event_table("{table.name}", metadata, *comment_columns())'
+            f"{cls.__name__} stores {', '.join(missing)} as columns of its event table and "
+            f'{table.name} has none: pass them to event_table("{table.name}", metadata, '
+            "*columns) — the module that declares them ships the columns"
         )
 
 

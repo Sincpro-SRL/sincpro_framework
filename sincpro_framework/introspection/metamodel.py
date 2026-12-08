@@ -65,11 +65,11 @@ from pydantic import TypeAdapter
 
 from sincpro_framework import exceptions
 from sincpro_framework.common.naming import registered_name, snake
-from sincpro_framework.ddd.discussion.comment import CommentAmended, CommentPosted
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.events.domain_event import DomainEvent
 from sincpro_framework.ddd.metamodel import contract_of
 from sincpro_framework.ddd.metamodel.services.contract import entities_in
+from sincpro_framework.ddd.query import ResponsePaginatedQuery
 from sincpro_framework.ddd.reads.reads import events_of, named_in_type, parquet_written
 from sincpro_framework.interactions.registration import classes_of
 from sincpro_framework.introspection.entity_tags import Role, only_reads
@@ -405,8 +405,9 @@ def _event_classes(
         _event_classes(operations_of(desk), [TicketClosed])
             ->  ({"desk.ticket.v1.closed": TicketClosed}, (TicketEvent,), {TicketEvent})
 
-    1. The context's own event classes: the one each `DomainEvents` or `Timeline` read answers
-       (`events_of`).
+    1. The context's own event classes: the one each `DomainEvents` read answers (`events_of`),
+       and the one a read of a module's own role pages (`events: list[<DomainEvent>]`) — a
+       record's timeline.
     2. The events the bus handles: each DomainEvent a Feature or ApplicationService is
        registered for.
     3. Asked as `True`: those handled, and every subclass of the context's own — what its
@@ -420,10 +421,17 @@ def _event_classes(
     for operation in described.values():
         if _is_event(operation.input):
             handled.add(operation.input)
-        elif operation.role in (Role.EVENTS, Role.TIMELINE) and isinstance(
-            operation.answer, type
-        ):
+        elif operation.role is Role.EVENTS and isinstance(operation.answer, type):
             bases.setdefault(events_of(operation.answer), None)
+        elif (
+            not isinstance(operation.role, Role)
+            and isinstance(operation.answer, type)
+            and issubclass(operation.answer, ResponsePaginatedQuery)
+        ):
+            try:
+                bases.setdefault(events_of(operation.answer), None)
+            except exceptions.ProgrammingError:
+                pass  # a page of records, not of events
     if asked is True:
         chosen = [
             *sorted(handled, key=lambda one: (one.__name__, one.__module__)),
@@ -494,9 +502,7 @@ def _event(
        its label's default, and its `x-sincpro` — the label in every language, the type, the
        choices — beside what it holds. A field with no label keeps the title its shape had.
     Final: its class's name, the first paragraph of its description, whether it is one of the
-    context's own (`recorded`) and whether the bus handles it (`handled`); a comment of a
-    record's discussion says so (`comment`), and so does a change to one (`amendment`), so a
-    timeline draws them as messages rather than facts.
+    context's own (`recorded`) and whether the bus handles it (`handled`).
     """
     body: dict[str, Any] = dict(schema or {"type": "object", "title": event.__name__})
     declared = contract_of(event)["properties"]
@@ -509,18 +515,13 @@ def _event(
         }
     body["properties"] = properties
     body["required"] = ["name", *(one for one in body.get("required", []) if one != "name")]
-    described: dict[str, Any] = {
+    return {
         "title": event.__name__,
         "description": _first_paragraph(body.get("description")),
         "recorded": any(issubclass(event, base) for base in bases),
         "handled": event in handled,
         "schema": body,
     }
-    if issubclass(event, CommentPosted):
-        described["comment"] = True
-    if issubclass(event, CommentAmended):
-        described["amendment"] = True
-    return described
 
 
 def metamodel_of(

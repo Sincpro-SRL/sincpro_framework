@@ -1,4 +1,4 @@
-"""What a message says, wherever it is said: on a record (`sincpro_framework.ddd.discussion`) or,
+"""What a message says, wherever it is said: on a record (`sincpro_framework.discussion`) or,
 later, in a chat. One shape, so a screen draws both with the same pieces.
 
     content.py      MessageContent — the text in a `BodyFormat`, the files, the cards, the mentions
@@ -7,7 +7,7 @@ later, in a chat. One shape, so a screen draws both with the same pieces.
                     project's own
 """
 
-from sincpro_framework.ddd.messages.blocks import (
+from sincpro_framework.messages.blocks import (
     ActionEmphasis,
     ActionsBlock,
     ApprovalBlock,
@@ -36,7 +36,7 @@ from sincpro_framework.ddd.messages.blocks import (
     TranscriptSource,
     VideoBlock,
 )
-from sincpro_framework.ddd.messages.content import BodyFormat, MessageContent
+from sincpro_framework.messages.content import BodyFormat, MessageContent
 
 __all__ = [
     "ActionEmphasis",

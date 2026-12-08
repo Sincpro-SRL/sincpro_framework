@@ -16,8 +16,9 @@ what was said first and every change after.
 
 Two of their fields are columns of the event table, so a read filters them in the database:
 `internal` — a note, which a read may leave out — and `target_id` — an amendment, which a
-timeline never shows as an entry of its own. The context passes them when it builds its table
-(`event_table(name, metadata, *comment_columns())`).
+timeline never shows as an entry of its own. Each declares it (`metadata={"column": True}`), so
+the repositories filter it as they filter the envelope; the context passes them when it builds
+its table (`event_table(name, metadata, *comment_columns())`, `discussion.adapters.tables`).
 """
 
 import dataclasses
@@ -28,11 +29,8 @@ from enum import StrEnum
 from typing import ClassVar, Self
 
 from sincpro_framework.ddd.events.domain_event import DomainEvent
-from sincpro_framework.ddd.messages.content import MessageContent
+from sincpro_framework.messages.content import MessageContent
 from sincpro_framework.sincpro_abstractions import DataTransferObject
-
-DISCUSSION_FIELDS = frozenset({"internal", "target_id"})
-"""What a discussion filters by, as columns of the context's event table."""
 
 
 def wire_names(kind: type, base: type) -> list[str]:
@@ -60,17 +58,13 @@ class Amendment(StrEnum):
     EDITED = "edited"
     """Its content replaced by the amendment's."""
     DELETED = "deleted"
-    """Shown as deleted, its content left out of every answer — kept in the table."""
+    """Shown as deleted, its content left out of every answer — its rows stay in the table."""
     RESTORED = "restored"
     PINNED = "pinned"
     UNPINNED = "unpinned"
     REACTED = "reacted"
     """The amendment's actor reacted with its `emoji`."""
     UNREACTED = "unreacted"
-
-
-AUTHORED = frozenset({Amendment.EDITED, Amendment.DELETED, Amendment.RESTORED})
-"""What changes what a comment says, rather than how others take it: its author's to do."""
 
 
 class Quote(DataTransferObject):
@@ -106,7 +100,11 @@ class CommentPosted(MessageContent, DomainEvent):
         metadata={"label": {"default": "What happened", "es": "Qué pasó"}},
     )
     internal: bool = field(
-        default=False, metadata={"label": {"default": "Internal note", "es": "Nota interna"}}
+        default=False,
+        metadata={
+            "label": {"default": "Internal note", "es": "Nota interna"},
+            "column": True,
+        },
     )
     """A note: stored either way, left out of a read that does not include notes."""
     author_name: str = field(
@@ -150,7 +148,7 @@ class CommentPosted(MessageContent, DomainEvent):
         2. An edit replaces the content and stamps `edited_at`; a deletion stamps `deleted_at`
            and a restoration clears it; a pin sets `pinned` and an unpin clears it.
         3. A reaction adds its actor to its emoji, an unreaction takes them off; an emoji nobody
-           holds any more is gone. The emojis keep the order they first appeared in.
+           holds any more is gone. The emojis stay in the order they first appeared in.
         Final: a copy — the stored comment is never touched —, its content left out while it is
         deleted.
         """
@@ -223,10 +221,15 @@ class CommentAmended(MessageContent, DomainEvent):
         metadata={"label": {"default": "What happened", "es": "Qué pasó"}},
     )
     target_id: str = field(
-        default="", metadata={"label": {"default": "Comment", "es": "Comentario"}}
+        default="",
+        metadata={"label": {"default": "Comment", "es": "Comentario"}, "column": True},
     )
     """The comment's id."""
     amendment: Amendment = field(
         default=Amendment.EDITED, metadata={"label": {"default": "Change", "es": "Cambio"}}
     )
     emoji: str = field(default="", metadata={"label": {"default": "Emoji", "es": "Emoji"}})
+
+    emoji_max: ClassVar[int] = 32
+    """The longest emoji a reaction takes — a sequence with its modifiers fits; a sentence does
+    not."""

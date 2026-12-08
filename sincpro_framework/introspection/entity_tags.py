@@ -22,6 +22,12 @@ the same way, off the DTO's type, never declared (`role_of`):
     role_of(QueryListProjects)      ->  Role.SEARCH     # TenantSearch(Search[…]): still a search
     role_of(CommandMoveIssue)       ->  Role.COMMAND    # descends from no framework DTO
 
+A module the core does not know — a record's discussion — gives its DTO bases a role of its own,
+a `StrEnum` in the class attribute `entity_role`, inherited like any:
+
+    class Timeline[T, R](Query):
+        entity_role: ClassVar[DiscussionRole] = DiscussionRole.TIMELINE
+
 Context: stored apart from the class, as an exposure decorator stores its binding, so the class is
 returned as it is, a subclass inherits nothing by accident and the order the decorators are
 stacked in never matters. Weakly held: a use case loaded again lets its old class go.
@@ -32,11 +38,6 @@ from enum import StrEnum
 from weakref import WeakKeyDictionary
 
 from sincpro_framework import exceptions
-from sincpro_framework.ddd.discussion.entity_discussion import (
-    AmendComment,
-    PostComment,
-    Timeline,
-)
 from sincpro_framework.ddd.editing.edits import Archive, Delete, Edit, Purge, Restore
 from sincpro_framework.ddd.entity.entity import Entity
 from sincpro_framework.ddd.entity.entity_id import key_of
@@ -60,9 +61,8 @@ class Role(StrEnum):
     """What an operation is for the entity it belongs to — what a client builds a screen from
     without being told a route: the list is its `search`, the record its `get`, the form its
     `edit` and `preview`, the button that removes it its `delete` — or its `archive` to a trash,
-    `restore` from it and `purge` of it —, the history its `events`, its discussion its `timeline`
-    with the box that `post_comment`s and the menu that `amend_comment`s, the download of all of
-    it its `export`, the other buttons its `command`s."""
+    `restore` from it and `purge` of it —, the history its `events`, the download of all of it its
+    `export`, the other buttons its `command`s."""
 
     GET = "get"
     GET_MANY = "get_many"
@@ -76,9 +76,6 @@ class Role(StrEnum):
     RESTORE = "restore"
     PURGE = "purge"
     EXPORT = "export"
-    TIMELINE = "timeline"
-    POST_COMMENT = "post_comment"
-    AMEND_COMMENT = "amend_comment"
     COMMAND = "command"
 
 
@@ -95,15 +92,12 @@ _ROLES: tuple[tuple[type, Role], ...] = (
     (Restore, Role.RESTORE),
     (Purge, Role.PURGE),
     (Export, Role.EXPORT),
-    (Timeline, Role.TIMELINE),
-    (PostComment, Role.POST_COMMENT),
-    (AmendComment, Role.AMEND_COMMENT),
 )
 """Each framework DTO of one entity and the role it gives — none of them descends from
 another, so the order never decides."""
 
 
-def role_of(dto: type) -> Role:
+def role_of(dto: type) -> StrEnum:
     """What the operation answering `dto` is for its entity, read off the DTO's type.
 
         role_of(QueryGetIssue)          ->  Role.GET        # class QueryGetIssue(Get[Issue, R])
@@ -114,13 +108,18 @@ def role_of(dto: type) -> Role:
 
     1. The framework DTO it descends from (`issubclass`), so a project's own base over one —
        a `Search` that narrows by tenant — keeps its role.
-    Final: `command` for a DTO that descends from none: every write with an intent, every
-    query of the context's own.
+    2. Else the role its class declares (`entity_role`): a module's DTO base, and what descends
+       from it.
+    Final: `command` for a DTO that has neither: every write with an intent, every query of
+    the context's own.
     """
+    if not isinstance(dto, type):
+        return Role.COMMAND
     for framework, role in _ROLES:
-        if isinstance(dto, type) and issubclass(dto, framework):
+        if issubclass(dto, framework):
             return role
-    return Role.COMMAND
+    declared = getattr(dto, "entity_role", None)
+    return declared if isinstance(declared, StrEnum) else Role.COMMAND
 
 
 def only_reads(dto: type) -> bool:
@@ -135,21 +134,18 @@ def only_reads(dto: type) -> bool:
         only_reads(QueryPreviewIssue)   ->  True    # PreviewEntity: computes a form, stores nothing
         only_reads(CommandEditIssue)    ->  False   # Edit: stores a draft, or the record
         only_reads(CommandDeleteIssue)  ->  False   # Delete: removes the record
-        only_reads(CommandCommentIssue) ->  False   # PostComment: stores a comment
         only_reads(CommandMoveIssue)    ->  False   # a command of the context's own
+
+    A role a module declares (`entity_role`) reads only when its DTO is a `ReadOnly`: the core
+    cannot tell its writes from its reads otherwise.
 
     Context: what every wire publishes as a read and the metamodel's `query` say — one rule.
     """
-    return (isinstance(dto, type) and issubclass(dto, ReadOnly)) or role_of(dto) not in (
-        Role.EDIT,
-        Role.DELETE,
-        Role.ARCHIVE,
-        Role.RESTORE,
-        Role.PURGE,
-        Role.POST_COMMENT,
-        Role.AMEND_COMMENT,
-        Role.COMMAND,
-    )
+    if isinstance(dto, type) and issubclass(dto, ReadOnly):
+        return True
+    role = role_of(dto)
+    writes = (Role.EDIT, Role.DELETE, Role.ARCHIVE, Role.RESTORE, Role.PURGE, Role.COMMAND)
+    return isinstance(role, Role) and role not in writes
 
 
 def entity_tags[T: type](*entities: type) -> Callable[[T], T]:

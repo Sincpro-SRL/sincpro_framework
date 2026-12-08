@@ -76,11 +76,6 @@ from sincpro_framework.ddd.criteria import (
     Through,
 )
 from sincpro_framework.ddd.criteria.domain.grouping import GROUP_COUNT
-from sincpro_framework.ddd.discussion.comment import (
-    DISCUSSION_FIELDS,
-    CommentAmended,
-    CommentPosted,
-)
 from sincpro_framework.ddd.editing import bulk_rules
 from sincpro_framework.ddd.editing.editing import recompute_row
 from sincpro_framework.ddd.entity import ArchivableMixin, Entity, extensions, utc_now
@@ -728,9 +723,10 @@ class MemoryRepository(
 
     def _filterable(self, aggregate: type) -> Meta:
         """What a filter may name: an event is read by its envelope — its name, its subject, its
-        flow, its delivery, and a discussion's `internal` and `target_id` — as a context's event
-        table holds them in columns; what a subclass adds lives in the row's payload, so a filter
-        on it is dropped as `unknown_field` here as it is in SQL."""
+        flow, its delivery — and by every field an event class under it stores as a column
+        (`field(metadata={"column": True})`), as a context's event table holds them in columns;
+        what a subclass adds lives in the row's payload, so a filter on it is dropped as
+        `unknown_field` here as it is in SQL."""
         meta = self.definition(aggregate)
         if not (isinstance(aggregate, type) and issubclass(aggregate, DomainEvent)):
             return meta
@@ -739,19 +735,19 @@ class MemoryRepository(
         envelope_fields = {
             name: field for name, field in meta.fields.items() if name in columns
         }
-        # The delivery and discussion columns are the table's, so a base event class that is
-        # neither deliverable nor a comment is still filtered by them — which events went out,
-        # which are notes, asked of the base class. An event without the field reads as empty.
+        # The delivery columns and the declared ones are the table's, so a base event class
+        # that holds neither is still filtered by them — which events went out, which are a
+        # module's notes —, asked of the base class. An event without the field reads as empty.
         delivery = description_of(DeliverableEventMixin).fields
-        discussion = {
-            name: field
-            for kind in (CommentPosted, CommentAmended)
-            for name, field in description_of(kind).fields.items()
-            if name in DISCUSSION_FIELDS
-        }
-        return meta.model_copy(
-            update={"fields": {**delivery, **discussion, **envelope_fields}}
-        )
+        declared: dict[str, Any] = {}
+        pending = [aggregate]
+        while pending:
+            kind = pending.pop()
+            pending.extend(kind.__subclasses__())
+            for one in dataclasses.fields(kind):
+                if one.metadata.get("column") and one.name not in declared:
+                    declared[one.name] = description_of(kind).fields[one.name]
+        return meta.model_copy(update={"fields": {**delivery, **declared, **envelope_fields}})
 
     def _rows(self, aggregate: type) -> list[Any]:
         """The records of `aggregate` — of every subclass too when it is a domain event, the way
