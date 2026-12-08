@@ -30,6 +30,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.event_mapping import (
     claim,
     map_new_event_classes,
     mapped_before_built,
+    needs_columns,
     packed,
     unpacked,
 )
@@ -237,6 +238,7 @@ def map_events(mapper_registry: registry, base: type[DomainEvent], table: Table)
     while pending:  # every name refused before anything is mapped, so nothing is half mapped
         cls = pending.pop(0)
         claim(table, cls)
+        needs_columns(table, cls)
         pending.extend(cls.__subclasses__())
     mapper_registry.map_imperatively(
         base,

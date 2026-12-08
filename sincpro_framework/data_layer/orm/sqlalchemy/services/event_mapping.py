@@ -75,7 +75,7 @@ def _is_mapped(cls: type) -> bool:
 def packed(mapper: Any, _connection: Any, target: Any) -> None:
     """Before an event is inserted: what has no column of its own goes to `payload` — what its
     class adds, and a field of the envelope the table was made before (`actor`, say): a table
-    made by an older release keeps storing every event whole, and gains the column when its
+    made by an older release goes on storing every event whole, and gains the column when its
     migration adds it. Its `name` and a deliverable one's delivery are never part of the
     payload."""
     columns = set(mapper.columns.keys())
@@ -136,6 +136,31 @@ def claim(table: Table, cls: type) -> None:
     held[cls.name] = cls  # type: ignore[attr-defined]
 
 
+def needs_columns(table: Table, cls: type) -> None:
+    """Refuses `cls` when a field it stores as a column of its event table
+    (`field(metadata={"column": True})`) has no column in `table`.
+
+        in      ShopComment, whose `internal` is a column; a table made without `internal`
+        out     ProgrammingError naming the field and the table
+
+    A field without its column rides in the payload, where no read filters: a filter on it is
+    dropped (`unknown_field`) and the read answers as if it were not there — the whole table.
+    It cannot work, so it is refused when the class is mapped, before any read. The module that
+    declares the field ships its columns (`comment_columns()`).
+    """
+    missing = [
+        one.name
+        for one in dataclasses.fields(cls)
+        if one.metadata.get("column") and one.name not in table.c
+    ]
+    if missing:
+        raise exceptions.ProgrammingError(
+            f"{cls.__name__} stores {', '.join(missing)} as columns of its event table and "
+            f'{table.name} has none: pass them to event_table("{table.name}", metadata, '
+            "*columns) — the module that declares them ships the columns"
+        )
+
+
 def map_new_event_classes() -> None:
     """Maps every subclass of a mapped base that is not mapped yet, parents before children.
 
@@ -152,6 +177,7 @@ def map_new_event_classes() -> None:
             cls = pending.pop(0)
             if not _is_mapped(cls):
                 claim(table, cls)
+                needs_columns(table, cls)
                 parent = next(one for one in cls.__mro__[1:] if _is_mapped(one))
                 mapper_registry.map_imperatively(
                     cls, inherits=parent, polymorphic_identity=cls.name

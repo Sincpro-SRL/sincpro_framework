@@ -892,6 +892,46 @@ class EntityReads[T](Feature):
         asked, _ = readable_criteria(entity, dto.criteria)
         return exported(self.reads_from(), entity, asked, dto.format)
 
+    def history_identity(self, entity: type, key: str, dto: Any) -> str:
+        """The identity a record's events name, for the key a caller sent.
+
+            history_identity(Issue, "0192…", dto)     ->  "0192…"   the key is the identity
+            history_identity(Account, "1.2.3", dto)   ->  the id of account 1.2.3, read first
+            history_identity(Issue, "  ", dto)        ->  raises ProgrammingError
+
+        1. A blank key is refused: it would read every event about no record.
+        2. The key itself when the key is the identity and no filter the execution applied
+           guards the history (`hides_history`); otherwise the identity of the record the key
+           finds within reach, in the trash too (`AggregateNotFound` when none) — a history never
+           tells what its record's reads hide. A record no longer stored is then read with that
+           filter off, or as the system.
+        """
+        if not key:
+            raise exceptions.ProgrammingError(
+                f"{type(dto).__name__} needs the {entity.__name__}'s key: a blank one would read "
+                "every event about no record"
+            )
+        if key_of(entity) == identity_name(
+            entity
+        ) and not DataFilterState.current().hides_history(entity):
+            return key
+        by_key: Expression = Condition(field=key_of(entity), value=key)
+        if issubclass(entity, ArchivableMixin):
+            live_or_trashed = Any_(
+                any=[
+                    Condition(field="archived_at", operator=Operator.IS_NULL, value=True),
+                    Condition(field="archived_at", operator=Operator.IS_NULL, value=False),
+                ]
+            )
+            by_key = All(all=[by_key, live_or_trashed])
+        found = self.reads_from().search(
+            entity,
+            Criteria(selection=by_key, pagination=Pagination(limit=1), count=CountMode.NONE),
+        )
+        if not found.items:
+            raise exceptions.AggregateNotFound(f"{entity.__name__} {key} does not exist")
+        return str(getattr(found.items[0], identity_name(entity)))
+
     def domain_events(self, dto: Any) -> Any:
         """The record's events, oldest first, each filtered by the record's type and identity.
 
@@ -903,51 +943,18 @@ class EntityReads[T](Feature):
 
         1. The event class is what the response holds (`events: list[ProjectEvent]`); one that
            is not a `DomainEvent` is refused.
-        2. A blank key is refused: it would read every event about no record.
-        3. The identity the events name: the key itself when the key is the identity and no
-           filter the execution applied guards the history (`hides_history`); otherwise the
-           identity of the record the key finds within reach, in the trash too
-           (`AggregateNotFound` when none) — a history never tells what its record's reads
-           hide. A record no longer stored is then read with that filter off, or as the system.
-        4. `entity_type` is the entity's own name and `entity_id` that identity, and `name` one
+        2. The identity the events name (`history_identity`): a blank key refused, a key that
+           is not the identity — or a history a filter guards — read within reach first.
+        3. `entity_type` is the entity's own name and `entity_id` that identity, and `name` one
            of `names` when any; the caller's criteria is laid over it — its `where` adds, its
            order and page replace.
-        5. Each event as the caller is told it (`told`): what it carries of a field of the
+        4. Each event as the caller is told it (`told`): what it carries of a field of the
            record the caller may not read left out.
         Final: the page, answered as the response declares it.
         """
         entity, response = declared_by(type(dto))
         events = events_of(response)
-        key = dto.id.strip()
-        if not key:
-            raise exceptions.ProgrammingError(
-                f"{type(dto).__name__} needs the {entity.__name__}'s key: a blank one would read "
-                "every event about no record"
-            )
-        identity = key
-        if key_of(entity) != identity_name(entity) or DataFilterState.current().hides_history(
-            entity
-        ):
-            by_key: Expression = Condition(field=key_of(entity), value=key)
-            if issubclass(entity, ArchivableMixin):
-                live_or_trashed = Any_(
-                    any=[
-                        Condition(field="archived_at", operator=Operator.IS_NULL, value=True),
-                        Condition(
-                            field="archived_at", operator=Operator.IS_NULL, value=False
-                        ),
-                    ]
-                )
-                by_key = All(all=[by_key, live_or_trashed])
-            found = self.reads_from().search(
-                entity,
-                Criteria(
-                    selection=by_key, pagination=Pagination(limit=1), count=CountMode.NONE
-                ),
-            )
-            if not found.items:
-                raise exceptions.AggregateNotFound(f"{entity.__name__} {key} does not exist")
-            identity = str(getattr(found.items[0], identity_name(entity)))
+        identity = self.history_identity(entity, dto.id.strip(), dto)
         where = subject(entity.__name__, identity)
         wanted: list[str] = [dto.names] if isinstance(dto.names, str) else list(dto.names)
         if wanted:

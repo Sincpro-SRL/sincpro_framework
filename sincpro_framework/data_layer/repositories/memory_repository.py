@@ -723,9 +723,10 @@ class MemoryRepository(
 
     def _filterable(self, aggregate: type) -> Meta:
         """What a filter may name: an event is read by its envelope — its name, its subject, its
-        flow, its delivery — as a context's event table holds them in columns; what a subclass
-        adds lives in the row's payload, so a filter on it is dropped as `unknown_field` here as
-        it is in SQL."""
+        flow, its delivery — and by every field an event class under it stores as a column
+        (`field(metadata={"column": True})`), as a context's event table holds them in columns;
+        what a subclass adds lives in the row's payload, so a filter on it is dropped as
+        `unknown_field` here as it is in SQL."""
         meta = self.definition(aggregate)
         if not (isinstance(aggregate, type) and issubclass(aggregate, DomainEvent)):
             return meta
@@ -734,10 +735,19 @@ class MemoryRepository(
         envelope_fields = {
             name: field for name, field in meta.fields.items() if name in columns
         }
-        # The delivery columns are the table's, so a base event class that is not deliverable
-        # itself is still filtered by them — which events went out, asked of the base class.
+        # The delivery columns and the declared ones are the table's, so a base event class
+        # that holds neither is still filtered by them — which events went out, which are a
+        # module's notes —, asked of the base class. An event without the field reads as empty.
         delivery = description_of(DeliverableEventMixin).fields
-        return meta.model_copy(update={"fields": {**delivery, **envelope_fields}})
+        declared: dict[str, Any] = {}
+        pending = [aggregate]
+        while pending:
+            kind = pending.pop()
+            pending.extend(kind.__subclasses__())
+            for one in dataclasses.fields(kind):
+                if one.metadata.get("column") and one.name not in declared:
+                    declared[one.name] = description_of(kind).fields[one.name]
+        return meta.model_copy(update={"fields": {**delivery, **declared, **envelope_fields}})
 
     def _rows(self, aggregate: type) -> list[Any]:
         """The records of `aggregate` — of every subclass too when it is a domain event, the way
