@@ -72,6 +72,11 @@ class OrderDiscussion(EntityDiscussion[Order]):
 
     def files_of(self, dto) -> list[StoredFile]:
         return [self.uploads.stored(name) for name in dto.files]   # the project's object storage
+
+    def discard_files(self, files, dto) -> None:      # the comment was not stored
+        for file in files:
+            for key in file.keys:
+                self.uploads.delete(key)
 ```
 
 ## Mistakes
@@ -84,6 +89,8 @@ class OrderDiscussion(EntityDiscussion[Order]):
   and filtered after is short and its cursor wrong.
 - **Expecting a field added to the command to vanish or to be ignored.** A field the project adds to its
   `PostComment` reaches the comment when the comment class declares it too (`comment_fields`).
+- **Storing uploads in `files_of` without `discard_files`.** A note refused, a message too long
+  or a save that failed leaves the files it took in storage; `discard_files` removes them.
 - **Expecting rules by default.** Notes and changes are open to whoever reads the record until
   the Feature overrides `reads_internal` / `writes_internal` / `may_amend`.
 - **A chat as a discussion.** A conversation under a channel, with participants and read
