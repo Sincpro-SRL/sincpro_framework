@@ -57,11 +57,14 @@ class ContextKey(StrEnum):
     ENTITY_DRAFT_CONTEXT = "SINCPRO_ENTITY_DRAFT_CONTEXT"
     """In the store, the namespace every draft is saved under, apart from everything else."""
     INTERACTION_CONTEXT = "SINCPRO_INTERACTION_CONTEXT"
-    """In the store, the namespace of a session a client drives — one entry per owner, class
-    and id. On the execution, `{"interaction", "id"}` while one of its operations runs."""
+    """In the store, the namespace of an interaction — one entry per owner, class and id. On the
+    execution, `{"interaction", "id"}` while one of its operations runs."""
     INTERACTION_PRESENCE = "SINCPRO_INTERACTION_PRESENCE"
-    """In the store, who is in a session, apart from the session's version: a heartbeat never
-    races a reserve."""
+    """In the store, who is in an interaction, apart from its version: a heartbeat never races
+    a write."""
+    INTERACTION_OWNERS = "SINCPRO_INTERACTION_OWNERS"
+    """In the store, every owner that started an interaction of a class — what a sweep of every
+    owner walks."""
     SKIP_CHECKS = "skip_checks"
     """Why the saves of this call skip the entities' `@check` rules — an import, a migration —
     as a sentence that is logged with who asked: `bus.context(skip_checks="legacy import")`.

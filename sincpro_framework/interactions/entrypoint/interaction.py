@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, cast
 
-from sincpro_framework.context import ContextKey, Owner
+from sincpro_framework.context import ContextKey, ContextStore, Owner, use_context
 from sincpro_framework.interactions.adapters.entries import InteractionEntries
 from sincpro_framework.interactions.domain import exceptions
 from sincpro_framework.interactions.domain.call import Call
@@ -25,6 +25,7 @@ from sincpro_framework.interactions.domain.calls import (
 from sincpro_framework.interactions.domain.declaration import (
     Concurrency,
     InteractionDeclaration,
+    Sweep,
     declaration_of,
 )
 from sincpro_framework.interactions.domain.step import StepKind
@@ -57,8 +58,9 @@ class Interaction(ApplicationService, Generic[StateT]):
 
     Each public method is an operation, `sales.ValidatePurchase` on the bus and
     `buyTicketInteraction.validate` on a generated client. `self.state` is the shared state:
-    change it, and the base stores it when the method returns. `start`, `read`, `heartbeat` and
-    `presence` are generated when the class does not write them (`BuyTicket.Start`, …).
+    change it, and the base stores it when the method returns. `start`, `read`, `heartbeat`,
+    `presence` and `list` are generated when the class does not write them (`BuyTicket.Start`,
+    …). A `start` that names an id opens it, or joins it when it is already open.
 
     What the class body may declare:
 
@@ -90,6 +92,7 @@ class Interaction(ApplicationService, Generic[StateT]):
     Read: ClassVar[type[InteractionQuery]]
     Heartbeat: ClassVar[type[HeartbeatCall]]
     Presence: ClassVar[type[InteractionQuery]]
+    List: ClassVar[type[DataTransferObject]]
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Read what the class declares (`declaration_of`) and publish the DTOs of the
@@ -104,15 +107,20 @@ class Interaction(ApplicationService, Generic[StateT]):
                 setattr(cls, step.member.title(), step.dto)
 
     @classmethod
-    def _entries(cls) -> InteractionEntries:
-        """The interactions of this class for the owner in play. Named by the bounded context
-        too, so `sales.Checkout` and `billing.Checkout` never share an entry."""
+    def _entries(cls, store: ContextStore | None = None) -> InteractionEntries:
+        """The interactions of this class for the owner in play, in `store` — else the one the
+        context uses. Named by the bounded context too, so `sales.Checkout` and
+        `billing.Checkout` never share an entry."""
         if not cls.bounded_context:
             raise exceptions.ProgrammingError(
                 f"{cls.__name__} is not registered on a bus: @bus.interaction"
             )
-        return InteractionEntries.of(
-            cls.declaration.owned_by, f"{cls.bounded_context}.{cls.__name__}"
+        context = use_context()
+        return InteractionEntries(
+            store or context.store_in_use(),
+            context,
+            cls.declaration.owned_by,
+            f"{cls.bounded_context}.{cls.__name__}",
         )
 
     def may_join(self, dto: DataTransferObject) -> bool:
@@ -190,22 +198,43 @@ class Interaction(ApplicationService, Generic[StateT]):
         return cast(StateT, cls.declaration.state.model_validate(stored.state))
 
     @classmethod
-    def sweep(cls, bus: "UseFramework", now: datetime | None = None) -> list[str]:
-        """Release every expired interaction of the owner in play, once, and answer their ids.
+    def sweep(
+        cls,
+        bus: "UseFramework",
+        now: datetime | None = None,
+        scope: Sweep = Sweep.EVERY_OWNER,
+    ) -> list[str]:
+        """Release every expired interaction once, and answer the ids released.
 
-        A cron opens the owner's context and sweeps: `release` runs on `bus` as a client's
-        would. A class with no `release` drops the entry. `now` is the clock to judge by.
+            BuyTicket.sweep(sales)                              a cron: every owner
+            BuyTicket.sweep(sales, scope=Sweep.OWNER_IN_PLAY)   inside one owner's context
+
+        Each `release` runs on `bus` as a client's would, inside its owner's context. A class
+        with no `release` drops the entry, and what was released before is dropped past its
+        deadline. `now` is the clock to judge by. Two sweeps at once may both call `release`:
+        what it gives back is a Feature's, and a Feature answers a repeat.
+
+        Every owner is every owner that started one since the owners index exists; a sweep of
+        `Sweep.OWNER_IN_PLAY` adds the owner in play to it, so a per-owner cron that ran before
+        brings its owners in.
         """
         release = cls.declaration.step_named("release")
+        moment = now or datetime.now(UTC)
 
-        def releasing(interaction_id: str, version: int) -> None:
-            if release is not None:
-                release_dto = cast(type[InteractionCommand], release.dto)
+        def releasing(owner: Mapping[str, Any], interaction_id: str, version: int) -> None:
+            if release is None:
+                return
+            release_dto = cast(type[InteractionCommand], release.dto)
+            with bus.context(owner):
                 bus(release_dto(id=interaction_id, version=version))
 
-        return sweeping.sweep(
-            cls.declaration, cls._entries(), releasing, now or datetime.now(UTC)
-        )
+        entries = cls._entries(bus.store())
+        if scope is Sweep.OWNER_IN_PLAY:
+            entries.register_owner()
+            return sweeping.sweep(
+                cls.declaration, entries, partial(releasing, entries.owner_values), moment
+            )
+        return sweeping.sweep_every_owner(cls.declaration, entries, releasing, moment)
 
     def execute(self, dto: DataTransferObject) -> DataTransferObject:
         """Run the operation `dto` names and answer what every client then sees: `id`,
@@ -214,9 +243,11 @@ class Interaction(ApplicationService, Generic[StateT]):
         step = declaration.step_of(dto)
         entries = type(self)._entries()
         perform = partial(self._perform, dto=dto)
-        if step.kind is StepKind.START:
-            return operations.start(declaration, entries, step, perform)
         joins = partial(self._joins, dto=dto)
+        if step.kind is StepKind.START:
+            return operations.start(declaration, entries, step, dto, perform, joins)
+        if step.kind is StepKind.LIST:
+            return operations.listing(declaration, entries, step, joins)
         if step.kind is StepKind.HEARTBEAT:
             return operations.heartbeat(
                 declaration, entries, step, cast(HeartbeatCall, dto), joins

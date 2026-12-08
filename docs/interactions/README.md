@@ -73,8 +73,11 @@ That is all of it:
   `InteractionQuery` only reads.
 - **`self.state` is the shared state.** Change it; when the method returns, the base stores it
   if it changed. A write that changes nothing stores nothing, and the version stays.
-- **`start`, `read`, `heartbeat` and `presence` are generated** when the class does not write
-  them: `BuyTicket.Start`, `BuyTicket.Read`, `BuyTicket.Heartbeat`, `BuyTicket.Presence`.
+- **`start`, `read`, `heartbeat`, `presence` and `list` are generated** when the class does not
+  write them: `BuyTicket.Start`, `BuyTicket.Read`, `BuyTicket.Heartbeat`, `BuyTicket.Presence`,
+  `BuyTicket.List`.
+- **Dependencies are injected** as in any ApplicationService: `self.prices`, typed by the
+  bounded context's base (section 5).
 - **The atomic work stays in Features**, through `self.feature_bus`. A seat two buyers want is
   the Feature's to refuse, not the interaction's.
 
@@ -100,12 +103,29 @@ let { id, version } = opened;                                    // keep both
 const quoted = await client.buyTicketInteraction.validate({ id, version, seats: ["a1"] });
 version = quoted.version;                                        // always the last one answered
 
-const seen = await client.buyTicketInteraction.read({ id });     // another device, same user
+const mine = await client.buyTicketInteraction.list({});         // another device finds it
+const seen = await client.buyTicketInteraction.read({ id: mine.items[0].id });
 await client.buyTicketInteraction.heartbeat({ id, client_id: "phone", says: "paying" });
 const here = await client.buyTicketInteraction.presence({ id }); // who is looking, and from where
 
 await client.buyTicketInteraction.release({ id, version });
 ```
+
+**Reaching one process by a shared name.** A `start` that sends its own `id` opens the
+interaction under it — or, when it is already open for that owner, joins it: `start` does not
+run again, `may_join` is asked, and the state is answered. Everybody who names
+`dues-2026-12` lands in the same one, with no id passed around:
+
+```ts
+const dues = await client.duesInteraction.start({ id: "dues-2026-12" });   // opens or joins
+```
+
+Two clients that start the same id at the same moment: one opens it, the other gets a 409 and
+its next `start` joins.
+
+**Finding what is open.** `list` answers the owner's open interactions — not expired, not
+released, those `may_join` lets the caller into —, the most recently written first, each with
+`id`, `version`, `state` and `expires_at`.
 
 Over REST each operation is one route (`POST /sales/buy-ticket-start`, `POST
 /sales/validate-purchase`, …); over JSON-RPC and MCP, one method or tool. The contract tells a
@@ -189,8 +209,12 @@ class BuyTicket(Interaction[PurchaseState]):
   once: after it, the interaction is read and never written, and a second `release` runs
   nothing. An interaction need not end at all.
 - **`expires`** — every write moves the deadline. Past it only `release` sees the interaction.
-  `BuyTicket.sweep(bus)`, called by a cron inside the owner's context, releases what expired
-  (or drops it, when the class has no `release`) and drops what was released before.
+  `BuyTicket.sweep(bus)`, from a cron with no user in play, gives back what **every owner**
+  holds — a user who never came back included: each `release` runs inside its owner's context.
+  A class without `release` has its expired entries dropped, and what was released before is
+  dropped past its deadline. `scope=Sweep.OWNER_IN_PLAY` sweeps only the owner the context
+  names (a cron per tenant) — and adds that owner to the index every-owner sweeps walk. Two sweeps at once may both call `release`: what it gives back is
+  a Feature's, and a Feature answers a repeat.
 - **`continue_with(dto)`** — after the state is stored (`self.save()`), run one more use case on
   the bus: a Feature, an ApplicationService, a `Pipeline` whose `run_id` the state keeps.
 - **`BuyTicket.state_of(id)`** — another use case of the context reads the state the clients
@@ -205,13 +229,14 @@ client's first call.
 **Write a generated operation yourself** to add to it: `def start(self, dto: StartRoom)` fills
 the first state; `def read(self, dto: ReadRoom)` answers a result of its own.
 
-**A bounded context's own base** keeps what all its interactions share, and stays generic:
+**A bounded context's own base** keeps what all its interactions share, stays generic, and
+types the context's dependencies, as its `Feature` and `ApplicationService` do:
 
 ```python
 StateT = TypeVar("StateT", bound=DataTransferObject)
 
 
-class SalesInteraction(Interaction[StateT], Generic[StateT]):
+class SalesInteraction(Interaction[StateT], SalesDependencies, Generic[StateT]):
     owned_by = Owner.BY_TENANT
 
     def may_join(self, dto) -> bool:
@@ -234,6 +259,10 @@ each call does to it, what is allowed when. The Features it calls stay small and
 (`KeyValueContexts` over Redis) it survives a restart and every replica reads the same one; in
 memory, it lives as long as the process. It is owned the way everything the
 context saves is owned — by the keys of the call, so one person never reads another's.
+
+**Nested documents outside the context's codec.** Presence and the owners index are the
+framework's own JSON, merged atomically in the store's key-value section: a context's codec
+carries one level of simple values, as a header does, and would drop them on Redis.
 
 **A version, not a lock.** Two clients never wait on each other; the one that wrote on what it
 had not seen is told so and calls again. Presence is a document apart, so saying "I am here"

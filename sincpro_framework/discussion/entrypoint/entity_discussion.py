@@ -28,13 +28,15 @@ does not run.
 
 What a project decides is a method it overrides: who reads notes (`reads_internal`), who writes
 them (`writes_internal`), who may change a comment (`may_amend`), the name a comment is signed
-with (`author_name`), and how the files a caller uploaded are taken (`files_of`). Each answer is
+with (`author_name`), the context's own fields of a comment (`comment_fields`), and how the files
+a caller uploaded are taken (`files_of`). Each answer is
 handed to the use case's service (`discussion.services`): this is the facade, it decides nothing.
 
 Each DTO base says what its operation is for the record in the contract (`entity_role`): the
 timeline a screen draws, the box that posts, the menu that amends.
 """
 
+import dataclasses
 from enum import StrEnum
 from functools import partial
 from typing import Any, ClassVar
@@ -211,6 +213,34 @@ class EntityDiscussion[T](EntityReads[T]):
             )
         return entity, response
 
+    def comment_fields(self, dto: Any) -> dict[str, Any]:
+        """The context's own fields of the comment, from the call: each field the project added
+        to its `PostComment` that its comment class declares too.
+
+            class ShopComment(CommentPosted, ShopEvent):
+                priority: str = ""
+
+            class CommandCommentOrder(PostComment[Order, ResponseShopComment]):
+                priority: str = ""
+
+            CommandCommentOrder(id="0192…", body="Urgent", priority="high")
+            ->  ShopComment(body="Urgent", priority="high", …)
+
+        Only the context's own fields its constructor takes: one of `CommentPosted`'s
+        (`author_name`, …) has its own source — `author_name(dto)`, the record, the content —,
+        and a field built after construction (`init=False`) is the event's. A project fills them
+        its own way — from the context, from the record — by overriding it.
+        """
+        entity, _ = self.discussed(dto)
+        framework = {field.name for field in dataclasses.fields(CommentPosted)}
+        own = {
+            field.name
+            for field in dataclasses.fields(entity.comment_event)
+            if field.init and field.name not in framework
+        }
+        added = set(type(dto).model_fields) - set(PostComment.model_fields)
+        return {name: getattr(dto, name) for name in sorted(added & own)}
+
     def discussed_record(self, dto: Any) -> tuple[type, Any]:
         """The response, and the record `dto.id` names within the caller's reach — who cannot
         read a record cannot write on it.
@@ -257,6 +287,7 @@ class EntityDiscussion[T](EntityReads[T]):
             self.author_name(dto),
             self.reads_internal(dto),
             self.writes_internal(dto),
+            self.comment_fields(dto),
         )
         return self.answered(response, posted, dto)
 

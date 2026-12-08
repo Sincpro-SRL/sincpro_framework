@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from sincpro_framework.interactions.domain.calls import InteractionAnswer
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 
@@ -24,6 +23,8 @@ class StepKind(StrEnum):
     """Says a client is here. Stored apart, never moves the version."""
     PRESENCE = "presence"
     """Who is still here."""
+    LIST = "list"
+    """The owner's open interactions of the class."""
 
 
 @dataclass(frozen=True)
@@ -35,7 +36,8 @@ class Step:
     kind: StepKind
     dto: type[DataTransferObject]
     method: Callable[..., Any] | None
-    answer: type[InteractionAnswer]
+    answer: type[DataTransferObject]
+    """An `InteractionAnswer` — an `InteractionListing` for the generated `list`."""
 
     @property
     def writes(self) -> bool:
