@@ -59,6 +59,7 @@ def timeline_page(
     events: type,
     notes: Not | None,
     asked: Criteria,
+    facts: bool = True,
 ) -> tuple[Any, Criteria]:
     """One page of the record's timeline, and the criteria it was read with.
 
@@ -66,8 +67,9 @@ def timeline_page(
             ->  (EntityCollection([ShopComment(pinned=True, …), OrderOpened(…)], cursor=…), …)
 
     1. The record's events by its type and identity, without the amendments (by the wire names
-       of the classes under `events`) and without `notes` when given; newest first. `asked` is
-       laid over it — its filter adds, its order and page replace.
+       of the classes under `events`), without `notes` when given, and its comments alone
+       without `facts`; newest first. `asked` is laid over it — its filter adds, its order and
+       page replace.
     2. The amendments of the comments on the page, in one read, folded onto each.
     Final: each entry as the caller is told it (`told`) — a field of the record it may not read
        left out.
@@ -80,6 +82,12 @@ def timeline_page(
         )
     if notes is not None:
         parts.append(notes)
+    if not facts:
+        parts.append(
+            Condition(
+                field="name", operator=Operator.IN, value=wire_names(CommentPosted, events)
+            )
+        )
     criteria = Criteria(selection=All(all=parts), order=Sort.parse("-id")).replaced_by(asked)
     page = repository.search(events, criteria)
     shown = [one.id for one in page.items if isinstance(one, CommentPosted)]

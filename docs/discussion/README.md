@@ -154,6 +154,9 @@ The original row stays: an audit reads what was said first and every change afte
 2. One more read, `target_id IN (the comments on the page)`, for their amendments, folded onto
    each.
 
+`facts=False` pages the comments alone — a conversation that draws the record's history apart
+still gets full pages, filtered in the first read, never after it.
+
 Two reads per page, the first page or the thousandth, whatever the table holds: the cursor of an
 answer, sent back in the criteria, is the page before it. The caller's criteria is laid over the
 timeline's — its filter adds, its order and page replace.

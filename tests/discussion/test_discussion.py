@@ -519,6 +519,29 @@ def test_the_timeline_pages_newest_first_and_its_cursor_goes_back_in_time():
     assert seen == sorted(seen, reverse=True)
 
 
+def test_a_timeline_without_facts_pages_the_comments_alone():
+    bus, repository = shop()
+    order = an_open_order(repository)
+    for body in ("one", "two", "three"):
+        post(bus, order, body=body)
+
+    page = bus(
+        QueryOrderTimeline(
+            id=order.id,
+            facts=False,
+            criteria=Criteria(pagination=Pagination(limit=2)),
+        ),
+        ResponseShopTimeline,
+    )
+
+    assert [one.body for one in page.events if isinstance(one, ShopComment)] == [
+        "three",
+        "two",
+    ]
+    assert len(page.events) == 2
+    assert {type(one) for one in timeline(bus, order)} >= {ShopComment, OrderOpened}
+
+
 def test_an_append_only_discussion_refuses_amendments():
     bus, repository = shop()
     receipt = Receipt()
