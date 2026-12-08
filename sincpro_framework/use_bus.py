@@ -52,6 +52,7 @@ from .context.entrypoint.bus_store import BusStoreMixin
 from .data_layer.caching.entrypoint.bus_caching import BusCachingMixin
 from .dependencies import DependencyLocator, TDeps
 from .error_handler import BusErrorHandlersMixin
+from .interactions.registration import prepare
 from .observability import Observability
 from .observability.correlation import declare_metric_labels
 from .observability.mixins.bus_observability import BusObservabilityMixin
@@ -319,10 +320,8 @@ class UseFramework(
 
         The base adds `start`, `read`, `heartbeat` and `presence` when the class did not.
         Registered after the bus was built, it answers from the next execution. The DTOs are
-        prepared once; a `fresh()` bus registers those same ones. The sessions module loads
-        here, when a context asks for one — not when the bus is imported.
+        prepared once; a `fresh()` bus registers those same ones.
         """
-        from sincpro_framework.interactions.registration import prepare
 
         def decorator(decorated: ioc.T) -> ioc.T:
             prepare(decorated)

@@ -4,10 +4,9 @@
 
     from sincpro_framework.ddd.entity import Entity, AuditedMixin
 
-One import for the whole story; `entity.py`, `mixins/audited.py` and `mixins/archivable.py`
-are how it is organized underneath, not something a caller needs to know.
-What an aggregate records — `DomainEvent`, and `ChangeTrackingMixin` with its `EntityUpdated` —
-is
+One import for the whole story; `entity.py`, `mixins/audited.py` and `mixins/archivable.py` are
+how it is organized underneath, not something a caller needs to know. What an aggregate records
+— `DomainEvent`, and `ChangeTrackingMixin` with its `EntityUpdated` — is
 `sincpro_framework.ddd.events`, which builds on this package and never the other way round.
 """
 

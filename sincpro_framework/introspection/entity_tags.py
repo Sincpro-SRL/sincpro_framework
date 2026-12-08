@@ -32,13 +32,12 @@ from enum import StrEnum
 from weakref import WeakKeyDictionary
 
 from sincpro_framework import exceptions
-from sincpro_framework.ddd.editing.edits import (
-    Archive,
-    Delete,
-    Edit,
-    Purge,
-    Restore,
+from sincpro_framework.ddd.discussion.entity_discussion import (
+    AmendComment,
+    PostComment,
+    Timeline,
 )
+from sincpro_framework.ddd.editing.edits import Archive, Delete, Edit, Purge, Restore
 from sincpro_framework.ddd.entity.entity import Entity
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.reads.reads import (
@@ -61,10 +60,9 @@ class Role(StrEnum):
     """What an operation is for the entity it belongs to — what a client builds a screen from
     without being told a route: the list is its `search`, the record its `get`, the form its
     `edit` and `preview`, the button that removes it its `delete` — or its `archive` to a trash,
-    `restore` from it and `purge` of it —,     the history its `events`, the conversation its
-    `conversation`, one message its `get_message`, the message it appends its `post_message`,
-    the download of all of it its
-    `export`, the other buttons its `command`s."""
+    `restore` from it and `purge` of it —, the history its `events`, its discussion its `timeline`
+    with the box that `post_comment`s and the menu that `amend_comment`s, the download of all of
+    it its `export`, the other buttons its `command`s."""
 
     GET = "get"
     GET_MANY = "get_many"
@@ -78,20 +76,10 @@ class Role(StrEnum):
     RESTORE = "restore"
     PURGE = "purge"
     EXPORT = "export"
-    CONVERSATION = "conversation"
-    GET_MESSAGE = "get_message"
-    POST_MESSAGE = "post_message"
+    TIMELINE = "timeline"
+    POST_COMMENT = "post_comment"
+    AMEND_COMMENT = "amend_comment"
     COMMAND = "command"
-
-
-_MODULE_ROLES: list[tuple[type, Role]] = []
-"""Roles a module registered. Matched before `_ROLES`, so a door that extends a core DTO —
-a conversation extends the history — keeps its own role."""
-
-
-def register_role(dto: type, role: Role) -> None:
-    """A module's DTO takes `role`. The core does not import the module to learn the class."""
-    _MODULE_ROLES.append((dto, role))
 
 
 _ROLES: tuple[tuple[type, Role], ...] = (
@@ -107,8 +95,12 @@ _ROLES: tuple[tuple[type, Role], ...] = (
     (Restore, Role.RESTORE),
     (Purge, Role.PURGE),
     (Export, Role.EXPORT),
+    (Timeline, Role.TIMELINE),
+    (PostComment, Role.POST_COMMENT),
+    (AmendComment, Role.AMEND_COMMENT),
 )
-"""Each core DTO of one entity and the role it gives. None descends from another."""
+"""Each framework DTO of one entity and the role it gives — none of them descends from
+another, so the order never decides."""
 
 
 def role_of(dto: type) -> Role:
@@ -125,7 +117,7 @@ def role_of(dto: type) -> Role:
     Final: `command` for a DTO that descends from none: every write with an intent, every
     query of the context's own.
     """
-    for framework, role in (*_MODULE_ROLES, *_ROLES):
+    for framework, role in _ROLES:
         if isinstance(dto, type) and issubclass(dto, framework):
             return role
     return Role.COMMAND
@@ -143,6 +135,7 @@ def only_reads(dto: type) -> bool:
         only_reads(QueryPreviewIssue)   ->  True    # PreviewEntity: computes a form, stores nothing
         only_reads(CommandEditIssue)    ->  False   # Edit: stores a draft, or the record
         only_reads(CommandDeleteIssue)  ->  False   # Delete: removes the record
+        only_reads(CommandCommentIssue) ->  False   # PostComment: stores a comment
         only_reads(CommandMoveIssue)    ->  False   # a command of the context's own
 
     Context: what every wire publishes as a read and the metamodel's `query` say — one rule.
@@ -153,7 +146,8 @@ def only_reads(dto: type) -> bool:
         Role.ARCHIVE,
         Role.RESTORE,
         Role.PURGE,
-        Role.POST_MESSAGE,
+        Role.POST_COMMENT,
+        Role.AMEND_COMMENT,
         Role.COMMAND,
     )
 

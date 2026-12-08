@@ -38,6 +38,16 @@ from sincpro_framework.ddd.criteria import (
     Today,
     expression_of,
 )
+from sincpro_framework.ddd.discussion import (
+    AmendComment,
+    Amendment,
+    CommentAmended,
+    CommentPosted,
+    DiscussionMixin,
+    EntityDiscussion,
+    PostComment,
+    Timeline,
+)
 from sincpro_framework.ddd.editing.editing import apply_values, recompute
 from sincpro_framework.ddd.editing.edits import (
     Archive,
@@ -100,6 +110,7 @@ from sincpro_framework.ddd.events import (
 )
 from sincpro_framework.ddd.exceptions import (
     AggregateNotFound,
+    CommentRefused,
     ConstraintViolation,
     CurrencyMismatch,
     DomainError,
@@ -121,6 +132,7 @@ from sincpro_framework.ddd.importing import (
     ImportUpload,
     ResponseImport,
 )
+from sincpro_framework.ddd.messages import BodyFormat, MessageContent
 from sincpro_framework.ddd.money import Currency, ExchangeRate, Money
 from sincpro_framework.ddd.multi_currency import MultiCurrency
 from sincpro_framework.ddd.multi_language import MultiLanguage
@@ -311,4 +323,15 @@ __all__ = [
     "violations_of",
     "recompute",
     "utc_now",
+    "AmendComment",
+    "Amendment",
+    "BodyFormat",
+    "CommentAmended",
+    "CommentPosted",
+    "CommentRefused",
+    "DiscussionMixin",
+    "EntityDiscussion",
+    "MessageContent",
+    "PostComment",
+    "Timeline",
 ]

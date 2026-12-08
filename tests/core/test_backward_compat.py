@@ -71,9 +71,6 @@ assert asyncio.run(bus.get_async_bus()(CommandGreet(name="bo"), ResponseGreeting
 new_layers = ("sincpro_framework.ddd", "sincpro_framework.data_layer.orm", "sincpro_framework.event_driven")
 loaded = sorted(name for name in sys.modules if name.startswith(new_layers))
 assert loaded == [], f"the classic path imported the new layers: {loaded}"
-optional = ("sincpro_framework.conversations", "sincpro_framework.interactions")
-loaded_optional = sorted(name for name in sys.modules if name.startswith(optional))
-assert loaded_optional == [], f"the classic path imported an optional module: {loaded_optional}"
 assert "sqlalchemy" not in {name.split(".")[0] for name, module in sys.modules.items() if module}
 
 import sincpro_framework.ddd  # noqa: E402  the vocabulary is there when asked for

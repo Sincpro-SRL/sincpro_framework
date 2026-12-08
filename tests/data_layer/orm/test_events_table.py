@@ -10,10 +10,10 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import Column, Integer
+from sqlalchemy import Boolean, Column, Integer, MetaData, Text, event
 from sqlalchemy.orm import registry
 
-from sincpro_framework.conversations import Message, message_columns
+from sincpro_framework import UseFramework
 from sincpro_framework.data_layer.orm import (
     Repository,
     map_aggregates,
@@ -22,12 +22,21 @@ from sincpro_framework.data_layer.orm import (
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.ddd import (
+    AmendComment,
+    Amendment,
+    CommentAmended,
+    CommentPosted,
     Condition,
     Criteria,
     DeliverableEventMixin,
+    DiscussionMixin,
     DomainEvent,
     Entity,
+    EntityDiscussion,
     EventSourcedMixin,
+    PostComment,
+    ResponsePaginatedQuery,
+    Timeline,
     exceptions,
 )
 from sincpro_framework.ddd.criteria import (
@@ -39,6 +48,7 @@ from sincpro_framework.event_driven import (
     ForwardingHook,
     Publisher,
 )
+from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 from .engines import fresh
 
@@ -88,20 +98,30 @@ class Wallet(EventSourcedMixin, Entity):
         self.happened(Deposited(amount=amount))
 
 
-kept = registry()
-bill_table = entity_table("et_bill", kept.metadata, Column("total", Integer, nullable=False))
-ledger_events = template_table.event_table(
-    "et_ledger_events", kept.metadata, *message_columns()
-)
-map_aggregates(kept, {Bill: bill_table})
-map_events(kept, LedgerEvent, ledger_events)
+@dataclass(kw_only=True)
+class LedgerComment(CommentPosted, LedgerEvent):
+    name = "tests.ledger.v1.comment"
 
 
 @dataclass(kw_only=True)
-class Noted(Message, LedgerEvent):
-    """A message on the ledger's event table. Declared once, like `Reopened`."""
+class LedgerCommentAmended(CommentAmended, LedgerEvent):
+    name = "tests.ledger.v1.comment_amended"
 
-    name = "tests.ledger.v1.noted"
+
+@dataclass
+class Desk(DiscussionMixin, Entity):
+    comment_event = LedgerComment
+    amendment_event = LedgerCommentAmended
+
+
+kept = registry()
+bill_table = entity_table("et_bill", kept.metadata, Column("total", Integer, nullable=False))
+desk_table = entity_table("et_desk", kept.metadata)
+ledger_events = template_table.event_table(
+    "et_ledger_events", kept.metadata, *template_table.comment_columns()
+)
+map_aggregates(kept, {Bill: bill_table, Desk: desk_table})
+map_events(kept, LedgerEvent, ledger_events)
 
 
 @dataclass(kw_only=True)
@@ -326,59 +346,6 @@ def test_an_event_sourced_entity_is_rebuilt_from_its_events(repository):
     assert repository.get(Wallet, "nobody") is None
 
 
-def test_a_note_is_a_column_a_page_can_leave_out(repository: Repository):
-    """`internal` filters in the database: the page does not read the note to drop it."""
-    repository.save(
-        [
-            Noted(body="paid", entity_type="Bill", entity_id="B-1"),
-            Noted(body="margin", entity_type="Bill", entity_id="B-1", internal=True),
-        ]
-    )
-
-    found = repository.search(
-        Noted, Criteria(selection=Condition(field="internal", value=False))
-    )
-
-    assert [one.body for one in found.items] == ["paid"]
-
-
-def test_a_file_and_a_reply_are_columns_a_page_can_filter(repository: Repository):
-    """`has_attachments` and `reply_to` filter in the database, on the record's rows."""
-    repository.save(
-        [
-            Noted(body="paid", entity_type="Bill", entity_id="B-1"),
-            Noted(
-                body="proof",
-                entity_type="Bill",
-                entity_id="B-1",
-                has_attachments=True,
-                reply_to="parent",
-            ),
-        ]
-    )
-
-    files = repository.search(
-        Noted, Criteria(selection=Condition(field="has_attachments", value=True))
-    )
-    replies = repository.search(
-        Noted, Criteria(selection=Condition(field="reply_to", value="parent"))
-    )
-
-    assert [one.body for one in files.items] == ["proof"]
-    assert [one.body for one in replies.items] == ["proof"]
-
-
-def test_internal_is_a_column_of_the_event_table():
-    from sqlalchemy import Boolean, MetaData, Text
-
-    table = template_table.event_table("et_notes_template", MetaData(), *message_columns())
-
-    assert isinstance(table.c.internal.type, Boolean)
-    assert isinstance(table.c.has_attachments.type, Boolean)
-    assert isinstance(table.c.reply_to.type, Text)
-    assert "internal" not in template_table.event_table("et_plain", MetaData()).c
-
-
 def test_two_writers_of_one_event_sourced_entity_do_not_both_win(repository):
     wallet = Wallet(id="W-1")
     wallet.deposit(10)
@@ -391,3 +358,121 @@ def test_two_writers_of_one_event_sourced_entity_do_not_both_win(repository):
     with pytest.raises(exceptions.StaleAggregate):
         repository.save(second)
     assert repository.get(Wallet, "W-1").balance == 11
+
+
+# ── a record's discussion ───────────────────────────────────────────────────────────────
+
+
+class ResponseDeskComment(DataTransferObject):
+    comment: LedgerComment
+
+
+class ResponseDeskTimeline(ResponsePaginatedQuery):
+    events: list[LedgerEvent]
+
+
+class CommandCommentDesk(PostComment[Desk, ResponseDeskComment]):
+    pass
+
+
+class CommandAmendDeskComment(AmendComment[Desk, ResponseDeskComment]):
+    pass
+
+
+class QueryDeskTimeline(Timeline[Desk, ResponseDeskTimeline]):
+    pass
+
+
+def a_desk_bus(repository: Repository) -> UseFramework:
+    bus = UseFramework("ledger", log_after_execution=False)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature([CommandCommentDesk, CommandAmendDeskComment, QueryDeskTimeline])
+    class DeskDiscussion(EntityDiscussion[Desk]):
+        def reads_internal(self, dto) -> bool:
+            return bool(self.context.get("staff"))
+
+    return bus
+
+
+def test_a_comment_s_columns_are_a_note_flag_and_the_comment_an_amendment_names():
+    columns = {one.name: one for one in template_table.comment_columns()}
+
+    assert isinstance(columns["internal"].type, Boolean)
+    assert isinstance(columns["target_id"].type, Text) and columns["target_id"].index
+
+
+def test_a_comment_mapped_to_a_table_without_its_columns_is_refused():
+    @dataclass(kw_only=True)
+    class OtherEvent(DomainEvent):
+        name = "tests.other.v1.event"
+
+    @dataclass(kw_only=True)
+    class OtherComment(CommentPosted, OtherEvent):
+        name = "tests.other.v1.comment"
+
+    elsewhere = registry(metadata=MetaData())
+    table = template_table.event_table("et_other_events", elsewhere.metadata)
+
+    with pytest.raises(exceptions.ProgrammingError, match="comment_columns"):
+        map_events(elsewhere, OtherEvent, table)
+
+
+def test_a_timeline_filters_notes_in_the_database_and_folds_amendments_in_one_more_read(
+    engine_url,
+):
+    repository = Repository(fresh(engine_url, kept.metadata))
+    bus = a_desk_bus(repository)
+    desk = Desk()
+    closed = desk.record(DayClosed(closed_by="ana"))  # a fact: no `internal`, always shown
+    repository.save(desk)
+    a_paid_bill(repository, 10)  # another record's facts stay out
+    with bus.context({"user_id": "ana", "staff": True}):
+        public = bus(
+            CommandCommentDesk(id=desk.id, body="Ready"), ResponseDeskComment
+        ).comment
+        note = bus(
+            CommandCommentDesk(id=desk.id, body="Slow", internal=True), ResponseDeskComment
+        ).comment
+        for amendment in (
+            CommandAmendDeskComment(
+                id=desk.id,
+                comment_id=public.id,
+                amendment=Amendment.EDITED,
+                body="Ready at 9",
+            ),
+            CommandAmendDeskComment(
+                id=desk.id, comment_id=public.id, amendment=Amendment.PINNED
+            ),
+            CommandAmendDeskComment(
+                id=desk.id, comment_id=public.id, amendment=Amendment.REACTED, emoji="👍"
+            ),
+        ):
+            bus(amendment, ResponseDeskComment)
+
+    statements: list[str] = []
+
+    def record(connection, cursor, statement, parameters, context, many) -> None:
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(statement)
+
+    event.listen(repository.database.engine, "before_cursor_execute", record)
+    try:
+        answer = bus(QueryDeskTimeline(id=desk.id), ResponseDeskTimeline)
+    finally:
+        event.remove(repository.database.engine, "before_cursor_execute", record)
+
+    assert [one.id for one in answer.events] == [public.id, closed.id]
+    shown = answer.events[0]
+    assert isinstance(shown, LedgerComment)
+    assert (shown.body, shown.pinned, [one.emoji for one in shown.reactions]) == (
+        "Ready at 9",
+        True,
+        ["👍"],
+    )
+    assert shown.edited_at is not None
+    rows_read = [one for one in statements if "SELECT DISTINCT" not in one]
+    assert len(rows_read) == 2  # the page, then the amendments of the comments on it
+    with bus.context({"staff": True}):
+        staff = bus(QueryDeskTimeline(id=desk.id), ResponseDeskTimeline)
+    assert [one.id for one in staff.events] == [note.id, public.id, closed.id]

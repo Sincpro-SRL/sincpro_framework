@@ -5,12 +5,14 @@
 
 A domain event is an entity: its envelope is columns, what each class adds is `payload`.
 `event_columns()` is the envelope alone, for an event mapped to a table of its own.
+`comment_columns()` is what a context whose records hold a discussion adds to its table.
 """
 
 from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     Column,
     DateTime,
     Index,
@@ -39,10 +41,6 @@ def event_table(name: str, metadata: MetaData, *columns: Any) -> Table:
                 UNIQUE (entity_type, entity_id, entity_version)    two writers of one entity: one wins
                 INDEX (name, id) · INDEX (entity_type, entity_id, id)
 
-    The entity index is a page of one record: its rows, oldest first. A module that filters a
-    field of its own passes the columns here (`event_table(name, metadata, *message_columns())`);
-    the envelope does not grow them.
-
     The fact never changes after the insert; only the delivery columns of a deliverable event
     do, stamped by the repository that published it on commit.
 
@@ -50,6 +48,7 @@ def event_table(name: str, metadata: MetaData, *columns: Any) -> Table:
     wants as a column rather than inside `payload`, so a read can filter by it:
 
         event_table("billing_events", metadata, *tenant_columns())
+        event_table("shop_events", metadata, *comment_columns())    its records are discussed
     """
     moment = DateTime(timezone=True)
     return Table(
@@ -103,4 +102,25 @@ def event_columns() -> list[Column]:
         Column("correlation_id", Text),
         Column("causation_id", Text),
         Column("entity_version", Integer),
+    ]
+
+
+def comment_columns() -> list[Column]:
+    """What a record's discussion filters in the database, beside the envelope.
+
+        out     internal BOOLEAN — a note; empty on every other event
+                target_id TEXT, indexed — the comment an amendment changes; empty on every
+                other event
+
+        event_table("shop_events", metadata, *comment_columns())
+
+    A timeline leaves the notes out for a reader who does not read them, and never shows an
+    amendment as an entry: both are conditions on these columns, so a page is one read of the
+    record's index, and the amendments of the comments on it one read of `target_id`'s. A
+    context that maps a `CommentPosted` or a `CommentAmended` to a table without them is refused
+    when it is mapped — a note filtered in the payload would be a note any reader is shown.
+    """
+    return [
+        Column("internal", Boolean),
+        Column("target_id", Text, index=True),
     ]

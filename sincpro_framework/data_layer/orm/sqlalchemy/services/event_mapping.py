@@ -32,6 +32,11 @@ from sqlalchemy.exc import NoInspectionAvailable
 from sqlalchemy.orm import registry
 
 from sincpro_framework.data_layer import exceptions
+from sincpro_framework.ddd.discussion.comment import (
+    DISCUSSION_FIELDS,
+    CommentAmended,
+    CommentPosted,
+)
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.entity.utils.annotations import own_annotations
 from sincpro_framework.ddd.events import DomainEvent
@@ -136,6 +141,28 @@ def claim(table: Table, cls: type) -> None:
     held[cls.name] = cls  # type: ignore[attr-defined]
 
 
+def needs_columns(table: Table, cls: type) -> None:
+    """Refuses `cls` when it is a comment or an amendment and `table` lacks the columns a
+    discussion filters by.
+
+        in      ShopComment, a table made with event_table(name, metadata)
+        out     ProgrammingError: pass *comment_columns() to event_table
+
+    Without them `internal` and `target_id` would ride in the payload, where no read filters:
+    a timeline would show every note to every reader. Refused when the class is mapped, before
+    any read can.
+    """
+    if not issubclass(cls, (CommentPosted, CommentAmended)):
+        return
+    missing = sorted(DISCUSSION_FIELDS - set(table.c.keys()))
+    if missing:
+        raise exceptions.ProgrammingError(
+            f"{cls.__name__} is a comment of a record's discussion and the event table "
+            f"{table.name} has no {', '.join(missing)}: build it with "
+            f'event_table("{table.name}", metadata, *comment_columns())'
+        )
+
+
 def map_new_event_classes() -> None:
     """Maps every subclass of a mapped base that is not mapped yet, parents before children.
 
@@ -152,6 +179,7 @@ def map_new_event_classes() -> None:
             cls = pending.pop(0)
             if not _is_mapped(cls):
                 claim(table, cls)
+                needs_columns(table, cls)
                 parent = next(one for one in cls.__mro__[1:] if _is_mapped(one))
                 mapper_registry.map_imperatively(
                     cls, inherits=parent, polymorphic_identity=cls.name

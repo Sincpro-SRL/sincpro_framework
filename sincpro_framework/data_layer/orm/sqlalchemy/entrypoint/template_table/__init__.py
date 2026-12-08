@@ -3,7 +3,8 @@
     entity.py          entity_table, entity_columns         every Entity
     audit.py           audit_columns                        AuditedMixin
     archive.py         archive_columns                      ArchivableMixin
-    events.py          event_table, event_columns           the context's domain events
+    events.py          event_table, event_columns,          the context's domain events, and
+                       comment_columns                      the discussion of its records
     external_keys.py   external_key_table                   the names other systems give records
     numbering.py       numbering_table                      gapless numbers
     idempotency.py     idempotency_table                    a write run exactly once
@@ -36,6 +37,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table.entit
     entity_table,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table.events import (
+    comment_columns,
     event_columns,
     event_table,
 )
@@ -69,6 +71,7 @@ __all__ = [
     "api_key_table",
     "archive_columns",
     "audit_columns",
+    "comment_columns",
     "entitlement_table",
     "entity_columns",
     "entity_table",

@@ -1,0 +1,71 @@
+"""What a message says, wherever it is said: on a record (`sincpro_framework.ddd.discussion`) or,
+later, in a chat. One shape, so a screen draws both with the same pieces.
+
+    content.py      MessageContent — the text in a `BodyFormat`, the files, the cards, the mentions
+    blocks.py       the cards a message shows, told apart by `kind`: a record, buttons, fields,
+                    an approval, a voice note, a video, a meeting, a link, a template, the
+                    project's own
+"""
+
+from sincpro_framework.ddd.messages.blocks import (
+    ActionEmphasis,
+    ActionsBlock,
+    ApprovalBlock,
+    ApprovalState,
+    AudioBlock,
+    Block,
+    BlockAction,
+    BlockField,
+    BlockKind,
+    BlockStatus,
+    ButtonKind,
+    CustomBlock,
+    EventBlock,
+    EventResponse,
+    EventState,
+    FieldsBlock,
+    LinkBlock,
+    MediaKind,
+    RecordBlock,
+    TemplateBlock,
+    TemplateButton,
+    TemplateList,
+    TemplateMedia,
+    TemplateRow,
+    TemplateSection,
+    TranscriptSource,
+    VideoBlock,
+)
+from sincpro_framework.ddd.messages.content import BodyFormat, MessageContent
+
+__all__ = [
+    "ActionEmphasis",
+    "ActionsBlock",
+    "ApprovalBlock",
+    "ApprovalState",
+    "AudioBlock",
+    "Block",
+    "BlockAction",
+    "BlockField",
+    "BlockKind",
+    "BlockStatus",
+    "BodyFormat",
+    "ButtonKind",
+    "CustomBlock",
+    "EventBlock",
+    "EventResponse",
+    "EventState",
+    "FieldsBlock",
+    "LinkBlock",
+    "MediaKind",
+    "MessageContent",
+    "RecordBlock",
+    "TemplateBlock",
+    "TemplateButton",
+    "TemplateList",
+    "TemplateMedia",
+    "TemplateRow",
+    "TemplateSection",
+    "TranscriptSource",
+    "VideoBlock",
+]

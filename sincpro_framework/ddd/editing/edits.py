@@ -759,8 +759,7 @@ class EntityEdits[T](EntityReads[T]):
 
     def execute(self, dto: Any) -> Any:
         """An `Edit` is edited, a `Delete` deleted, an `Archive` archived, a `Restore` restored
-        and a `Purge` purged; every other DTO is a read `EntityReads` answers. A conversation
-        is `Chatter`, which inherits this and answers it itself."""
+        and a `Purge` purged; every other DTO is a read `EntityReads` answers."""
         match dto:
             case Edit():
                 return self.edit(dto)
