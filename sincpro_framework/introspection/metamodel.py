@@ -70,6 +70,7 @@ from sincpro_framework.ddd.events.domain_event import DomainEvent
 from sincpro_framework.ddd.metamodel import contract_of
 from sincpro_framework.ddd.metamodel.services.contract import entities_in
 from sincpro_framework.ddd.reads.reads import events_of, named_in_type, parquet_written
+from sincpro_framework.interactions.registration import classes_of
 from sincpro_framework.introspection.entity_tags import Role, only_reads
 from sincpro_framework.introspection.operations import OperationDescription, operations_of
 from sincpro_framework.introspection.schemas import adapter
@@ -250,6 +251,39 @@ def _targets(operation: OperationDescription) -> dict[str, str]:
     return targets
 
 
+def _interactions(context: str, operations: dict[str, Any]) -> dict[str, Any]:
+    """The sessions this context publishes, keyed by class name — omitted when it has none.
+
+    Each one carries the state the client reads, the transitions the class declared (release
+    stays callable from every status either way), how long an entry lasts, and the operation
+    identities. A class registered on another bus is not here.
+    """
+    names = {
+        operation["interaction"]
+        for operation in operations.values()
+        if operation.get("interaction")
+    }
+    section: dict[str, Any] = {}
+    for cls in classes_of(context):
+        if cls.__name__ not in names:
+            continue
+        transitions = getattr(cls, "transitions", None)
+        expires = getattr(cls, "expires", None)
+        section[cls.__name__] = {
+            "state": cls._interaction_state.__name__,
+            "transitions": {
+                status: sorted(allowed) for status, allowed in (transitions or {}).items()
+            },
+            "expires": None if expires is None else f"PT{int(expires.total_seconds())}S",
+            "operations": sorted(
+                identity
+                for identity, operation in operations.items()
+                if operation.get("interaction") == cls.__name__
+            ),
+        }
+    return section
+
+
 def _operation(
     operation: OperationDescription,
     reached: Collection[type],
@@ -305,6 +339,11 @@ def _operation(
         "description": operation.description,
         "input": taken,
         "output": answered,
+        **(
+            {"interaction": operation.interaction, "member": operation.member}
+            if operation.interaction
+            else {}
+        ),
     }
 
 
@@ -555,20 +594,24 @@ def metamodel_of(
         ),
         inline={(name, "event") for name in told},
     )
+    written_operations = {
+        identity: _operation(
+            operation,
+            reaches[identity],
+            shapes[(identity, "input")],
+            shapes[(identity, "output")],
+        )
+        for identity, operation in chosen.items()
+    }
     content = {
         "bounded_context": bus.name,
         "models": models,
-        "operations": {
-            identity: _operation(
-                operation,
-                reaches[identity],
-                shapes[(identity, "input")],
-                shapes[(identity, "output")],
-            )
-            for identity, operation in chosen.items()
-        },
+        "operations": written_operations,
         "$defs": definitions,
     }
+    sessions = _interactions(bus.name, written_operations)
+    if sessions:
+        content["interactions"] = sessions
     if events is not False:
         content["events"] = {
             name: _event(event, shapes[(name, "event")], bases, handled)

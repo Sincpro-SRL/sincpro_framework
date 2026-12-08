@@ -130,6 +130,9 @@ def _resolve_response(feature_or_app_type: type, dto_type: type) -> Any | None:
     4. Final: None. An undeclared response publishes no result schema, instead of
        a wrong one.
     """
+    answers = getattr(feature_or_app_type, "_interaction_answers", None)
+    if isinstance(answers, dict) and dto_type in answers:
+        return answers[dto_type]
     named = named_in_type(dto_type)
     if named is not None and named[1] is type(None):
         return type(None)
