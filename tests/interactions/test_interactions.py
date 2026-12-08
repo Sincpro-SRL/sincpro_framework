@@ -16,8 +16,11 @@ from sincpro_framework.context import InMemoryContexts
 from sincpro_framework.context.domain.exceptions import EntryConflict
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.exceptions import ClientError, ProgrammingError
-from sincpro_framework.interactions import Interaction, InteractionCommand
-from sincpro_framework.interactions.interaction import InteractionNotFound
+from sincpro_framework.interactions import (
+    Interaction,
+    InteractionCommand,
+    InteractionNotFound,
+)
 from sincpro_framework.introspection.metamodel import metamodel_of
 
 ANA = {"user_id": "ana"}
@@ -424,3 +427,24 @@ def test_two_contexts_with_the_same_class_name_do_not_share_the_entry():
     assert _call(billing, ANA, billing_session.Read(id=other.id)).id == other.id
     with pytest.raises(InteractionNotFound):
         _call(billing, ANA, billing_session.Read(id=opened.id))
+
+
+def test_a_class_belongs_to_one_context_and_a_heartbeat_names_the_client():
+    """The class attribute is one context. A heartbeat that names no client is refused
+    when the class is registered, not later with a missing attribute."""
+    sales = _bus("sales-owned")
+    billing = _bus("billing-owned")
+
+    @sales.interaction
+    class Desk(Interaction[PurchaseState]):
+        """One context's desk."""
+
+    with pytest.raises(ProgrammingError, match="sales-owned"):
+        billing.interaction(Desk)
+
+    with pytest.raises(ProgrammingError, match="HeartbeatCall"):
+
+        @sales.interaction
+        class Pulse(Interaction[PurchaseState]):
+            def heartbeat(self, dto: InteractionCommand) -> None:
+                """A heartbeat that forgot the client."""

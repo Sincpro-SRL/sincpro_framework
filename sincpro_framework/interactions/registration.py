@@ -106,6 +106,11 @@ def _dto_of(cls: type, name: str, hints: dict[str, Any], kind: str) -> type:
                 "a read must not be published as a write"
             )
         return dto
+    if kind == "heartbeat" and not issubclass(dto, HeartbeatCall):
+        raise ProgrammingError(
+            f"{cls.__name__}.{name} takes {dto.__name__}, which does not extend "
+            "HeartbeatCall: a heartbeat names the client and a short says"
+        )
     if not issubclass(dto, InteractionCommand):
         raise ProgrammingError(
             f"{cls.__name__}.{name} takes {dto.__name__}, which does not extend "

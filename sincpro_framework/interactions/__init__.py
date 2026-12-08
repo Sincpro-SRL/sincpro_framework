@@ -22,6 +22,6 @@ not, unless `owned_by` is `()` or the keys an API puts on the context (`("api_ke
 """
 
 from sincpro_framework.interactions.command import InteractionCommand
-from sincpro_framework.interactions.interaction import Interaction
+from sincpro_framework.interactions.interaction import Interaction, InteractionNotFound
 
-__all__ = ["Interaction", "InteractionCommand"]
+__all__ = ["Interaction", "InteractionCommand", "InteractionNotFound"]

@@ -30,6 +30,9 @@ if TYPE_CHECKING:
 
 StateT = TypeVar("StateT", bound=DataTransferObject)
 
+# A presence token. A sentence belongs in the session's state, not in `says`.
+SAYS_MAX = 80
+
 _running: ContextVar["_Call | None"] = ContextVar("sincpro_interaction_call", default=None)
 
 
@@ -42,14 +45,12 @@ def _version_of(dto: DataTransferObject) -> int | None:
     )
 
 
-def _client_of(dto: DataTransferObject) -> str:
-    """The client a heartbeat names."""
-    if isinstance(dto, HeartbeatCall):
-        return dto.client_id
-    client_id = getattr(dto, "client_id", None)
-    if isinstance(client_id, str) and client_id:
-        return client_id
-    raise ClientError("client_id is the device this heartbeat is from")
+def _id_of(dto: DataTransferObject) -> str:
+    """The session the call names. `start` is the only call without one."""
+    session_id = dto.id if isinstance(dto, (InteractionCommand, InteractionQuery)) else None
+    if not session_id:
+        raise ClientError("id is the session start returned")
+    return session_id
 
 
 def _dump(state: DataTransferObject) -> dict[str, Any]:
@@ -159,7 +160,7 @@ class Interaction(ApplicationService, Generic[StateT]):
             _session_of(type(self)),
             call.session_id,
             {
-                "state": call.state.model_dump(mode="json"),
+                "state": _dump(call.state),
                 "expires_at": expires_at,
                 "released": released,
             },
@@ -190,9 +191,7 @@ class Interaction(ApplicationService, Generic[StateT]):
 
     def _loaded(self, dto: DataTransferObject, step: str, allow_expired: bool) -> _Call:
         """The entry `dto.id` names, for this owner. Another owner's id is not found."""
-        session_id = getattr(dto, "id", None)
-        if not session_id:
-            raise ClientError("id is the session start returned")
+        session_id = _id_of(dto)
         now = datetime.now(UTC)
         entry = self._sessions().read(_session_of(type(self)), session_id)
         if entry is None or (
@@ -230,11 +229,11 @@ class Interaction(ApplicationService, Generic[StateT]):
             raise ClientError(
                 "version is the one this client read: send it back with the call"
             )
+        if version is not None and version != call.version:
+            raise self._conflict(call, version)
         token = _running.set(call)
         try:
             self._note(call.session_id)
-            if version is not None and version != call.version:
-                raise self._conflict(call, version)
             result = step.function(self, dto) if step.function is not None else None
             changed = _dump(call.state) != call.saved_dump
             marking = step.name == "release" and not call.persisted
@@ -251,20 +250,24 @@ class Interaction(ApplicationService, Generic[StateT]):
 
     def _heartbeat(self, dto: DataTransferObject, step: Step) -> DataTransferObject:
         """One client is here. The session's version does not move."""
+        if not isinstance(dto, HeartbeatCall):
+            raise ProgrammingError(
+                f"{type(dto).__name__} is not a HeartbeatCall: a heartbeat names the client"
+            )
         call = self._loaded(dto, "heartbeat", allow_expired=False)
-        says = getattr(dto, "says", "") or ""
+        says = dto.says
         allowed = type(self).says
         if allowed is not None and says not in allowed:
             raise DomainError(
                 f"{type(self).__name__} allows {sorted(allowed)}; it was told {says!r}"
             )
-        if len(says) > 80:
+        if len(says) > SAYS_MAX:
             raise ClientError("says is a short token, not a document")
         sessions = self._sessions()
         sessions.heartbeat(
             _session_of(type(self)),
             call.session_id,
-            _client_of(dto),
+            dto.client_id,
             str(sessions.context.get("user_id") or ""),
             says,
             datetime.now(UTC),

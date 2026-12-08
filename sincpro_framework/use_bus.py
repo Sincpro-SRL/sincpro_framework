@@ -325,6 +325,12 @@ class UseFramework(
 
         def decorator(decorated: ioc.T) -> ioc.T:
             prepare(decorated)
+            previous = getattr(decorated, "_interaction_context", None)
+            if isinstance(previous, str) and previous != self.name:
+                raise exceptions.ProgrammingError(
+                    f"{decorated.__name__} is registered on {previous}. An interaction "
+                    "belongs to one context; the other context gets its own class."
+                )
             decorated._interaction_context = self.name  # type: ignore[attr-defined]
             dtos = list(decorated._interaction_by_dto)  # type: ignore[attr-defined]
             register = ioc.inject_app_service_to_bus(
