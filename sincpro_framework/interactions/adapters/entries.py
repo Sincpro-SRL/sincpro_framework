@@ -6,11 +6,17 @@
 
 The owner is `Owner.of` over the keys the class names: empty is everybody's. Presence is a
 document apart, merged by each heartbeat, so a client saying it is here never moves the version
-another client is writing over. The owners document is merged too, the first time an owner
-starts one: a sweep walks it to give back what every owner holds, without a user in play.
+another client is writing over. The owners document is merged too, before an owner's first
+interaction is stored: a sweep walks it to give back what every owner holds, without a user in
+play.
+
+Presence and owners are the framework's own documents, nested: they are JSON in the store's
+key-value section (`key_value_store()`), merged atomically, never through the context's codec —
+which carries one level of simple values, as a header does.
 """
 
-from collections.abc import Mapping, Sequence
+import json
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,8 +27,9 @@ from sincpro_framework.context import (
     ContextStore,
     Entry,
     Owner,
-    use_context,
 )
+from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions.domain.calls import ClientPresent
 
 
@@ -39,6 +46,41 @@ class StoredInteraction:
     def expired(self, now: datetime) -> bool:
         """Whether its deadline has passed. One without a deadline never expires."""
         return self.expires_at is not None and self.expires_at <= now
+
+
+def _merged(
+    store: KeyValueStore,
+    key: str,
+    changing: Callable[[dict[str, Any]], dict[str, Any]],
+    ttl: timedelta | None = None,
+) -> dict[str, Any]:
+    """`changing` applied to the JSON document under `key` and written over exactly what was
+    read — every replica races safely.
+
+    1. The document read back — `{}` when there is none.
+    2. Unchanged: nothing to write.
+    3. Written with the store's atomic `add` when it was not there, its `replace` otherwise;
+       another writer in between → back to 1.
+    Final: the changed document. A store that cannot compare before it writes has it written
+    as `set` does — best effort.
+    """
+    while True:
+        data = store.get(key)
+        held = {} if data is None else json.loads(data)
+        changed = changing(dict(held))
+        encoded = json.dumps(changed, separators=(",", ":")).encode()
+        if encoded == data:
+            return changed
+        if data is None:
+            written = store.add(key, encoded, ttl)
+        else:
+            try:
+                written = store.replace(key, data, encoded, ttl)
+            except ProgrammingError:
+                store.set(key, encoded, ttl)
+                return changed
+        if written:
+            return changed
 
 
 def _stored(entry: Entry) -> StoredInteraction:
@@ -64,8 +106,11 @@ class InteractionEntries:
         self.context = context
         self.name = name
         self.owner = Owner.of(context, by)
-        self.owner_values = {str(key): context.get(key) for key in by}
-        """What the context says of each key of the owner — how a sweep opens its context."""
+        self.owner_values = {
+            str(key): context.get(key) for key in by if context.get(key) is not None
+        }
+        """What the context says of each key of the owner — how a sweep opens a context the
+        bus accepted. A key the context did not say stays absent: the owner is the same."""
         self.owners_key = f"{ContextKey.INTERACTION_OWNERS}:{quote(name, safe='')}"
         self.folder = f"{ContextKey.INTERACTION_CONTEXT}:{self.owner}:{quote(name, safe='')}"
         self.presence_folder = (
@@ -81,6 +126,16 @@ class InteractionEntries:
         entry = self.store.get_entry(self.key(interaction_id))
         return None if entry is None else _stored(entry)
 
+    def register_owner(self) -> None:
+        """This owner in the owners document, before its first interaction is stored: an owner
+        with none yet costs a sweep one empty listing; an interaction no sweep finds would hold
+        what it holds forever."""
+        _merged(
+            self.store.key_value_store(),
+            self.owners_key,
+            lambda held: {**held, self.owner: self.owner_values},
+        )
+
     def save(
         self,
         interaction_id: str,
@@ -91,6 +146,8 @@ class InteractionEntries:
     ) -> int:
         """Store the state over `expected` — `0` creates it — and answer the new version. A
         version that moved raises `EntryConflict`."""
+        if expected == 0:
+            self.register_owner()
         entry = self.store.save_entry(
             self.key(interaction_id),
             {
@@ -100,13 +157,6 @@ class InteractionEntries:
             },
             expected,
         )
-        if expected == 0:
-            self.store.change(
-                self.owners_key,
-                lambda held: {
-                    "owners": {**(held.get("owners") or {}), self.owner: self.owner_values}
-                },
-            )
         return entry.version
 
     def delete(self, interaction_id: str) -> None:
@@ -126,47 +176,38 @@ class InteractionEntries:
     def owners(self) -> list[dict[str, Any]]:
         """What the context said of the owner keys, for every owner that started an
         interaction of this class."""
-        held = self.store.load(self.owners_key) or {}
-        return list((held.get("owners") or {}).values())
+        data = self.store.key_value_store().get(self.owners_key)
+        return [] if data is None else list(json.loads(data).values())
 
     def heartbeat(self, interaction_id: str, present: ClientPresent, ttl: timedelta) -> None:
         """Merge one client into who is here, and drop every client quiet for longer than
         `ttl`. The interaction's entry is not touched."""
 
         def merging(held: dict[str, Any]) -> dict[str, Any]:
-            clients = {
-                **(held.get("clients") or {}),
-                present.client_id: present.model_dump(mode="json"),
-            }
+            clients = {**held, present.client_id: present.model_dump(mode="json")}
             return {
-                "clients": {
-                    client_id: values
-                    for client_id, values in clients.items()
-                    if present.at - datetime.fromisoformat(values["at"]) <= ttl
-                }
+                client_id: values
+                for client_id, values in clients.items()
+                if present.at - datetime.fromisoformat(values["at"]) <= ttl
             }
 
-        self.store.change(f"{self.presence_folder}:{quote(interaction_id, safe='')}", merging)
+        _merged(
+            self.store.key_value_store(),
+            f"{self.presence_folder}:{quote(interaction_id, safe='')}",
+            merging,
+            max(ttl, timedelta(0)) + timedelta(minutes=1),
+        )
 
     def present(
         self, interaction_id: str, now: datetime, ttl: timedelta
     ) -> list[ClientPresent]:
         """The clients that beat within `ttl` of `now`, the longest here first."""
-        held = (
-            self.store.load(f"{self.presence_folder}:{quote(interaction_id, safe='')}") or {}
+        data = self.store.key_value_store().get(
+            f"{self.presence_folder}:{quote(interaction_id, safe='')}"
         )
-        clients = [
-            ClientPresent.model_validate(values)
-            for values in (held.get("clients") or {}).values()
-        ]
+        held = {} if data is None else json.loads(data)
+        clients = [ClientPresent.model_validate(values) for values in held.values()]
         return sorted(
             (client for client in clients if now - client.at <= ttl),
             key=lambda client: client.at,
         )
-
-    @classmethod
-    def of(cls, by: Sequence[str], name: str) -> "InteractionEntries":
-        """The interactions `name` of whoever is in play, over the keys `by`, in the store the
-        context uses."""
-        context = use_context()
-        return cls(context.store_in_use(), context, by, name)

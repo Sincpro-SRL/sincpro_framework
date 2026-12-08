@@ -226,13 +226,20 @@ class EntityDiscussion[T](EntityReads[T]):
             CommandCommentOrder(id="0192…", body="Urgent", priority="high")
             ->  ShopComment(body="Urgent", priority="high", …)
 
-        A project fills them its own way — from the context, from the record — by overriding
-        it.
+        Only the context's own fields its constructor takes: one of `CommentPosted`'s
+        (`author_name`, …) has its own source — `author_name(dto)`, the record, the content —,
+        and a field built after construction (`init=False`) is the event's. A project fills them
+        its own way — from the context, from the record — by overriding it.
         """
         entity, _ = self.discussed(dto)
-        declared = {field.name for field in dataclasses.fields(entity.comment_event)}
+        framework = {field.name for field in dataclasses.fields(CommentPosted)}
+        own = {
+            field.name
+            for field in dataclasses.fields(entity.comment_event)
+            if field.init and field.name not in framework
+        }
         added = set(type(dto).model_fields) - set(PostComment.model_fields)
-        return {name: getattr(dto, name) for name in sorted(added & declared)}
+        return {name: getattr(dto, name) for name in sorted(added & own)}
 
     def discussed_record(self, dto: Any) -> tuple[type, Any]:
         """The response, and the record `dto.id` names within the caller's reach — who cannot

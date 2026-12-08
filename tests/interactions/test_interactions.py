@@ -8,14 +8,15 @@ Feature, not a shared state.
 """
 
 from datetime import UTC, datetime, timedelta
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Required, TypedDict, TypeVar
 
 import pytest
 from pydantic import Field
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import ContextKey, InMemoryContexts, Owner
+from sincpro_framework.context import ContextKey, InMemoryContexts, KeyValueContexts, Owner
 from sincpro_framework.context.domain.exceptions import EntryConflict
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.exceptions import ClientError, ProgrammingError
 from sincpro_framework.interactions import (
@@ -820,3 +821,47 @@ def test_an_interaction_reads_the_dependencies_of_its_bounded_context():
         sales, ANA, ValidatePurchase(id=opened.id, version=opened.version, seats=["a", "b"])
     )
     assert (quoted.result, quoted.state.total) == (30, 30)
+
+
+class ShopContext(TypedDict, total=False):
+    """A bus that types its context: a tenant always, a user when there is one."""
+
+    tenant_id: Required[str]
+    user_id: str
+
+
+def test_on_a_shared_key_value_store_presence_list_and_a_sweep_of_every_owner_work():
+    """`KeyValueContexts` — what Redis is — writes a context through its codec, one level of
+    simple values. Presence and the owners index are nested: they live as JSON in the store's
+    key-value section, so a heartbeat is seen and a cron sweeps every owner. A typed context
+    with a required tenant never sees a key the start did not have, nor an empty scope."""
+    sales = UseFramework("tickets-kv", log_after_execution=False)
+    sales.store_context_in(KeyValueContexts(InMemoryKeyValue()))
+    sales.context_schema(ShopContext)
+    ana = {"tenant_id": "acme", "user_id": "ana"}
+    luis = {"tenant_id": "acme", "user_id": "luis"}
+
+    class HoldState(DataTransferObject):
+        status: str = "new"
+        released_by: str = ""
+
+    @sales.interaction
+    class SeatHold(Interaction[HoldState]):
+        expires = timedelta(seconds=30)
+
+        def release(self, dto: ReleasePurchase) -> None:
+            self.state.status = "released"
+            self.state.released_by = str(self.context.get(ContextKey.USER_ID))
+
+    opened = _call(sales, ana, SeatHold.Start())
+    other = _call(sales, luis, SeatHold.Start())
+    _call(sales, ana, SeatHold.Heartbeat(id=opened.id, client_id="phone", says="paying"))
+    here = _call(sales, ana, SeatHold.Presence(id=opened.id))
+    assert [(one.client_id, one.says) for one in here.result] == [("phone", "paying")]
+    assert [item.id for item in _call(sales, ana, SeatHold.List()).items] == [opened.id]
+
+    later = datetime.now(UTC) + timedelta(minutes=5)
+    assert sorted(SeatHold.sweep(sales, now=later)) == sorted([opened.id, other.id])
+    with sales.context(luis):
+        released = SeatHold.state_of(other.id)
+    assert released is not None and released.released_by == "luis"

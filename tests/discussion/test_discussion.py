@@ -124,6 +124,8 @@ class CommandCommentOrder(PostComment[Order, ResponseShopComment]):
     """A field of the context's own comment: it reaches the comment."""
     channel: str = ""
     """A field the comment does not declare: the project's, never stored on it."""
+    author_name: str = ""
+    """One of `CommentPosted`'s own: signed by `author_name(dto)`, never twice."""
 
 
 class CommandAmendOrderComment(AmendComment[Order, ResponseShopComment]):
@@ -257,11 +259,15 @@ def test_the_explicit_way_records_on_the_record_and_its_save_stores_each_comment
 
 def test_the_context_s_own_fields_reach_the_comment_through_the_bus():
     """A field the project adds to its `PostComment` and to its comment class is stored; one
-    the comment does not declare stays the call's."""
+    the comment does not declare stays the call's; one of `CommentPosted`'s own keeps its own
+    source — the signature is `author_name(dto)`, not what the call says."""
     bus, repository = shop()
     order = an_open_order(repository)
-    posted = post(bus, order, body="Urgent", priority="high", channel="whatsapp")
+    posted = post(
+        bus, order, body="Urgent", priority="high", channel="whatsapp", author_name="Mallory"
+    )
     assert posted.priority == "high"
+    assert posted.author_name == "Ana"
     assert not hasattr(posted, "channel")
     assert timeline(bus, order)[0].priority == "high"  # type: ignore[attr-defined]
 

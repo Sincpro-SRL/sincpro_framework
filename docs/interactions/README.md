@@ -213,7 +213,7 @@ class BuyTicket(Interaction[PurchaseState]):
   holds — a user who never came back included: each `release` runs inside its owner's context.
   A class without `release` has its expired entries dropped, and what was released before is
   dropped past its deadline. `scope=Sweep.OWNER_IN_PLAY` sweeps only the owner the context
-  names (a cron per tenant). Two sweeps at once may both call `release`: what it gives back is
+  names (a cron per tenant) — and adds that owner to the index every-owner sweeps walk. Two sweeps at once may both call `release`: what it gives back is
   a Feature's, and a Feature answers a repeat.
 - **`continue_with(dto)`** — after the state is stored (`self.save()`), run one more use case on
   the bus: a Feature, an ApplicationService, a `Pipeline` whose `run_id` the state keeps.
@@ -259,6 +259,10 @@ each call does to it, what is allowed when. The Features it calls stay small and
 (`KeyValueContexts` over Redis) it survives a restart and every replica reads the same one; in
 memory, it lives as long as the process. It is owned the way everything the
 context saves is owned — by the keys of the call, so one person never reads another's.
+
+**Nested documents outside the context's codec.** Presence and the owners index are the
+framework's own JSON, merged atomically in the store's key-value section: a context's codec
+carries one level of simple values, as a header does, and would drop them on Redis.
 
 **A version, not a lock.** Two clients never wait on each other; the one that wrote on what it
 had not seen is told so and calls again. Presence is a document apart, so saying "I am here"

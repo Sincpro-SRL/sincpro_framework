@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, cast
 
-from sincpro_framework.context import ContextKey, Owner
+from sincpro_framework.context import ContextKey, ContextStore, Owner, use_context
 from sincpro_framework.interactions.adapters.entries import InteractionEntries
 from sincpro_framework.interactions.domain import exceptions
 from sincpro_framework.interactions.domain.call import Call
@@ -107,15 +107,20 @@ class Interaction(ApplicationService, Generic[StateT]):
                 setattr(cls, step.member.title(), step.dto)
 
     @classmethod
-    def _entries(cls) -> InteractionEntries:
-        """The interactions of this class for the owner in play. Named by the bounded context
-        too, so `sales.Checkout` and `billing.Checkout` never share an entry."""
+    def _entries(cls, store: ContextStore | None = None) -> InteractionEntries:
+        """The interactions of this class for the owner in play, in `store` — else the one the
+        context uses. Named by the bounded context too, so `sales.Checkout` and
+        `billing.Checkout` never share an entry."""
         if not cls.bounded_context:
             raise exceptions.ProgrammingError(
                 f"{cls.__name__} is not registered on a bus: @bus.interaction"
             )
-        return InteractionEntries.of(
-            cls.declaration.owned_by, f"{cls.bounded_context}.{cls.__name__}"
+        context = use_context()
+        return InteractionEntries(
+            store or context.store_in_use(),
+            context,
+            cls.declaration.owned_by,
+            f"{cls.bounded_context}.{cls.__name__}",
         )
 
     def may_join(self, dto: DataTransferObject) -> bool:
@@ -208,6 +213,10 @@ class Interaction(ApplicationService, Generic[StateT]):
         with no `release` drops the entry, and what was released before is dropped past its
         deadline. `now` is the clock to judge by. Two sweeps at once may both call `release`:
         what it gives back is a Feature's, and a Feature answers a repeat.
+
+        Every owner is every owner that started one since the owners index exists; a sweep of
+        `Sweep.OWNER_IN_PLAY` adds the owner in play to it, so a per-owner cron that ran before
+        brings its owners in.
         """
         release = cls.declaration.step_named("release")
         moment = now or datetime.now(UTC)
@@ -219,9 +228,9 @@ class Interaction(ApplicationService, Generic[StateT]):
             with bus.context(owner):
                 bus(release_dto(id=interaction_id, version=version))
 
-        with bus.context():
-            entries = cls._entries()
+        entries = cls._entries(bus.store())
         if scope is Sweep.OWNER_IN_PLAY:
+            entries.register_owner()
             return sweeping.sweep(
                 cls.declaration, entries, partial(releasing, entries.owner_values), moment
             )
