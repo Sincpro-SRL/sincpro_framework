@@ -448,3 +448,68 @@ def test_a_class_belongs_to_one_context_and_a_heartbeat_names_the_client():
         class Pulse(Interaction[PurchaseState]):
             def heartbeat(self, dto: InteractionCommand) -> None:
                 """A heartbeat that forgot the client."""
+
+
+def test_an_expired_session_answers_only_release():
+    """Past `expires`, a read and a heartbeat do not see the entry. `release` still does."""
+    sales = _bus("tickets-expired")
+
+    @sales.interaction
+    class SeatHold(Interaction[PurchaseState]):
+        expires = timedelta(seconds=-1)
+
+        def release(self, dto: ReleasePurchase) -> None:
+            self.state.status = "released"
+
+    opened = _call(sales, ANA, SeatHold.Start())
+    with pytest.raises(InteractionNotFound):
+        _call(sales, ANA, SeatHold.Read(id=opened.id))
+    with pytest.raises(InteractionNotFound):
+        _call(sales, ANA, SeatHold.Heartbeat(id=opened.id, client_id="phone"))
+    left = _call(sales, ANA, ReleasePurchase(id=opened.id, version=opened.version))
+    assert left.state.status == "released"
+
+
+def test_writing_the_same_state_again_does_not_move_the_version():
+    """A retry of the same write leaves the version the other device already read."""
+    sales = _bus("tickets-same")
+
+    @sales.interaction
+    class Note(Interaction[PurchaseState]):
+        def write(self, dto: ValidatePurchase) -> None:
+            self.state.seats = list(dto.seats)
+
+        def _aside(self, dto: ValidatePurchase) -> None:
+            """A helper. Not an operation."""
+
+    opened = _call(sales, ANA, Note.Start())
+    once = _call(
+        sales, ANA, ValidatePurchase(id=opened.id, version=opened.version, seats=["a"])
+    )
+    twice = _call(
+        sales, ANA, ValidatePurchase(id=opened.id, version=once.version, seats=["a"])
+    )
+    assert twice.version == once.version
+    assert twice.state.seats == ["a"]
+    names = metamodel_of(sales, events=False)["operations"]
+    assert "tickets-same.ValidatePurchase" in names
+    assert not any(name.endswith("Aside") or ".aside" in name for name in names)
+
+
+def test_a_fresh_generation_still_reads_the_open_session():
+    """`fresh()` is the next generation. The session stays in the store it already used."""
+    sales = _bus("tickets-fresh")
+
+    @sales.interaction
+    class Note(Interaction[PurchaseState]):
+        def write(self, dto: ValidatePurchase) -> None:
+            self.state.seats = list(dto.seats)
+
+    opened = _call(sales, ANA, Note.Start())
+    written = _call(
+        sales, ANA, ValidatePurchase(id=opened.id, version=opened.version, seats=["a"])
+    )
+    generation = sales.fresh()
+    seen = _call(generation, ANA, Note.Read(id=opened.id))
+    assert seen.version == written.version
+    assert seen.state.seats == ["a"]
