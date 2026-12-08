@@ -140,7 +140,9 @@ class Timeline[T, R: ResponsePaginatedQuery](Query):
         QueryOrderTimeline(id="0192…", criteria=Criteria(pagination=Pagination(
             limit=50, strategy=Cursor(token=answer.cursor))))                the fifty before
 
-    A caller's criteria narrows it — only comments (`name`), a period (`created_at`) — and its
+        QueryOrderTimeline(id="0192…", facts=False)                      the comments alone
+
+    A caller's criteria narrows it — a period (`created_at`), one author (`actor`) — and its
     order and page replace the default; it never leaves the record.
     """
 
@@ -148,6 +150,9 @@ class Timeline[T, R: ResponsePaginatedQuery](Query):
 
     id: str
     """The record's key (`DEFAULT_GET_ID`)."""
+    facts: bool = True
+    """With the record's facts; `False`: its comments alone — a conversation that draws the
+    history apart, still a page of the size asked."""
 
 
 class EntityDiscussion[T](EntityReads[T]):
@@ -197,6 +202,17 @@ class EntityDiscussion[T](EntityReads[T]):
                 "taken: override files_of(dto) to return their StoredFile"
             )
         return []
+
+    def discard_files(self, files: list[StoredFile], dto: Any) -> None:
+        """The files `files_of` took for a comment or an edit that was then not stored — a note
+        refused, a message that says too much, a save that failed. Nothing, unless the project
+        says otherwise; a project that stores uploads in `files_of` removes them here:
+
+            def discard_files(self, files, dto) -> None:
+                for file in files:
+                    for key in file.keys:
+                        self.storage.delete(key)
+        """
 
     def discussed(self, dto: Any) -> tuple[type, type]:
         """The entity and the response `dto` names, the entity refused when it holds no
@@ -269,50 +285,63 @@ class EntityDiscussion[T](EntityReads[T]):
         return response(comment=comment)
 
     def post_comment(self, dto: Any) -> Any:
-        """The comment stored on the record, the record left as it was (`posting.post`)."""
+        """The comment stored on the record, the record left as it was (`posting.post`); the
+        files it took discarded (`discard_files`) when it is not stored."""
         response, record = self.discussed_record(dto)
-        content = MessageContent(
-            body=dto.body,
-            format=dto.format,
-            files=self.files_of(dto),
-            blocks=list(dto.blocks),
-            mentions=list(dto.mentions),
-        )
-        posted = posting.post(
-            self.reads_from(),
-            record,
-            content,
-            dto.internal,
-            dto.reply_to,
-            self.author_name(dto),
-            self.reads_internal(dto),
-            self.writes_internal(dto),
-            self.comment_fields(dto),
-        )
+        files = self.files_of(dto)
+        try:
+            content = MessageContent(
+                body=dto.body,
+                format=dto.format,
+                files=files,
+                blocks=list(dto.blocks),
+                mentions=list(dto.mentions),
+            )
+            posted = posting.post(
+                self.reads_from(),
+                record,
+                content,
+                dto.internal,
+                dto.reply_to,
+                self.author_name(dto),
+                self.reads_internal(dto),
+                self.writes_internal(dto),
+                self.comment_fields(dto),
+            )
+        except Exception:
+            if files:
+                self.discard_files(files, dto)
+            raise
         return self.answered(response, posted, dto)
 
     def amend_comment(self, dto: Any) -> Any:
         """The change stored, and the comment answered as it left it (`amending.amend`); an
-        edit's files taken, no other change's."""
+        edit's files taken, no other change's — and discarded when the change is not stored.
+        """
         response, record = self.discussed_record(dto)
-        edited = dto.amendment is Amendment.EDITED
-        content = MessageContent(
-            body=dto.body,
-            format=dto.format,
-            files=self.files_of(dto) if edited else [],
-            blocks=list(dto.blocks),
-            mentions=list(dto.mentions),
-        )
-        amended = amending.amend(
-            self.reads_from(),
-            record,
-            dto.comment_id,
-            dto.amendment,
-            content,
-            dto.emoji,
-            self.reads_internal(dto),
-            partial(self.may_amend, dto=dto),
-        )
+        files = self.files_of(dto) if dto.amendment is Amendment.EDITED else []
+        try:
+            content = MessageContent(
+                body=dto.body,
+                format=dto.format,
+                files=files,
+                blocks=list(dto.blocks),
+                mentions=list(dto.mentions),
+            )
+            amended = amending.amend(
+                self.reads_from(),
+                record,
+                dto.comment_id,
+                dto.amendment,
+                content,
+                dto.emoji,
+                self.reads_internal(dto),
+                partial(self.may_amend, dto=dto),
+            )
+        except Exception:
+            if files:
+                self.discard_files(files, dto)
+            raise
         return self.answered(response, amended, dto)
 
     def domain_events(self, dto: Any) -> Any:
@@ -338,7 +367,7 @@ class EntityDiscussion[T](EntityReads[T]):
         identity = self.history_identity(entity, dto.id.strip(), dto)
         notes = None if self.reads_internal(dto) else notes_left_out(events)
         page, criteria = timeline_page(
-            self.reads_from(), entity, identity, events, notes, dto.criteria
+            self.reads_from(), entity, identity, events, notes, dto.criteria, dto.facts
         )
         return response.of(page, criteria)
 

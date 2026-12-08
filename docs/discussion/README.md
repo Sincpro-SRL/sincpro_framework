@@ -154,6 +154,9 @@ The original row stays: an audit reads what was said first and every change afte
 2. One more read, `target_id IN (the comments on the page)`, for their amendments, folded onto
    each.
 
+`facts=False` pages the comments alone — a conversation that draws the record's history apart
+still gets full pages, filtered in the first read, never after it.
+
 Two reads per page, the first page or the thousandth, whatever the table holds: the cursor of an
 answer, sent back in the criteria, is the page before it. The caller's criteria is laid over the
 timeline's — its filter adds, its order and page replace.
@@ -170,6 +173,7 @@ Each decision is a method of `EntityDiscussion` it overrides:
 | `author_name(dto)` | `""` | The name a comment is signed with, kept as it was when written |
 | `comment_fields(dto)` | the fields the project added to its `PostComment` that its comment class declares too | The context's own fields of a comment, from the call |
 | `files_of(dto)` | refuses any file | How the upload names a caller sent become `StoredFile`s — a project that takes files overrides it |
+| `discard_files(files, dto)` | nothing | What becomes of the files `files_of` took when the comment or the edit is then not stored — a note refused, a message too long, a save that failed: a project that stores uploads in `files_of` removes them here |
 
 Only the author edits, deletes and restores; anybody pins and reacts:
 

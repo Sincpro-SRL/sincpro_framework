@@ -158,6 +158,7 @@ def shop(
     files: bool = False,
     repository: MemoryRepository | None = None,
     authors_only: bool = False,
+    discarded: list[str] | None = None,
 ) -> tuple[UseFramework, MemoryRepository]:
     bus = UseFramework("shop", log_after_execution=False)
     repository = repository or MemoryRepository()
@@ -188,6 +189,10 @@ def shop(
                 StoredFile(key=key, name="proof.pdf", content_type="application/pdf", size=10)
                 for key in dto.files
             ]
+
+        def discard_files(self, files, dto) -> None:
+            if discarded is not None:
+                discarded.extend(file.key for file in files)
 
     @bus.feature([CommandCommentReceipt, CommandAmendReceiptComment])
     class ReceiptDiscussion(EntityDiscussion[Receipt]):
@@ -441,6 +446,44 @@ def test_files_need_the_project_to_say_how_its_uploads_are_taken():
         post(bus, order, body="proof", files=["uploads/01a1"])
 
 
+def test_the_files_of_a_comment_not_stored_are_discarded_and_a_stored_one_keeps_them():
+    discarded: list[str] = []
+    bus, repository = shop(files=True, writes_internal=False, discarded=discarded)
+    order = an_open_order(repository)
+
+    with pytest.raises(exceptions.CommentRefused):
+        post(bus, order, body="margin", internal=True, files=["uploads/note"])
+    with pytest.raises(exceptions.InvalidValue):
+        post(bus, order, body="x" * 100_001, files=["uploads/long"])
+    post(bus, order, body="I paid", files=["uploads/proof"])
+
+    stored = timeline(bus, order)[0]
+    assert discarded == ["uploads/note", "uploads/long"]
+    assert isinstance(stored, ShopComment)
+    assert [one.key for one in stored.files] == ["uploads/proof"]
+
+
+def test_the_files_of_an_edit_not_stored_are_discarded():
+    discarded: list[str] = []
+    bus, repository = shop(files=True, authors_only=True, discarded=discarded)
+    order = an_open_order(repository)
+    comment = post(bus, order, body="I paid")
+
+    with pytest.raises(exceptions.CommentRefused):
+        amend(
+            bus,
+            order,
+            comment,
+            user="luis",
+            amendment=Amendment.EDITED,
+            body="no",
+            files=["uploads/luis"],
+        )
+    amend(bus, order, comment, amendment=Amendment.EDITED, body="paid", files=["uploads/ana"])
+
+    assert discarded == ["uploads/luis"]
+
+
 def test_a_context_s_comment_sets_its_own_limits():
     tweet = Tweet()
 
@@ -474,6 +517,29 @@ def test_the_timeline_pages_newest_first_and_its_cursor_goes_back_in_time():
 
     assert len(seen) == 121 and len(set(seen)) == 121
     assert seen == sorted(seen, reverse=True)
+
+
+def test_a_timeline_without_facts_pages_the_comments_alone():
+    bus, repository = shop()
+    order = an_open_order(repository)
+    for body in ("one", "two", "three"):
+        post(bus, order, body=body)
+
+    page = bus(
+        QueryOrderTimeline(
+            id=order.id,
+            facts=False,
+            criteria=Criteria(pagination=Pagination(limit=2)),
+        ),
+        ResponseShopTimeline,
+    )
+
+    assert [one.body for one in page.events if isinstance(one, ShopComment)] == [
+        "three",
+        "two",
+    ]
+    assert len(page.events) == 2
+    assert {type(one) for one in timeline(bus, order)} >= {ShopComment, OrderOpened}
 
 
 def test_an_append_only_discussion_refuses_amendments():
