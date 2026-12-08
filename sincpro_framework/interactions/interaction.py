@@ -57,6 +57,15 @@ def _dump(state: DataTransferObject) -> dict[str, Any]:
     return state.model_dump(mode="json")
 
 
+def _session_of(cls: type) -> str:
+    """The store name: the context and the class, so `sales.Checkout` and `billing.Checkout`
+    are two entries in the one store a process holds."""
+    context = getattr(cls, "_interaction_context", None)
+    if isinstance(context, str) and context:
+        return f"{context}.{cls.__name__}"
+    return cls.__name__
+
+
 def _step_named(cls: type, name: str) -> Step | None:
     """The step called `name`, if the class wrote that method."""
     for step in cls._interaction_by_dto.values():
@@ -133,7 +142,7 @@ class Interaction(ApplicationService, Generic[StateT]):
     def _conflict(self, call: _Call, expected: int) -> EntryConflict:
         """The version the client sent is not the one stored."""
         return EntryConflict(
-            self._sessions().key(type(self).__name__, call.session_id),
+            self._sessions().key(_session_of(type(self)), call.session_id),
             expected,
             call.version,
         )
@@ -147,7 +156,7 @@ class Interaction(ApplicationService, Generic[StateT]):
             expires_at = None
         creating = call.saved_dump is None and not call.persisted
         entry = self._sessions().save(
-            type(self).__name__,
+            _session_of(type(self)),
             call.session_id,
             {
                 "state": call.state.model_dump(mode="json"),
@@ -185,7 +194,7 @@ class Interaction(ApplicationService, Generic[StateT]):
         if not session_id:
             raise ClientError("id is the session start returned")
         now = datetime.now(UTC)
-        entry = self._sessions().read(type(self).__name__, session_id)
+        entry = self._sessions().read(_session_of(type(self)), session_id)
         if entry is None or (
             expired(entry.values.get("expires_at"), now) and not allow_expired
         ):
@@ -253,7 +262,7 @@ class Interaction(ApplicationService, Generic[StateT]):
             raise ClientError("says is a short token, not a document")
         sessions = self._sessions()
         sessions.heartbeat(
-            type(self).__name__,
+            _session_of(type(self)),
             call.session_id,
             _client_of(dto),
             str(sessions.context.get("user_id") or ""),
@@ -269,7 +278,7 @@ class Interaction(ApplicationService, Generic[StateT]):
         """Who is still here. A read."""
         call = self._loaded(dto, "presence", allow_expired=False)
         who = self._sessions().who(
-            type(self).__name__,
+            _session_of(type(self)),
             call.session_id,
             datetime.now(UTC),
             type(self).presence_ttl,
@@ -329,9 +338,9 @@ class Interaction(ApplicationService, Generic[StateT]):
         sessions = Sessions.of(by=cls.owned_by)
         released: list[str] = []
         release = _step_named(cls, "release")
-        for session_id, version in sessions.due(cls.__name__, moment):
+        for session_id, version in sessions.due(_session_of(cls), moment):
             if release is None:
-                sessions.delete(cls.__name__, session_id)
+                sessions.delete(_session_of(cls), session_id)
             else:
                 command = cast(type[InteractionCommand], release.dto)
                 bus(command(id=session_id, version=version))

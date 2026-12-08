@@ -392,3 +392,35 @@ def test_a_long_says_is_refused_and_a_quiet_client_is_no_longer_present():
     assert spoken.version == opened.version
     here = _call(sales, ANA, Watching.Presence(id=opened.id))
     assert here.result == []
+
+
+def test_two_contexts_with_the_same_class_name_do_not_share_the_entry():
+    """One process, one store. `sales.Checkout` and `billing.Checkout` are two sessions."""
+    store = InMemoryContexts()
+    sales = UseFramework("sales", log_after_execution=False)
+    billing = UseFramework("billing", log_after_execution=False)
+    sales.store_context_in(store)
+    billing.store_context_in(store)
+
+    def sales_checkout() -> type[Interaction[PurchaseState]]:
+        @sales.interaction
+        class Checkout(Interaction[PurchaseState]):
+            """Sales' checkout. Same class name as billing's, on purpose."""
+
+        return Checkout
+
+    def billing_checkout() -> type[Interaction[PurchaseState]]:
+        @billing.interaction
+        class Checkout(Interaction[PurchaseState]):
+            """Billing's checkout."""
+
+        return Checkout
+
+    sales_session = sales_checkout()
+    billing_session = billing_checkout()
+    opened = _call(sales, ANA, sales_session.Start())
+    other = _call(billing, ANA, billing_session.Start())
+    assert _call(sales, ANA, sales_session.Read(id=opened.id)).state.status == "new"
+    assert _call(billing, ANA, billing_session.Read(id=other.id)).id == other.id
+    with pytest.raises(InteractionNotFound):
+        _call(billing, ANA, billing_session.Read(id=opened.id))
