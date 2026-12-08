@@ -98,22 +98,25 @@ Page: [pipelines](../core/pipelines.md).
 deterministic; here each step is a use case with its own checkpoint — the run in the context — which
 the bus already runs, observes and exposes.
 
-## 6. A session the client drives: `Interaction`
+## 6. One place for a process several calls build: `Interaction`
 
-[PRD_39](../prd/PRD_39_interaction.md). A Pipeline walks a plan. An Interaction is the
-session a person calls (`validate`, `hold`, `release`), shared by the clients of its owner,
-releasing what it held when it ends. Whose the entry is comes from the context of the call:
-the tenant and the user, everybody (`owned_by = ()`), or a key an API puts on the context
-(`("api_key",)`). With no `transitions`, every write is legal. `release` stays legal either way.
+[interactions/](../interactions/README.md). A Pipeline walks a plan. An Interaction is a state
+the clients of its owner build over many calls, in any order, with every operation on it in one
+class. Whose it is comes from the context of the call (`owned_by`); `may_join` narrows it.
 
 | Capability | Status | What it is | Held by |
 |---|---|---|---|
-| One class, a graph of operations | ✅ | `transitions` optional; a call may repeat; an illegal one is `DomainError`. No entity required | `tests/interactions/test_interactions.py` |
-| State in the context store | ✅ | owner and version, as a draft; two writers, one `EntryConflict`. Same user, two devices, share it | `tests/interactions/test_interactions.py` |
-| `release`, and a sweep that calls it | ✅ | `release` from any status. `sweep` calls it for expired entries of the owner in play, once | `tests/interactions/test_interactions.py` |
-| Features through `feature_bus` | ✅ | the atomic work, including a seat two sessions want. One root-bus call, after `save`. No `app_service_bus` | `tests/interactions/test_interactions.py` |
-| Presence, apart from the version | ✅ | per `client_id`, short TTL. A heartbeat does not race a reserve | `tests/interactions/test_interactions.py` |
-| `{Class}Interaction` on the client | ✅ | the contract publishes `interaction` and `member`, and an `interactions` section when the bus has one. The generator in @sincpro/client-framework groups `client.buyTicketInteraction.validate()`. A record's on-change stays `preview` | the fields: `tests/interactions/test_interactions.py`. The grouping: the client's `generation.test.ts` |
+| One class, methods as operations | ✅ | `start`/`read`/`heartbeat`/`presence` generated; a project base stays generic; mistakes refused when the class is read | `tests/interactions/test_interactions.py` |
+| Typed answer per operation | ✅ | `{Class}{Method}Answer`, an `InteractionAnswer[State, Result]`, in OpenAPI and the contract | `tests/interactions/test_interactions_over_rest.py` |
+| State in the context store | ✅ | owner and version; a stale version loses with `EntryConflict`; a write that changes nothing keeps the version | `tests/interactions/test_interactions.py` |
+| Sharing | ✅ | `owned_by` (user, tenant, everybody, any context key) and `may_join` over the stored state | `tests/interactions/test_interactions.py` |
+| Two writers | ✅ | `Concurrency.VERSIONED` or `Concurrency.LATEST` | `tests/interactions/test_interactions.py` |
+| An optional graph | ✅ | `transitions` gate writes only; `StepNotAllowed` | `tests/interactions/test_interactions.py` |
+| `release` and `sweep` | ✅ | once; a released interaction is read, never written; `sweep` releases what expired and drops what was released | `tests/interactions/test_interactions.py` |
+| Features, one use case after save, reads from other use cases | ✅ | `feature_bus`, `continue_with`, `state_of` | `tests/interactions/test_interactions.py` |
+| Presence apart from the version | ✅ | per `client_id`, short TTL, `says` tokens | `tests/interactions/test_interactions.py` |
+| The client group | ✅ | `interaction`/`member` per operation and an `interactions` section; @sincpro/client-framework generates `client.buyTicketInteraction.validate()` | `tests/interactions/test_interactions.py`; the client's `generation.test.ts` |
+| A stream of changes | ⬜ | each stored write told to who is watching | — |
 
-**Rejected:** stretching `Pipeline`, injecting `app_service_bus`, an actor runtime, and a CRDT for
-the session. The count is in the PRD.
+**Rejected:** stretching `Pipeline`, an actor runtime, a lock per interaction, and a CRDT for
+the state.

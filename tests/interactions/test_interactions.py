@@ -1,25 +1,31 @@
-"""A session the client drives: one class, its state in the context store, its methods on the bus.
+"""One place for a process several calls build: the state in the context store, the methods on
+the bus.
 
-Whose the entry is comes from the context of the call. The default is one user. `()` is
-everybody's. `("api_key",)` is whoever the call names with that key. Two writers of one entry
-lose on the version they read. A seat two people want is a Feature, not a shared session.
+Whose an interaction is comes from the context of the call. The default is one user;
+`Owner.BY_TENANT` everybody's in the tenant; `()` everybody's; `("api_key",)` whoever the call
+names with that key. Two writers of one version: the second loses. A seat two people want is a
+Feature, not a shared state.
 """
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Generic, TypeVar
 
 import pytest
 from pydantic import Field
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context import ContextKey, InMemoryContexts, Owner
 from sincpro_framework.context.domain.exceptions import EntryConflict
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.exceptions import ClientError, ProgrammingError
 from sincpro_framework.interactions import (
+    Concurrency,
     Interaction,
+    InteractionAnswer,
     InteractionCommand,
     InteractionNotFound,
+    InteractionRefused,
+    StepNotAllowed,
 )
 from sincpro_framework.introspection.metamodel import metamodel_of
 
@@ -29,7 +35,7 @@ HELD: set[str] = set()
 
 
 def _bus(name: str) -> UseFramework:
-    """A bus whose sessions stay in this test, not in the process store."""
+    """A bus whose interactions stay in this test, not in the process store."""
     bus = UseFramework(name, log_after_execution=False)
     bus.store_context_in(InMemoryContexts())
     return bus
@@ -48,7 +54,7 @@ class Quote(DataTransferObject):
 
 
 class CommandQuote(DataTransferObject):
-    """Ask what the seats cost. The session does not price them itself."""
+    """Ask what the seats cost. The interaction does not price them itself."""
 
     seats: list[str]
 
@@ -86,13 +92,13 @@ class ValidatePurchase(InteractionCommand):
 
 
 class HoldPurchase(InteractionCommand):
-    """Hold one seat for this session."""
+    """Hold one seat for this interaction."""
 
     seat: str
 
 
 class ReleasePurchase(InteractionCommand):
-    """Leave, and give back what the session held."""
+    """Leave, and give back what the interaction held."""
 
 
 def test_one_user_owns_the_session_and_two_devices_lose_a_stale_version():
@@ -149,9 +155,9 @@ def test_one_user_owns_the_session_and_two_devices_lose_a_stale_version():
     assert beat.version == quoted.version
     present = _call(sales, ANA, BuyTicket.Presence(id=opened.id))
     assert present.version == quoted.version
-    assert present.result[0]["client_id"] == "phone"
-    assert present.result[0]["user"] == "ana"
-    assert present.result[0]["says"] == "picking"
+    assert [(one.client_id, one.user, one.says) for one in present.result] == [
+        ("phone", "ana", "picking")
+    ]
 
     with pytest.raises(EntryConflict):
         _call(
@@ -173,7 +179,7 @@ def test_one_user_owns_the_session_and_two_devices_lose_a_stale_version():
         _call(sales, LUIS, HoldPurchase(id=luis.id, version=luis.version, seat="a1"))
 
 
-def test_a_session_with_no_owner_is_one_entry_two_people_write():
+def test_an_interaction_with_no_owner_is_one_entry_two_people_write():
     """`owned_by = ()` is everybody's: Luis reads what Ana started, and a stale version loses."""
     desk = _bus("tickets-shared")
 
@@ -196,7 +202,7 @@ def test_a_session_with_no_owner_is_one_entry_two_people_write():
     assert again.state.seats == ["b"]
 
 
-def test_an_api_key_on_the_context_names_who_can_open_the_session():
+def test_an_api_key_on_the_context_names_who_can_open_the_interaction():
     """The same key shares the entry. Another key does not see the id."""
     gate = _bus("tickets-api")
 
@@ -217,8 +223,9 @@ def test_an_api_key_on_the_context_names_who_can_open_the_session():
         _call(gate, other, ApiNote.Read(id=opened.id))
 
 
-def test_without_an_entity_or_a_graph_a_write_is_legal_and_the_contract_names_the_session():
-    """No transitions: hold runs from the start. The contract groups the methods on the class."""
+def test_without_an_entity_or_a_graph_a_write_is_legal_and_the_contract_names_the_class():
+    """No transitions: hold runs from the start. The contract groups the methods on the class,
+    and each answers a typed envelope of its own."""
     sales = _bus("tickets-open")
 
     @sales.interaction
@@ -232,11 +239,24 @@ def test_without_an_entity_or_a_graph_a_write_is_legal_and_the_contract_names_th
     held = _call(sales, ANA, HoldPurchase(id=opened.id, version=opened.version, seat="a1"))
     assert held.result == "a1"
     assert held.state.status == "held"
+    assert isinstance(held, InteractionAnswer)
+    assert type(held).__name__ == "OpenTicketHoldAnswer"
 
     model = metamodel_of(sales, events=False)
-    assert "interactions" in model
-    assert model["interactions"]["OpenTicket"]["state"] == "PurchaseState"
-    assert model["interactions"]["OpenTicket"]["transitions"] == {}
+    assert model["interactions"]["OpenTicket"] == {
+        "state": "PurchaseState",
+        "owned_by": ["tenant_id", "tenant_ids", "user_id"],
+        "concurrency": "versioned",
+        "transitions": {},
+        "expires": None,
+        "operations": [
+            "tickets-open.HoldPurchase",
+            "tickets-open.OpenTicketHeartbeat",
+            "tickets-open.OpenTicketPresence",
+            "tickets-open.OpenTicketRead",
+            "tickets-open.OpenTicketStart",
+        ],
+    }
     hold = model["operations"]["tickets-open.HoldPurchase"]
     assert hold["entities"] == []
     assert hold["interaction"] == "OpenTicket"
@@ -248,8 +268,10 @@ def test_without_an_entity_or_a_graph_a_write_is_legal_and_the_contract_names_th
     assert "validatePurchase" not in model["operations"]
 
 
-def test_a_graph_refuses_what_it_does_not_list_and_release_and_sweep_still_run():
-    """`release` is how you leave, from any status. Past `expires`, `sweep` calls it once."""
+def test_a_graph_refuses_what_it_does_not_list_and_release_ends_the_interaction():
+    """`release` is how you leave, from any status, once: after it the interaction is read,
+    never written, and a second release runs nothing. Past `expires`, `sweep` calls it, and
+    a later sweep drops what was released."""
     sales = _bus("tickets-graph")
 
     @sales.interaction
@@ -270,7 +292,7 @@ def test_a_graph_refuses_what_it_does_not_list_and_release_and_sweep_still_run()
             self.state.seats = []
 
     opened = _call(sales, ANA, SeatHold.Start())
-    with pytest.raises(DomainError, match="hold"):
+    with pytest.raises(StepNotAllowed, match="hold"):
         _call(sales, ANA, HoldPurchase(id=opened.id, version=opened.version, seat="a1"))
     left = _call(sales, ANA, ReleasePurchase(id=opened.id, version=opened.version))
     assert left.state.status == "released"
@@ -282,18 +304,27 @@ def test_a_graph_refuses_what_it_does_not_list_and_release_and_sweep_still_run()
     held = _call(sales, ANA, HoldPurchase(id=quoted.id, version=moved.version, seat="a1"))
     assert held.state.status == "held"
 
+    with pytest.raises(StepNotAllowed, match="released"):
+        _call(sales, ANA, ValidatePurchase(id=opened.id, version=left.version, seats=["a"]))
+    again = _call(sales, ANA, ReleasePurchase(id=opened.id, version=left.version))
+    assert again.version == left.version
+
     expiring = _call(sales, ANA, SeatHold.Start())
     later = datetime.now(UTC) + timedelta(hours=1)
     with sales.context(ANA):
         released = SeatHold.sweep(sales, now=later)
         assert expiring.id in released
-        assert SeatHold.sweep(sales, now=later + timedelta(hours=1)) == []
     seen = _call(sales, ANA, SeatHold.Read(id=expiring.id))
     assert seen.state.status == "released"
+    with sales.context(ANA):
+        assert SeatHold.sweep(sales, now=later + timedelta(hours=1)) == []
+    with pytest.raises(InteractionNotFound):
+        _call(sales, ANA, SeatHold.Read(id=expiring.id))
 
 
-def test_continue_with_runs_one_use_case_on_the_bus_after_the_session_is_saved():
-    """Before `save`, or twice, is the developer's mistake. After `save`, the use case runs."""
+def test_continue_with_runs_one_use_case_on_the_bus_once_the_state_is_stored():
+    """With the state changed and not saved, or twice, is the developer's mistake. Stored, the
+    use case runs."""
     sales = _bus("tickets-continue")
     ran: list[str] = []
 
@@ -340,6 +371,7 @@ def test_continue_with_runs_one_use_case_on_the_bus_after_the_session_is_saved()
     @bare.interaction
     class EarlyCheckout(Interaction[PurchaseState]):
         def early(self, dto: EarlyPurchase) -> None:
+            self.state.status = "closing"
             self.continue_with(CommandClose(session_id="early"), Closed)
 
     started = _call(bare, ANA, EarlyCheckout.Start())
@@ -348,7 +380,7 @@ def test_continue_with_runs_one_use_case_on_the_bus_after_the_session_is_saved()
     assert ran == [opened.id]
 
 
-def test_a_closed_says_is_refused_and_a_session_without_release_is_dropped():
+def test_a_closed_says_is_refused_and_an_interaction_without_release_is_dropped():
     """`says` is a token the class lists. With no `release`, expiry drops the entry."""
     sales = _bus("tickets-says")
 
@@ -359,7 +391,7 @@ def test_a_closed_says_is_refused_and_a_session_without_release_is_dropped():
 
     opened = _call(sales, ANA, Watching.Start())
     _call(sales, ANA, Watching.Heartbeat(id=opened.id, client_id="phone", says="picking"))
-    with pytest.raises(DomainError, match="picking"):
+    with pytest.raises(ClientError, match="picking"):
         _call(
             sales,
             ANA,
@@ -398,7 +430,7 @@ def test_a_long_says_is_refused_and_a_quiet_client_is_no_longer_present():
 
 
 def test_two_contexts_with_the_same_class_name_do_not_share_the_entry():
-    """One process, one store. `sales.Checkout` and `billing.Checkout` are two sessions."""
+    """One process, one store. `sales.Checkout` and `billing.Checkout` are two interactions."""
     store = InMemoryContexts()
     sales = UseFramework("sales", log_after_execution=False)
     billing = UseFramework("billing", log_after_execution=False)
@@ -419,19 +451,20 @@ def test_two_contexts_with_the_same_class_name_do_not_share_the_entry():
 
         return Checkout
 
-    sales_session = sales_checkout()
-    billing_session = billing_checkout()
-    opened = _call(sales, ANA, sales_session.Start())
-    other = _call(billing, ANA, billing_session.Start())
-    assert _call(sales, ANA, sales_session.Read(id=opened.id)).state.status == "new"
-    assert _call(billing, ANA, billing_session.Read(id=other.id)).id == other.id
+    sales_checkout_class = sales_checkout()
+    billing_checkout_class = billing_checkout()
+    opened = _call(sales, ANA, sales_checkout_class.Start())
+    other = _call(billing, ANA, billing_checkout_class.Start())
+    assert _call(sales, ANA, sales_checkout_class.Read(id=opened.id)).state.status == "new"
+    assert _call(billing, ANA, billing_checkout_class.Read(id=other.id)).id == other.id
     with pytest.raises(InteractionNotFound):
-        _call(billing, ANA, billing_session.Read(id=opened.id))
+        _call(billing, ANA, billing_checkout_class.Read(id=opened.id))
 
 
-def test_a_class_belongs_to_one_context_and_a_heartbeat_names_the_client():
-    """The class attribute is one context. A heartbeat that names no client is refused
-    when the class is registered, not later with a missing attribute."""
+def test_a_class_belongs_to_one_context_and_its_mistakes_are_said_when_it_is_written():
+    """Registered on a second context, it is refused. A heartbeat that names no client, a
+    graph naming a method the class lacks, and a class with no state are refused when Python
+    reads the class — not on a client's first call."""
     sales = _bus("sales-owned")
     billing = _bus("billing-owned")
 
@@ -444,13 +477,28 @@ def test_a_class_belongs_to_one_context_and_a_heartbeat_names_the_client():
 
     with pytest.raises(ProgrammingError, match="HeartbeatCall"):
 
-        @sales.interaction
         class Pulse(Interaction[PurchaseState]):
             def heartbeat(self, dto: InteractionCommand) -> None:
                 """A heartbeat that forgot the client."""
 
+    with pytest.raises(ProgrammingError, match="'pay'"):
 
-def test_an_expired_session_answers_only_release():
+        class Typo(Interaction[PurchaseState]):
+            transitions = {"new": {"pay"}}
+
+            def hold(self, dto: HoldPurchase) -> None:
+                """The graph says pay; the class wrote hold."""
+
+    StateT = TypeVar("StateT", bound=DataTransferObject)
+
+    class Unstated(Interaction[StateT], Generic[StateT]):
+        """A base still generic: no state, no operations."""
+
+    with pytest.raises(ProgrammingError, match="declares no state"):
+        sales.interaction(Unstated)
+
+
+def test_an_expired_interaction_answers_only_release():
     """Past `expires`, a read and a heartbeat do not see the entry. `release` still does."""
     sales = _bus("tickets-expired")
 
@@ -496,8 +544,8 @@ def test_writing_the_same_state_again_does_not_move_the_version():
     assert not any(name.endswith("Aside") or ".aside" in name for name in names)
 
 
-def test_a_fresh_generation_still_reads_the_open_session():
-    """`fresh()` is the next generation. The session stays in the store it already used."""
+def test_a_fresh_generation_still_reads_the_open_interaction():
+    """`fresh()` is the next generation. The interaction stays in the store it already used."""
     sales = _bus("tickets-fresh")
 
     @sales.interaction
@@ -513,3 +561,134 @@ def test_a_fresh_generation_still_reads_the_open_session():
     seen = _call(generation, ANA, Note.Read(id=opened.id))
     assert seen.version == written.version
     assert seen.state.seats == ["a"]
+
+
+def test_latest_takes_a_write_without_a_version_and_a_stale_one_still_loses():
+    """`Concurrency.LATEST`: a client that tracks no version writes over what is stored now.
+    One that sends an old version still loses: nothing is overwritten unseen."""
+    board = _bus("tickets-latest")
+
+    @board.interaction
+    class Board(Interaction[PurchaseState]):
+        owned_by = ()
+        concurrency = Concurrency.LATEST
+
+        def write(self, dto: ValidatePurchase) -> None:
+            self.state.seats = [*self.state.seats, *dto.seats]
+
+    opened = _call(board, ANA, Board.Start())
+    _call(board, ANA, ValidatePurchase(id=opened.id, seats=["a"]))
+    added = _call(board, LUIS, ValidatePurchase(id=opened.id, seats=["b"]))
+    assert added.state.seats == ["a", "b"]
+    with pytest.raises(EntryConflict):
+        _call(
+            board, LUIS, ValidatePurchase(id=opened.id, version=opened.version, seats=["c"])
+        )
+    assert (
+        metamodel_of(board, events=False)["interactions"]["Board"]["concurrency"] == "latest"
+    )
+
+
+def test_a_tenant_shares_one_interaction_and_may_join_says_who_takes_part():
+    """`Owner.BY_TENANT`: Ana and Luis of acme open the same interaction; globex does not see
+    it. `may_join` reads the stored state and keeps Luis out until Ana invites him."""
+    ACME_ANA = {"tenant_id": "acme", "user_id": "ana"}
+    ACME_LUIS = {"tenant_id": "acme", "user_id": "luis"}
+    GLOBEX_ANA = {"tenant_id": "globex", "user_id": "ana"}
+
+    class RoomState(DataTransferObject):
+        guests: list[str] = Field(default_factory=list)
+
+    class Invite(InteractionCommand):
+        user: str
+
+    class StartRoom(InteractionCommand):
+        pass
+
+    desk = _bus("tickets-tenant")
+
+    @desk.interaction
+    class Room(Interaction[RoomState]):
+        owned_by = Owner.BY_TENANT
+
+        def start(self, dto: StartRoom) -> None:
+            self.state.guests = [str(self.context.get(ContextKey.USER_ID))]
+
+        def invite(self, dto: Invite) -> None:
+            self.state.guests = [*self.state.guests, dto.user]
+
+        def may_join(self, dto: DataTransferObject) -> bool:
+            return self.context.get(ContextKey.USER_ID) in self.state.guests
+
+    opened = _call(desk, ACME_ANA, StartRoom())
+    assert opened.state.guests == ["ana"]
+    with pytest.raises(InteractionRefused):
+        _call(desk, ACME_LUIS, Room.Read(id=opened.id))
+    with pytest.raises(InteractionNotFound):
+        _call(desk, GLOBEX_ANA, Room.Read(id=opened.id))
+    _call(desk, ACME_ANA, Invite(id=opened.id, version=opened.version, user="luis"))
+    seen = _call(desk, ACME_LUIS, Room.Read(id=opened.id))
+    assert seen.state.guests == ["ana", "luis"]
+
+
+def test_another_use_case_reads_the_state_the_interaction_stored():
+    """`state_of` is how a Feature of the same context reads what the clients built: the owner
+    in play's, none when it is not there. Changing it is one of the class's operations."""
+    sales = _bus("tickets-state-of")
+
+    class CommandTotal(DataTransferObject):
+        interaction_id: str
+
+    class Total(DataTransferObject):
+        total: int | None
+
+    @sales.interaction
+    class Cart(Interaction[PurchaseState]):
+        def quote(self, dto: ValidatePurchase) -> None:
+            self.state.total = len(dto.seats) * 10
+
+    @sales.feature(CommandTotal)
+    class ReadTotal(Feature):
+        def execute(self, dto: CommandTotal) -> Total:
+            state = Cart.state_of(dto.interaction_id)
+            return Total(total=None if state is None else state.total)
+
+    opened = _call(sales, ANA, Cart.Start())
+    _call(
+        sales, ANA, ValidatePurchase(id=opened.id, version=opened.version, seats=["a", "b"])
+    )
+    assert _call(sales, ANA, CommandTotal(interaction_id=opened.id)).total == 20
+    assert _call(sales, LUIS, CommandTotal(interaction_id=opened.id)).total is None
+
+
+def test_a_project_base_stays_generic_and_its_subclass_is_the_interaction():
+    """A bounded context's own base, `SalesInteraction[StateT]`, adds what all of its
+    interactions share; the concrete class names the state and inherits the methods."""
+    sales = _bus("tickets-base")
+    StateT = TypeVar("StateT", bound=DataTransferObject)
+
+    class SalesInteraction(Interaction[StateT], Generic[StateT]):
+        owned_by = ()
+
+        def release(self, dto: ReleasePurchase) -> None:
+            self.state.status = "released"  # type: ignore[attr-defined]
+
+    @sales.interaction
+    class Ticket(SalesInteraction[PurchaseState]):
+        def quote(self, dto: ValidatePurchase) -> None:
+            self.state.status = "quoted"
+
+    assert {step.member for step in Ticket.declaration.steps.values()} == {
+        "start",
+        "read",
+        "heartbeat",
+        "presence",
+        "release",
+        "quote",
+    }
+    opened = _call(sales, ANA, Ticket.Start())
+    quoted = _call(
+        sales, LUIS, ValidatePurchase(id=opened.id, version=opened.version, seats=[])
+    )
+    left = _call(sales, ANA, ReleasePurchase(id=opened.id, version=quoted.version))
+    assert left.state.status == "released"

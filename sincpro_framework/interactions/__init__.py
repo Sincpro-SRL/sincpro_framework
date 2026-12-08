@@ -1,47 +1,63 @@
-"""A session a client drives: one class, its state in the context store, its methods on the bus.
+"""One place for a process several calls build: its state, shared by every client of its owner,
+and every operation on it — instead of N use cases that each read and write a piece of it.
 
     from sincpro_framework.interactions import Interaction, InteractionCommand
 
     @sales.interaction
     class BuyTicket(Interaction[PurchaseState]):
-        owned_by = ()                                  # everybody's; the default is one user
-        transitions = {"new": {"validate", "release"}, "quoted": {"hold", "release"}}
+        transitions = {"new": {"validate"}, "quoted": {"validate", "hold"}}
 
         def validate(self, dto: ValidatePurchase) -> Quote:
-            quote = self.feature_bus(CommandQuote(dto.seats), Quote)
-            self.state.quote = quote
-            self.state.status = "quoted"
+            quote = self.feature_bus(CommandQuote(seats=dto.seats), Quote)
+            self.state.seats, self.state.total, self.state.status = dto.seats, quote.total, "quoted"
             return quote
 
-    sales(BuyTicket.Start())                            # generated when start is not written
-    sales(ValidatePurchase(id=opened.id, version=opened.version, seats=["a"]))
+    opened = sales(BuyTicket.Start())
+    sales(ValidatePurchase(id=opened.id, version=opened.version, seats=["a1"]))
 
-Whose it is comes from the context of the call (`owned_by`), never from the DTO. The same user
-on two devices shares one entry and loses a stale `version` with `EntryConflict`. Two users do
-not, unless `owned_by` is `()` or the keys an API puts on the context (`("api_key",)`).
-
-`Interaction` is loaded on first use. The bus imports this package to register sessions, and
-`Interaction` reaches `ddd`: a service that never asked for that vocabulary must not load it.
+    domain/        calls.py        what a client sends, and the answer every operation gives
+                   declaration.py  what a class declares, read when Python reads the class
+                   step.py         one operation and its kind
+                   call.py         one operation while it runs
+                   exceptions.py   what an interaction refuses
+    adapters/      entries.py      the interactions of one owner in the context store
+    services/      operations.py   start, operate, heartbeat, presence
+                   sweeping.py     release what expired
+    entrypoint/    interaction.py  `Interaction`, the class a project writes
+    mixins/        bus_interactions.py   `@bus.interaction`
 """
 
-from typing import TYPE_CHECKING
+from sincpro_framework.interactions.domain.calls import (
+    ClientPresent,
+    HeartbeatCall,
+    InteractionAnswer,
+    InteractionCommand,
+    InteractionQuery,
+)
+from sincpro_framework.interactions.domain.declaration import (
+    Concurrency,
+    InteractionDeclaration,
+)
+from sincpro_framework.interactions.domain.exceptions import (
+    InteractionNotFound,
+    InteractionRefused,
+    StepNotAllowed,
+)
+from sincpro_framework.interactions.domain.step import Step, StepKind
+from sincpro_framework.interactions.entrypoint.interaction import Interaction
 
-from sincpro_framework.interactions.command import InteractionCommand
-
-if TYPE_CHECKING:
-    from sincpro_framework.interactions.interaction import Interaction, InteractionNotFound
-
-__all__ = ["Interaction", "InteractionCommand", "InteractionNotFound"]
-
-
-def __getattr__(name: str) -> object:
-    """The session class, when a caller asks for it. Not at import: see the module note."""
-    if name == "Interaction":
-        from sincpro_framework.interactions.interaction import Interaction
-
-        return Interaction
-    if name == "InteractionNotFound":
-        from sincpro_framework.interactions.interaction import InteractionNotFound
-
-        return InteractionNotFound
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+__all__ = [
+    "ClientPresent",
+    "Concurrency",
+    "HeartbeatCall",
+    "Interaction",
+    "InteractionAnswer",
+    "InteractionCommand",
+    "InteractionDeclaration",
+    "InteractionNotFound",
+    "InteractionQuery",
+    "InteractionRefused",
+    "Step",
+    "StepKind",
+    "StepNotAllowed",
+]

@@ -52,7 +52,7 @@ from .context.entrypoint.bus_store import BusStoreMixin
 from .data_layer.caching.entrypoint.bus_caching import BusCachingMixin
 from .dependencies import DependencyLocator, TDeps
 from .error_handler import BusErrorHandlersMixin
-from .interactions.registration import prepare
+from .interactions.mixins.bus_interactions import BusInteractionsMixin
 from .observability import Observability
 from .observability.correlation import declare_metric_labels
 from .observability.mixins.bus_observability import BusObservabilityMixin
@@ -77,6 +77,7 @@ class UseFramework(
     BusIncomesMixin,
     BusOutcomesMixin,
     BusPipelinesMixin,
+    BusInteractionsMixin,
     BusErrorHandlersMixin,
     BusObservabilityMixin,
     HostedContextMixin,
@@ -311,43 +312,6 @@ class UseFramework(
             return answer
 
         return registered
-
-    def interaction(self, cls: Any = None) -> Any:
-        """Register the class as an Interaction: each public method is its own use case.
-
-            @sales.interaction
-            class BuyTicket(Interaction[PurchaseState]): ...
-
-        The base adds `start`, `read`, `heartbeat` and `presence` when the class did not.
-        Registered after the bus was built, it answers from the next execution. The DTOs are
-        prepared once; a `fresh()` bus registers those same ones.
-        """
-
-        def decorator(decorated: ioc.T) -> ioc.T:
-            prepare(decorated)
-            previous = getattr(decorated, "_interaction_context", None)
-            if isinstance(previous, str) and previous != self.name:
-                raise exceptions.ProgrammingError(
-                    f"{decorated.__name__} is registered on {previous}. An interaction "
-                    "belongs to one context; the other context gets its own class."
-                )
-            decorated._interaction_context = self.name  # type: ignore[attr-defined]
-            dtos = list(decorated._interaction_by_dto)  # type: ignore[attr-defined]
-            register = ioc.inject_app_service_to_bus(
-                self._sp_container, dtos, None, self.name
-            )
-
-            with self._build_lock:
-                answer = register(decorated)
-                self._registered(
-                    lambda bus: bus.interaction(decorated),
-                    f"Interaction {decorated.__name__}",
-                )
-            return answer
-
-        if cls is not None:
-            return decorator(cls)
-        return decorator
 
     def handler_of(self, dto: type) -> type | None:
         """The Feature or ApplicationService registered now for `dto` — what a `replaces=` names."""

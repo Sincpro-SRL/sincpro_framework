@@ -40,6 +40,7 @@ LAYERED = {
     "discussion": "discussion",
     "entrypoints": "entrypoints",
     "event_driven": "event_driven",
+    "interactions": "interactions",
     "observability.metrics": "observability.metrics",
     "pipelines": "pipelines",
     "remote_execution": "remote_execution",
