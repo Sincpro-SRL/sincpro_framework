@@ -7,7 +7,7 @@ class ChatterMixin:
     """Marks an entity whose record carries a conversation, and names its message event.
 
         @dataclass(kw_only=True)
-        class OrderMessage(MessageEventMixin, ShopEvent):
+        class OrderMessage(Message, ShopEvent):
             name = "shop.order.v1.message"
 
         @dataclass

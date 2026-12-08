@@ -28,6 +28,10 @@ MEDIA_MAX = 20
 """The most files one message carries. A project lowers it with `media_max` on its event class.
 The bytes are not in the row: each file is a reference."""
 
+LINK_MAX = 20
+"""The most other records one message points at. A project lowers it with `link_max`. The record
+the message is posted on is not one of them: that one is the event's subject."""
+
 MESSAGE_FIELDS = frozenset({"internal"})
 """What a message filters by, stored as a column of the context's event table — never in
 `payload`, which a criteria cannot read. A file is not filtered: it rides in the payload of the
@@ -60,22 +64,29 @@ class MessageMedia(DataTransferObject):
 
 
 @dataclass(kw_only=True)
-class MessageEventMixin:
-    """The texts of a message, the files it carries, and whether it is a note.
+class Message:
+    """The abstract message. A context's event inherits it; that event is the entity stored.
 
         @dataclass(kw_only=True)
-        class OrderMessage(MessageEventMixin, ShopEvent):
+        class OrderMessage(Message, ShopEvent):
             name = "shop.order.v1.message"
+
+    `Message` is not a table and not a second aggregate. The event is: it already has an id,
+    and the repository saves it in the context's event table, under the record. A project adds
+    its own fields on the event — a name, a channel — and `Chatter.compose` sets them.
 
     `body` is the plain text. `html` and `markdown` are optional and stored as they were sent:
     nothing here renders or sanitises them. A file alone is a message too. `internal` is a note;
     it is a column, so a page can leave notes out without reading them.
 
-    `body_max` and `media_max` on the event class lower the caps, for that class alone.
+    `body_max`, `media_max` and `link_max` on the event class lower the caps, for that class alone.
+    `links` names other records, each as `EntityRef` writes one (`billing.Invoice:0192…`). A
+    criteria does not filter them: they ride in the payload. The page is still one record's.
     """
 
     body_max: ClassVar[int] = BODY_MAX
     media_max: ClassVar[int] = MEDIA_MAX
+    link_max: ClassVar[int] = LINK_MAX
 
     body: str = field(default="", metadata={"label": {"default": "Message", "es": "Mensaje"}})
     html: str = field(default="", metadata={"label": {"default": "HTML", "es": "HTML"}})
@@ -87,6 +98,12 @@ class MessageEventMixin:
         metadata={"label": {"default": "Files", "es": "Archivos"}},
     )
     """The files the message carries. Empty when it is only text."""
+    links: list[str] = field(
+        default_factory=list,
+        metadata={"label": {"default": "Links", "es": "Enlaces"}},
+    )
+    """Other records this message points at, each `context.Entity:key`. Empty when it points
+    at the record it is posted on and nothing else."""
     internal: bool = field(
         default=False,
         metadata={"label": {"default": "Internal note", "es": "Nota interna"}},
@@ -110,6 +127,11 @@ def body_limit(event: type) -> int:
 def media_limit(event: type) -> int:
     """How many files `event` may carry: its `media_max`, or the framework's cap."""
     return _cap(event, "media_max", MEDIA_MAX)
+
+
+def link_limit(event: type) -> int:
+    """How many other records `event` may point at: its `link_max`, or the framework's cap."""
+    return _cap(event, "link_max", LINK_MAX)
 
 
 def spoken(
@@ -184,10 +206,10 @@ def messages_of(entity: type) -> type:
     if (
         isinstance(event, type)
         and issubclass(event, DomainEvent)
-        and issubclass(event, MessageEventMixin)
+        and issubclass(event, Message)
     ):
         return event
     raise ProgrammingError(
         f"{entity.__name__} has no conversation: set {entity.__name__}.messages to its "
-        "message event, a DomainEvent that also extends MessageEventMixin"
+        "message event, a DomainEvent that also extends Message"
     )

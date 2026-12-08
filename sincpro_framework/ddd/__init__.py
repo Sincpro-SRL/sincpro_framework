@@ -45,7 +45,6 @@ from sincpro_framework.ddd.editing.edits import (
     Edit,
     EditAction,
     EntityEdits,
-    PostMessage,
     Purge,
     ResponseEdit,
     Restore,
@@ -99,7 +98,7 @@ from sincpro_framework.ddd.events import (
     EntityDeleted,
     EntityRestored,
     EntityUpdated,
-    MessageEventMixin,
+    Message,
     MessageMedia,
 )
 from sincpro_framework.ddd.exceptions import (
@@ -139,7 +138,6 @@ from sincpro_framework.ddd.query import (
 )
 from sincpro_framework.ddd.reads.defaults import NAME_SEARCH_LIMIT, detail_of, matching
 from sincpro_framework.ddd.reads.reads import (
-    Conversation,
     DomainEvents,
     EntityReads,
     Export,
@@ -189,7 +187,6 @@ __all__ = [
     "ChangeTrackingRepositoryMixin",
     "Changes",
     "Condition",
-    "Conversation",
     "ConstraintViolation",
     "Count",
     "CountMode",
@@ -199,7 +196,7 @@ __all__ = [
     "Cursor",
     "Delete",
     "DeliverableEventMixin",
-    "MessageEventMixin",
+    "Message",
     "MessageMedia",
     "DomainError",
     "DomainEvent",
@@ -266,7 +263,6 @@ __all__ = [
     "Pivot",
     "PivotCell",
     "Presentation",
-    "PostMessage",
     "PreviewEntity",
     "Purge",
     "Query",

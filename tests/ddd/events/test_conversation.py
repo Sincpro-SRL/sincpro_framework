@@ -4,23 +4,30 @@ event — stored as sent, never rendered. A file rides with it, projected by a k
 can grow: image, audio, video, file, or the project's own word.
 """
 
+import dataclasses
 from dataclasses import dataclass
 
 import pytest
 
 from sincpro_framework import UseFramework
+from sincpro_framework.conversations import (
+    Chatter,
+    Conversation,
+    EventLog,
+    GetMessage,
+    MessageMedia,
+    PostMessage,
+)
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     ChatterMixin,
-    Conversation,
+    Condition,
     Criteria,
     DomainEvent,
     DomainEvents,
     Entity,
-    EntityEdits,
-    MessageEventMixin,
-    MessageMedia,
-    PostMessage,
+    EntityRef,
+    Message,
     Rendition,
     ResponsePaginatedQuery,
     StoredFile,
@@ -43,17 +50,17 @@ class OrderOpened(ShopEvent):
 
 
 @dataclass(kw_only=True)
-class OrderMessage(MessageEventMixin, ShopEvent):
+class OrderMessage(Message, ShopEvent):
     name = "shop.order.v1.message"
 
 
 @dataclass(kw_only=True)
-class EnrollmentMessage(MessageEventMixin, ShopEvent):
+class EnrollmentMessage(Message, ShopEvent):
     name = "shop.enrollment.v1.message"
 
 
 @dataclass(kw_only=True)
-class ShortMessage(MessageEventMixin, ShopEvent):
+class ShortMessage(Message, ShopEvent):
     name = "shop.order.v1.short"
     body_max = 4
 
@@ -105,6 +112,10 @@ class QueryOrderConversation(Conversation[Order, ResponseMessages]):
     pass
 
 
+class QueryGetOrderMessage(GetMessage[Order, ResponseOrderMessage]):
+    pass
+
+
 class QueryOrderEvents(DomainEvents[Order, ResponseShopEvents]):
     pass
 
@@ -139,12 +150,14 @@ def shop() -> tuple[UseFramework, MemoryRepository]:
     repository = MemoryRepository()
     bus.add_dependency("repository", repository)
 
-    @bus.feature([CommandPostOrder, QueryOrderConversation, QueryOrderEvents])
-    class OrderDesk(EntityEdits[Order]):
+    @bus.feature(
+        [CommandPostOrder, QueryOrderConversation, QueryGetOrderMessage, QueryOrderEvents]
+    )
+    class OrderDesk(Chatter[Order]):
         pass
 
     @bus.feature([CommandPostEnrollment, QueryEnrollmentConversation])
-    class EnrollmentDesk(EntityEdits[Enrollment]):
+    class EnrollmentDesk(Chatter[Enrollment]):
         pass
 
     return bus, repository
@@ -191,7 +204,7 @@ def test_a_text_past_the_event_s_cap_is_refused():
     bus.add_dependency("repository", repository)
 
     @bus.feature(CommandPostSlip)
-    class SlipDesk(EntityEdits[Slip]):
+    class SlipDesk(Chatter[Slip]):
         pass
 
     slip = Slip()
@@ -265,7 +278,7 @@ def test_a_record_without_a_conversation_and_a_missing_one_are_refused():
     bus, repository = shop()
 
     @bus.feature(CommandPostNote)
-    class NoteDesk(EntityEdits[Note]):
+    class NoteDesk(Chatter[Note]):
         pass
 
     with pytest.raises(exceptions.ProgrammingError, match="no conversation"):
@@ -280,7 +293,7 @@ def test_a_project_can_ignore_the_notes_flag():
     bus.add_dependency("repository", repository)
 
     @bus.feature([CommandPostOrder, QueryOrderConversation])
-    class Quiet(EntityEdits[Order]):
+    class Quiet(Chatter[Order]):
         def include_notes(self, dto: object) -> bool:
             return False
 
@@ -370,7 +383,7 @@ def test_a_blank_kind_and_too_many_files_are_refused():
     bus.add_dependency("repository", repository)
 
     @dataclass(kw_only=True)
-    class TightMessage(MessageEventMixin, ShopEvent):
+    class TightMessage(Message, ShopEvent):
         name = "shop.order.v1.tight"
         media_max = 1
 
@@ -385,7 +398,7 @@ def test_a_blank_kind_and_too_many_files_are_refused():
         pass
 
     @bus.feature(CommandPostTight)
-    class TightDesk(EntityEdits[Tight]):
+    class TightDesk(Chatter[Tight]):
         pass
 
     tight = Tight()
@@ -426,16 +439,112 @@ def test_a_blank_kind_and_too_many_files_are_refused():
         )
 
 
+def test_a_criteria_narrows_the_page_and_cannot_leave_the_record():
+    bus, repository = shop()
+    order = Order(title="mug")
+    other = Order(title="other")
+    repository.save(order)
+    repository.save(other)
+    first = bus(CommandPostOrder(id=order.id, body="one"), ResponseOrderMessage)
+    bus(CommandPostOrder(id=order.id, body="two"), ResponseOrderMessage)
+    bus(CommandPostOrder(id=other.id, body="elsewhere"), ResponseOrderMessage)
+
+    narrowed = bus(
+        QueryOrderConversation(
+            id=order.id,
+            criteria=Criteria(selection=Condition(field="id", value=first.message.id)),
+        ),
+        ResponseMessages,
+    )
+    escaped = bus(
+        QueryOrderConversation(
+            id=order.id,
+            criteria=Criteria(selection=Condition(field="entity_id", value=other.id)),
+        ),
+        ResponseMessages,
+    )
+
+    assert [one.body for one in narrowed.events] == ["one"]
+    assert escaped.events == []
+
+
+def test_a_message_can_point_at_another_record_and_be_read_back():
+    bus, repository = shop()
+    order = Order(title="mug")
+    repository.save(order)
+    link = EntityRef("courses", "Enrollment", "enr-1")
+
+    posted = bus(
+        CommandPostOrder(id=order.id, body="see the enrollment", links=[link]),
+        ResponseOrderMessage,
+    )
+    again = bus(QueryGetOrderMessage(id=posted.message.id), ResponseOrderMessage)
+
+    assert posted.message.links == ["courses.Enrollment:enr-1"]
+    assert again.message.body == "see the enrollment"
+    with pytest.raises(exceptions.AggregateNotFound):
+        bus(QueryGetOrderMessage(id="missing"), ResponseOrderMessage)
+    note = bus(
+        CommandPostOrder(id=order.id, body="margin", internal=True), ResponseOrderMessage
+    )
+    with pytest.raises(exceptions.AggregateNotFound):
+        bus(QueryGetOrderMessage(id=note.message.id), ResponseOrderMessage)
+
+
+def test_a_project_composes_presents_and_keeps_its_own_channel():
+    bus = UseFramework("shop-loud", log_after_execution=False)
+    repository = MemoryRepository()
+    bus.add_dependency("repository", repository)
+    saved: list[str] = []
+
+    @bus.feature([CommandPostOrder, QueryGetOrderMessage])
+    class Loud(Chatter[Order]):
+        def compose(self, message: OrderMessage, dto: object) -> None:
+            message.body = message.body.upper()
+
+        def present(self, message: OrderMessage, dto: object) -> OrderMessage:
+            return dataclasses.replace(message, body=f"shown:{message.body}")
+
+        def channel(self) -> object:
+            inner = EventLog(self.reads_from())
+
+            class Both:
+                def save(self, message: OrderMessage) -> None:
+                    saved.append(message.body)
+                    inner.save(message)
+
+                def search(self, event: type, criteria: object) -> object:
+                    return inner.search(event, criteria)
+
+                def get(self, event: type, identity: str) -> object:
+                    return inner.get(event, identity)
+
+            return Both()
+
+    order = Order(title="mug")
+    repository.save(order)
+    posted = bus(CommandPostOrder(id=order.id, body="paid"), ResponseOrderMessage)
+    stored = repository.get(OrderMessage, posted.message.id)
+
+    assert saved == ["PAID"]
+    assert posted.message.body == "shown:PAID"
+    assert stored is not None
+    assert stored.body == "PAID"
+
+
 def test_the_contract_names_the_conversation_and_the_message_event():
     bus, _repository = shop()
 
     described = operations_of(bus)
     assert described["QueryOrderConversation"].role is Role.CONVERSATION
     assert described["CommandPostOrder"].role is Role.POST_MESSAGE
+    assert described["QueryGetOrderMessage"].role is Role.GET_MESSAGE
     published = metamodel_of(bus, events=True)
     assert published["operations"]["shop.QueryOrderConversation"]["query"] is True
     assert published["operations"]["shop.QueryOrderConversation"]["role"] == "conversation"
     assert published["operations"]["shop.CommandPostOrder"]["query"] is False
+    assert published["operations"]["shop.QueryGetOrderMessage"]["role"] == "get_message"
+    assert published["operations"]["shop.QueryGetOrderMessage"]["query"] is True
     events = published["events"]
     assert events["shop.order.v1.message"]["message"] is True
     assert "message" not in events["shop.order.v1.opened"]

@@ -27,7 +27,7 @@ from sincpro_framework.ddd import (
     DomainEvent,
     Entity,
     EventSourcedMixin,
-    MessageEventMixin,
+    Message,
     exceptions,
 )
 from sincpro_framework.ddd.criteria import (
@@ -96,7 +96,7 @@ map_events(kept, LedgerEvent, ledger_events)
 
 
 @dataclass(kw_only=True)
-class Noted(MessageEventMixin, LedgerEvent):
+class Noted(Message, LedgerEvent):
     """A message on the ledger's event table. Declared once, like `Reopened`."""
 
     name = "tests.ledger.v1.noted"

@@ -32,18 +32,17 @@ from enum import StrEnum
 from weakref import WeakKeyDictionary
 
 from sincpro_framework import exceptions
+from sincpro_framework.conversations.commands import Conversation, GetMessage, PostMessage
 from sincpro_framework.ddd.editing.edits import (
     Archive,
     Delete,
     Edit,
-    PostMessage,
     Purge,
     Restore,
 )
 from sincpro_framework.ddd.entity.entity import Entity
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.reads.reads import (
-    Conversation,
     DomainEvents,
     Export,
     Get,
@@ -63,8 +62,9 @@ class Role(StrEnum):
     """What an operation is for the entity it belongs to — what a client builds a screen from
     without being told a route: the list is its `search`, the record its `get`, the form its
     `edit` and `preview`, the button that removes it its `delete` — or its `archive` to a trash,
-    `restore` from it and `purge` of it —, the history its `events`, the conversation its
-    `conversation`, the message it appends its `post_message`, the download of all of it its
+    `restore` from it and `purge` of it —,     the history its `events`, the conversation its
+    `conversation`, one message its `get_message`, the message it appends its `post_message`,
+    the download of all of it its
     `export`, the other buttons its `command`s."""
 
     GET = "get"
@@ -80,6 +80,7 @@ class Role(StrEnum):
     PURGE = "purge"
     EXPORT = "export"
     CONVERSATION = "conversation"
+    GET_MESSAGE = "get_message"
     POST_MESSAGE = "post_message"
     COMMAND = "command"
 
@@ -89,6 +90,7 @@ _ROLES: tuple[tuple[type, Role], ...] = (
     (GetMany, Role.GET_MANY),
     (LiteralSearch, Role.LITERAL_SEARCH),
     (Search, Role.SEARCH),
+    (GetMessage, Role.GET_MESSAGE),
     (Conversation, Role.CONVERSATION),
     (DomainEvents, Role.EVENTS),
     (PreviewEntity, Role.PREVIEW),
