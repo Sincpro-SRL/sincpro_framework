@@ -58,6 +58,22 @@ class InteractionAnswer(DataTransferObject, Generic[StateT, ResultT]):
     result: ResultT | None = None
 
 
+class OpenInteraction(DataTransferObject, Generic[StateT]):
+    """One open interaction of the owner: what a client needs to join it."""
+
+    id: str
+    version: int
+    state: StateT
+    expires_at: datetime | None = None
+
+
+class InteractionListing(DataTransferObject, Generic[StateT]):
+    """The owner's open interactions of one class — not expired, not released —, the most
+    recently written first: how a second device finds what the first one started."""
+
+    items: list[OpenInteraction[StateT]]
+
+
 class ClientPresent(DataTransferObject):
     """One client still beating: whose it is, what it last said, and when."""
 

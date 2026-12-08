@@ -22,7 +22,7 @@ and every operation on it — instead of N use cases that each read and write a 
                    exceptions.py   what an interaction refuses
     adapters/      entries.py      the interactions of one owner in the context store
     services/      operations.py   start, operate, heartbeat, presence
-                   sweeping.py     release what expired
+                   sweeping.py     release what expired — of one owner, or of every owner
     entrypoint/    interaction.py  `Interaction`, the class a project writes
     mixins/        bus_interactions.py   `@bus.interaction`
 """
@@ -32,11 +32,14 @@ from sincpro_framework.interactions.domain.calls import (
     HeartbeatCall,
     InteractionAnswer,
     InteractionCommand,
+    InteractionListing,
     InteractionQuery,
+    OpenInteraction,
 )
 from sincpro_framework.interactions.domain.declaration import (
     Concurrency,
     InteractionDeclaration,
+    Sweep,
 )
 from sincpro_framework.interactions.domain.exceptions import (
     InteractionNotFound,
@@ -54,10 +57,13 @@ __all__ = [
     "InteractionAnswer",
     "InteractionCommand",
     "InteractionDeclaration",
+    "InteractionListing",
     "InteractionNotFound",
     "InteractionQuery",
     "InteractionRefused",
+    "OpenInteraction",
     "Step",
     "StepKind",
     "StepNotAllowed",
+    "Sweep",
 ]

@@ -168,6 +168,7 @@ Each decision is a method of `EntityDiscussion` it overrides:
 | `writes_internal(dto)` | `True` | Whether the caller may write a note — refused with `CommentRefused` |
 | `may_amend(comment, amendment, dto)` | `True` | Who may change a comment — refused with `CommentRefused` |
 | `author_name(dto)` | `""` | The name a comment is signed with, kept as it was when written |
+| `comment_fields(dto)` | the fields the project added to its `PostComment` that its comment class declares too | The context's own fields of a comment, from the call |
 | `files_of(dto)` | refuses any file | How the upload names a caller sent become `StoredFile`s — a project that takes files overrides it |
 
 Only the author edits, deletes and restores; anybody pins and reacts:
@@ -180,7 +181,10 @@ Only the author edits, deletes and restores; anybody pins and reacts:
 ```
 
 A context's comment adds its own fields like any event: `priority: str = ""` on `SalesComment`
-is passed as `order.comment("Urgent", priority="high")` and stored in the payload.
+is passed as `order.comment("Urgent", priority="high")` and stored in the payload. Through the
+bus, the same field on the command reaches it — `CommandCommentOrder(..., priority="high")`
+with `priority: str = ""` on `CommandCommentOrder` —; a field only the command declares stays
+the call's.
 
 ## Why it is built this way
 

@@ -120,7 +120,10 @@ class ResponseShopTimeline(ResponsePaginatedQuery):
 
 
 class CommandCommentOrder(PostComment[Order, ResponseShopComment]):
-    pass
+    priority: str = ""
+    """A field of the context's own comment: it reaches the comment."""
+    channel: str = ""
+    """A field the comment does not declare: the project's, never stored on it."""
 
 
 class CommandAmendOrderComment(AmendComment[Order, ResponseShopComment]):
@@ -250,6 +253,17 @@ def test_the_explicit_way_records_on_the_record_and_its_save_stores_each_comment
     assert isinstance(entries[1], ShopComment) and entries[1].priority == "high"
     assert answer.reply_to is not None
     assert (answer.reply_to.id, answer.reply_to.excerpt) == (first.id, "I paid")
+
+
+def test_the_context_s_own_fields_reach_the_comment_through_the_bus():
+    """A field the project adds to its `PostComment` and to its comment class is stored; one
+    the comment does not declare stays the call's."""
+    bus, repository = shop()
+    order = an_open_order(repository)
+    posted = post(bus, order, body="Urgent", priority="high", channel="whatsapp")
+    assert posted.priority == "high"
+    assert not hasattr(posted, "channel")
+    assert timeline(bus, order)[0].priority == "high"  # type: ignore[attr-defined]
 
 
 def test_a_note_stays_out_of_a_timeline_whose_reader_does_not_read_notes():

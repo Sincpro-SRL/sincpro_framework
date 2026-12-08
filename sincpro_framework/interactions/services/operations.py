@@ -1,7 +1,9 @@
 """Run one operation of an interaction: open it, or load it, check the call, run the method, and
 store the state when it changed.
 
-    start      a new id, the first state, stored once even when `start` changed nothing
+    start      a new id, the first state, stored once even when `start` changed nothing — or
+               the interaction already open under the id the call names
+    listing    the owner's open interactions
     operate    a write, a `release` or a read of an interaction that exists
     heartbeat  one client is here — stored apart, the version does not move
     presence   the clients still beating
@@ -22,7 +24,6 @@ from sincpro_framework.interactions.domain.call import Call
 from sincpro_framework.interactions.domain.calls import (
     ClientPresent,
     HeartbeatCall,
-    InteractionAnswer,
     InteractionCommand,
 )
 from sincpro_framework.interactions.domain.declaration import (
@@ -131,15 +132,43 @@ def start(
     declaration: InteractionDeclaration,
     entries: InteractionEntries,
     step: Step,
+    dto: DataTransferObject,
     perform: Callable[[Call], Any],
-) -> InteractionAnswer:
-    """A new interaction. The class's own `start`, when it wrote one, fills the first state."""
-    call = Call(new_entity_id(), declaration.state(), 0, step, None)
+    may_join: Callable[[Call], bool],
+) -> DataTransferObject:
+    """A new interaction — or, when the call names its own id, the one already open under it.
+
+    1. No id: a new one, and the class's own `start`, when it wrote one, fills the first state.
+    2. An id open for this owner: joined — `may_join` asked, nothing run, its state answered.
+       How several clients reach one process by a name they share (`dues-2026-12`).
+    3. An id past its deadline: refused until the sweep gives it back.
+    Final: an id not there yet: created under it, as in 1. Two clients that start it at once:
+    the second loses with `EntryConflict`, and its next start joins.
+    """
+    requested = getattr(dto, "id", None)
+    if requested:
+        stored = entries.read(requested)
+        if stored is not None and stored.expired(datetime.now(UTC)):
+            raise exceptions.ClientError(
+                f"{declaration.name} {requested} expired: start another id, or wait for the "
+                "sweep to give it back"
+            )
+        if stored is not None:
+            call = _joined(declaration, entries, step, dto, may_join)
+            return step.answer.model_validate(
+                {"id": call.interaction_id, "version": call.version, "state": call.state}
+            )
+    call = Call(requested or new_entity_id(), declaration.state(), 0, step, None)
     result = perform(call)
     if call.stored is None or call.changed:
         store(declaration, entries, call)
-    return step.answer(
-        id=call.interaction_id, version=call.version, state=call.state, result=result
+    return step.answer.model_validate(
+        {
+            "id": call.interaction_id,
+            "version": call.version,
+            "state": call.state,
+            "result": result,
+        }
     )
 
 
@@ -150,7 +179,7 @@ def operate(
     dto: DataTransferObject,
     perform: Callable[[Call], Any],
     may_join: Callable[[Call], bool],
-) -> InteractionAnswer:
+) -> DataTransferObject:
     """A method of an interaction that exists: checked, run, and stored when it is a write that
     changed the state — or the first `release`. A second `release` — a client and the sweep
     at once — answers the released state and runs nothing: what was held is given back once.
@@ -158,13 +187,20 @@ def operate(
     call = _joined(declaration, entries, step, dto, may_join)
     _checked(declaration, entries, call, dto)
     if call.released and step.kind is StepKind.RELEASE:
-        return step.answer(id=call.interaction_id, version=call.version, state=call.state)
+        return step.answer.model_validate(
+            {"id": call.interaction_id, "version": call.version, "state": call.state}
+        )
     releasing = step.kind is StepKind.RELEASE
     result = perform(call)
     if step.writes and (call.changed or releasing):
         store(declaration, entries, call)
-    return step.answer(
-        id=call.interaction_id, version=call.version, state=call.state, result=result
+    return step.answer.model_validate(
+        {
+            "id": call.interaction_id,
+            "version": call.version,
+            "state": call.state,
+            "result": result,
+        }
     )
 
 
@@ -174,7 +210,7 @@ def heartbeat(
     step: Step,
     dto: HeartbeatCall,
     may_join: Callable[[Call], bool],
-) -> InteractionAnswer:
+) -> DataTransferObject:
     """One client is here, saying `says`. The version does not move: a heartbeat never races a
     write."""
     call = _joined(declaration, entries, step, dto, may_join)
@@ -191,7 +227,9 @@ def heartbeat(
         at=datetime.now(UTC),
     )
     entries.heartbeat(call.interaction_id, present, declaration.presence_ttl)
-    return step.answer(id=call.interaction_id, version=call.version, state=call.state)
+    return step.answer.model_validate(
+        {"id": call.interaction_id, "version": call.version, "state": call.state}
+    )
 
 
 def presence(
@@ -200,12 +238,45 @@ def presence(
     step: Step,
     dto: DataTransferObject,
     may_join: Callable[[Call], bool],
-) -> InteractionAnswer:
+) -> DataTransferObject:
     """The clients that beat within `presence_ttl`, the longest here first."""
     call = _joined(declaration, entries, step, dto, may_join)
     present = entries.present(
         call.interaction_id, datetime.now(UTC), declaration.presence_ttl
     )
-    return step.answer(
-        id=call.interaction_id, version=call.version, state=call.state, result=present
+    return step.answer.model_validate(
+        {
+            "id": call.interaction_id,
+            "version": call.version,
+            "state": call.state,
+            "result": present,
+        }
     )
+
+
+def listing(
+    declaration: InteractionDeclaration,
+    entries: InteractionEntries,
+    step: Step,
+    may_join: Callable[[Call], bool],
+) -> DataTransferObject:
+    """The owner's open interactions — not expired, not released, `may_join` letting the
+    caller in —, the most recently written first: each one an `OpenInteraction` of the
+    class's listing."""
+    now = datetime.now(UTC)
+    items: list[dict[str, Any]] = []
+    for interaction_id, stored in entries.stored():
+        if stored.released or stored.expired(now):
+            continue
+        state = declaration.state.model_validate(stored.state)
+        call = Call(interaction_id, state, stored.version, step, stored.state)
+        if may_join(call):
+            items.append(
+                {
+                    "id": interaction_id,
+                    "version": stored.version,
+                    "state": state,
+                    "expires_at": stored.expires_at,
+                }
+            )
+    return step.answer.model_validate({"items": items})

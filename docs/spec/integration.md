@@ -106,13 +106,14 @@ class. Whose it is comes from the context of the call (`owned_by`); `may_join` n
 
 | Capability | Status | What it is | Held by |
 |---|---|---|---|
-| One class, methods as operations | ✅ | `start`/`read`/`heartbeat`/`presence` generated; a project base stays generic; mistakes refused when the class is read | `tests/interactions/test_interactions.py` |
+| One class, methods as operations | ✅ | `start`/`read`/`heartbeat`/`presence`/`list` generated; dependencies injected; a project base stays generic; mistakes refused when the class is read | `tests/interactions/test_interactions.py` |
+| Finding and joining | ✅ | `list` of the owner's open ones; a `start` with its own id opens it or joins it | `tests/interactions/test_interactions.py`, `tests/interactions/test_interactions_over_rest.py` |
 | Typed answer per operation | ✅ | `{Class}{Method}Answer`, an `InteractionAnswer[State, Result]`, in OpenAPI and the contract | `tests/interactions/test_interactions_over_rest.py` |
 | State in the context store | ✅ | owner and version; a stale version loses with `EntryConflict`; a write that changes nothing keeps the version | `tests/interactions/test_interactions.py` |
 | Sharing | ✅ | `owned_by` (user, tenant, everybody, any context key) and `may_join` over the stored state | `tests/interactions/test_interactions.py` |
 | Two writers | ✅ | `Concurrency.VERSIONED` or `Concurrency.LATEST` | `tests/interactions/test_interactions.py` |
 | An optional graph | ✅ | `transitions` gate writes only; `StepNotAllowed` | `tests/interactions/test_interactions.py` |
-| `release` and `sweep` | ✅ | once; a released interaction is read, never written; `sweep` releases what expired and drops what was released | `tests/interactions/test_interactions.py` |
+| `release` and `sweep` | ✅ | once; a released interaction is read, never written; `sweep` of every owner (each `release` as its owner) or `Sweep.OWNER_IN_PLAY`; drops what was released | `tests/interactions/test_interactions.py` |
 | Features, one use case after save, reads from other use cases | ✅ | `feature_bus`, `continue_with`, `state_of` | `tests/interactions/test_interactions.py` |
 | Presence apart from the version | ✅ | per `client_id`, short TTL, `says` tokens | `tests/interactions/test_interactions.py` |
 | The client group | ✅ | `interaction`/`member` per operation and an `interactions` section; @sincpro/client-framework generates `client.buyTicketInteraction.validate()` | `tests/interactions/test_interactions.py`; the client's `generation.test.ts` |

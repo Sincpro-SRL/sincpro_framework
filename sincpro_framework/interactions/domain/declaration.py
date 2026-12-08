@@ -29,6 +29,7 @@ from sincpro_framework.interactions.domain.calls import (
     HeartbeatCall,
     InteractionAnswer,
     InteractionCommand,
+    InteractionListing,
     InteractionQuery,
 )
 from sincpro_framework.interactions.domain.step import Step, StepKind
@@ -49,9 +50,11 @@ GENERATED = {
     StepKind.READ: (InteractionQuery, None),
     StepKind.HEARTBEAT: (HeartbeatCall, None),
     StepKind.PRESENCE: (InteractionQuery, list[ClientPresent]),
+    StepKind.LIST: (ReadOnly, None),
 }
 """What the base answers when the class did not write the method: the DTO it extends and the
-result it answers."""
+result it answers. `list` names no interaction: its DTO is a bare read, and it answers an
+`InteractionListing`. A class that writes a method called `list` has that operation instead."""
 
 TAKES = {
     StepKind.START: InteractionCommand,
@@ -73,6 +76,16 @@ class Concurrency(StrEnum):
     LATEST = "latest"
     """A write may leave the version out and applies to the state stored now. A write between
     that read and its save still loses: nothing is overwritten unseen."""
+
+
+class Sweep(StrEnum):
+    """Whose expired interactions a sweep gives back."""
+
+    EVERY_OWNER = "every_owner"
+    """Every owner that started one: what a cron wants, run with no user in play. Each
+    `release` runs as its owner. The default."""
+    OWNER_IN_PLAY = "owner_in_play"
+    """Only the owner the context in play names: a cron per tenant, or a user's own clean-up."""
 
 
 @dataclass(frozen=True)
@@ -201,9 +214,10 @@ def _steps(cls: type, base: type, state: type) -> dict[type, Step]:
                 f"{cls.__name__}.{member} and {steps[dto].member} take {dto.__name__}: one DTO "
                 "runs one method"
             )
+        listing = kind is StepKind.LIST and method is None
         answer = _subclass(
             f"{cls.__name__}{member[:1].upper()}{member[1:]}Answer",
-            InteractionAnswer[state, result],
+            InteractionListing[state] if listing else InteractionAnswer[state, result],
             cls,
             f"What {cls.__name__}.{member} answers.",
         )

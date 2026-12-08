@@ -26,8 +26,9 @@ class PickSeats(InteractionCommand):
 
 
 def test_a_client_drives_an_interaction_over_rest():
-    """Start, write with the version read, lose with an old one, and see who is here — the
-    calls a generated client makes, as plain HTTP."""
+    """Start, write with the version read, lose with an old one, see who is here, find from
+    another device what was started, and open or join by a shared name — the calls a
+    generated client makes, as plain HTTP."""
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
@@ -88,7 +89,23 @@ def test_a_client_drives_an_interaction_over_rest():
         ("phone", "ana")
     ]
 
+    desktop = http.post("/sales/buy-ticket-list", json={}, headers=ANA).json()
+    assert [item["id"] for item in desktop["items"]] == [opened["id"]]
+    assert http.post("/sales/buy-ticket-list", json={}, headers=LUIS).json() == {"items": []}
+
+    named = http.post(
+        "/sales/buy-ticket-start", json={"id": "family-trip"}, headers=ANA
+    ).json()
+    again = http.post(
+        "/sales/buy-ticket-start", json={"id": "family-trip"}, headers=ANA
+    ).json()
+    assert named["id"] == again["id"] == "family-trip"
+    assert again["version"] == named["version"]
+
     schemas = http.get("/openapi.json").json()["components"]["schemas"]
-    assert {"BuyTicketPickAnswer", "BuyTicketStartAnswer", "BuyTicketPresenceAnswer"} <= set(
-        schemas
-    )
+    assert {
+        "BuyTicketPickAnswer",
+        "BuyTicketStartAnswer",
+        "BuyTicketPresenceAnswer",
+        "BuyTicketListAnswer",
+    } <= set(schemas)

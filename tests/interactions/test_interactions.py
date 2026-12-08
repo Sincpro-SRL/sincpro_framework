@@ -26,6 +26,7 @@ from sincpro_framework.interactions import (
     InteractionNotFound,
     InteractionRefused,
     StepNotAllowed,
+    Sweep,
 )
 from sincpro_framework.introspection.metamodel import metamodel_of
 
@@ -252,6 +253,7 @@ def test_without_an_entity_or_a_graph_a_write_is_legal_and_the_contract_names_th
         "operations": [
             "tickets-open.HoldPurchase",
             "tickets-open.OpenTicketHeartbeat",
+            "tickets-open.OpenTicketList",
             "tickets-open.OpenTicketPresence",
             "tickets-open.OpenTicketRead",
             "tickets-open.OpenTicketStart",
@@ -683,6 +685,7 @@ def test_a_project_base_stays_generic_and_its_subclass_is_the_interaction():
         "read",
         "heartbeat",
         "presence",
+        "list",
         "release",
         "quote",
     }
@@ -692,3 +695,128 @@ def test_a_project_base_stays_generic_and_its_subclass_is_the_interaction():
     )
     left = _call(sales, ANA, ReleasePurchase(id=opened.id, version=quoted.version))
     assert left.state.status == "released"
+
+
+def test_a_second_device_lists_what_the_first_one_started():
+    """`list` is generated: the owner's open interactions, the newest first — not another
+    owner's, not a released one, not one `may_join` keeps the caller out of."""
+    sales = _bus("tickets-list")
+
+    @sales.interaction
+    class Cart(Interaction[PurchaseState]):
+        def quote(self, dto: ValidatePurchase) -> None:
+            self.state.seats = list(dto.seats)
+
+        def release(self, dto: ReleasePurchase) -> None:
+            self.state.status = "released"
+
+        def may_join(self, dto: DataTransferObject) -> bool:
+            return self.state.status != "hidden"
+
+    first = _call(sales, ANA, Cart.Start())
+    second = _call(sales, ANA, Cart.Start())
+    _call(sales, ANA, ValidatePurchase(id=first.id, version=first.version, seats=["a"]))
+    left = _call(sales, ANA, Cart.Start())
+    _call(sales, ANA, ReleasePurchase(id=left.id, version=left.version))
+    _call(sales, LUIS, Cart.Start())
+
+    listed = _call(sales, ANA, Cart.List())
+    assert [item.id for item in listed.items] == [first.id, second.id]
+    assert listed.items[0].state.seats == ["a"]
+    assert type(listed).__name__ == "CartListAnswer"
+    assert metamodel_of(sales, events=False)["operations"]["tickets-list.CartList"]["query"]
+
+
+def test_a_start_that_names_its_id_opens_it_or_joins_it():
+    """Two people of one company reach one process by a name they share: the first start
+    opens it and runs `start`; the second joins it, runs nothing, and sees the same state."""
+    desk = _bus("tickets-join")
+    ACME_ANA = {"tenant_id": "acme", "user_id": "ana"}
+    ACME_LUIS = {"tenant_id": "acme", "user_id": "luis"}
+    started: list[str] = []
+
+    class StartDues(InteractionCommand):
+        pass
+
+    @desk.interaction
+    class Dues(Interaction[PurchaseState]):
+        owned_by = Owner.BY_TENANT
+
+        def start(self, dto: StartDues) -> None:
+            started.append(str(self.context.get(ContextKey.USER_ID)))
+            self.state.status = "drafting"
+
+    opened = _call(desk, ACME_ANA, StartDues(id="dues-2026-12"))
+    joined = _call(desk, ACME_LUIS, StartDues(id="dues-2026-12"))
+    assert (opened.id, joined.id) == ("dues-2026-12", "dues-2026-12")
+    assert joined.version == opened.version
+    assert joined.state.status == "drafting"
+    assert started == ["ana"]
+    other = _call(desk, ACME_LUIS, StartDues())
+    assert other.id != "dues-2026-12"
+
+
+def test_a_cron_sweeps_every_owner_and_each_release_runs_as_its_owner():
+    """With no user in play, `sweep` gives back what every user still holds — Luis never came
+    back. Each `release` runs in its owner's context. `Sweep.OWNER_IN_PLAY` sweeps one."""
+    sales = _bus("tickets-sweep-all")
+
+    class HoldState(DataTransferObject):
+        status: str = "new"
+        released_by: str = ""
+
+    @sales.interaction
+    class SeatHold(Interaction[HoldState]):
+        expires = timedelta(seconds=30)
+
+        def release(self, dto: ReleasePurchase) -> None:
+            self.state.status = "released"
+            self.state.released_by = str(self.context.get(ContextKey.USER_ID))
+
+    ana = _call(sales, ANA, SeatHold.Start())
+    luis = _call(sales, LUIS, SeatHold.Start())
+    later = datetime.now(UTC) + timedelta(seconds=10)
+    assert SeatHold.sweep(sales, now=later) == []
+
+    much_later = datetime.now(UTC) + timedelta(minutes=5)
+    with sales.context(ANA):
+        assert SeatHold.sweep(sales, now=much_later, scope=Sweep.OWNER_IN_PLAY) == [ana.id]
+    assert SeatHold.sweep(sales, now=much_later) == [luis.id]
+    with sales.context(LUIS):
+        released = SeatHold.state_of(luis.id)
+    assert released is not None
+    assert (released.status, released.released_by) == ("released", "luis")
+
+
+def test_an_interaction_reads_the_dependencies_of_its_bounded_context():
+    """An interaction is an ApplicationService: the bus injects its dependencies, and a
+    context's own base types them."""
+    sales = _bus("tickets-deps")
+
+    class Prices:
+        def of(self, seats: list[str]) -> int:
+            return 15 * len(seats)
+
+    sales.add_dependency("prices", Prices())
+
+    class SalesDependencies:
+        """The context's dependencies, typed — `infrastructure/dependencies.py`."""
+
+        prices: Prices
+
+    StateT = TypeVar("StateT", bound=DataTransferObject)
+
+    class SalesInteraction(Interaction[StateT], SalesDependencies, Generic[StateT]):
+        """The context's base: every interaction of sales reads `self.prices`, typed."""
+
+    @sales.interaction
+    class Priced(SalesInteraction[PurchaseState]):
+        def quote(self, dto: ValidatePurchase) -> int:
+            self.state.total = self.prices.of(dto.seats)
+            return self.state.total
+
+    opened = _call(sales, ANA, Priced.Start())
+    quoted = _call(
+        sales, ANA, ValidatePurchase(id=opened.id, version=opened.version, seats=["a", "b"])
+    )
+    assert (quoted.result, quoted.state.total) == (30, 30)

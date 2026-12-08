@@ -2,10 +2,12 @@
 
     SINCPRO_INTERACTION_CONTEXT  : <owner> : sales.BuyTicket : <id>    the state, versioned
     SINCPRO_INTERACTION_PRESENCE : <owner> : sales.BuyTicket : <id>    who is here, merged
+    SINCPRO_INTERACTION_OWNERS   : sales.BuyTicket                     every owner that started one
 
 The owner is `Owner.of` over the keys the class names: empty is everybody's. Presence is a
 document apart, merged by each heartbeat, so a client saying it is here never moves the version
-another client is writing over.
+another client is writing over. The owners document is merged too, the first time an owner
+starts one: a sweep walks it to give back what every owner holds, without a user in play.
 """
 
 from collections.abc import Mapping, Sequence
@@ -60,7 +62,11 @@ class InteractionEntries:
         names by the keys `by`."""
         self.store = store
         self.context = context
+        self.name = name
         self.owner = Owner.of(context, by)
+        self.owner_values = {str(key): context.get(key) for key in by}
+        """What the context says of each key of the owner — how a sweep opens its context."""
+        self.owners_key = f"{ContextKey.INTERACTION_OWNERS}:{quote(name, safe='')}"
         self.folder = f"{ContextKey.INTERACTION_CONTEXT}:{self.owner}:{quote(name, safe='')}"
         self.presence_folder = (
             f"{ContextKey.INTERACTION_PRESENCE}:{self.owner}:{quote(name, safe='')}"
@@ -94,24 +100,34 @@ class InteractionEntries:
             },
             expected,
         )
+        if expected == 0:
+            self.store.change(
+                self.owners_key,
+                lambda held: {
+                    "owners": {**(held.get("owners") or {}), self.owner: self.owner_values}
+                },
+            )
         return entry.version
 
     def delete(self, interaction_id: str) -> None:
         """The entry is gone. A second delete is not an error."""
         self.store.delete_entry(self.key(interaction_id))
 
-    def due(self, now: datetime) -> list[tuple[str, StoredInteraction]]:
-        """Every interaction past its deadline, with its id. One read per entry: the store
-        lists keys, not values."""
+    def stored(self) -> list[tuple[str, StoredInteraction]]:
+        """Every interaction of this owner, with its id, the most recently written first. One
+        read per entry: the store lists keys, not values."""
         found: list[tuple[str, StoredInteraction]] = []
         for key in self.store.list_entries(self.folder):
             entry = self.store.get_entry(key)
-            if entry is None:
-                continue
-            stored = _stored(entry)
-            if stored.expired(now):
-                found.append((unquote(key.rsplit(":", 1)[-1]), stored))
+            if entry is not None:
+                found.append((unquote(key.rsplit(":", 1)[-1]), _stored(entry)))
         return found
+
+    def owners(self) -> list[dict[str, Any]]:
+        """What the context said of the owner keys, for every owner that started an
+        interaction of this class."""
+        held = self.store.load(self.owners_key) or {}
+        return list((held.get("owners") or {}).values())
 
     def heartbeat(self, interaction_id: str, present: ClientPresent, ttl: timedelta) -> None:
         """Merge one client into who is here, and drop every client quiet for longer than

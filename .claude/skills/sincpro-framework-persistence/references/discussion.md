@@ -82,6 +82,8 @@ class OrderDiscussion(EntityDiscussion[Order]):
   purpose: the record's version and `before_save` stay untouched.
 - **Filtering notes after the page.** `reads_internal` is applied in the query; a page cut first
   and filtered after is short and its cursor wrong.
+- **Expecting a field added to the command to vanish or to be ignored.** A field the project adds to its
+  `PostComment` reaches the comment when the comment class declares it too (`comment_fields`).
 - **Expecting rules by default.** Notes and changes are open to whoever reads the record until
   the Feature overrides `reads_internal` / `writes_internal` / `may_amend`.
 - **A chat as a discussion.** A conversation under a channel, with participants and read
