@@ -53,7 +53,6 @@ from sincpro_framework.ddd.editing.preview import FormWarning, read_only, warn_f
 from sincpro_framework.ddd.entity import (
     ArchivableMixin,
     AuditedMixin,
-    ChatterMixin,
     Entity,
     EntityID,
     EntityKey,
@@ -91,8 +90,6 @@ from sincpro_framework.ddd.entity.relations import (
     Resolver,
 )
 from sincpro_framework.ddd.events import (
-    Attachment,
-    Author,
     ChangeTrackingMixin,
     DeliverableEventMixin,
     DomainEvent,
@@ -100,7 +97,6 @@ from sincpro_framework.ddd.events import (
     EntityDeleted,
     EntityRestored,
     EntityUpdated,
-    Message,
 )
 from sincpro_framework.ddd.exceptions import (
     AggregateNotFound,
@@ -180,7 +176,6 @@ __all__ = [
     "Any",
     "ArchivableMixin",
     "Archive",
-    "ChatterMixin",
     "AuditedMixin",
     "Bucket",
     "BusResolver",
@@ -197,9 +192,6 @@ __all__ = [
     "Cursor",
     "Delete",
     "DeliverableEventMixin",
-    "Message",
-    "Attachment",
-    "Author",
     "DomainError",
     "DomainEvent",
     "DomainEvents",

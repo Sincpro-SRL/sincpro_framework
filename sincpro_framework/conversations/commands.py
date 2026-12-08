@@ -92,3 +92,16 @@ class GetMessage[T, R: DataTransferObject](ReadOnly):
     """The message event's id."""
     notes: bool = False
     """Whether a note may be this answer. False refuses one, as if it were not there."""
+
+
+def _install() -> None:
+    """The roles of these doors. The core matches a module's DTO before its own, so a
+    conversation is not read as the record's history."""
+    from sincpro_framework.introspection.entity_tags import Role, register_role
+
+    register_role(GetMessage, Role.GET_MESSAGE)
+    register_role(Conversation, Role.CONVERSATION)
+    register_role(PostMessage, Role.POST_MESSAGE)
+
+
+_install()

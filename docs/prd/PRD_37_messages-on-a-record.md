@@ -103,13 +103,20 @@ conversation is the filtered door.
 ## How it is stored
 
 The message is a row of the context's event table, under the record's `entity_type` and
-`entity_id`. `internal` is a column (`true` a note, `false` a public message, empty for any
-other fact), so the page filters it instead of dropping rows after the read. The index of that
-page is the one the history already has, `(entity_type, entity_id, id)`.
+`entity_id`. The core envelope does not know a conversation. A context that keeps one passes
+the module's columns when it builds the table:
+
+```python
+events = event_table("shop_events", metadata, *message_columns())
+```
+
+`internal`, `has_attachments` and `reply_to` are those columns, nullable, so the page filters
+them. The index of that page is the one the history already has, `(entity_type, entity_id, id)`.
 
 An entity without `messages` has no conversation. One entity names one message event.
 
-A database created before `internal`, `has_attachments` and `reply_to` adds each column, nullable:
+A database created before the columns, whose context now keeps conversations, adds each one,
+nullable:
 
 ```sql
 ALTER TABLE <context>_events ADD COLUMN internal BOOLEAN;

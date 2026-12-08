@@ -218,3 +218,16 @@ def messages_of(entity: type) -> type:
         f"{entity.__name__} has no conversation: set {entity.__name__}.messages to its "
         "message event, a DomainEvent that also extends Message"
     )
+
+
+def _install() -> None:
+    """Tell the core the columns a conversation filters by, and the contract mark. Importing
+    this module is what opts a process in; the core does not import it."""
+    from sincpro_framework.ddd.events.columns import declare_event_columns
+    from sincpro_framework.introspection.marks import mark_event
+
+    declare_event_columns(*MESSAGE_FIELDS)
+    mark_event(Message, "message")
+
+
+_install()

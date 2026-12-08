@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import Column, Integer
 from sqlalchemy.orm import registry
 
+from sincpro_framework.conversations import Message, message_columns
 from sincpro_framework.data_layer.orm import (
     Repository,
     map_aggregates,
@@ -27,7 +28,6 @@ from sincpro_framework.ddd import (
     DomainEvent,
     Entity,
     EventSourcedMixin,
-    Message,
     exceptions,
 )
 from sincpro_framework.ddd.criteria import (
@@ -90,7 +90,9 @@ class Wallet(EventSourcedMixin, Entity):
 
 kept = registry()
 bill_table = entity_table("et_bill", kept.metadata, Column("total", Integer, nullable=False))
-ledger_events = template_table.event_table("et_ledger_events", kept.metadata)
+ledger_events = template_table.event_table(
+    "et_ledger_events", kept.metadata, *message_columns()
+)
 map_aggregates(kept, {Bill: bill_table})
 map_events(kept, LedgerEvent, ledger_events)
 
@@ -369,11 +371,12 @@ def test_a_file_and_a_reply_are_columns_a_page_can_filter(repository: Repository
 def test_internal_is_a_column_of_the_event_table():
     from sqlalchemy import Boolean, MetaData, Text
 
-    table = template_table.event_table("et_notes_template", MetaData())
+    table = template_table.event_table("et_notes_template", MetaData(), *message_columns())
 
     assert isinstance(table.c.internal.type, Boolean)
     assert isinstance(table.c.has_attachments.type, Boolean)
     assert isinstance(table.c.reply_to.type, Text)
+    assert "internal" not in template_table.event_table("et_plain", MetaData()).c
 
 
 def test_two_writers_of_one_event_sourced_entity_do_not_both_win(repository):

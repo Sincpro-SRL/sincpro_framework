@@ -32,7 +32,6 @@ from enum import StrEnum
 from weakref import WeakKeyDictionary
 
 from sincpro_framework import exceptions
-from sincpro_framework.conversations.commands import Conversation, GetMessage, PostMessage
 from sincpro_framework.ddd.editing.edits import (
     Archive,
     Delete,
@@ -85,13 +84,21 @@ class Role(StrEnum):
     COMMAND = "command"
 
 
+_MODULE_ROLES: list[tuple[type, Role]] = []
+"""Roles a module registered. Matched before `_ROLES`, so a door that extends a core DTO —
+a conversation extends the history — keeps its own role."""
+
+
+def register_role(dto: type, role: Role) -> None:
+    """A module's DTO takes `role`. The core does not import the module to learn the class."""
+    _MODULE_ROLES.append((dto, role))
+
+
 _ROLES: tuple[tuple[type, Role], ...] = (
     (Get, Role.GET),
     (GetMany, Role.GET_MANY),
     (LiteralSearch, Role.LITERAL_SEARCH),
     (Search, Role.SEARCH),
-    (GetMessage, Role.GET_MESSAGE),
-    (Conversation, Role.CONVERSATION),
     (DomainEvents, Role.EVENTS),
     (PreviewEntity, Role.PREVIEW),
     (Edit, Role.EDIT),
@@ -100,10 +107,8 @@ _ROLES: tuple[tuple[type, Role], ...] = (
     (Restore, Role.RESTORE),
     (Purge, Role.PURGE),
     (Export, Role.EXPORT),
-    (PostMessage, Role.POST_MESSAGE),
 )
-"""Each framework DTO of one entity and the role it gives. `Conversation` is a `DomainEvents`,
-so it is matched first; none of the others descends from another."""
+"""Each core DTO of one entity and the role it gives. None descends from another."""
 
 
 def role_of(dto: type) -> Role:
@@ -120,7 +125,7 @@ def role_of(dto: type) -> Role:
     Final: `command` for a DTO that descends from none: every write with an intent, every
     query of the context's own.
     """
-    for framework, role in _ROLES:
+    for framework, role in (*_MODULE_ROLES, *_ROLES):
         if isinstance(dto, type) and issubclass(dto, framework):
             return role
     return Role.COMMAND

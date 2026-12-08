@@ -15,9 +15,11 @@ from sincpro_framework.conversations import (
     Author,
     CachedStore,
     Chatter,
+    ChatterMixin,
     Conversation,
     EventLog,
     GetMessage,
+    Message,
     PostMessage,
     by_author,
     thread,
@@ -25,14 +27,12 @@ from sincpro_framework.conversations import (
 )
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
-    ChatterMixin,
     Condition,
     Criteria,
     DomainEvent,
     DomainEvents,
     Entity,
     EntityRef,
-    Message,
     Rendition,
     ResponsePaginatedQuery,
     StoredFile,

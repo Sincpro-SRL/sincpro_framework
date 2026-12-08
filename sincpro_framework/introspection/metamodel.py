@@ -65,14 +65,13 @@ from pydantic import TypeAdapter
 
 from sincpro_framework import exceptions
 from sincpro_framework.common.naming import registered_name, snake
-from sincpro_framework.conversations.message import Message
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.events.domain_event import DomainEvent
 from sincpro_framework.ddd.metamodel import contract_of
 from sincpro_framework.ddd.metamodel.services.contract import entities_in
 from sincpro_framework.ddd.reads.reads import events_of, named_in_type, parquet_written
-from sincpro_framework.interactions.registration import classes_of
 from sincpro_framework.introspection.entity_tags import Role, only_reads
+from sincpro_framework.introspection.marks import event_marks
 from sincpro_framework.introspection.operations import OperationDescription, operations_of
 from sincpro_framework.introspection.schemas import adapter
 from sincpro_framework.sincpro_abstractions import DryRunnable
@@ -259,6 +258,12 @@ def _interactions(context: str, operations: dict[str, Any]) -> dict[str, Any]:
     stays callable from every status either way), how long an entry lasts, and the operation
     identities. A class registered on another bus is not here.
     """
+    import sys
+
+    if "sincpro_framework.interactions.registration" not in sys.modules:
+        return {}
+    from sincpro_framework.interactions.registration import classes_of
+
     names = {
         operation["interaction"]
         for operation in operations.values()
@@ -511,8 +516,9 @@ def _event(
         "handled": event in handled,
         "schema": body,
     }
-    if issubclass(event, Message):
-        described["message"] = True
+    for cls, key in event_marks():
+        if issubclass(event, cls):
+            described[key] = True
     return described
 
 

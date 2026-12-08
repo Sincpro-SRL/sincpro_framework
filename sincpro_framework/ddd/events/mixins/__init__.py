@@ -8,12 +8,10 @@ from sincpro_framework.ddd.events.mixins.change_tracking import (
     EntityUpdated,
 )
 from sincpro_framework.ddd.events.mixins.deliverable import DeliverableEventMixin
-from sincpro_framework.ddd.events.mixins.message import Message
 
 __all__ = [
     "ChangeTrackingMixin",
     "DeliverableEventMixin",
-    "Message",
     "EntityArchived",
     "EntityDeleted",
     "EntityRestored",

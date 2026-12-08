@@ -12,6 +12,8 @@ an event — which mentions `Message` — does not load the service.
     class Order(ChatterMixin, Entity):
         messages = OrderMessage
 
+    events = event_table("shop_events", metadata, *message_columns())
+
     @shop.feature([CommandPostOrder, QueryOrderConversation])
     class OrderChatter(Chatter[Order]):
         def author(self, dto):
@@ -28,6 +30,7 @@ and `fetch`.
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from sincpro_framework.conversations.columns import message_columns
     from sincpro_framework.conversations.commands import Conversation, GetMessage, PostMessage
     from sincpro_framework.conversations.filters import (
         by_author,
@@ -36,6 +39,7 @@ if TYPE_CHECKING:
         with_attachments,
     )
     from sincpro_framework.conversations.message import Attachment, Author, Message
+    from sincpro_framework.conversations.record import ChatterMixin
     from sincpro_framework.conversations.service import Chatter
     from sincpro_framework.conversations.store import CachedStore, EventLog, MessageStore
 
@@ -44,12 +48,14 @@ __all__ = [
     "Author",
     "CachedStore",
     "Chatter",
+    "ChatterMixin",
     "Conversation",
     "EventLog",
     "GetMessage",
     "Message",
     "MessageStore",
     "PostMessage",
+    "message_columns",
     "by_author",
     "since",
     "thread",
@@ -68,6 +74,8 @@ _MODULES = {
     "Author": "sincpro_framework.conversations.message",
     "Message": "sincpro_framework.conversations.message",
     "Chatter": "sincpro_framework.conversations.service",
+    "ChatterMixin": "sincpro_framework.conversations.record",
+    "message_columns": "sincpro_framework.conversations.columns",
     "CachedStore": "sincpro_framework.conversations.store",
     "EventLog": "sincpro_framework.conversations.store",
     "MessageStore": "sincpro_framework.conversations.store",
