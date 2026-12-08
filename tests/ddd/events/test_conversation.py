@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import Feature, UseFramework
 from sincpro_framework.conversations import (
     Attachment,
     Author,
@@ -29,6 +29,7 @@ from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Condition,
     Criteria,
+    DeliverableEventMixin,
     DomainEvent,
     DomainEvents,
     Entity,
@@ -39,6 +40,7 @@ from sincpro_framework.ddd import (
     exceptions,
 )
 from sincpro_framework.ddd.criteria import Pagination
+from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
 from sincpro_framework.introspection import Role, metamodel_of, operations_of
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
@@ -616,6 +618,69 @@ def test_a_fetch_by_id_is_remembered_and_a_page_is_not():
     assert fetches["n"] == 1
     cache.query(OrderMessage, Criteria())
     assert fetches["n"] == 1
+
+
+def test_the_record_posts_its_own_message():
+    order = Order(title="A")
+    posted = order.post(OrderMessage(body="  paid  ", attachments=[]))
+
+    assert order.version == 0
+    assert order.recorded_events() == (posted,)
+    assert isinstance(posted, OrderMessage)
+    assert (posted.entity_type, posted.entity_id, posted.body, posted.has_attachments) == (
+        "Order",
+        order.id,
+        "paid",
+        False,
+    )
+    with pytest.raises(exceptions.InvalidValue, match="Write a message"):
+        order.post(OrderMessage())
+    with pytest.raises(exceptions.ProgrammingError, match="posts OrderMessage"):
+        order.post(EnrollmentMessage(body="no"))
+
+
+@dataclass(kw_only=True)
+class HeardMessage(Message, DeliverableEventMixin, ShopEvent):
+    name = "shop.order.v1.heard"
+
+
+@dataclass
+class Heard(ChatterMixin, Entity):
+    messages = HeardMessage
+
+
+class ResponseHeard(DataTransferObject):
+    message: HeardMessage
+
+
+class CommandPostHeard(PostMessage[Heard, ResponseHeard]):
+    pass
+
+
+def test_a_published_message_is_what_its_handler_receives():
+    heard: list[str] = []
+    bus = UseFramework("shop-heard", log_after_execution=False)
+    repository = MemoryRepository(
+        publish_on_commit=Publisher(SyncQueue(lambda: Subscriber(bus)))
+    )
+    bus.add_dependency("repository", repository)
+
+    @bus.feature(CommandPostHeard)
+    class Desk(Chatter[Heard]):
+        pass
+
+    @bus.feature(HeardMessage)
+    class OnMessage(Feature):
+        def execute(self, dto: HeardMessage) -> None:
+            heard.append(dto.body)
+
+    record = Heard()
+    repository.save(record)
+    bus(CommandPostHeard(id=record.id, body="paid"), ResponseHeard)
+
+    assert heard == ["paid"]
+    stored = repository.get(Heard, record.id)
+    assert stored is not None and stored.recorded_events() == ()
 
 
 def test_the_contract_names_the_conversation_and_the_message_event():

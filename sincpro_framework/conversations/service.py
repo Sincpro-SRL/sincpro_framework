@@ -115,7 +115,11 @@ class Chatter[T](EntityEdits[T]):
         2. The response names `message`; one that does not is refused.
         3. The record read within the caller's reach. Its version is not part of the write.
         4. A reply names a message of this record. `author` stamps who wrote it.
-        5. `compose`, then `store().append` — the record is not saved.
+        5. The record posts it (`post`). `compose` may still write on that event.
+        6. The message is pulled off the record — it is stored as its own row, and left
+           recorded it would go out again the next time the record is saved — then
+           `store().append`. A deliverable message goes out with that save, when the
+           repository publishes on commit. A Feature of the event is the handler.
         Final: `present` of that message, answered as `message`.
         """
         entity, response = declared_by(type(dto))
@@ -159,8 +163,11 @@ class Chatter[T](EntityEdits[T]):
         )
         if who.id:
             event.actor = who.id
-        stamped = record.record(event)
+        stamped = record.post(event)
         self.compose(stamped, dto)
+        for other in record.pull_events():
+            if other is not stamped:
+                record.record(other)
         self.store().append(stamped)
         return response(message=self.present(stamped, dto))
 

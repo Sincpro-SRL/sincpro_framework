@@ -12,6 +12,7 @@ an event — which mentions `Message` — does not load the service.
     class Order(ChatterMixin, Entity):
         messages = OrderMessage
 
+    order.post(OrderMessage(body="I paid"))          recorded on the record
     events = event_table("shop_events", metadata, *message_columns())
 
     @shop.feature([CommandPostOrder, QueryOrderConversation])
@@ -24,7 +25,8 @@ an event — which mentions `Message` — does not load the service.
 
 `MessageStore` is where messages are kept. `EventLog` is the event table. `CachedStore`
 remembers a fetch by id. A Slack or Discord adapter is a project writing `append`, `query`
-and `fetch`.
+and `fetch`. A message that also extends `DeliverableEventMixin` is published by the
+repository's `publish_on_commit`, and a Feature of that event is the handler.
 """
 
 from typing import TYPE_CHECKING

@@ -66,9 +66,28 @@ column, so `by_author` filters in the query. The name is kept on the message as 
 column: `has_attachments`, `reply_to`, `created_at`. The next page is the answer's `cursor`
 sent back. A file, a name and a link are not columns.
 
-`CommandPostOrder(id=order.id, body="I paid")` stores an `OrderMessage` and does not move the
-record's version. `html` and `markdown` are optional and stored as sent. A file alone is a
+The record posts. `order.post(OrderMessage(body="I paid"))` records the event on the record
+and does not move its version. The command is the door over that act:
+`CommandPostOrder(id=order.id, body="I paid")` loads the record, posts, and stores the event
+as its own row. `html` and `markdown` are optional and stored as sent. A file alone is a
 message too. Nothing here renders text or moves bytes.
+
+A handler is a Feature of the message, the same way any other event is heard. The message
+extends `DeliverableEventMixin`, and the repository is built with `publish_on_commit`. The
+save hands the event to the publisher; the subscriber runs the Feature. A message that is
+not deliverable is stored and not published.
+
+```python
+@dataclass(kw_only=True)
+class OrderMessage(Message, DeliverableEventMixin, ShopEvent):
+    name = "shop.order.v1.message"
+
+
+@shop.feature(OrderMessage)
+class OnOrderMessage(Feature):
+    def execute(self, dto: OrderMessage) -> None:
+        self.inbox.deliver(dto)
+```
 
 ```python
 CommandPostOrder(id=order.id, attachments=[
