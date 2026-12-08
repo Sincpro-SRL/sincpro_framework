@@ -45,6 +45,7 @@ from sincpro_framework.ddd.editing.edits import (
     Edit,
     EditAction,
     EntityEdits,
+    PostMessage,
     Purge,
     ResponseEdit,
     Restore,
@@ -53,6 +54,7 @@ from sincpro_framework.ddd.editing.preview import FormWarning, read_only, warn_f
 from sincpro_framework.ddd.entity import (
     ArchivableMixin,
     AuditedMixin,
+    ChatterMixin,
     Entity,
     EntityID,
     EntityKey,
@@ -97,6 +99,7 @@ from sincpro_framework.ddd.events import (
     EntityDeleted,
     EntityRestored,
     EntityUpdated,
+    MessageEventMixin,
 )
 from sincpro_framework.ddd.exceptions import (
     AggregateNotFound,
@@ -135,6 +138,7 @@ from sincpro_framework.ddd.query import (
 )
 from sincpro_framework.ddd.reads.defaults import NAME_SEARCH_LIMIT, detail_of, matching
 from sincpro_framework.ddd.reads.reads import (
+    Conversation,
     DomainEvents,
     EntityReads,
     Export,
@@ -176,6 +180,7 @@ __all__ = [
     "Any",
     "ArchivableMixin",
     "Archive",
+    "ChatterMixin",
     "AuditedMixin",
     "Bucket",
     "BusResolver",
@@ -183,6 +188,7 @@ __all__ = [
     "ChangeTrackingRepositoryMixin",
     "Changes",
     "Condition",
+    "Conversation",
     "ConstraintViolation",
     "Count",
     "CountMode",
@@ -192,6 +198,7 @@ __all__ = [
     "Cursor",
     "Delete",
     "DeliverableEventMixin",
+    "MessageEventMixin",
     "DomainError",
     "DomainEvent",
     "DomainEvents",
@@ -257,6 +264,7 @@ __all__ = [
     "Pivot",
     "PivotCell",
     "Presentation",
+    "PostMessage",
     "PreviewEntity",
     "Purge",
     "Query",

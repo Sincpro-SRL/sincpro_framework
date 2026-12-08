@@ -27,6 +27,7 @@ from sincpro_framework.ddd import (
     DomainEvent,
     Entity,
     EventSourcedMixin,
+    MessageEventMixin,
     exceptions,
 )
 from sincpro_framework.ddd.criteria import (
@@ -92,6 +93,13 @@ bill_table = entity_table("et_bill", kept.metadata, Column("total", Integer, nul
 ledger_events = template_table.event_table("et_ledger_events", kept.metadata)
 map_aggregates(kept, {Bill: bill_table})
 map_events(kept, LedgerEvent, ledger_events)
+
+
+@dataclass(kw_only=True)
+class Noted(MessageEventMixin, LedgerEvent):
+    """A message on the ledger's event table. Declared once, like `Reopened`."""
+
+    name = "tests.ledger.v1.noted"
 
 
 @dataclass(kw_only=True)
@@ -314,6 +322,30 @@ def test_an_event_sourced_entity_is_rebuilt_from_its_events(repository):
     again = repository.get(Wallet, "W-1")
     assert (again.balance, again.version) == (15, 2)
     assert repository.get(Wallet, "nobody") is None
+
+
+def test_a_note_is_a_column_a_page_can_leave_out(repository: Repository):
+    """`internal` filters in the database: the page does not read the note to drop it."""
+    repository.save(
+        [
+            Noted(body="paid", entity_type="Bill", entity_id="B-1"),
+            Noted(body="margin", entity_type="Bill", entity_id="B-1", internal=True),
+        ]
+    )
+
+    found = repository.search(
+        Noted, Criteria(selection=Condition(field="internal", value=False))
+    )
+
+    assert [one.body for one in found.items] == ["paid"]
+
+
+def test_internal_is_a_column_of_the_event_table():
+    from sqlalchemy import Boolean, MetaData
+
+    column = template_table.event_table("et_notes_template", MetaData()).c.internal
+
+    assert isinstance(column.type, Boolean)
 
 
 def test_two_writers_of_one_event_sourced_entity_do_not_both_win(repository):

@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     Column,
     DateTime,
     Index,
@@ -32,12 +33,17 @@ def event_table(name: str, metadata: MetaData, *columns: Any) -> Table:
                 name TEXT (the class, by its wire name)
                 entity_type · entity_id · entity_version (its place in that entity's history)
                 entity_display (who the record was) · actor (who did it)
-                correlation_id · causation_id · label · created_at
+                correlation_id · causation_id · label · created_at · internal
                 payload JSON — what the event's own class adds (JSONB on Postgres)
                 delivered_at — when a deliverable event went out, empty while it has not
                 delivery JSON — how its delivery went, for a person: attempts, last error
                 UNIQUE (entity_type, entity_id, entity_version)    two writers of one entity: one wins
                 INDEX (name, id) · INDEX (entity_type, entity_id, id)
+
+    `internal` is a note (`true`), a public message (`false`), empty for any other fact. It is a
+    column so a page of one record leaves notes out. The entity index is that page: one record's
+    rows, oldest first, `internal` filtered on that range — a context's millions of facts are not
+    read to answer one record.
 
     The fact never changes after the insert; only the delivery columns of a deliverable event
     do, stamped by the repository that published it on commit.
@@ -62,6 +68,7 @@ def event_table(name: str, metadata: MetaData, *columns: Any) -> Table:
         Column("causation_id", Text),
         Column("label", JsonText),
         Column("created_at", moment, nullable=False),
+        Column("internal", Boolean),
         Column("payload", JSON().with_variant(JSONB(), "postgresql"), nullable=False),
         Column("delivered_at", moment),
         Column("delivery", JSON().with_variant(JSONB(), "postgresql")),

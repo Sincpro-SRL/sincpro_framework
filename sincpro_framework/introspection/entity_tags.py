@@ -32,10 +32,18 @@ from enum import StrEnum
 from weakref import WeakKeyDictionary
 
 from sincpro_framework import exceptions
-from sincpro_framework.ddd.editing.edits import Archive, Delete, Edit, Purge, Restore
+from sincpro_framework.ddd.editing.edits import (
+    Archive,
+    Delete,
+    Edit,
+    PostMessage,
+    Purge,
+    Restore,
+)
 from sincpro_framework.ddd.entity.entity import Entity
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.reads.reads import (
+    Conversation,
     DomainEvents,
     Export,
     Get,
@@ -55,7 +63,8 @@ class Role(StrEnum):
     """What an operation is for the entity it belongs to — what a client builds a screen from
     without being told a route: the list is its `search`, the record its `get`, the form its
     `edit` and `preview`, the button that removes it its `delete` — or its `archive` to a trash,
-    `restore` from it and `purge` of it —, the history its `events`, the download of all of it its
+    `restore` from it and `purge` of it —, the history its `events`, the conversation its
+    `conversation`, the message it appends its `post_message`, the download of all of it its
     `export`, the other buttons its `command`s."""
 
     GET = "get"
@@ -70,6 +79,8 @@ class Role(StrEnum):
     RESTORE = "restore"
     PURGE = "purge"
     EXPORT = "export"
+    CONVERSATION = "conversation"
+    POST_MESSAGE = "post_message"
     COMMAND = "command"
 
 
@@ -78,6 +89,7 @@ _ROLES: tuple[tuple[type, Role], ...] = (
     (GetMany, Role.GET_MANY),
     (LiteralSearch, Role.LITERAL_SEARCH),
     (Search, Role.SEARCH),
+    (Conversation, Role.CONVERSATION),
     (DomainEvents, Role.EVENTS),
     (PreviewEntity, Role.PREVIEW),
     (Edit, Role.EDIT),
@@ -86,9 +98,10 @@ _ROLES: tuple[tuple[type, Role], ...] = (
     (Restore, Role.RESTORE),
     (Purge, Role.PURGE),
     (Export, Role.EXPORT),
+    (PostMessage, Role.POST_MESSAGE),
 )
-"""Each framework DTO of one entity and the role it gives — none of them descends from
-another, so the order never decides."""
+"""Each framework DTO of one entity and the role it gives. `Conversation` is a `DomainEvents`,
+so it is matched first; none of the others descends from another."""
 
 
 def role_of(dto: type) -> Role:
@@ -133,6 +146,7 @@ def only_reads(dto: type) -> bool:
         Role.ARCHIVE,
         Role.RESTORE,
         Role.PURGE,
+        Role.POST_MESSAGE,
         Role.COMMAND,
     )
 

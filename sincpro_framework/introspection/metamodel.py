@@ -67,6 +67,7 @@ from sincpro_framework import exceptions
 from sincpro_framework.common.naming import registered_name, snake
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.events.domain_event import DomainEvent
+from sincpro_framework.ddd.events.mixins.message import MessageEventMixin
 from sincpro_framework.ddd.metamodel import contract_of
 from sincpro_framework.ddd.metamodel.services.contract import entities_in
 from sincpro_framework.ddd.reads.reads import events_of, named_in_type, parquet_written
@@ -503,13 +504,16 @@ def _event(
         }
     body["properties"] = properties
     body["required"] = ["name", *(one for one in body.get("required", []) if one != "name")]
-    return {
+    described = {
         "title": event.__name__,
         "description": _first_paragraph(body.get("description")),
         "recorded": any(issubclass(event, base) for base in bases),
         "handled": event in handled,
         "schema": body,
     }
+    if issubclass(event, MessageEventMixin):
+        described["message"] = True
+    return described
 
 
 def metamodel_of(

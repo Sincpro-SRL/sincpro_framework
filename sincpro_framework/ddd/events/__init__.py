@@ -3,6 +3,7 @@
     domain_event.py               DomainEvent — the envelope every fact carries, and its wire name
     mixins/deliverable.py         DeliverableEventMixin — a contract other bounded contexts may hear,
                                   and when it went out
+    mixins/message.py             MessageEventMixin — a fact that is a message of its record
     mixins/change_tracking.py     ChangeTrackingMixin — an aggregate records what changed as one
                                   `EntityUpdated`, and its life: `EntityDeleted`,
                                   `EntityArchived`, `EntityRestored`
@@ -22,11 +23,13 @@ from sincpro_framework.ddd.events.mixins.change_tracking import (
     EntityUpdated,
 )
 from sincpro_framework.ddd.events.mixins.deliverable import DeliverableEventMixin
+from sincpro_framework.ddd.events.mixins.message import MessageEventMixin
 
 __all__ = [
     "NAME",
     "ChangeTrackingMixin",
     "DeliverableEventMixin",
+    "MessageEventMixin",
     "DomainEvent",
     "EntityArchived",
     "EntityDeleted",

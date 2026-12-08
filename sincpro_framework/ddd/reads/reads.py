@@ -94,6 +94,7 @@ from sincpro_framework.ddd.entity.entity_meta import (
 from sincpro_framework.ddd.entity.mixins.archivable import ArchivableMixin
 from sincpro_framework.ddd.entity.relations import relation_attribute
 from sincpro_framework.ddd.events import DomainEvent
+from sincpro_framework.ddd.events.mixins.message import messages_of
 from sincpro_framework.ddd.field_access import UNRESTRICTED, FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.query import (
@@ -240,6 +241,27 @@ class DomainEvents[T, R: ResponsePaginatedQuery](Query):
     def _one_or_several(cls, value: Any) -> Any:
         """`names="InvoicePaid"` read as `["InvoicePaid"]` — one name is a list of one."""
         return [value] if isinstance(value, str) else value
+
+
+class Conversation[T, R: ResponsePaginatedQuery](DomainEvents[T, R]):
+    """One record's messages, oldest first, a page at a time.
+
+        class QueryOrderConversation(Conversation[Order, ResponseOrderEvents]):
+            pass
+
+        QueryOrderConversation(id="0192…")                  the public messages
+        QueryOrderConversation(id="0192…", notes=True)      the notes too
+        QueryOrderConversation(id="0192…", cursor=token)    the next page
+
+    The record names its message event (`messages` on a `ChatterMixin`). This read asks that
+    class, for this record only — fifty at a time when the caller names no page (`Pagination`).
+    `notes` defaults to false. A project that decides who may read notes overrides
+    `include_notes` on the Feature. The record's other facts stay on `DomainEvents`: a message
+    is one of them, and the history still shows it.
+    """
+
+    notes: bool = False
+    """Whether notes are part of the page. False leaves them out."""
 
 
 class FieldState(DataTransferObject):
@@ -892,6 +914,53 @@ class EntityReads[T](Feature):
         asked, _ = readable_criteria(entity, dto.criteria)
         return exported(self.reads_from(), entity, asked, dto.format)
 
+    def include_notes(self, dto: Any) -> bool:
+        """Whether this read shows internal notes: the caller's `notes` flag.
+
+            include_notes(QueryOrderConversation(notes=True))    ->  True
+            include_notes(QueryOrderConversation())              ->  False
+
+        A project that decides by its own permission overrides this and ignores the flag.
+        """
+        return bool(getattr(dto, "notes", False))
+
+    def conversation(self, dto: Any) -> Any:
+        """The record's messages, oldest first, notes left out unless `include_notes` says so.
+
+            QueryOrderConversation(id="0192…")
+                ->  ResponseOrderEvents(events=[OrderMessage(body="I paid"), …])
+            QueryOrderConversation(id="0192…", notes=True)
+                ->  the note too
+            QueryOrderConversation(id="  ")
+                ->  raises ProgrammingError("… a blank one names no record")
+            QueryOrderConversation(id="missing")
+                ->  raises AggregateNotFound
+
+        1. The entity names a message event (`messages_of`); one that names none is refused.
+        2. A blank key is refused. The record is read within the caller's reach — the same
+           miss for one that does not exist and one they cannot read (`AggregateNotFound`).
+        3. Its messages, that event class alone, this record's type and identity, oldest
+           first. Notes stay out unless `include_notes`. The caller's criteria is laid over
+           it — its `where` adds, its order and page replace. The default page is fifty.
+        Final: the page, answered as the response declares it. The record is not saved.
+        """
+        entity, response = declared_by(type(dto))
+        event_cls = messages_of(entity)
+        key = dto.id.strip()
+        if not key:
+            raise exceptions.ProgrammingError(
+                f"{type(dto).__name__} needs the {entity.__name__}'s key: a blank one names "
+                "no record"
+            )
+        record = self.previewed(entity, key)
+        identity = str(getattr(record, identity_name(entity)))
+        where = subject(type(record).__name__, identity)
+        if not self.include_notes(dto):
+            where = All(all=[where, Condition(field="internal", value=False)])
+        criteria = Criteria(selection=where, order=Sort.parse("id")).replaced_by(dto.criteria)
+        page = self.reads_from().search(event_cls, criteria)
+        return response.of(page, criteria)
+
     def domain_events(self, dto: Any) -> Any:
         """The record's events, oldest first, each filtered by the record's type and identity.
 
@@ -1025,10 +1094,12 @@ class EntityReads[T](Feature):
 
             execute(QueryGetAccount(id="1.2.3"))      ->  self.get(dto)
             execute(QueryIssueEvents(id="0192…"))     ->  self.domain_events(dto)
+            execute(QueryOrderConversation(id="0192…")) ->  self.conversation(dto)
             execute(CommandIssueInvoice(…))
                 ->  raises ProgrammingError("AccountReads answers Get, GetMany, …, not …")
 
-        `DomainEvents` is matched before `Search`; any other DTO is a `ProgrammingError`.
+        `Conversation` is matched before `DomainEvents` — it is one — and `DomainEvents` before
+        `Search`. Any other DTO is a `ProgrammingError`.
         """
         match dto:
             case Export():
@@ -1039,6 +1110,8 @@ class EntityReads[T](Feature):
                 return self.get_many(dto)
             case LiteralSearch():
                 return self.literal_search(dto)
+            case Conversation():
+                return self.conversation(dto)
             case DomainEvents():
                 return self.domain_events(dto)
             case Search():
@@ -1047,7 +1120,7 @@ class EntityReads[T](Feature):
                 return self.preview(dto)
         raise exceptions.ProgrammingError(
             f"{type(self).__name__} answers Get, GetMany, LiteralSearch, Search, Export, "
-            f"DomainEvents and PreviewEntity, not {type(dto).__name__}"
+            f"DomainEvents, Conversation and PreviewEntity, not {type(dto).__name__}"
         )
 
 

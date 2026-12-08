@@ -99,6 +99,7 @@ from sincpro_framework.ddd.events.mixins.deliverable import (
     DELIVERY_FIELDS,
     DeliverableEventMixin,
 )
+from sincpro_framework.ddd.events.mixins.message import MESSAGE_FIELDS
 from sincpro_framework.ddd.metamodel import StoreFacts, description_of, model_of
 from sincpro_framework.ddd.metamodel.services.description import held_relations
 from sincpro_framework.ddd.repositories.capabilities import (
@@ -723,14 +724,14 @@ class MemoryRepository(
 
     def _filterable(self, aggregate: type) -> Meta:
         """What a filter may name: an event is read by its envelope — its name, its subject, its
-        flow, its delivery — as a context's event table holds them in columns; what a subclass
-        adds lives in the row's payload, so a filter on it is dropped as `unknown_field` here as
-        it is in SQL."""
+        flow, its delivery, and `internal` for a note — as a context's event table holds them in
+        columns; what a subclass adds lives in the row's payload, so a filter on it is dropped as
+        `unknown_field` here as it is in SQL."""
         meta = self.definition(aggregate)
         if not (isinstance(aggregate, type) and issubclass(aggregate, DomainEvent)):
             return meta
         envelope = {one.name for one in dataclasses.fields(DomainEvent)}
-        columns = envelope | DELIVERY_FIELDS | {NAME}
+        columns = envelope | DELIVERY_FIELDS | MESSAGE_FIELDS | {NAME}
         envelope_fields = {
             name: field for name, field in meta.fields.items() if name in columns
         }
