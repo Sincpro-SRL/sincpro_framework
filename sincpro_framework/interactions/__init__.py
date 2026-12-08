@@ -19,9 +19,29 @@
 Whose it is comes from the context of the call (`owned_by`), never from the DTO. The same user
 on two devices shares one entry and loses a stale `version` with `EntryConflict`. Two users do
 not, unless `owned_by` is `()` or the keys an API puts on the context (`("api_key",)`).
+
+`Interaction` is loaded on first use. The bus imports this package to register sessions, and
+`Interaction` reaches `ddd`: a service that never asked for that vocabulary must not load it.
 """
 
+from typing import TYPE_CHECKING
+
 from sincpro_framework.interactions.command import InteractionCommand
-from sincpro_framework.interactions.interaction import Interaction, InteractionNotFound
+
+if TYPE_CHECKING:
+    from sincpro_framework.interactions.interaction import Interaction, InteractionNotFound
 
 __all__ = ["Interaction", "InteractionCommand", "InteractionNotFound"]
+
+
+def __getattr__(name: str) -> object:
+    """The session class, when a caller asks for it. Not at import: see the module note."""
+    if name == "Interaction":
+        from sincpro_framework.interactions.interaction import Interaction
+
+        return Interaction
+    if name == "InteractionNotFound":
+        from sincpro_framework.interactions.interaction import InteractionNotFound
+
+        return InteractionNotFound
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
