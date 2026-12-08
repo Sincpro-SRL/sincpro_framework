@@ -44,28 +44,38 @@ class OrderChatter(Chatter[Order]):
     def compose(self, message, dto):
         message.author_name = self.who() # optional; the event keeps what the project sets
 
-    def channel(self):
-        return EventLog(self.reads_from())  # optional; the default. An adapter wraps it.
+    def author(self, dto):
+        return Author(id=self.user_id(), name=self.user_name())
+
+    def store(self):
+        return CachedStore(EventLog(self.reads_from()))  # or the project's adapter
 ```
 
 `Chatter` lives in `sincpro_framework.conversations`, not on `EntityReads`. A feature that
 does not inherit it has no conversation. The bus does not load the module until a project
 imports it.
 
-`channel` is the port: `save`, `search`, `get`. `EventLog` is the context's event table. A
-project that also speaks to Slack or Discord implements the same three operations. This
-package does not.
+`store` is the port: `append`, `query`, `fetch`. `EventLog` is the context's event table.
+`CachedStore` remembers a fetch by id, in this process, and never a page. A project that also
+speaks to Slack or Discord implements the same three operations. This package does not.
+
+`author` is who wrote it. The default is the context's `user_id`. The id is the `actor`
+column, so `by_author` filters in the query. The name is kept on the message as it was then.
+
+`with_attachments()`, `thread(message_id)` and `since(moment)` are the other filters, each a
+column: `has_attachments`, `reply_to`, `created_at`. The next page is the answer's `cursor`
+sent back. A file, a name and a link are not columns.
 
 `CommandPostOrder(id=order.id, body="I paid")` stores an `OrderMessage` and does not move the
 record's version. `html` and `markdown` are optional and stored as sent. A file alone is a
 message too. Nothing here renders text or moves bytes.
 
 ```python
-CommandPostOrder(id=order.id, media=[
-    MessageMedia(kind=MessageMedia.IMAGE, file=photo),    # renditions stay on the StoredFile
-    MessageMedia(kind=MessageMedia.AUDIO, file=voice),
-    MessageMedia(kind=MessageMedia.VIDEO, file=clip),
-    MessageMedia(kind="plan", file=drawing),              # a kind the project adds
+CommandPostOrder(id=order.id, attachments=[
+    Attachment(kind=Attachment.IMAGE, file=photo),    # renditions stay on the StoredFile
+    Attachment(kind=Attachment.AUDIO, file=voice),
+    Attachment(kind=Attachment.VIDEO, file=clip),
+    Attachment(kind="plan", file=drawing),            # a kind the project adds
 ])
 ```
 
@@ -98,6 +108,16 @@ other fact), so the page filters it instead of dropping rows after the read. The
 page is the one the history already has, `(entity_type, entity_id, id)`.
 
 An entity without `messages` has no conversation. One entity names one message event.
+
+A database created before `internal`, `has_attachments` and `reply_to` adds each column, nullable:
+
+```sql
+ALTER TABLE <context>_events ADD COLUMN internal BOOLEAN;
+ALTER TABLE <context>_events ADD COLUMN has_attachments BOOLEAN;
+ALTER TABLE <context>_events ADD COLUMN reply_to TEXT;
+```
+
+Empty is not a note, not a file, and not a reply.
 
 ## Not in this PRD's build
 

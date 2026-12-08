@@ -47,6 +47,7 @@ from functools import partial
 from typing import Any, Self, overload
 
 from sincpro_framework.common.reads import note_read
+from sincpro_framework.conversations.message import MESSAGE_FIELDS
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.repositories.memory_unit import (
     Key,
@@ -99,7 +100,6 @@ from sincpro_framework.ddd.events.mixins.deliverable import (
     DELIVERY_FIELDS,
     DeliverableEventMixin,
 )
-from sincpro_framework.ddd.events.mixins.message import MESSAGE_FIELDS
 from sincpro_framework.ddd.metamodel import StoreFacts, description_of, model_of
 from sincpro_framework.ddd.metamodel.services.description import held_relations
 from sincpro_framework.ddd.repositories.capabilities import (

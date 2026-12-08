@@ -340,12 +340,40 @@ def test_a_note_is_a_column_a_page_can_leave_out(repository: Repository):
     assert [one.body for one in found.items] == ["paid"]
 
 
+def test_a_file_and_a_reply_are_columns_a_page_can_filter(repository: Repository):
+    """`has_attachments` and `reply_to` filter in the database, on the record's rows."""
+    repository.save(
+        [
+            Noted(body="paid", entity_type="Bill", entity_id="B-1"),
+            Noted(
+                body="proof",
+                entity_type="Bill",
+                entity_id="B-1",
+                has_attachments=True,
+                reply_to="parent",
+            ),
+        ]
+    )
+
+    files = repository.search(
+        Noted, Criteria(selection=Condition(field="has_attachments", value=True))
+    )
+    replies = repository.search(
+        Noted, Criteria(selection=Condition(field="reply_to", value="parent"))
+    )
+
+    assert [one.body for one in files.items] == ["proof"]
+    assert [one.body for one in replies.items] == ["proof"]
+
+
 def test_internal_is_a_column_of_the_event_table():
-    from sqlalchemy import Boolean, MetaData
+    from sqlalchemy import Boolean, MetaData, Text
 
-    column = template_table.event_table("et_notes_template", MetaData()).c.internal
+    table = template_table.event_table("et_notes_template", MetaData())
 
-    assert isinstance(column.type, Boolean)
+    assert isinstance(table.c.internal.type, Boolean)
+    assert isinstance(table.c.has_attachments.type, Boolean)
+    assert isinstance(table.c.reply_to.type, Text)
 
 
 def test_two_writers_of_one_event_sourced_entity_do_not_both_win(repository):

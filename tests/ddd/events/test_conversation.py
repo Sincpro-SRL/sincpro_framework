@@ -11,12 +11,17 @@ import pytest
 
 from sincpro_framework import UseFramework
 from sincpro_framework.conversations import (
+    Attachment,
+    Author,
+    CachedStore,
     Chatter,
     Conversation,
     EventLog,
     GetMessage,
-    MessageMedia,
     PostMessage,
+    by_author,
+    thread,
+    with_attachments,
 )
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -306,8 +311,8 @@ def test_a_project_can_ignore_the_notes_flag():
     assert seen.events == []
 
 
-def _file(kind: str, key: str) -> MessageMedia:
-    return MessageMedia(
+def _file(kind: str, key: str) -> Attachment:
+    return Attachment(
         kind=kind,
         file=StoredFile(
             key=key,
@@ -322,7 +327,7 @@ def test_a_picture_is_a_message_and_comes_back_on_the_page():
     bus, repository = shop()
     order = Order(title="mug")
     repository.save(order)
-    picture = MessageMedia(
+    picture = Attachment(
         kind=" image ",
         file=StoredFile(
             key="orders/a.jpg",
@@ -344,15 +349,15 @@ def test_a_picture_is_a_message_and_comes_back_on_the_page():
         ),
     )
 
-    posted = bus(CommandPostOrder(id=order.id, media=[picture]), ResponseOrderMessage)
+    posted = bus(CommandPostOrder(id=order.id, attachments=[picture]), ResponseOrderMessage)
     page = bus(QueryOrderConversation(id=order.id), ResponseMessages)
     again = OrderMessage.from_json(posted.message.as_json())
 
     assert posted.message.body == ""
-    assert posted.message.media[0].kind == MessageMedia.IMAGE
-    assert page.events[0].media[0].file.renditions[0].name == "thumb"
-    assert again.media[0].file.key == "orders/a.jpg"
-    assert again.media[0].file.width == 4
+    assert posted.message.attachments[0].kind == Attachment.IMAGE
+    assert page.events[0].attachments[0].file.renditions[0].name == "thumb"
+    assert again.attachments[0].file.key == "orders/a.jpg"
+    assert again.attachments[0].file.width == 4
 
 
 def test_audio_video_and_a_project_kind_are_the_same_list():
@@ -363,9 +368,9 @@ def test_audio_video_and_a_project_kind_are_the_same_list():
         CommandPostOrder(
             id=order.id,
             body="listen",
-            media=[
-                _file(MessageMedia.AUDIO, "orders/a.ogg"),
-                _file(MessageMedia.VIDEO, "orders/a.mp4"),
+            attachments=[
+                _file(Attachment.AUDIO, "orders/a.ogg"),
+                _file(Attachment.VIDEO, "orders/a.mp4"),
                 _file("plan", "orders/a.pdf"),
             ],
         ),
@@ -374,7 +379,7 @@ def test_audio_video_and_a_project_kind_are_the_same_list():
 
     page = bus(QueryOrderConversation(id=order.id), ResponseMessages)
 
-    assert [one.kind for one in page.events[0].media] == ["audio", "video", "plan"]
+    assert [one.kind for one in page.events[0].attachments] == ["audio", "video", "plan"]
 
 
 def test_a_blank_kind_and_too_many_files_are_refused():
@@ -385,7 +390,7 @@ def test_a_blank_kind_and_too_many_files_are_refused():
     @dataclass(kw_only=True)
     class TightMessage(Message, ShopEvent):
         name = "shop.order.v1.tight"
-        media_max = 1
+        attachment_max = 1
 
     @dataclass
     class Tight(ChatterMixin, Entity):
@@ -405,16 +410,16 @@ def test_a_blank_kind_and_too_many_files_are_refused():
     repository.save(tight)
     with pytest.raises(exceptions.InvalidValue, match="kind"):
         bus(
-            CommandPostTight(id=tight.id, media=[_file("", "orders/a.jpg")]),
+            CommandPostTight(id=tight.id, attachments=[_file("", "orders/a.jpg")]),
             ResponseTight,
         )
     with pytest.raises(exceptions.InvalidValue, match="negative"):
         bus(
             CommandPostTight(
                 id=tight.id,
-                media=[
-                    MessageMedia(
-                        kind=MessageMedia.FILE,
+                attachments=[
+                    Attachment(
+                        kind=Attachment.FILE,
                         file=StoredFile(
                             key="orders/a.pdf",
                             name="a.pdf",
@@ -430,9 +435,9 @@ def test_a_blank_kind_and_too_many_files_are_refused():
         bus(
             CommandPostTight(
                 id=tight.id,
-                media=[
-                    _file(MessageMedia.FILE, "orders/a.pdf"),
-                    _file(MessageMedia.FILE, "orders/b.pdf"),
+                attachments=[
+                    _file(Attachment.FILE, "orders/a.pdf"),
+                    _file(Attachment.FILE, "orders/b.pdf"),
                 ],
             ),
             ResponseTight,
@@ -505,19 +510,19 @@ def test_a_project_composes_presents_and_keeps_its_own_channel():
         def present(self, message: OrderMessage, dto: object) -> OrderMessage:
             return dataclasses.replace(message, body=f"shown:{message.body}")
 
-        def channel(self) -> object:
+        def store(self) -> object:
             inner = EventLog(self.reads_from())
 
             class Both:
-                def save(self, message: OrderMessage) -> None:
+                def append(self, message: OrderMessage) -> None:
                     saved.append(message.body)
-                    inner.save(message)
+                    inner.append(message)
 
-                def search(self, event: type, criteria: object) -> object:
-                    return inner.search(event, criteria)
+                def query(self, event: type, criteria: object) -> object:
+                    return inner.query(event, criteria)
 
-                def get(self, event: type, identity: str) -> object:
-                    return inner.get(event, identity)
+                def fetch(self, event: type, identity: str) -> object:
+                    return inner.fetch(event, identity)
 
             return Both()
 
@@ -530,6 +535,87 @@ def test_a_project_composes_presents_and_keeps_its_own_channel():
     assert posted.message.body == "shown:PAID"
     assert stored is not None
     assert stored.body == "PAID"
+
+
+def test_author_attachments_and_a_thread_filter_in_the_query():
+    bus = UseFramework("shop-filters", log_after_execution=False)
+    repository = MemoryRepository()
+    bus.add_dependency("repository", repository)
+
+    @bus.feature([CommandPostOrder, QueryOrderConversation, QueryGetOrderMessage])
+    class Named(Chatter[Order]):
+        def author(self, dto: object) -> Author:
+            return Author(id="ana", name="Ana")
+
+    order = Order(title="mug")
+    repository.save(order)
+    parent = bus(CommandPostOrder(id=order.id, body="paid"), ResponseOrderMessage)
+    bus(
+        CommandPostOrder(id=order.id, body="proof", reply_to=parent.message.id),
+        ResponseOrderMessage,
+    )
+    bus(
+        CommandPostOrder(
+            id=order.id,
+            attachments=[_file(Attachment.IMAGE, "orders/a.jpg")],
+        ),
+        ResponseOrderMessage,
+    )
+
+    by_ana = bus(
+        QueryOrderConversation(id=order.id, criteria=Criteria(selection=by_author("ana"))),
+        ResponseMessages,
+    )
+    files = bus(
+        QueryOrderConversation(id=order.id, criteria=Criteria(selection=with_attachments())),
+        ResponseMessages,
+    )
+    replies = bus(
+        QueryOrderConversation(
+            id=order.id, criteria=Criteria(selection=thread(parent.message.id))
+        ),
+        ResponseMessages,
+    )
+    again = bus(QueryGetOrderMessage(id=parent.message.id), ResponseOrderMessage)
+
+    assert parent.message.actor == "ana"
+    assert parent.message.author_name == "Ana"
+    assert [one.body for one in by_ana.events] == ["paid", "proof", ""]
+    assert [one.has_attachments for one in files.events] == [True]
+    assert [one.body for one in replies.events] == ["proof"]
+    assert again.message.id == parent.message.id
+    with pytest.raises(exceptions.InvalidValue, match="Reply"):
+        bus(
+            CommandPostOrder(id=order.id, body="nope", reply_to="missing"),
+            ResponseOrderMessage,
+        )
+
+
+def test_a_fetch_by_id_is_remembered_and_a_page_is_not():
+    bus, repository = shop()
+    order = Order(title="mug")
+    repository.save(order)
+    posted = bus(CommandPostOrder(id=order.id, body="paid"), ResponseOrderMessage)
+    inner = EventLog(repository)
+    fetches = {"n": 0}
+
+    class Counting:
+        def append(self, message: object) -> None:
+            inner.append(message)
+
+        def query(self, event: type, criteria: object) -> object:
+            return inner.query(event, criteria)
+
+        def fetch(self, event: type, identity: str) -> object:
+            fetches["n"] += 1
+            return inner.fetch(event, identity)
+
+    cache = CachedStore(Counting(), limit=1)
+    assert cache.fetch(OrderMessage, posted.message.id).body == "paid"
+    assert cache.fetch(OrderMessage, posted.message.id).body == "paid"
+    assert fetches["n"] == 1
+    cache.query(OrderMessage, Criteria())
+    assert fetches["n"] == 1
 
 
 def test_the_contract_names_the_conversation_and_the_message_event():

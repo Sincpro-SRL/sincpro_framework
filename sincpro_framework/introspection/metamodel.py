@@ -65,9 +65,9 @@ from pydantic import TypeAdapter
 
 from sincpro_framework import exceptions
 from sincpro_framework.common.naming import registered_name, snake
+from sincpro_framework.conversations.message import Message
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.events.domain_event import DomainEvent
-from sincpro_framework.ddd.events.mixins.message import Message
 from sincpro_framework.ddd.metamodel import contract_of
 from sincpro_framework.ddd.metamodel.services.contract import entities_in
 from sincpro_framework.ddd.reads.reads import events_of, named_in_type, parquet_written

@@ -33,17 +33,19 @@ def event_table(name: str, metadata: MetaData, *columns: Any) -> Table:
                 name TEXT (the class, by its wire name)
                 entity_type · entity_id · entity_version (its place in that entity's history)
                 entity_display (who the record was) · actor (who did it)
-                correlation_id · causation_id · label · created_at · internal
+                correlation_id · causation_id · label · created_at
+                internal · has_attachments · reply_to
                 payload JSON — what the event's own class adds (JSONB on Postgres)
                 delivered_at — when a deliverable event went out, empty while it has not
                 delivery JSON — how its delivery went, for a person: attempts, last error
                 UNIQUE (entity_type, entity_id, entity_version)    two writers of one entity: one wins
                 INDEX (name, id) · INDEX (entity_type, entity_id, id)
 
-    `internal` is a note (`true`), a public message (`false`), empty for any other fact. It is a
-    column so a page of one record leaves notes out. The entity index is that page: one record's
-    rows, oldest first, `internal` filtered on that range — a context's millions of facts are not
-    read to answer one record.
+    `internal` is a note (`true`), a public message (`false`), empty for any other fact.
+    `has_attachments` is whether a message carries a file. `reply_to` is the message it answers.
+    All three are columns so a page filters them. The entity index is that page: one record's
+    rows, oldest first — a context's millions of facts are not read to answer one record. A
+    database created before these columns needs each of them added, nullable.
 
     The fact never changes after the insert; only the delivery columns of a deliverable event
     do, stamped by the repository that published it on commit.
@@ -69,6 +71,8 @@ def event_table(name: str, metadata: MetaData, *columns: Any) -> Table:
         Column("label", JsonText),
         Column("created_at", moment, nullable=False),
         Column("internal", Boolean),
+        Column("has_attachments", Boolean),
+        Column("reply_to", Text),
         Column("payload", JSON().with_variant(JSONB(), "postgresql"), nullable=False),
         Column("delivered_at", moment),
         Column("delivery", JSON().with_variant(JSONB(), "postgresql")),

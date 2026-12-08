@@ -9,8 +9,8 @@ what is its own.
         def compose(self, message, dto):
             message.author_name = self.who()
 
-        def channel(self):
-            return EventLog(self.reads_from())    # or the project's own adapter
+        def store(self):
+            return EventLog(self.reads_from())    # or CachedStore, or the project's adapter
 
 `Message` is the abstract message. It is not a table: the context's event inherits it
 (`class OrderMessage(Message, ShopEvent)`) and that event is the entity the repository
@@ -20,20 +20,23 @@ stores. `ChatterMixin` on the record names the event.
 import dataclasses
 from typing import Any
 
-from sincpro_framework.conversations.channel import EventLog
+from sincpro_framework.context import use_context
+from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.conversations.commands import Conversation, GetMessage, PostMessage
+from sincpro_framework.conversations.message import (
+    Author,
+    attachment_limit,
+    body_limit,
+    carried,
+    link_limit,
+    messages_of,
+    spoken,
+)
+from sincpro_framework.conversations.store import EventLog
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import All, Condition, Criteria, Sort
 from sincpro_framework.ddd.editing.edits import EntityEdits
 from sincpro_framework.ddd.entity.entity_collection import identity_name
-from sincpro_framework.ddd.events.mixins.message import (
-    body_limit,
-    carried,
-    link_limit,
-    media_limit,
-    messages_of,
-    spoken,
-)
 from sincpro_framework.ddd.reads.reads import declared_by, subject
 
 
@@ -71,9 +74,9 @@ class Chatter[T](EntityEdits[T]):
     """A record's conversation. Inherit it; `PostMessage`, `Conversation` and `GetMessage`
     are answered, and so is every edit and read `EntityEdits` answers.
 
-    Override `include_notes` for who may read a note, `compose` for what the project writes
-    on the message before it is stored, `present` for the shape a reader gets back, and
-    `channel` for where it is kept — the event table, or that and another system.
+    Override `include_notes` for who may read a note, `author` for who wrote it, `compose`
+    for what the project writes on the message before it is stored, `present` for the shape
+    a reader gets back, and `store` for where it is kept.
     """
 
     def include_notes(self, dto: Any) -> bool:
@@ -94,9 +97,15 @@ class Chatter[T](EntityEdits[T]):
         and the single read."""
         return message
 
-    def channel(self) -> Any:
-        """Where messages are kept. The default is the context's event table. An adapter
-        wraps `EventLog` when a message must also reach another system."""
+    def author(self, dto: Any) -> Author:
+        """Who is writing. The default is the context's `user_id`, with no name. A project
+        that knows the name returns it; the id is what a page filters by."""
+        user = use_context().get(ContextKey.USER_ID)
+        return Author(id=user if isinstance(user, str) and user else None)
+
+    def store(self) -> Any:
+        """Where messages are kept. The default is the context's event table. Wrap it with
+        `CachedStore`, or return the project's own adapter."""
         return EventLog(self.reads_from())
 
     def post_message(self, dto: Any) -> Any:
@@ -105,14 +114,15 @@ class Chatter[T](EntityEdits[T]):
         1. The texts, the files and the links checked.
         2. The response names `message`; one that does not is refused.
         3. The record read within the caller's reach. Its version is not part of the write.
-        4. `compose`, then `channel().save` — the record is not saved.
+        4. A reply names a message of this record. `author` stamps who wrote it.
+        5. `compose`, then `store().append` — the record is not saved.
         Final: `present` of that message, answered as `message`.
         """
         entity, response = declared_by(type(dto))
         event_cls = messages_of(entity)
-        media = carried(dto.media, media_limit(event_cls))
+        attachments = carried(dto.attachments, attachment_limit(event_cls))
         body, html, markdown = spoken(
-            dto.body, dto.html, dto.markdown, body_limit(event_cls), len(media)
+            dto.body, dto.html, dto.markdown, body_limit(event_cls), len(attachments)
         )
         links = _links(dto.links, link_limit(event_cls))
         _answers(response, dto, event_cls)
@@ -123,18 +133,35 @@ class Chatter[T](EntityEdits[T]):
                 "no record"
             )
         record = self.previewed(entity, key)
-        stamped = record.record(
-            event_cls(
-                body=body,
-                html=html,
-                markdown=markdown,
-                media=media,
-                links=links,
-                internal=bool(dto.internal),
-            )
+        identity = str(getattr(record, identity_name(entity)))
+        reply = dto.reply_to.strip()
+        if reply:
+            parent = self.store().fetch(event_cls, reply)
+            if (
+                parent is None
+                or parent.entity_type != type(record).__name__
+                or parent.entity_id != identity
+            ):
+                raise exceptions.InvalidValue(
+                    "Reply to a message of this record.", field="reply_to"
+                )
+        who = self.author(dto)
+        event = event_cls(
+            body=body,
+            html=html,
+            markdown=markdown,
+            author_name=who.name,
+            attachments=attachments,
+            has_attachments=bool(attachments),
+            links=links,
+            reply_to=reply or None,
+            internal=bool(dto.internal),
         )
+        if who.id:
+            event.actor = who.id
+        stamped = record.record(event)
         self.compose(stamped, dto)
-        self.channel().save(stamped)
+        self.store().append(stamped)
         return response(message=self.present(stamped, dto))
 
     def conversation(self, dto: Any) -> Any:
@@ -157,7 +184,7 @@ class Chatter[T](EntityEdits[T]):
         if not self.include_notes(dto):
             where = All(all=[where, Condition(field="internal", value=False)])
         criteria = Criteria(selection=where, order=Sort.parse("id")).replaced_by(dto.criteria)
-        page = self.channel().search(event_cls, criteria)
+        page = self.store().query(event_cls, criteria)
         page = dataclasses.replace(
             page, items=tuple(self.present(one, dto) for one in page.items)
         )
@@ -177,7 +204,7 @@ class Chatter[T](EntityEdits[T]):
             raise exceptions.ProgrammingError(
                 f"{type(dto).__name__} needs the message's id: a blank one names none"
             )
-        found = self.channel().get(event_cls, key)
+        found = self.store().fetch(event_cls, key)
         if found is None or found.entity_type != entity.__name__:
             raise exceptions.AggregateNotFound(f"{event_cls.__name__} {key} does not exist")
         self.previewed(entity, found.entity_id)

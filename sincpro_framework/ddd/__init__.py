@@ -91,6 +91,8 @@ from sincpro_framework.ddd.entity.relations import (
     Resolver,
 )
 from sincpro_framework.ddd.events import (
+    Attachment,
+    Author,
     ChangeTrackingMixin,
     DeliverableEventMixin,
     DomainEvent,
@@ -99,7 +101,6 @@ from sincpro_framework.ddd.events import (
     EntityRestored,
     EntityUpdated,
     Message,
-    MessageMedia,
 )
 from sincpro_framework.ddd.exceptions import (
     AggregateNotFound,
@@ -197,7 +198,8 @@ __all__ = [
     "Delete",
     "DeliverableEventMixin",
     "Message",
-    "MessageMedia",
+    "Attachment",
+    "Author",
     "DomainError",
     "DomainEvent",
     "DomainEvents",
