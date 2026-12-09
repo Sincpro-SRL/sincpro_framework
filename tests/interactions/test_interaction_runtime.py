@@ -296,3 +296,211 @@ def test_an_interaction_schedules_only_its_own_writes():
     opened = _call(bus, Basket.Start())
     with pytest.raises(Exception, match="schedules its own writes"):
         _call(bus, AddItem(id=opened.id, item="a"))
+
+
+class Form(DataTransferObject):
+    name: str = ""
+    email: str = ""
+
+
+class SetName(InteractionCommand):
+    name: str
+
+
+class SetEmail(InteractionCommand):
+    email: str
+
+
+def test_every_stored_write_is_told_to_on_event_once_the_call_answered():
+    bus = _bus("shop-events")
+    told: list[Any] = []
+
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
+        concurrency = Concurrency.LATEST
+
+        def add(self, dto: AddItem) -> None:
+            self.state.items.append(dto.item)
+
+        def pay(self, dto: ConfirmPayment) -> None:
+            self.state.paid_with = dto.reference
+
+        def release(self, dto: Leave) -> None:
+            self.state.released = True
+
+        def on_event(self, event) -> None:
+            told.append(
+                (event.change, event.version, event.member, event.fields, event.actor)
+            )
+
+    opened = _call(bus, Basket.Start())
+    _call(bus, AddItem(id=opened.id, item="a1"))
+    Basket.signal(bus, ConfirmPayment(id=opened.id, reference="qr-1"))
+    _call(bus, Leave(id=opened.id))
+
+    assert [(one[0], one[2], one[3]) for one in told] == [
+        ("started", "start", ["items", "paid_with", "released", "reminded", "status"]),
+        ("changed", "add", ["items"]),
+        ("signaled", "pay", ["paid_with"]),
+        ("released", "release", ["released"]),
+    ]
+    versions = [one[1] for one in told]
+    assert versions == sorted(set(versions)) and told[1][4] == "ana"
+
+
+def test_an_event_handler_that_fails_never_undoes_the_write():
+    bus = _bus("shop-events-fail")
+
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
+        concurrency = Concurrency.LATEST
+
+        def add(self, dto: AddItem) -> None:
+            self.state.items.append(dto.item)
+
+        def on_event(self, event) -> None:
+            raise RuntimeError("broker down")
+
+    opened = _call(bus, Basket.Start())
+    added = _call(bus, AddItem(id=opened.id, item="a1"))
+
+    assert added.state.items == ["a1"]
+
+
+def _bus_without_history() -> type:
+    class Plain(Interaction[Checkout]):
+        pass
+
+    return Plain
+
+
+def test_a_class_that_keeps_history_answers_who_wrote_what_and_when():
+    bus = _bus("shop-history")
+
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
+        concurrency = Concurrency.LATEST
+        history = 2
+
+        def add(self, dto: AddItem) -> None:
+            self.state.items.append(dto.item)
+
+    opened = _call(bus, Basket.Start())
+    first = _call(bus, AddItem(id=opened.id, item="a1"))
+    second = _call(bus, AddItem(id=opened.id, item="b2"))
+    written = _call(bus, Basket.History(id=opened.id)).result
+
+    assert [(one.version, one.member, one.change, one.actor) for one in written] == [
+        (first.version, "add", "changed", "ana"),
+        (second.version, "add", "changed", "ana"),
+    ]
+    assert not hasattr(_bus_without_history(), "History")
+
+
+def test_merge_applies_a_write_over_an_older_version_when_its_fields_were_not_touched():
+    bus = _bus("shop-merge")
+
+    @bus.interaction
+    class Profile(Interaction[Form]):
+        concurrency = Concurrency.MERGE
+        owned_by = Owner.BY_TENANT
+
+        def set_name(self, dto: SetName) -> None:
+            self.state.name = dto.name
+
+        def set_email(self, dto: SetEmail) -> None:
+            self.state.email = dto.email
+
+    opened = _call(bus, Profile.Start())
+    read = opened.version
+    named = _call(bus, SetName(id=opened.id, version=read, name="Ana"))
+    merged = _call(bus, SetEmail(id=opened.id, version=read, email="a@x.bo"))
+
+    assert (merged.state.name, merged.state.email) == ("Ana", "a@x.bo")
+    assert merged.version > named.version
+    with pytest.raises(ClientError):
+        _call(bus, SetName(id=opened.id, version=read, name="Luis"))
+
+
+def test_the_sweep_cron_runs_every_interaction_a_bus_registered_and_problems_are_named():
+    from sincpro_framework.entrypoints.adapters.cron import interaction_sweeps
+    from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import (
+        InMemoryRuns,
+    )
+    from sincpro_framework.entrypoints.adapters.cron.domain.cron import Tick
+    from sincpro_framework.interactions import find_problems
+
+    bus = _bus("shop-crons")
+    released: list[str] = []
+
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
+        expires = timedelta(seconds=-1)
+
+        def release(self, dto: Leave) -> None:
+            released.append(self.state.status)
+
+    @bus.interaction
+    class Room(Interaction[Checkout]):
+        expires = timedelta(hours=1)
+
+    _call(bus, Basket.Start())
+    crons = interaction_sweeps(bus)
+    definitions = crons._definitions  # the registry as the gateway reads it
+    assert sorted(definitions) == ["shop-crons.Basket.sweep", "shop-crons.Room.sweep"]
+    definition = definitions["shop-crons.Basket.sweep"]
+    definition.cron_class().run(Tick("x", datetime.now(UTC), InMemoryRuns()))
+
+    assert released == ["new"]
+    assert find_problems(bus) == [
+        "shop-crons.Room expires and writes no release: the sweep drops it, and what it "
+        "holds outside the store is never given back"
+    ]
+
+
+def test_two_replicas_on_one_store_take_turns_and_a_signal_on_one_is_read_on_the_other():
+    store = InMemoryContexts()
+    replicas = []
+    for _ in range(2):
+        bus = UseFramework("shop-replicas", log_after_execution=False)
+        bus.store_context_in(store)
+        replicas.append(bus)
+
+    def declare(bus: UseFramework) -> type:
+        @bus.interaction
+        class Purchase(Interaction[Checkout]):
+            concurrency = Concurrency.LATEST
+            history = 20
+
+            def add(self, dto: AddItem) -> None:
+                self.state.items.append(dto.item)
+
+            def pay(self, dto: ConfirmPayment) -> None:
+                self.state.paid_with = dto.reference
+                self.state.status = "paid"
+
+        return Purchase
+
+    first, second = (declare(bus) for bus in replicas)
+    opened = _call(replicas[0], first.Start())
+    workers = [
+        threading.Thread(
+            target=_call, args=(replicas[n % 2], AddItem(id=opened.id, item=f"s{n}"))
+        )
+        for n in range(10)
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+    second.signal(
+        replicas[1], ConfirmPayment(id=opened.id, reference="qr-9", call_id="evt-1")
+    )
+    second.signal(
+        replicas[1], ConfirmPayment(id=opened.id, reference="qr-9", call_id="evt-1")
+    )
+    seen = _call(replicas[0], first.Read(id=opened.id))
+
+    assert sorted(seen.state.items) == sorted(f"s{n}" for n in range(10))
+    assert (seen.state.status, seen.state.paid_with) == ("paid", "qr-9")
+    assert len(_call(replicas[0], first.History(id=opened.id)).result) == 12

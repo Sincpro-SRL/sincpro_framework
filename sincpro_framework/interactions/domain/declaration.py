@@ -31,6 +31,7 @@ from sincpro_framework.interactions.domain.calls import (
     InteractionCommand,
     InteractionListing,
     InteractionQuery,
+    InteractionWrite,
 )
 from sincpro_framework.interactions.domain.method import InteractionMethod, MethodKind
 from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
@@ -41,6 +42,7 @@ RESERVED = {
     "read": MethodKind.READ,
     "heartbeat": MethodKind.HEARTBEAT,
     "presence": MethodKind.PRESENCE,
+    "history": MethodKind.HISTORY,
 }
 """The method names whose kind is their name. Every other method is a write, or a read when
 its DTO is an `InteractionQuery`."""
@@ -51,10 +53,12 @@ GENERATED = {
     MethodKind.HEARTBEAT: (HeartbeatCall, list[ClientPresent]),
     MethodKind.PRESENCE: (InteractionQuery, list[ClientPresent]),
     MethodKind.LIST: (ReadOnly, None),
+    MethodKind.HISTORY: (InteractionQuery, list[InteractionWrite]),
 }
 """What the base answers when the class did not write the method: the DTO it extends and the
 result it answers. `list` names no interaction: its DTO is a bare read, and it answers an
-`InteractionListing`. A class that writes a method called `list` has that operation instead."""
+`InteractionListing`. A class that writes a method called `list` has that operation instead.
+`history` is generated only for a class that keeps one (`history = 50`)."""
 
 TAKES = {
     MethodKind.START: InteractionCommand,
@@ -63,6 +67,7 @@ TAKES = {
     MethodKind.READ: InteractionQuery,
     MethodKind.HEARTBEAT: HeartbeatCall,
     MethodKind.PRESENCE: InteractionQuery,
+    MethodKind.HISTORY: InteractionQuery,
 }
 """The DTO base each kind takes: what names the interaction, and the version a write read."""
 
@@ -76,6 +81,11 @@ class Concurrency(StrEnum):
     LATEST = "latest"
     """A write may leave the version out and applies to the state stored now. A write between
     that read and its save still loses: nothing is overwritten unseen."""
+    MERGE = "merge"
+    """A write over a version that moved still applies when the top-level fields of the state
+    it changes were not changed since that version — two people on two fields of one form never
+    collide; on the same field, the second loses with `EntryConflict`. Without a version it
+    applies to the state stored now, as `LATEST`."""
 
 
 class Turns(StrEnum):
@@ -125,6 +135,8 @@ class InteractionDeclaration:
     turns: Turns
     turn_timeout: timedelta
     on_expired: OnExpired
+    history: int
+    """How many writes the interaction remembers for `history` — none by default."""
 
     def step_of(self, dto: DataTransferObject) -> InteractionMethod:
         """The operation `dto` runs. The bus routes only these DTOs here."""
@@ -243,6 +255,8 @@ def _steps(cls: type, base: type, state: type) -> dict[type, InteractionMethod]:
     written = {member for member, *_ in planned}
     for kind, (dto_base, result) in GENERATED.items():
         member = str(kind)
+        if kind is MethodKind.HISTORY and not getattr(cls, "history"):
+            continue
         if member not in written:
             dto = _subclass(
                 f"{cls.__name__}{member.title()}",
@@ -309,4 +323,5 @@ def declaration_of(cls: type, base: type) -> InteractionDeclaration | None:
         Turns(getattr(cls, "turns")),
         getattr(cls, "turn_timeout"),
         OnExpired(getattr(cls, "on_expired")),
+        int(getattr(cls, "history")),
     )

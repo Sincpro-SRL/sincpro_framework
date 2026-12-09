@@ -46,6 +46,10 @@ class StoredInteraction:
     """The calls it scheduled to itself, not run yet."""
     answered: dict[str, Any] = field(default_factory=dict)
     """The result of each `call_id` already run."""
+    changes: list[dict[str, Any]] = field(default_factory=list)
+    """The fields each recent write changed, over the version it read (`Concurrency.MERGE`)."""
+    history: list[dict[str, Any]] = field(default_factory=list)
+    """The writes the class remembers, the oldest first."""
 
     def due(self, now: datetime) -> list[dict[str, Any]]:
         """Its timers whose moment came, the earliest first."""
@@ -107,6 +111,8 @@ def _stored(entry: Entry) -> StoredInteraction:
         bool(entry.values.get("released")),
         list(entry.values.get("timers") or []),
         dict(entry.values.get("answered") or {}),
+        list(entry.values.get("changes") or []),
+        list(entry.values.get("history") or []),
     )
 
 
@@ -184,6 +190,8 @@ class InteractionEntries:
                 "released": stored.released,
                 "timers": stored.timers,
                 "answered": stored.answered,
+                "changes": stored.changes,
+                "history": stored.history,
             },
             expected,
         )

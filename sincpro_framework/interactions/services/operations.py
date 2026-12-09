@@ -42,6 +42,7 @@ from sincpro_framework.interactions.domain.declaration import (
     OnExpired,
     Turns,
 )
+from sincpro_framework.interactions.domain.events import InteractionChange, InteractionEvent
 from sincpro_framework.interactions.domain.method import InteractionMethod, MethodKind
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
@@ -50,6 +51,9 @@ ACTIVITY_MAX = 80
 
 ANSWERED_MAX = 100
 """How many `call_id`s an interaction remembers: the retries of the last calls, not its history."""
+
+CHANGES_MAX = 50
+"""How many writes back a `Concurrency.MERGE` write may have read: older, it loses."""
 
 TURN_LEASE = timedelta(minutes=1)
 """How long a turn holds the interaction when its holder dies before giving it back."""
@@ -109,27 +113,14 @@ def answer(
     )
 
 
-def store(
-    declaration: InteractionDeclaration, entries: InteractionEntries, call: Call
-) -> None:
-    """Store the call's state over the version it loaded. Each store moves the deadline: past
-    it, an open interaction is released by the sweep, and a released one is dropped."""
-    released = call.released or call.step.kind is MethodKind.RELEASE
-    expires = declaration.expires
-    expires_at = None if expires is None else datetime.now(UTC) + expires
-    state = call.state.model_dump(mode="json")
-    stored = StoredInteraction(
-        state,
-        call.version,
-        expires_at,
-        released,
-        [] if released else call.timers,
-        dict(list(call.answered.items())[-ANSWERED_MAX:]),
-    )
-    call.version = entries.save(call.interaction_id, stored, call.version)
-    call.stored = state
-    call.released = released
-    call.expires_at = expires_at
+def _change(call: Call, releasing: bool) -> InteractionChange:
+    """What a store of `call` did: opened the interaction, released it, or changed it — by a
+    client, or by the server (`SIGNALED`)."""
+    if call.version == 0:
+        return InteractionChange.STARTED
+    if releasing:
+        return InteractionChange.RELEASED
+    return InteractionChange.SIGNALED if call.server else InteractionChange.CHANGED
 
 
 def _loaded(
@@ -161,6 +152,8 @@ def _loaded(
         expires_at=stored.expires_at,
         timers=list(stored.timers),
         answered=dict(stored.answered),
+        changes=list(stored.changes),
+        history=list(stored.history),
     )
 
 
@@ -180,6 +173,95 @@ def _joined(
     return call
 
 
+def history(
+    declaration: InteractionDeclaration,
+    entries: InteractionEntries,
+    step: InteractionMethod,
+    dto: DataTransferObject,
+    may_join: Callable[[Call], bool],
+) -> DataTransferObject:
+    """The writes the interaction remembers — the last `history` of them, the oldest first:
+    the version each left, the method, who and when, the fields it changed. Each one is kept
+    with the version it was written over: the version it left is the next one's, the last
+    one's is the version stored."""
+    call = _joined(declaration, entries, step, dto, may_join)
+    left = [one["after"] for one in call.history[1:]] + [call.version]
+    written = [
+        {**{key: value for key, value in one.items() if key != "after"}, "version": version}
+        for one, version in zip(call.history, left, strict=True)
+    ]
+    return answer(declaration, step, call, written)
+
+
+def store(
+    declaration: InteractionDeclaration, entries: InteractionEntries, call: Call
+) -> None:
+    """Store the call's state over the version it loaded, and tell what it did.
+
+    1. Each store moves the deadline: past it, an open interaction is released by the sweep,
+       and a released one is dropped.
+    2. The fields it changed are kept over the version it read (`changes`, for `MERGE`), and
+       the write in `history` when the class keeps one.
+    Final: stored; an `InteractionEvent` added to the call, handed out once it answered.
+    """
+    released = call.released or call.step.kind is MethodKind.RELEASE
+    releasing = released and not call.released
+    change = _change(call, releasing)
+    expires = declaration.expires
+    now = datetime.now(UTC)
+    expires_at = None if expires is None else now + expires
+    state = call.state.model_dump(mode="json")
+    fields = call.fields_changed()
+    actor = entries.context.get(ContextKey.USER_ID)
+    changes = (
+        [*call.changes, {"after": call.version, "fields": fields}][-CHANGES_MAX:]
+        if declaration.concurrency is Concurrency.MERGE
+        else []
+    )
+    history = (
+        [
+            *call.history,
+            {
+                "after": call.version,
+                "member": call.step.member,
+                "change": str(change),
+                "actor": None if actor is None else str(actor),
+                "at": now.isoformat(),
+                "fields": fields,
+            },
+        ][-declaration.history :]
+        if declaration.history
+        else []
+    )
+    stored = StoredInteraction(
+        state,
+        call.version,
+        expires_at,
+        released,
+        [] if released else call.timers,
+        dict(list(call.answered.items())[-ANSWERED_MAX:]),
+        changes,
+        history,
+    )
+    call.version = entries.save(call.interaction_id, stored, call.version)
+    call.stored = state
+    call.released = released
+    call.expires_at = expires_at
+    call.changes = changes
+    call.history = history
+    call.events.append(
+        InteractionEvent(
+            entity_type=entries.name,
+            entity_id=call.interaction_id,
+            change=change,
+            version=call.version,
+            member=call.step.member,
+            fields=fields,
+            actor=None if actor is None else str(actor),
+        )
+    )
+
+
 def _checked(
     declaration: InteractionDeclaration,
     entries: InteractionEntries,
@@ -192,8 +274,10 @@ def _checked(
     1. A released interaction is over: it is read, and never written again.
     2. `transitions` gate a write only: a read, `release` and presence run from every status.
     3. Without a version: refused when the class is `VERSIONED` and the call came from a
-       client; the stored one when `LATEST`, or for a call the server made (`latest`: a
-       signal, a timer, the sweep).
+       client; the stored one when `LATEST` or `MERGE`, or for a call the server made
+       (`latest`: a signal, a timer, the sweep).
+    4. `MERGE` over an older version still kept in `changes`: let through, judged by
+       `_merged_over` once the method ran.
     Final: a version sent that is no longer the stored one loses with `EntryConflict`.
     """
     step = call.step
@@ -216,8 +300,35 @@ def _checked(
         raise exceptions.ClientError(
             f"version is the one this client read of {declaration.name}: send it back"
         )
+    if (
+        sent is not None
+        and sent < call.version
+        and declaration.concurrency is Concurrency.MERGE
+        and any(one["after"] <= sent for one in call.changes)
+    ):
+        call.merging_from = sent
+        return
     if sent is not None and sent != call.version:
         raise exceptions.EntryConflict(entries.key(call.interaction_id), sent, call.version)
+
+
+def _merged_over(entries: InteractionEntries, call: Call) -> None:
+    """A `MERGE` write over an older version, judged once the method ran: refused with
+    `EntryConflict` when a field it changed was changed by a write after the version it read
+    — nothing is stored over what that client had not seen."""
+    if call.merging_from is None:
+        return
+    since = {
+        name
+        for one in call.changes
+        if one["after"] >= call.merging_from
+        for name in one["fields"]
+    }
+    clashing = sorted(since & set(call.fields_changed()))
+    if clashing:
+        raise exceptions.EntryConflict(
+            entries.key(call.interaction_id), call.merging_from, call.version
+        )
 
 
 def _restarted(
@@ -314,7 +425,9 @@ def operate(
         if call.released and step.kind is MethodKind.RELEASE:
             return answer(declaration, step, call)
         releasing = step.kind is MethodKind.RELEASE
+        call.server = latest
         result = perform(call)
+        _merged_over(entries, call)
         fired = bool(call_id) and any(one["call_id"] == call_id for one in call.timers)
         if call_id:
             call.answered[call_id] = TypeAdapter(Any).dump_python(result, mode="json")

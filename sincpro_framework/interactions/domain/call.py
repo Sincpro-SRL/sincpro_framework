@@ -29,6 +29,26 @@ class Call:
     answered: dict[str, Any] = field(default_factory=dict)
     """The result of each `call_id` already run, the most recent last — stored with the state,
     so a retry answers it without running again."""
+    changes: list[dict[str, Any]] = field(default_factory=list)
+    """The top-level fields each recent write changed, over the version it read: `{"after",
+    "fields"}` — what `Concurrency.MERGE` judges a write over an older version by."""
+    history: list[dict[str, Any]] = field(default_factory=list)
+    """The writes the class remembers (`history`), the oldest first."""
+    server: bool = False
+    """Whether the server made the call — a signal, a timer, the sweep."""
+    merging_from: int | None = None
+    """The older version a `MERGE` write read, judged once the method ran."""
+    events: list[Any] = field(default_factory=list)
+    """What each store of this call told: `InteractionEvent`s, handed out once it answered."""
+
+    def fields_changed(self) -> list[str]:
+        """The top-level fields of the state no longer what the store holds — every field
+        before the first store."""
+        now = self.state.model_dump(mode="json")
+        held = self.stored or {}
+        return sorted(
+            name for name in now if self.stored is None or held.get(name) != now[name]
+        )
 
     @property
     def changed(self) -> bool:

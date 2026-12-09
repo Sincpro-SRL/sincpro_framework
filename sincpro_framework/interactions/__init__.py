@@ -21,12 +21,15 @@ write from anywhere that knows its id (`signal`).
                    declaration.py  what a class declares, read when Python reads the class
                    method.py       one method of an interaction and its kind
                    call.py         one operation while it runs
+                   events.py       what a stored write tells: `InteractionEvent`
                    exceptions.py   what an interaction refuses
     adapters/      entries.py      the interactions of one owner in the context store
     services/      operations.py   start, operate, heartbeat, presence — each write in its turn
                    sweeping.py     release what expired and fire the timers due — of one owner,
                                    or of every owner
     entrypoint/    interaction.py        `Interaction`, the class a project writes
+                   problems.py           `find_problems`: what a declaration leaves that will hurt
+                                         (the sweep cron: `entrypoints.adapters.cron.interaction_sweeps`)
     mixins/        bus_interactions.py   `@bus.interaction`
 """
 
@@ -37,6 +40,7 @@ from sincpro_framework.interactions.domain.calls import (
     InteractionCommand,
     InteractionListing,
     InteractionQuery,
+    InteractionWrite,
     OpenInteraction,
 )
 from sincpro_framework.interactions.domain.declaration import (
@@ -46,6 +50,7 @@ from sincpro_framework.interactions.domain.declaration import (
     Sweep,
     Turns,
 )
+from sincpro_framework.interactions.domain.events import InteractionChange, InteractionEvent
 from sincpro_framework.interactions.domain.exceptions import (
     InteractionBusy,
     InteractionNotFound,
@@ -54,25 +59,30 @@ from sincpro_framework.interactions.domain.exceptions import (
 )
 from sincpro_framework.interactions.domain.method import InteractionMethod, MethodKind
 from sincpro_framework.interactions.entrypoint.interaction import Interaction
+from sincpro_framework.interactions.entrypoint.problems import find_problems
 
 __all__ = [
     "ClientPresent",
     "Concurrency",
+    "find_problems",
     "HeartbeatCall",
     "Interaction",
     "InteractionAnswer",
     "InteractionBusy",
+    "InteractionChange",
     "InteractionCommand",
     "InteractionDeclaration",
+    "InteractionEvent",
     "InteractionListing",
+    "InteractionMethod",
     "InteractionNotFound",
     "InteractionQuery",
     "InteractionRefused",
-    "OpenInteraction",
-    "InteractionMethod",
+    "InteractionWrite",
     "MethodKind",
-    "TransitionNotAllowed",
     "OnExpired",
+    "OpenInteraction",
     "Sweep",
+    "TransitionNotAllowed",
     "Turns",
 ]

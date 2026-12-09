@@ -31,9 +31,11 @@ from sincpro_framework.interactions.domain.declaration import (
     Turns,
     declaration_of,
 )
+from sincpro_framework.interactions.domain.events import InteractionEvent
 from sincpro_framework.interactions.domain.method import MethodKind
 from sincpro_framework.interactions.services import operations, sweeping
 from sincpro_framework.sincpro_abstractions import ApplicationService, DataTransferObject
+from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
@@ -84,6 +86,11 @@ class Interaction(ApplicationService, Generic[StateT]):
     - `turns` — `Turns.ONE_AT_A_TIME` (each write waits for the one running, up to
       `turn_timeout`) or `Turns.CONCURRENT`.
     - `on_expired` — what a `start` naming an expired id does: `OnExpired.RESTART` or `REFUSE`.
+    - `history` — how many writes to remember (version, method, who, when, fields), answered
+      by a generated `history` operation. None by default.
+
+    Every stored write is an `InteractionEvent` handed to `on_event` once the call answered:
+    publish it, log it, push it to a screen.
 
     Beyond a client's calls: `schedule(after, dto)` inside a write runs `dto` on the interaction
     later, fired by `sweep`; `signal(bus, dto)` runs a write from anywhere that knows the id —
@@ -102,6 +109,7 @@ class Interaction(ApplicationService, Generic[StateT]):
     turns: ClassVar[Turns] = Turns.ONE_AT_A_TIME
     turn_timeout: ClassVar[timedelta] = timedelta(seconds=10)
     on_expired: ClassVar[OnExpired] = OnExpired.RESTART
+    history: ClassVar[int] = 0
     bounded_context: ClassVar[str | None] = None
     """The bounded context the class is registered on — `@bus.interaction` says it."""
     declaration: ClassVar[InteractionDeclaration]
@@ -111,6 +119,7 @@ class Interaction(ApplicationService, Generic[StateT]):
     Heartbeat: ClassVar[type[HeartbeatCall]]
     Presence: ClassVar[type[InteractionQuery]]
     List: ClassVar[type[DataTransferObject]]
+    History: ClassVar[type[InteractionQuery]]
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Read what the class declares (`declaration_of`) and publish the DTOs of the
@@ -149,6 +158,28 @@ class Interaction(ApplicationService, Generic[StateT]):
                 return self.context.get(ContextKey.USER_ID) in self.state.guests
         """
         return True
+
+    def on_event(self, event: InteractionEvent) -> None:
+        """What the class does with each stored write — started, changed by a client, signaled
+        by the server, released —, once the call answered. Nothing by default:
+
+            def on_event(self, event: InteractionEvent) -> None:
+                self.publisher.publish(event)
+
+        A failure here is logged and never undoes the write: it is already stored.
+        """
+
+    def _told(self, calls: list[Call]) -> None:
+        """Hand every event the calls stored to `on_event`, in the order they were stored."""
+        for call in calls:
+            for event in call.events:
+                try:
+                    self.on_event(event)
+                except Exception as error:  # noqa: BLE001 - stored already; the log holds it
+                    logger.error(
+                        f"{type(self).__name__}.on_event failed for {event.change} "
+                        f"{event.entity_id} v{event.version}: {error!r}"
+                    )
 
     def _run(self, call: Call, function: Any, dto: DataTransferObject) -> Any:
         """Run `function(dto)` with `call` in play, so `self.state` is the call's. The
@@ -333,10 +364,19 @@ class Interaction(ApplicationService, Generic[StateT]):
         declaration = type(self).declaration
         step = declaration.step_of(dto)
         entries = type(self)._entries()
-        perform = partial(self._perform, dto=dto)
+        ran: list[Call] = []
+
+        def perform(call: Call) -> Any:
+            ran.append(call)
+            return self._perform(call, dto)
+
         joins = partial(self._joins, dto=dto)
         if step.kind is MethodKind.START:
-            return operations.start(declaration, entries, step, dto, perform, joins)
+            answered = operations.start(declaration, entries, step, dto, perform, joins)
+            self._told(ran)
+            return answered
+        if step.kind is MethodKind.HISTORY:
+            return operations.history(declaration, entries, step, dto, joins)
         if step.kind is MethodKind.LIST:
             return operations.listing(declaration, entries, step, joins)
         if step.kind is MethodKind.HEARTBEAT:
@@ -348,6 +388,10 @@ class Interaction(ApplicationService, Generic[StateT]):
         latest = _from_server.get()
         token = _from_server.set(False)
         try:
-            return operations.operate(declaration, entries, step, dto, perform, joins, latest)
+            answered = operations.operate(
+                declaration, entries, step, dto, perform, joins, latest
+            )
         finally:
             _from_server.reset(token)
+        self._told(ran)
+        return answered

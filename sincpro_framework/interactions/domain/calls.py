@@ -1,11 +1,12 @@
 """What a client sends an interaction, and what every operation answers.
 
-InteractionCommand    a write: the id start answered, the version the client read, its call_id
-InteractionQuery      a read: the id; a wire publishes it as a read
-HeartbeatCall   the generated `heartbeat`: which client is here, and what it is doing
-InteractionAnswer     id, version, the state after the call, the method's own result, and what a
-                client may call next
-ClientPresent   one client `presence` answers
+InteractionCommand  a write: the id start answered, the version the client read, its call_id
+InteractionQuery    a read: the id; a wire publishes it as a read
+HeartbeatCall       the generated `heartbeat`: which client is here, and what it is doing
+InteractionAnswer   id, version, the state after the call, the method's own result, and what a
+                    client may call next
+ClientPresent       one client `presence` answers
+InteractionWrite    one write `history` answers
 """
 
 from datetime import datetime
@@ -82,6 +83,19 @@ class InteractionListing(DataTransferObject, Generic[StateT]):
     recently written first: how a second device finds what the first one started."""
 
     items: list[OpenInteraction[StateT]]
+
+
+class InteractionWrite(DataTransferObject):
+    """One stored write, as the generated `history` answers it: the version it left, the
+    method, what it did, who did it, when, and the top-level fields of the state it changed.
+    """
+
+    version: int
+    member: str
+    change: str
+    actor: str | None = None
+    at: datetime
+    fields: list[str] = []
 
 
 class ClientPresent(DataTransferObject):

@@ -25,6 +25,8 @@ class MethodKind(StrEnum):
     """Who is still here."""
     LIST = "list"
     """The owner's open interactions of the class."""
+    HISTORY = "history"
+    """Who wrote what and when — generated when the class keeps a `history`."""
 
 
 @dataclass(frozen=True)
