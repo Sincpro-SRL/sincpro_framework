@@ -40,7 +40,6 @@ from sincpro_log.logger import LoggerProxy, create_logger
 from sincpro_framework import exceptions
 
 from . import ioc
-from .actors.mixins.bus_actors import BusActorsMixin
 from .aio import AsyncBus
 from .bus import FrameworkBus
 from .bus_pipeline.incomes.mixins.bus_incomes import BusIncomesMixin
@@ -53,6 +52,7 @@ from .context.entrypoint.bus_store import BusStoreMixin
 from .data_layer.caching.entrypoint.bus_caching import BusCachingMixin
 from .dependencies import DependencyLocator, TDeps
 from .error_handler import BusErrorHandlersMixin
+from .interactions.mixins.bus_interactions import BusInteractionsMixin
 from .observability import Observability
 from .observability.correlation import declare_metric_labels
 from .observability.mixins.bus_observability import BusObservabilityMixin
@@ -77,7 +77,7 @@ class UseFramework(
     BusIncomesMixin,
     BusOutcomesMixin,
     BusPipelinesMixin,
-    BusActorsMixin,
+    BusInteractionsMixin,
     BusErrorHandlersMixin,
     BusObservabilityMixin,
     HostedContextMixin,

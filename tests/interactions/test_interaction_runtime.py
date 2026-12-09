@@ -1,4 +1,4 @@
-"""What makes an actor a runtime and not only a shared state: one write at a time, a name that
+"""What makes an interaction a runtime and not only a shared state: one write at a time, a name that
 opens again after it expired, a retried call that runs once, a write from a subscriber that is
 not the owner, timers the sweep fires, and an answer that says what a client may call next."""
 
@@ -10,17 +10,17 @@ import pytest
 from pydantic import Field
 
 from sincpro_framework import DataTransferObject, UseFramework
-from sincpro_framework.actors import (
-    Actor,
-    ActorBusy,
-    ActorCommand,
-    ActorNotFound,
+from sincpro_framework.context import InMemoryContexts, Owner
+from sincpro_framework.exceptions import ClientError
+from sincpro_framework.interactions import (
     Concurrency,
+    Interaction,
+    InteractionBusy,
+    InteractionCommand,
+    InteractionNotFound,
     OnExpired,
     Turns,
 )
-from sincpro_framework.context import InMemoryContexts, Owner
-from sincpro_framework.exceptions import ClientError
 
 ANA = {"user_id": "ana", "tenant_id": "acme"}
 
@@ -33,19 +33,19 @@ class Checkout(DataTransferObject):
     released: bool = False
 
 
-class AddItem(ActorCommand):
+class AddItem(InteractionCommand):
     item: str
 
 
-class ConfirmPayment(ActorCommand):
+class ConfirmPayment(InteractionCommand):
     reference: str
 
 
-class Remind(ActorCommand):
+class Remind(InteractionCommand):
     pass
 
 
-class Leave(ActorCommand):
+class Leave(InteractionCommand):
     pass
 
 
@@ -60,11 +60,11 @@ def _call(bus: UseFramework, dto: DataTransferObject, who: dict[str, str] = ANA)
         return bus(dto)
 
 
-def test_the_answer_says_what_a_client_may_call_next_and_when_the_actor_expires():
+def test_the_answer_says_what_a_client_may_call_next_and_when_the_interaction_expires():
     bus = _bus("shop-allowed")
 
-    @bus.actor
-    class Basket(Actor[Checkout]):
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
         concurrency = Concurrency.LATEST
         expires = timedelta(hours=1)
         transitions = {"new": {"add"}, "filled": {"pay"}}
@@ -91,8 +91,8 @@ def test_the_answer_says_what_a_client_may_call_next_and_when_the_actor_expires(
 def test_a_heartbeat_answers_who_is_here():
     bus = _bus("shop-heartbeat")
 
-    @bus.actor
-    class Basket(Actor[Checkout]):
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
         owned_by = Owner.BY_TENANT
 
     opened = _call(bus, Basket.Start())
@@ -108,12 +108,12 @@ def test_a_heartbeat_answers_who_is_here():
     ]
 
 
-def test_a_named_actor_that_expired_is_released_and_opened_again():
+def test_a_named_interaction_that_expired_is_released_and_opened_again():
     bus = _bus("shop-restart")
     released: list[str] = []
 
-    @bus.actor
-    class Basket(Actor[Checkout]):
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
         expires = timedelta(seconds=-1)
 
         def add(self, dto: AddItem) -> None:
@@ -130,11 +130,11 @@ def test_a_named_actor_that_expired_is_released_and_opened_again():
     assert released == ["new"]
 
 
-def test_a_named_actor_that_expired_is_refused_when_the_class_says_so():
+def test_a_named_interaction_that_expired_is_refused_when_the_class_says_so():
     bus = _bus("shop-refuse")
 
-    @bus.actor
-    class Basket(Actor[Checkout]):
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
         expires = timedelta(seconds=-1)
         on_expired = OnExpired.REFUSE
 
@@ -143,11 +143,11 @@ def test_a_named_actor_that_expired_is_refused_when_the_class_says_so():
         _call(bus, Basket.Start(id="dues-2026-12"))
 
 
-def test_writes_of_one_actor_take_turns_and_none_of_them_is_lost():
+def test_writes_of_one_interaction_take_turns_and_none_of_them_is_lost():
     bus = _bus("shop-turns")
 
-    @bus.actor
-    class Basket(Actor[Checkout]):
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
         concurrency = Concurrency.LATEST
 
         def add(self, dto: AddItem) -> None:
@@ -179,8 +179,8 @@ def test_a_write_that_waits_past_its_turn_timeout_is_busy():
     bus = _bus("shop-busy")
     started, finish = threading.Event(), threading.Event()
 
-    @bus.actor
-    class Basket(Actor[Checkout]):
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
         concurrency = Concurrency.LATEST
         turn_timeout = timedelta(milliseconds=50)
 
@@ -194,7 +194,7 @@ def test_a_write_that_waits_past_its_turn_timeout_is_busy():
     slow.start()
     started.wait(2)
     try:
-        with pytest.raises(ActorBusy):
+        with pytest.raises(InteractionBusy):
             _call(bus, AddItem(id=opened.id, item="b"))
     finally:
         finish.set()
@@ -204,8 +204,8 @@ def test_a_write_that_waits_past_its_turn_timeout_is_busy():
 def test_writes_take_no_turn_when_the_class_runs_them_concurrently():
     bus = _bus("shop-concurrent")
 
-    @bus.actor
-    class Basket(Actor[Checkout]):
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
         concurrency = Concurrency.LATEST
         turns = Turns.CONCURRENT
 
@@ -220,8 +220,8 @@ def test_a_call_retried_with_its_call_id_runs_once():
     bus = _bus("shop-idempotent")
     ran: list[str] = []
 
-    @bus.actor
-    class Basket(Actor[Checkout]):
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
         concurrency = Concurrency.LATEST
 
         def add(self, dto: AddItem) -> int:
@@ -241,8 +241,8 @@ def test_a_call_retried_with_its_call_id_runs_once():
 def test_a_signal_writes_as_the_owner_from_a_call_with_no_owner_in_play():
     bus = _bus("shop-signal")
 
-    @bus.actor
-    class Basket(Actor[Checkout]):
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
         def pay(self, dto: ConfirmPayment) -> None:
             self.state.status, self.state.paid_with = "paid", dto.reference
 
@@ -252,15 +252,15 @@ def test_a_signal_writes_as_the_owner_from_a_call_with_no_owner_in_play():
 
     assert (signaled.state.status, signaled.state.paid_with) == ("paid", "QR-7")
     assert _call(bus, Basket.Read(id=opened.id)).state.status == "paid"
-    with pytest.raises(ActorNotFound):
+    with pytest.raises(InteractionNotFound):
         Basket.signal(bus, ConfirmPayment(id="never", reference="x"))
 
 
 def test_a_timer_runs_once_when_the_sweep_finds_it_due():
     bus = _bus("shop-timers")
 
-    @bus.actor
-    class Basket(Actor[Checkout]):
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
         def add(self, dto: AddItem) -> None:
             self.state.items.append(dto.item)
             self.schedule(timedelta(minutes=10), Remind())
@@ -280,14 +280,14 @@ def test_a_timer_runs_once_when_the_sweep_finds_it_due():
     assert _call(bus, Basket.Read(id=opened.id)).state.reminded == 1
 
 
-def test_an_actor_schedules_only_its_own_writes():
+def test_an_interaction_schedules_only_its_own_writes():
     bus = _bus("shop-timer-refused")
 
-    class Elsewhere(ActorCommand):
+    class Elsewhere(InteractionCommand):
         pass
 
-    @bus.actor
-    class Basket(Actor[Checkout]):
+    @bus.interaction
+    class Basket(Interaction[Checkout]):
         concurrency = Concurrency.LATEST
 
         def add(self, dto: AddItem) -> None:

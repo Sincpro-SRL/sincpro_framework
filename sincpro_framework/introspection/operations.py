@@ -15,8 +15,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from sincpro_framework.actors import Actor
 from sincpro_framework.ddd.reads.reads import named_in_type
+from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection.entity_tags import role_of
 from sincpro_framework.introspection.inspector import app_services, features
 from sincpro_framework.introspection.schemas import schema_of
@@ -37,8 +37,8 @@ class OperationDescription:
     description: str
     entities: tuple[type, ...] = ()
     """The entities it concerns (`entity_tags`) — a category to group it by."""
-    actor: str | None = None
-    """The Actor class this operation is a step of — none for every other use case."""
+    interaction: str | None = None
+    """The Interaction class this operation is a step of — none for every other use case."""
     member: str | None = None
     """The method name inside that class, which the generated client keeps."""
 
@@ -114,7 +114,7 @@ def operations_of(bus: UseFramework) -> dict[str, OperationDescription]:
             metadata.entities,
             *(
                 (metadata.type.__name__, metadata.type.declaration.steps[metadata.dto].member)
-                if issubclass(metadata.type, Actor)
+                if issubclass(metadata.type, Interaction)
                 else (None, None)
             ),
         )

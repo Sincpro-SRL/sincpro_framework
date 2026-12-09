@@ -1,9 +1,9 @@
-"""What a client sends an actor, and what every operation answers.
+"""What a client sends an interaction, and what every operation answers.
 
-ActorCommand    a write: the id start answered, the version the client read, its call_id
-ActorQuery      a read: the id; a wire publishes it as a read
+InteractionCommand    a write: the id start answered, the version the client read, its call_id
+InteractionQuery      a read: the id; a wire publishes it as a read
 HeartbeatCall   the generated `heartbeat`: which client is here, and what it is doing
-ActorAnswer     id, version, the state after the call, the method's own result, and what a
+InteractionAnswer     id, version, the state after the call, the method's own result, and what a
                 client may call next
 ClientPresent   one client `presence` answers
 """
@@ -17,8 +17,8 @@ StateT = TypeVar("StateT", bound=DataTransferObject)
 ResultT = TypeVar("ResultT")
 
 
-class ActorCommand(DataTransferObject):
-    """A call that may write the actor. `id` is absent only on `start`.
+class InteractionCommand(DataTransferObject):
+    """A call that may write the interaction. `id` is absent only on `start`.
 
     `version` is the one the client read. With `Concurrency.VERSIONED` a write without it is
     refused; with `Concurrency.LATEST` it may be left out. Either way, a version that is no
@@ -32,14 +32,14 @@ class ActorCommand(DataTransferObject):
     it runs once, and answers what it answered the first time (`Idempotency-Key`)."""
 
 
-class ActorQuery(ReadOnly):
-    """A call that only reads the actor — `read`, `presence`, or a method of the class
+class InteractionQuery(ReadOnly):
+    """A call that only reads the interaction — `read`, `presence`, or a method of the class
     whose DTO extends it."""
 
     id: str | None = None
 
 
-class HeartbeatCall(ActorCommand):
+class HeartbeatCall(InteractionCommand):
     """The generated `heartbeat`: which client is here, and a short token of what it is doing.
     It never moves the version."""
 
@@ -47,12 +47,12 @@ class HeartbeatCall(ActorCommand):
     activity: str = ""
 
 
-class ActorAnswer(DataTransferObject, Generic[StateT, ResultT]):
-    """What every operation of an actor answers: the state every client shares after the
+class InteractionAnswer(DataTransferObject, Generic[StateT, ResultT]):
+    """What every operation of an interaction answers: the state every client shares after the
     call, and what the method itself returned.
 
     Each operation answers its own subclass, named by the class and the method
-    (`BuyTicketValidateAnswer` is an `ActorAnswer[PurchaseState, Quote]`), so a generated
+    (`BuyTicketValidateAnswer` is an `InteractionAnswer[PurchaseState, Quote]`), so a generated
     client has a type per method.
     """
 
@@ -61,15 +61,15 @@ class ActorAnswer(DataTransferObject, Generic[StateT, ResultT]):
     state: StateT
     result: ResultT | None = None
     released: bool = False
-    """Whether `release` ran: the actor is read from now on, never written."""
+    """Whether `release` ran: the interaction is read from now on, never written."""
     expires_at: datetime | None = None
     """When the sweep releases it, moved by every write — none for one that never expires."""
     allowed: list[str] = []
     """The writes a client may call now, by method name: what a screen enables."""
 
 
-class ActiveActor(DataTransferObject, Generic[StateT]):
-    """One open actor of the owner: what a client needs to join it."""
+class OpenInteraction(DataTransferObject, Generic[StateT]):
+    """One open interaction of the owner: what a client needs to join it."""
 
     id: str
     version: int
@@ -77,11 +77,11 @@ class ActiveActor(DataTransferObject, Generic[StateT]):
     expires_at: datetime | None = None
 
 
-class ActorListing(DataTransferObject, Generic[StateT]):
-    """The owner's open actors of one class — not expired, not released —, the most
+class InteractionListing(DataTransferObject, Generic[StateT]):
+    """The owner's open interactions of one class — not expired, not released —, the most
     recently written first: how a second device finds what the first one started."""
 
-    items: list[ActiveActor[StateT]]
+    items: list[OpenInteraction[StateT]]
 
 
 class ClientPresent(DataTransferObject):

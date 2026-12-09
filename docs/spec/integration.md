@@ -98,26 +98,26 @@ Page: [pipelines](../core/pipelines.md).
 deterministic; here each step is a use case with its own checkpoint — the run in the context — which
 the bus already runs, observes and exposes.
 
-## 6. One place for a process several calls build: `Actor`
+## 6. One place for a process several calls build: `Interaction`
 
-[actors/](../actors/README.md). A Pipeline walks a plan. An Actor is a state
+[interactions/](../interactions/README.md). A Pipeline walks a plan. An Interaction is a state
 the clients of its owner build over many calls, in any order, with every operation on it in one
 class. Whose it is comes from the context of the call (`owned_by`); `may_join` narrows it.
 
 | Capability | Status | What it is | Held by |
 |---|---|---|---|
-| One class, methods as operations | ✅ | `start`/`read`/`heartbeat`/`presence`/`list` generated; dependencies injected; a project base stays generic; mistakes refused when the class is read | `tests/actors/test_actors.py` |
-| Finding and joining | ✅ | `list` of the owner's open ones; a `start` with its own id opens it or joins it | `tests/actors/test_actors.py`, `tests/actors/test_actors_over_rest.py` |
-| Typed answer per operation | ✅ | `{Class}{Method}Answer`, an `ActorAnswer[State, Result]`, in OpenAPI and the contract | `tests/actors/test_actors_over_rest.py` |
-| State in the context store | ✅ | owner and version; a stale version loses with `EntryConflict`; a write that changes nothing keeps the version | `tests/actors/test_actors.py` |
-| Sharing | ✅ | `owned_by` (user, tenant, everybody, any context key) and `may_join` over the stored state | `tests/actors/test_actors.py` |
-| Two writers | ✅ | `Concurrency.VERSIONED` or `Concurrency.LATEST`; one write at a time per actor (`Turns.ONE_AT_A_TIME`, a lease on its id; `ActorBusy` past `turn_timeout`) | `tests/actors/test_actors.py`, `tests/actors/test_actor_runtime.py` |
-| Retries, timers, signals | ✅ | `call_id` runs a write once; `schedule(after, dto)` fired by `sweep`; `signal(bus, dto)` writes by id as the owner; `OnExpired.RESTART` reopens a named id; the answer says `released`, `expires_at`, `allowed` | `tests/actors/test_actor_runtime.py` |
-| An optional graph | ✅ | `transitions` gate writes only; `TransitionNotAllowed` | `tests/actors/test_actors.py` |
-| `release` and `sweep` | ✅ | once; a released actor is read, never written; `sweep` of every owner (each `release` as its owner) or `Sweep.OWNER_IN_PLAY`; drops what was released | `tests/actors/test_actors.py` |
-| Features, one use case after save, reads from other use cases | ✅ | `feature_bus`, `continue_with`, `state_of` | `tests/actors/test_actors.py` |
-| Presence apart from the version | ✅ | per `client_id`, short TTL, `activity` tokens | `tests/actors/test_actors.py` |
-| The client group | ✅ | `actor`/`member` per operation and an `actors` section; @sincpro/client-framework generates `client.buyTicketActor.validate()` | `tests/actors/test_actors.py`; the client's `generation.test.ts` |
+| One class, methods as operations | ✅ | `start`/`read`/`heartbeat`/`presence`/`list` generated; dependencies injected; a project base stays generic; mistakes refused when the class is read | `tests/interactions/test_interactions.py` |
+| Finding and joining | ✅ | `list` of the owner's open ones; a `start` with its own id opens it or joins it | `tests/interactions/test_interactions.py`, `tests/interactions/test_actors_over_rest.py` |
+| Typed answer per operation | ✅ | `{Class}{Method}Answer`, an `InteractionAnswer[State, Result]`, in OpenAPI and the contract | `tests/interactions/test_actors_over_rest.py` |
+| State in the context store | ✅ | owner and version; a stale version loses with `EntryConflict`; a write that changes nothing keeps the version | `tests/interactions/test_interactions.py` |
+| Sharing | ✅ | `owned_by` (user, tenant, everybody, any context key) and `may_join` over the stored state | `tests/interactions/test_interactions.py` |
+| Two writers | ✅ | `Concurrency.VERSIONED` or `Concurrency.LATEST`; one write at a time per interaction (`Turns.ONE_AT_A_TIME`, a lease on its id; `InteractionBusy` past `turn_timeout`) | `tests/interactions/test_interactions.py`, `tests/interactions/test_actor_runtime.py` |
+| Retries, timers, signals | ✅ | `call_id` runs a write once; `schedule(after, dto)` fired by `sweep`; `signal(bus, dto)` writes by id as the owner; `OnExpired.RESTART` reopens a named id; the answer says `released`, `expires_at`, `allowed` | `tests/interactions/test_actor_runtime.py` |
+| An optional graph | ✅ | `transitions` gate writes only; `TransitionNotAllowed` | `tests/interactions/test_interactions.py` |
+| `release` and `sweep` | ✅ | once; a released interaction is read, never written; `sweep` of every owner (each `release` as its owner) or `Sweep.OWNER_IN_PLAY`; drops what was released | `tests/interactions/test_interactions.py` |
+| Features, one use case after save, reads from other use cases | ✅ | `feature_bus`, `continue_with`, `state_of` | `tests/interactions/test_interactions.py` |
+| Presence apart from the version | ✅ | per `client_id`, short TTL, `activity` tokens | `tests/interactions/test_interactions.py` |
+| The client group | ✅ | `interaction`/`member` per operation and an `interactions` section; @sincpro/client-framework generates `client.buyTicketInteraction.validate()` | `tests/interactions/test_interactions.py`; the client's `generation.test.ts` |
 | A stream of changes | ⬜ | each stored write told to who is watching | — |
 
 **Rejected:** stretching `Pipeline`, a workflow engine, and a CRDT for the state.

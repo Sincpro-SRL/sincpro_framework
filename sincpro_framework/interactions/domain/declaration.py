@@ -1,15 +1,15 @@
-"""What an `Actor` class declares, read once when the class is written.
+"""What an `Interaction` class declares, read once when the class is written.
 
-    class BuyTicket(Actor[PurchaseState]):
+    class BuyTicket(Interaction[PurchaseState]):
         owned_by = Owner.BY_TENANT
         transitions = {"new": {"validate"}, "quoted": {"hold"}}
 
         def validate(self, dto: ValidatePurchase) -> Quote: ...
 
-    ->  ActorDeclaration(name="BuyTicket", state=PurchaseState, steps={
-            ValidatePurchase: ActorMethod("validate", WRITE, …, answer=BuyTicketValidateAnswer),
-            BuyTicketStart:   ActorMethod("start", START, …),        generated: the class did not write it
-            BuyTicketRead:    ActorMethod("read", READ, …), …})
+    ->  InteractionDeclaration(name="BuyTicket", state=PurchaseState, steps={
+            ValidatePurchase: InteractionMethod("validate", WRITE, …, answer=BuyTicketValidateAnswer),
+            BuyTicketStart:   InteractionMethod("start", START, …),        generated: the class did not write it
+            BuyTicketRead:    InteractionMethod("read", READ, …), …})
 
 Context: every mistake a class can make is said here, as a `ProgrammingError` naming the class,
 when Python reads it — not on the first call of a client.
@@ -23,16 +23,16 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import Any, get_args, get_origin, get_type_hints
 
-from sincpro_framework.actors.domain import exceptions
-from sincpro_framework.actors.domain.calls import (
-    ActorAnswer,
-    ActorCommand,
-    ActorListing,
-    ActorQuery,
+from sincpro_framework.interactions.domain import exceptions
+from sincpro_framework.interactions.domain.calls import (
     ClientPresent,
     HeartbeatCall,
+    InteractionAnswer,
+    InteractionCommand,
+    InteractionListing,
+    InteractionQuery,
 )
-from sincpro_framework.actors.domain.method import ActorMethod, MethodKind
+from sincpro_framework.interactions.domain.method import InteractionMethod, MethodKind
 from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
 
 RESERVED = {
@@ -43,28 +43,28 @@ RESERVED = {
     "presence": MethodKind.PRESENCE,
 }
 """The method names whose kind is their name. Every other method is a write, or a read when
-its DTO is an `ActorQuery`."""
+its DTO is an `InteractionQuery`."""
 
 GENERATED = {
-    MethodKind.START: (ActorCommand, None),
-    MethodKind.READ: (ActorQuery, None),
+    MethodKind.START: (InteractionCommand, None),
+    MethodKind.READ: (InteractionQuery, None),
     MethodKind.HEARTBEAT: (HeartbeatCall, list[ClientPresent]),
-    MethodKind.PRESENCE: (ActorQuery, list[ClientPresent]),
+    MethodKind.PRESENCE: (InteractionQuery, list[ClientPresent]),
     MethodKind.LIST: (ReadOnly, None),
 }
 """What the base answers when the class did not write the method: the DTO it extends and the
-result it answers. `list` names no actor: its DTO is a bare read, and it answers an
-`ActorListing`. A class that writes a method called `list` has that operation instead."""
+result it answers. `list` names no interaction: its DTO is a bare read, and it answers an
+`InteractionListing`. A class that writes a method called `list` has that operation instead."""
 
 TAKES = {
-    MethodKind.START: ActorCommand,
-    MethodKind.WRITE: ActorCommand,
-    MethodKind.RELEASE: ActorCommand,
-    MethodKind.READ: ActorQuery,
+    MethodKind.START: InteractionCommand,
+    MethodKind.WRITE: InteractionCommand,
+    MethodKind.RELEASE: InteractionCommand,
+    MethodKind.READ: InteractionQuery,
     MethodKind.HEARTBEAT: HeartbeatCall,
-    MethodKind.PRESENCE: ActorQuery,
+    MethodKind.PRESENCE: InteractionQuery,
 }
-"""The DTO base each kind takes: what names the actor, and the version a write read."""
+"""The DTO base each kind takes: what names the interaction, and the version a write read."""
 
 
 class Concurrency(StrEnum):
@@ -79,18 +79,18 @@ class Concurrency(StrEnum):
 
 
 class Turns(StrEnum):
-    """Whether two writes of one actor may run at the same time."""
+    """Whether two writes of one interaction may run at the same time."""
 
     ONE_AT_A_TIME = "one_at_a_time"
-    """Each write of an actor waits for the one running, on every replica that shares the
-    store — a lease on the actor's id, as Orleans and Dapr give each actor one turn at a time. A
+    """Each write of an interaction waits for the one running, on every replica that shares the
+    store — a lease on the interaction's id, as Orleans and Dapr give each interaction one turn at a time. A
     write never loses to another one it could not see. The default."""
     CONCURRENT = "concurrent"
     """Writes run as they arrive; the version decides which one stores (`Concurrency`)."""
 
 
 class OnExpired(StrEnum):
-    """What a `start` that names an expired actor does."""
+    """What a `start` that names an expired interaction does."""
 
     RESTART = "restart"
     """Releases the expired one — its `release` runs once — and opens it again under the same
@@ -100,7 +100,7 @@ class OnExpired(StrEnum):
 
 
 class Sweep(StrEnum):
-    """Whose expired actors a sweep gives back."""
+    """Whose expired interactions a sweep gives back."""
 
     EVERY_OWNER = "every_owner"
     """Every owner that started one: what a cron wants, run with no user in play. Each
@@ -110,12 +110,12 @@ class Sweep(StrEnum):
 
 
 @dataclass(frozen=True)
-class ActorDeclaration:
+class InteractionDeclaration:
     """One class's state, operations and settings, as its body declared them."""
 
     name: str
     state: type[DataTransferObject]
-    steps: Mapping[type, ActorMethod]
+    steps: Mapping[type, InteractionMethod]
     owned_by: tuple[str, ...]
     concurrency: Concurrency
     transitions: Mapping[str, frozenset[str]] | None
@@ -126,7 +126,7 @@ class ActorDeclaration:
     turn_timeout: timedelta
     on_expired: OnExpired
 
-    def step_of(self, dto: DataTransferObject) -> ActorMethod:
+    def step_of(self, dto: DataTransferObject) -> InteractionMethod:
         """The operation `dto` runs. The bus routes only these DTOs here."""
         step = self.steps.get(type(dto))
         if step is None:
@@ -135,7 +135,7 @@ class ActorDeclaration:
             )
         return step
 
-    def step_named(self, member: str) -> ActorMethod | None:
+    def step_named(self, member: str) -> InteractionMethod | None:
         """The operation the class calls `member`, written or generated."""
         return next((step for step in self.steps.values() if step.member == member), None)
 
@@ -160,8 +160,8 @@ class ActorDeclaration:
 
 
 def _state_of(cls: type, base: type) -> type[DataTransferObject] | None:
-    """The state in `Actor[PurchaseState]`, from the class or one of its bases. None for
-    a base still generic (`Actor[StateT]`): it declares no operations of its own."""
+    """The state in `Interaction[PurchaseState]`, from the class or one of its bases. None for
+    a base still generic (`Interaction[StateT]`): it declares no operations of its own."""
     for klass in cls.__mro__:
         for parameterized in klass.__dict__.get("__orig_bases__", ()):
             origin = get_origin(parameterized)
@@ -175,7 +175,7 @@ def _state_of(cls: type, base: type) -> type[DataTransferObject] | None:
 
 def _methods(cls: type, base: type) -> dict[str, Callable[..., Any]]:
     """The public methods of the class and of its bases below `base`, a subclass's own last:
-    what the class added, not what every actor has (`execute`, `save`, …)."""
+    what the class added, not what every interaction has (`execute`, `save`, …)."""
     found: dict[str, Callable[..., Any]] = {}
     for klass in reversed(cls.__mro__):
         if not issubclass(klass, base) or klass is base:
@@ -193,7 +193,7 @@ def _written(
     """The kind, the DTO and the result of a method the class wrote.
 
     1. Its annotations resolve, and it takes one DTO after `self`.
-    2. The kind is its name when reserved; else a read for an `ActorQuery`, a write
+    2. The kind is its name when reserved; else a read for an `InteractionQuery`, a write
        otherwise.
     3. The DTO extends what its kind takes (`TAKES`).
     Final: the result is what it says it returns: none for `-> None`, anything when it says
@@ -224,7 +224,7 @@ def _written(
 
 
 def _subclass(name: str, base: type, cls: type, doc: str) -> type:
-    """A model of the class's own, named after it, so two actors on one bus never publish
+    """A model of the class's own, named after it, so two interactions on one bus never publish
     the same operation or the same answer."""
     return types.new_class(
         name,
@@ -233,9 +233,9 @@ def _subclass(name: str, base: type, cls: type, doc: str) -> type:
     )
 
 
-def _steps(cls: type, base: type, state: type) -> dict[type, ActorMethod]:
+def _steps(cls: type, base: type, state: type) -> dict[type, InteractionMethod]:
     """Every operation: the methods the class wrote, then the ones the base answers for it."""
-    steps: dict[type, ActorMethod] = {}
+    steps: dict[type, InteractionMethod] = {}
     planned: list[tuple[str, MethodKind, type, Any, Callable[..., Any] | None]] = [
         (member, *_written(cls, member, method), method)
         for member, method in _methods(cls, base).items()
@@ -260,16 +260,16 @@ def _steps(cls: type, base: type, state: type) -> dict[type, ActorMethod]:
         listing = kind is MethodKind.LIST and method is None
         answer = _subclass(
             f"{cls.__name__}{member[:1].upper()}{member[1:]}Answer",
-            ActorListing[state] if listing else ActorAnswer[state, result],
+            InteractionListing[state] if listing else InteractionAnswer[state, result],
             cls,
             f"What {cls.__name__}.{member} answers.",
         )
-        steps[dto] = ActorMethod(member, kind, dto, method, answer)
+        steps[dto] = InteractionMethod(member, kind, dto, method, answer)
     return steps
 
 
 def _transitions(
-    cls: type, state: type, steps: Mapping[type, ActorMethod]
+    cls: type, state: type, steps: Mapping[type, InteractionMethod]
 ) -> Mapping[str, frozenset[str]] | None:
     """The graph the class declared, checked: its state has a `status`, and every name it lists
     is one of its operations."""
@@ -289,14 +289,14 @@ def _transitions(
     return {status: frozenset(allowed) for status, allowed in declared.items()}
 
 
-def declaration_of(cls: type, base: type) -> ActorDeclaration | None:
-    """What `cls` declares as an actor. None for a base that names no state yet."""
+def declaration_of(cls: type, base: type) -> InteractionDeclaration | None:
+    """What `cls` declares as an interaction. None for a base that names no state yet."""
     state = _state_of(cls, base)
     if state is None:
         return None
     steps = _steps(cls, base, state)
     activities = getattr(cls, "activities", None)
-    return ActorDeclaration(
+    return InteractionDeclaration(
         cls.__name__,
         state,
         steps,

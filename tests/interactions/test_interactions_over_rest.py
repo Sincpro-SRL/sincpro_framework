@@ -1,12 +1,12 @@
-"""What a client sees of an actor over REST: one route per operation, the envelope every
+"""What a client sees of an interaction over REST: one route per operation, the envelope every
 answer carries, a stale version as a conflict, and the answer schemas OpenAPI publishes."""
 
 import pytest
 from pydantic import Field
 
 from sincpro_framework import DataTransferObject, UseFramework
-from sincpro_framework.actors import Actor, ActorCommand
 from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.interactions import Interaction, InteractionCommand
 
 ANA = {"baggage": "user_id=ana"}
 LUIS = {"baggage": "user_id=luis"}
@@ -19,13 +19,13 @@ class CartState(DataTransferObject):
     seats: list[str] = Field(default_factory=list)
 
 
-class PickSeats(ActorCommand):
+class PickSeats(InteractionCommand):
     """Choose the seats."""
 
     seats: list[str]
 
 
-def test_a_client_drives_an_actor_over_rest():
+def test_a_client_drives_an_interaction_over_rest():
     """Start, write with the version read, lose with an old one, see who is here, find from
     another device what was started, and open or join by a shared name — the calls a
     generated client makes, as plain HTTP."""
@@ -37,8 +37,8 @@ def test_a_client_drives_an_actor_over_rest():
     sales = UseFramework("sales", log_after_execution=False)
     sales.store_context_in(InMemoryContexts())
 
-    @sales.actor
-    class BuyTicket(Actor[CartState]):
+    @sales.interaction
+    class BuyTicket(Interaction[CartState]):
         transitions = {"new": {"pick"}, "picked": {"pick"}}
 
         def pick(self, dto: PickSeats) -> int:
