@@ -19,7 +19,7 @@ from sincpro_framework.conversations.domain.subscription import (
     SubscriptionReason,
 )
 from sincpro_framework.ddd import IRepository
-from sincpro_framework.ddd.criteria import All, Condition, Criteria
+from sincpro_framework.ddd.criteria import All, Condition, Criteria, Pagination
 from sincpro_framework.sincpro_logger import logger
 
 EXCERPT_MAX = 140
@@ -36,7 +36,8 @@ def notify(
 ) -> list[Notification]:
     """The notifications `event` makes, saved, and sent through each recipient's channels.
 
-    1. A post makes its author a follower (`AUTHOR`), unless they already follow it — muted
+    1. An event told before — a broker delivers at least once — tells nobody again.
+    1.1 A post makes its author a follower (`AUTHOR`), unless they already follow it — muted
        included.
     2. Each follower of the record, but the one who did it, not muted, whom `receives` lets in:
        one notification, with the reason they follow it.
@@ -44,6 +45,15 @@ def notify(
        the notification — a channel that raises is a `FAILED` delivery, the others still sent.
     Final: every notification saved.
     """
+    told = repository.fetch_all(
+        notification_class,
+        Criteria(
+            selection=Condition(field="event_id", value=event.id),
+            pagination=Pagination(limit=1),
+        ),
+    )
+    if told:
+        return []
     actor = event.actor or ""
     about = All(
         all=[
@@ -80,6 +90,7 @@ def notify(
             subject_type=event.subject_type,
             subject_id=event.subject_id,
             message_id=event.entity_id,
+            event_id=event.id,
             change=event.change,
             reason=subscription.reason,
             actor=actor,

@@ -482,6 +482,9 @@ def test_followers_are_told_through_their_channels_and_the_inbox_counts_what_is_
     )  # the note tells nobody else
     assert note.message.internal
 
+    _delivered(bus, repository)  # a broker that delivers again tells nobody twice
+    assert _call(bus, STAFF, QueryMyInbox()).unread == 1 and len(EMAIL.sent) == 1
+
     assert _call(bus, STAFF, CommandReadMyNotifications()).marked == 1
     assert _call(bus, STAFF, QueryMyInbox(unread_only=True)).unread == 0
 

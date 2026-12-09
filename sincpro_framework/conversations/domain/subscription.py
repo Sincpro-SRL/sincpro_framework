@@ -60,7 +60,8 @@ class Subscription(Entity):
 @dataclass(kw_only=True)
 class Notification(Entity):
     """`recipient` told that a message of a record changed (`change`), by `actor`, because of
-    `reason` — read when `read_at` is set; `deliveries` is what each channel answered."""
+    `reason` — read when `read_at` is set; `deliveries` is what each channel answered. `event_id`
+    is the message event that told it: one notification per recipient and event."""
 
     recipient: str = field(
         default="", metadata={"label": {"default": "Recipient", "es": "Destinatario"}}
@@ -73,6 +74,9 @@ class Notification(Entity):
     )
     message_id: str = field(
         default="", metadata={"label": {"default": "Message", "es": "Mensaje"}}
+    )
+    event_id: str = field(
+        default="", metadata={"label": {"default": "Event", "es": "Evento"}}
     )
     change: MessageChange = field(
         default=MessageChange.POSTED,

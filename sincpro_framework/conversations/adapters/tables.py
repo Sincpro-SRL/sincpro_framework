@@ -177,6 +177,7 @@ def notification_table(name: str, metadata: MetaData, *columns: Any) -> Table:
         Column("subject_type", Text, nullable=False),
         Column("subject_id", Text, nullable=False),
         Column("message_id", Text, nullable=False),
+        Column("event_id", Text, nullable=False, default=""),
         Column(
             "change",
             Enum(
@@ -201,6 +202,7 @@ def notification_table(name: str, metadata: MetaData, *columns: Any) -> Table:
         Column("deliveries", TypedJson(list[Delivery]), nullable=False, default=list),
         Index(f"{name}_by_recipient", "recipient", "id"),
         Index(f"{name}_unread", "recipient", "read_at"),
+        UniqueConstraint("recipient", "event_id", name=f"{name}_once"),
         *columns,
     )
 

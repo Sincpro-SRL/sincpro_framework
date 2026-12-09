@@ -168,10 +168,12 @@ class SalesNotifications(MessageNotifications):
         return [(self.email, email)] if email else []
 ```
 
-1. A post makes its author a follower (`SubscriptionReason.AUTHOR`).
-2. Each follower but the one who did it, not muted, that `receives` it: a `Notification` with the
+1. An event already told tells nobody again — a broker delivers at least once; a notification
+   is one per recipient and event (`event_id`).
+2. A post makes its author a follower (`SubscriptionReason.AUTHOR`).
+3. Each follower but the one who did it, not muted, that `receives` it: a `Notification` with the
    reason they follow.
-3. Through each channel `channels_for` gives: sent, each `Delivery` kept on the notification — a
+4. Through each channel `channels_for` gives: sent, each `Delivery` kept on the notification — a
    channel that raises is a `FAILED` delivery, the others still sent.
 
 | Hook | Default |
