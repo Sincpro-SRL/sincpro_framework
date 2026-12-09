@@ -1,97 +1,106 @@
-# Discussion on a record — recipe
+# Conversations on a record — recipe
 
-The full page is `docs/discussion/README.md`. `sincpro_framework.discussion` is an opt-in module: the core never imports it. This is the shape to copy.
+`sincpro_framework.conversations` is opt-in: the core never imports it. Depth:
+`docs/conversations/README.md`.
 
-## 1. Domain: the context's comment, amendment and base
+## 1. Classes and tables
 
 ```python
 from dataclasses import dataclass
-
-from sincpro_framework.ddd import DomainEvent, Entity
-from sincpro_framework.discussion import CommentAmended, CommentPosted, DiscussionMixin
-
-
-@dataclass(kw_only=True)
-class SalesEvent(DomainEvent):
-    name = "sales.v1.event"
+from sincpro_framework.conversations import Message, MessageEvent
+from sincpro_framework.conversations.adapters.tables import message_event_table, message_table
 
 
 @dataclass(kw_only=True)
-class SalesComment(CommentPosted, SalesEvent):
-    name = "sales.v1.comment"
+class SalesMessageEvent(MessageEvent):
+    name = "sales.message"
 
 
 @dataclass(kw_only=True)
-class SalesCommentAmended(CommentAmended, SalesEvent):   # leave it out: append-only
-    name = "sales.v1.comment_amended"
+class SalesMessage(Message):
+    event_class = SalesMessageEvent
+    priority: str = ""          # the context's own field — a column of its table
 
 
-class SalesEntity(DiscussionMixin, Entity):
-    comment_event = SalesComment
-    amendment_event = SalesCommentAmended
+map_aggregates(registry, {SalesMessage: message_table("sales_messages", metadata,
+                                                     Column("priority", Text, default=""))})
+map_events(registry, SalesMessageEvent, message_event_table("sales_message_events", metadata))
 ```
 
-## 2. Infrastructure: the event table takes the comment columns
+- One shared pair: map `Message` and `MessageEvent` themselves. One pair per context: map the
+  subclasses. Never both — a mapped class's subclass is mapped as its extension.
+- A message is never stored in the record's event table, and posting never saves the record.
+- Every change is one `MessageEvent` with `change: MessageChange` — filter on that column.
+
+## 2. The Feature
 
 ```python
-from sincpro_framework.data_layer.orm import map_events, template_table
-from sincpro_framework.discussion.adapters.tables import comment_columns
+class ResponseSalesMessage(MessageAnswer[SalesMessage]): pass
+class ResponseOrderTimeline(ResponseTimeline[SalesMessage, SalesEvent]): pass
+class ResponseSalesRevisions(ResponseRevisions[SalesMessage, SalesMessageEvent]): pass
 
-sales_events = template_table.event_table(
-    "sales_events", mapper_registry.metadata, *comment_columns()
-)
-map_events(mapper_registry, SalesEvent, sales_events)
+class CommandPostOrderMessage(PostMessage[Order, ResponseSalesMessage]):
+    priority: str = ""
+class CommandEditOrderMessage(EditMessage[Order, ResponseSalesMessage]): pass
+class CommandChangeOrderMessage(ChangeMessage[Order, ResponseSalesMessage]): pass
+class CommandReactToOrderMessage(ReactToMessage[Order, ResponseSalesMessage]): pass
+class QueryOrderTimeline(Timeline[Order, ResponseOrderTimeline]): pass
+class QueryOrderMessageRevisions(MessageRevisions[Order, ResponseSalesRevisions]): pass
+class CommandFollowOrder(FollowConversation[Order, ResponseFollow[Subscription]]): pass
+class CommandReadOrder(MarkConversationRead[Order, ResponseReadMarker[ReadMarker]]): pass
+
+
+@sales.feature([CommandPostOrderMessage, CommandEditOrderMessage, CommandChangeOrderMessage,
+                CommandReactToOrderMessage, QueryOrderTimeline, QueryOrderMessageRevisions,
+                CommandFollowOrder, CommandReadOrder])
+class OrderConversation(EntityConversation[Order]):
+    def may(self, action, message, dto) -> bool:
+        if action in (MessageAction.POST_INTERNAL, MessageAction.READ_INTERNAL):
+            return "staff" in (self.context.get("roles") or [])
+        return super().may(action, message, dto)
 ```
 
-Without them, `map_events` raises `ProgrammingError`: a filter on a field in the payload is dropped, so the read could not work.
+The message class is what `MessageAnswer[...]` names; the record's event class is what
+`ResponseTimeline[..., E]` names. Nothing else is declared.
 
-## 3. Use cases: three DTOs, one Feature
+| Override | Default |
+|---|---|
+| `may(action, message, dto)` | all allowed, but edit/delete/restore/redact are the author's; its answers are `viewer_can` |
+| `viewer()` | `context["user_id"]` |
+| `actor_display(dto)` | `""` |
+| `message_fields(dto)` | the DTO's extra fields the message class declares |
+| `attachments_of(dto)` | refuses files |
+| `discard_attachments(files, dto)` | nothing |
+
+- `ChangeMessage.action`: delete (content hidden, restorable), restore, redact (content, files
+  and revisions erased for good), pin, unpin.
+- `Timeline(id, include_events=True, cursor=, limit=50)`: two keyset reads a page, merged by
+  UUIDv7 id; the cursor is the last id answered. Internal notes the caller does not read are
+  filtered by the database.
+
+## 3. Event-driven
 
 ```python
-from sincpro_framework.ddd import ResponsePaginatedQuery
-from sincpro_framework.discussion import AmendComment, EntityDiscussion, PostComment, Timeline
+@sales.feature([SalesMessageEvent])
+class SalesNotifications(MessageNotifications):
+    def receives(self, subscription, event) -> bool:
+        return not event.internal or is_staff(subscription.subscriber)
+
+    def channels_for(self, subscription, event) -> list[tuple[Channel, str]]:
+        return [(self.email, email_of(subscription.subscriber))]
 
 
-class ResponseSalesComment(DataTransferObject):
-    comment: SalesComment
-
-
-class ResponseOrderTimeline(ResponsePaginatedQuery):
-    events: list[SalesEvent]
-
-
-class CommandCommentOrder(PostComment[Order, ResponseSalesComment]): ...
-class CommandAmendOrderComment(AmendComment[Order, ResponseSalesComment]): ...
-class QueryOrderTimeline(Timeline[Order, ResponseOrderTimeline]): ...
-
-
-@sales.feature([CommandCommentOrder, CommandAmendOrderComment, QueryOrderTimeline])
-class OrderDiscussion(EntityDiscussion[Order]):
-    def reads_internal(self, dto) -> bool:
-        return "staff" in (self.context.get("roles") or [])
-
-    def files_of(self, dto) -> list[StoredFile]:
-        return [self.uploads.stored(name) for name in dto.files]   # the project's object storage
-
-    def discard_files(self, files, dto) -> None:      # the comment was not stored
-        for file in files:
-            for key in file.keys:
-                self.uploads.delete(key)
+@sales.feature([QueryMyInbox, CommandReadMyNotifications])
+class MyInbox(NotificationInbox): pass
 ```
 
-## Mistakes
-
-- **Writing an edit in place.** A comment row never changes: `order.amend(...)` /
-  `AmendComment` record a `CommentAmended`; the timeline folds them.
-- **Saving the record to post through the bus.** `EntityDiscussion` saves the comment alone on
-  purpose: the record's version and `before_save` stay untouched.
-- **Filtering notes after the page.** `reads_internal` is applied in the query; a page cut first
-  and filtered after is short and its cursor wrong.
-- **Expecting a field added to the command to vanish or to be ignored.** A field the project adds to its
-  `PostComment` reaches the comment when the comment class declares it too (`comment_fields`).
-- **Storing uploads in `files_of` without `discard_files`.** A note refused, a message too long
-  or a save that failed leaves the files it took in storage; `discard_files` removes them.
-- **Expecting rules by default.** Notes and changes are open to whoever reads the record until
-  the Feature overrides `reads_internal` / `writes_internal` / `may_amend`.
-- **A chat as a discussion.** A conversation under a channel, with participants and read
-  positions, is not a record's discussion; both share `MessageContent` only.
+- Map `Subscription`, `Notification`, `ReadMarker` with `subscription_table`,
+  `notification_table`, `read_marker_table` (or subclasses named by `subscription_class` /
+  `notification_class`).
+- A post makes its author a follower; every follower but the actor, not muted, that `receives`
+  it gets a `Notification` and is sent through `channels_for`. A channel that raises is a
+  `FAILED` `Delivery`; the others still send.
+- `Channel.send(OutboundMessage) -> Delivery` is the port for email, WhatsApp (templates as a
+  `TemplateBlock`), SMS, push or a prompt. `adapters.in_memory_channel.InMemoryChannel` keeps
+  what it sends, for tests.
+- Run it after the commit (`publish_on_commit`): telling people never slows nor refuses a post.

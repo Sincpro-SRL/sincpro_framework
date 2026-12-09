@@ -111,13 +111,13 @@ class. Whose it is comes from the context of the call (`owned_by`); `may_join` n
 | Typed answer per operation | ✅ | `{Class}{Method}Answer`, an `ActorAnswer[State, Result]`, in OpenAPI and the contract | `tests/actors/test_actors_over_rest.py` |
 | State in the context store | ✅ | owner and version; a stale version loses with `EntryConflict`; a write that changes nothing keeps the version | `tests/actors/test_actors.py` |
 | Sharing | ✅ | `owned_by` (user, tenant, everybody, any context key) and `may_join` over the stored state | `tests/actors/test_actors.py` |
-| Two writers | ✅ | `Concurrency.VERSIONED` or `Concurrency.LATEST` | `tests/actors/test_actors.py` |
+| Two writers | ✅ | `Concurrency.VERSIONED` or `Concurrency.LATEST`; one write at a time per actor (`Turns.ONE_AT_A_TIME`, a lease on its id; `ActorBusy` past `turn_timeout`) | `tests/actors/test_actors.py`, `tests/actors/test_actor_runtime.py` |
+| Retries, timers, signals | ✅ | `call_id` runs a write once; `schedule(after, dto)` fired by `sweep`; `signal(bus, dto)` writes by id as the owner; `OnExpired.RESTART` reopens a named id; the answer says `released`, `expires_at`, `allowed` | `tests/actors/test_actor_runtime.py` |
 | An optional graph | ✅ | `transitions` gate writes only; `TransitionNotAllowed` | `tests/actors/test_actors.py` |
 | `release` and `sweep` | ✅ | once; a released actor is read, never written; `sweep` of every owner (each `release` as its owner) or `Sweep.OWNER_IN_PLAY`; drops what was released | `tests/actors/test_actors.py` |
 | Features, one use case after save, reads from other use cases | ✅ | `feature_bus`, `continue_with`, `state_of` | `tests/actors/test_actors.py` |
 | Presence apart from the version | ✅ | per `client_id`, short TTL, `activity` tokens | `tests/actors/test_actors.py` |
-| The client group | ✅ | `actor`/`member` per operation and an `actors` section; @sincpro/client-framework generates `client.buyTicketInteraction.validate()` | `tests/actors/test_actors.py`; the client's `generation.test.ts` |
+| The client group | ✅ | `actor`/`member` per operation and an `actors` section; @sincpro/client-framework generates `client.buyTicketActor.validate()` | `tests/actors/test_actors.py`; the client's `generation.test.ts` |
 | A stream of changes | ⬜ | each stored write told to who is watching | — |
 
-**Rejected:** stretching `Pipeline`, an actor runtime, a lock per actor, and a CRDT for
-the state.
+**Rejected:** stretching `Pipeline`, a workflow engine, and a CRDT for the state.
