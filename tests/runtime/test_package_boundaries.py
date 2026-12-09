@@ -24,12 +24,14 @@ import pytest
 FRAMEWORK = Path(__file__).parents[2] / "sincpro_framework"
 
 LAYERED = {
+    "actors": "actors",
     "auth": "auth",
     "auth.accounts": "auth.accounts",
     "auth.client": "auth.client",
     "auth.grants": "auth.grants",
     "auth.server": "auth.server",
     "context": "context",
+    "conversations": "conversations",
     "data_layer.caching": "data_layer.caching",
     "data_layer.object_storage": "data_layer.object_storage",
     "data_layer.migrations": "data_layer.migrations",
@@ -37,10 +39,8 @@ LAYERED = {
     "data_layer.store": "data_layer.store",
     "ddd.criteria": "ddd.criteria",
     "ddd.metamodel": "ddd.metamodel",
-    "discussion": "discussion",
     "entrypoints": "entrypoints",
     "event_driven": "event_driven",
-    "actors": "actors",
     "observability.metrics": "observability.metrics",
     "pipelines": "pipelines",
     "remote_execution": "remote_execution",

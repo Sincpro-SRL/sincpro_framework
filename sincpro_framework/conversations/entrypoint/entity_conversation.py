@@ -1,0 +1,482 @@
+"""A record's conversation as use cases, written once and answered by one Feature,
+`EntityConversation`.
+
+    class ResponseSalesMessage(MessageAnswer[SalesMessage]): pass
+    class ResponseOrderTimeline(ResponseTimeline[SalesMessage, SalesEvent]): pass
+    class ResponseSalesRevisions(ResponseRevisions[SalesMessage, SalesMessageEvent]): pass
+
+    class CommandPostOrderMessage(PostMessage[Order, ResponseSalesMessage]): pass
+    class CommandEditOrderMessage(EditMessage[Order, ResponseSalesMessage]): pass
+    class CommandChangeOrderMessage(ChangeMessage[Order, ResponseSalesMessage]): pass
+    class CommandReactToOrderMessage(ReactToMessage[Order, ResponseSalesMessage]): pass
+    class QueryOrderTimeline(Timeline[Order, ResponseOrderTimeline]): pass
+    class QueryOrderMessageRevisions(MessageRevisions[Order, ResponseSalesRevisions]): pass
+
+    @sales.feature([CommandPostOrderMessage, CommandEditOrderMessage, …])
+    class OrderConversation(EntityConversation[Order]):
+        def may(self, action, message, dto) -> bool:
+            if action in (MessageAction.POST_INTERNAL, MessageAction.READ_INTERNAL):
+                return "staff" in (self.context.get("roles") or [])
+            return super().may(action, message, dto)
+
+Which classes are read is what the responses name — the message class, and the record's event
+class for a timeline that shows its history too: nothing else is declared.
+
+Writing needs reading: the record is read within the caller's reach first. A message is saved
+alone — the record is not written, so its version does not move and its `before_save` does not
+run.
+
+What a project decides is a method it overrides: who may do what (`may`, one question per
+`MessageAction` — the answers are also each message's `viewer_can`), the name a message is signed
+with (`actor_display`), the context's own fields of a message (`message_fields`), and how the
+files a caller uploaded are taken and given back (`attachments_of`, `discard_attachments`). Each
+answer is handed to the use case's service (`conversations.services`): this is the facade, it
+decides nothing.
+
+Each DTO base says what its operation is for the record in the contract (`entity_role`): the
+timeline a screen draws, the box that posts, the menu that changes a message.
+"""
+
+import dataclasses
+from enum import StrEnum
+from functools import partial
+from typing import Any, ClassVar
+
+from pydantic import Field
+
+from sincpro_framework.context import ContextKey, use_context
+from sincpro_framework.conversations.domain import exceptions
+from sincpro_framework.conversations.domain.message import Message, MessageAction
+from sincpro_framework.conversations.services import changing, posting, revisions, timeline
+from sincpro_framework.ddd.entity.entity_ref import EntityRef
+from sincpro_framework.ddd.field_access import FieldAccess
+from sincpro_framework.ddd.metamodel import model_of
+from sincpro_framework.ddd.reads.reads import EntityReads, declared_by
+from sincpro_framework.ddd.stored_file import StoredFile
+from sincpro_framework.messages.blocks import Block
+from sincpro_framework.messages.content import BodyFormat, MessageContent
+from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
+
+
+class ConversationRole(StrEnum):
+    """What a conversation's operation is for its record, in the contract (`x-sincpro-role`)."""
+
+    TIMELINE = "timeline"
+    POST_MESSAGE = "post_message"
+    EDIT_MESSAGE = "edit_message"
+    CHANGE_MESSAGE = "change_message"
+    REACT_TO_MESSAGE = "react_to_message"
+    MESSAGE_REVISIONS = "message_revisions"
+
+
+class MessageAnswer[M](DataTransferObject):
+    """What every write on a message answers: the message as the reader sees it, and what the
+    reader may do with it next (`viewer_can`) — the buttons a screen shows."""
+
+    message: M
+    viewer_can: list[MessageAction] = Field(default_factory=list)
+
+
+class TimelineEntry[M, E](DataTransferObject):
+    """One entry of a timeline: a message — with what the reader may do with it — or one of the
+    record's events."""
+
+    id: str
+    message: M | None = None
+    event: E | None = None
+    viewer_can: list[MessageAction] = Field(default_factory=list)
+
+
+class ResponseTimeline[M, E](DataTransferObject):
+    """A page of the timeline, newest first, and the cursor of the page before it — none when
+    this is the oldest. `ResponseTimeline[SalesMessage, None]` is a conversation without the
+    record's history."""
+
+    entries: list[TimelineEntry[M, E]]
+    cursor: str | None = None
+
+
+class ResponseRevisions[M, E](DataTransferObject):
+    """A message, and what it said each time — its post, then every edit."""
+
+    message: M
+    revisions: list[E]
+
+
+class PostMessage[T, R: DataTransferObject](DataTransferObject):
+    """A message posted about one record — or an internal note, or a reply.
+
+    CommandPostOrderMessage(id="0192…", body="I paid")
+    CommandPostOrderMessage(id="0192…", body="**paid**", format=BodyFormat.MARKDOWN)
+    CommandPostOrderMessage(id="0192…", body="Margin is low", internal=True)
+    CommandPostOrderMessage(id="0192…", files=["uploads/01a1…"])
+    CommandPostOrderMessage(id="0192…", body="Thanks", reply_to="0193…")
+    """
+
+    entity_role: ClassVar[ConversationRole] = ConversationRole.POST_MESSAGE
+
+    id: str
+    """The record's key (`DEFAULT_GET_ID`)."""
+    body: str = ""
+    format: BodyFormat = BodyFormat.TEXT
+    files: list[str] = Field(default_factory=list)
+    """The uploads it carries, as the project's uploads name them — taken by `attachments_of`."""
+    blocks: list[Block] = Field(default_factory=list)
+    mentions: list[EntityRef] = Field(default_factory=list)
+    internal: bool = False
+    reply_to: str = ""
+    """The id of the message it answers, empty when it answers none."""
+
+
+class EditMessage[T, R: DataTransferObject](DataTransferObject):
+    """A message of the record says something else from now on: a new revision."""
+
+    entity_role: ClassVar[ConversationRole] = ConversationRole.EDIT_MESSAGE
+
+    id: str
+    message_id: str
+    body: str = ""
+    format: BodyFormat = BodyFormat.TEXT
+    files: list[str] = Field(default_factory=list)
+    """Every file the message carries after the edit: one left out is discarded."""
+    blocks: list[Block] = Field(default_factory=list)
+    mentions: list[EntityRef] = Field(default_factory=list)
+
+
+class ChangeMessage[T, R: DataTransferObject](DataTransferObject):
+    """A message of the record deleted, restored, redacted, pinned or unpinned.
+
+    CommandChangeOrderMessage(id="0192…", message_id="0193…", action=MessageAction.PIN)
+    """
+
+    entity_role: ClassVar[ConversationRole] = ConversationRole.CHANGE_MESSAGE
+
+    id: str
+    message_id: str
+    action: MessageAction
+
+
+class ReactToMessage[T, R: DataTransferObject](DataTransferObject):
+    """The caller reacts to a message with an emoji — or takes it back with `remove`."""
+
+    entity_role: ClassVar[ConversationRole] = ConversationRole.REACT_TO_MESSAGE
+
+    id: str
+    message_id: str
+    emoji: str
+    remove: bool = False
+
+
+class Timeline[T, R: DataTransferObject](ReadOnly):
+    """A record's messages — and its own events when the response names their class — in one
+    page, newest first; the next page is older.
+
+        QueryOrderTimeline(id="0192…")                        the newest fifty
+        QueryOrderTimeline(id="0192…", cursor=answer.cursor)  the fifty before
+        QueryOrderTimeline(id="0192…", include_events=False)  the messages alone
+    """
+
+    entity_role: ClassVar[ConversationRole] = ConversationRole.TIMELINE
+
+    id: str
+    include_events: bool = True
+    cursor: str | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class MessageRevisions[T, R: DataTransferObject](ReadOnly):
+    """What one message of the record said each time."""
+
+    entity_role: ClassVar[ConversationRole] = ConversationRole.MESSAGE_REVISIONS
+
+    id: str
+    message_id: str
+
+
+def _arguments(response: type, origin: type) -> tuple[Any, ...]:
+    """The classes `response` gave `origin` — `(SalesMessage, SalesEvent)` for a
+    `ResponseTimeline[SalesMessage, SalesEvent]` —, refused when it extends none."""
+    for klass in response.__mro__:
+        generic = getattr(klass, "__pydantic_generic_metadata__", None) or {}
+        if generic.get("origin") is origin and generic.get("args"):
+            return tuple(generic["args"])
+    raise exceptions.ProgrammingError(
+        f"{response.__name__} does not extend {origin.__name__}: "
+        f"class {response.__name__}({origin.__name__}[SalesMessage, …])"
+    )
+
+
+class EntityConversation[T](EntityReads[T]):
+    """A record's conversation. Inherit it with the entity, register it with the DTOs it
+    answers; every read `EntityReads` answers is answered too."""
+
+    def viewer(self) -> str:
+        """Who is calling: the context's user."""
+        return str(self.context.get(ContextKey.USER_ID) or "")
+
+    def may(self, action: MessageAction, message: Message | None, dto: Any) -> bool:
+        """Whether this caller may do `action` — on `message`, or on the conversation when it
+        is none (`POST`, `POST_INTERNAL`, `READ_INTERNAL`). Everybody who reads the record may
+        do everything but change what another said: editing, deleting, restoring and redacting
+        are the author's, unless the project says otherwise."""
+        if action in (
+            MessageAction.EDIT,
+            MessageAction.DELETE,
+            MessageAction.RESTORE,
+            MessageAction.REDACT,
+        ):
+            return message is not None and message.author == self.viewer()
+        return True
+
+    def viewer_can(self, message: Message, dto: Any) -> list[MessageAction]:
+        """What the caller may do with `message` as it is now — what `may` allows and its state
+        leaves: a deleted message is restored, not edited; a pinned one unpinned."""
+        open_ = message.deleted_at is None and message.redacted_at is None
+        possible = {
+            MessageAction.EDIT: open_,
+            MessageAction.DELETE: open_,
+            MessageAction.RESTORE: message.deleted_at is not None
+            and message.redacted_at is None,
+            MessageAction.REDACT: message.redacted_at is None,
+            MessageAction.PIN: not message.pinned,
+            MessageAction.UNPIN: message.pinned,
+            MessageAction.REACT: open_,
+        }
+        return [
+            action
+            for action, can in possible.items()
+            if can and self.may(action, message, dto)
+        ]
+
+    def actor_display(self, dto: Any) -> str:
+        """The name a message is signed with — stored as it was then, beside its `author`. Empty
+        unless the project names it."""
+        return ""
+
+    def attachments_of(self, dto: Any) -> list[StoredFile]:
+        """The stored files of the uploads `dto.files` names. A project that takes files
+        overrides it with its own uploads — `storage.validate`, then `StoredFile.of` —; without
+        it, files sent are refused rather than lost."""
+        if dto.files:
+            raise exceptions.ProgrammingError(
+                f"{type(self).__name__} received files and does not say how its uploads are "
+                "taken: override attachments_of(dto) to return their StoredFile"
+            )
+        return []
+
+    def discard_attachments(self, files: list[StoredFile], dto: Any) -> None:
+        """Files no message holds any more: taken for a post that was not stored, left out by an
+        edit, erased by a redaction. Nothing, unless the project says otherwise:
+
+            def discard_attachments(self, files, dto) -> None:
+                for file in files:
+                    self.storage.delete(file.key)
+        """
+
+    def message_class(self, dto: Any) -> type[Message]:
+        """The message class the response of `dto` names."""
+        _, response = declared_by(type(dto))
+        origin = (
+            ResponseTimeline
+            if isinstance(dto, Timeline)
+            else ResponseRevisions if isinstance(dto, MessageRevisions) else MessageAnswer
+        )
+        found = _arguments(response, origin)[0]
+        if not (isinstance(found, type) and issubclass(found, Message)):
+            raise exceptions.ProgrammingError(
+                f"{response.__name__} names {found!r}, not a Message class"
+            )
+        return found
+
+    def message_fields(self, dto: Any) -> dict[str, Any]:
+        """The context's own fields of the message, from the call: each field the project added
+        to its `PostMessage` that its message class declares too."""
+        message_class = self.message_class(dto)
+        framework = {one.name for one in dataclasses.fields(Message)}
+        own = {
+            one.name
+            for one in dataclasses.fields(message_class)
+            if one.init and one.name not in framework
+        }
+        added = set(type(dto).model_fields) - set(PostMessage.model_fields)
+        return {name: getattr(dto, name) for name in sorted(added & own)}
+
+    def about(self, dto: Any) -> tuple[type, tuple[str, str], tuple[str, str]]:
+        """The entity `dto` names, and the record it is about as a conversation names it
+        (`("sales.Order", "0192…")`) and as its events do (`("Order", "0192…")`) — the record
+        read within the caller's reach: who cannot read a record does not talk about it."""
+        entity, _ = declared_by(type(dto))
+        key = dto.id.strip()
+        if not key:
+            raise exceptions.ProgrammingError(
+                f"{type(dto).__name__} needs the {entity.__name__}'s key: a blank one names no "
+                "record"
+            )
+        identity = self.history_identity(entity, key, dto)
+        bus = use_context().bus
+        bounded_context = bus.label if bus is not None else ""
+        return (
+            entity,
+            (f"{bounded_context}.{entity.__name__}", identity),
+            (entity.__name__, identity),
+        )
+
+    def answered(self, dto: Any, message: Message) -> Any:
+        """The response `dto` names, holding `message` as the reader sees it."""
+        _, response = declared_by(type(dto))
+        return response(message=message.shown(), viewer_can=self.viewer_can(message, dto))
+
+    def message_named(self, dto: Any, subject: tuple[str, str]) -> Message:
+        """The message `dto.message_id` names on the record."""
+        return changing.stored_message(
+            self.reads_from(),
+            self.message_class(dto),
+            subject[0],
+            subject[1],
+            dto.message_id,
+            self.may(MessageAction.READ_INTERNAL, None, dto),
+        )
+
+    def post_message(self, dto: Any) -> Any:
+        """The message saved with its first event; the files it took discarded when it was
+        not."""
+        _, subject, _ = self.about(dto)
+        files = self.attachments_of(dto)
+        try:
+            message = posting.post(
+                self.reads_from(),
+                self.message_class(dto),
+                subject,
+                MessageContent(
+                    body=dto.body,
+                    format=dto.format,
+                    files=files,
+                    blocks=list(dto.blocks),
+                    mentions=list(dto.mentions),
+                ),
+                dto.internal,
+                dto.reply_to,
+                (self.viewer(), self.actor_display(dto)),
+                self.message_fields(dto),
+                lambda action, message: self.may(action, message, dto),
+            )
+        except Exception:
+            self.discard_attachments(files, dto)
+            raise
+        return self.answered(dto, message)
+
+    def edit_message(self, dto: Any) -> Any:
+        """A new revision of the message; the files the edit left out discarded once saved."""
+        _, subject, _ = self.about(dto)
+        message = self.message_named(dto, subject)
+        files = self.attachments_of(dto)
+        try:
+            dropped = changing.edit(
+                self.reads_from(),
+                message,
+                MessageContent(
+                    body=dto.body,
+                    format=dto.format,
+                    files=files,
+                    blocks=list(dto.blocks),
+                    mentions=list(dto.mentions),
+                ),
+                partial(self.may, dto=dto),
+            )
+        except Exception:
+            kept = {one.key for one in message.files}
+            self.discard_attachments([one for one in files if one.key not in kept], dto)
+            raise
+        self.discard_attachments(dropped, dto)
+        return self.answered(dto, message)
+
+    def change_message(self, dto: Any) -> Any:
+        """The message deleted, restored, redacted, pinned or unpinned; what a redaction erased
+        discarded."""
+        _, subject, _ = self.about(dto)
+        message = self.message_named(dto, subject)
+        erased = changing.change(
+            self.reads_from(), message, dto.action, partial(self.may, dto=dto)
+        )
+        self.discard_attachments(erased, dto)
+        return self.answered(dto, message)
+
+    def react_to_message(self, dto: Any) -> Any:
+        """The caller's reaction added or taken back."""
+        _, subject, _ = self.about(dto)
+        message = self.message_named(dto, subject)
+        changing.react(
+            self.reads_from(),
+            message,
+            dto.emoji,
+            self.viewer(),
+            dto.remove,
+            partial(self.may, dto=dto),
+        )
+        return self.answered(dto, message)
+
+    def timeline(self, dto: Any) -> Any:
+        """A page of the record's messages — and of its events, when the response names their
+        class and the call wants them —, newest first."""
+        entity, subject, record = self.about(dto)
+        _, response = declared_by(type(dto))
+        message_class, events_class = _arguments(response, ResponseTimeline)
+        events = (
+            events_class
+            if dto.include_events
+            and isinstance(events_class, type)
+            and events_class is not type(None)
+            else None
+        )
+        entries, cursor = timeline.page(
+            self.reads_from(),
+            message_class,
+            events,
+            subject,
+            record,
+            self.may(MessageAction.READ_INTERNAL, None, dto),
+            dto.cursor,
+            dto.limit,
+            FieldAccess.current().unreadable(entity),
+            model_of(entity).presented.display,
+        )
+        return response(
+            entries=[
+                (
+                    {"id": one.id, "message": one, "viewer_can": self.viewer_can(one, dto)}
+                    if isinstance(one, Message)
+                    else {"id": one.id, "event": one}
+                )
+                for one in entries
+            ],
+            cursor=cursor,
+        )
+
+    def message_revisions(self, dto: Any) -> Any:
+        """The message and what it said each time."""
+        _, subject, _ = self.about(dto)
+        _, response = declared_by(type(dto))
+        _, events_class = _arguments(response, ResponseRevisions)
+        message = self.message_named(dto, subject)
+        return response(
+            message=message.shown(),
+            revisions=revisions.revisions(self.reads_from(), message, events_class),
+        )
+
+    def execute(self, dto: Any) -> Any:
+        """Each conversation DTO to its use case; every other DTO is a read `EntityReads`
+        answers — or, listed after this on one Feature, an edit `EntityEdits` answers."""
+        match dto:
+            case PostMessage():
+                return self.post_message(dto)
+            case EditMessage():
+                return self.edit_message(dto)
+            case ChangeMessage():
+                return self.change_message(dto)
+            case ReactToMessage():
+                return self.react_to_message(dto)
+            case Timeline():
+                return self.timeline(dto)
+            case MessageRevisions():
+                return self.message_revisions(dto)
+        return super().execute(dto)

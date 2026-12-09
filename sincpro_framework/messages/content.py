@@ -1,4 +1,4 @@
-"""What a message says — the same in a record's discussion and in a chat: its text in a format,
+"""What a message says — the same about a record, in a chat or through a channel: its text in a format,
 the files it carries, the cards it shows and the records it names.
 
     MessageContent(body="I paid")                                     plain text

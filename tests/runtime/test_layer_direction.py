@@ -19,6 +19,7 @@ import pytest
 FRAMEWORK = Path(__file__).parents[2] / "sincpro_framework"
 
 LAYERED = [
+    "actors",
     "auth/access_control",
     "auth/accounts",
     "auth/client",
@@ -26,16 +27,15 @@ LAYERED = [
     "auth/grants",
     "auth/server",
     "context",
+    "conversations",
     "data_layer/caching",
     "data_layer/object_storage",
     "data_layer/migrations",
     "data_layer/orm/sqlalchemy",
     "data_layer/store",
     "ddd/criteria",
-    "discussion",
     "entrypoints",
     "event_driven",
-    "actors",
     "observability/metrics",
     "pipelines",
     "remote_execution",
