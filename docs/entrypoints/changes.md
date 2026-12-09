@@ -93,7 +93,8 @@ interaction's — tells right after it stored.
 ## The stream
 
 `FastApiGateway.app()` and `RestGateway` serve it at `/changes` (`changes_path=`, `None` to serve
-none), as soon as one published read answers a topic:
+none) — on a product's host, `/api/changes` beside the other doors ([hosting.md](hosting.md)) —,
+as soon as one published read answers a topic:
 
 ```python
 from datetime import timedelta

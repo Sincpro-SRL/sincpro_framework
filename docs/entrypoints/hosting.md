@@ -14,7 +14,7 @@ acme.sincpro.com.bo
   /api/files/{token}    a record's file, by the signed link its answer carried
   /api/media/{key}      public pictures by a stable key
   /api/hooks/{source}   what an outside system calls back — a bank, a payment QR — when there is
-  /api/events           realtime (SSE, WebSocket) — when there is
+  /api/changes          what changed on the server — a ChangeNotice per topic, over SSE
   /.well-known/…        what a standard puts at a host's root (the MCP's OAuth metadata, app links)
   /*                    the web — Next.js or a single-page application (web-framework)
 ```
@@ -32,6 +32,10 @@ acme.sincpro.com.bo
 4. **Each door authenticates its own way.** REST and MCP with a bearer; a file by its signed
    link; media are public; a hook by the signature of the system that calls. MCP and hooks never
    take the web's cookie — a page of another site must not be able to call them as the person.
+   The stream of changes is opened by the browser's `EventSource`, which sends no
+   `Authorization`, only the host's cookies: a web that keeps its session in a cookie (and turns
+   it into the bearer on the way in) streams as it calls; each topic is still opened by its
+   read, as the caller ([changes.md](changes.md)).
 5. **What is for operators stays at the process's root, and the ingress never routes it:**
    `/healthz`, `/readyz`, `/metrics` ([readiness.md](readiness.md)). Kubernetes' probes and the
    scrape reach the pod, never the internet. `/client-contract` too, unless clients outside the
@@ -70,6 +74,7 @@ api.group(sales, prefix=f"{REST}/sales")
 app = api.app(
     files=storage,                             # a record's files, served by their signed link
     files_path="/api/files",
+    changes_path="/api/changes",               # what changed, for the screens to read again
     openapi_url=f"{REST}/openapi.json",        # FastAPI's own arguments
     docs_url=f"{REST}/docs",
 )                                              # /healthz and /readyz stay at the root
