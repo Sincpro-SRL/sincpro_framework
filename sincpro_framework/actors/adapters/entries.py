@@ -1,13 +1,13 @@
-"""The interactions of one owner, in the context store — where a draft and a pipeline run go.
+"""The actors of one owner, in the context store — where a draft and a pipeline run go.
 
-    SINCPRO_INTERACTION_CONTEXT  : <owner> : sales.BuyTicket : <id>    the state, versioned
-    SINCPRO_INTERACTION_PRESENCE : <owner> : sales.BuyTicket : <id>    who is here, merged
-    SINCPRO_INTERACTION_OWNERS   : sales.BuyTicket                     every owner that started one
+    SINCPRO_ACTOR_CONTEXT  : <owner> : sales.BuyTicket : <id>    the state, versioned
+    SINCPRO_ACTOR_PRESENCE : <owner> : sales.BuyTicket : <id>    who is here, merged
+    SINCPRO_ACTOR_OWNERS   : sales.BuyTicket                     every owner that started one
 
 The owner is `Owner.of` over the keys the class names: empty is everybody's. Presence is a
 document apart, merged by each heartbeat, so a client saying it is here never moves the version
 another client is writing over. The owners document is merged too, before an owner's first
-interaction is stored: a sweep walks it to give back what every owner holds, without a user in
+actor is stored: a sweep walks it to give back what every owner holds, without a user in
 play.
 
 Presence and owners are the framework's own documents, nested: they are JSON in the store's
@@ -17,11 +17,12 @@ which carries one level of simple values, as a header does.
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote, unquote
 
+from sincpro_framework.actors.domain.calls import ClientPresent
 from sincpro_framework.context import (
     ContextKey,
     ContextStore,
@@ -30,18 +31,28 @@ from sincpro_framework.context import (
 )
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.interactions.domain.calls import ClientPresent
 
 
 @dataclass(frozen=True)
-class StoredInteraction:
-    """One interaction as the store holds it: the state as JSON, its version, when it expires,
+class StoredActor:
+    """One actor as the store holds it: the state as JSON, its version, when it expires,
     and whether `release` already ran."""
 
     state: dict[str, Any]
     version: int
     expires_at: datetime | None
     released: bool
+    timers: list[dict[str, Any]] = field(default_factory=list)
+    """The calls it scheduled to itself, not run yet."""
+    answered: dict[str, Any] = field(default_factory=dict)
+    """The result of each `call_id` already run."""
+
+    def due(self, now: datetime) -> list[dict[str, Any]]:
+        """Its timers whose moment came, the earliest first."""
+        return sorted(
+            (one for one in self.timers if datetime.fromisoformat(one["at"]) <= now),
+            key=lambda one: one["at"],
+        )
 
     def expired(self, now: datetime) -> bool:
         """Whether its deadline has passed. One without a deadline never expires."""
@@ -83,24 +94,29 @@ def _merged(
             return changed
 
 
-def _stored(entry: Entry) -> StoredInteraction:
+def _stored(entry: Entry) -> StoredActor:
     """An entry read back. A deadline without a zone is UTC: the base writes them all in UTC."""
     deadline = entry.values.get("expires_at")
     expires_at = datetime.fromisoformat(deadline) if deadline else None
     if expires_at is not None and expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=UTC)
-    return StoredInteraction(
-        entry.values["state"], entry.version, expires_at, bool(entry.values.get("released"))
+    return StoredActor(
+        entry.values["state"],
+        entry.version,
+        expires_at,
+        bool(entry.values.get("released")),
+        list(entry.values.get("timers") or []),
+        dict(entry.values.get("answered") or {}),
     )
 
 
-class InteractionEntries:
-    """The interactions of one class for one owner, read from the context that opened them."""
+class ActorEntries:
+    """The actors of one class for one owner, read from the context that opened them."""
 
     def __init__(
         self, store: ContextStore, context: Mapping[Any, Any], by: Sequence[str], name: str
     ) -> None:
-        """The interactions `name` (`sales.BuyTicket`) in `store`, of the owner `context`
+        """The actors `name` (`sales.BuyTicket`) in `store`, of the owner `context`
         names by the keys `by`."""
         self.store = store
         self.context = context
@@ -111,62 +127,76 @@ class InteractionEntries:
         }
         """What the context says of each key of the owner — how a sweep opens a context the
         bus accepted. A key the context did not say stays absent: the owner is the same."""
-        self.owners_key = f"{ContextKey.INTERACTION_OWNERS}:{quote(name, safe='')}"
-        self.folder = f"{ContextKey.INTERACTION_CONTEXT}:{self.owner}:{quote(name, safe='')}"
+        self.owners_key = f"{ContextKey.ACTOR_OWNERS}:{quote(name, safe='')}"
+        self.folder = f"{ContextKey.ACTOR_CONTEXT}:{self.owner}:{quote(name, safe='')}"
         self.presence_folder = (
-            f"{ContextKey.INTERACTION_PRESENCE}:{self.owner}:{quote(name, safe='')}"
+            f"{ContextKey.ACTOR_PRESENCE}:{self.owner}:{quote(name, safe='')}"
         )
 
-    def key(self, interaction_id: str) -> str:
-        """The entry of one interaction. Its id is the last segment, so a listing finds it."""
-        return f"{self.folder}:{quote(interaction_id, safe='')}"
+    def key(self, actor_id: str) -> str:
+        """The entry of one actor. Its id is the last segment, so a listing finds it."""
+        return f"{self.folder}:{quote(actor_id, safe='')}"
 
-    def read(self, interaction_id: str) -> StoredInteraction | None:
-        """The stored interaction, or none."""
-        entry = self.store.get_entry(self.key(interaction_id))
+    def read(self, actor_id: str) -> StoredActor | None:
+        """The stored actor, or none."""
+        entry = self.store.get_entry(self.key(actor_id))
         return None if entry is None else _stored(entry)
 
-    def register_owner(self) -> None:
-        """This owner in the owners document, before its first interaction is stored: an owner
-        with none yet costs a sweep one empty listing; an interaction no sweep finds would hold
-        what it holds forever."""
-        _merged(
-            self.store.key_value_store(),
-            self.owners_key,
-            lambda held: {**held, self.owner: self.owner_values},
+    def register_owner(self, actor_id: str | None = None) -> None:
+        """This owner in the owners document, before its first actor is stored: an owner
+        with none yet costs a sweep one empty listing; an actor no sweep finds would hold
+        what it holds forever. With `actor_id`, the owner of that id too: what `signal`
+        finds the actor by, from a caller that is not its owner."""
+        store = self.store.key_value_store()
+        _merged(store, self.owners_key, lambda held: {**held, self.owner: self.owner_values})
+        if actor_id is not None:
+            store.set(
+                f"{self.owners_key}:{quote(actor_id, safe='')}",
+                json.dumps(self.owner_values, separators=(",", ":")).encode(),
+                None,
+            )
+
+    def owner_of(self, actor_id: str) -> dict[str, Any] | None:
+        """What the context said of the owner keys when `actor_id` was opened — none for an id
+        never opened."""
+        data = self.store.key_value_store().get(
+            f"{self.owners_key}:{quote(actor_id, safe='')}"
         )
+        return None if data is None else json.loads(data)
 
     def save(
         self,
-        interaction_id: str,
-        state: dict[str, Any],
-        expires_at: datetime | None,
-        released: bool,
+        actor_id: str,
+        stored: StoredActor,
         expected: int,
     ) -> int:
-        """Store the state over `expected` — `0` creates it — and answer the new version. A
+        """Store the actor over `expected` — `0` creates it — and answer the new version. A
         version that moved raises `EntryConflict`."""
         if expected == 0:
-            self.register_owner()
+            self.register_owner(actor_id)
         entry = self.store.save_entry(
-            self.key(interaction_id),
+            self.key(actor_id),
             {
-                "state": state,
-                "expires_at": None if expires_at is None else expires_at.isoformat(),
-                "released": released,
+                "state": stored.state,
+                "expires_at": (
+                    None if stored.expires_at is None else stored.expires_at.isoformat()
+                ),
+                "released": stored.released,
+                "timers": stored.timers,
+                "answered": stored.answered,
             },
             expected,
         )
         return entry.version
 
-    def delete(self, interaction_id: str) -> None:
+    def delete(self, actor_id: str) -> None:
         """The entry is gone. A second delete is not an error."""
-        self.store.delete_entry(self.key(interaction_id))
+        self.store.delete_entry(self.key(actor_id))
 
-    def stored(self) -> list[tuple[str, StoredInteraction]]:
-        """Every interaction of this owner, with its id, the most recently written first. One
+    def stored(self) -> list[tuple[str, StoredActor]]:
+        """Every actor of this owner, with its id, the most recently written first. One
         read per entry: the store lists keys, not values."""
-        found: list[tuple[str, StoredInteraction]] = []
+        found: list[tuple[str, StoredActor]] = []
         for key in self.store.list_entries(self.folder):
             entry = self.store.get_entry(key)
             if entry is not None:
@@ -175,13 +205,13 @@ class InteractionEntries:
 
     def owners(self) -> list[dict[str, Any]]:
         """What the context said of the owner keys, for every owner that started an
-        interaction of this class."""
+        actor of this class."""
         data = self.store.key_value_store().get(self.owners_key)
         return [] if data is None else list(json.loads(data).values())
 
-    def heartbeat(self, interaction_id: str, present: ClientPresent, ttl: timedelta) -> None:
+    def heartbeat(self, actor_id: str, present: ClientPresent, ttl: timedelta) -> None:
         """Merge one client into who is here, and drop every client quiet for longer than
-        `ttl`. The interaction's entry is not touched."""
+        `ttl`. The actor's entry is not touched."""
 
         def merging(held: dict[str, Any]) -> dict[str, Any]:
             clients = {**held, present.client_id: present.model_dump(mode="json")}
@@ -193,17 +223,15 @@ class InteractionEntries:
 
         _merged(
             self.store.key_value_store(),
-            f"{self.presence_folder}:{quote(interaction_id, safe='')}",
+            f"{self.presence_folder}:{quote(actor_id, safe='')}",
             merging,
             max(ttl, timedelta(0)) + timedelta(minutes=1),
         )
 
-    def present(
-        self, interaction_id: str, now: datetime, ttl: timedelta
-    ) -> list[ClientPresent]:
+    def present(self, actor_id: str, now: datetime, ttl: timedelta) -> list[ClientPresent]:
         """The clients that beat within `ttl` of `now`, the longest here first."""
         data = self.store.key_value_store().get(
-            f"{self.presence_folder}:{quote(interaction_id, safe='')}"
+            f"{self.presence_folder}:{quote(actor_id, safe='')}"
         )
         held = {} if data is None else json.loads(data)
         clients = [ClientPresent.model_validate(values) for values in held.values()]

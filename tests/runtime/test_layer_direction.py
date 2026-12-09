@@ -35,7 +35,7 @@ LAYERED = [
     "discussion",
     "entrypoints",
     "event_driven",
-    "interactions",
+    "actors",
     "observability/metrics",
     "pipelines",
     "remote_execution",

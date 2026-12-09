@@ -64,6 +64,7 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from sincpro_framework import exceptions
+from sincpro_framework.actors import Actor
 from sincpro_framework.common.naming import registered_name, snake
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.events.domain_event import DomainEvent
@@ -71,7 +72,6 @@ from sincpro_framework.ddd.metamodel import contract_of
 from sincpro_framework.ddd.metamodel.services.contract import entities_in
 from sincpro_framework.ddd.query import ResponsePaginatedQuery
 from sincpro_framework.ddd.reads.reads import events_of, named_in_type, parquet_written
-from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection.entity_tags import Role, only_reads
 from sincpro_framework.introspection.operations import OperationDescription, operations_of
 from sincpro_framework.introspection.schemas import adapter
@@ -252,25 +252,25 @@ def _targets(operation: OperationDescription) -> dict[str, str]:
     return targets
 
 
-def _interactions(bus: UseFramework, operations: dict[str, Any]) -> dict[str, Any]:
-    """The interactions this bounded context publishes, keyed by class name — empty when it has
+def _actors(bus: UseFramework, operations: dict[str, Any]) -> dict[str, Any]:
+    """The actors this bounded context publishes, keyed by class name — empty when it has
     none.
 
     Each one carries what a client needs to drive it: the state it reads, whose it is
     (`owned_by`, the context keys), whether a write must send the version it read
     (`concurrency`), the writes allowed from each status, how long it lasts, and its
     operations' identities. An operation's own entry names its class and method
-    (`interaction`, `member`). A class whose operations are all left out of the contract is
+    (`actor`, `member`). A class whose operations are all left out of the contract is
     left out too.
     """
     section: dict[str, Any] = {}
     for handler in dict.fromkeys(bus.app_service_handlers().values()):
-        if not issubclass(handler, Interaction):
+        if not issubclass(handler, Actor):
             continue
         published = sorted(
             identity
             for identity, operation in operations.items()
-            if operation.get("interaction") == handler.__name__
+            if operation.get("actor") == handler.__name__
         )
         if not published:
             continue
@@ -345,11 +345,7 @@ def _operation(
         "description": operation.description,
         "input": taken,
         "output": answered,
-        **(
-            {"interaction": operation.interaction, "member": operation.member}
-            if operation.interaction
-            else {}
-        ),
+        **({"actor": operation.actor, "member": operation.member} if operation.actor else {}),
     }
 
 
@@ -626,9 +622,9 @@ def metamodel_of(
         "operations": written_operations,
         "$defs": definitions,
     }
-    interactions = _interactions(bus, written_operations)
-    if interactions:
-        content["interactions"] = interactions
+    actors = _actors(bus, written_operations)
+    if actors:
+        content["actors"] = actors
     if events is not False:
         content["events"] = {
             name: _event(event, shapes[(name, "event")], bases, handled)

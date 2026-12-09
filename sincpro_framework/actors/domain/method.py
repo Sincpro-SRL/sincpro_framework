@@ -1,4 +1,4 @@
-"""One operation of an interaction: the method a DTO runs, and what kind of call it is."""
+"""One operation of an actor: the method a DTO runs, and what kind of call it is."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -8,15 +8,15 @@ from typing import Any
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 
-class StepKind(StrEnum):
-    """What a call does to the stored interaction."""
+class MethodKind(StrEnum):
+    """What a call does to the stored actor."""
 
     START = "start"
     """Opens a new one. The class may write `start` to fill the first state."""
     WRITE = "write"
     """Changes the state. The only kind `transitions` gates."""
     RELEASE = "release"
-    """Gives back what the interaction holds. Runs from every status, and after it expired."""
+    """Gives back what the actor holds. Runs from every status, and after it expired."""
     READ = "read"
     """Reads the state. Never stored."""
     HEARTBEAT = "heartbeat"
@@ -24,22 +24,22 @@ class StepKind(StrEnum):
     PRESENCE = "presence"
     """Who is still here."""
     LIST = "list"
-    """The owner's open interactions of the class."""
+    """The owner's open actors of the class."""
 
 
 @dataclass(frozen=True)
-class Step:
+class ActorMethod:
     """One operation: the class's method (`None` when the base answers it), the DTO it takes,
     and the answer the contract publishes for it."""
 
     member: str
-    kind: StepKind
+    kind: MethodKind
     dto: type[DataTransferObject]
     method: Callable[..., Any] | None
     answer: type[DataTransferObject]
-    """An `InteractionAnswer` — an `InteractionListing` for the generated `list`."""
+    """An `ActorAnswer` — an `ActorListing` for the generated `list`."""
 
     @property
     def writes(self) -> bool:
         """Whether the call carries the version it read and may store the state."""
-        return self.kind in (StepKind.START, StepKind.WRITE, StepKind.RELEASE)
+        return self.kind in (MethodKind.START, MethodKind.WRITE, MethodKind.RELEASE)
