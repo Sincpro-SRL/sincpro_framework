@@ -1,5 +1,5 @@
-"""What a message says, wherever it is said: on a record (`sincpro_framework.discussion`) or,
-later, in a chat. One shape, so a screen draws both with the same pieces.
+"""What a message says, wherever it is said: about a record or in a conversation of its own
+(`sincpro_framework.conversations`), and through any channel. One shape, so a screen draws both with the same pieces.
 
     content.py      MessageContent — the text in a `BodyFormat`, the files, the cards, the mentions
     blocks.py       the cards a message shows, told apart by `kind`: a record, buttons, fields,

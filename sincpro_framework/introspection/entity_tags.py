@@ -22,11 +22,11 @@ the same way, off the DTO's type, never declared (`role_of`):
     role_of(QueryListProjects)      ->  Role.SEARCH     # TenantSearch(Search[…]): still a search
     role_of(CommandMoveIssue)       ->  Role.COMMAND    # descends from no framework DTO
 
-A module the core does not know — a record's discussion — gives its DTO bases a role of its own,
+A module the core does not know — a record's conversation — gives its DTO bases a role of its own,
 a `StrEnum` in the class attribute `entity_role`, inherited like any:
 
     class Timeline[T, R](Query):
-        entity_role: ClassVar[DiscussionRole] = DiscussionRole.TIMELINE
+        entity_role: ClassVar[ConversationRole] = ConversationRole.TIMELINE
 
 Context: stored apart from the class, as an exposure decorator stores its binding, so the class is
 returned as it is, a subclass inherits nothing by accident and the order the decorators are
