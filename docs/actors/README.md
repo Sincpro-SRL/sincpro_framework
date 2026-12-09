@@ -6,7 +6,8 @@ Written as N Features, each reads and writes a piece of the same thing, and nobo
 process in one place.
 
 An **Actor** is that one place: a class whose **state** every client of its owner shares,
-and whose **methods** are the operations on it.
+and whose **methods** are the operations on it — run one at a time per actor, as Orleans, Dapr
+and Durable Entities run theirs, with timers, and writable by id from anywhere that knows it.
 
 ```text
 client (phone)  ──┐                         ┌─ feature_bus: QuoteSeats, HoldSeat (the atomic work)
@@ -83,12 +84,18 @@ That is all of it:
 
 ## 2. What a client does
 
-Every operation answers the same envelope — the state every client now sees, and what the method
-returned:
+Every operation answers the same envelope — the state every client now sees, what the method
+returned, and what the client may call next:
 
 ```json
-{"id": "01a25…", "version": 7, "state": {"status": "quoted", "seats": ["a1"], "total": 10}, "result": {"total": 10}}
+{"id": "01a25…", "version": 7, "state": {"status": "quoted", "seats": ["a1"], "total": 10},
+ "result": {"total": 10}, "released": false, "expires_at": "2026-12-09T15:30:00Z",
+ "allowed": ["hold", "validate", "release"]}
 ```
+
+`allowed` is what a screen enables: the writes `transitions` allow from this status, and
+`release` — none once released. A `heartbeat` answers who is here in `result`, so a client polls
+one call.
 
 Its type is the class and the method: `BuyTicketValidateAnswer`, an
 `ActorAnswer[PurchaseState, Quote]`. OpenAPI and the client contract publish one per
@@ -105,7 +112,7 @@ version = quoted.version;                                        // always the l
 
 const mine = await client.buyTicketActor.list({});         // another device finds it
 const seen = await client.buyTicketActor.read({ id: mine.items[0].id });
-await client.buyTicketActor.heartbeat({ id, client_id: "phone", says: "paying" });
+const beat = await client.buyTicketActor.heartbeat({ id, client_id: "phone", activity: "paying" });
 const here = await client.buyTicketActor.presence({ id }); // who is looking, and from where
 
 await client.buyTicketActor.release({ id, version });
@@ -117,7 +124,7 @@ run again, `may_join` is asked, and the state is answered. Everybody who names
 `dues-2026-12` lands in the same one, with no id passed around:
 
 ```ts
-const dues = await client.duesInteraction.start({ id: "dues-2026-12" });   // opens or joins
+const dues = await client.duesActor.start({ id: "dues-2026-12" });   // opens or joins
 ```
 
 Two clients that start the same id at the same moment: one opens it, the other gets a 409 and
@@ -150,8 +157,9 @@ client everything it needs: each operation carries `actor` and `member`
 | Answer | Kind | Why | The client |
 |---|---|---|---|
 | 409 | `conflict` (`EntryConflict`) | Another device or user wrote since this client read | `read`, show the new state, let the person decide again |
-| 422 | `invalid` | A write without `version` (`VERSIONED`), a `activity` not allowed, no `id` | Fix the call: always send the last `version` answered |
-| 404 | `not_found` (`ActorNotFound`) | Not this owner's, never started, or expired | Start a new one |
+| 422 | `invalid` | A write without `version` (`VERSIONED`), an `activity` not allowed, no `id` | Fix the call: always send the last `version` answered |
+| 404 | `not_found` (`ActorNotFound`) | Not this owner's, never started, or expired | Start a new one — or `start` the same id, which opens it again |
+| 409 | `in_progress` (`ActorBusy`) | Another write of this actor held its turn past `turn_timeout` | Call again |
 | 403 | `permission_denied` (`ActorRefused`) | `may_join` said no | Tell the person they are not part of it |
 | 409 | `conflict` (`TransitionNotAllowed`) | `transitions` do not allow this method now, or it was released | Show what is allowed from `state.status` |
 
@@ -189,8 +197,15 @@ Open by default: anyone the owner lets in takes part, until the project says oth
 | `Concurrency.VERSIONED` (default) | must send the `version` it read; an older one loses | People decide on what they saw: a price, a seat |
 | `Concurrency.LATEST` | may leave `version` out and applies to what is stored now | Each write adds on its own: items to a list, a counter |
 
-Either way nothing is overwritten unseen: a write that races another between its read and its
-save loses with `EntryConflict`, and the client calls again.
+Either way nothing is overwritten unseen. Each write runs in the actor's **turn**
+(`turns = Turns.ONE_AT_A_TIME`, the default): a lease on its id in the context store, so a second
+write — from another device, another replica — waits for the first and reads what it stored. A
+`LATEST` write therefore never loses; a `VERSIONED` one loses only to what its client had not
+seen. `Turns.CONCURRENT` runs writes as they arrive and lets the version decide. A wait longer
+than `turn_timeout` (10 seconds) is `ActorBusy`. Reads never wait.
+
+A write may carry a **`call_id`** — the client's key for this call: sent again after a timeout or
+a double click, it runs once and answers its first result (`Idempotency-Key`).
 
 ## 4. The rest of what a class may say
 
@@ -199,7 +214,8 @@ class BuyTicket(Actor[PurchaseState]):
     transitions = {"new": {"validate"}, "quoted": {"validate", "hold"}}   # optional
     expires = timedelta(minutes=15)                                       # optional
     presence_ttl = timedelta(seconds=15)
-    activities = frozenset({"picking", "paying"})                               # optional
+    activities = frozenset({"picking", "paying"})                         # optional
+    on_expired = OnExpired.RESTART                                        # the default
 ```
 
 - **`transitions`** — the writes allowed from each `state.status`. Without it, every write runs
@@ -215,6 +231,25 @@ class BuyTicket(Actor[PurchaseState]):
   dropped past its deadline. `scope=Sweep.OWNER_IN_PLAY` sweeps only the owner the context
   names (a cron per tenant) — and adds that owner to the index every-owner sweeps walk. Two sweeps at once may both call `release`: what it gives back is
   a Feature's, and a Feature answers a repeat.
+- **`on_expired`** — what a `start` that names an expired id does. `OnExpired.RESTART` releases
+  it — its `release` runs once — and opens it again under the same id, so a name clients share
+  (`dues-2026-12`) always answers; `OnExpired.REFUSE` keeps the id taken until the sweep.
+- **`self.schedule(after, dto)`** — inside a write, run one of the class's own writes on this
+  actor once `after` has passed: a hold that lets the seats go after ten minutes, a reminder.
+  Stored with the state; `sweep` fires each one due, as the owner, over the latest state, once
+  (its id is the call's `call_id`). A released actor fires nothing more.
+- **`BuyTicket.signal(bus, dto)`** — a write from anywhere that knows the id: an event
+  subscriber, a webhook, a cron. It runs as the owner that opened the actor, over its latest
+  state, in its turn — no version, no owner in play needed:
+
+  ```python
+  @payments.feature([PaymentConfirmed])
+  class ConfirmPurchase(Feature):
+      def execute(self, event: PaymentConfirmed) -> None:
+          BuyTicket.signal(self.bus, MarkPaid(id=event.purchase_id, call_id=event.id))
+  ```
+
+  The event's id as `call_id` makes a redelivered event run once.
 - **`continue_with(dto)`** — after the state is stored (`self.save()`), run one more use case on
   the bus: a Feature, an ApplicationService, a `Pipeline` whose `run_id` the state keeps.
 - **`BuyTicket.state_of(id)`** — another use case of the context reads the state the clients
@@ -236,7 +271,7 @@ types the context's dependencies, as its `Feature` and `ApplicationService` do:
 StateT = TypeVar("StateT", bound=DataTransferObject)
 
 
-class SalesInteraction(Actor[StateT], SalesDependencies, Generic[StateT]):
+class SalesActor(Actor[StateT], SalesDependencies, Generic[StateT]):
     owned_by = Owner.BY_TENANT
 
     def may_join(self, dto) -> bool:
@@ -244,7 +279,7 @@ class SalesInteraction(Actor[StateT], SalesDependencies, Generic[StateT]):
 
 
 @sales.actor
-class BuyTicket(SalesInteraction[PurchaseState]): ...
+class BuyTicket(SalesActor[PurchaseState]): ...
 ```
 
 **What it is built from** is public for a tool that reads it: `BuyTicket.declaration` lists the
@@ -264,9 +299,14 @@ context saves is owned — by the keys of the call, so one person never reads an
 framework's own JSON, merged atomically in the store's key-value section: a context's codec
 carries one level of simple values, as a header does, and would drop them on Redis.
 
-**A version, not a lock.** Two clients never wait on each other; the one that wrote on what it
-had not seen is told so and calls again. Presence is a document apart, so saying "I am here"
-never races a write.
+**One turn per actor, and a version.** A write waits for the one running on the same actor —
+nothing else, never a read —, so two writes never interleave and a `LATEST` write never loses;
+the version still tells a client that decided on what it had not seen. Presence is a document
+apart, so saying "I am here" never races a write.
+
+**Timers and signals in the state.** What an actor does later, and what the world tells it, run
+as its own writes: the same checks, the same turn, the same answer. Nothing runs beside the
+class.
 
 **Typed answers per operation.** A generated client knows what `validate` returns, and what the
 state looks like after it, without reading the server.
@@ -274,7 +314,8 @@ state looks like after it, without reading the server.
 **The base for what reacts.** One state, versioned, written only by its own operations, is what a
 live screen needs: a change stream and an on-change of a form are built on it, not beside it.
 
-Code: `sincpro_framework/actors` — `domain/` (the calls, the declaration, the steps),
+Code: `sincpro_framework/actors` — `domain/` (the calls, the declaration, the methods),
 `adapters/entries.py` (the store), `services/` (start, operate, heartbeat, presence, sweep),
-`entrypoint/actor.py` (the class), `mixins/bus_interactions.py` (`@bus.actor`).
-Tests: `tests/actors/`.
+`entrypoint/actor.py` (the class), `mixins/bus_actors.py` (`@bus.actor`).
+Tests: `tests/actors/test_actors.py`, `tests/actors/test_actor_runtime.py`.
+

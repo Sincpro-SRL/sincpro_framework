@@ -13,25 +13,44 @@ from sqlalchemy.orm import registry
 from sincpro_framework import UseFramework
 from sincpro_framework.conversations import (
     ChangeMessage,
+    Channel,
     EditMessage,
     EntityConversation,
+    FollowConversation,
+    Inbox,
+    MarkConversationRead,
+    MarkNotificationsRead,
     Message,
     MessageAction,
     MessageAnswer,
     MessageChange,
     MessageEvent,
     MessageNotFound,
+    MessageNotifications,
     MessageRefused,
     MessageRevisions,
+    Notification,
+    NotificationInbox,
     PostMessage,
     ReactToMessage,
+    ReadMarker,
+    ResponseFollow,
+    ResponseInbox,
+    ResponseNotificationsRead,
+    ResponseReadMarker,
     ResponseRevisions,
     ResponseTimeline,
+    Subscription,
+    SubscriptionReason,
     Timeline,
 )
+from sincpro_framework.conversations.adapters.in_memory_channel import InMemoryChannel
 from sincpro_framework.conversations.adapters.tables import (
     message_event_table,
     message_table,
+    notification_table,
+    read_marker_table,
+    subscription_table,
 )
 from sincpro_framework.data_layer.orm import (
     Repository,
@@ -83,6 +102,14 @@ map_aggregates(
         ),
     },
 )
+map_aggregates(
+    shop_registry,
+    {
+        Subscription: subscription_table("cv_subscriptions", metadata),
+        Notification: notification_table("cv_notifications", metadata),
+        ReadMarker: read_marker_table("cv_read_markers", metadata),
+    },
+)
 map_events(shop_registry, ShopEvent, template_table.event_table("cv_shop_events", metadata))
 map_events(
     shop_registry, ShopMessageEvent, message_event_table("cv_shop_message_events", metadata)
@@ -125,7 +152,28 @@ class QueryOrderMessageRevisions(MessageRevisions[Order, ResponseShopRevisions])
     pass
 
 
+class CommandFollowOrder(FollowConversation[Order, ResponseFollow[Subscription]]):
+    pass
+
+
+class CommandReadOrder(MarkConversationRead[Order, ResponseReadMarker[ReadMarker]]):
+    pass
+
+
+class ResponseMyInbox(ResponseInbox[Notification]):
+    pass
+
+
+class QueryMyInbox(Inbox[ResponseMyInbox]):
+    pass
+
+
+class CommandReadMyNotifications(MarkNotificationsRead[ResponseNotificationsRead]):
+    pass
+
+
 DISCARDED: list[str] = []
+EMAIL = InMemoryChannel("email")
 STAFF = {"user_id": "ana", "staff": True}
 CUSTOMER = {"user_id": "luis"}
 
@@ -148,6 +196,8 @@ def a_shop(repository: Repository) -> UseFramework:
             CommandReactToOrderMessage,
             QueryOrderTimeline,
             QueryOrderMessageRevisions,
+            CommandFollowOrder,
+            CommandReadOrder,
         ]
     )
     class OrderConversation(EntityConversation[Order]):
@@ -168,7 +218,26 @@ def a_shop(repository: Repository) -> UseFramework:
         def discard_attachments(self, files, dto) -> None:
             DISCARDED.extend(one.key for one in files)
 
+    @bus.feature([ShopMessageEvent])
+    class ShopNotifications(MessageNotifications):
+        def receives(self, subscription, event) -> bool:
+            return not event.internal or subscription.subscriber == "ana"
+
+        def channels_for(self, subscription, event) -> list[tuple[Channel, str]]:
+            return [(EMAIL, f"{subscription.subscriber}@shop.test")]
+
+    @bus.feature([QueryMyInbox, CommandReadMyNotifications])
+    class MyInbox(NotificationInbox):
+        pass
+
     return bus
+
+
+def _delivered(bus: UseFramework, repository: Repository, after: str = "") -> None:
+    """What a subscriber gets once the messages are committed: each event, in order."""
+    for one in repository.fetch_all(ShopMessageEvent, Criteria(order=Sort.parse("id"))):
+        if one.id > after:
+            bus(one)
 
 
 def _call(bus: UseFramework, who: dict[str, Any], dto: Any) -> Any:
@@ -380,3 +449,51 @@ def test_a_note_needs_the_right_to_write_notes(repository):
     with pytest.raises(MessageRefused):
         _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, internal=True, files=["z"]))
     assert DISCARDED == ["z"]
+
+
+def test_followers_are_told_through_their_channels_and_the_inbox_counts_what_is_unread(
+    repository,
+):
+    EMAIL.sent.clear()
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+    _call(bus, STAFF, CommandFollowOrder(id=order.id))
+    _call(bus, {"user_id": "eva"}, CommandFollowOrder(id=order.id, muted=True))
+
+    posted = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
+    note = _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="x", internal=True))
+    _delivered(bus, repository)
+
+    followers = repository.fetch_all(Subscription, Criteria(order=Sort.parse("id")))
+    assert [(one.subscriber, one.reason, one.muted) for one in followers] == [
+        ("ana", SubscriptionReason.MANUAL, False),
+        ("eva", SubscriptionReason.MANUAL, True),
+        ("luis", SubscriptionReason.AUTHOR, False),
+    ]
+    anas = _call(bus, STAFF, QueryMyInbox())
+    assert [(one.message_id, one.actor, one.excerpt) for one in anas.notifications] == [
+        (posted.id, "luis", "Paid?")
+    ]
+    assert anas.unread == 1 and anas.notifications[0].deliveries[0].channel == "email"
+    assert [(one.address, one.body) for one in EMAIL.sent] == [("ana@shop.test", "Paid?")]
+    assert (
+        _call(bus, CUSTOMER, QueryMyInbox()).notifications == []
+    )  # the note tells nobody else
+    assert note.message.internal
+
+    assert _call(bus, STAFF, CommandReadMyNotifications()).marked == 1
+    assert _call(bus, STAFF, QueryMyInbox(unread_only=True)).unread == 0
+
+
+def test_a_read_marker_only_moves_forward(repository):
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+    first = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="a")).message
+    second = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="b")).message
+
+    _call(bus, STAFF, CommandReadOrder(id=order.id, last_read=second.id))
+    marker = _call(bus, STAFF, CommandReadOrder(id=order.id, last_read=first.id)).marker
+
+    assert (marker.reader, marker.last_read) == ("ana", second.id)

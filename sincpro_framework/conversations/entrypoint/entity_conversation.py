@@ -47,7 +47,14 @@ from pydantic import Field
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.conversations.domain import exceptions
 from sincpro_framework.conversations.domain.message import Message, MessageAction
-from sincpro_framework.conversations.services import changing, posting, revisions, timeline
+from sincpro_framework.conversations.services import (
+    changing,
+    notifying,
+    posting,
+    reading,
+    revisions,
+    timeline,
+)
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
@@ -67,6 +74,8 @@ class ConversationRole(StrEnum):
     CHANGE_MESSAGE = "change_message"
     REACT_TO_MESSAGE = "react_to_message"
     MESSAGE_REVISIONS = "message_revisions"
+    FOLLOW = "follow"
+    MARK_READ = "mark_read"
 
 
 class MessageAnswer[M](DataTransferObject):
@@ -101,6 +110,39 @@ class ResponseRevisions[M, E](DataTransferObject):
 
     message: M
     revisions: list[E]
+
+
+class ResponseFollow[S](DataTransferObject):
+    """The caller's subscription to the conversation, as the call left it."""
+
+    subscription: S
+
+
+class ResponseReadMarker[RM](DataTransferObject):
+    """How far the caller read the conversation, as the call left it."""
+
+    marker: RM
+
+
+class FollowConversation[T, R: DataTransferObject](DataTransferObject):
+    """The caller follows the record's conversation — or mutes it with `muted`.
+
+    class CommandFollowOrder(FollowConversation[Order, ResponseFollow[Subscription]]): pass
+    """
+
+    entity_role: ClassVar[ConversationRole] = ConversationRole.FOLLOW
+
+    id: str
+    muted: bool = False
+
+
+class MarkConversationRead[T, R: DataTransferObject](DataTransferObject):
+    """The caller read the record's conversation up to the message `last_read`."""
+
+    entity_role: ClassVar[ConversationRole] = ConversationRole.MARK_READ
+
+    id: str
+    last_read: str
 
 
 class PostMessage[T, R: DataTransferObject](DataTransferObject):
@@ -463,6 +505,26 @@ class EntityConversation[T](EntityReads[T]):
             revisions=revisions.revisions(self.reads_from(), message, events_class),
         )
 
+    def follow(self, dto: Any) -> Any:
+        """The caller follows the conversation, or mutes it."""
+        _, subject, _ = self.about(dto)
+        _, response = declared_by(type(dto))
+        subscription_class = _arguments(response, ResponseFollow)[0]
+        subscription = notifying.follow(
+            self.reads_from(), subscription_class, subject, self.viewer(), dto.muted
+        )
+        return response(subscription=subscription)
+
+    def mark_read(self, dto: Any) -> Any:
+        """The caller read the conversation up to `last_read` — a marker never moves back."""
+        _, subject, _ = self.about(dto)
+        _, response = declared_by(type(dto))
+        marker_class = _arguments(response, ResponseReadMarker)[0]
+        marker = reading.mark_read(
+            self.reads_from(), marker_class, subject, self.viewer(), dto.last_read
+        )
+        return response(marker=marker)
+
     def execute(self, dto: Any) -> Any:
         """Each conversation DTO to its use case; every other DTO is a read `EntityReads`
         answers — or, listed after this on one Feature, an edit `EntityEdits` answers."""
@@ -479,4 +541,8 @@ class EntityConversation[T](EntityReads[T]):
                 return self.timeline(dto)
             case MessageRevisions():
                 return self.message_revisions(dto)
+            case FollowConversation():
+                return self.follow(dto)
+            case MarkConversationRead():
+                return self.mark_read(dto)
         return super().execute(dto)

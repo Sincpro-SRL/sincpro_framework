@@ -1,4 +1,5 @@
-"""The tables of a conversation: its messages, and their events.
+"""The tables of a conversation: its messages and their events — and, for its event-driven side,
+who follows it, what each one was told, and how far each one read.
 
     messages = message_table("messages", metadata)               one table for every context
     message_events = message_event_table("message_events", metadata)
@@ -19,8 +20,19 @@ revisions of one message one read of the events' `(entity_id, id)` index.
 
 from typing import Any
 
-from sqlalchemy import Boolean, Column, DateTime, Enum, Index, MetaData, Table, Text
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Enum,
+    Index,
+    MetaData,
+    Table,
+    Text,
+    UniqueConstraint,
+)
 
+from sincpro_framework.conversations.domain.channels import Delivery
 from sincpro_framework.conversations.domain.message import (
     APP,
     DeliveryStatus,
@@ -28,6 +40,7 @@ from sincpro_framework.conversations.domain.message import (
     Quote,
     Reaction,
 )
+from sincpro_framework.conversations.domain.subscription import SubscriptionReason
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.custom_fields import TypedJson
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table.entity import (
     entity_table,
@@ -119,5 +132,92 @@ def message_event_table(name: str, metadata: MetaData, *columns: Any) -> Table:
         Column("subject_type", Text, nullable=False, default=""),
         Column("subject_id", Text, nullable=False, default=""),
         Index(f"{name}_by_subject", "subject_type", "subject_id", "id"),
+        *columns,
+    )
+
+
+def subscription_table(name: str, metadata: MetaData, *columns: Any) -> Table:
+    """Who follows each record's conversation: one row per person and record.
+
+    out     the entity's columns + subject_type · subject_id · subscriber · reason · muted
+            UNIQUE (subject_type, subject_id, subscriber)
+    """
+    return entity_table(
+        name,
+        metadata,
+        Column("subject_type", Text, nullable=False),
+        Column("subject_id", Text, nullable=False),
+        Column("subscriber", Text, nullable=False),
+        Column(
+            "reason",
+            Enum(
+                SubscriptionReason,
+                native_enum=False,
+                values_callable=lambda e: [m.value for m in e],
+            ),
+            nullable=False,
+        ),
+        Column("muted", Boolean, nullable=False, default=False),
+        UniqueConstraint("subject_type", "subject_id", "subscriber", name=f"{name}_one"),
+        *columns,
+    )
+
+
+def notification_table(name: str, metadata: MetaData, *columns: Any) -> Table:
+    """What each person was told: one row per recipient and message event.
+
+    out     the entity's columns + recipient · subject_type · subject_id · message_id
+            change · reason · actor · excerpt · read_at · deliveries
+            INDEX (recipient, id) — an inbox's page · INDEX (recipient, read_at) — its badge
+    """
+    return entity_table(
+        name,
+        metadata,
+        Column("recipient", Text, nullable=False),
+        Column("subject_type", Text, nullable=False),
+        Column("subject_id", Text, nullable=False),
+        Column("message_id", Text, nullable=False),
+        Column(
+            "change",
+            Enum(
+                MessageChange,
+                native_enum=False,
+                values_callable=lambda e: [m.value for m in e],
+            ),
+            nullable=False,
+        ),
+        Column(
+            "reason",
+            Enum(
+                SubscriptionReason,
+                native_enum=False,
+                values_callable=lambda e: [m.value for m in e],
+            ),
+            nullable=False,
+        ),
+        Column("actor", Text, nullable=False, default=""),
+        Column("excerpt", Text, nullable=False, default=""),
+        Column("read_at", DateTime(timezone=True)),
+        Column("deliveries", TypedJson(list[Delivery]), nullable=False, default=list),
+        Index(f"{name}_by_recipient", "recipient", "id"),
+        Index(f"{name}_unread", "recipient", "read_at"),
+        *columns,
+    )
+
+
+def read_marker_table(name: str, metadata: MetaData, *columns: Any) -> Table:
+    """How far each person read each record's conversation.
+
+    out     the entity's columns + subject_type · subject_id · reader · last_read
+            UNIQUE (subject_type, subject_id, reader)
+    """
+    return entity_table(
+        name,
+        metadata,
+        Column("subject_type", Text, nullable=False),
+        Column("subject_id", Text, nullable=False),
+        Column("reader", Text, nullable=False),
+        Column("last_read", Text, nullable=False, default=""),
+        UniqueConstraint("subject_type", "subject_id", "reader", name=f"{name}_one"),
         *columns,
     )

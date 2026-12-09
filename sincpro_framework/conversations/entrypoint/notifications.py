@@ -1,0 +1,169 @@
+"""The event-driven side of a conversation: a subscriber that tells the followers, and an inbox.
+
+    @sales.feature([SalesMessageEvent])                     the subscriber: a Feature that takes
+    class SalesNotifications(MessageNotifications):          the messages' event
+        def channels_for(self, subscription, event):
+            email = self.directory.email_of(subscription.subscriber)
+            return [(self.email, email)] if email else []
+
+    class ResponseMyInbox(ResponseInbox[Notification]): pass
+    class QueryMyInbox(Inbox[ResponseMyInbox]): pass
+    class CommandReadMyNotifications(MarkNotificationsRead[ResponseNotificationsRead]): pass
+
+    @sales.feature([QueryMyInbox, CommandReadMyNotifications])
+    class MyInbox(NotificationInbox): pass
+
+The subscriber runs where the events are delivered — in the same process after the commit
+(`publish_on_commit`), or in a worker behind a broker —, never inside the write of the message.
+Which classes are written is what the class says (`subscription_class`, `notification_class`),
+the framework's own unless the context maps its own.
+"""
+
+from typing import Any, ClassVar
+
+from pydantic import Field
+
+from sincpro_framework.context import ContextKey
+from sincpro_framework.conversations.domain import exceptions
+from sincpro_framework.conversations.domain.channels import Channel
+from sincpro_framework.conversations.domain.message import MessageChange, MessageEvent
+from sincpro_framework.conversations.domain.subscription import Notification, Subscription
+from sincpro_framework.conversations.services import notifying, reading
+from sincpro_framework.ddd import IRepository
+from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature, ReadOnly
+
+
+class ResponseInbox[N](DataTransferObject):
+    """A page of the caller's notifications, newest first, the cursor of the next page, and how
+    many are unread — the badge."""
+
+    notifications: list[N]
+    cursor: str | None = None
+    unread: int = 0
+
+
+class ResponseNotificationsRead(DataTransferObject):
+    """How many notifications the call marked read."""
+
+    marked: int
+
+
+class Inbox[R: DataTransferObject](ReadOnly):
+    """The caller's notifications."""
+
+    unread_only: bool = False
+    cursor: str | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class MarkNotificationsRead[R: DataTransferObject](DataTransferObject):
+    """The caller read these notifications — every unread one when `ids` is empty."""
+
+    ids: list[str] = Field(default_factory=list)
+
+
+def _response(dto: Any) -> type:
+    """The response the DTO named in its base — `ResponseMyInbox` for a
+    `QueryMyInbox(Inbox[ResponseMyInbox])`."""
+    for klass in type(dto).__mro__:
+        generic = getattr(klass, "__pydantic_generic_metadata__", None) or {}
+        if generic.get("origin") in (Inbox, MarkNotificationsRead) and generic.get("args"):
+            return generic["args"][0]
+    raise exceptions.ProgrammingError(
+        f"{type(dto).__name__} names no response: class {type(dto).__name__}"
+        "(Inbox[ResponseMyInbox])"
+    )
+
+
+def _repository(feature: Any) -> IRepository:
+    """The dependency named `repository`, refused when the bus has none."""
+    repository = getattr(feature, "repository", None)
+    if not isinstance(repository, IRepository):
+        raise exceptions.ProgrammingError(
+            f"{type(feature).__name__} writes through the dependency named 'repository', and "
+            "the bus has none"
+        )
+    return repository
+
+
+class MessageNotifications(Feature):
+    """Tells the followers of a conversation what happened to its messages. Register it with
+    the context's message event; override what the project decides."""
+
+    subscription_class: ClassVar[type[Subscription]] = Subscription
+    notification_class: ClassVar[type[Notification]] = Notification
+
+    def notifies(self, event: MessageEvent) -> bool:
+        """Whether `event` tells anybody — a post, unless the project says otherwise."""
+        return event.change == MessageChange.POSTED
+
+    def receives(self, subscription: Subscription, event: MessageEvent) -> bool:
+        """Whether this follower is told — everybody but for an internal note, which tells
+        nobody unless the project says who reads notes:
+
+            def receives(self, subscription, event) -> bool:
+                return not event.internal or self.directory.is_staff(subscription.subscriber)
+        """
+        return not event.internal
+
+    def channels_for(
+        self, subscription: Subscription, event: MessageEvent
+    ) -> list[tuple[Channel, str]]:
+        """Where this follower is reached beyond the application — each channel with its address
+        for them. None unless the project says: the notification is stored, the inbox shows it.
+        """
+        return []
+
+    def execute(self, dto: Any) -> Any:
+        """A message event, told to the followers when `notifies` says so."""
+        if not isinstance(dto, MessageEvent) or not self.notifies(dto):
+            return None
+        notifying.notify(
+            _repository(self),
+            dto,
+            type(self).subscription_class,
+            type(self).notification_class,
+            lambda subscription: self.receives(subscription, dto),
+            lambda subscription: self.channels_for(subscription, dto),
+        )
+        return None
+
+
+class NotificationInbox(Feature):
+    """The caller's notifications: `Inbox` reads them, `MarkNotificationsRead` marks them."""
+
+    notification_class: ClassVar[type[Notification]] = Notification
+
+    def recipient(self) -> str:
+        """Whose inbox: the context's user — refused without one."""
+        user = self.context.get(ContextKey.USER_ID)
+        if not user:
+            raise exceptions.ClientError("An inbox is a person's: the call names no user")
+        return str(user)
+
+    def execute(self, dto: Any) -> Any:
+        """An `Inbox` read, or a `MarkNotificationsRead` written."""
+        response = _response(dto)
+        match dto:
+            case Inbox():
+                page, cursor, unread = reading.inbox(
+                    _repository(self),
+                    type(self).notification_class,
+                    self.recipient(),
+                    dto.unread_only,
+                    dto.cursor,
+                    dto.limit,
+                )
+                return response(notifications=page, cursor=cursor, unread=unread)
+            case MarkNotificationsRead():
+                marked = reading.mark_notifications_read(
+                    _repository(self),
+                    type(self).notification_class,
+                    self.recipient(),
+                    list(dto.ids),
+                )
+                return response(marked=marked)
+        raise exceptions.ProgrammingError(
+            f"{type(self).__name__} answers Inbox and MarkNotificationsRead, not "
+            f"{type(dto).__name__}"
+        )

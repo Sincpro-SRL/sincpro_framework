@@ -24,14 +24,21 @@ whole application, or one per context. The record is never written when somebody
 | `MessageAnswer`, `TimelineEntry`, `ResponseTimeline`, `ResponseRevisions` | what they answer, typed by the message and event classes |
 | `EntityConversation` | the Feature that answers them: `may` (one question per action, also each message's `viewer_can`), `actor_display`, `message_fields`, `attachments_of`, `discard_attachments` |
 | `MessageRefused`, `MessageNotFound` | a write the caller may not make (403), a message not there (404) |
-| `message_table`, `message_event_table` | the tables — in `conversations.adapters.tables`, as it needs SQLAlchemy |
+| `FollowConversation`, `MarkConversationRead`, `ResponseFollow`, `ResponseReadMarker` | follow or mute a record's conversation; how far the caller read it |
+| `Subscription`, `SubscriptionReason`, `Notification`, `ReadMarker` | who follows, why, what each one was told, how far each one read |
+| `MessageNotifications` | the subscriber of the messages' events that tells the followers: `notifies`, `receives`, `channels_for` |
+| `NotificationInbox`, `Inbox`, `MarkNotificationsRead`, `ResponseInbox` | the caller's notifications, and the unread badge |
+| `Channel`, `OutboundMessage`, `Delivery` | the port a provider implements — email, WhatsApp, SMS, push, a prompt; `conversations.adapters.in_memory_channel.InMemoryChannel` keeps what it sends |
+| `message_table`, `message_event_table`, `subscription_table`, `notification_table`, `read_marker_table` | the tables — in `conversations.adapters.tables`, as it needs SQLAlchemy |
 
-    domain/       the message, its events, what it refuses
-    services/     posting, changing, the timeline, revisions
-    adapters/     the tables (SQLAlchemy)
-    entrypoint/   the DTO bases and the Feature
+    domain/       the message and its events; subscriptions, notifications, read markers;
+                  the channel port; what it refuses
+    services/     posting, changing, the timeline, revisions; notifying and following; reading
+    adapters/     the tables (SQLAlchemy), the in-memory channel
+    entrypoint/   the DTO bases, `EntityConversation`, and the event-driven Features
 """
 
+from sincpro_framework.conversations.domain.channels import Channel, Delivery, OutboundMessage
 from sincpro_framework.conversations.domain.exceptions import MessageNotFound, MessageRefused
 from sincpro_framework.conversations.domain.message import (
     APP,
@@ -43,42 +50,77 @@ from sincpro_framework.conversations.domain.message import (
     Quote,
     Reaction,
 )
+from sincpro_framework.conversations.domain.subscription import (
+    Notification,
+    ReadMarker,
+    Subscription,
+    SubscriptionReason,
+)
 from sincpro_framework.conversations.entrypoint.entity_conversation import (
     ChangeMessage,
     ConversationRole,
     EditMessage,
     EntityConversation,
+    FollowConversation,
+    MarkConversationRead,
     MessageAnswer,
     MessageRevisions,
     PostMessage,
     ReactToMessage,
+    ResponseFollow,
+    ResponseReadMarker,
     ResponseRevisions,
     ResponseTimeline,
     Timeline,
     TimelineEntry,
 )
+from sincpro_framework.conversations.entrypoint.notifications import (
+    Inbox,
+    MarkNotificationsRead,
+    MessageNotifications,
+    NotificationInbox,
+    ResponseInbox,
+    ResponseNotificationsRead,
+)
 
 __all__ = [
     "APP",
     "ChangeMessage",
+    "Channel",
     "ConversationRole",
+    "Delivery",
     "DeliveryStatus",
     "EditMessage",
     "EntityConversation",
+    "FollowConversation",
+    "Inbox",
+    "MarkConversationRead",
+    "MarkNotificationsRead",
     "Message",
     "MessageAction",
     "MessageAnswer",
     "MessageChange",
     "MessageEvent",
     "MessageNotFound",
+    "MessageNotifications",
     "MessageRefused",
     "MessageRevisions",
+    "Notification",
+    "NotificationInbox",
+    "OutboundMessage",
     "PostMessage",
     "Quote",
-    "ReactToMessage",
     "Reaction",
+    "ReactToMessage",
+    "ReadMarker",
+    "ResponseFollow",
+    "ResponseInbox",
+    "ResponseNotificationsRead",
+    "ResponseReadMarker",
     "ResponseRevisions",
     "ResponseTimeline",
+    "Subscription",
+    "SubscriptionReason",
     "Timeline",
     "TimelineEntry",
 ]
