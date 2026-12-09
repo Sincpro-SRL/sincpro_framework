@@ -6,8 +6,9 @@ conversations shows without reading a message.
                         last_message_id="0193…", last_author="luis", last_excerpt="Paid?",
                         awaiting_reply=True, awaiting_since=…)
 
-Kept by a subscriber of the messages' events (`ConversationSummaries`), never by the write of
-the message: the record's version does not move when somebody talks about it.
+Kept by the subscriber of the messages' events (`ConversationEvents` with a `summary_class`),
+never by the write of the message: the record's version does not move when somebody talks about
+it.
 """
 
 from dataclasses import dataclass, field
@@ -19,7 +20,7 @@ from sincpro_framework.ddd.entity.entity import Entity
 @dataclass(kw_only=True)
 class ConversationSummary(Entity):
     """One record's conversation as it is now. `awaiting_reply` is the project's rule
-    (`ConversationSummaries.answers`): the last post did not answer, and nothing answered
+    (`ConversationEvents.answers`): the last post did not answer, and nothing answered
     since `awaiting_since`. `last_event_id` is the last event it took: an event delivered
     again, or late, changes nothing."""
 

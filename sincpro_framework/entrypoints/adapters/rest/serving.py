@@ -98,32 +98,28 @@ async def _watching(
     request: Any,
     route: RestRoute,
     payload: dict[str, Any],
+    first: Any,
+    last: str | None,
     context: Any,
     credentials: Credentials,
     every: timedelta,
     lasting: timedelta,
 ) -> AsyncIterator[str]:
-    """The events of one watch: the route called every `every`, each new event told as
-    `change`, for `lasting` — then the stream ends and the client reconnects with
-    `Last-Event-ID`.
+    """The events of one watch, from the answer of its `first` call: the route called again
+    every `every`, each new event told as `change`, for `lasting` — then the stream ends and
+    the client reconnects with `Last-Event-ID`.
 
-    1. A call that fails is told once as `error`, with its problem, and ends the watch.
-    2. What the answer tells (`dto.watched`), but the event already told last.
+    1. What each answer tells (`dto.watched`), but the event already told last.
+    2. A later call that fails is told once as `error`, with its problem, and ends the watch:
+       the reconnect's first call answers its status, and `EventSource` stops there.
     3. A quiet watch sends a comment every `KEEP_ALIVE` seconds.
     Final: the client left, or `lasting` passed.
     """
     dto: Any = route.operation.dto
-    last = request.headers.get("last-event-id")
-    payload = dto.watch_from(payload, last)
     ends = time.monotonic() + lasting.total_seconds()
     quiet_since = time.monotonic()
-    while time.monotonic() < ends and not await request.is_disconnected():
-        status, body = await on_async_thread(
-            route.bus, call_route, route, payload, context, credentials
-        )
-        if status != 200:
-            yield _event("", "error", body)
-            return
+    body = first
+    while True:
         found, payload = dto.watched(payload, body)
         for event_id, data in found:
             if event_id == last:
@@ -135,6 +131,14 @@ async def _watching(
             quiet_since = time.monotonic()
             yield ": keep-alive\n\n"
         await asyncio.sleep(every.total_seconds())
+        if time.monotonic() >= ends or await request.is_disconnected():
+            return
+        status, body = await on_async_thread(
+            route.bus, call_route, route, payload, context, credentials
+        )
+        if status != 200:
+            yield _event("", "error", body)
+            return
 
 
 def routes(
@@ -168,8 +172,8 @@ def routes(
        2.4 answers its `(status, body)` as JSON — a 401 with the `challenges`.
     2.5 A read whose DTO is watched (`entrypoints.domain.watching.Watched`) is watched at
         `GET <path>/changes` too — its fields in the query string, as `EventSource` sends
-        them: Server-Sent Events, the read repeated every `watch_every`, for `watch_lasting`
-        (`_watching`).
+        them: the first call answered as any request when it fails, else Server-Sent Events,
+        the read repeated every `watch_every`, for `watch_lasting` (`_watching`).
     3. The OpenAPI `document` at `openapi_path`, built per request.
     4. The Swagger UI page at `docs_path` — only when there is a document to read.
     5. The liveness check at `health_path` — 200 `ok`, or 503 `unhealthy`.
@@ -187,6 +191,20 @@ def routes(
         from starlette.routing import Route  # pyright: ignore[reportMissingImports]
     except ImportError as error:
         raise ImportError(REST_MISSING) from error
+
+    def headers_of(status: int, body: Any) -> dict[str, str] | None:
+        """The headers a failure carries: a 401 the buses' challenges in `WWW-Authenticate`,
+        one that says how long to wait `Retry-After`."""
+        headers: dict[str, str] = {}
+        refusal = (
+            Unauthenticated.from_error_body(body.get("error")) if status == 401 else None
+        )
+        if status == 401 and (refusals := challenges(refusal)):
+            headers["www-authenticate"] = ", ".join(refusals)
+        wait = body.get("error", {}).get("retry_after") if status >= 400 else None
+        if wait is not None:
+            headers["retry-after"] = str(math.ceil(wait))
+        return headers or None
 
     def endpoint(route: RestRoute) -> Any:
         """The Starlette endpoint of one route."""
@@ -216,16 +234,7 @@ def routes(
                 context,
                 Credentials.from_asgi(request.scope, body=raw),
             )
-            headers: dict[str, str] = {}
-            refusal = (
-                Unauthenticated.from_error_body(body.get("error")) if status == 401 else None
-            )
-            if status == 401 and (refusals := challenges(refusal)):
-                headers["www-authenticate"] = ", ".join(refusals)
-            wait = body.get("error", {}).get("retry_after") if status >= 400 else None
-            if wait is not None:
-                headers["retry-after"] = str(math.ceil(wait))
-            return JSONResponse(body, status_code=status, headers=headers or None)
+            return JSONResponse(body, status_code=status, headers=headers_of(status, body))
 
         return answer
 
@@ -233,18 +242,38 @@ def routes(
         """The Starlette endpoint watching one read route."""
 
         async def watch(request: Request) -> Response:
-            """A watch of this read: 400 for a payload it cannot read, else the stream."""
+            """A watch of this read.
+
+            1. The payload, resumed past `Last-Event-ID` (`watch_from`) — 400 when unreadable.
+            2. The first call, as any request: a failure is answered with its status and
+               headers, never as a stream — `EventSource` does not reconnect to a 401 or 404.
+            Final: the stream from its answer (`_watching`).
+            """
             try:
                 payload = await payload_of(request, route)
             except exceptions.InvalidRequest as error:
                 status, body = failure_answer(error)
                 return JSONResponse({"error": body}, status_code=status)
+            dto: Any = route.operation.dto
+            last = request.headers.get("last-event-id")
+            payload = dto.watch_from(payload, last)
+            context = merge_http_context(request.headers) or None
+            credentials = Credentials.from_asgi(request.scope)
+            status, body = await on_async_thread(
+                route.bus, call_route, route, payload, context, credentials
+            )
+            if status != 200:
+                return JSONResponse(
+                    body, status_code=status, headers=headers_of(status, body)
+                )
             stream = _watching(
                 request,
                 route,
                 payload,
-                merge_http_context(request.headers) or None,
-                Credentials.from_asgi(request.scope),
+                body,
+                last,
+                context,
+                credentials,
                 watch_every,
                 watch_lasting,
             )

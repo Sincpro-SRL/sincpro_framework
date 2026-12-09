@@ -215,6 +215,20 @@ when the `Future` resolves for a forwarding one. `created_at` is when it happene
 when it went out: both are there for an audit. Neither field is ever sent: `as_json()` leaves them
 out.
 
+**What never got its stamp is handed on again.** A process that dies between the commit and the
+hand-off leaves a stored row with no `delivered_at`. From a cron:
+
+```python
+publishing = PublishOnCommit(rabbit)
+publishing.redeliver(repository, BillingEvent)                    # how many were handed on
+publishing.redeliver(repository, BillingEvent, older_than=timedelta(minutes=5), limit=500)
+```
+
+Rows younger than `older_than` (a minute) are still on their way and left alone; the others go
+out oldest first, at most `limit`, through `publishes` and stamped as on a commit. A subscriber
+may hear one twice — the first hand-off went out, its stamp did not —: one that must not repeat
+checks the event's id.
+
 **The mark is a default filter, not a condition.** `DeliverableEventMixin` says "a contract other
 contexts hear" and is what `publish_on_commit` picks by default. `publisher.publish(...)` never
 looks at it. On the explicit path — a Feature that pulls and publishes — the order, what a
@@ -224,7 +238,7 @@ rollback undoes and whether a failure matters are the Feature's to decide.
 
 | Stretch | Who answers for it |
 |---|---|
-| what to publish, and when | the Feature, or `publish_on_commit` |
+| what to publish, and when | the Feature, or `publish_on_commit` — and `redeliver` for what a crash left unstamped |
 | the publisher to the broker | the publisher — in the call, or its `Forwarding` |
 | the broker to a consumer | the broker and the consumer's subscription: retries, dead letters, redelivery — [`subscribe`](brokers.md), [`QueueGateway`](../entrypoints/queue.md) |
 | the consumer storing it as its own event | the consumer's context |

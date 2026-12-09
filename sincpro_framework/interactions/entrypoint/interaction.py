@@ -31,13 +31,13 @@ from sincpro_framework.interactions.domain.declaration import (
     Turns,
     declaration_of,
 )
-from sincpro_framework.interactions.domain.events import InteractionEvent
 from sincpro_framework.interactions.domain.method import MethodKind
 from sincpro_framework.interactions.services import operations, sweeping
 from sincpro_framework.sincpro_abstractions import ApplicationService, DataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
+    from sincpro_framework.interactions.domain.events import InteractionEvent
     from sincpro_framework.use_bus import UseFramework
 
 _running: ContextVar[Call | None] = ContextVar("sincpro_interaction_call", default=None)
@@ -159,7 +159,7 @@ class Interaction(ApplicationService, Generic[StateT]):
         """
         return True
 
-    def on_event(self, event: InteractionEvent) -> None:
+    def on_event(self, event: "InteractionEvent") -> None:
         """What the class does with each stored write — started, changed by a client, signaled
         by the server, released —, once the call answered. Nothing by default:
 

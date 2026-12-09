@@ -188,13 +188,9 @@ def test_a_screen_watches_an_interaction_and_hears_each_version_once():
         ("change", ["a1"]),
     ]
     assert heard[0][0] == str(opened["version"])
-    with http.stream(
-        "GET", f"/sales/buy-ticket-read/changes?id={opened['id']}", headers=LUIS
-    ) as stream:
-        refused = _events(list(stream.iter_lines()))
-    assert [(kind, data["error"]["kind"]) for _, kind, data in refused] == [
-        ("error", "not_found")
-    ]
+    refused = http.get(f"/sales/buy-ticket-read/changes?id={opened['id']}", headers=LUIS)
+    assert refused.status_code == 404  # a status, not a stream: EventSource stops there
+    assert refused.json()["error"]["kind"] == "not_found"
 
 
 def test_the_document_publishes_what_a_screen_may_watch():

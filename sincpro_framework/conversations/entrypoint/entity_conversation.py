@@ -242,10 +242,11 @@ class Timeline[T, R: DataTransferObject](ReadOnly):
         cls, payload: dict[str, Any], answer: dict[str, Any]
     ) -> tuple[list[tuple[str, Any]], dict[str, Any]]:
         """Each new entry as one event, its id the event's; the next call asks past the last.
-        A watch that names no point starts at the newest entry and tells what comes after."""
+        A watch that names no point starts at the newest entry — the screen already shows the
+        page before it — and tells what comes after; on an empty conversation, everything."""
         entries = answer.get("entries") or []
         if payload.get("after") is None:
-            return [], ({**payload, "after": entries[0]["id"]} if entries else payload)
+            return [], {**payload, "after": entries[0]["id"] if entries else ""}
         if not entries:
             return [], payload
         return [(one["id"], one) for one in entries], {**payload, "after": entries[-1]["id"]}

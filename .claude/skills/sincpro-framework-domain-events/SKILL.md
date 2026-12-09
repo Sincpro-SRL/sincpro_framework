@@ -45,7 +45,7 @@ broker is down.
 | `Publisher` / `AsyncPublisher` | What a Feature holds: `publish(message)` or `publish(event, Response)`, into a `Queue`; `forwarding=` holds and forwards | class | `sincpro_framework.event_driven` |
 | `Forwarding` | Store-and-forward in the process: a line in memory, one thread sending in order, backoff (`wait`, `longest_wait`), a `CircuitBreaker`, `hooks` | class | `sincpro_framework.event_driven` |
 | `Forwarded` / `ForwardingHook` | How one message went (`attempts`, `delivered_at`, `last_error`, `set_aside`) / told `after_delivery` and `after_failure` | DTO / hook | `sincpro_framework.event_driven` |
-| `PublishOnCommit` | `publish_on_commit=` on a repository: what a write recorded, to a publisher once it committed; `entities`, `when`, or override `publishes` / `publisher_of` | class | `sincpro_framework.ddd.repositories` |
+| `PublishOnCommit` | `publish_on_commit=` on a repository: what a write recorded, to a publisher once it committed; `entities`, `when`, or override `publishes` / `publisher_of`; `redeliver(repository, EventClass, older_than=, limit=)` from a cron hands on again the stored rows with no `delivered_at` (a crash between commit and hand-off) | class | `sincpro_framework.ddd.repositories` |
 | `Queue` | Protocol: `put(event)` / `aput(event)` | port (abstract) | `sincpro_framework.event_driven` |
 | `SyncQueue` | Runs the subscriber inside the `publish` call, same process | adapter | `sincpro_framework.event_driven` |
 | `BackgroundQueue` | A spawned child consumes from a `multiprocessing.Queue`; `start()`/`stop()`. That child is this queue's, not `sincpro_framework.entrypoints.entrypoint.workers.Process` | adapter | `sincpro_framework.event_driven` |

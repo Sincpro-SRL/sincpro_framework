@@ -74,15 +74,26 @@ The message class is what `MessageAnswer[...]` names; the record's event class i
 
 - `ChangeMessage.action`: delete (content hidden, restorable), restore, redact (content, files
   and revisions erased for good), pin, unpin.
-- `Timeline(id, include_events=True, cursor=, limit=50)`: two keyset reads a page, merged by
-  UUIDv7 id; the cursor is the last id answered. Internal notes the caller does not read are
-  filtered by the database.
+- `Timeline(id, include_events=True, cursor=, after=, limit=50)`: two keyset reads a page
+  (after the record's own read), merged by UUIDv7 id; the cursor is the last id answered.
+  `after=` answers what is newer than an id, oldest first. Internal notes the caller does not
+  read are filtered by the database. Measured on Postgres with 100k messages on one record:
+  3 statements and ~8–10 ms a page, the 2nd page or the 1000th.
+- Live over REST: `GET /<alias>/query-order-timeline/changes?id=…` — Server-Sent Events, one
+  `change` per new entry, read as the caller, resumed by `Last-Event-ID`.
+- `FollowConversation(following=False)` stops following; `ResponseFollow.subscription` is then
+  `None`.
 
 ## 3. Event-driven
 
 ```python
 @sales.feature([SalesMessageEvent])
-class SalesNotifications(ConversationEvents):
+class SalesConversationEvents(ConversationEvents):
+    summary_class = ConversationSummary          # «Por responder»; none kept without it
+
+    def answers(self, event) -> bool:            # default True: every post answers
+        return is_staff(event.actor)
+
     def receives(self, subscription, event) -> bool:
         return not event.internal or is_staff(subscription.subscriber)
 
@@ -92,15 +103,36 @@ class SalesNotifications(ConversationEvents):
 
 @sales.feature([QueryMyInbox, CommandReadMyNotifications])
 class MyInbox(NotificationInbox): pass
+
+
+class ResponseMyConversations(ResponseConversations[ConversationSummary]): pass
+class QueryMyConversations(ConversationList[ResponseMyConversations]): pass
+
+@sales.feature([QueryMyConversations])
+class MyConversations(ConversationListing): pass
 ```
+
+- A bus takes one Feature per event: `ConversationEvents` is the only subscriber of the message
+  event, and does followers, notifications, channels and summaries.
 
 - Map `Subscription`, `Notification`, `ReadMarker` with `subscription_table`,
   `notification_table`, `read_marker_table` (or subclasses named by `subscription_class` /
   `notification_class`).
-- A post makes its author a follower; every follower but the actor, not muted, that `receives`
+- A post makes its author a follower, and the people it mentions (`mentioned(event)`: the
+  mentions of a `User` entity by default); every follower but the actor, not muted, that `receives`
   it gets a `Notification` and is sent through `channels_for`. A channel that raises is a
   `FAILED` `Delivery`; the others still send.
 - `Channel.send(OutboundMessage) -> Delivery` is the port for email, WhatsApp (templates as a
   `TemplateBlock`), SMS, push or a prompt. `adapters.in_memory_channel.InMemoryChannel` keeps
   what it sends, for tests.
 - Run it after the commit (`publish_on_commit`): telling people never slows nor refuses a post.
+  For a broker the message event is deliverable with a versioned name —
+  `class SalesMessageEvent(DeliverableEventMixin, MessageEvent): name = "sales.message.v1"` —
+  and a cron calls `PublishOnCommit(...).redeliver(repository, SalesMessageEvent)` for what a
+  crash left unstamped. Notifications are one per recipient and event; a summary takes an event
+  once (`last_event_id`), so a redelivery repeats nothing.
+- `ConversationSummary` (`summary_table`): messages, last message/author/excerpt,
+  `awaiting_reply` + `awaiting_since`; notes change nothing. A back office counts and filters it
+  with its own `Search`.
+- `Message.event_payload = EventPayload.REFERENCE`: events carry no text/files/cards (mentions
+  stay); the subscriber reads the row (`ConversationEvents.message_class`).

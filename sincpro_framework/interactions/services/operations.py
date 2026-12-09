@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import TypeAdapter
 
@@ -42,9 +42,11 @@ from sincpro_framework.interactions.domain.declaration import (
     OnExpired,
     Turns,
 )
-from sincpro_framework.interactions.domain.events import InteractionChange, InteractionEvent
 from sincpro_framework.interactions.domain.method import InteractionMethod, MethodKind
 from sincpro_framework.sincpro_abstractions import DataTransferObject
+
+if TYPE_CHECKING:
+    from sincpro_framework.interactions.domain.events import InteractionChange
 
 ACTIVITY_MAX = 80
 """`activity` is a token — `picking`, `paying` —; a sentence belongs in the state."""
@@ -113,9 +115,12 @@ def answer(
     )
 
 
-def _change(call: Call, releasing: bool) -> InteractionChange:
+def _change(call: Call, releasing: bool) -> "InteractionChange":
     """What a store of `call` did: opened the interaction, released it, or changed it — by a
-    client, or by the server (`SIGNALED`)."""
+    client, or by the server (`SIGNALED`). The events are imported by the first store: a
+    process that never writes an interaction never loads the DDD layer under them."""
+    from sincpro_framework.interactions.domain.events import InteractionChange
+
     if call.version == 0:
         return InteractionChange.STARTED
     if releasing:
@@ -204,6 +209,8 @@ def store(
        the write in `history` when the class keeps one.
     Final: stored; an `InteractionEvent` added to the call, handed out once it answered.
     """
+    from sincpro_framework.interactions.domain.events import InteractionEvent
+
     released = call.released or call.step.kind is MethodKind.RELEASE
     releasing = released and not call.released
     change = _change(call, releasing)

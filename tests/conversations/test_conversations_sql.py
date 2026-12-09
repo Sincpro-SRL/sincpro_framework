@@ -651,7 +651,8 @@ def test_redeliver_hands_on_again_what_never_got_its_delivery_stamp(repository):
 
 def test_a_screen_watches_a_record_s_conversation_and_hears_what_is_posted(tmp_path):
     """Over the REST wire: the stream is served on other threads, so the database is a file —
-    an in-memory SQLite is one per connection."""
+    an in-memory SQLite is one per connection. What the screen already shows is not told
+    again; on an empty conversation, the first post is."""
     pytest.importorskip("fastapi")
     import threading
     import time
@@ -663,9 +664,10 @@ def test_a_screen_watches_a_record_s_conversation_and_hears_what_is_posted(tmp_p
 
     repository = Repository(fresh(f"sqlite:///{tmp_path / 'shop.db'}", metadata))
     bus = a_shop(repository)
-    order = Order(number="O-1")
+    order, empty = Order(number="O-1"), Order(number="O-2")
     repository.save(order)
-    first = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
+    repository.save(empty)
+    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
     gateway = RestGateway(
         {"shop": bus},
         watch_every=timedelta(milliseconds=20),
@@ -674,21 +676,24 @@ def test_a_screen_watches_a_record_s_conversation_and_hears_what_is_posted(tmp_p
     http = TestClient(gateway.app())
     staff = {"baggage": "user_id=ana,staff=true"}
 
-    def answering() -> None:
-        time.sleep(0.2)
-        _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="Yes"))
+    def heard_while(record: Order, body: str) -> list[str]:
+        def answering() -> None:
+            time.sleep(0.2)
+            _call(bus, STAFF, CommandPostOrderMessage(id=record.id, body=body))
 
-    writer = threading.Thread(target=answering)
-    writer.start()
-    with http.stream(
-        "GET",
-        f"/shop/query-order-timeline/changes?id={order.id}&include_events=false",
-        headers=staff,
-    ) as stream:
-        lines = list(stream.iter_lines())
-    writer.join()
-    heard = [line for line in lines if line.startswith("data: ")]
+        writer = threading.Thread(target=answering)
+        writer.start()
+        with http.stream(
+            "GET",
+            f"/shop/query-order-timeline/changes?id={record.id}&include_events=false",
+            headers=staff,
+        ) as stream:
+            lines = list(stream.iter_lines())
+        writer.join()
+        return [line for line in lines if line.startswith("data: ")]
 
-    assert len(heard) == 1 and '"body": "Yes"' in heard[0]
-    resumed = [line for line in lines if line.startswith("id: ")]
-    assert resumed and resumed[0] != f"id: {first.id}"
+    told = heard_while(order, "Yes")
+    first_ever = heard_while(empty, "Hello")
+
+    assert len(told) == 1 and '"body": "Yes"' in told[0]
+    assert len(first_ever) == 1 and '"body": "Hello"' in first_ever[0]

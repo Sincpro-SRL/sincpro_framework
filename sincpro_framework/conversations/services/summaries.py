@@ -108,10 +108,15 @@ def listing(
         return [], None
     parts: list[Expression] = [
         Condition(
+            field="subject_type",
+            operator=Operator.IN,
+            value=sorted({subject_type for subject_type, _ in following}),
+        ),
+        Condition(
             field="subject_id",
             operator=Operator.IN,
             value=sorted({subject_id for _, subject_id in following}),
-        )
+        ),
     ]
     if awaiting_only:
         parts.append(Condition(field="awaiting_reply", value=True))

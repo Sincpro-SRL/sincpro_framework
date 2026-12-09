@@ -130,6 +130,20 @@ const dues = await client.duesInteraction.start({ id: "dues-2026-12" });   // op
 Two clients that start the same id at the same moment: one opens it, the other gets a 409 and
 its next `start` joins.
 
+**Watching it.** A screen that shows the state opens a stream instead of polling: `GET
+/sales/buy-ticket-read/changes?id=…` answers Server-Sent Events — the state as it is, then one
+`change` per version stored, by any device, any replica:
+
+```ts
+const live = new EventSource(`/sales/buy-ticket-read/changes?id=${id}`);
+live.addEventListener("change", (e) => show(JSON.parse(e.data)));   // the same envelope as read
+```
+
+Each event's id is the version, so a stream that drops reconnects with `Last-Event-ID` and hears
+nothing twice. The read runs as the caller each time: a stream never shows what `read` would
+refuse. How often it reads, and how long a stream lasts before the client reconnects, the
+gateway says (`RestGateway(watch_every=…, watch_lasting=…)`).
+
 **Finding what is open.** `list` answers the owner's open interactions — not expired, not
 released, those `may_join` lets the caller into —, the most recently written first, each with
 `id`, `version`, `state` and `expires_at`.
@@ -196,6 +210,12 @@ Open by default: anyone the owner lets in takes part, until the project says oth
 |---|---|---|
 | `Concurrency.VERSIONED` (default) | must send the `version` it read; an older one loses | People decide on what they saw: a price, a seat |
 | `Concurrency.LATEST` | may leave `version` out and applies to what is stored now | Each write adds on its own: items to a list, a counter |
+| `Concurrency.MERGE` | over a version that moved, still applies when the state's top-level fields it changes were not changed since | Several people on one form, each on their own fields |
+
+Under `MERGE` two people who change different fields of one state from the same version both
+win; the second on a field the first already changed loses with `EntryConflict`, as under
+`VERSIONED`. What each write changed is kept for the last 50 writes — the limit of how far back a
+version merges.
 
 Either way nothing is overwritten unseen. Each write runs in the interaction's **turn**
 (`turns = Turns.ONE_AT_A_TIME`, the default): a lease on its id in the context store, so a second
@@ -250,10 +270,37 @@ class BuyTicket(Interaction[PurchaseState]):
   ```
 
   The event's id as `call_id` makes a redelivered event run once.
+- **`history = 20`** — the last writes are remembered: version, method, who, when and the
+  fields each changed — answered by a generated `history` operation (`BuyTicket.History`),
+  newest first. None are kept by default.
+- **`on_event(self, event)`** — each stored write, once the call answered, as an
+  `InteractionEvent`: `change` (`STARTED`, `CHANGED` by a client, `SIGNALED` by the server —
+  a timer or a signal —, `RELEASED`), `version`, `member` and the top-level `fields` it changed.
+  Publish it, audit it, tell another context:
+
+  ```python
+  def on_event(self, event: InteractionEvent) -> None:
+      self.publisher.publish(event)
+  ```
+
+  A failure there is logged and never undoes the write: it is already stored.
 - **`continue_with(dto)`** — after the state is stored (`self.save()`), run one more use case on
   the bus: a Feature, an ApplicationService, a `Pipeline` whose `run_id` the state keeps.
 - **`BuyTicket.state_of(id)`** — another use case of the context reads the state the clients
   built. Changing it is one of the class's operations: the class stays the one place that writes.
+
+**The sweep a project cannot forget.** `interaction_sweeps(bus)` is a cron registry with one
+cron per interaction the bus registered, each calling its `sweep` every minute (`every=`):
+
+```python
+from sincpro_framework.entrypoints.adapters.cron import CronGateway, interaction_sweeps
+
+CronGateway([interaction_sweeps(sales)]).run()
+```
+
+A `CronRuns` the replicas share runs each tick once. `find_problems(bus)` names what a review
+should look at — an interaction that expires and writes no `release`, so what it holds outside
+the store is never given back.
 
 Every mistake in the class body — a method without a DTO, a heartbeat whose DTO names no client,
 a graph without `status` — is a `ProgrammingError` when Python reads the class, not on a
@@ -311,11 +358,17 @@ class.
 **Typed answers per operation.** A generated client knows what `validate` returns, and what the
 state looks like after it, without reading the server.
 
-**The base for what reacts.** One state, versioned, written only by its own operations, is what a
-live screen needs: a change stream and an on-change of a form are built on it, not beside it.
+**A stream that reads what the store holds.** A watch repeats the read on the store every replica
+shares, as the caller: no broker to run, no sticky session, nothing a client sees that a read
+would refuse. The version is the event's id, so a reconnect resumes where it left.
+
+**Events after the write, never inside it.** `on_event` runs once the call answered, from what
+was stored: a subscriber that fails cannot undo a write a client already saw.
 
 Code: `sincpro_framework/interactions` — `domain/` (the calls, the declaration, the methods),
-`adapters/entries.py` (the store), `services/` (start, operate, heartbeat, presence, sweep),
-`entrypoint/interaction.py` (the class), `mixins/bus_interactions.py` (`@bus.interaction`).
-Tests: `tests/interactions/test_interactions.py`, `tests/interactions/test_interaction_runtime.py`.
+`domain/events.py` (`InteractionEvent`), `adapters/entries.py` (the store), `services/` (start,
+operate, heartbeat, presence, history, sweep), `entrypoint/interaction.py` (the class),
+`entrypoint/problems.py` (`find_problems`), `mixins/bus_interactions.py` (`@bus.interaction`);
+the cron in `entrypoints/adapters/cron/interaction_sweeps.py`, the stream in
+`entrypoints/adapters/rest/serving.py`. Tests: `tests/interactions/`.
 

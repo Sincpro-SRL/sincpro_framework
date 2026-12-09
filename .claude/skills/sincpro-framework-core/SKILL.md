@@ -275,13 +275,18 @@ are generated (`BuyTicket.Start()`); a `start` with its own `id` opens or joins 
 `dues-2026-12`; `OnExpired.RESTART` reopens an expired one). Every call answers
 `{id, version, state, result, released, expires_at, allowed}` typed per method
 (`BuyTicketValidateAnswer`); a client sends back the last `version` (`Concurrency.VERSIONED`, the
-default) or none (`Concurrency.LATEST`). Writes of one interaction run one at a time (`Turns.ONE_AT_A_TIME`,
+default), none (`Concurrency.LATEST`), or an older one whose fields were not changed since
+(`Concurrency.MERGE`). Writes of one interaction run one at a time (`Turns.ONE_AT_A_TIME`,
 a lease on its id; `InteractionBusy` past `turn_timeout`); a `call_id` runs a write once. Who shares it is
 `owned_by` (context keys: one user by default, `Owner.BY_TENANT`, `()`) narrowed by `may_join(dto)`.
 `transitions` optional; `release` ends it once; `self.schedule(after, dto)` sets a timer that
 `sweep(bus)` fires; `BuyTicket.signal(bus, dto)` writes by id as the owner from a subscriber or a
 webhook; `sweep(bus)` from a cron releases what `expires` for every owner (`scope=Sweep.OWNER_IN_PLAY`
-for one). The atomic work stays in Features through `self.feature_bus`; another use case reads it with
+for one) — `interaction_sweeps(bus)` (`entrypoints.adapters.cron`) is that cron, one per class;
+`find_problems(bus)` names an interaction that expires with no `release`. `on_event(self, event)`
+gets an `InteractionEvent` per stored write (STARTED/CHANGED/SIGNALED/RELEASED, `fields`) after the
+call answered; `history = N` adds a generated `history` operation. Over REST a screen watches it at
+`GET …-read/changes` (Server-Sent Events, one per version, `Last-Event-ID`). The atomic work stays in Features through `self.feature_bus`; another use case reads it with
 `BuyTicket.state_of(id)`. Not a `Pipeline` (no plan) and not drafts (no record). Depth:
 `docs/interactions/README.md`.
 
