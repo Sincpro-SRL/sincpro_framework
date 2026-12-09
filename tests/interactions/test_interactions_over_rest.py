@@ -117,3 +117,103 @@ def test_a_client_drives_an_interaction_over_rest():
         "BuyTicketPresenceAnswer",
         "BuyTicketListAnswer",
     } <= set(schemas)
+
+
+def _events(lines: list[str]) -> list[tuple[str, str, dict]]:
+    """The Server-Sent Events of a stream: `(id, kind, data)` each."""
+    import json
+
+    found, current = [], {}
+    for line in lines:
+        if not line:
+            if current:
+                found.append(
+                    (current.get("id", ""), current["event"], json.loads(current["data"]))
+                )
+            current = {}
+        elif not line.startswith(":"):
+            key, _, value = line.partition(": ")
+            current[key] = value
+    return found
+
+
+def test_a_screen_watches_an_interaction_and_hears_each_version_once():
+    """`GET …-read/changes?id=` streams the state as it is, then each version another client
+    stores — read as the caller, so another owner's interaction is not found."""
+    pytest.importorskip("fastapi")
+    import threading
+    import time
+    from datetime import timedelta
+
+    from fastapi.testclient import TestClient
+
+    from sincpro_framework.entrypoints import RestGateway
+
+    sales = UseFramework("sales", log_after_execution=False)
+    sales.store_context_in(InMemoryContexts())
+
+    @sales.interaction
+    class BuyTicket(Interaction[CartState]):
+        def pick(self, dto: PickSeats) -> int:
+            self.state.seats = list(dto.seats)
+            return len(dto.seats)
+
+    gateway = RestGateway(
+        {"sales": sales},
+        watch_every=timedelta(milliseconds=20),
+        watch_lasting=timedelta(milliseconds=600),
+    )
+    http = TestClient(gateway.app())
+    opened = http.post("/sales/buy-ticket-start", json={}, headers=ANA).json()
+
+    def another_device() -> None:
+        time.sleep(0.2)
+        http.post(
+            "/sales/pick-seats",
+            json={"id": opened["id"], "version": opened["version"], "seats": ["a1"]},
+            headers=ANA,
+        )
+
+    writer = threading.Thread(target=another_device)
+    writer.start()
+    with http.stream(
+        "GET", f"/sales/buy-ticket-read/changes?id={opened['id']}", headers=ANA
+    ) as stream:
+        assert stream.headers["content-type"].startswith("text/event-stream")
+        heard = _events(list(stream.iter_lines()))
+    writer.join()
+
+    assert [(kind, data["state"]["seats"]) for _, kind, data in heard] == [
+        ("change", []),
+        ("change", ["a1"]),
+    ]
+    assert heard[0][0] == str(opened["version"])
+    with http.stream(
+        "GET", f"/sales/buy-ticket-read/changes?id={opened['id']}", headers=LUIS
+    ) as stream:
+        refused = _events(list(stream.iter_lines()))
+    assert [(kind, data["error"]["kind"]) for _, kind, data in refused] == [
+        ("error", "not_found")
+    ]
+
+
+def test_the_document_publishes_what_a_screen_may_watch():
+    pytest.importorskip("starlette")
+    from sincpro_framework.entrypoints import RestGateway
+
+    sales = UseFramework("sales", log_after_execution=False)
+    sales.store_context_in(InMemoryContexts())
+
+    @sales.interaction
+    class BuyTicket(Interaction[CartState]):
+        pass
+
+    paths = RestGateway({"sales": sales}).openapi()["paths"]
+    watch = paths["/sales/buy-ticket-read/changes"]["get"]
+
+    assert [one for one in paths if one.endswith("/changes")] == [
+        "/sales/buy-ticket-read/changes"
+    ]
+    assert watch["x-sincpro-watch"] is True
+    assert list(watch["responses"]["200"]["content"]) == ["text/event-stream"]
+    assert {one["name"] for one in watch["parameters"]} >= {"id", "Last-Event-ID"}

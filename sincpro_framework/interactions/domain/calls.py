@@ -10,7 +10,7 @@ InteractionWrite    one write `history` answers
 """
 
 from datetime import datetime
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
 
@@ -38,6 +38,24 @@ class InteractionQuery(ReadOnly):
     whose DTO extends it."""
 
     id: str | None = None
+
+
+class InteractionRead(InteractionQuery):
+    """The generated `read`: the state every client sees now. Watched on the REST wire
+    (`GET …-read/changes?id=…`): one event per version stored, the first one the state as it
+    is when the watch opens."""
+
+    @classmethod
+    def watch_from(cls, payload: dict[str, Any], last_event_id: str | None) -> dict[str, Any]:
+        """The same read: a version the client already has is not told again."""
+        return payload
+
+    @classmethod
+    def watched(
+        cls, payload: dict[str, Any], answer: dict[str, Any]
+    ) -> tuple[list[tuple[str, Any]], dict[str, Any]]:
+        """The answer as one event, its version the event's id."""
+        return [(str(answer["version"]), answer)], payload
 
 
 class HeartbeatCall(InteractionCommand):

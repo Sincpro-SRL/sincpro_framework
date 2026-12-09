@@ -647,3 +647,48 @@ def test_redeliver_hands_on_again_what_never_got_its_delivery_stamp(repository):
     assert publishing.redeliver(repository, ShopEvent, older_than=timedelta(0)) == 1
     assert publishing.redeliver(repository, ShopEvent, older_than=timedelta(0)) == 0
     assert sent == [lost.id]
+
+
+def test_a_screen_watches_a_record_s_conversation_and_hears_what_is_posted(tmp_path):
+    """Over the REST wire: the stream is served on other threads, so the database is a file —
+    an in-memory SQLite is one per connection."""
+    pytest.importorskip("fastapi")
+    import threading
+    import time
+    from datetime import timedelta
+
+    from fastapi.testclient import TestClient
+
+    from sincpro_framework.entrypoints import RestGateway
+
+    repository = Repository(fresh(f"sqlite:///{tmp_path / 'shop.db'}", metadata))
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+    first = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
+    gateway = RestGateway(
+        {"shop": bus},
+        watch_every=timedelta(milliseconds=20),
+        watch_lasting=timedelta(milliseconds=600),
+    )
+    http = TestClient(gateway.app())
+    staff = {"baggage": "user_id=ana,staff=true"}
+
+    def answering() -> None:
+        time.sleep(0.2)
+        _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="Yes"))
+
+    writer = threading.Thread(target=answering)
+    writer.start()
+    with http.stream(
+        "GET",
+        f"/shop/query-order-timeline/changes?id={order.id}&include_events=false",
+        headers=staff,
+    ) as stream:
+        lines = list(stream.iter_lines())
+    writer.join()
+    heard = [line for line in lines if line.startswith("data: ")]
+
+    assert len(heard) == 1 and '"body": "Yes"' in heard[0]
+    resumed = [line for line in lines if line.startswith("id: ")]
+    assert resumed and resumed[0] != f"id: {first.id}"

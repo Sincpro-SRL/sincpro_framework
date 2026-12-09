@@ -31,6 +31,7 @@ from sincpro_framework.interactions.domain.calls import (
     InteractionCommand,
     InteractionListing,
     InteractionQuery,
+    InteractionRead,
     InteractionWrite,
 )
 from sincpro_framework.interactions.domain.method import InteractionMethod, MethodKind
@@ -49,7 +50,7 @@ its DTO is an `InteractionQuery`."""
 
 GENERATED = {
     MethodKind.START: (InteractionCommand, None),
-    MethodKind.READ: (InteractionQuery, None),
+    MethodKind.READ: (InteractionRead, None),
     MethodKind.HEARTBEAT: (HeartbeatCall, list[ClientPresent]),
     MethodKind.PRESENCE: (InteractionQuery, list[ClientPresent]),
     MethodKind.LIST: (ReadOnly, None),

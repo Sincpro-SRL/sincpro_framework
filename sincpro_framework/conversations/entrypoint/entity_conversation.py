@@ -231,6 +231,25 @@ class Timeline[T, R: DataTransferObject](ReadOnly):
     include_events: bool = True
     cursor: str | None = None
     after: str | None = None
+
+    @classmethod
+    def watch_from(cls, payload: dict[str, Any], last_event_id: str | None) -> dict[str, Any]:
+        """A watch resumes past the last entry the client received, or past `after`."""
+        return {**payload, "after": payload.get("after") or last_event_id}
+
+    @classmethod
+    def watched(
+        cls, payload: dict[str, Any], answer: dict[str, Any]
+    ) -> tuple[list[tuple[str, Any]], dict[str, Any]]:
+        """Each new entry as one event, its id the event's; the next call asks past the last.
+        A watch that names no point starts at the newest entry and tells what comes after."""
+        entries = answer.get("entries") or []
+        if payload.get("after") is None:
+            return [], ({**payload, "after": entries[0]["id"]} if entries else payload)
+        if not entries:
+            return [], payload
+        return [(one["id"], one) for one in entries], {**payload, "after": entries[-1]["id"]}
+
     limit: int = Field(default=50, ge=1, le=200)
 
 

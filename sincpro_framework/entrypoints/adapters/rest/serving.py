@@ -14,7 +14,9 @@ Context: the route table and the document are built without a web library (`rout
 import asyncio
 import json
 import math
-from collections.abc import Callable, Sequence
+import time
+from collections.abc import AsyncIterator, Callable, Sequence
+from datetime import timedelta
 from typing import Any
 
 from sincpro_framework.aio.async_threads import on_async_thread
@@ -81,6 +83,60 @@ async def payload_of(request: Any, route: RestRoute) -> dict[str, Any]:
     return {**payload, **request.path_params}
 
 
+KEEP_ALIVE = 15.0
+"""Seconds between the comments a quiet watch sends, so a proxy does not close it."""
+
+
+def _event(event_id: str, kind: str, data: Any) -> str:
+    """One Server-Sent Event: its id, its kind and its data as one line of JSON."""
+    lines = [f"id: {event_id}"] if event_id else []
+    lines += [f"event: {kind}", f"data: {json.dumps(data, default=str)}"]
+    return "\n".join(lines) + "\n\n"
+
+
+async def _watching(
+    request: Any,
+    route: RestRoute,
+    payload: dict[str, Any],
+    context: Any,
+    credentials: Credentials,
+    every: timedelta,
+    lasting: timedelta,
+) -> AsyncIterator[str]:
+    """The events of one watch: the route called every `every`, each new event told as
+    `change`, for `lasting` — then the stream ends and the client reconnects with
+    `Last-Event-ID`.
+
+    1. A call that fails is told once as `error`, with its problem, and ends the watch.
+    2. What the answer tells (`dto.watched`), but the event already told last.
+    3. A quiet watch sends a comment every `KEEP_ALIVE` seconds.
+    Final: the client left, or `lasting` passed.
+    """
+    dto: Any = route.operation.dto
+    last = request.headers.get("last-event-id")
+    payload = dto.watch_from(payload, last)
+    ends = time.monotonic() + lasting.total_seconds()
+    quiet_since = time.monotonic()
+    while time.monotonic() < ends and not await request.is_disconnected():
+        status, body = await on_async_thread(
+            route.bus, call_route, route, payload, context, credentials
+        )
+        if status != 200:
+            yield _event("", "error", body)
+            return
+        found, payload = dto.watched(payload, body)
+        for event_id, data in found:
+            if event_id == last:
+                continue
+            last = event_id
+            quiet_since = time.monotonic()
+            yield _event(event_id, "change", data)
+        if time.monotonic() - quiet_since >= KEEP_ALIVE:
+            quiet_since = time.monotonic()
+            yield ": keep-alive\n\n"
+        await asyncio.sleep(every.total_seconds())
+
+
 def routes(
     rest_routes: Sequence[RestRoute],
     challenges: Callable[[Unauthenticated | None], list[str]],
@@ -92,6 +148,8 @@ def routes(
     health_path: str | None = "/healthz",
     readiness: Callable[[], tuple[int, dict[str, Any]]] | None = None,
     ready_path: str | None = "/readyz",
+    watch_every: timedelta = timedelta(seconds=1),
+    watch_lasting: timedelta = timedelta(minutes=5),
 ) -> list[Any]:
     """The Starlette routes of `rest_routes`, mountable into any app — every use case, and,
     unless `None`, the OpenAPI document, its docs page, a liveness check and — given
@@ -108,6 +166,10 @@ def routes(
        2.2 merges the context the caller carried (`merge_http_context`);
        2.3 runs `call_route` on the bus's async threads, with the request's credentials;
        2.4 answers its `(status, body)` as JSON — a 401 with the `challenges`.
+    2.5 A read whose DTO is watched (`entrypoints.domain.watching.Watched`) is watched at
+        `GET <path>/changes` too — its fields in the query string, as `EventSource` sends
+        them: Server-Sent Events, the read repeated every `watch_every`, for `watch_lasting`
+        (`_watching`).
     3. The OpenAPI `document` at `openapi_path`, built per request.
     4. The Swagger UI page at `docs_path` — only when there is a document to read.
     5. The liveness check at `health_path` — 200 `ok`, or 503 `unhealthy`.
@@ -120,6 +182,7 @@ def routes(
             HTMLResponse,
             JSONResponse,
             Response,
+            StreamingResponse,
         )
         from starlette.routing import Route  # pyright: ignore[reportMissingImports]
     except ImportError as error:
@@ -166,6 +229,33 @@ def routes(
 
         return answer
 
+    def watching(route: RestRoute) -> Any:
+        """The Starlette endpoint watching one read route."""
+
+        async def watch(request: Request) -> Response:
+            """A watch of this read: 400 for a payload it cannot read, else the stream."""
+            try:
+                payload = await payload_of(request, route)
+            except exceptions.InvalidRequest as error:
+                status, body = failure_answer(error)
+                return JSONResponse({"error": body}, status_code=status)
+            stream = _watching(
+                request,
+                route,
+                payload,
+                merge_http_context(request.headers) or None,
+                Credentials.from_asgi(request.scope),
+                watch_every,
+                watch_lasting,
+            )
+            return StreamingResponse(
+                stream,
+                media_type="text/event-stream",
+                headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
+            )
+
+        return watch
+
     served = [
         Route(
             route.path,
@@ -174,6 +264,16 @@ def routes(
             name=route.operation_id,
         )
         for route in rest_routes
+    ]
+    served += [
+        Route(
+            f"{route.path}/changes",
+            watching(route),
+            methods=["GET"],
+            name=f"{route.operation_id}Changes",
+        )
+        for route in rest_routes
+        if route.watched
     ]
     if openapi_path is not None:
 

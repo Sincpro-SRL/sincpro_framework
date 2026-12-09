@@ -308,6 +308,32 @@ def _operation(route: RestRoute, method: str, components: _Components) -> dict[s
     return described
 
 
+def _watch_operation(route: RestRoute, components: _Components) -> dict[str, Any]:
+    """The OpenAPI operation of a watched read at `GET <path>/changes`: the read's own, its
+    fields in the query string, answered as Server-Sent Events — each `change` the read's
+    answer or an entry of it, an `error` the problem that ended the watch; `Last-Event-ID`
+    resumes it."""
+    described = _operation(route, "GET", components)
+    answered = described["responses"]["200"]["content"]["application/json"]["schema"]
+    described["operationId"] = f"{route.operation_id}_changes"
+    described["summary"] = f"Watch: {described['summary']}"
+    described["responses"]["200"] = {
+        "description": "Server-Sent Events: `change` with what is new, `error` with a problem",
+        "content": {"text/event-stream": {"itemSchema": answered}},
+    }
+    described["parameters"] = [
+        *described.get("parameters", []),
+        {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": False,
+            "schema": {"type": "string"},
+        },
+    ]
+    described["x-sincpro-watch"] = True
+    return described
+
+
 def openapi_document(
     title: str,
     version: str,
@@ -321,7 +347,8 @@ def openapi_document(
              "components": {"schemas": {...}, "securitySchemes": {...}},
              "servers": [{"url": "https://api.acme.bo"}]}
 
-    1. One path item per route, one operation per method it answers.
+    1. One path item per route, one operation per method it answers — and a watched read's
+       `<path>/changes` (`_watch_operation`).
     2. The providers of every guarded bus as `securitySchemes`, once each.
     3. Final: the document, its models under `components/schemas`.
     """
@@ -333,6 +360,8 @@ def openapi_document(
         item = paths.setdefault(route.path, {})
         for method in route.methods:
             item[method.lower()] = _operation(route, method, components)
+        if route.watched:
+            paths[f"{route.path}/changes"] = {"get": _watch_operation(route, components)}
         access = AccessControl.of(route.bus)
         for provider in access.providers if access else ():
             scheme = provider.security_scheme()

@@ -40,6 +40,7 @@ from sincpro_framework.interactions.domain.calls import (
     InteractionCommand,
     InteractionListing,
     InteractionQuery,
+    InteractionRead,
     InteractionWrite,
     OpenInteraction,
 )
@@ -77,6 +78,7 @@ __all__ = [
     "InteractionMethod",
     "InteractionNotFound",
     "InteractionQuery",
+    "InteractionRead",
     "InteractionRefused",
     "InteractionWrite",
     "MethodKind",
