@@ -14,8 +14,7 @@ Context: the route table and the document are built without a web library (`rout
 import asyncio
 import json
 import math
-import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import Callable, Sequence
 from datetime import timedelta
 from typing import Any
 
@@ -29,10 +28,12 @@ from sincpro_framework.entrypoints.adapters.rest.routing import (
     out_of_place,
     payload_from_query,
 )
+from sincpro_framework.entrypoints.infrastructure import changes
 from sincpro_framework.entrypoints.infrastructure.http import (
     document_tag,
     merge_http_context,
 )
+from sincpro_framework.exceptions import ClientError
 
 REST_MISSING = (
     "Starlette/uvicorn is not installed. Install with: pip install sincpro-framework[rest]"
@@ -83,64 +84,6 @@ async def payload_of(request: Any, route: RestRoute) -> dict[str, Any]:
     return {**payload, **request.path_params}
 
 
-KEEP_ALIVE = 15.0
-"""Seconds between the comments a quiet watch sends, so a proxy does not close it."""
-
-
-def _event(event_id: str, kind: str, data: Any) -> str:
-    """One Server-Sent Event: its id, its kind and its data as one line of JSON."""
-    lines = [f"id: {event_id}"] if event_id else []
-    lines += [f"event: {kind}", f"data: {json.dumps(data, default=str)}"]
-    return "\n".join(lines) + "\n\n"
-
-
-async def _watching(
-    request: Any,
-    route: RestRoute,
-    payload: dict[str, Any],
-    first: Any,
-    last: str | None,
-    context: Any,
-    credentials: Credentials,
-    every: timedelta,
-    lasting: timedelta,
-) -> AsyncIterator[str]:
-    """The events of one watch, from the answer of its `first` call: the route called again
-    every `every`, each new event told as `change`, for `lasting` — then the stream ends and
-    the client reconnects with `Last-Event-ID`.
-
-    1. What each answer tells (`dto.watched`), but the event already told last.
-    2. A later call that fails is told once as `error`, with its problem, and ends the watch:
-       the reconnect's first call answers its status, and `EventSource` stops there.
-    3. A quiet watch sends a comment every `KEEP_ALIVE` seconds.
-    Final: the client left, or `lasting` passed.
-    """
-    dto: Any = route.operation.dto
-    ends = time.monotonic() + lasting.total_seconds()
-    quiet_since = time.monotonic()
-    body = first
-    while True:
-        found, payload = dto.watched(payload, body)
-        for event_id, data in found:
-            if event_id == last:
-                continue
-            last = event_id
-            quiet_since = time.monotonic()
-            yield _event(event_id, "change", data)
-        if time.monotonic() - quiet_since >= KEEP_ALIVE:
-            quiet_since = time.monotonic()
-            yield ": keep-alive\n\n"
-        await asyncio.sleep(every.total_seconds())
-        if time.monotonic() >= ends or await request.is_disconnected():
-            return
-        status, body = await on_async_thread(
-            route.bus, call_route, route, payload, context, credentials
-        )
-        if status != 200:
-            yield _event("", "error", body)
-            return
-
-
 def routes(
     rest_routes: Sequence[RestRoute],
     challenges: Callable[[Unauthenticated | None], list[str]],
@@ -152,8 +95,8 @@ def routes(
     health_path: str | None = "/healthz",
     readiness: Callable[[], tuple[int, dict[str, Any]]] | None = None,
     ready_path: str | None = "/readyz",
-    watch_every: timedelta = timedelta(seconds=1),
-    watch_lasting: timedelta = timedelta(minutes=5),
+    changes_path: str | None = "/changes",
+    changes_lasting: timedelta = timedelta(minutes=5),
 ) -> list[Any]:
     """The Starlette routes of `rest_routes`, mountable into any app — every use case, and,
     unless `None`, the OpenAPI document, its docs page, a liveness check and — given
@@ -170,10 +113,9 @@ def routes(
        2.2 merges the context the caller carried (`merge_http_context`);
        2.3 runs `call_route` on the bus's async threads, with the request's credentials;
        2.4 answers its `(status, body)` as JSON — a 401 with the `challenges`.
-    2.5 A read whose DTO is watched (`entrypoints.domain.watching.Watched`) is watched at
-        `GET <path>/changes` too — its fields in the query string, as `EventSource` sends
-        them: the first call answered as any request when it fails, else Server-Sent Events,
-        the read repeated every `watch_every`, for `watch_lasting` (`_watching`).
+    2.5 The stream of changes at `changes_path`: the topics the reads answer, each opened
+        by its read as the caller, then their notices for `changes_lasting`
+        (`infrastructure.changes`).
     3. The OpenAPI `document` at `openapi_path`, built per request.
     4. The Swagger UI page at `docs_path` — only when there is a document to read.
     5. The liveness check at `health_path` — 200 `ok`, or 503 `unhealthy`.
@@ -238,52 +180,45 @@ def routes(
 
         return answer
 
-    def watching(route: RestRoute) -> Any:
-        """The Starlette endpoint watching one read route."""
+    noticed = changes.noticed_reads((route.bus, route.operation.dto) for route in rest_routes)
+    by_dto = {route.operation.dto: route for route in rest_routes}
 
-        async def watch(request: Request) -> Response:
-            """A watch of this read.
+    async def changes_of(request: Request) -> Response:
+        """A stream of the changes of the topics the request names.
 
-            1. The payload, resumed past `Last-Event-ID` (`watch_from`) — 400 when unreadable.
-            2. The first call, as any request: a failure is answered with its status and
-               headers, never as a stream — `EventSource` does not reconnect to a 401 or 404.
-            Final: the stream from its answer (`_watching`).
-            """
-            try:
-                payload = await payload_of(request, route)
-            except exceptions.InvalidRequest as error:
-                status, body = failure_answer(error)
-                return JSONResponse({"error": body}, status_code=status)
-            dto: Any = route.operation.dto
-            last = request.headers.get("last-event-id")
-            payload = dto.watch_from(payload, last)
-            context = merge_http_context(request.headers) or None
-            credentials = Credentials.from_asgi(request.scope)
-            status, body = await on_async_thread(
-                route.bus, call_route, route, payload, context, credentials
-            )
-            if status != 200:
-                return JSONResponse(
-                    body, status_code=status, headers=headers_of(status, body)
+        1. The topics in the query string (`?topic=…&topic=…`) — 400 for none or too many.
+        2. Each opened by the read that answers it, called as the caller like any request: a
+           refusal answered with its status and headers, never as a stream — `EventSource`
+           does not reconnect to a 401 or 404 —, and a read that answers another topic a 404.
+        Final: their notices as Server-Sent Events (`changes.event_stream`).
+        """
+        context = merge_http_context(request.headers) or None
+        credentials = Credentials.from_asgi(request.scope)
+        try:
+            topics = changes.topics_of(request.query_params.getlist("topic"))
+            opened: list[tuple[str, Any]] = []
+            for topic in topics:
+                bus, dto, payload = changes.read_of(noticed, topic)
+                route = by_dto[dto]
+                status, body = await on_async_thread(
+                    bus, call_route, route, payload, context, credentials
                 )
-            stream = _watching(
-                request,
-                route,
-                payload,
-                body,
-                last,
-                context,
-                credentials,
-                watch_every,
-                watch_lasting,
-            )
-            return StreamingResponse(
-                stream,
-                media_type="text/event-stream",
-                headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
-            )
-
-        return watch
+                if status != 200:
+                    return JSONResponse(
+                        body, status_code=status, headers=headers_of(status, body)
+                    )
+                changes.answered_topic(topic, body)
+                opened.append((topic, bus))
+        except ClientError as error:
+            status, body = failure_answer(error)
+            return JSONResponse({"error": body}, status_code=status)
+        return StreamingResponse(
+            changes.event_stream(
+                changes.watched_by_store(opened), request.is_disconnected, changes_lasting
+            ),
+            media_type="text/event-stream",
+            headers=changes.STREAM_HEADERS,
+        )
 
     served = [
         Route(
@@ -294,16 +229,8 @@ def routes(
         )
         for route in rest_routes
     ]
-    served += [
-        Route(
-            f"{route.path}/changes",
-            watching(route),
-            methods=["GET"],
-            name=f"{route.operation_id}Changes",
-        )
-        for route in rest_routes
-        if route.watched
-    ]
+    if changes_path is not None and noticed:
+        served.append(Route(changes_path, changes_of, methods=["GET"], name="changes"))
     if openapi_path is not None:
 
         async def openapi(request: Request) -> Response:

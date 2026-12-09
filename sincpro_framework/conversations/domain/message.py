@@ -148,6 +148,13 @@ class MessageEvent(MessageContent, DomainEvent):
         default=None, metadata={"label": {"default": "Delivery", "es": "Entrega"}}
     )
 
+    def partition_key(self) -> str:
+        """The conversation, not the message: on a broker, every message of one record's
+        conversation stays in the order it was said (`shop.Order:0192…`)."""
+        if not self.subject_id:
+            return self.entity_id
+        return f"{self.subject_type}:{self.subject_id}"
+
 
 @dataclass(kw_only=True)
 class Message(MessageContent, Entity):

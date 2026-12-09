@@ -247,6 +247,10 @@ route that takes its requests.
 - Each context's client contract is served at `GET /client-contract/<alias>.json` — the alias the
   gateway publishes it under —
   (`app(contract_path=None)` serves none), out of the document.
+- `GET /changes?topic=…` streams the changes of the topics the published reads answer — an
+  interaction's, a record's conversation, the caller's inbox, a read of the project's: each topic
+  opened by its read as the caller, then one Server-Sent Event per change, for `changes_lasting`
+  (five minutes) — see [changes.md](changes.md). `app(changes_path=None)` serves none.
 - `app(files=storage)` serves the files records hold (`StoredFile`): each record answer carries
   their `url`, and `GET /files/{token}` gives the bytes back with the name they were sent with
   (`files_path` moves it) — see `docs/object_storage`, «A record that holds a file». It takes an

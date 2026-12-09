@@ -17,6 +17,7 @@ wire never makes.
 """
 
 from collections.abc import Iterable, Mapping
+from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +33,7 @@ from sincpro_framework.entrypoints.adapters.fastapi.wire import (
 from sincpro_framework.entrypoints.domain.bindings import RestBinding
 from sincpro_framework.entrypoints.domain.layers import Wrapper
 from sincpro_framework.entrypoints.domain.surface import Exposure, Profile, Resolved
+from sincpro_framework.entrypoints.infrastructure.changes import noticed_reads
 from sincpro_framework.entrypoints.infrastructure.http import contract_route
 from sincpro_framework.entrypoints.services.client_contract import contract_of
 from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses, Gateway
@@ -180,6 +182,8 @@ class FastApiGateway(Gateway):
         files: "ObjectStorage | None" = None,
         files_path: str = "/files",
         public_path: str | None = "/media",
+        changes_path: str | None = "/changes",
+        changes_lasting: timedelta = timedelta(minutes=5),
         **fastapi_kwargs: Any,
     ) -> "FastAPI":
         """Every context's router in one FastAPI app, its problem handlers installed, the
@@ -198,6 +202,10 @@ class FastApiGateway(Gateway):
             ObjectStorage(..., public_prefix="public/")
             ->  its public files served for good at `{public_path}/{key}` — or, with
                 `public_base_url`, answered at the CDN's URL
+
+        The stream of changes is served at `changes_path` when a published read answers a
+        topic (`changes_route`): each topic the client names opened by its read as the caller,
+        then their notices for `changes_lasting`, until `EventSource` reconnects.
 
         A `None` path serves nothing there. With `files` — the `ObjectStorage`, with its
         secret, that the records' files are stored in — each record answer writes a file with
@@ -222,6 +230,13 @@ class FastApiGateway(Gateway):
             app.router.routes.append(
                 contract_route(contract_path, partial(contract_of, self))
             )
+        noticed = noticed_reads(
+            (one.operation.bus, one.operation.command) for one in self.surface()
+        )
+        if changes_path is not None and noticed:
+            from sincpro_framework.entrypoints.adapters.fastapi.changes import changes_route
+
+            app.router.routes.append(changes_route(changes_path, noticed, changes_lasting))
         if files is not None:
             from sincpro_framework.entrypoints.adapters.fastapi.files import (
                 FileLinks,

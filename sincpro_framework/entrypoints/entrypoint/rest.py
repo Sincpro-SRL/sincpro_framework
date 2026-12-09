@@ -51,14 +51,16 @@ class RestGateway(Gateway):
         title: str = "sincpro-rest",
         version: str = "1.0.0",
         prefix: str = "",
-        watch_every: timedelta = timedelta(seconds=1),
-        watch_lasting: timedelta = timedelta(minutes=5),
+        changes_path: str | None = "/changes",
+        changes_lasting: timedelta = timedelta(minutes=5),
     ):
         """`prefix` goes before every path — `/api/v1` — so a version is in the URL from day
-        one. A watched read (`<path>/changes`) is called again every `watch_every`, and a
-        stream lasts `watch_lasting` before the client reconnects."""
+        one. The stream of changes of the topics the reads answer is served at
+        `changes_path`, under the prefix — none with `None` —, each stream for
+        `changes_lasting` before the client reconnects and is authorized again."""
         self._prefix = prefix.rstrip("/")
-        self._watch = (watch_every, watch_lasting)
+        self._changes_path = None if changes_path is None else f"{self._prefix}{changes_path}"
+        self._changes_lasting = changes_lasting
         self._overrides: dict[str, str] = {}
         super().__init__(instances, layers, title, version)
 
@@ -92,7 +94,9 @@ class RestGateway(Gateway):
     def openapi(self, servers: Iterable[str] = ()) -> dict[str, Any]:
         """The OpenAPI 3.1 document of `rest_routes()` — what `/openapi.json` serves;
         `servers` are the base URLs a generated client may call."""
-        return openapi_document(self._title, self._version, self.rest_routes(), servers)
+        return openapi_document(
+            self._title, self._version, self.rest_routes(), servers, self._changes_path
+        )
 
     def challenges(self, refusal: Unauthenticated | None = None) -> list[str]:
         """The `WWW-Authenticate` challenges a 401 carries — one per provider of the guarded
@@ -143,7 +147,8 @@ class RestGateway(Gateway):
             health_path,
             self.readiness.answer,
             ready_path,
-            *self._watch,
+            self._changes_path,
+            self._changes_lasting,
         )
 
     def app(

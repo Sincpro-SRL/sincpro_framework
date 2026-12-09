@@ -1,6 +1,6 @@
 """`FastStreamQueue`: `publish(event)` onto any FastStream broker — Kafka, RabbitMQ, Redis, NATS.
 
-    queue = FastStreamQueue(KafkaBroker("kafka:9092"), options_of=keyed_by_entity).start()
+    queue = FastStreamQueue(KafkaBroker("kafka:9092"), options_of=keyed_by_partition).start()
     Publisher(queue).publish(RunFailed(...))           # synchronous code: the queue's own loop
     await AsyncPublisher(queue).publish(RunFailed(...))  # async code
 
@@ -48,9 +48,11 @@ def by_event_name(message: Any) -> str:
     return name
 
 
-def keyed_by_entity(event: DomainEvent) -> dict[str, Any]:
-    """Kafka: the event's entity as the message key, so one entity's events stay in order."""
-    return {"key": event.entity_id.encode()} if event.entity_id else {}
+def keyed_by_partition(event: DomainEvent) -> dict[str, Any]:
+    """Kafka: the event's `partition_key` as the message key — its entity, or what the event
+    belongs to (a message's conversation) — so those events stay in order."""
+    key = event.partition_key()
+    return {"key": key.encode()} if key else {}
 
 
 def as_json(message: Any) -> str:
@@ -86,7 +88,7 @@ class FastStreamQueue:
         default; `source` is this service in the envelope; `serializer` writes the body — a
         `DomainEvent`'s or a `DataTransferObject`'s JSON by default.
 
-            FastStreamQueue(KafkaBroker("localhost:9092"), options_of=keyed_by_entity,
+            FastStreamQueue(KafkaBroker("localhost:9092"), options_of=keyed_by_partition,
                             source="billing")
                 ->  InvoicePaid on topic "billing.InvoicePaid", keyed by its entity
             FastStreamQueue(broker, channel_of=lambda event: "billing-events")

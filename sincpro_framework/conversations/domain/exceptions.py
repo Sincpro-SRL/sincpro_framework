@@ -2,7 +2,7 @@
 file of the package reads them from.
 """
 
-from sincpro_framework.ddd.exceptions import AggregateNotFound, InvalidValue
+from sincpro_framework.ddd.exceptions import AggregateNotFound, InvalidValue, StaleAggregate
 from sincpro_framework.exceptions import ClientError, FailureKind, ProgrammingError
 
 

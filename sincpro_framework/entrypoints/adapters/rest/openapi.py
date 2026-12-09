@@ -9,12 +9,14 @@ and each operation says what it requires as `x-sincpro-requires` — the declara
 """
 
 import copy
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from sincpro_framework.auth import OPEN, AccessControl, DeclarationKind
+from sincpro_framework.data_layer.store import ChangeNotice
 from sincpro_framework.ddd.metamodel import contract_of
 from sincpro_framework.entrypoints.adapters.rest.routing import RestRoute, is_plain
+from sincpro_framework.entrypoints.infrastructure import changes
 from sincpro_framework.introspection.entity_tags import only_reads, role_of
 from sincpro_framework.sincpro_abstractions import DryRunnable
 from sincpro_framework.sincpro_logger import logger
@@ -308,30 +310,48 @@ def _operation(route: RestRoute, method: str, components: _Components) -> dict[s
     return described
 
 
-def _watch_operation(route: RestRoute, components: _Components) -> dict[str, Any]:
-    """The OpenAPI operation of a watched read at `GET <path>/changes`: the read's own, its
-    fields in the query string, answered as Server-Sent Events — each `change` the read's
-    answer or an entry of it, an `error` the problem that ended the watch; `Last-Event-ID`
-    resumes it."""
-    described = _operation(route, "GET", components)
-    answered = described["responses"]["200"]["content"]["application/json"]["schema"]
-    described["operationId"] = f"{route.operation_id}_changes"
-    described["summary"] = f"Watch: {described['summary']}"
-    described["responses"]["200"] = {
-        "description": "Server-Sent Events: `change` with what is new, `error` with a problem",
-        "content": {"text/event-stream": {"itemSchema": answered}},
-    }
-    described["parameters"] = [
-        *described.get("parameters", []),
-        {
-            "name": "Last-Event-ID",
-            "in": "header",
-            "required": False,
-            "schema": {"type": "string"},
+def _changes_operation(routes: Sequence[RestRoute]) -> dict[str, Any] | None:
+    """The OpenAPI operation of the stream of changes: the topics a client names, answered as
+    Server-Sent Events — each `notice` a topic and its position. `x-sincpro-topics` lists what
+    each read's topics start with and the read that opens them; none when no read answers a
+    topic."""
+    by_dto = {route.operation.dto: route for route in routes}
+    noticed = changes.noticed_reads((route.bus, route.operation.dto) for route in routes)
+    if not noticed:
+        return None
+    return {
+        "operationId": "changes",
+        "summary": "Stream the changes of the topics the reads answer",
+        "parameters": [
+            {
+                "name": "topic",
+                "in": "query",
+                "required": True,
+                "style": "form",
+                "explode": True,
+                "schema": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": changes.TOPICS_MAX,
+                },
+            }
+        ],
+        "responses": {
+            "200": {
+                "description": "Server-Sent Events: `notice`, a topic and where it stands",
+                "content": {
+                    "text/event-stream": {
+                        "itemSchema": ChangeNotice.model_json_schema(),
+                    }
+                },
+            },
+            "404": {"description": "A topic no read answers, or one the caller's does not"},
         },
-    ]
-    described["x-sincpro-watch"] = True
-    return described
+        "x-sincpro-topics": [
+            {"topic": f"{start}{{key}}", "read": by_dto[dto].operation_id}
+            for start, _, dto in noticed
+        ],
+    }
 
 
 def openapi_document(
@@ -339,6 +359,7 @@ def openapi_document(
     version: str,
     routes: Iterable[RestRoute],
     servers: Iterable[str] = (),
+    changes_path: str | None = "/changes",
 ) -> dict[str, Any]:
     """The OpenAPI 3.1 document of `routes` — what `RestGateway.openapi()` answers.
 
@@ -347,8 +368,8 @@ def openapi_document(
              "components": {"schemas": {...}, "securitySchemes": {...}},
              "servers": [{"url": "https://api.acme.bo"}]}
 
-    1. One path item per route, one operation per method it answers — and a watched read's
-       `<path>/changes` (`_watch_operation`).
+    1. One path item per route, one operation per method it answers — and, at
+       `changes_path`, the stream of changes of the topics they answer (`_changes_operation`).
     2. The providers of every guarded bus as `securitySchemes`, once each.
     3. Final: the document, its models under `components/schemas`.
     """
@@ -360,13 +381,14 @@ def openapi_document(
         item = paths.setdefault(route.path, {})
         for method in route.methods:
             item[method.lower()] = _operation(route, method, components)
-        if route.watched:
-            paths[f"{route.path}/changes"] = {"get": _watch_operation(route, components)}
         access = AccessControl.of(route.bus)
         for provider in access.providers if access else ():
             scheme = provider.security_scheme()
             if scheme is not None:
                 schemes.setdefault(provider.name, scheme)
+    streamed = _changes_operation(listed) if changes_path is not None else None
+    if streamed is not None:
+        paths[str(changes_path)] = {"get": streamed}
     document: dict[str, Any] = {
         "openapi": OPENAPI_VERSION,
         "info": {"title": title, "version": version},

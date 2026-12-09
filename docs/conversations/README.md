@@ -75,6 +75,12 @@ one application: a mapped class's subclass is mapped as its extension.
 `subject_type` is `bounded_context.Entity` (`sales.Order`), so one shared table never mixes two
 contexts' `Order`.
 
+**Which to choose — one pair per deployment, unless a context lives apart.** Several contexts in
+one service and one database share one pair: a treasury inbox, «Por responder» across sales and
+billing, a person's list of conversations are each one indexed read. A context that runs as its
+own service, on its own database, keeps its own pair — its messages are its own as its records
+are. A message class of a context's own (its own fields) needs its own pair.
+
 ## 2. The use cases
 
 The DTO bases, one Feature. Which classes are read is what the responses name — nothing else is
@@ -125,6 +131,15 @@ A deleted message is answered with its content left out; restored, it says what 
 redacted one is erased for good: its content, its files (handed to `discard_attachments`), and
 the content of its revisions.
 
+Two people who react at once both count: a reaction is the caller's own, so a save that finds a
+newer version of the message reads it again and reacts over it — no conflict reaches either.
+
+**Limits.** A message holds at most `body_max` characters (100 000), `files_max` files (20),
+`blocks_max` cards and `mentions_max` mentions; a message class of the project's says its own
+(`class SalesMessage(Message): body_max = 5000`). The contract publishes them on what a post and
+an edit take — `maxLength`, `maxItems` —, so a client checks before it sends; past them, the post
+is refused with the field named.
+
 ### The timeline
 
 ```python
@@ -152,14 +167,25 @@ table) and 5,000 events of its own, pages of 50 walked by their cursor:
 The same for a reader who does not see notes; the first call of a process adds its warm-up.
 
 **What is new.** `after=` answers what is newer than an id the screen shows, oldest first — a
-screen that refreshes asks only for what it lacks. **Live:** over REST the timeline is watched
-at `GET /sales/query-order-timeline/changes?id=…` — Server-Sent Events, one `change` per new entry,
-read as the caller, resumed after a reconnect by `Last-Event-ID`:
+screen that refreshes asks only for what it lacks. **Live:** a timeline answers its `topic`
+(`conversation:sales.Order:<id>`) and the `position` it stood at when read; `ConversationEvents`
+tells the topic each message event it handles, and the caller's inbox (`inbox:sales:<user>`)
+each notification it makes. A screen listens on both with one stream and reads `after` the
+newest entry it shows when a notice says another position:
 
 ```ts
-const live = new EventSource(`/sales/query-order-timeline/changes?id=${orderId}`);
-live.addEventListener("change", (e) => append(JSON.parse(e.data)));
+const live = new EventSource(
+  `/changes?topic=${encodeURIComponent(page.topic)}&topic=${encodeURIComponent(inbox.topic)}`,
+);
+live.addEventListener("notice", (e) => {
+  const { topic, position } = JSON.parse(e.data);
+  if (topic === page.topic && position !== page.position) readAfter(newest);
+  if (topic === inbox.topic && position !== inbox.position) readInbox();
+});
 ```
+
+Each topic is opened by its read as the caller — a record the caller cannot read, another
+person's inbox: 404 ([a stream of changes](../entrypoints/changes.md)).
 
 ## 3. What the project decides
 
@@ -174,7 +200,13 @@ Each is a method of `EntityConversation` to override:
 | `discard_attachments(files, dto)` | nothing — called for a post not stored, files an edit leaves out, a redaction |
 
 Refusals are `MessageRefused` (403) and `MessageNotFound` (404) — a note the caller does not read
-is not found, not refused.
+is not found, not refused —, told in the caller's language (`lang`, else `Accept-Language`;
+English and Spanish).
+
+`conversations.find_problems(bus)`, at startup, names what will hurt: a conversation whose `may`
+is the framework's (whoever reads the record writes and reads its internal notes), conversations
+with no `ConversationEvents` (nobody followed, nobody told, no stream hears a change), a class the
+conversations keep that the repository does not read (a table not mapped).
 
 ## 4. Event-driven: followers, notifications, channels
 
@@ -274,6 +306,10 @@ that dies between the commit and the hand-off leaves rows with no stamp:
 oldest first, younger than `older_than` left alone. The subscriber is ready for it: a
 notification is one per recipient and event, a summary takes an event once.
 
+**In the order it was said.** A message event's `partition_key()` is its conversation
+(`sales.Order:0192…`), not the message: Kafka's key (`keyed_by_partition`) and a FIFO SQS
+queue's group keep every message of one record in order, and spread records across partitions.
+
 ## Why it is built this way
 
 **Separate tables, because a message is an entity.** In the record's event table, a message would
@@ -293,9 +329,9 @@ what.
 once per post, by the project's rule, and stored: a list of a thousand waiting records is one
 indexed read, never a scan of their messages.
 
-**Live by reading, not by a broker.** A watched timeline repeats its keyset read past the last
-entry told: every replica reads the same tables, and a stream shows exactly what the timeline
-would.
+**Live by a notice, then a read.** What changed is told — a topic and a position, after the
+message committed —, never sent: the screen reads `after` what it shows, through the timeline, as
+the caller. Every replica that shares the context's store hears it.
 
 **Telling is downstream.** Notifications, subscriptions and channels react to the messages'
 events. A broker that is down, a provider that fails, a follower with no email: none of them

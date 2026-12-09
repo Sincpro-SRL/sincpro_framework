@@ -1,0 +1,92 @@
+"""What the conversations a bus registered leave that will hurt — read at startup, one sentence
+each.
+
+    find_problems(shop)
+    ->  ["shop.OrderConversation does not override may: whoever reads an order writes and reads
+          its internal notes", …]
+"""
+
+from typing import TYPE_CHECKING
+
+from sincpro_framework.conversations.entrypoint.entity_conversation import (
+    EntityConversation,
+    ResponseTimeline,
+    Timeline,
+    generic_arguments,
+)
+from sincpro_framework.conversations.entrypoint.notifications import (
+    ConversationEvents,
+    NotificationInbox,
+)
+from sincpro_framework.conversations.entrypoint.summaries import ConversationListing
+from sincpro_framework.ddd import IRepository
+from sincpro_framework.ddd.criteria import CountMode, Criteria, Pagination
+from sincpro_framework.ddd.reads.reads import declared_by
+
+if TYPE_CHECKING:
+    from sincpro_framework.use_bus import UseFramework
+
+
+def _stored(bus: "UseFramework") -> list[type]:
+    """Every class the conversations of `bus` read and write in its repository: each timeline's
+    message class, and what the events, the inbox and the listing keep."""
+    found: list[type] = []
+    for dto, handler in bus.feature_handlers().items():
+        held: list[type | None] = []
+        if issubclass(handler, EntityConversation) and issubclass(dto, Timeline):
+            held.append(generic_arguments(declared_by(dto)[1], ResponseTimeline)[0])
+        if issubclass(handler, ConversationEvents):
+            held += [
+                handler.subscription_class,
+                handler.notification_class,
+                handler.summary_class,
+            ]
+        if issubclass(handler, NotificationInbox):
+            held.append(handler.notification_class)
+        if issubclass(handler, ConversationListing):
+            held += [handler.summary_class, handler.subscription_class]
+        found += [one for one in held if isinstance(one, type) and one not in found]
+    return found
+
+
+def find_problems(bus: "UseFramework") -> list[str]:
+    """What the conversations `bus` registered leave that will hurt, one sentence each.
+
+    - A conversation whose `may` is the framework's: whoever reads the record writes and reads
+      its internal notes.
+    - Conversations and no `ConversationEvents`: nobody follows them, nobody is told, nothing
+      is summed up, and a screen streaming one is never told it changed.
+    - A class the conversations keep that the repository does not read — a table not mapped:
+      the first call that needs it fails.
+    """
+    problems: list[str] = []
+    handlers = set(bus.feature_handlers().values())
+    conversations = sorted(
+        (one for one in handlers if issubclass(one, EntityConversation)),
+        key=lambda one: one.__name__,
+    )
+    for conversation in conversations:
+        if conversation.may is EntityConversation.may:
+            problems.append(
+                f"{bus.name}.{conversation.__name__} does not override may: whoever reads the "
+                "record writes and reads its internal notes"
+            )
+    if conversations and not any(issubclass(one, ConversationEvents) for one in handlers):
+        problems.append(
+            f"{bus.name} holds conversations and registers no ConversationEvents: nobody "
+            "follows them, nobody is told, and a screen streaming one never hears it changed"
+        )
+    repository = bus.dynamic_dep_registry.get("repository")
+    if not isinstance(repository, IRepository):
+        return problems
+    for kind in _stored(bus):
+        try:
+            repository.search(
+                kind, Criteria(pagination=Pagination(limit=1), count=CountMode.NONE)
+            )
+        except Exception as error:
+            problems.append(
+                f"{bus.name} keeps {kind.__name__} in its repository, which does not read it "
+                f"— map its table: {type(error).__name__}: {error}"
+            )
+    return problems

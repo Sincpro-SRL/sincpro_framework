@@ -15,6 +15,7 @@ key-value section (`key_value_store()`), merged atomically, never through the co
 which carries one level of simple values, as a header does.
 """
 
+import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -28,9 +29,10 @@ from sincpro_framework.context import (
     Entry,
     Owner,
 )
-from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store import ChangeNotices, KeyValueStore
 from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.interactions.domain.calls import ClientPresent
+from sincpro_framework.interactions.domain.calls import OWNER_MARK, ClientPresent
+from sincpro_framework.sincpro_logger import logger
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,24 @@ class InteractionEntries:
         self.presence_folder = (
             f"{ContextKey.INTERACTION_PRESENCE}:{self.owner}:{quote(name, safe='')}"
         )
+        self.notices = ChangeNotices(store.key_value_store())
+
+    def topic(self, interaction_id: str) -> str:
+        """What the changes of one interaction are told on: its class, its owner's mark and its
+        id (`interaction:sales.BuyTicket:9f2c…:T-9`). The mark is a digest of the owner, never
+        the owner: two tenants that share an id (`dues-2026-12`) never hear each other, and a
+        notice never says whose it is."""
+        mark = hashlib.sha256(self.owner.encode()).hexdigest()[:OWNER_MARK]
+        return f"interaction:{self.name}:{mark}:{interaction_id}"
+
+    def notify(self, interaction_id: str, position: str) -> None:
+        """The interaction stands at `position` now — its version, empty once dropped. What was
+        stored stays stored when the notice cannot be told: a client streaming it reads the
+        position again."""
+        try:
+            self.notices.notify(self.topic(interaction_id), position)
+        except Exception as error:
+            logger.warning(f"{self.name} {interaction_id}: its change was not told: {error}")
 
     def key(self, interaction_id: str) -> str:
         """The entry of one interaction. Its id is the last segment, so a listing finds it."""
@@ -195,11 +215,13 @@ class InteractionEntries:
             },
             expected,
         )
+        self.notify(interaction_id, str(entry.version))
         return entry.version
 
     def delete(self, interaction_id: str) -> None:
-        """The entry is gone. A second delete is not an error."""
+        """The entry is gone, and told so. A second delete is not an error."""
         self.store.delete_entry(self.key(interaction_id))
+        self.notify(interaction_id, "")
 
     def stored(self) -> list[tuple[str, StoredInteraction]]:
         """Every interaction of this owner, with its id, the most recently written first. One

@@ -10,9 +10,12 @@ InteractionWrite    one write `history` answers
 """
 
 from datetime import datetime
-from typing import Any, Generic, TypeVar
+from typing import ClassVar, Generic, TypeVar
 
 from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
+
+OWNER_MARK = 16
+"""How many hexadecimal digits of its owner's digest an interaction's topic carries."""
 
 StateT = TypeVar("StateT", bound=DataTransferObject)
 ResultT = TypeVar("ResultT")
@@ -41,21 +44,24 @@ class InteractionQuery(ReadOnly):
 
 
 class InteractionRead(InteractionQuery):
-    """The generated `read`: the state every client sees now. Watched on the REST wire
-    (`GET …-read/changes?id=…`): one event per version stored, the first one the state as it
-    is when the watch opens."""
+    """The generated `read`: the state every client sees now — read again when the topic its
+    answer names is told a change (`ChangeNotice`)."""
+
+    interaction: ClassVar[str] = ""
+    """The class it reads, as its topic names it (`BuyTicket`) — set when the class is
+    declared."""
 
     @classmethod
-    def watch_from(cls, payload: dict[str, Any], last_event_id: str | None) -> dict[str, Any]:
-        """The same read: a version the client already has is not told again."""
-        return payload
+    def notice_topic(cls, bounded_context: str, key: str) -> str:
+        """The topic `key` ends — its owner's mark and its id: what its writes notify, and what
+        a stream opened on this read listens to."""
+        return f"interaction:{bounded_context}.{cls.interaction}:{key}"
 
     @classmethod
-    def watched(
-        cls, payload: dict[str, Any], answer: dict[str, Any]
-    ) -> tuple[list[tuple[str, Any]], dict[str, Any]]:
-        """The answer as one event, its version the event's id."""
-        return [(str(answer["version"]), answer)], payload
+    def notice_payload(cls, key: str) -> dict[str, str]:
+        """The read that opens the topic `key` ends: its id, past the owner's mark. The read
+        answers the caller's own topic, so a mark not theirs is not found."""
+        return {"id": key[OWNER_MARK + 1 :]}
 
 
 class HeartbeatCall(InteractionCommand):
@@ -77,6 +83,9 @@ class InteractionAnswer(DataTransferObject, Generic[StateT, ResultT]):
 
     id: str
     version: int
+    topic: str = ""
+    """What its changes are told on (`interaction:sales.BuyTicket:<owner mark>:<id>`): a client streaming it
+    reads again when the version it holds is no longer the topic's position."""
     state: StateT
     result: ResultT | None = None
     released: bool = False

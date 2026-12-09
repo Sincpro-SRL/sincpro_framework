@@ -10,6 +10,7 @@ publish that catalog over a transport without the domain learning about the tran
 | [Entity tags](entity-tags.md) | `@entity_tags(Issue, Project)`: the entities a use case concerns, a category every wire adds to its tags and every reader of the catalog groups by — nothing runs differently |
 | [Liveness and readiness](readiness.md) | `/healthz` and `/readyz` on every wire: checks a service registers by name — a binary, a key, a store — each bounded in time, a failing one answered 503 naming it |
 | [REST on FastAPI](fastapi.md) | `FastApiGateway`, the REST host: `@rest...` on the existing handlers, one `app.py`, RFC 9457 problems, hand-written routes through `bus_call`, files as base64 |
+| [A stream of changes](changes.md) | `GET /changes?topic=…` on both REST hosts: the application tells a `ChangeNotice` where the context is saved, the wire opens each topic by its read as the caller and carries the notices, the client reads again — any replica |
 | [REST (Starlette, frozen)](rest.md) | `RestGateway`: the minimal host older services use; no new features |
 | [JSON-RPC 2.0](rpc.md) | `entrypoint_rpc`: one or more instances as JSON-RPC methods, discovery through OpenRPC 1.4 |
 | [gRPC](grpc.md) | `entrypoint_grpc`: the same catalog as unary gRPC services over `google.protobuf.Struct`, reflection for discovery |

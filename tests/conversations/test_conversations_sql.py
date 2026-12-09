@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from sqlalchemy import Column, Text, event
+from sqlalchemy import Column, MetaData, Text, event
 from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework
@@ -67,6 +67,7 @@ from sincpro_framework.data_layer.orm import (
 from sincpro_framework.ddd import DomainEvent, Entity
 from sincpro_framework.ddd.criteria import Condition, Criteria, Sort
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
+from sincpro_framework.ddd.events import DeliverableEventMixin
 from sincpro_framework.ddd.repositories.publication import PublishOnCommit
 from sincpro_framework.ddd.stored_file import StoredFile
 from tests.data_layer.orm.engines import ENGINES, fresh
@@ -81,6 +82,11 @@ class ShopEvent(DomainEvent):
 class OrderPaid(ShopEvent):
     name = "tests.conversations.shop.v1.order_paid"
     amount: int = 0
+
+
+@dataclass(kw_only=True)
+class Shipped(DeliverableEventMixin, ShopEvent):
+    name = "tests.conversations.shop.v1.shipped"
 
 
 @dataclass
@@ -627,12 +633,6 @@ def test_a_class_whose_events_carry_a_reference_keeps_what_it_says_in_its_row(re
 def test_redeliver_hands_on_again_what_never_got_its_delivery_stamp(repository):
     from datetime import timedelta
 
-    from sincpro_framework.ddd.events import DeliverableEventMixin
-
-    @dataclass(kw_only=True)
-    class Shipped(DeliverableEventMixin, ShopEvent):
-        name = "tests.conversations.shop.v1.shipped"
-
     sent: list[str] = []
 
     class Rabbit:
@@ -649,11 +649,14 @@ def test_redeliver_hands_on_again_what_never_got_its_delivery_stamp(repository):
     assert sent == [lost.id]
 
 
-def test_a_screen_watches_a_record_s_conversation_and_hears_what_is_posted(tmp_path):
-    """Over the REST wire: the stream is served on other threads, so the database is a file —
-    an in-memory SQLite is one per connection. What the screen already shows is not told
-    again; on an empty conversation, the first post is."""
+def test_a_screen_streams_a_conversation_and_its_inbox_and_reads_again_when_told(tmp_path):
+    """Over the REST wire: one stream, two topics the customer's own reads answered — the
+    record's conversation and their inbox. When the staff answers and its event is delivered,
+    both are told; the screen reads `after` what it shows and finds the answer. The stream is
+    served on other threads, so the database is a file — an in-memory SQLite is one per
+    connection."""
     pytest.importorskip("fastapi")
+    import json
     import threading
     import time
     from datetime import timedelta
@@ -664,36 +667,144 @@ def test_a_screen_watches_a_record_s_conversation_and_hears_what_is_posted(tmp_p
 
     repository = Repository(fresh(f"sqlite:///{tmp_path / 'shop.db'}", metadata))
     bus = a_shop(repository)
-    order, empty = Order(number="O-1"), Order(number="O-2")
+    order = Order(number="O-1")
     repository.save(order)
-    repository.save(empty)
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
-    gateway = RestGateway(
-        {"shop": bus},
-        watch_every=timedelta(milliseconds=20),
-        watch_lasting=timedelta(milliseconds=600),
-    )
+    asked = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
+    _delivered(bus, repository)
+    shown = _call(bus, CUSTOMER, QueryOrderTimeline(id=order.id, include_events=False))
+    inbox = _call(bus, CUSTOMER, QueryMyInbox())
+    assert shown.topic == f"conversation:shop.Order:{order.id}"
+    assert inbox.topic == "inbox:shop:luis"
+    gateway = RestGateway({"shop": bus}, changes_lasting=timedelta(milliseconds=800))
     http = TestClient(gateway.app())
-    staff = {"baggage": "user_id=ana,staff=true"}
+    customer = {"baggage": "user_id=luis"}
 
-    def heard_while(record: Order, body: str) -> list[str]:
-        def answering() -> None:
-            time.sleep(0.2)
-            _call(bus, STAFF, CommandPostOrderMessage(id=record.id, body=body))
+    def answering() -> None:
+        time.sleep(0.2)
+        seen = repository.fetch_all(ShopMessageEvent, Criteria(order=Sort.parse("id")))
+        _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="Yes"))
+        _delivered(bus, repository, seen[-1].id)
 
-        writer = threading.Thread(target=answering)
-        writer.start()
-        with http.stream(
-            "GET",
-            f"/shop/query-order-timeline/changes?id={record.id}&include_events=false",
-            headers=staff,
-        ) as stream:
-            lines = list(stream.iter_lines())
-        writer.join()
-        return [line for line in lines if line.startswith("data: ")]
+    writer = threading.Thread(target=answering)
+    writer.start()
+    with http.stream(
+        "GET", "/changes", params={"topic": [shown.topic, inbox.topic]}, headers=customer
+    ) as stream:
+        told = [
+            json.loads(line[len("data: ") :])
+            for line in stream.iter_lines()
+            if line.startswith("data: ")
+        ]
+    writer.join()
 
-    told = heard_while(order, "Yes")
-    first_ever = heard_while(empty, "Hello")
+    first, then = told[:2], told[2:]
+    assert first == [
+        {"topic": shown.topic, "position": shown.position},
+        {"topic": inbox.topic, "position": inbox.position},
+    ]
+    assert sorted(one["topic"] for one in then) == sorted([shown.topic, inbox.topic])
+    new = _call(
+        bus, CUSTOMER, QueryOrderTimeline(id=order.id, include_events=False, after=asked.id)
+    )
+    assert [one.message.body for one in new.entries] == ["Yes"]
+    stranger = http.get("/changes", params={"topic": "inbox:shop:ana"}, headers=customer)
+    assert stranger.status_code == 404
 
-    assert len(told) == 1 and '"body": "Yes"' in told[0]
-    assert len(first_ever) == 1 and '"body": "Hello"' in first_ever[0]
+
+def test_two_people_who_react_at_once_both_count(repository):
+    """Luis read the message before Ana reacted: his save finds a newer version, reads it
+    again and reacts over it — no conflict reaches either of them."""
+    from sincpro_framework.conversations.services import changing
+
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+    posted = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid")).message
+    stale = repository.fetch_all(ShopMessage, Criteria())[0]
+    _call(
+        bus,
+        STAFF,
+        CommandReactToOrderMessage(id=order.id, message_id=posted.id, emoji="👍"),
+    )
+
+    reread: list[int] = []
+
+    def again() -> ShopMessage:
+        reread.append(1)
+        return repository.fetch_all(ShopMessage, Criteria())[0]
+
+    saved = changing.react(
+        repository, stale, "🎉", "luis", False, lambda action, message: True, again
+    )
+
+    stored = repository.fetch_all(ShopMessage, Criteria())[0]
+    assert sorted((one.emoji, tuple(one.by)) for one in saved.reactions) == [
+        ("🎉", ("luis",)),
+        ("👍", ("ana",)),
+    ]
+    assert stored.reactions == saved.reactions
+    assert reread == [1]
+
+
+def test_what_a_post_takes_publishes_the_limits_of_its_message():
+    """A client reads the message class's limits in the contract and checks before it sends."""
+    properties = CommandPostOrderMessage.model_json_schema()["properties"]
+
+    assert properties["body"]["maxLength"] == ShopMessage.body_max
+    assert properties["files"]["maxItems"] == ShopMessage.files_max
+    assert CommandEditOrderMessage.model_json_schema()["properties"]["body"]["maxLength"] == (
+        ShopMessage.body_max
+    )
+
+
+def test_a_refusal_is_told_in_the_caller_s_language(repository):
+    from sincpro_framework.conversations.domain.exceptions import MessageRefused
+
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+
+    with pytest.raises(MessageRefused, match="No puedes escribir notas internas aquí."):
+        _call(
+            bus,
+            {**CUSTOMER, "lang": "es-BO"},
+            CommandPostOrderMessage(id=order.id, body="Ojo", internal=True),
+        )
+    with pytest.raises(MessageRefused, match="You may not write internal notes here."):
+        _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Hey", internal=True))
+
+
+def test_find_problems_names_what_a_conversation_leaves_open(repository):
+    from sincpro_framework.conversations import find_problems
+
+    assert find_problems(a_shop(repository)) == []
+
+    bus = UseFramework("talk", log_after_execution=False)
+    bus.add_dependency("repository", Repository(fresh("sqlite://", MetaData())))
+
+    @bus.feature([QueryOrderTimeline])
+    class Open(EntityConversation[Order]):
+        pass
+
+    found = find_problems(bus)
+    assert found[0] == (
+        "talk.Open does not override may: whoever reads the record writes and reads its "
+        "internal notes"
+    )
+    assert found[1].startswith("talk holds conversations and registers no ConversationEvents")
+    assert found[2].startswith(
+        "talk keeps ShopMessage in its repository, which does not read it"
+    )
+
+
+def test_a_message_s_events_keep_their_conversation_s_order_on_a_broker():
+    """Kafka's key and a FIFO queue's group are the conversation, not the message: every
+    message of one record is read in the order it was said."""
+    from sincpro_framework.event_driven.adapters.aws.attributes import fifo_fields
+    from sincpro_framework.event_driven.adapters.faststream import keyed_by_partition
+
+    event = ShopMessageEvent(entity_id="m-1", subject_type="shop.Order", subject_id="o-1")
+
+    assert keyed_by_partition(event) == {"key": b"shop.Order:o-1"}
+    assert fifo_fields("talk.fifo", event)["MessageGroupId"] == "shop.Order:o-1"
+    assert OrderPaid(entity_id="o-1").partition_key() == "o-1"

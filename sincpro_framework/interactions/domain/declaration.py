@@ -265,6 +265,8 @@ def _steps(cls: type, base: type, state: type) -> dict[type, InteractionMethod]:
                 cls,
                 f"{cls.__name__}'s {member}.",
             )
+            if kind is MethodKind.READ:
+                dto.interaction = cls.__name__
             planned.append((member, kind, dto, result, None))
     for member, kind, dto, result, method in planned:
         if dto in steps:

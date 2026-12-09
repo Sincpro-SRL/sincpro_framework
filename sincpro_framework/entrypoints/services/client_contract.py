@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from sincpro_framework import exceptions
-from sincpro_framework.common.naming import local_name
+from sincpro_framework.common.naming import local_name, registered_name
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.domain.surface import ManifestEntry
 from sincpro_framework.entrypoints.services.gateway import Gateway
@@ -97,8 +97,9 @@ def client_contracts(
     2. Per context, the metamodel of what the gateways expose (`metamodel_of`): what a client
        calls, each model as its contract, what they share written once — and, asked for, the
        domain events of the whole bus.
-    3. Each operation with its deprecation (`_deprecation`); each wire's bindings, of the
-       operations in the contract, by the same identity (`_binding`).
+    3. Each operation with its deprecation (`_deprecation`) — and a read whose changes are
+       told on a topic, with the topic's start (`notice_topic`, `{key}` its last part) —; each
+       wire's bindings, of the operations in the contract, by the same identity (`_binding`).
     Final: the document — the bounded context's own name and its alias, its events only when
     asked —, `version` the fingerprint of all of it.
     """
@@ -116,6 +117,14 @@ def client_contracts(
                     f"another: an alias names one bounded context in a client contract"
                 )
             published.setdefault(entry.context, []).append((entry, addresses[entry.command]))
+    topics = {
+        registered_name(one.operation.command, one.operation.bus.name): (
+            f"{one.operation.command.notice_topic(one.operation.bus.name, '')}{{key}}"
+        )
+        for gateway in listed
+        for one in gateway.surface()
+        if hasattr(one.operation.command, "notice_topic")
+    }
     contracts: dict[str, dict[str, Any]] = {}
     for alias in sorted(published):
         lines, bounded_context = published[alias], buses[alias].name
@@ -129,6 +138,8 @@ def client_contracts(
             operation.update(
                 _deprecation(entry for entry, _ in lines if entry.command == identity)
             )
+            if identity in topics:
+                operation["notice_topic"] = topics[identity]
         bindings: dict[str, dict[str, Any]] = {}
         for entry, address in lines:
             if entry.command in operations:

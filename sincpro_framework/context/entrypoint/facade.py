@@ -43,7 +43,7 @@ from sincpro_framework.context.services.drafts import Drafts
 from sincpro_framework.context.services.executions import current_execution
 from sincpro_framework.context.services.nodes import entered_child, shared
 from sincpro_framework.context.services.sessions import DEFAULT_IDLE_FOR, Sessions
-from sincpro_framework.data_layer.store import Leases
+from sincpro_framework.data_layer.store import ChangeNotices, Leases
 from sincpro_framework.sincpro_logger import logger
 
 
@@ -451,6 +451,16 @@ class Context(dict[Any, Any]):
         """The leases saved where the context is saved — a name held by one owner at a time, by
         every replica that shares the store."""
         return self.store_in_use(store).leases()
+
+    def notices(self, store: ContextStore | None = None) -> ChangeNotices:
+        """Where each topic stands, saved where the context is saved — what a write tells
+        after it stored, and a client waiting for changes reads, on every replica that shares
+        the store.
+
+            use_context().notices().notify("balance:billing:C-1", "10")
+            use_context().notices().positions(["balance:billing:C-1"])
+        """
+        return ChangeNotices(self.store_in_use(store).key_value_store())
 
     def sessions(
         self,

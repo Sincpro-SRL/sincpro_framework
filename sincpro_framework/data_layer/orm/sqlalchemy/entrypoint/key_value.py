@@ -12,16 +12,17 @@ whose row count says who won, retried when another writer moved first. A row pas
 until `sweep_expired` — a cron's — deletes it.
 """
 
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
-from sqlalchemy import Table, delete, select, update
+from sqlalchemy import Table, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store import ChangeNotice, Heard, KeyValueStore, Listeners
 
 ATTEMPTS = 64
 
@@ -39,6 +40,9 @@ class DatabaseKeyValue(KeyValueStore):
         self.database = database
         self.table = table
         self.now = now
+        self.channel = f"{ChangeNotice.NAMESPACE}_{table.name}".lower()[:63]
+        """The Postgres channel the table's notices are announced on — one per table."""
+        self._listeners = Listeners(self._hearing, f"{table.name}-notices")
 
     def _moment(self) -> datetime:
         """Now, as the table stores it: UTC with no zone, alike on every engine."""
@@ -213,3 +217,39 @@ class DatabaseKeyValue(KeyValueStore):
     def shared(self) -> bool:
         """Always: every replica reads the same database."""
         return True
+
+    def _announcing(self) -> bool:
+        """Only Postgres announces: other engines' positions are read again."""
+        return self.database.engine.dialect.name == "postgresql"
+
+    def _hearing(self, tell: Heard, stopped: threading.Event) -> None:
+        """A connection of its own, out of the pool, `LISTEN`ing on the table's channel —
+        asked at least every second whether to stop.
+
+        Context: psycopg's `notifies` waits on the socket; the connection is detached so it is
+        closed, never handed back to the pool still listening."""
+        raw = self.database.engine.raw_connection()
+        connection: Any = raw.driver_connection
+        raw.detach()
+        try:
+            connection.autocommit = True
+            connection.execute(f'LISTEN "{self.channel}"')
+            while not stopped.is_set():
+                for notice in connection.notifies(timeout=1.0, stop_after=1):
+                    tell(notice.payload)
+        finally:
+            connection.close()
+
+    def announce(self, topic: str) -> None:
+        """One `pg_notify` on the table's channel — on Postgres; nothing on another engine."""
+        if not self._announcing():
+            return
+        with self.database.session() as session:
+            session.execute(select(func.pg_notify(self.channel, topic)))
+
+    def listen(self, heard: Heard) -> Callable[[], None]:
+        """`heard` called with each topic notified on Postgres — one listening connection per
+        table and process, however many listen; nothing on another engine."""
+        if not self._announcing():
+            return lambda: None
+        return self._listeners.add(heard)

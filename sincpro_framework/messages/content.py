@@ -23,6 +23,7 @@ from typing import ClassVar, Self
 
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
+from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.ddd.stored_file import StoredFile
 from sincpro_framework.messages.blocks import Block
 
@@ -54,6 +55,10 @@ class _TextOfHtml(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         self.parts.append(data)
+
+
+SPANISH = {"files": "archivos", "blocks": "tarjetas", "mentions": "menciones"}
+"""What each list a message holds is called in Spanish, for the refusal past its limit."""
 
 
 @dataclass(kw_only=True)
@@ -102,11 +107,23 @@ class MessageContent:
         body = self.body.strip()
         if not (body or self.files or self.blocks):
             raise exceptions.InvalidValue(
-                "Write a message, attach a file or add a card.", field="body"
+                str(
+                    MultiLanguage(
+                        "Write a message, attach a file or add a card.",
+                        es="Escribe un mensaje, adjunta un archivo o agrega una tarjeta.",
+                    )
+                ),
+                field="body",
             )
         if len(body) > cls.body_max:
             raise exceptions.InvalidValue(
-                f"A message is at most {cls.body_max} characters.", field="body"
+                str(
+                    MultiLanguage(
+                        f"A message is at most {cls.body_max} characters.",
+                        es=f"Un mensaje tiene como máximo {cls.body_max} caracteres.",
+                    )
+                ),
+                field="body",
             )
         limits = (
             ("files", self.files, cls.files_max),
@@ -116,7 +133,13 @@ class MessageContent:
         for name, held, most in limits:
             if len(held) > most:
                 raise exceptions.InvalidValue(
-                    f"A message holds at most {most} {name}.", field=name
+                    str(
+                        MultiLanguage(
+                            f"A message holds at most {most} {name}.",
+                            es=f"Un mensaje lleva como máximo {most} {SPANISH[name]}.",
+                        )
+                    ),
+                    field=name,
                 )
         return dataclasses.replace(self, body=body)
 

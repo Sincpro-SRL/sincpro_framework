@@ -285,8 +285,9 @@ webhook; `sweep(bus)` from a cron releases what `expires` for every owner (`scop
 for one) — `interaction_sweeps(bus)` (`entrypoints.adapters.cron`) is that cron, one per class;
 `find_problems(bus)` names an interaction that expires with no `release`. `on_event(self, event)`
 gets an `InteractionEvent` per stored write (STARTED/CHANGED/SIGNALED/RELEASED, `fields`) after the
-call answered; `history = N` adds a generated `history` operation. Over REST a screen watches it at
-`GET …-read/changes` (Server-Sent Events, one per version, `Last-Event-ID`). The atomic work stays in Features through `self.feature_bus`; another use case reads it with
+call answered; `history = N` adds a generated `history` operation. Every answer carries its
+`topic`; each version stored is told there as a `ChangeNotice`, and a screen listens on
+`GET /changes?topic=…` and reads again (`docs/entrypoints/changes.md`). The atomic work stays in Features through `self.feature_bus`; another use case reads it with
 `BuyTicket.state_of(id)`. Not a `Pipeline` (no plan) and not drafts (no record). Depth:
 `docs/interactions/README.md`.
 

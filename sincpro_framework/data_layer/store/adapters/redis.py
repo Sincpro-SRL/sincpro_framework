@@ -7,10 +7,14 @@ The client is yours — its pool, its TLS, its cluster mode — so this is the o
 nothing else. `prefix` lets several services share one server without sharing keys.
 """
 
+import threading
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
+from sincpro_framework.data_layer.store.domain.notice import ChangeNotice
 from sincpro_framework.data_layer.store.infrastructure.client import ClientKeyValue
+from sincpro_framework.data_layer.store.infrastructure.listeners import Heard, Listeners
 
 
 def _milliseconds(ttl: timedelta | None) -> int | None:
@@ -25,6 +29,7 @@ class RedisKeyValue(ClientKeyValue):
         """`client` is a `redis.Redis` — or anything with its `mget/set/incr/delete/getdel`."""
         self.client = client
         self.prefix = prefix
+        self._listeners = Listeners(self._hearing, "redis-notices")
 
     @classmethod
     def from_url(
@@ -149,3 +154,27 @@ class RedisKeyValue(ClientKeyValue):
                 except WatchError:
                     return False
             return True
+
+    def _hearing(self, tell: Heard, stopped: threading.Event) -> None:
+        """One subscription to `{prefix}SINCPRO_NOTICE`, each message's topic told, until
+        `stopped` — asked at least every second."""
+        pubsub = self.client.pubsub(ignore_subscribe_messages=True)
+        try:
+            pubsub.subscribe(self.prefix + ChangeNotice.NAMESPACE)
+            while not stopped.is_set():
+                message = pubsub.get_message(timeout=1.0)
+                if message is not None and message.get("type") == "message":
+                    data = message["data"]
+                    tell(data.decode() if isinstance(data, bytes) else str(data))
+        finally:
+            pubsub.close()
+
+    def announce(self, topic: str) -> None:
+        """One `PUBLISH` on `{prefix}SINCPRO_NOTICE`: every replica subscribed hears it."""
+        with self._reaching():
+            self.client.publish(self.prefix + ChangeNotice.NAMESPACE, topic)
+
+    def listen(self, heard: Heard) -> Callable[[], None]:
+        """`heard` called with each topic published on the server — one subscription per
+        store and process, however many listen."""
+        return self._listeners.add(heard)
