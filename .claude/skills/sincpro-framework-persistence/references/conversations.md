@@ -82,7 +82,7 @@ The message class is what `MessageAnswer[...]` names; the record's event class i
 
 ```python
 @sales.feature([SalesMessageEvent])
-class SalesNotifications(MessageNotifications):
+class SalesNotifications(ConversationEvents):
     def receives(self, subscription, event) -> bool:
         return not event.internal or is_staff(subscription.subscriber)
 

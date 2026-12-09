@@ -7,7 +7,7 @@ opt-in: the core never imports it, and a context that never names it pays nothin
 ```text
 PostMessage ──> Message (an entity) ──save──> messages table
                    │ records
-                   └─> MessageEvent(change=POSTED) ──> message_events table ──publish──> MessageNotifications
+                   └─> MessageEvent(change=POSTED) ──> message_events table ──publish──> ConversationEvents
                                                                                          ├─> Subscription (author follows)
                                                                                          ├─> Notification per follower
                                                                                          └─> Channel.send (email, WhatsApp, …)
@@ -159,7 +159,7 @@ because somebody is to be told.
 
 ```python
 @sales.feature([SalesMessageEvent])
-class SalesNotifications(MessageNotifications):
+class SalesNotifications(ConversationEvents):
     def receives(self, subscription, event) -> bool:
         return not event.internal or self.directory.is_staff(subscription.subscriber)
 

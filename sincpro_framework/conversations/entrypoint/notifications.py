@@ -1,10 +1,16 @@
-"""The event-driven side of a conversation: a subscriber that tells the followers, and an inbox.
+"""The event-driven side of a conversation: the one subscriber of the messages' events, and an
+inbox.
 
     @sales.feature([SalesMessageEvent])                     the subscriber: a Feature that takes
-    class SalesNotifications(MessageNotifications):          the messages' event
+    class SalesConversationEvents(ConversationEvents):       the messages' event
+        summary_class = ConversationSummary                  «Por responder», when mapped
+
         def channels_for(self, subscription, event):
             email = self.directory.email_of(subscription.subscriber)
             return [(self.email, email)] if email else []
+
+        def answers(self, event) -> bool:
+            return self.directory.is_staff(event.actor)
 
     class ResponseMyInbox(ResponseInbox[Notification]): pass
     class QueryMyInbox(Inbox[ResponseMyInbox]): pass
@@ -15,8 +21,9 @@
 
 The subscriber runs where the events are delivered — in the same process after the commit
 (`publish_on_commit`), or in a worker behind a broker —, never inside the write of the message.
-Which classes are written is what the class says (`subscription_class`, `notification_class`),
-the framework's own unless the context maps its own.
+A bus takes one Feature per event, so this one does every reaction: followers, notifications
+through the channels, and — with a `summary_class` — each record's summary. Which classes are
+written is what the class says, the framework's own unless the context maps its own.
 """
 
 from typing import Any, ClassVar
@@ -26,9 +33,14 @@ from pydantic import Field
 from sincpro_framework.context import ContextKey
 from sincpro_framework.conversations.domain import exceptions
 from sincpro_framework.conversations.domain.channels import Channel
-from sincpro_framework.conversations.domain.message import MessageChange, MessageEvent
+from sincpro_framework.conversations.domain.message import (
+    Message,
+    MessageChange,
+    MessageEvent,
+)
 from sincpro_framework.conversations.domain.subscription import Notification, Subscription
-from sincpro_framework.conversations.services import notifying, reading
+from sincpro_framework.conversations.domain.summary import ConversationSummary
+from sincpro_framework.conversations.services import notifying, reading, summaries
 from sincpro_framework.ddd import IRepository
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature, ReadOnly
 
@@ -86,12 +98,27 @@ def _repository(feature: Any) -> IRepository:
     return repository
 
 
-class MessageNotifications(Feature):
-    """Tells the followers of a conversation what happened to its messages. Register it with
-    the context's message event; override what the project decides."""
+class ConversationEvents(Feature):
+    """What a conversation does once its messages changed: who follows it, who is told and
+    through which channels, and — with a `summary_class` — what each record's conversation is
+    now. Register it with the context's message event; override what the project decides."""
 
     subscription_class: ClassVar[type[Subscription]] = Subscription
     notification_class: ClassVar[type[Notification]] = Notification
+    summary_class: ClassVar[type[ConversationSummary] | None] = None
+    """The summary kept per record (`ConversationSummary`, mapped by the context) — none kept
+    unless the class names it."""
+    message_class: ClassVar[type[Message]] = Message
+    """Read for what a message says when its events carry a reference (`EventPayload`)."""
+
+    def mentioned(self, event: MessageEvent) -> list[str]:
+        """The people a post names, by the id they follow with — its mentions of a `User`,
+        unless the project says what a person is:
+
+            def mentioned(self, event) -> list[str]:
+                return [ref.key for ref in event.mentions if ref.entity == "Member"]
+        """
+        return [ref.key for ref in event.mentions if ref.entity == "User"]
 
     def notifies(self, event: MessageEvent) -> bool:
         """Whether `event` tells anybody — a post, unless the project says otherwise."""
@@ -114,9 +141,24 @@ class MessageNotifications(Feature):
         """
         return []
 
+    def answers(self, event: MessageEvent) -> bool:
+        """Whether this post answers the conversation — the side that replies: the staff, the
+        seller. Every post answers unless the project says, so nothing waits until it does:
+
+            def answers(self, event) -> bool:
+                return self.directory.is_staff(event.actor)
+        """
+        return True
+
     def execute(self, dto: Any) -> Any:
-        """A message event, told to the followers when `notifies` says so."""
-        if not isinstance(dto, MessageEvent) or not self.notifies(dto):
+        """A message event: summed up when the class keeps summaries, and told to the followers
+        when `notifies` says so."""
+        if not isinstance(dto, MessageEvent):
+            return None
+        summary_class = type(self).summary_class
+        if summary_class is not None:
+            summaries.summarize(_repository(self), dto, summary_class, self.answers)
+        if not self.notifies(dto):
             return None
         notifying.notify(
             _repository(self),
@@ -125,6 +167,8 @@ class MessageNotifications(Feature):
             type(self).notification_class,
             lambda subscription: self.receives(subscription, dto),
             lambda subscription: self.channels_for(subscription, dto),
+            self.mentioned(dto),
+            type(self).message_class,
         )
         return None
 

@@ -8,7 +8,7 @@
 
 All three are entities the project maps like `Message` — one table for the whole application, or
 a subclass per context. They are written by subscribers of the messages' events
-(`MessageNotifications`), never inside the write of the message: posting is never slower nor
+(`ConversationEvents`), never inside the write of the message: posting is never slower nor
 refused because somebody is to be told.
 """
 
