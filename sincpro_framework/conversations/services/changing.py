@@ -86,7 +86,7 @@ def edit(
         )
     kept = {file.key for file in content.files}
     dropped = [file for file in message.files if file.key not in kept]
-    message.edit(content.checked())
+    message.edit(content.checked(type(message)))
     repository.save(message)
     return dropped
 

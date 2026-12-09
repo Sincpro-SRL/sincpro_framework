@@ -58,7 +58,7 @@ def post(
             repository, message_class, subject_type, subject_id, reply_to, reads_internal
         )
         quote = parent.shown().quoted()
-    checked = content.checked()
+    checked = content.checked(message_class)
     message = message_class(
         subject_type=subject_type,
         subject_id=subject_id,

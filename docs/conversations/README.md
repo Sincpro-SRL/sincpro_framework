@@ -187,6 +187,26 @@ live.addEventListener("notice", (e) => {
 Each topic is opened by its read as the caller — a record the caller cannot read, another
 person's inbox: 404 ([a stream of changes](../entrypoints/changes.md)).
 
+What tells them is the message's events reaching `ConversationEvents` once committed: the
+message class names its own event (`event_class = SalesMessageEvent`), the event is
+`DeliverableEventMixin`, and the context's repository publishes on commit to a publisher whose
+subscriber is the bus (`publish_on_commit=PublishOnCommit(publisher, when=…)`) — in the same
+process, a `SyncQueue`.
+
+```python
+@dataclass(kw_only=True)
+class SalesMessageEvent(DeliverableEventMixin, MessageEvent):
+    name = "sales.message.v1"
+
+@dataclass(kw_only=True)
+class SalesMessage(Message):
+    event_class = SalesMessageEvent
+
+@sales.feature([SalesMessageEvent])
+class SalesConversationEvents(ConversationEvents):
+    message_class = SalesMessage
+```
+
 ## 3. What the project decides
 
 Each is a method of `EntityConversation` to override:
@@ -205,7 +225,9 @@ English and Spanish).
 
 `conversations.find_problems(bus)`, at startup, names what will hurt: a conversation whose `may`
 is the framework's (whoever reads the record writes and reads its internal notes), conversations
-with no `ConversationEvents` (nobody followed, nobody told, no stream hears a change), a class the
+with no `ConversationEvents` (nobody followed, nobody told, no stream hears a change), a message
+class whose events no `ConversationEvents` hears (its `event_class` left as `MessageEvent`), a
+message event that is not deliverable (`publish_on_commit` never hands it on), a class the
 conversations keep that the repository does not read (a table not mapped).
 
 ## 4. Event-driven: followers, notifications, channels

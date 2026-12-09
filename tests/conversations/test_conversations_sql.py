@@ -68,6 +68,7 @@ from sincpro_framework.ddd import DomainEvent, Entity
 from sincpro_framework.ddd.criteria import Condition, Criteria, Sort
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.events import DeliverableEventMixin
+from sincpro_framework.ddd.exceptions import InvalidValue
 from sincpro_framework.ddd.repositories.publication import PublishOnCommit
 from sincpro_framework.ddd.stored_file import StoredFile
 from tests.data_layer.orm.engines import ENGINES, fresh
@@ -95,7 +96,7 @@ class Order(Entity):
 
 
 @dataclass(kw_only=True)
-class ShopMessageEvent(MessageEvent):
+class ShopMessageEvent(DeliverableEventMixin, MessageEvent):
     name = "tests.conversations.shop.v1.message"
 
 
@@ -808,3 +809,109 @@ def test_a_message_s_events_keep_their_conversation_s_order_on_a_broker():
     assert keyed_by_partition(event) == {"key": b"shop.Order:o-1"}
     assert fifo_fields("talk.fifo", event)["MessageGroupId"] == "shop.Order:o-1"
     assert OrderPaid(entity_id="o-1").partition_key() == "o-1"
+
+
+def test_find_problems_names_a_message_event_nobody_hears():
+    """The trap of a project's own event: a message class that records the framework's
+    MessageEvent — or an event that is not deliverable — is never heard."""
+    from sincpro_framework.conversations import find_problems
+
+    @dataclass(kw_only=True)
+    class Quiet(MessageEvent):
+        name = "tests.conversations.quiet.v1.message"
+
+    @dataclass(kw_only=True)
+    class Forgotten(Message):
+        pass
+
+    class QuietTimeline(ResponseTimeline[Forgotten, None]):
+        pass
+
+    class QueryQuiet(Timeline[Order, QuietTimeline]):
+        pass
+
+    bus = UseFramework("quiet", log_after_execution=False)
+
+    @bus.feature([QueryQuiet])
+    class Talk(EntityConversation[Order]):
+        def may(self, action, message, dto) -> bool:
+            return True
+
+    @bus.feature([Quiet])
+    class Hears(ConversationEvents):
+        pass
+
+    found = find_problems(bus)
+    assert found == [
+        "quiet keeps Forgotten, which records MessageEvent and no ConversationEvents hears it: "
+        "say event_class = Quiet",
+        "quiet hears Quiet, which is not deliverable: publish_on_commit never hands it on — "
+        "class Quiet(DeliverableEventMixin, MessageEvent)",
+    ]
+
+
+def test_a_message_class_s_limits_are_enforced_on_a_post_and_an_edit(repository):
+    """`body_max` on the project's message class is what a post and an edit are refused past —
+    not only what the contract publishes."""
+
+    @dataclass(kw_only=True)
+    class Short(ShopMessage):
+        body_max = 10
+
+    from sincpro_framework.conversations.services import changing, posting
+    from sincpro_framework.messages.content import MessageContent
+
+    order = Order(number="O-1")
+    repository.save(order)
+    subject = ("shop.Order", order.id)
+    with pytest.raises(InvalidValue, match="10 characters"):
+        posting.post(
+            repository,
+            Short,
+            subject,
+            MessageContent(body="x" * 11),
+            False,
+            "",
+            ("luis", "Luis"),
+            {},
+            lambda action, message: True,
+        )
+    posted = posting.post(
+        repository,
+        ShopMessage,
+        subject,
+        MessageContent(body="short"),
+        False,
+        "",
+        ("luis", "Luis"),
+        {},
+        lambda action, message: True,
+    )
+    with pytest.raises(InvalidValue, match="100000 characters"):
+        changing.edit(
+            repository,
+            posted,
+            MessageContent(body="x" * 100_001),
+            lambda action, message: True,
+        )
+
+
+def test_a_message_s_files_carry_their_link_when_a_gateway_serves_files(repository):
+    """A timeline written inside `linking` — what `FileLinks` puts around a request — writes
+    each file of each message with its link; written elsewhere, never."""
+    from sincpro_framework.ddd.stored_file import linking
+
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+    _call(
+        bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="proof", files=["k/a.pdf"])
+    )
+    page = _call(bus, CUSTOMER, QueryOrderTimeline(id=order.id, include_events=False))
+
+    with linking(lambda key: f"/files/{key}"):
+        served = page.model_dump(mode="json")["entries"][0]["message"]["files"][0]
+    stored = page.model_dump(mode="json")["entries"][0]["message"]["files"][0]
+
+    assert served["url"] == "/files/k/a.pdf"
+    assert "url" not in stored

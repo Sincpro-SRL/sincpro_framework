@@ -42,7 +42,13 @@ from enum import StrEnum
 from functools import partial
 from typing import Any, ClassVar
 
-from pydantic import ConfigDict, Field
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.conversations.domain import exceptions
@@ -59,7 +65,7 @@ from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.reads.reads import EntityReads, declared_by, named_in_type
-from sincpro_framework.ddd.stored_file import StoredFile
+from sincpro_framework.ddd.stored_file import StoredFile, answer_context
 from sincpro_framework.messages.blocks import Block
 from sincpro_framework.messages.content import BodyFormat, MessageContent
 from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
@@ -78,7 +84,26 @@ class ConversationRole(StrEnum):
     MARK_READ = "mark_read"
 
 
-class MessageAnswer[M](DataTransferObject):
+class LinkedAnswer(DataTransferObject):
+    """An answer that holds messages, and so their files: written with each file's link when a
+    gateway that serves files answers it (`linking`, `FileLinks`) — as a record answer is.
+
+    Context: a web library writes an answer with no serialization context, so a file nested in a
+    message would lose the link the gateway put around the request; the answer asks for it.
+    """
+
+    @model_serializer(mode="wrap")
+    def _linked(self, written: SerializerFunctionWrapHandler, info: SerializationInfo) -> Any:
+        """Written again with the link maker in play when it was written without one."""
+        context = answer_context()
+        if info.context is None and context is not None:
+            return type(self).__pydantic_serializer__.to_python(
+                self, mode=info.mode, context=context
+            )
+        return written(self)
+
+
+class MessageAnswer[M](LinkedAnswer):
     """What every write on a message answers: the message as the reader sees it, and what the
     reader may do with it next (`viewer_can`) — the buttons a screen shows."""
 
@@ -96,7 +121,7 @@ class TimelineEntry[M, E](DataTransferObject):
     viewer_can: list[MessageAction] = Field(default_factory=list)
 
 
-class ResponseTimeline[M, E](DataTransferObject):
+class ResponseTimeline[M, E](LinkedAnswer):
     """A page of the timeline, newest first, and the cursor of the page before it — none when
     this is the oldest. `ResponseTimeline[SalesMessage, None]` is a conversation without the
     record's history."""
@@ -110,7 +135,7 @@ class ResponseTimeline[M, E](DataTransferObject):
     `after` its newest entry when a notice says another position."""
 
 
-class ResponseRevisions[M, E](DataTransferObject):
+class ResponseRevisions[M, E](LinkedAnswer):
     """A message, and what it said each time — its post, then every edit."""
 
     message: M

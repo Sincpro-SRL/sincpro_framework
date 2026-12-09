@@ -144,9 +144,11 @@ class MessageEvent(MessageContent, DomainEvent):
         default=False, metadata={"label": {"default": "Internal note", "es": "Nota interna"}}
     )
     emoji: str = field(default="", metadata={"label": {"default": "Emoji", "es": "Emoji"}})
-    delivery: DeliveryStatus | None = field(
+    delivery_status: DeliveryStatus | None = field(
         default=None, metadata={"label": {"default": "Delivery", "es": "Entrega"}}
     )
+    """How a channel's delivery went, on a `DELIVERY_UPDATED` change — apart from `delivery`,
+    which a deliverable event keeps for its own hand-off to a broker."""
 
     def partition_key(self) -> str:
         """The conversation, not the message: on a broker, every message of one record's
@@ -327,7 +329,7 @@ class Message(MessageContent, Entity):
         """What a channel said of its delivery — the provider's id, the first time it is known."""
         self.delivery = status
         self.external_id = external_id or self.external_id
-        return self.changed(MessageChange.DELIVERY_UPDATED, delivery=status)
+        return self.changed(MessageChange.DELIVERY_UPDATED, delivery_status=status)
 
     def quoted(self) -> Quote:
         """This message as a reply quotes it: its author and the start of its text."""
