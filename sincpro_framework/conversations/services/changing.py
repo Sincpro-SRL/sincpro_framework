@@ -16,8 +16,12 @@ from sincpro_framework.ddd.criteria import (
     Expression,
     Pagination,
 )
+from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.ddd.stored_file import StoredFile
 from sincpro_framework.messages.content import MessageContent
+
+REACT_ATTEMPTS = 5
+"""How many times a reaction is applied again over a message others keep writing."""
 
 
 def stored_message(
@@ -44,7 +48,14 @@ def stored_message(
         ),
     )
     if not found.items:
-        raise exceptions.MessageNotFound(f"Message {message_id} is not on this record")
+        raise exceptions.MessageNotFound(
+            str(
+                MultiLanguage(
+                    f"Message {message_id} is not on this record.",
+                    es=f"El mensaje {message_id} no está en este registro.",
+                )
+            )
+        )
     return found.items[0]
 
 
@@ -57,9 +68,22 @@ def edit(
     """`message` says `content` from now on, and answers the files it no longer carries — the
     facade discards them once it is saved. A deleted or redacted message is not edited."""
     if not may(MessageAction.EDIT, message):
-        raise exceptions.MessageRefused("You may not edit this message.")
+        raise exceptions.MessageRefused(
+            str(
+                MultiLanguage(
+                    "You may not edit this message.", es="No puedes editar este mensaje."
+                )
+            )
+        )
     if message.deleted_at is not None or message.redacted_at is not None:
-        raise exceptions.MessageRefused("A deleted message is restored before it is edited.")
+        raise exceptions.MessageRefused(
+            str(
+                MultiLanguage(
+                    "A deleted message is restored before it is edited.",
+                    es="Un mensaje borrado se restaura antes de editarlo.",
+                )
+            )
+        )
     kept = {file.key for file in content.files}
     dropped = [file for file in message.files if file.key not in kept]
     message.edit(content.checked())
@@ -81,7 +105,14 @@ def change(
     Final: saved with its event.
     """
     if not may(action, message):
-        raise exceptions.MessageRefused(f"You may not {action} this message.")
+        raise exceptions.MessageRefused(
+            str(
+                MultiLanguage(
+                    f"You may not {action} this message.",
+                    es=f"No puedes hacer «{action}» en este mensaje.",
+                )
+            )
+        )
     erased: list[StoredFile] = []
     match action:
         case MessageAction.DELETE if message.deleted_at is None:
@@ -114,13 +145,48 @@ def react(
     actor: str,
     remove: bool,
     may: Callable[[MessageAction, Message], bool],
-) -> None:
+    reread: Callable[[], Message],
+) -> Message:
     """`actor` reacts to `message` with `emoji`, or takes it back with `remove` — saved only when
-    it changed something."""
+    it changed something — and the message as saved answered.
+
+    Context: a reaction is the actor's own and commutes with everyone else's, so two people who
+    react at once never conflict: when another write moved the message (`StaleAggregate`), it
+    is read again (`reread`) and the reaction applied over what it holds now.
+    """
     if not may(MessageAction.REACT, message):
-        raise exceptions.MessageRefused("You may not react to this message.")
+        raise exceptions.MessageRefused(
+            str(
+                MultiLanguage(
+                    "You may not react to this message.",
+                    es="No puedes reaccionar a este mensaje.",
+                )
+            )
+        )
     if not emoji.strip():
-        raise exceptions.InvalidValue("A reaction needs its emoji.", field="emoji")
-    changed = message.unreact(emoji, actor) if remove else message.react(emoji, actor)
-    if changed is not None:
-        repository.save(message)
+        raise exceptions.InvalidValue(
+            str(
+                MultiLanguage(
+                    "A reaction needs its emoji.", es="Una reacción lleva su emoji."
+                )
+            ),
+            field="emoji",
+        )
+    for _ in range(REACT_ATTEMPTS):
+        changed = message.unreact(emoji, actor) if remove else message.react(emoji, actor)
+        if changed is None:
+            return message
+        try:
+            repository.save(message)
+            return message
+        except exceptions.StaleAggregate:
+            message = reread()
+    raise exceptions.StaleAggregate(
+        str(
+            MultiLanguage(
+                f"Message {message.id} changed {REACT_ATTEMPTS} times while reacting: try again.",
+                es=f"El mensaje {message.id} cambió {REACT_ATTEMPTS} veces mientras reaccionabas: "
+                "inténtalo de nuevo.",
+            )
+        )
+    )

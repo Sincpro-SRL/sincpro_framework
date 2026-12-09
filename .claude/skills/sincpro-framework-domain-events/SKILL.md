@@ -55,7 +55,7 @@ broker is down.
 | `FastStreamQueue` | A `Queue` that sends to Kafka/RabbitMQ/Redis/NATS — extra `[faststream]` | adapter | `sincpro_framework.event_driven.adapters.faststream` |
 | `SnsQueue` / `SqsQueue` / `EventBridgeQueue` | A `Queue` that sends to Amazon SNS, SQS or EventBridge — the envelope beside the body, filter attributes, FIFO — extra `[aws]` | adapter | `sincpro_framework.event_driven.adapters.aws` |
 | `subscribe(broker, subscriber)` | Consumer side: one subscription per channel of the events the buses registered, acknowledged manually | function | `sincpro_framework.entrypoints.adapters.queue` |
-| `keyed_by_entity` / `by_event_name` | Kafka message key = `entity_id` / channel = event name | function | `sincpro_framework.event_driven.adapters.faststream` |
+| `keyed_by_partition` / `by_event_name` | Kafka message key = `partition_key()` (the entity, or a message's conversation) / channel = event name | function | `sincpro_framework.event_driven.adapters.faststream` |
 | `QueueOptions` | Consumer settlement: `inbox`, `max_attempts`, dead-letter suffix, `subscription_of` | setting | `sincpro_framework.entrypoints.adapters.queue` |
 | `event_table(name, metadata)` / `map_events(registry, base, table)` | One event table per context; subclasses selected by wire name, extra fields in JSON payload | function | `sincpro_framework.data_layer.orm` |
 | `event_columns()` | Low-level envelope columns; prefer the complete `event_table` for context event storage | function | `sincpro_framework.data_layer.orm` |

@@ -42,7 +42,7 @@ from enum import StrEnum
 from functools import partial
 from typing import Any, ClassVar
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.conversations.domain import exceptions
@@ -58,7 +58,7 @@ from sincpro_framework.conversations.services import (
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
-from sincpro_framework.ddd.reads.reads import EntityReads, declared_by
+from sincpro_framework.ddd.reads.reads import EntityReads, declared_by, named_in_type
 from sincpro_framework.ddd.stored_file import StoredFile
 from sincpro_framework.messages.blocks import Block
 from sincpro_framework.messages.content import BodyFormat, MessageContent
@@ -103,6 +103,11 @@ class ResponseTimeline[M, E](DataTransferObject):
 
     entries: list[TimelineEntry[M, E]]
     cursor: str | None = None
+    topic: str = ""
+    """What the conversation's changes are told on (`conversation:sales.Order:<id>`)."""
+    position: str = ""
+    """Where the topic stood before the page was read: a client streaming the topic reads
+    `after` its newest entry when a notice says another position."""
 
 
 class ResponseRevisions[M, E](DataTransferObject):
@@ -148,6 +153,41 @@ class MarkConversationRead[T, R: DataTransferObject](DataTransferObject):
     last_read: str
 
 
+def generic_arguments(response: type, origin: type) -> tuple[Any, ...]:
+    """The classes `response` gave `origin` — `(SalesMessage, SalesEvent)` for a
+    `ResponseTimeline[SalesMessage, SalesEvent]` —, refused when it extends none."""
+    for klass in response.__mro__:
+        generic = getattr(klass, "__pydantic_generic_metadata__", None) or {}
+        if generic.get("origin") is origin and generic.get("args"):
+            return tuple(generic["args"])
+    raise exceptions.ProgrammingError(
+        f"{response.__name__} does not extend {origin.__name__}: "
+        f"class {response.__name__}({origin.__name__}[SalesMessage, …])"
+    )
+
+
+def _message_limits(schema: dict[str, Any], dto: type) -> None:
+    """The limits of the message class the response names, written into what a post or an
+    edit takes — the same the message refuses past (`MessageContent.body_max`, `files_max`,
+    `blocks_max`, `mentions_max`), so a client checks them before it sends. Nothing for the
+    generic base, which names no message class."""
+    named = named_in_type(dto)
+    if named is None:
+        return
+    message_class = generic_arguments(named[1], MessageAnswer)[0]
+    if not (isinstance(message_class, type) and issubclass(message_class, MessageContent)):
+        return
+    fields = schema.get("properties") or {}
+    for name, key, limit in (
+        ("body", "maxLength", message_class.body_max),
+        ("files", "maxItems", message_class.files_max),
+        ("blocks", "maxItems", message_class.blocks_max),
+        ("mentions", "maxItems", message_class.mentions_max),
+    ):
+        if name in fields:
+            fields[name][key] = limit
+
+
 class PostMessage[T, R: DataTransferObject](DataTransferObject):
     """A message posted about one record — or an internal note, or a reply.
 
@@ -159,6 +199,7 @@ class PostMessage[T, R: DataTransferObject](DataTransferObject):
     """
 
     entity_role: ClassVar[ConversationRole] = ConversationRole.POST_MESSAGE
+    model_config = ConfigDict(json_schema_extra=_message_limits)
 
     id: str
     """The record's key (`DEFAULT_GET_ID`)."""
@@ -177,6 +218,7 @@ class EditMessage[T, R: DataTransferObject](DataTransferObject):
     """A message of the record says something else from now on: a new revision."""
 
     entity_role: ClassVar[ConversationRole] = ConversationRole.EDIT_MESSAGE
+    model_config = ConfigDict(json_schema_extra=_message_limits)
 
     id: str
     message_id: str
@@ -233,23 +275,11 @@ class Timeline[T, R: DataTransferObject](ReadOnly):
     after: str | None = None
 
     @classmethod
-    def watch_from(cls, payload: dict[str, Any], last_event_id: str | None) -> dict[str, Any]:
-        """A watch resumes past the last entry the client received, or past `after`."""
-        return {**payload, "after": payload.get("after") or last_event_id}
-
-    @classmethod
-    def watched(
-        cls, payload: dict[str, Any], answer: dict[str, Any]
-    ) -> tuple[list[tuple[str, Any]], dict[str, Any]]:
-        """Each new entry as one event, its id the event's; the next call asks past the last.
-        A watch that names no point starts at the newest entry — the screen already shows the
-        page before it — and tells what comes after; on an empty conversation, everything."""
-        entries = answer.get("entries") or []
-        if payload.get("after") is None:
-            return [], {**payload, "after": entries[0]["id"] if entries else ""}
-        if not entries:
-            return [], payload
-        return [(one["id"], one) for one in entries], {**payload, "after": entries[-1]["id"]}
+    def notice_topic(cls, bounded_context: str, key: str) -> str:
+        """The topic of the conversation of the record `key` names: what its messages notify,
+        and what a stream opened on this read listens to."""
+        entity, _ = declared_by(cls)
+        return f"conversation:{bounded_context}.{entity.__name__}:{key}"
 
     limit: int = Field(default=50, ge=1, le=200)
 
@@ -261,19 +291,6 @@ class MessageRevisions[T, R: DataTransferObject](ReadOnly):
 
     id: str
     message_id: str
-
-
-def _arguments(response: type, origin: type) -> tuple[Any, ...]:
-    """The classes `response` gave `origin` — `(SalesMessage, SalesEvent)` for a
-    `ResponseTimeline[SalesMessage, SalesEvent]` —, refused when it extends none."""
-    for klass in response.__mro__:
-        generic = getattr(klass, "__pydantic_generic_metadata__", None) or {}
-        if generic.get("origin") is origin and generic.get("args"):
-            return tuple(generic["args"])
-    raise exceptions.ProgrammingError(
-        f"{response.__name__} does not extend {origin.__name__}: "
-        f"class {response.__name__}({origin.__name__}[SalesMessage, …])"
-    )
 
 
 class EntityConversation[T](EntityReads[T]):
@@ -351,7 +368,7 @@ class EntityConversation[T](EntityReads[T]):
             if isinstance(dto, Timeline)
             else ResponseRevisions if isinstance(dto, MessageRevisions) else MessageAnswer
         )
-        found = _arguments(response, origin)[0]
+        found = generic_arguments(response, origin)[0]
         if not (isinstance(found, type) and issubclass(found, Message)):
             raise exceptions.ProgrammingError(
                 f"{response.__name__} names {found!r}, not a Message class"
@@ -472,16 +489,17 @@ class EntityConversation[T](EntityReads[T]):
         return self.answered(dto, message)
 
     def react_to_message(self, dto: Any) -> Any:
-        """The caller's reaction added or taken back."""
+        """The caller's reaction added or taken back — over what the message holds now when
+        somebody else reacted at the same time."""
         _, subject, _ = self.about(dto)
-        message = self.message_named(dto, subject)
-        changing.react(
+        message = changing.react(
             self.reads_from(),
-            message,
+            self.message_named(dto, subject),
             dto.emoji,
             self.viewer(),
             dto.remove,
             partial(self.may, dto=dto),
+            partial(self.message_named, dto, subject),
         )
         return self.answered(dto, message)
 
@@ -490,7 +508,7 @@ class EntityConversation[T](EntityReads[T]):
         class and the call wants them —, newest first."""
         entity, subject, record = self.about(dto)
         _, response = declared_by(type(dto))
-        message_class, events_class = _arguments(response, ResponseTimeline)
+        message_class, events_class = generic_arguments(response, ResponseTimeline)
         events = (
             events_class
             if dto.include_events
@@ -498,6 +516,8 @@ class EntityConversation[T](EntityReads[T]):
             and events_class is not type(None)
             else None
         )
+        topic = f"conversation:{subject[0]}:{subject[1]}"
+        position = use_context().notices().positions([topic])[0].position
         entries, cursor = timeline.page(
             self.reads_from(),
             message_class,
@@ -521,13 +541,15 @@ class EntityConversation[T](EntityReads[T]):
                 for one in entries
             ],
             cursor=cursor,
+            topic=topic,
+            position=position,
         )
 
     def message_revisions(self, dto: Any) -> Any:
         """The message and what it said each time."""
         _, subject, _ = self.about(dto)
         _, response = declared_by(type(dto))
-        _, events_class = _arguments(response, ResponseRevisions)
+        _, events_class = generic_arguments(response, ResponseRevisions)
         message = self.message_named(dto, subject)
         return response(
             message=message.shown(),
@@ -538,7 +560,7 @@ class EntityConversation[T](EntityReads[T]):
         """The caller follows the conversation, or mutes it."""
         _, subject, _ = self.about(dto)
         _, response = declared_by(type(dto))
-        subscription_class = _arguments(response, ResponseFollow)[0]
+        subscription_class = generic_arguments(response, ResponseFollow)[0]
         subscription = notifying.follow(
             self.reads_from(),
             subscription_class,
@@ -553,7 +575,7 @@ class EntityConversation[T](EntityReads[T]):
         """The caller read the conversation up to `last_read` — a marker never moves back."""
         _, subject, _ = self.about(dto)
         _, response = declared_by(type(dto))
-        marker_class = _arguments(response, ResponseReadMarker)[0]
+        marker_class = generic_arguments(response, ResponseReadMarker)[0]
         marker = reading.mark_read(
             self.reads_from(), marker_class, subject, self.viewer(), dto.last_read
         )

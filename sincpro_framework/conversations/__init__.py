@@ -31,6 +31,7 @@ whole application, or one per context. The record is never written when somebody
 | `Channel`, `OutboundMessage`, `Delivery` | the port a provider implements — email, WhatsApp, SMS, push, a prompt; `conversations.adapters.in_memory_channel.InMemoryChannel` keeps what it sends |
 | `ConversationSummary`, `ConversationListing`, `ConversationList`, `ResponseConversations`, `ConversationItem` | each record's conversation in one row — «Por responder» (`awaiting_reply`) by the project's `answers` —, and the caller's list of conversations |
 | `EventPayload` | what a message's events carry of what it says: `FULL` or `REFERENCE` |
+| `find_problems` | what the conversations a bus registered leave that will hurt — read at startup |
 | `message_table`, `message_event_table`, `subscription_table`, `notification_table`, `read_marker_table`, `summary_table` | the tables — in `conversations.adapters.tables`, as it needs SQLAlchemy |
 
     domain/       the message and its events; subscriptions, notifications, read markers;
@@ -86,6 +87,7 @@ from sincpro_framework.conversations.entrypoint.notifications import (
     ResponseInbox,
     ResponseNotificationsRead,
 )
+from sincpro_framework.conversations.entrypoint.problems import find_problems
 from sincpro_framework.conversations.entrypoint.summaries import (
     ConversationItem,
     ConversationList,
@@ -139,4 +141,5 @@ __all__ = [
     "SubscriptionReason",
     "Timeline",
     "TimelineEntry",
+    "find_problems",
 ]

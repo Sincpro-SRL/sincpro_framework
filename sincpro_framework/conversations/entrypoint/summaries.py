@@ -23,6 +23,7 @@ from sincpro_framework.conversations.domain.subscription import ReadMarker, Subs
 from sincpro_framework.conversations.domain.summary import ConversationSummary
 from sincpro_framework.conversations.services import summaries
 from sincpro_framework.ddd import IRepository
+from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature, ReadOnly
 
 
@@ -86,7 +87,15 @@ class ConversationListing(Feature):
         """Whose list: the context's user — refused without one."""
         user = self.context.get(ContextKey.USER_ID)
         if not user:
-            raise exceptions.ClientError("A list of conversations is a person's: no user")
+            raise exceptions.ClientError(
+                str(
+                    MultiLanguage(
+                        "A list of conversations is a person's: the call names no user.",
+                        es="Una lista de conversaciones es de una persona: la llamada no nombra "
+                        "a ningún usuario.",
+                    )
+                )
+            )
         return str(user)
 
     def execute(self, dto: Any) -> Any:

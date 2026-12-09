@@ -21,7 +21,7 @@ from sincpro_framework.event_driven import (
 )
 from sincpro_framework.event_driven.adapters.faststream import (
     FastStreamQueue,
-    keyed_by_entity,
+    keyed_by_partition,
 )
 
 from .models import NobodyListens, TicketClosed, auditing_bus, notifying_bus
@@ -132,7 +132,7 @@ def test_kafka_keeps_one_entitys_events_in_order_by_its_key():
 
     async def scenario() -> None:
         async with TestKafkaBroker(broker):
-            queue = FastStreamQueue(broker, options_of=keyed_by_entity)
+            queue = FastStreamQueue(broker, options_of=keyed_by_partition)
             await queue.aput(TicketClosed(reason="x", entity_id="ticket-7"))
 
     asyncio.run(scenario())

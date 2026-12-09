@@ -15,7 +15,7 @@ Deeper, in the framework repo: `docs/events/brokers.md` and `docs/entrypoints/qu
 from faststream.kafka import KafkaBroker              # or RabbitBroker, RedisBroker, NatsBroker
 
 from sincpro_framework.event_driven import Publisher, Subscriber
-from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue, keyed_by_entity
+from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue, keyed_by_partition
 from sincpro_framework.entrypoints import subscribe
 
 broker = KafkaBroker("kafka:9092")
@@ -26,7 +26,7 @@ channels = subscribe(broker, Subscriber(accounting))     # ["billing.v1.invoice_
 # A consumer process is: await FastStream(broker).run(), or `faststream run consumer:app`
 
 # Sending from synchronous code
-queue = FastStreamQueue(broker, options_of=keyed_by_entity).start()
+queue = FastStreamQueue(broker, options_of=keyed_by_partition).start()
 Publisher(queue).publish(InvoicePaid(amount=120, entity_id="inv-1"))
 queue.stop()
 
@@ -39,7 +39,7 @@ await AsyncPublisher(FastStreamQueue(broker)).publish(InvoicePaid(amount=80))
 |---|---|
 | `FastStreamQueue(broker, channel_of=by_event_name, options_of=None)` | a `Queue`; `start()`/`stop()` for sync code |
 | `queue.put(event)` / `await queue.aput(event)` | publish and wait until the broker took it |
-| `keyed_by_entity` | Kafka: `entity_id` as the message key — one entity's events stay in order |
+| `keyed_by_partition` | Kafka: `partition_key()` as the message key — one entity's events (a conversation's messages) stay in order |
 | `subscribe(broker, subscriber, channel_of_name=by_name, options=None)` | one subscription per channel of the events the buses registered |
 | `EVENT_HEADER` (`sincpro-event`, from `sincpro_framework.event_driven`) | the wire name beside the payload |
 
@@ -84,7 +84,7 @@ this replica only.
   `QueueOptions(inbox=...)`). A handler should still be idempotent.
 - **Redis Pub/Sub and core NATS have no acknowledgement** — at most once. Use Redis Streams or NATS
   JetStream when a lost event matters.
-- **Order** is per key on Kafka (`keyed_by_entity`); elsewhere there is none to rely on.
+- **Order** is per key on Kafka (`keyed_by_partition`); elsewhere there is none to rely on.
 - **RabbitMQ: two services hearing one event compete for it.** Every consumer group subscribes the
   queue named after the channel, so each service gets only part of the events. Kafka (`group_id`)
   and NATS (`queue=`) give each group its own copy; on RabbitMQ declare a queue per group bound to

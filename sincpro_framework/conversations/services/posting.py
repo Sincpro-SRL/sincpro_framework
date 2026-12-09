@@ -9,6 +9,7 @@ from sincpro_framework.conversations.domain import exceptions
 from sincpro_framework.conversations.domain.message import Message, MessageAction
 from sincpro_framework.conversations.services.changing import stored_message
 from sincpro_framework.ddd import IRepository
+from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.messages.content import MessageContent
 
 
@@ -32,9 +33,23 @@ def post(
     Final: the message, with the context's own `fields`, posted and saved.
     """
     if not may(MessageAction.POST, None):
-        raise exceptions.MessageRefused("You may not post on this record.")
+        raise exceptions.MessageRefused(
+            str(
+                MultiLanguage(
+                    "You may not post on this record.",
+                    es="No puedes escribir en este registro.",
+                )
+            )
+        )
     if internal and not may(MessageAction.POST_INTERNAL, None):
-        raise exceptions.MessageRefused("You may not write internal notes here.")
+        raise exceptions.MessageRefused(
+            str(
+                MultiLanguage(
+                    "You may not write internal notes here.",
+                    es="No puedes escribir notas internas aquí.",
+                )
+            )
+        )
     subject_type, subject_id = subject
     quote = None
     if reply_to.strip():

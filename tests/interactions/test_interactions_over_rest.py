@@ -1,6 +1,8 @@
 """What a client sees of an interaction over REST: one route per operation, the envelope every
 answer carries, a stale version as a conflict, and the answer schemas OpenAPI publishes."""
 
+from typing import Any
+
 import pytest
 from pydantic import Field
 
@@ -58,7 +60,10 @@ def test_a_client_drives_an_interaction_over_rest():
         "released",
         "expires_at",
         "allowed",
+        "topic",
     }
+    assert opened["topic"].startswith("interaction:sales.BuyTicket:")
+    assert opened["topic"].endswith(f":{opened['id']}")
     assert opened["state"] == {"status": "new", "seats": []}
 
     picked = http.post(
@@ -119,27 +124,23 @@ def test_a_client_drives_an_interaction_over_rest():
     } <= set(schemas)
 
 
-def _events(lines: list[str]) -> list[tuple[str, str, dict]]:
-    """The Server-Sent Events of a stream: `(id, kind, data)` each."""
+def _notices(stream, wanted: int) -> list[dict]:
+    """The first `wanted` notices of a stream of changes, then the stream left."""
     import json
 
-    found, current = [], {}
-    for line in lines:
-        if not line:
-            if current:
-                found.append(
-                    (current.get("id", ""), current["event"], json.loads(current["data"]))
-                )
-            current = {}
-        elif not line.startswith(":"):
-            key, _, value = line.partition(": ")
-            current[key] = value
+    found: list[dict] = []
+    for line in stream.iter_lines():
+        if line.startswith("data: "):
+            found.append(json.loads(line[len("data: ") :]))
+            if len(found) == wanted:
+                break
     return found
 
 
-def test_a_screen_watches_an_interaction_and_hears_each_version_once():
-    """`GET …-read/changes?id=` streams the state as it is, then each version another client
-    stores — read as the caller, so another owner's interaction is not found."""
+def test_a_screen_streams_an_interaction_and_reads_again_when_told():
+    """`GET /changes?topic=` tells where the topic stands, then each version another client
+    stores — opened by the caller's own read, so another owner's interaction is not found and
+    a topic no read answers neither."""
     pytest.importorskip("fastapi")
     import threading
     import time
@@ -158,11 +159,7 @@ def test_a_screen_watches_an_interaction_and_hears_each_version_once():
             self.state.seats = list(dto.seats)
             return len(dto.seats)
 
-    gateway = RestGateway(
-        {"sales": sales},
-        watch_every=timedelta(milliseconds=20),
-        watch_lasting=timedelta(milliseconds=600),
-    )
+    gateway = RestGateway({"sales": sales}, changes_lasting=timedelta(milliseconds=600))
     http = TestClient(gateway.app())
     opened = http.post("/sales/buy-ticket-start", json={}, headers=ANA).json()
 
@@ -176,24 +173,29 @@ def test_a_screen_watches_an_interaction_and_hears_each_version_once():
 
     writer = threading.Thread(target=another_device)
     writer.start()
-    with http.stream(
-        "GET", f"/sales/buy-ticket-read/changes?id={opened['id']}", headers=ANA
-    ) as stream:
+    with http.stream("GET", f"/changes?topic={opened['topic']}", headers=ANA) as stream:
         assert stream.headers["content-type"].startswith("text/event-stream")
-        heard = _events(list(stream.iter_lines()))
+        heard = _notices(stream, 2)
     writer.join()
 
-    assert [(kind, data["state"]["seats"]) for _, kind, data in heard] == [
-        ("change", []),
-        ("change", ["a1"]),
+    read = http.post("/sales/buy-ticket-read", json={"id": opened["id"]}, headers=ANA).json()
+    assert heard == [
+        {"topic": opened["topic"], "position": str(opened["version"])},
+        {"topic": opened["topic"], "position": str(read["version"])},
     ]
-    assert heard[0][0] == str(opened["version"])
-    refused = http.get(f"/sales/buy-ticket-read/changes?id={opened['id']}", headers=LUIS)
+    assert read["state"]["seats"] == ["a1"]
+    refused = http.get(f"/changes?topic={opened['topic']}", headers=LUIS)
     assert refused.status_code == 404  # a status, not a stream: EventSource stops there
     assert refused.json()["error"]["kind"] == "not_found"
+    assert http.get("/changes?topic=interaction:sales.Nothing:1").status_code == 404
+    luis_named = http.post(
+        "/sales/buy-ticket-start", json={"id": opened["id"]}, headers=LUIS
+    ).json()
+    assert luis_named["topic"] != opened["topic"]  # the same id, another owner: another topic
+    assert http.get("/changes").status_code == 422
 
 
-def test_the_document_publishes_what_a_screen_may_watch():
+def test_the_document_publishes_the_topics_a_screen_may_stream():
     pytest.importorskip("starlette")
     from sincpro_framework.entrypoints import RestGateway
 
@@ -205,11 +207,54 @@ def test_the_document_publishes_what_a_screen_may_watch():
         pass
 
     paths = RestGateway({"sales": sales}).openapi()["paths"]
-    watch = paths["/sales/buy-ticket-read/changes"]["get"]
+    streamed = paths["/changes"]["get"]
 
-    assert [one for one in paths if one.endswith("/changes")] == [
-        "/sales/buy-ticket-read/changes"
+    assert streamed["x-sincpro-topics"] == [
+        {
+            "topic": "interaction:sales.BuyTicket:{key}",
+            "read": streamed["x-sincpro-topics"][0]["read"],
+        }
     ]
-    assert watch["x-sincpro-watch"] is True
-    assert list(watch["responses"]["200"]["content"]) == ["text/event-stream"]
-    assert {one["name"] for one in watch["parameters"]} >= {"id", "Last-Event-ID"}
+    assert "buy" in streamed["x-sincpro-topics"][0]["read"].lower()
+    assert list(streamed["responses"]["200"]["content"]) == ["text/event-stream"]
+    assert [one["name"] for one in streamed["parameters"]] == ["topic"]
+
+
+def test_the_fastapi_wire_streams_the_same_topics():
+    """`FastApiGateway.app()` serves `/changes` too — what a project on FastAPI streams —, each
+    topic opened by its read on the bus as the caller, a refusal answered by the problem
+    handlers."""
+    pytest.importorskip("fastapi")
+    import json
+    from datetime import timedelta
+
+    from fastapi.testclient import TestClient
+
+    from sincpro_framework.entrypoints import FastApiGateway, Profile
+
+    sales = UseFramework("sales", log_after_execution=False)
+    sales.store_context_in(InMemoryContexts())
+
+    @sales.interaction
+    class BuyTicket(Interaction[CartState]):
+        pass
+
+    with sales.context({"user_id": "ana"}):
+        opened: Any = sales(BuyTicket.Start())
+    app = FastApiGateway({"sales": sales}, profile=Profile.RPC).app(
+        changes_lasting=timedelta(milliseconds=200)
+    )
+    http = TestClient(app)
+
+    with http.stream(
+        "GET", "/changes", params={"topic": opened.topic}, headers=ANA
+    ) as stream:
+        told = [
+            json.loads(line[len("data: ") :])
+            for line in stream.iter_lines()
+            if line.startswith("data: ")
+        ]
+    refused = http.get("/changes", params={"topic": opened.topic}, headers=LUIS)
+
+    assert told == [{"topic": opened.topic, "position": str(opened.version)}]
+    assert (refused.status_code, refused.json()["kind"]) == (404, "not_found")

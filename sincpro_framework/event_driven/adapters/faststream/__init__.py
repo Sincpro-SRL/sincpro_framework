@@ -1,7 +1,7 @@
 """Events over FastStream — Kafka, RabbitMQ, Redis, NATS — the sending side, behind the
 `[faststream]` extra and refused at import without it.
 
-    from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue, keyed_by_entity
+    from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue, keyed_by_partition
 
     queue = FastStreamQueue(broker).start()       # a Queue: Publisher(queue).publish(event)
 
@@ -25,7 +25,7 @@ from sincpro_framework.event_driven.adapters.faststream.queue import (  # noqa: 
     FastStreamQueue,
     as_json,
     by_event_name,
-    keyed_by_entity,
+    keyed_by_partition,
 )
 from sincpro_framework.event_driven.domain.broker import Broker  # noqa: E402
 
@@ -35,5 +35,5 @@ __all__ = [
     "FastStreamQueue",
     "as_json",
     "by_event_name",
-    "keyed_by_entity",
+    "keyed_by_partition",
 ]

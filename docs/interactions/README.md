@@ -130,19 +130,23 @@ const dues = await client.duesInteraction.start({ id: "dues-2026-12" });   // op
 Two clients that start the same id at the same moment: one opens it, the other gets a 409 and
 its next `start` joins.
 
-**Watching it.** A screen that shows the state opens a stream instead of polling: `GET
-/sales/buy-ticket-read/changes?id=…` answers Server-Sent Events — the state as it is, then one
-`change` per version stored, by any device, any replica:
+**Hearing it change.** Every answer carries the interaction's `topic`
+(`interaction:sales.BuyTicket:<owner mark>:<id>` — the mark a digest of its owner, so two
+tenants that share an id never hear each other). Each version stored is told on it as a `ChangeNotice` — the
+topic and the version, never the state — where the context is saved. A screen that holds the
+envelope listens on `GET /changes?topic=…` and reads again when the version told is not the one
+it holds:
 
 ```ts
-const live = new EventSource(`/sales/buy-ticket-read/changes?id=${id}`);
-live.addEventListener("change", (e) => show(JSON.parse(e.data)));   // the same envelope as read
+const live = new EventSource(`/changes?topic=${encodeURIComponent(envelope.topic)}`);
+live.addEventListener("notice", (e) => {
+  if (JSON.parse(e.data).position !== String(envelope.version)) read();   // the same read
+});
 ```
 
-Each event's id is the version, so a stream that drops reconnects with `Last-Event-ID` and hears
-nothing twice. The read runs as the caller each time: a stream never shows what `read` would
-refuse. How often it reads, and how long a stream lasts before the client reconnects, the
-gateway says (`RestGateway(watch_every=…, watch_lasting=…)`).
+The stream opens the topic by calling `read` as the caller: another owner's interaction is a 404,
+before any stream. Every device and every replica that shares the store is told; a dropped
+interaction is told with an empty position ([a stream of changes](../entrypoints/changes.md)).
 
 **Finding what is open.** `list` answers the owner's open interactions — not expired, not
 released, those `may_join` lets the caller into —, the most recently written first, each with
@@ -358,9 +362,11 @@ class.
 **Typed answers per operation.** A generated client knows what `validate` returns, and what the
 state looks like after it, without reading the server.
 
-**A stream that reads what the store holds.** A watch repeats the read on the store every replica
-shares, as the caller: no broker to run, no sticky session, nothing a client sees that a read
-would refuse. The version is the event's id, so a reconnect resumes where it left.
+**The application tells; the wire carries; the client reads.** A write stores the state and
+tells its topic where the context is saved — the store every replica shares, which wakes the
+waiting streams when it can (Redis, Postgres). The stream carries a topic and a version, never
+the state: a client reads it through `read`, as the caller, so it never sees what a read would
+refuse, and stays a REST client that holds a snapshot.
 
 **Events after the write, never inside it.** `on_event` runs once the call answered, from what
 was stored: a subscriber that fails cannot undo a write a client already saw.
@@ -370,5 +376,5 @@ Code: `sincpro_framework/interactions` — `domain/` (the calls, the declaration
 operate, heartbeat, presence, history, sweep), `entrypoint/interaction.py` (the class),
 `entrypoint/problems.py` (`find_problems`), `mixins/bus_interactions.py` (`@bus.interaction`);
 the cron in `entrypoints/adapters/cron/interaction_sweeps.py`, the stream in
-`entrypoints/adapters/rest/serving.py`. Tests: `tests/interactions/`.
+`entrypoints/infrastructure/changes.py`. Tests: `tests/interactions/`.
 

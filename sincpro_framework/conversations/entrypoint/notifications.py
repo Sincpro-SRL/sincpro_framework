@@ -30,7 +30,7 @@ from typing import Any, ClassVar
 
 from pydantic import Field
 
-from sincpro_framework.context import ContextKey
+from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.conversations.domain import exceptions
 from sincpro_framework.conversations.domain.channels import Channel
 from sincpro_framework.conversations.domain.message import (
@@ -42,7 +42,9 @@ from sincpro_framework.conversations.domain.subscription import Notification, Su
 from sincpro_framework.conversations.domain.summary import ConversationSummary
 from sincpro_framework.conversations.services import notifying, reading, summaries
 from sincpro_framework.ddd import IRepository
+from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature, ReadOnly
+from sincpro_framework.sincpro_logger import logger
 
 
 class ResponseInbox[N](DataTransferObject):
@@ -52,6 +54,10 @@ class ResponseInbox[N](DataTransferObject):
     notifications: list[N]
     cursor: str | None = None
     unread: int = 0
+    topic: str = ""
+    """What the caller's new notifications are told on (`inbox:sales:<user>`)."""
+    position: str = ""
+    """Where the topic stood before the page was read."""
 
 
 class ResponseNotificationsRead(DataTransferObject):
@@ -66,6 +72,11 @@ class Inbox[R: DataTransferObject](ReadOnly):
     unread_only: bool = False
     cursor: str | None = None
     limit: int = Field(default=50, ge=1, le=200)
+
+    @classmethod
+    def notice_topic(cls, bounded_context: str, key: str) -> str:
+        """The topic of the inbox of the person `key` names — only theirs answers it."""
+        return f"inbox:{bounded_context}:{key}"
 
 
 class MarkNotificationsRead[R: DataTransferObject](DataTransferObject):
@@ -96,6 +107,15 @@ def _repository(feature: Any) -> IRepository:
             "the bus has none"
         )
     return repository
+
+
+def _told(topic: str, position: str) -> None:
+    """`topic` stands at `position` now, where the context is saved. What was stored stays
+    stored when the notice cannot be told: a client streaming it reads the position again."""
+    try:
+        use_context().notices().notify(topic, position)
+    except Exception as error:
+        logger.warning(f"{topic}: its change was not told: {error}")
 
 
 class ConversationEvents(Feature):
@@ -155,12 +175,15 @@ class ConversationEvents(Feature):
         when `notifies` says so."""
         if not isinstance(dto, MessageEvent):
             return None
+        bus = use_context().bus
+        bounded_context = bus.label if bus is not None else ""
+        _told(f"conversation:{dto.subject_type}:{dto.subject_id}", dto.id)
         summary_class = type(self).summary_class
         if summary_class is not None:
             summaries.summarize(_repository(self), dto, summary_class, self.answers)
         if not self.notifies(dto):
             return None
-        notifying.notify(
+        notified = notifying.notify(
             _repository(self),
             dto,
             type(self).subscription_class,
@@ -170,6 +193,8 @@ class ConversationEvents(Feature):
             self.mentioned(dto),
             type(self).message_class,
         )
+        for notification in notified:
+            _told(f"inbox:{bounded_context}:{notification.recipient}", notification.id)
         return None
 
 
@@ -182,7 +207,14 @@ class NotificationInbox(Feature):
         """Whose inbox: the context's user — refused without one."""
         user = self.context.get(ContextKey.USER_ID)
         if not user:
-            raise exceptions.ClientError("An inbox is a person's: the call names no user")
+            raise exceptions.ClientError(
+                str(
+                    MultiLanguage(
+                        "An inbox is a person's: the call names no user.",
+                        es="Una bandeja es de una persona: la llamada no nombra a ningún usuario.",
+                    )
+                )
+            )
         return str(user)
 
     def execute(self, dto: Any) -> Any:
@@ -190,6 +222,9 @@ class NotificationInbox(Feature):
         response = _response(dto)
         match dto:
             case Inbox():
+                bus = use_context().bus
+                topic = f"inbox:{bus.label if bus is not None else ''}:{self.recipient()}"
+                position = use_context().notices().positions([topic])[0].position
                 page, cursor, unread = reading.inbox(
                     _repository(self),
                     type(self).notification_class,
@@ -198,7 +233,13 @@ class NotificationInbox(Feature):
                     dto.cursor,
                     dto.limit,
                 )
-                return response(notifications=page, cursor=cursor, unread=unread)
+                return response(
+                    notifications=page,
+                    cursor=cursor,
+                    unread=unread,
+                    topic=topic,
+                    position=position,
+                )
             case MarkNotificationsRead():
                 marked = reading.mark_notifications_read(
                     _repository(self),

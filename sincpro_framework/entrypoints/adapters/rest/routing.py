@@ -61,12 +61,6 @@ class RestRoute:
         """The name of the DTO this route answers — `CommandIssueInvoice`."""
         return self.operation.name
 
-    @property
-    def watched(self) -> bool:
-        """Whether a screen may watch this read at `GET <path>/changes` — its DTO says what each
-        answer tells (`entrypoints.domain.watching.Watched`)."""
-        return hasattr(self.operation.dto, "watched")
-
 
 def parse_route(spec: str) -> tuple[tuple[str, ...], str]:
     """`"GET /billing/invoices/{invoice_id}"` → `(("GET",), "/billing/invoices/{invoice_id}")`;

@@ -327,12 +327,16 @@ handler inherits, wire by wire, the binding of the one it replaces.
   a deprecation past its sunset — all refused, every reason at once, `ProgrammingError`.
 - **The facade is handed back, not started.** `.routes()`, `.app()`, `.server()`, `.handlers()` let
   the project add middleware, interceptors, plugins. `.run(...)` is the one-liner.
-- **A read a screen watches is a stream, not a poll.** A read DTO with `watch_from` /
-  `watched` classmethods (`entrypoints.domain.watching.Watched`) is also served by `RestGateway`
-  at `GET <path>/changes`: Server-Sent Events, the use case called again every `watch_every`
-  as the caller, each new item a `change` (its id the SSE id, `Last-Event-ID` resumes), an
-  `error` ends it; `watch_lasting` caps a stream. Interactions' `read` and conversations'
-  `Timeline` are watched out of the box; OpenAPI marks it `x-sincpro-watch`.
+- **Real time starts in the application; the wire only carries it.** A write tells
+  `use_context().notices().notify(topic, position)` once stored (`ChangeNotice`, no data); the
+  read answers its `topic` (and the `position` it read at). `FastApiGateway.app()` and
+  `RestGateway` serve `GET /changes?topic=…&topic=…`: each topic opened by the read whose DTO
+  says `notice_topic(bounded_context, key)`, called as the caller (a refusal is its status, a
+  read answering another topic a 404), then one SSE `notice` per change for `changes_lasting`
+  (five minutes; the reconnect authorizes again). Interactions' `read`, conversations'
+  `Timeline` and `Inbox` tell out of the box. The client stays REST + snapshot: on a notice whose
+  position is not the one it holds, it reads again. Never put a polling loop or a data stream in
+  an entrypoint. Docs: `docs/entrypoints/changes.md`.
 - **Snapshot the surface in CI.** `gateway.manifest()` is frozen, JSON-safe and sorted; assert it
   against a snapshot so the public API only moves on purpose.
 - **One failure classification, each wire's code.** `common.failures.refined_failure_kind(error)`

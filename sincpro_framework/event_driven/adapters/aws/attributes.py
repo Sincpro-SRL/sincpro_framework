@@ -62,9 +62,10 @@ def message_attributes(
 
 
 def fifo_fields(target: str, event: DomainEvent) -> dict[str, Any]:
-    """On a FIFO topic or queue: the events of one entity — else of one flow — in order, and a
-    retry of the same event delivered once."""
+    """On a FIFO topic or queue: the events of one partition (`partition_key`: its entity, or
+    what it belongs to) — else of one flow — in order, and a retry of the same event delivered
+    once."""
     if not target.endswith(".fifo"):
         return {}
-    group = event.entity_id or event.correlation_id or event.name
+    group = event.partition_key() or event.correlation_id or event.name
     return {"MessageGroupId": group, "MessageDeduplicationId": event.id}

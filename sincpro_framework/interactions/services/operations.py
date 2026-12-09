@@ -95,15 +95,18 @@ def turn(
 
 def answer(
     declaration: InteractionDeclaration,
+    entries: InteractionEntries,
     step: InteractionMethod,
     call: Call,
     result: Any = None,
 ) -> DataTransferObject:
-    """What every operation answers: the state, the method's result, and what may run next."""
+    """What every operation answers: the state, the method's result, what may run next, and
+    the topic its changes are told on."""
     return step.answer.model_validate(
         {
             "id": call.interaction_id,
             "version": call.version,
+            "topic": entries.topic(call.interaction_id),
             "state": call.state,
             "result": result,
             "released": call.released,
@@ -195,7 +198,7 @@ def history(
         {**{key: value for key, value in one.items() if key != "after"}, "version": version}
         for one, version in zip(call.history, left, strict=True)
     ]
-    return answer(declaration, step, call, written)
+    return answer(declaration, entries, step, call, written)
 
 
 def store(
@@ -388,12 +391,12 @@ def start(
                 _restarted(declaration, entries, requested, stored, perform)
             elif stored is not None:
                 call = _joined(declaration, entries, step, dto, may_join)
-                return answer(declaration, step, call)
+                return answer(declaration, entries, step, call)
         call = Call(interaction_id, declaration.state(), 0, step, None)
         result = perform(call)
         if call.stored is None or call.changed:
             store(declaration, entries, call)
-        return answer(declaration, step, call, result)
+        return answer(declaration, entries, step, call, result)
 
 
 def operate(
@@ -419,7 +422,7 @@ def operate(
     if not step.writes:
         call = _joined(declaration, entries, step, dto, may_join)
         _checked(declaration, entries, call, dto, latest)
-        return answer(declaration, step, call, perform(call))
+        return answer(declaration, entries, step, call, perform(call))
     call_id = dto.call_id if isinstance(dto, InteractionCommand) else None
     with turn(declaration, entries, str(getattr(dto, "id", "") or "")):
         call = _joined(declaration, entries, step, dto, may_join)
@@ -427,10 +430,10 @@ def operate(
             result = TypeAdapter(
                 step.answer.model_fields["result"].annotation
             ).validate_python(call.answered[call_id])
-            return answer(declaration, step, call, result)
+            return answer(declaration, entries, step, call, result)
         _checked(declaration, entries, call, dto, latest)
         if call.released and step.kind is MethodKind.RELEASE:
-            return answer(declaration, step, call)
+            return answer(declaration, entries, step, call)
         releasing = step.kind is MethodKind.RELEASE
         call.server = latest
         result = perform(call)
@@ -441,7 +444,7 @@ def operate(
             call.timers = [one for one in call.timers if one["call_id"] != call_id]
         if call.changed or releasing or call_id or fired:
             store(declaration, entries, call)
-        return answer(declaration, step, call, result)
+        return answer(declaration, entries, step, call, result)
 
 
 def heartbeat(
@@ -472,7 +475,7 @@ def heartbeat(
     )
     entries.heartbeat(call.interaction_id, present, declaration.presence_ttl)
     here = entries.present(call.interaction_id, now, declaration.presence_ttl)
-    return answer(declaration, step, call, here)
+    return answer(declaration, entries, step, call, here)
 
 
 def presence(
@@ -485,7 +488,7 @@ def presence(
     """The clients that beat within `presence_ttl`, the longest here first."""
     call = _joined(declaration, entries, step, dto, may_join)
     here = entries.present(call.interaction_id, datetime.now(UTC), declaration.presence_ttl)
-    return answer(declaration, step, call, here)
+    return answer(declaration, entries, step, call, here)
 
 
 def listing(

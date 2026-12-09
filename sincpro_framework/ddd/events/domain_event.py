@@ -172,6 +172,12 @@ class DomainEvent(Entity):
         """An event is known by its `name` in every context: the name is what crosses contexts."""
         return cls.name
 
+    def partition_key(self) -> str:
+        """What keeps this event in order with others on a broker — Kafka's message key, a FIFO
+        queue's group: its entity, unless the event says what it belongs to (a message's
+        conversation). Empty for an event of no entity: no order to keep."""
+        return self.entity_id
+
     def as_json(self) -> str:
         """The event as JSON text, its `name` included: a body read alone — in a dead-letter
         queue, a log line, another service — says which event it is.

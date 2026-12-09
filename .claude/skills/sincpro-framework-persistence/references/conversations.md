@@ -79,8 +79,19 @@ The message class is what `MessageAnswer[...]` names; the record's event class i
   `after=` answers what is newer than an id, oldest first. Internal notes the caller does not
   read are filtered by the database. Measured on Postgres with 100k messages on one record:
   3 statements and ~8–10 ms a page, the 2nd page or the 1000th.
-- Live over REST: `GET /<alias>/query-order-timeline/changes?id=…` — Server-Sent Events, one
-  `change` per new entry, read as the caller, resumed by `Last-Event-ID`.
+- Live: a timeline answers `topic` (`conversation:<context>.<Entity>:<id>`) and `position`; the
+  inbox answers `inbox:<context>:<user>`. `ConversationEvents` tells both (`ChangeNotice`) per
+  event it handles; a screen listens on `GET /changes?topic=…&topic=…` and reads `after` its
+  newest entry when the position moved.
+- Reactions never conflict: a stale save reads the message again and reacts over it.
+- Limits (`body_max`, `files_max`, `blocks_max`, `mentions_max` on the message class) are in the
+  contract as `maxLength`/`maxItems` on `PostMessage`/`EditMessage`.
+- Refusals are told in the caller's language (`lang` / `Accept-Language`; en, es).
+- `conversations.find_problems(bus)`: default `may` (notes open to every reader), no
+  `ConversationEvents`, a kept class the repository does not read.
+- A message event's `partition_key()` is its conversation: Kafka's key (`keyed_by_partition`)
+  and a FIFO queue's group keep a record's messages in order.
+- Tables: one pair per deployment unless a context lives on its own database.
 - `FollowConversation(following=False)` stops following; `ResponseFollow.subscription` is then
   `None`.
 

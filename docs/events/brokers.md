@@ -48,7 +48,7 @@ from faststream.kafka import KafkaBroker, TestKafkaBroker
 
 from sincpro_framework.event_driven import Publisher, Subscriber
 from sincpro_framework.entrypoints import subscribe
-from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue, keyed_by_entity
+from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue, keyed_by_partition
 
 broker = KafkaBroker("kafka:9092")
 channels = subscribe(broker, Subscriber(accounting))
@@ -64,13 +64,13 @@ How each message is then settled is the framework's, not the broker's default �
 
 `start()` gives the queue a loop of its own, in a daemon thread, with the broker connected on it:
 `put` works from any synchronous caller and waits until the broker took the message, so an error
-surfaces where the event was published. `keyed_by_entity` makes the entity Kafka's message key,
+surfaces where the event was published. `keyed_by_partition` makes the event's `partition_key()` — its entity, or a message's conversation — Kafka's message key,
 so one entity's events stay in order.
 
 ```python
 async def a_synchronous_service() -> None:
     async with TestKafkaBroker(broker):                 # a real broker in a service
-        queue = FastStreamQueue(broker, options_of=keyed_by_entity).start()
+        queue = FastStreamQueue(broker, options_of=keyed_by_partition).start()
         publish = Publisher(queue).publish
         await asyncio.to_thread(publish, InvoicePaid(amount=120, entity_id="inv-1"))
         queue.stop()
@@ -160,8 +160,10 @@ Read this before relying on an event to hold two contexts in step.
   [queue.md](../entrypoints/queue.md) for the exchange-per-group topology until it is the default.
 - **Redis Pub/Sub and core NATS** have no acknowledgement at all: there delivery stays at most
   once whatever is settled — use Redis Streams or NATS JetStream when a lost event matters.
-- **Order.** Kafka preserves the order of one key's messages — `keyed_by_entity` makes that key the
-  entity; across keys, and on brokers without partitions, there is no order to rely on.
+- **Order.** Kafka preserves the order of one key's messages — `keyed_by_partition` makes that key
+  the event's `partition_key()`: its entity, or what it belongs to (a message's conversation, so
+  every message of one record is read in the order it was said); a FIFO SQS queue groups by the
+  same key. Across keys, and on brokers without partitions, there is no order to rely on.
 - **Unknown events.** On a channel several events share, one no bus here registered is skipped:
   it is another consumer's.
 - `BackgroundQueue`, the in-process default, holds events in memory: they are lost when the
@@ -171,6 +173,6 @@ Read this before relying on an event to hold two contexts in step.
 |---|---|
 | `FastStreamQueue(broker, channel_of=by_event_name, options_of=None, source="", serializer=as_json)` | a `Queue`; `start()` / `stop()` for synchronous code; `serializer` writes a message that is not a `DomainEvent` or a `DataTransferObject` |
 | `queue.put(event)` / `await queue.aput(event)` | publish and wait until the broker took it |
-| `keyed_by_entity` | Kafka: `entity_id` as the message key |
+| `keyed_by_partition` | Kafka: `partition_key()` as the message key — the entity, or a message's conversation |
 | `subscribe(broker, subscriber, channel_of_name=by_name, options=None)` | one subscription per channel of the events the buses registered — `QueueGateway` for events, `options` a `QueueOptions` |
 | `EVENT_HEADER` (`sincpro_framework.event_driven`) | `sincpro-event`: the wire name beside the payload |
