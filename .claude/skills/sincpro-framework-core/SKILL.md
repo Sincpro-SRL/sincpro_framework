@@ -1,6 +1,6 @@
 ---
 name: sincpro-framework-core
-description: Work the cross-cutting parts of a sincpro_framework bus — opening a context with bus.context (the component itself is sincpro-framework-context), interceptors (veto, adjust, audit, cache, retry; replaces=), error handlers (global/feature/app_service), dry runs (DryRunnable + preview) and Actors (one class whose state several calls and clients build, one write at a time, with timers and signals: @bus.actor, Actor[State]). Use whenever a task needs a wizard-like process, a shared state across devices or users, or one class instead of N use cases over the same thing; or whenever a task passes metadata through a call, wraps a use case from outside, replaces a use case, maps exceptions to answers, or must show what a write would do before it runs (a preview, a confirmation, dry_run).
+description: Work the cross-cutting parts of a sincpro_framework bus — opening a context with bus.context (the component itself is sincpro-framework-context), interceptors (veto, adjust, audit, cache, retry; replaces=), error handlers (global/feature/app_service), dry runs (DryRunnable + preview) and Interactions (one class whose state several calls and clients build, one write at a time, with timers and signals: @bus.interaction, Interaction[State]). Use whenever a task needs a wizard-like process, a shared state across devices or users, or one class instead of N use cases over the same thing; or whenever a task passes metadata through a call, wraps a use case from outside, replaces a use case, maps exceptions to answers, or must show what a write would do before it runs (a preview, a confirmation, dry_run).
 ---
 
 # sincpro-framework-core
@@ -266,24 +266,29 @@ by a `PipelineReads` Feature read the runs on any wire; `lease = timedelta(minut
 of a `run_id` at a time across replicas, renewed while it runs, and `PipelineRuns.of().abandoned(…)`
 lists the runs whose worker died. Depth: `docs/core/pipelines.md`, `docs/core/leases.md`.
 
-**A state clients build over many calls** (`sincpro_framework.actors`). When N use cases would
+**A state clients build over many calls** (`sincpro_framework.interactions`). When N use cases would
 each read and write a piece of the same process — a purchase on a phone and a desktop, an assistant a
-team fills — write one `class BuyTicket(Actor[PurchaseState])` registered with `@bus.actor`: each
-public method taking an `ActorCommand` (writes) or `ActorQuery` (reads) is an operation, `self.state`
+team fills — write one `class BuyTicket(Interaction[PurchaseState])` registered with `@bus.interaction`: each
+public method taking an `InteractionCommand` (writes) or `InteractionQuery` (reads) is an operation, `self.state`
 is stored in the context store when it changed, and `start`, `read`, `heartbeat`, `presence`, `list`
 are generated (`BuyTicket.Start()`); a `start` with its own `id` opens or joins it (a shared name like
 `dues-2026-12`; `OnExpired.RESTART` reopens an expired one). Every call answers
 `{id, version, state, result, released, expires_at, allowed}` typed per method
 (`BuyTicketValidateAnswer`); a client sends back the last `version` (`Concurrency.VERSIONED`, the
-default) or none (`Concurrency.LATEST`). Writes of one actor run one at a time (`Turns.ONE_AT_A_TIME`,
-a lease on its id; `ActorBusy` past `turn_timeout`); a `call_id` runs a write once. Who shares it is
+default), none (`Concurrency.LATEST`), or an older one whose fields were not changed since
+(`Concurrency.MERGE`). Writes of one interaction run one at a time (`Turns.ONE_AT_A_TIME`,
+a lease on its id; `InteractionBusy` past `turn_timeout`); a `call_id` runs a write once. Who shares it is
 `owned_by` (context keys: one user by default, `Owner.BY_TENANT`, `()`) narrowed by `may_join(dto)`.
 `transitions` optional; `release` ends it once; `self.schedule(after, dto)` sets a timer that
 `sweep(bus)` fires; `BuyTicket.signal(bus, dto)` writes by id as the owner from a subscriber or a
 webhook; `sweep(bus)` from a cron releases what `expires` for every owner (`scope=Sweep.OWNER_IN_PLAY`
-for one). The atomic work stays in Features through `self.feature_bus`; another use case reads it with
+for one) — `interaction_sweeps(bus)` (`entrypoints.adapters.cron`) is that cron, one per class;
+`find_problems(bus)` names an interaction that expires with no `release`. `on_event(self, event)`
+gets an `InteractionEvent` per stored write (STARTED/CHANGED/SIGNALED/RELEASED, `fields`) after the
+call answered; `history = N` adds a generated `history` operation. Over REST a screen watches it at
+`GET …-read/changes` (Server-Sent Events, one per version, `Last-Event-ID`). The atomic work stays in Features through `self.feature_bus`; another use case reads it with
 `BuyTicket.state_of(id)`. Not a `Pipeline` (no plan) and not drafts (no record). Depth:
-`docs/actors/README.md`.
+`docs/interactions/README.md`.
 
 **Guarding a call out of the process** (`sincpro_framework.circuit_breaker`). An adapter that reaches
 SIAT, a gateway or another API takes a `CircuitBreaker("siat")` in its constructor (registered once in

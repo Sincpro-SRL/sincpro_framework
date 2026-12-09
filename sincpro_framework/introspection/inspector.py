@@ -13,11 +13,11 @@ import inspect
 from collections.abc import Mapping
 from typing import Any, get_args, get_origin, get_type_hints
 
-from sincpro_framework.actors import Actor
 from sincpro_framework.bus import FrameworkBus
 from sincpro_framework.bus_pipeline.interceptors.interceptor import InterceptorCall
 from sincpro_framework.common.ordering import name_of
 from sincpro_framework.ddd.reads.reads import named_in_type
+from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection.entity_tags import entities_of
 from sincpro_framework.sincpro_abstractions import (
     ApplicationService,
@@ -123,7 +123,7 @@ def _resolve_response(feature_or_app_type: type, dto_type: type) -> Any | None:
     typing hint for the caller, discarded at runtime — so it is read off the
     declarations.
 
-    0. An `Actor`'s operation answers the model its declaration made for it.
+    0. An `Interaction`'s operation answers the model its declaration made for it.
     1. Nothing, when the DTO says so in its type: a framework DTO that names its
        entity alone (`Delete[Banner]`) answers nothing, whichever Feature answers it.
     2. Else the execute method's own return annotation.
@@ -132,7 +132,7 @@ def _resolve_response(feature_or_app_type: type, dto_type: type) -> Any | None:
     4. Final: None. An undeclared response publishes no result schema, instead of
        a wrong one.
     """
-    if issubclass(feature_or_app_type, Actor):
+    if issubclass(feature_or_app_type, Interaction):
         return feature_or_app_type.declaration.steps[dto_type].answer
     named = named_in_type(dto_type)
     if named is not None and named[1] is type(None):

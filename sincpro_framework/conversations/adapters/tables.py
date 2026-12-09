@@ -1,5 +1,5 @@
 """The tables of a conversation: its messages and their events — and, for its event-driven side,
-who follows it, what each one was told, and how far each one read.
+who follows it, what each one was told, how far each one read, and what it is now in one row.
 
     messages = message_table("messages", metadata)               one table for every context
     message_events = message_event_table("message_events", metadata)
@@ -26,6 +26,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     Index,
+    Integer,
     MetaData,
     Table,
     Text,
@@ -221,5 +222,35 @@ def read_marker_table(name: str, metadata: MetaData, *columns: Any) -> Table:
         Column("reader", Text, nullable=False),
         Column("last_read", Text, nullable=False, default=""),
         UniqueConstraint("subject_type", "subject_id", "reader", name=f"{name}_one"),
+        *columns,
+    )
+
+
+def summary_table(name: str, metadata: MetaData, *columns: Any) -> Table:
+    """Each record's conversation summed up: one row per record.
+
+    out     the entity's columns + subject_type · subject_id · messages · last_message_id
+            last_author · last_excerpt · last_at · awaiting_reply · awaiting_since
+            last_event_id
+            UNIQUE (subject_type, subject_id)
+            INDEX (subject_type, awaiting_reply, awaiting_since) — «Por responder»
+            INDEX (last_message_id) — a list of conversations, the newest first
+    """
+    return entity_table(
+        name,
+        metadata,
+        Column("subject_type", Text, nullable=False),
+        Column("subject_id", Text, nullable=False),
+        Column("messages", Integer, nullable=False, default=0),
+        Column("last_message_id", Text, nullable=False, default=""),
+        Column("last_author", Text, nullable=False, default=""),
+        Column("last_excerpt", Text, nullable=False, default=""),
+        Column("last_at", DateTime(timezone=True)),
+        Column("awaiting_reply", Boolean, nullable=False, default=False),
+        Column("awaiting_since", DateTime(timezone=True)),
+        Column("last_event_id", Text, nullable=False, default=""),
+        UniqueConstraint("subject_type", "subject_id", name=f"{name}_one"),
+        Index(f"{name}_awaiting", "subject_type", "awaiting_reply", "awaiting_since"),
+        Index(f"{name}_by_activity", "last_message_id"),
         *columns,
     )

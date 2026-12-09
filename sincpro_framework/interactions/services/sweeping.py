@@ -1,4 +1,4 @@
-"""Give back what expired actors hold — `release` for each one past its deadline — and fire
+"""Give back what expired interactions hold — `release` for each one past its deadline — and fire
 the timers that are due: of the owner in play, or of every owner that started one."""
 
 from collections.abc import Callable, Mapping
@@ -6,19 +6,19 @@ from datetime import datetime
 from functools import partial
 from typing import Any
 
-from sincpro_framework.actors.adapters.entries import ActorEntries
-from sincpro_framework.actors.domain.declaration import ActorDeclaration
+from sincpro_framework.interactions.adapters.entries import InteractionEntries
+from sincpro_framework.interactions.domain.declaration import InteractionDeclaration
 from sincpro_framework.sincpro_logger import logger
 
 
 def sweep(
-    declaration: ActorDeclaration,
-    entries: ActorEntries,
+    declaration: InteractionDeclaration,
+    entries: InteractionEntries,
     release: Callable[[str, int], None],
     fire: Callable[[str, Mapping[str, Any]], None],
     now: datetime,
 ) -> list[str]:
-    """The ids of the open actors swept. Each actor of `entries`' owner:
+    """The ids of the open interactions swept. Each interaction of `entries`' owner:
 
     1. Not expired: each timer due fired through `fire(id, timer)`, the earliest first — a
        timer that fails is left for the next sweep, the others still fired.
@@ -29,41 +29,41 @@ def sweep(
     """
     swept: list[str] = []
     releases = declaration.step_named("release") is not None
-    for actor_id, stored in entries.stored():
+    for interaction_id, stored in entries.stored():
         if not stored.expired(now):
             for timer in stored.due(now):
                 try:
-                    fire(actor_id, timer)
+                    fire(interaction_id, timer)
                 except Exception as error:
                     logger.warning(
-                        f"{declaration.name} {actor_id}: timer {timer['member']} failed, "
+                        f"{declaration.name} {interaction_id}: timer {timer['member']} failed, "
                         f"retried by the next sweep: {error}"
                     )
             continue
         if stored.released:
-            entries.delete(actor_id)
+            entries.delete(interaction_id)
             continue
         if releases:
-            release(actor_id, stored.version)
+            release(interaction_id, stored.version)
         else:
-            entries.delete(actor_id)
-        swept.append(actor_id)
+            entries.delete(interaction_id)
+        swept.append(interaction_id)
     return swept
 
 
 def sweep_every_owner(
-    declaration: ActorDeclaration,
-    entries: ActorEntries,
+    declaration: InteractionDeclaration,
+    entries: InteractionEntries,
     release_as: Callable[[Mapping[str, Any], str, int], None],
     fire_as: Callable[[Mapping[str, Any], str, Mapping[str, Any]], None],
     now: datetime,
 ) -> list[str]:
-    """`sweep` for every owner that started an actor of the class, each `release` run as
+    """`sweep` for every owner that started an interaction of the class, each `release` run as
     that owner (`release_as(owner, id, version)`): a cron with no user in play gives back what
     a user who never came back still holds."""
     swept: list[str] = []
     for owner in entries.owners():
-        owned = ActorEntries(entries.store, owner, declaration.owned_by, entries.name)
+        owned = InteractionEntries(entries.store, owner, declaration.owned_by, entries.name)
         swept.extend(
             sweep(
                 declaration,

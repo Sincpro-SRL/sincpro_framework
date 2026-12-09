@@ -7,10 +7,11 @@ opt-in: the core never imports it, and a context that never names it pays nothin
 ```text
 PostMessage ──> Message (an entity) ──save──> messages table
                    │ records
-                   └─> MessageEvent(change=POSTED) ──> message_events table ──publish──> MessageNotifications
-                                                                                         ├─> Subscription (author follows)
+                   └─> MessageEvent(change=POSTED) ──> message_events table ──publish──> ConversationEvents
+                                                                                         ├─> Subscription (author, mentioned)
                                                                                          ├─> Notification per follower
-                                                                                         └─> Channel.send (email, WhatsApp, …)
+                                                                                         ├─> Channel.send (email, WhatsApp, …)
+                                                                                         └─> ConversationSummary («Por responder»)
 ```
 
 | Term | What it is | As the industry calls it |
@@ -22,6 +23,7 @@ PostMessage ──> Message (an entity) ──save──> messages table
 | `Subscription` + `SubscriptionReason` | Who follows a record's conversation, and why | GitHub's subscription and notification `reason`; Odoo's followers |
 | `Notification` | One person told one thing | GitHub, Knock, Novu |
 | `ReadMarker` | How far a person read | Slack's `last_read` |
+| `ConversationSummary` + `awaiting_reply` | A record's conversation in one row, and whether it waits for an answer | Zendesk's and Intercom's "awaiting reply", Front's "unreplied" |
 | `Channel` | A way out — email, WhatsApp, SMS, push, a prompt | Novu and Knock channels |
 | `viewer_can` | What the reader may do with a message now | GitHub's `viewerCan*` |
 
@@ -110,9 +112,9 @@ class OrderConversation(EntityConversation[Order]):
 | `EditMessage` | a new revision; files left out are discarded | `edit_message` |
 | `ChangeMessage` | `action`: delete, restore, redact, pin, unpin | `change_message` |
 | `ReactToMessage` | an emoji, or `remove=True` to take it back | `react_to_message` |
-| `Timeline` | a page newest first; `include_events=False` for the messages alone | `timeline` |
+| `Timeline` | a page newest first; `include_events=False` for the messages alone; `after=` what is newer than an id, oldest first | `timeline` |
 | `MessageRevisions` | the message and what it said each time | `message_revisions` |
-| `FollowConversation` | the caller follows the record's conversation, or mutes it | `follow` |
+| `FollowConversation` | the caller follows the record's conversation, mutes it, or stops following (`following=False`) | `follow` |
 | `MarkConversationRead` | the caller read it up to one message — a marker only moves forward | `mark_read` |
 
 Every write answers `MessageAnswer`: the message as the reader sees it, and `viewer_can` — the
@@ -130,11 +132,34 @@ page = sales(QueryOrderTimeline(id=order.id))                       # the newest
 older = sales(QueryOrderTimeline(id=order.id, cursor=page.cursor))  # the fifty before
 ```
 
-Each entry is a message (with its `viewer_can`) or one of the record's events. A page is **two
-reads**, the first page or the thousandth: the record's messages by their index and its events by
-theirs, each resumed past the cursor as a keyset, then merged by id — ids are UUID v7 in both
-tables, so ordering by id is ordering by time, and the cursor (the last id answered) is one point
-in both. A note the caller does not read is left out by the database, never after the page is cut.
+Each entry is a message (with its `viewer_can`) or one of the record's events. Past the read of
+the record — who cannot read it does not talk about it —, a page is **two reads**, the first page
+or the thousandth: the record's messages by their index and its events by theirs, each resumed
+past the cursor as a keyset, then merged by id — ids are UUID v7 in both tables, so ordering by id
+is ordering by time, and the cursor (the last id answered) is one point in both. A note the caller
+does not read is left out by the database, never after the page is cut.
+
+Measured on Postgres, one record with 100,000 messages (and 50,000 of another record in the same
+table) and 5,000 events of its own, pages of 50 walked by their cursor:
+
+| Page | Statements | Time |
+|---|---|---|
+| 2nd | 3 | 13 ms |
+| 100th | 3 | 10 ms |
+| 1000th | 3 | 8 ms |
+| `after=` (a refresh) | 3 | 8 ms |
+
+The same for a reader who does not see notes; the first call of a process adds its warm-up.
+
+**What is new.** `after=` answers what is newer than an id the screen shows, oldest first — a
+screen that refreshes asks only for what it lacks. **Live:** over REST the timeline is watched
+at `GET /sales/query-order-timeline/changes?id=…` — Server-Sent Events, one `change` per new entry,
+read as the caller, resumed after a reconnect by `Last-Event-ID`:
+
+```ts
+const live = new EventSource(`/sales/query-order-timeline/changes?id=${orderId}`);
+live.addEventListener("change", (e) => append(JSON.parse(e.data)));
+```
 
 ## 3. What the project decides
 
@@ -153,13 +178,20 @@ is not found, not refused.
 
 ## 4. Event-driven: followers, notifications, channels
 
-Telling people is a subscriber of the messages' events — after the commit (`publish_on_commit`),
+Telling people is the subscriber of the messages' events — after the commit (`publish_on_commit`),
 in the same process or a worker —, never part of the write: posting is never slower nor refused
-because somebody is to be told.
+because somebody is to be told. A bus takes one Feature per event, so `ConversationEvents` does
+every reaction: followers, notifications, channels and — with a `summary_class` — each record's
+summary.
 
 ```python
 @sales.feature([SalesMessageEvent])
-class SalesNotifications(MessageNotifications):
+class SalesConversationEvents(ConversationEvents):
+    summary_class = ConversationSummary                    # «Por responder»; none kept without it
+
+    def answers(self, event) -> bool:
+        return self.directory.is_staff(event.actor)
+
     def receives(self, subscription, event) -> bool:
         return not event.internal or self.directory.is_staff(subscription.subscriber)
 
@@ -170,7 +202,8 @@ class SalesNotifications(MessageNotifications):
 
 1. An event already told tells nobody again — a broker delivers at least once; a notification
    is one per recipient and event (`event_id`).
-2. A post makes its author a follower (`SubscriptionReason.AUTHOR`).
+2. A post makes its author a follower (`SubscriptionReason.AUTHOR`), and the people it mentions
+   (`SubscriptionReason.MENTIONED`).
 3. Each follower but the one who did it, not muted, that `receives` it: a `Notification` with the
    reason they follow.
 4. Through each channel `channels_for` gives: sent, each `Delivery` kept on the notification — a
@@ -179,8 +212,30 @@ class SalesNotifications(MessageNotifications):
 | Hook | Default |
 |---|---|
 | `notifies(event)` | a post |
+| `mentioned(event)` | the keys of the post's mentions of a `User` entity |
+| `answers(event)` | `True` — every post answers, so nothing waits until the project says who replies |
 | `receives(subscription, event)` | everybody, but an internal note tells nobody until the project says who reads notes |
 | `channels_for(subscription, event)` | none: the notification is stored, the inbox shows it |
+
+**«Por responder».** With a `summary_class`, each record's conversation is one row —
+`ConversationSummary`: how many messages, the last one, its author and excerpt, and
+`awaiting_reply` with `awaiting_since`: the last post did not answer (`answers`), and nothing
+answered since. A back office counts and filters them as any entity, with its own `Search`
+(`awaiting_reply` per `subject_type`, the oldest `awaiting_since` first). Notes change nothing.
+Each summary keeps the last event it took, so an event delivered again — or late, after a newer
+one — changes nothing.
+
+**The caller's conversations.** `ConversationListing` answers `ConversationList`: the summaries
+of the records the caller follows, newest activity first, each `unread` by their read marker and
+`muted`; `awaiting_only=True` for the ones waiting for an answer.
+
+```python
+class ResponseMyConversations(ResponseConversations[ConversationSummary]): pass
+class QueryMyConversations(ConversationList[ResponseMyConversations]): pass
+
+@sales.feature([QueryMyConversations])
+class MyConversations(ConversationListing): pass
+```
 
 **The inbox.** `NotificationInbox` answers `Inbox` (a keyset page newest first and the `unread`
 badge) and `MarkNotificationsRead` (some ids, or every unread one).
@@ -192,10 +247,32 @@ template is a `TemplateBlock`. What a provider reports later comes back as
 `message.delivered(DeliveryStatus.READ, external_id)`, one more event of the message.
 `conversations.adapters.in_memory_channel.InMemoryChannel` keeps what it sends.
 
-The tables: `subscription_table`, `notification_table`, `read_marker_table` — the framework's
-`Subscription`, `Notification` and `ReadMarker`, or a subclass per context named by the Features
-(`subscription_class`, `notification_class`) and the responses (`ResponseFollow[...]`,
-`ResponseReadMarker[...]`, `ResponseInbox[...]`).
+The tables: `subscription_table`, `notification_table`, `read_marker_table`, `summary_table` —
+the framework's `Subscription`, `Notification`, `ReadMarker` and `ConversationSummary`, or a
+subclass per context named by the Features (`subscription_class`, `notification_class`,
+`summary_class`, `marker_class`) and the responses (`ResponseFollow[...]`,
+`ResponseReadMarker[...]`, `ResponseInbox[...]`, `ResponseConversations[...]`).
+
+**What the events carry.** By default a message's events carry what it says, so a subscriber in
+another process tells it without reading the database. `event_payload = EventPayload.REFERENCE`
+on the message class keeps text, files and cards out of them — a broker or a log never holds
+them —; the subscriber reads the message's row (`message_class`) to tell it. Mentions stay: who
+is to be told is not content.
+
+**Delivered, even after a crash.** For the events to reach a broker, the context's message event
+is deliverable, with a versioned name:
+
+```python
+@dataclass(kw_only=True)
+class SalesMessageEvent(DeliverableEventMixin, MessageEvent):
+    name = "sales.message.v1"
+```
+
+`publish_on_commit` hands each on once the write committed and stamps it delivered. A process
+that dies between the commit and the hand-off leaves rows with no stamp:
+`PublishOnCommit.redeliver(repository, SalesMessageEvent)`, from a cron, hands them on again —
+oldest first, younger than `older_than` left alone. The subscriber is ready for it: a
+notification is one per recipient and event, a summary takes an event once.
 
 ## Why it is built this way
 
@@ -212,11 +289,19 @@ subscriber filters one column — Slack's `message` and `subtype`.
 answers are what `viewer_can` publishes: the server and the screen never disagree about who may do
 what.
 
+**«Por responder» is a row, not a query.** Whether a conversation waits for an answer is decided
+once per post, by the project's rule, and stored: a list of a thousand waiting records is one
+indexed read, never a scan of their messages.
+
+**Live by reading, not by a broker.** A watched timeline repeats its keyset read past the last
+entry told: every replica reads the same tables, and a stream shows exactly what the timeline
+would.
+
 **Telling is downstream.** Notifications, subscriptions and channels react to the messages'
 events. A broker that is down, a provider that fails, a follower with no email: none of them
 touch the write of the message.
 
 Code: `sincpro_framework/conversations` — `domain/` (message, events, subscriptions, channel
-port), `services/` (posting, changing, timeline, revisions, notifying, reading), `adapters/`
-(tables, in-memory channel), `entrypoint/` (the DTO bases, `EntityConversation`, the event-driven
-Features). Tests: `tests/conversations/`.
+port, summary), `services/` (posting, changing, timeline, revisions, notifying, reading,
+summaries), `adapters/` (tables, in-memory channel), `entrypoint/` (the DTO bases,
+`EntityConversation`, `ConversationEvents`, `NotificationInbox`, `ConversationListing`). Tests: `tests/conversations/`.

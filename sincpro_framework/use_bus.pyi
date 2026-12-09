@@ -175,11 +175,11 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         ...
 
     @overload
-    def actor[T: type](self, cls: T) -> T:
-        """Register the class as an Actor: each public method is its own use case.
+    def interaction[T: type](self, cls: T) -> T:
+        """Register the class as an Interaction: each public method is its own use case.
 
-            @sales.actor
-            class BuyTicket(Actor[PurchaseState]): ...
+            @sales.interaction
+            class BuyTicket(Interaction[PurchaseState]): ...
 
         The base adds `start`, `read`, `heartbeat`, `presence` and `list` when the class did
         not.
@@ -187,8 +187,8 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         ...
 
     @overload
-    def actor[T: type](self) -> Callable[[T], T]:
-        """The same registration, written `@sales.actor()`."""
+    def interaction[T: type](self) -> Callable[[T], T]:
+        """The same registration, written `@sales.interaction()`."""
         ...
 
     def handler_of(self, dto: type) -> type | None:

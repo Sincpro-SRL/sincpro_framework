@@ -18,6 +18,7 @@ extra).
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import timedelta
 from typing import Any
 
 from sincpro_framework.auth import Credentials, Unauthenticated, security
@@ -50,10 +51,14 @@ class RestGateway(Gateway):
         title: str = "sincpro-rest",
         version: str = "1.0.0",
         prefix: str = "",
+        watch_every: timedelta = timedelta(seconds=1),
+        watch_lasting: timedelta = timedelta(minutes=5),
     ):
         """`prefix` goes before every path — `/api/v1` — so a version is in the URL from day
-        one."""
+        one. A watched read (`<path>/changes`) is called again every `watch_every`, and a
+        stream lasts `watch_lasting` before the client reconnects."""
         self._prefix = prefix.rstrip("/")
+        self._watch = (watch_every, watch_lasting)
         self._overrides: dict[str, str] = {}
         super().__init__(instances, layers, title, version)
 
@@ -138,6 +143,7 @@ class RestGateway(Gateway):
             health_path,
             self.readiness.answer,
             ready_path,
+            *self._watch,
         )
 
     def app(

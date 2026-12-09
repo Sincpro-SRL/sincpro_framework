@@ -113,9 +113,10 @@ class ResponseRevisions[M, E](DataTransferObject):
 
 
 class ResponseFollow[S](DataTransferObject):
-    """The caller's subscription to the conversation, as the call left it."""
+    """The caller's subscription to the conversation, as the call left it — none once they
+    stopped following it."""
 
-    subscription: S
+    subscription: S | None = None
 
 
 class ResponseReadMarker[RM](DataTransferObject):
@@ -125,7 +126,8 @@ class ResponseReadMarker[RM](DataTransferObject):
 
 
 class FollowConversation[T, R: DataTransferObject](DataTransferObject):
-    """The caller follows the record's conversation — or mutes it with `muted`.
+    """The caller follows the record's conversation — mutes it with `muted`, or stops following
+    it with `following=False` (the answer's subscription is then none).
 
     class CommandFollowOrder(FollowConversation[Order, ResponseFollow[Subscription]]): pass
     """
@@ -134,6 +136,7 @@ class FollowConversation[T, R: DataTransferObject](DataTransferObject):
 
     id: str
     muted: bool = False
+    following: bool = True
 
 
 class MarkConversationRead[T, R: DataTransferObject](DataTransferObject):
@@ -216,6 +219,10 @@ class Timeline[T, R: DataTransferObject](ReadOnly):
         QueryOrderTimeline(id="0192…")                        the newest fifty
         QueryOrderTimeline(id="0192…", cursor=answer.cursor)  the fifty before
         QueryOrderTimeline(id="0192…", include_events=False)  the messages alone
+        QueryOrderTimeline(id="0192…", after=shown[-1].id)    what is new, oldest first
+
+    `after` is what a screen that refreshes sends: the newest id it shows. Its answer's
+    `cursor` is there when more new ones are left; otherwise the last entry is the next `after`.
     """
 
     entity_role: ClassVar[ConversationRole] = ConversationRole.TIMELINE
@@ -223,6 +230,27 @@ class Timeline[T, R: DataTransferObject](ReadOnly):
     id: str
     include_events: bool = True
     cursor: str | None = None
+    after: str | None = None
+
+    @classmethod
+    def watch_from(cls, payload: dict[str, Any], last_event_id: str | None) -> dict[str, Any]:
+        """A watch resumes past the last entry the client received, or past `after`."""
+        return {**payload, "after": payload.get("after") or last_event_id}
+
+    @classmethod
+    def watched(
+        cls, payload: dict[str, Any], answer: dict[str, Any]
+    ) -> tuple[list[tuple[str, Any]], dict[str, Any]]:
+        """Each new entry as one event, its id the event's; the next call asks past the last.
+        A watch that names no point starts at the newest entry — the screen already shows the
+        page before it — and tells what comes after; on an empty conversation, everything."""
+        entries = answer.get("entries") or []
+        if payload.get("after") is None:
+            return [], {**payload, "after": entries[0]["id"] if entries else ""}
+        if not entries:
+            return [], payload
+        return [(one["id"], one) for one in entries], {**payload, "after": entries[-1]["id"]}
+
     limit: int = Field(default=50, ge=1, le=200)
 
 
@@ -481,6 +509,7 @@ class EntityConversation[T](EntityReads[T]):
             dto.limit,
             FieldAccess.current().unreadable(entity),
             model_of(entity).presented.display,
+            dto.after,
         )
         return response(
             entries=[
@@ -511,7 +540,12 @@ class EntityConversation[T](EntityReads[T]):
         _, response = declared_by(type(dto))
         subscription_class = _arguments(response, ResponseFollow)[0]
         subscription = notifying.follow(
-            self.reads_from(), subscription_class, subject, self.viewer(), dto.muted
+            self.reads_from(),
+            subscription_class,
+            subject,
+            self.viewer(),
+            dto.muted,
+            dto.following,
         )
         return response(subscription=subscription)
 

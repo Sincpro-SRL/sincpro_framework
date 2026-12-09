@@ -78,6 +78,17 @@ class MessageAction(StrEnum):
     REACT = "react"
 
 
+class EventPayload(StrEnum):
+    """What a message's events carry of what it says."""
+
+    FULL = "full"
+    """The text, the files and the cards — a subscriber or a broker needs nothing else, and
+    `MessageRevisions` reads each revision from them. The default."""
+    REFERENCE = "reference"
+    """Only which message changed and how: what it says stays in the message's row, so a
+    broker, a log or another service never holds it. Revisions answer what it says now."""
+
+
 class DeliveryStatus(StrEnum):
     """How a message sent through a channel goes, as the provider says it."""
 
@@ -152,6 +163,8 @@ class Message(MessageContent, Entity):
     """The event every change of this message records — the context's own class when it stores
     its messages apart."""
     excerpt_max: ClassVar[int] = 140
+    event_payload: ClassVar[EventPayload] = EventPayload.FULL
+    """What its events carry of what it says (`EventPayload`)."""
     """How much of its text a reply quotes."""
 
     subject_type: str = field(
@@ -209,7 +222,14 @@ class Message(MessageContent, Entity):
 
     def changed(self, change: MessageChange, **values: Any) -> MessageEvent:
         """Record one change of this message, its subject and `internal` on it, and the
-        content when the change carries one (`values`)."""
+        content when the change carries one (`values`) and the class's `event_payload` is
+        `FULL` — with `REFERENCE`, its mentions alone: who it named is not what it says."""
+        if type(self).event_payload is EventPayload.REFERENCE:
+            values = {
+                key: value
+                for key, value in values.items()
+                if key not in ("body", "format", "files", "blocks")
+            }
         event = type(self).event_class(
             change=change,
             subject_type=self.subject_type,

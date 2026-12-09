@@ -69,7 +69,7 @@ is the parts.
 | `DomainEvent` | `ddd/events/domain_event.py` | An `Entity` with the envelope: `id` (UUID v7), `created_at`, `entity_type`, `entity_id`, `entity_display` (who the record was), `actor` (who did it: the context's `user_id`), `entity_version`, `correlation_id`, `causation_id`, `label` — each labelled for a screen; `Entity.record()` stamps the record's and the call's |
 | `Entity.record` / `pull_events` | `ddd/entity/entity.py` | Records with the aggregate's type and id; pulling hands them back and forgets them |
 | `ChangeTrackingMixin` | `ddd/events/mixins/change_tracking.py` | One `Updated` event with every field that changed — see [change-tracking.md](change-tracking.md) |
-| `MessageEvent` | `conversations/domain/message.py` | Every change of a message — its `change` (posted, edited, deleted, redacted, pinned, reacted to, delivered) and the record it is about (`subject_type`, `subject_id`) as columns —, stored in the messages' own event table, never in the record's; `MessageNotifications` subscribes to it — see [conversations](../conversations/README.md) |
+| `MessageEvent` | `conversations/domain/message.py` | Every change of a message — its `change` (posted, edited, deleted, redacted, pinned, reacted to, delivered) and the record it is about (`subject_type`, `subject_id`) as columns —, stored in the messages' own event table, never in the record's; `ConversationEvents` subscribes to it — see [conversations](../conversations/README.md) |
 | `DeliverableEventMixin` | `ddd/events/mixins/deliverable.py` | Marks a contract other contexts hear — warned without a versioned `name` — and stores when it went out: `delivered_at`, `delivery` |
 | `EventSourcedMixin` | `ddd/entity/mixins/event_sourced.py` | An entity whose state is its events: `happened`, `apply`, rebuilt by `get`, appended by `save` |
 | `event_table` / `map_events` | `orm/sqlalchemy/entrypoint/template_table/events.py`, `orm/sqlalchemy/services/event_mapping.py` | The context's one event table, and its base class mapped to it — every subclass with it |
@@ -215,6 +215,20 @@ when the `Future` resolves for a forwarding one. `created_at` is when it happene
 when it went out: both are there for an audit. Neither field is ever sent: `as_json()` leaves them
 out.
 
+**What never got its stamp is handed on again.** A process that dies between the commit and the
+hand-off leaves a stored row with no `delivered_at`. From a cron:
+
+```python
+publishing = PublishOnCommit(rabbit)
+publishing.redeliver(repository, BillingEvent)                    # how many were handed on
+publishing.redeliver(repository, BillingEvent, older_than=timedelta(minutes=5), limit=500)
+```
+
+Rows younger than `older_than` (a minute) are still on their way and left alone; the others go
+out oldest first, at most `limit`, through `publishes` and stamped as on a commit. A subscriber
+may hear one twice — the first hand-off went out, its stamp did not —: one that must not repeat
+checks the event's id.
+
 **The mark is a default filter, not a condition.** `DeliverableEventMixin` says "a contract other
 contexts hear" and is what `publish_on_commit` picks by default. `publisher.publish(...)` never
 looks at it. On the explicit path — a Feature that pulls and publishes — the order, what a
@@ -224,7 +238,7 @@ rollback undoes and whether a failure matters are the Feature's to decide.
 
 | Stretch | Who answers for it |
 |---|---|
-| what to publish, and when | the Feature, or `publish_on_commit` |
+| what to publish, and when | the Feature, or `publish_on_commit` — and `redeliver` for what a crash left unstamped |
 | the publisher to the broker | the publisher — in the call, or its `Forwarding` |
 | the broker to a consumer | the broker and the consumer's subscription: retries, dead letters, redelivery — [`subscribe`](brokers.md), [`QueueGateway`](../entrypoints/queue.md) |
 | the consumer storing it as its own event | the consumer's context |

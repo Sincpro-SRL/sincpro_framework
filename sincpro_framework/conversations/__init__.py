@@ -26,10 +26,12 @@ whole application, or one per context. The record is never written when somebody
 | `MessageRefused`, `MessageNotFound` | a write the caller may not make (403), a message not there (404) |
 | `FollowConversation`, `MarkConversationRead`, `ResponseFollow`, `ResponseReadMarker` | follow or mute a record's conversation; how far the caller read it |
 | `Subscription`, `SubscriptionReason`, `Notification`, `ReadMarker` | who follows, why, what each one was told, how far each one read |
-| `MessageNotifications` | the subscriber of the messages' events that tells the followers: `notifies`, `receives`, `channels_for` |
+| `ConversationEvents` | the subscriber of the messages' events that tells the followers: `notifies`, `receives`, `channels_for` |
 | `NotificationInbox`, `Inbox`, `MarkNotificationsRead`, `ResponseInbox` | the caller's notifications, and the unread badge |
 | `Channel`, `OutboundMessage`, `Delivery` | the port a provider implements — email, WhatsApp, SMS, push, a prompt; `conversations.adapters.in_memory_channel.InMemoryChannel` keeps what it sends |
-| `message_table`, `message_event_table`, `subscription_table`, `notification_table`, `read_marker_table` | the tables — in `conversations.adapters.tables`, as it needs SQLAlchemy |
+| `ConversationSummary`, `ConversationListing`, `ConversationList`, `ResponseConversations`, `ConversationItem` | each record's conversation in one row — «Por responder» (`awaiting_reply`) by the project's `answers` —, and the caller's list of conversations |
+| `EventPayload` | what a message's events carry of what it says: `FULL` or `REFERENCE` |
+| `message_table`, `message_event_table`, `subscription_table`, `notification_table`, `read_marker_table`, `summary_table` | the tables — in `conversations.adapters.tables`, as it needs SQLAlchemy |
 
     domain/       the message and its events; subscriptions, notifications, read markers;
                   the channel port; what it refuses
@@ -43,6 +45,7 @@ from sincpro_framework.conversations.domain.exceptions import MessageNotFound, M
 from sincpro_framework.conversations.domain.message import (
     APP,
     DeliveryStatus,
+    EventPayload,
     Message,
     MessageAction,
     MessageChange,
@@ -56,6 +59,7 @@ from sincpro_framework.conversations.domain.subscription import (
     Subscription,
     SubscriptionReason,
 )
+from sincpro_framework.conversations.domain.summary import ConversationSummary
 from sincpro_framework.conversations.entrypoint.entity_conversation import (
     ChangeMessage,
     ConversationRole,
@@ -75,23 +79,35 @@ from sincpro_framework.conversations.entrypoint.entity_conversation import (
     TimelineEntry,
 )
 from sincpro_framework.conversations.entrypoint.notifications import (
+    ConversationEvents,
     Inbox,
     MarkNotificationsRead,
-    MessageNotifications,
     NotificationInbox,
     ResponseInbox,
     ResponseNotificationsRead,
+)
+from sincpro_framework.conversations.entrypoint.summaries import (
+    ConversationItem,
+    ConversationList,
+    ConversationListing,
+    ResponseConversations,
 )
 
 __all__ = [
     "APP",
     "ChangeMessage",
     "Channel",
+    "ConversationEvents",
+    "ConversationItem",
+    "ConversationList",
+    "ConversationListing",
     "ConversationRole",
+    "ConversationSummary",
     "Delivery",
     "DeliveryStatus",
     "EditMessage",
     "EntityConversation",
+    "EventPayload",
     "FollowConversation",
     "Inbox",
     "MarkConversationRead",
@@ -102,7 +118,6 @@ __all__ = [
     "MessageChange",
     "MessageEvent",
     "MessageNotFound",
-    "MessageNotifications",
     "MessageRefused",
     "MessageRevisions",
     "Notification",
@@ -113,6 +128,7 @@ __all__ = [
     "Reaction",
     "ReactToMessage",
     "ReadMarker",
+    "ResponseConversations",
     "ResponseFollow",
     "ResponseInbox",
     "ResponseNotificationsRead",

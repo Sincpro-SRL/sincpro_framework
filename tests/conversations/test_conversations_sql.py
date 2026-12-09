@@ -14,8 +14,13 @@ from sincpro_framework import UseFramework
 from sincpro_framework.conversations import (
     ChangeMessage,
     Channel,
+    ConversationEvents,
+    ConversationList,
+    ConversationListing,
+    ConversationSummary,
     EditMessage,
     EntityConversation,
+    EventPayload,
     FollowConversation,
     Inbox,
     MarkConversationRead,
@@ -26,7 +31,6 @@ from sincpro_framework.conversations import (
     MessageChange,
     MessageEvent,
     MessageNotFound,
-    MessageNotifications,
     MessageRefused,
     MessageRevisions,
     Notification,
@@ -34,6 +38,7 @@ from sincpro_framework.conversations import (
     PostMessage,
     ReactToMessage,
     ReadMarker,
+    ResponseConversations,
     ResponseFollow,
     ResponseInbox,
     ResponseNotificationsRead,
@@ -51,6 +56,7 @@ from sincpro_framework.conversations.adapters.tables import (
     notification_table,
     read_marker_table,
     subscription_table,
+    summary_table,
 )
 from sincpro_framework.data_layer.orm import (
     Repository,
@@ -60,6 +66,8 @@ from sincpro_framework.data_layer.orm import (
 )
 from sincpro_framework.ddd import DomainEvent, Entity
 from sincpro_framework.ddd.criteria import Condition, Criteria, Sort
+from sincpro_framework.ddd.entity.entity_ref import EntityRef
+from sincpro_framework.ddd.repositories.publication import PublishOnCommit
 from sincpro_framework.ddd.stored_file import StoredFile
 from tests.data_layer.orm.engines import ENGINES, fresh
 
@@ -108,6 +116,7 @@ map_aggregates(
         Subscription: subscription_table("cv_subscriptions", metadata),
         Notification: notification_table("cv_notifications", metadata),
         ReadMarker: read_marker_table("cv_read_markers", metadata),
+        ConversationSummary: summary_table("cv_summaries", metadata),
     },
 )
 map_events(shop_registry, ShopEvent, template_table.event_table("cv_shop_events", metadata))
@@ -172,6 +181,14 @@ class CommandReadMyNotifications(MarkNotificationsRead[ResponseNotificationsRead
     pass
 
 
+class ResponseMyConversations(ResponseConversations[ConversationSummary]):
+    pass
+
+
+class QueryMyConversations(ConversationList[ResponseMyConversations]):
+    pass
+
+
 DISCARDED: list[str] = []
 EMAIL = InMemoryChannel("email")
 STAFF = {"user_id": "ana", "staff": True}
@@ -219,7 +236,13 @@ def a_shop(repository: Repository) -> UseFramework:
             DISCARDED.extend(one.key for one in files)
 
     @bus.feature([ShopMessageEvent])
-    class ShopNotifications(MessageNotifications):
+    class ShopNotifications(ConversationEvents):
+        summary_class = ConversationSummary
+        message_class = ShopMessage
+
+        def answers(self, event) -> bool:
+            return event.actor == "ana"
+
         def receives(self, subscription, event) -> bool:
             return not event.internal or subscription.subscriber == "ana"
 
@@ -228,6 +251,10 @@ def a_shop(repository: Repository) -> UseFramework:
 
     @bus.feature([QueryMyInbox, CommandReadMyNotifications])
     class MyInbox(NotificationInbox):
+        pass
+
+    @bus.feature([QueryMyConversations])
+    class MyConversations(ConversationListing):
         pass
 
     return bus
@@ -500,3 +527,173 @@ def test_a_read_marker_only_moves_forward(repository):
     marker = _call(bus, STAFF, CommandReadOrder(id=order.id, last_read=first.id)).marker
 
     assert (marker.reader, marker.last_read) == ("ana", second.id)
+
+
+def test_after_answers_only_what_is_new_oldest_first(repository):
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+    first = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="a")).message
+    second = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="b")).message
+    third = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="c")).message
+
+    fresh_page = _call(
+        bus, CUSTOMER, QueryOrderTimeline(id=order.id, after=first.id, limit=1)
+    )
+    rest = _call(
+        bus, CUSTOMER, QueryOrderTimeline(id=order.id, after=fresh_page.cursor, limit=5)
+    )
+
+    assert [one.id for one in fresh_page.entries] == [second.id]
+    assert [one.id for one in rest.entries] == [third.id] and rest.cursor is None
+
+
+def test_mentioned_people_follow_and_one_who_stops_following_is_told_nothing(repository):
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+    _call(
+        bus,
+        CUSTOMER,
+        CommandPostOrderMessage(
+            id=order.id, body="@eva look", mentions=[EntityRef("auth", "User", "eva")]
+        ),
+    )
+    _delivered(bus, repository)
+    reasons = {
+        one.subscriber: one.reason for one in repository.fetch_all(Subscription, Criteria())
+    }
+    assert reasons == {"luis": SubscriptionReason.AUTHOR, "eva": SubscriptionReason.MENTIONED}
+    assert len(_call(bus, {"user_id": "eva"}, QueryMyInbox()).notifications) == 1
+
+    gone = _call(bus, {"user_id": "eva"}, CommandFollowOrder(id=order.id, following=False))
+    seen = repository.fetch_all(ShopMessageEvent, Criteria(order=Sort.parse("id")))[-1].id
+    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="again"))
+    _delivered(bus, repository, after=seen)
+
+    assert gone.subscription is None
+    assert len(_call(bus, {"user_id": "eva"}, QueryMyInbox()).notifications) == 1
+
+
+def test_a_summary_says_what_waits_for_an_answer_and_the_list_what_is_unread(repository):
+    bus = a_shop(repository)
+    order, other = Order(number="O-1"), Order(number="O-2")
+    repository.save(order)
+    repository.save(other)
+    asked = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
+    _call(bus, CUSTOMER, CommandPostOrderMessage(id=other.id, body="Where is it?"))
+    _call(bus, STAFF, CommandPostOrderMessage(id=other.id, body="On its way"))
+    _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="x", internal=True))
+    _delivered(bus, repository)
+    _delivered(bus, repository)  # delivered again: nothing counted twice
+
+    by_record = {
+        one.subject_id: one for one in repository.fetch_all(ConversationSummary, Criteria())
+    }
+    assert (by_record[order.id].messages, by_record[order.id].awaiting_reply) == (1, True)
+    assert by_record[order.id].last_message_id == asked.id
+    assert (by_record[other.id].messages, by_record[other.id].awaiting_reply) == (2, False)
+
+    mine = _call(bus, CUSTOMER, QueryMyConversations())
+    assert [(one.summary.subject_id, one.unread) for one in mine.conversations] == [
+        (other.id, True),
+        (order.id, True),
+    ]
+    _call(bus, CUSTOMER, CommandReadOrder(id=order.id, last_read=asked.id))
+    waiting = _call(bus, CUSTOMER, QueryMyConversations(awaiting_only=True))
+    assert [(one.summary.subject_id, one.unread) for one in waiting.conversations] == [
+        (order.id, False)
+    ]
+
+
+def test_a_class_whose_events_carry_a_reference_keeps_what_it_says_in_its_row(repository):
+    EMAIL.sent.clear()
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+    _call(bus, STAFF, CommandFollowOrder(id=order.id))
+    ShopMessage.event_payload = EventPayload.REFERENCE
+    try:
+        _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="My card is 4111"))
+    finally:
+        ShopMessage.event_payload = EventPayload.FULL
+    _delivered(bus, repository)
+
+    stored = repository.fetch_all(ShopMessageEvent, Criteria())[0]
+    assert stored.body == "" and stored.change == MessageChange.POSTED
+    assert [one.body for one in EMAIL.sent] == ["My card is 4111"]
+
+
+def test_redeliver_hands_on_again_what_never_got_its_delivery_stamp(repository):
+    from datetime import timedelta
+
+    from sincpro_framework.ddd.events import DeliverableEventMixin
+
+    @dataclass(kw_only=True)
+    class Shipped(DeliverableEventMixin, ShopEvent):
+        name = "tests.conversations.shop.v1.shipped"
+
+    sent: list[str] = []
+
+    class Rabbit:
+        def publish(self, event: Any) -> None:
+            sent.append(event.id)
+
+    lost = Shipped(entity_type="Order", entity_id="o1")
+    repository.save(lost)  # committed; the process died before the hand-off
+    publishing = PublishOnCommit(Rabbit())
+
+    assert publishing.redeliver(repository, ShopEvent, older_than=timedelta(hours=1)) == 0
+    assert publishing.redeliver(repository, ShopEvent, older_than=timedelta(0)) == 1
+    assert publishing.redeliver(repository, ShopEvent, older_than=timedelta(0)) == 0
+    assert sent == [lost.id]
+
+
+def test_a_screen_watches_a_record_s_conversation_and_hears_what_is_posted(tmp_path):
+    """Over the REST wire: the stream is served on other threads, so the database is a file —
+    an in-memory SQLite is one per connection. What the screen already shows is not told
+    again; on an empty conversation, the first post is."""
+    pytest.importorskip("fastapi")
+    import threading
+    import time
+    from datetime import timedelta
+
+    from fastapi.testclient import TestClient
+
+    from sincpro_framework.entrypoints import RestGateway
+
+    repository = Repository(fresh(f"sqlite:///{tmp_path / 'shop.db'}", metadata))
+    bus = a_shop(repository)
+    order, empty = Order(number="O-1"), Order(number="O-2")
+    repository.save(order)
+    repository.save(empty)
+    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+    gateway = RestGateway(
+        {"shop": bus},
+        watch_every=timedelta(milliseconds=20),
+        watch_lasting=timedelta(milliseconds=600),
+    )
+    http = TestClient(gateway.app())
+    staff = {"baggage": "user_id=ana,staff=true"}
+
+    def heard_while(record: Order, body: str) -> list[str]:
+        def answering() -> None:
+            time.sleep(0.2)
+            _call(bus, STAFF, CommandPostOrderMessage(id=record.id, body=body))
+
+        writer = threading.Thread(target=answering)
+        writer.start()
+        with http.stream(
+            "GET",
+            f"/shop/query-order-timeline/changes?id={record.id}&include_events=false",
+            headers=staff,
+        ) as stream:
+            lines = list(stream.iter_lines())
+        writer.join()
+        return [line for line in lines if line.startswith("data: ")]
+
+    told = heard_while(order, "Yes")
+    first_ever = heard_while(empty, "Hello")
+
+    assert len(told) == 1 and '"body": "Yes"' in told[0]
+    assert len(first_ever) == 1 and '"body": "Hello"' in first_ever[0]

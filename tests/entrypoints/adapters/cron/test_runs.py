@@ -128,4 +128,5 @@ def test_the_package_answers_only_what_a_project_uses():
         "Run",
         "RunOutcome",
         "Tick",
+        "interaction_sweeps",
     ]

@@ -109,6 +109,54 @@ assert "Criteria" in document["components"]["schemas"]
   `x-sincpro-requires` — the permissions it declared.
 - `GET /openapi.json` serves it and `GET /docs` a Swagger UI page over it.
 
+## Watching a read
+
+A read whose DTO says what each answer tells is also served at `GET <path>/changes` — Server-Sent
+Events a screen opens with `EventSource`, its fields in the query string:
+
+```python
+class QueryNewInvoices(DataTransferObject):
+    after: str | None = None
+
+    @classmethod
+    def watch_from(cls, payload, last_event_id):    # resume after a reconnect
+        return {**payload, "after": payload.get("after") or last_event_id}
+
+    @classmethod
+    def watched(cls, payload, answer):              # (event id, data) each, and the next payload
+        items = answer["items"]
+        resumed = items[-1]["id"] if items else payload.get("after")
+        return [(one["id"], one) for one in items], {**payload, "after": resumed}
+
+
+class ResponseNewInvoices(DataTransferObject):
+    items: list[dict]
+
+
+@billing.feature(QueryNewInvoices)
+class NewInvoices(Feature):
+    def execute(self, dto: QueryNewInvoices) -> ResponseNewInvoices:
+        return ResponseNewInvoices(items=[])
+```
+
+The use case is called again every `watch_every` (a second) as the caller — context, credentials,
+refusals —; each new item is a `change` whose id is the SSE id, so `Last-Event-ID` resumes it and
+nothing is told twice. A first call that fails is answered with its status (401, 404…), so
+`EventSource` does not reconnect to it; a later failure is one `error` event, and ends the stream;
+a quiet stream sends a comment every 15 seconds so a proxy keeps it open. After `watch_lasting`
+(five minutes) the stream ends and `EventSource` reconnects. It reads what the store holds, so it
+needs no broker and no sticky session across replicas.
+
+```python
+from datetime import timedelta
+
+live = RestGateway([billing], watch_every=timedelta(milliseconds=500), watch_lasting=timedelta(minutes=2))
+assert "/billing/query-new-invoices/changes" in live.openapi()["paths"]
+```
+
+OpenAPI publishes each one with `text/event-stream` and `x-sincpro-watch`. An interaction's
+`read` and a conversation's `Timeline` are watched out of the box.
+
 ## Failures
 
 | Raised | Status | `error.kind` |

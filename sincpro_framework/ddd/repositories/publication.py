@@ -22,15 +22,27 @@ save — or the Feature's own `pull_events()` — never hands the same event on 
 delivered or failed in a unit of work of its own: at once for a publisher that answered in the
 call, when its `Future` resolves for one that forwards later. A publisher that raises never undoes
 the commit: its error is logged and stamped.
+
+**Handed again when the process died.** A process that falls between the commit and the hand-off
+leaves rows with no delivery: `redeliver(repository, InvoiceEvent)` — from a cron — hands on the
+ones older than a moment, oldest first, and stamps them as they go.
 """
 
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from contextlib import nullcontext
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
 from sincpro_framework.ddd import exceptions
+from sincpro_framework.ddd.criteria import (
+    All,
+    Condition,
+    Criteria,
+    Operator,
+    Pagination,
+    Sort,
+)
 from sincpro_framework.ddd.entity import utc_now
 from sincpro_framework.ddd.events import DeliverableEventMixin, DomainEvent
 from sincpro_framework.ddd.repositories.capabilities import Transacts
@@ -206,3 +218,48 @@ class PublishOnCommit:
             except exceptions.ProgrammingError:
                 pass  # outside a unit of work: the write committed on its own
         handed()
+
+    def redeliver(
+        self,
+        repository: "IRepository",
+        event_class: type,
+        older_than: timedelta = timedelta(minutes=1),
+        limit: int = 100,
+    ) -> int:
+        """Hand on again the stored events of `event_class` never delivered — the process fell
+        between the commit and the hand-off, or the publisher failed — and answer how many.
+
+            PublishOnCommit(rabbit).redeliver(repository, SalesEvent)      from a cron
+
+        1. The rows with no `delivered_at`, created more than `older_than` ago — younger ones
+           are still on their way —, oldest first, at most `limit`.
+        2. Each one `publishes` admits handed to its publisher and stamped, as on a commit:
+           delivered, or one more failed attempt.
+        Final: how many were handed on. A subscriber hears an event twice when the first
+        hand-off went out and its stamp did not: one that must not repeat checks the event's id.
+        """
+        found: Any = repository.fetch_all(
+            event_class,
+            Criteria(
+                selection=All(
+                    all=[
+                        Condition(
+                            field="delivered_at", operator=Operator.IS_NULL, value=True
+                        ),
+                        Condition(
+                            field="created_at",
+                            operator=Operator.LT,
+                            value=utc_now() - older_than,
+                        ),
+                    ]
+                ),
+                order=Sort.parse("id"),
+                pagination=Pagination(limit=limit),
+            ),
+        )
+        handed = 0
+        for event in found:
+            if self.publishes(event):
+                self._handed(repository, event)
+                handed += 1
+        return handed

@@ -24,7 +24,7 @@ import pytest
 FRAMEWORK = Path(__file__).parents[2] / "sincpro_framework"
 
 LAYERED = {
-    "actors": "actors",
+    "interactions": "interactions",
     "auth": "auth",
     "auth.accounts": "auth.accounts",
     "auth.client": "auth.client",

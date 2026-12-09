@@ -7,6 +7,9 @@ id. Ids are UUID v7 in both tables, so ordering by id is ordering by time, and t
 last id answered — is one point in both: each read resumes from it as the repository's own keyset
 does (`CursorKeys`). A note the caller does not read is left out by the first read,
 never after the page is cut: a page thinned afterwards is short, and its cursor wrong.
+
+`after` turns it around: what is newer than an id the screen already shows, oldest first — the
+same two reads, resumed forward — so a screen that refreshes asks only for what it lacks.
 """
 
 from typing import Any
@@ -38,6 +41,7 @@ def page(
     limit: int,
     unreadable: frozenset[str],
     display: str,
+    after: str | None = None,
 ) -> tuple[list[Any], str | None]:
     """One page of the timeline — messages and events newest first — and the cursor of the
     next, none when this one is the last.
@@ -50,13 +54,16 @@ def page(
        `cursor`, `limit + 1` of them.
     2. With `events_class`, the record's own events (`record`: its entity and identity) the
        same way, each as the caller is told it (`told`).
+    3. With `after`, the same reads forward: newer than `after`, oldest first.
     Final: both merged by id, cut at `limit`; the cursor is the last id when more are left.
     """
-    newest = Sort.parse("-id")
+    forward = after is not None
+    newest = Sort.parse("id" if forward else "-id")
+    point = after if forward else cursor
     resumed = (
         None
-        if cursor is None
-        else CursorKeys(keys=(cursor,), ordering=CursorKeys.signature(tuple(newest))).token()
+        if point is None
+        else CursorKeys(keys=(point,), ordering=CursorKeys.signature(tuple(newest))).token()
     )
     wanted = Pagination(limit=limit + 1, strategy=Cursor(token=resumed))
     parts: list[Expression] = [
@@ -87,7 +94,7 @@ def page(
             ),
         ).items
         found.extend(told(one, unreadable, display) for one in events)
-    found.sort(key=lambda one: one.id, reverse=True)
+    found.sort(key=lambda one: one.id, reverse=not forward)
     answered = found[:limit]
     more = len(found) > limit
     return [one.shown() if isinstance(one, Message) else one for one in answered], (

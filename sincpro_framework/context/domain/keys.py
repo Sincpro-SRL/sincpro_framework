@@ -56,14 +56,14 @@ class ContextKey(StrEnum):
     run."""
     ENTITY_DRAFT_CONTEXT = "SINCPRO_ENTITY_DRAFT_CONTEXT"
     """In the store, the namespace every draft is saved under, apart from everything else."""
-    ACTOR_CONTEXT = "SINCPRO_ACTOR_CONTEXT"
-    """In the store, the namespace of an actor — one entry per owner, class and id. On the
-    execution, `{"actor", "id"}` while one of its operations runs."""
-    ACTOR_PRESENCE = "SINCPRO_ACTOR_PRESENCE"
-    """In the store, who is in an actor, apart from its version: a heartbeat never races
+    INTERACTION_CONTEXT = "SINCPRO_INTERACTION_CONTEXT"
+    """In the store, the namespace of an interaction — one entry per owner, class and id. On the
+    execution, `{"interaction", "id"}` while one of its operations runs."""
+    INTERACTION_PRESENCE = "SINCPRO_INTERACTION_PRESENCE"
+    """In the store, who is in an interaction, apart from its version: a heartbeat never races
     a write."""
-    ACTOR_OWNERS = "SINCPRO_ACTOR_OWNERS"
-    """In the store, every owner that started an actor of a class — what a sweep of every
+    INTERACTION_OWNERS = "SINCPRO_INTERACTION_OWNERS"
+    """In the store, every owner that started an interaction of a class — what a sweep of every
     owner walks."""
     SKIP_CHECKS = "skip_checks"
     """Why the saves of this call skip the entities' `@check` rules — an import, a migration —

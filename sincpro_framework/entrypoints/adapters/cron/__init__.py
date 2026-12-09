@@ -28,6 +28,7 @@ from sincpro_framework.entrypoints.adapters.cron.gateway.gateway import (
     CronStatus,
 )
 from sincpro_framework.entrypoints.adapters.cron.gateway.process import CronProcess
+from sincpro_framework.entrypoints.adapters.cron.interaction_sweeps import interaction_sweeps
 from sincpro_framework.entrypoints.adapters.cron.registry import Crons
 
 __all__ = [
@@ -44,4 +45,5 @@ __all__ = [
     "Run",
     "RunOutcome",
     "Tick",
+    "interaction_sweeps",
 ]
