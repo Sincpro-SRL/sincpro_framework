@@ -289,8 +289,12 @@ extensions installed, against 22.6 ms working it out and 4.8 ms with none.
   rows that exist.
 - An extension in the core's own table is still recognised by its columns; the stored type serves
   the extensions with a table of their own.
+- A kind with no column of its own — each context's message class on the one message table — is
+  only possible with the column: its rows are the ones whose stored type is its own. Without the
+  column it is refused at mapping, since no row could be told apart.
 
-Held by the last tests of `tests/data_layer/orm/test_extension_types.py`.
+Held by the last tests of `tests/data_layer/orm/test_extension_types.py`, and the kinds by
+`test_messages_of_two_contexts_share_one_table_each_read_as_its_own`.
 
 ### The consolidated record
 

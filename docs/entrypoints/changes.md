@@ -25,7 +25,7 @@ Every block on this page runs, in order, in `tests/docs/test_persistence_guide.p
 | The read | Its topic | Told when | Position |
 |---|---|---|---|
 | an interaction's `read` (and every answer of it) | `interaction:<context>.<Class>:<owner mark>:<id>` — the mark a digest of the owner, so two tenants sharing an id never hear each other | each version stored, and when it is dropped | the version (`""` once dropped) |
-| a record's `Timeline` | `conversation:<context>.<Entity>:<id>` | each message event `ConversationEvents` handles | the event's id |
+| a record's `Timeline` | `conversation:<context>.<Entity>:<id>` | each message write, once committed — by the conversation itself | a new id |
 | the caller's `Inbox` | `inbox:<context>:<user>` | each notification `ConversationEvents` makes | the notification's id |
 
 Each answer says its topic — the envelope's `topic`, `ResponseTimeline.topic` and `.position`,

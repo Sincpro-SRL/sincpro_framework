@@ -59,6 +59,7 @@ from sincpro_framework.conversations.services import (
     posting,
     reading,
     revisions,
+    telling,
     timeline,
 )
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
@@ -449,6 +450,15 @@ class EntityConversation[T](EntityReads[T]):
             self.may(MessageAction.READ_INTERNAL, None, dto),
         )
 
+    def told(self, subject: tuple[str, str]) -> None:
+        """The record's conversation told, once its write committed — the topic a screen with
+        it open listens to (`conversation:<context>.<Entity>:<id>`)."""
+        telling.told_after_commit(
+            self.reads_from(),
+            use_context().notices(),
+            f"conversation:{subject[0]}:{subject[1]}",
+        )
+
     def post_message(self, dto: Any) -> Any:
         """The message saved with its first event; the files it took discarded when it was
         not."""
@@ -475,6 +485,7 @@ class EntityConversation[T](EntityReads[T]):
         except Exception:
             self.discard_attachments(files, dto)
             raise
+        self.told(subject)
         return self.answered(dto, message)
 
     def edit_message(self, dto: Any) -> Any:
@@ -500,6 +511,7 @@ class EntityConversation[T](EntityReads[T]):
             self.discard_attachments([one for one in files if one.key not in kept], dto)
             raise
         self.discard_attachments(dropped, dto)
+        self.told(subject)
         return self.answered(dto, message)
 
     def change_message(self, dto: Any) -> Any:
@@ -511,6 +523,7 @@ class EntityConversation[T](EntityReads[T]):
             self.reads_from(), message, dto.action, partial(self.may, dto=dto)
         )
         self.discard_attachments(erased, dto)
+        self.told(subject)
         return self.answered(dto, message)
 
     def react_to_message(self, dto: Any) -> Any:
@@ -526,6 +539,7 @@ class EntityConversation[T](EntityReads[T]):
             partial(self.may, dto=dto),
             partial(self.message_named, dto, subject),
         )
+        self.told(subject)
         return self.answered(dto, message)
 
     def timeline(self, dto: Any) -> Any:
