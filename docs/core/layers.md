@@ -37,7 +37,8 @@ how every wire publishes it.
 | `Interaction[State]` | `start`, `read`, `list`, `heartbeat`, `presence` (methods of the base) and every method its class writes | [interactions](../interactions/README.md) |
 | `Pipeline` | the steps of a plan the server walks, resumed where it failed | [pipelines](pipelines.md) |
 
-[Choosing](choosing.md) says which one a job needs.
+[Choosing](choosing.md) says which one a job needs; [components/](../components/README.md) has one
+page per component, each in the same eight parts.
 
 ## Every decorator, in one table
 
