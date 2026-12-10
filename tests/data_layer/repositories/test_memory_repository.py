@@ -236,7 +236,7 @@ def test_archiving_puts_it_away_and_a_reading_leaves_it_out(ledger, accounts):
     ledger.archive(gone)
 
     assert gone.is_archived
-    assert ledger.get(Accounts, gone.id) is None
+    assert ledger.get(Accounts, gone.id) is gone
     assert ledger.count(Accounts).value == len(accounts) - 1
     asked_for = ledger.search(
         Accounts,

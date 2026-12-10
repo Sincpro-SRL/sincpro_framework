@@ -17,10 +17,13 @@ class ArchivableMixin:
         repository.archive(account)         →  archived_at stamped, the row stays
         repository.remove(account)          →  DELETE, when it really has to go
         repository.search(Accounts)         →  the live ones
+        repository.get(Account, account.id) →  the account, archived or not
         Criteria(selection=Condition(field="archived_at", operator=Operator.IS_NULL, value=False))
                                             →  the archived ones, asked for by name
 
-    **A read leaves the archived out unless the criteria names `archived_at`.** What a business
+    **An archived record still exists: only a search leaves it out by default, while its
+    criteria does not name `archived_at`.** A read by identity — `get`, `browse`, the built-in
+    `Get` — always finds it. What a business
     calls deleting is almost always this: the record has to stop appearing and cannot be lost,
     because invoices point at it. Odoo spells it `active`; the column here says when.
 

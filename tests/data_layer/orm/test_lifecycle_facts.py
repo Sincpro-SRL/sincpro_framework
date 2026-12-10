@@ -137,7 +137,7 @@ def test_archiving_and_bringing_back_are_facts_and_no_update(store):
     repository.save(product)
 
     repository.archive(repository.get(Product, product.id))
-    assert repository.get(Product, product.id) is None  # out of every reading
+    assert repository.get(Product, product.id).is_archived  # read by identity, it is found
     with repository.context() as unit:
         held = unit.search(Product, archived(product.id)).items[0]
         held.restore()

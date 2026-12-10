@@ -130,6 +130,7 @@ def test_an_archive_route_answers_204_and_reads_its_dry_run_from_the_body_only()
     assert in_the_query.status_code == 422, in_the_query.text
     assert rehearsed.json()["text"] == f"Would archive Issue {stored.id}"
     assert archived.status_code == 204
-    assert repository.get(Issue, stored.id) is None
+    found = repository.get(Issue, stored.id)
+    assert found is not None and found.is_archived
     operation = metamodel_of(bus)["operations"]["tracker.CommandTrashIssue"]
     assert (operation["role"], operation["output"]) == ("archive", {"type": "null"})
