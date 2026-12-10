@@ -68,6 +68,16 @@
       "title": "Any_",
       "type": "object"
     },
+    "Archived": {
+      "description": "Which records of an archivable entity a reading brings: the live ones by default.\n\nEXCLUDED    the live records only — what a reading brings unless asked otherwise\nONLY        the archived records only\nINCLUDED    live and archived together",
+      "enum": [
+        "excluded",
+        "only",
+        "included"
+      ],
+      "title": "Archived",
+      "type": "string"
+    },
     "Condition": {
       "additionalProperties": false,
       "description": "One question about one field.\n\n`value` is required: a condition without a value is not a condition, and a `None` default\nlet `Condition(field=\"name\")` build happily, meaning \"name equals nothing\".\n\nIt is `JsonValue` and not `Any`: what a condition compares is a value that travelled in a\nJSON — a number, a text, a boolean, a list of them — and `Any` let any Python object\nthrough until the SQL translator tripped over it, far from here.\n\n`operator` does have a default, and that is a different case: omitting it means equality.\n\nBeside JSON it takes `datetime`, `date` and `Decimal`, because a Feature also builds\nconditions from Python and forcing it to serialise a date to text for the model to read\nback was a detour. In `model_dump(mode=\"json\")` they come out as text all the same.",
@@ -159,6 +169,11 @@
         "count": {
           "$ref": "#/$defs/CountMode",
           "default": "capped"
+        },
+        "archived": {
+          "$ref": "#/$defs/Archived",
+          "default": "excluded",
+          "description": "Which records of an archivable entity this reading brings: the live ones (`excluded`), the\narchived ones (`only`) or both (`included`). Left unset, a selection that names `archived_at`\ndecides instead — an explicit filter wins. Nothing for an entity that cannot be archived."
         }
       },
       "title": "Criteria",

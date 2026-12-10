@@ -29,7 +29,7 @@ Every read of `EntityReads`, and:
 |---|---|---|
 | `Edit[T, R]` | `edit` | `action`: `save_draft` (nothing stored), `save` the record, `discard` the draft — `version` guards |
 | `Delete[T]` | `delete` | removes the record, drops the caller's draft |
-| `Archive[T]` / `Restore[T]` | `archive` / `restore` | out of every read and back (`ArchivableMixin`) |
+| `Archive[T]` / `Restore[T]` | `archive` / `restore` | out of every list and back; a read by its id finds it either way (`ArchivableMixin`) |
 | `Purge[T]` | `purge` | deletes for good what was archived before `older_than` — a cron's |
 
 `Delete`, `Archive`, `Restore` and `Purge` are `DryRunnable`: `dry_run=True` answers what would

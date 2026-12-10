@@ -17,6 +17,7 @@ hands it to the repository. It is JSON, it is typed, and every part of it is opt
   "grouping":      {"group_by": [{"field": "author_id"}, {"field": "printed_at", "grain": "month"}],
                     "measures": {"pages": {"function": "sum", "field": "pages"}}},
   "count":         "capped",
+  "archived":      "excluded",
   "meta":          true
 }
 ```
@@ -29,6 +30,7 @@ hands it to the repository. It is JSON, it is typed, and every part of it is opt
 | `specification` | what to bring back of each record | field → criteria, recursive; see [specification.md](specification.md) |
 | `grouping` | how to split the set when counting rather than listing | `group_by` the levels (a level's `field` may be a path of to-one relations, `customer.country`, and a group of a relation carries the record's `display`; a level's `grain` cuts a date on the caller's clock: `day`, `week` ISO, `month`, `quarter` as `2026-Q3`, `year`; its `part` extracts a number from it; its `fill` lists the groups with no rows — see [analytics](analytics.md)), `measures` the folds (`sum avg min max count count_distinct percentile median bool_and bool_or`), `where_measures` a filter over what they folded, `order` by a level, a total or `count`, `pagination` for how many groups of the first level (the levels below come whole for them; the groups' own value breaks a tie in the order, so a page of groups is stable). One statement per level; drilling down one click at a time is opening a bucket with a grouping of its own, where that level is the first. **With an explicit `pagination` on the criteria, a page per group**: every group of the deepest level carries the ids of its first `limit` rows, an exact count and a cursor; `search` with both answers `limit` rows for every group on the page of groups; `limit: 0` reads no rows |
 | `count` | `none`, `capped` (stops at 10 000 and says so), `exact` | free when the first page came back short |
+| `archived` | which records of an archivable entity: `excluded` (the default, live only), `only`, `included` | a read by identity finds an archived record whatever it says; left unset, a selection naming `archived_at` decides — see [archived records](archiving.md) |
 
 Operators by type:
 
@@ -65,8 +67,9 @@ model; what that model cannot answer is dropped with its path (`lines.colour`).
 | a many-to-many | `EXISTS` through its table in between |
 
 An `EXISTS` either way, so a parent is never repeated. Inside it the relation reads as it always
-does — its own scope, and the archived left out — so a filter never looks at a record the reading
-would not bring. `Meta` publishes `navigable` on each relation: a relation the store keeps is
+does — its own scope and, for a to-many, the archived left out; a to-one reaches its record
+archived or not ([archived records](archiving.md)) — so a filter never looks at a record the
+reading would not bring. `Meta` publishes `navigable` on each relation: a relation the store keeps is
 crossed; one a resolver, a bus or another service brings is not, and a filter through it is dropped
 as `not_navigable`. Memory answers the same over the records it holds. A relation named in the
 `specification` shapes what each record brings — `limit: 0` brings none of it — and never which
@@ -168,6 +171,7 @@ Where the chain holds and where it does not is in [relations.md](relations.md).
 | `selection` | AND | both restrictions hold |
 | `specification` | intersection | a mask can only take away; that is what makes it safe as a permission |
 | `order`, `pagination`, `grouping`, `count` | the more specific replaces | "twenty per page" and "fifty per page" have no combination |
+| `archived` | held by the side that set it first, otherwise the other's | a relation's scope that declares it cannot be widened by a node |
 | cursor | never carried over | it belongs to one ordering over one filter |
 
 `criteria.resuming_from(cursor)` is how a walk continues; `Repository.stream` does it for you.

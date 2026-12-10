@@ -286,7 +286,7 @@ map_aggregates(registry, {Dataset: dataset_table},
 | Mixin | Columns | What the adapter does |
 |---|---|---|
 | `AuditedMixin` | `audit_columns()` → `created_by`, `updated_by` | Stamps them on every flush from `Database(url, actor=lambda: bus.current_context().get("user_id"))`; without an actor they stay `None` |
-| `ArchivableMixin` | `archive_columns()` → `archived_at` | `archive` stamps it and leaves the row in place, `remove` deletes, and every reading leaves the archived out unless the criteria names `archived_at` |
+| `ArchivableMixin` | `archive_columns()` → `archived_at` | `archive` stamps it and leaves the row in place, `remove` deletes; a list leaves the archived out unless its criteria asks (`archived`, or a filter on `archived_at`), a read by identity always finds them — [archived records](archiving.md) |
 
 ```python
 @dataclass

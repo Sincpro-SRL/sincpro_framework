@@ -112,6 +112,7 @@ filter (the key for a `Get`, the template for a select). This is `Criteria.repla
 | `Criteria(specification=...)` | that specification, even one asking for more than `DEFAULT_READING` |
 | `Criteria(order=(Sort(field="name"),))` | in that order |
 | `Criteria(selection=active = true)` | the key **and** `active = true`: a `Get` of an inactive record is not found |
+| `Criteria(archived="only")` | a list of the archived records; a `Get` finds an archived record without it ([archived records](archiving.md)) |
 
 "Names" is what pydantic records as set (`model_fields_set`), not what differs from a default:
 `Criteria(order=())` names the order on purpose. A scope merged with `merged_with` carries only

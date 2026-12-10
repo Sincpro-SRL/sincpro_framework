@@ -16,13 +16,11 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.aggregation import (
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.event_mapping import is_mapped_event
 from sincpro_framework.ddd.criteria import (
-    Condition,
     Criteria,
     Node,
-    Operator,
 )
-from sincpro_framework.ddd.entity import ArchivableMixin
 from sincpro_framework.ddd.entity.entity_meta import Meta
+from sincpro_framework.ddd.entity.mixins.archivable import archived_mask
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.repositories.capabilities import StoreCapabilities
 from sincpro_framework.ddd.repositories.data_filters import holds_for
@@ -126,7 +124,7 @@ class RepositoryState(IRepository):
 
         1. The scope, when this repository is narrowed, refused outright if this aggregate —
            or this statement — cannot answer it.
-        2. Final: the archived left out, unless the caller named `archived_at` itself.
+        2. Final: what the criteria asks of the archived records (`archived_mask`).
         """
         expression = criteria.expression
         if self._scope is not None:
@@ -138,19 +136,7 @@ class RepositoryState(IRepository):
                     "reading it wide is not an option"
                 )
             expression = Node.combined(accepted, expression)
-        if (
-            model is not None
-            and issubclass(model, ArchivableMixin)
-            and not any(
-                one.field == "archived_at"
-                for one in (expression.conditions() if expression is not None else [])
-            )
-        ):
-            expression = Node.combined(
-                expression,
-                Condition(field="archived_at", operator=Operator.IS_NULL, value=True),
-            )
-        return expression
+        return Node.combined(expression, archived_mask(model, criteria))
 
     def _in_scope(self, record: Any) -> bool:
         """Whether a record belongs to what this repository may see and write: its scope, with

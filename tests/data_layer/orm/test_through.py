@@ -22,6 +22,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     All,
+    Archived,
     Condition,
     Criteria,
     Not,
@@ -62,6 +63,7 @@ class ShopOrder(Entity):
     customer: ShopCustomer | None = None
     lines: list[ShopLine] = field(default_factory=list)
     open_lines: list[ShopLine] = field(default_factory=list)
+    every_line: list[ShopLine] = field(default_factory=list)
     tags: list[ShopTag] = field(default_factory=list)
 
 
@@ -115,6 +117,12 @@ map_aggregates(
                 identified_by="order_id",
                 owned=False,
                 scope=Criteria(selection=Condition(field="state", value="open")),
+            ),
+            "every_line": TableRelation.foreign_key(
+                ShopLine,
+                identified_by="order_id",
+                owned=False,
+                scope=Criteria(archived=Archived.INCLUDED),
             ),
             "tags": TableRelation.many_to_many(
                 ShopTag, through=order_tag, this_key="order_id", related_key="tag_id"
@@ -333,3 +341,85 @@ def test_an_order_is_read_with_its_customer_archived_too_and_with_its_live_lines
     assert all(not line.is_archived for one in page.items for line in one.lines)
     assert sum(len(one.lines) for one in page.items) == 3
     assert [line.is_archived for one in with_archived.items for line in one.lines] == [True]
+
+
+@pytest.fixture(params=STORES)
+def customer_store(request):
+    """Ana live, Bo archived — in memory and in each engine."""
+    ana, bo = ShopCustomer(name="Ana", city="La Paz"), ShopCustomer(name="Bo", city="Sucre")
+    if request.param == "memory":
+        bo.archived_at = bo.created_at
+        return MemoryRepository().add(ana, bo)
+    store = Repository(fresh(request.param, shop.metadata))
+    store.save([ana, bo])
+    store.archive(store.get(ShopCustomer, bo.id))
+    return store
+
+
+ARCHIVED_AT_SET = Condition(field="archived_at", operator=Operator.IS_NULL, value=False)
+
+
+@pytest.mark.parametrize(
+    "criteria, expected",
+    [
+        (Criteria(), ["Ana"]),
+        (Criteria(archived=Archived.EXCLUDED), ["Ana"]),
+        (Criteria(archived=Archived.ONLY), ["Bo"]),
+        (Criteria(archived=Archived.INCLUDED), ["Ana", "Bo"]),
+        (Criteria.model_validate({"archived": "only"}), ["Bo"]),
+        (Criteria(selection=ARCHIVED_AT_SET), ["Bo"]),
+        (Criteria(selection=ARCHIVED_AT_SET, archived=Archived.EXCLUDED), []),
+    ],
+    ids=[
+        "default-live",
+        "excluded",
+        "only",
+        "included",
+        "from-json",
+        "a-filter-on-archived_at-decides",
+        "an-explicit-option-applies-besides-the-filter",
+    ],
+)
+def test_a_collection_brings_what_its_archived_option_asks(
+    customer_store, criteria, expected
+):
+    page = customer_store.search(ShopCustomer, criteria)
+
+    assert sorted(one.name for one in page.items) == expected
+    assert customer_store.count(ShopCustomer, criteria).value == len(expected)
+
+
+@pytest.mark.parametrize("url", ENGINES)
+def test_a_to_many_node_brings_the_archived_its_own_option_asks(url):
+    """The default reading leaves the archived line out; the caller's node asks for it."""
+    store, names = in_sql(url)
+
+    def lines(node: Criteria) -> list[str]:
+        reading = Specification({"number": Criteria(), "lines": node})
+        page = store.search(ShopOrder, Criteria(specification=reading))
+        return sorted(line.product for one in page.items for line in one.lines)
+
+    assert lines(Criteria()) == ["chair", "chair", "desk"]
+    assert lines(Criteria(archived=Archived.ONLY)) == ["desk"]
+    assert lines(Criteria(archived=Archived.INCLUDED)) == ["chair", "chair", "desk", "desk"]
+
+
+@pytest.mark.parametrize("url", ENGINES)
+def test_a_relation_scope_that_declares_archived_holds_it(url):
+    """`every_line` declares `archived=included`: loaded, a node asking for the live ones still
+    brings every line, and a filter through it reaches the archived desk of O-3 that `lines`
+    leaves out. The scope is what the relation is; a node only narrows it."""
+    store, names = in_sql(url)
+    reading = Specification(
+        {"number": Criteria(), "every_line": Criteria(archived=Archived.EXCLUDED)}
+    )
+    desk = Condition(field="product", value="desk")
+
+    page = store.search(ShopOrder, Criteria(specification=reading))
+
+    assert sum(len(one.every_line) for one in page.items) == 4
+    assert numbers(store, names, Through(through="every_line", selection=desk)) == [
+        "O-1",
+        "O-3",
+    ]
+    assert numbers(store, names, Through(through="lines", selection=desk)) == ["O-1"]

@@ -70,7 +70,7 @@ types the answer and gives the collection its own methods.
 
 | Mixin | Adds | Then |
 |---|---|---|
-| `ArchivableMixin` | `archived_at` | `repository.archive(record)` hides it; reads skip it unless asked |
+| `ArchivableMixin` | `archived_at` | `repository.archive(record)` puts it away; lists skip it unless `archived` asks, a read by id finds it |
 | `AuditedMixin` | `created_by`, `updated_by` | `created_by` on insert, `updated_by` on each later update (`None` until then), from `Database(url, actor=lambda: …)`; without an actor they stay `None` |
 | `ChangeTrackingMixin` | one `EntityUpdated` per save of a stored aggregate; an insert records nothing | see `sincpro-framework-domain-events` |
 

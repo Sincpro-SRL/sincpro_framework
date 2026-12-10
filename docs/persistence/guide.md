@@ -74,7 +74,8 @@ class Invoices(EntityCollection[Invoice]): ...
   `dropped`, `meta`. Declaring one per aggregate is optional — `search(Invoice, ...)` works
   too — but it types the answer.
 - **Mixins add a capability and its columns.** `ArchivableMixin` adds `archived_at`, so
-  `archive()` hides a record instead of deleting it. `AuditedMixin` adds `created_by` /
+  `archive()` puts a record away instead of deleting it: lists leave it out, its id still finds it
+  ([archived records](archiving.md)). `AuditedMixin` adds `created_by` /
   `updated_by`; `ChangeTrackingMixin` records what changed ([§10](#10-change-tracking-and-the-contexts-event-table)).
 
 ## 2. Tables and the repository

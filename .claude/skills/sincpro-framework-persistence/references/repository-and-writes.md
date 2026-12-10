@@ -148,8 +148,11 @@ repository.remove(temporary)                # DELETE; takes records, never ids
 repository.archive(luis)                    # ArchivableMixin only: stamps archived_at, leaves the row in place
 ```
 
-`archive` on an aggregate without `ArchivableMixin` raises `ProgrammingError`. Reads skip
-archived rows unless the criteria names `archived_at`; `get` answers `None` for one.
+`archive` on an aggregate without `ArchivableMixin` raises `ProgrammingError`. A list (`search`,
+`count`, a to-many relation) leaves archived rows out unless its criteria asks —
+`Criteria(archived=Archived.ONLY | INCLUDED)`, or a selection naming `archived_at`. A read by
+identity always finds one: `get`, `browse`, `Get`/`GetMany`, a to-one relation
+(`docs/persistence/archiving.md`).
 
 ## A unit of work
 
@@ -286,7 +289,7 @@ custom repository class for every aggregate. Consult `repository.capabilities` b
 relying on `row_locks`, `skip_locked`, `nowait`, `savepoints` or `percentiles`.
 
 `MemoryRepository(*records, hooks=None, actor=None)` implements the abstract surface over a dict:
-version check, `updated_at`/actor stamping, archived rows left out, hooks. It has **no**
+version check, `updated_at`/actor stamping, archived rows left out of a list, hooks. It has **no**
 `context()`, no relations and no date grains, and refuses `for_update=True`. Hooks are keyword-only there
 (`MemoryRepository(hooks=billing_hooks)`); passing them positionally is refused.
 

@@ -244,14 +244,14 @@ them:
 class Banner(ArchivableMixin, SiteEntity):      # SiteEntity: the context's ChangeTrackingMixin base
     title: str = ""
 
-class CommandTrashBanner(Archive[Banner]): ...      # out of every reading, kept
-class CommandRestoreBanner(Restore[Banner]): ...    # back into every reading
+class CommandTrashBanner(Archive[Banner]): ...      # out of every list, kept
+class CommandRestoreBanner(Restore[Banner]): ...    # back into every list
 class CommandPurgeBanners(Purge[Banner]): ...       # the long archived, deleted for good
 ```
 
 | The client sends | What happens | Its fact |
 |---|---|---|
-| `CommandTrashBanner(id=…)` | `archived_at` stamped: every reading leaves it out, nothing is lost; the caller's draft dropped | `EntityArchived` |
+| `CommandTrashBanner(id=…)` | `archived_at` stamped: every list leaves it out, a read by its id still finds it, nothing is lost; the caller's draft dropped | `EntityArchived` |
 | `CommandRestoreBanner(id=…)` | `archived_at` cleared: read again | `EntityRestored` |
 | `CommandPurgeBanners(older_than=timedelta(days=30))` | every record archived more than 30 days ago removed, `batch_size` (500) per unit of work, `deleting` run for each | `EntityDeleted` each |
 | any of them, `dry_run=True` | nothing written, no hook run | `Preview` — a `Purge`'s says how many (`data={"count": …}`) |
@@ -259,13 +259,11 @@ class CommandPurgeBanners(Purge[Banner]): ...       # the long archived, deleted
 `archiving(record, dto)` and `restoring(record, dto)` are the hooks of the other two, as
 `deleting` is of a deletion — a purge runs `deleting` too, so a picture is deleted with its banner
 whichever way the banner goes. `purgeable(entity, dto)` is what a purge reads; override it to keep
-some longer. The trash itself is a `Search` that names `archived_at`, which every other reading
-leaves out:
+some longer. The trash itself is a `Search` that asks for the archived records, which every
+other list leaves out ([archived records](archiving.md)):
 
 ```python
-QueryListBanners(criteria=Criteria(
-    selection=Condition(field="archived_at", operator=Operator.IS_NULL, value=False)
-))
+QueryListBanners(criteria=Criteria(archived=Archived.ONLY))
 ```
 
 **The framework never purges on its own.** A purge runs when a cron of the project runs it:

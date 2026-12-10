@@ -115,7 +115,7 @@ A hook that writes through the repository that fired it — directly, through `c
 
 | Mixin | Columns | Effect |
 |---|---|---|
-| `ArchivableMixin` | `archive_columns()` | `archive()` hides; reads skip archived unless asked |
+| `ArchivableMixin` | `archive_columns()` | `archive()` puts away; lists skip archived unless `archived` asks, a read by id finds it |
 | `AuditedMixin` | `audit_columns()` | `created_by` on insert, `updated_by` on each later update (it stays `None` until the first update), from `Database(actor=…)`; `None` without an actor |
 | `ChangeTrackingMixin` | — | one `EntityUpdated` per save of a stored aggregate, with every changed field; an insert records nothing — record your own created event (see domain-events skill) |
 

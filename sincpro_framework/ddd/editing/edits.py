@@ -157,7 +157,8 @@ class Delete[T](DryRunnable):
 
 
 class Archive[T](DryRunnable):
-    """A record put away by its key — out of every reading, never lost: a trash a `Restore`
+    """A record put away by its key — out of every list, still found by its key, never lost: a
+    trash a `Restore`
     brings it back from and a `Purge` empties. `dry_run=True` says what would be archived.
 
         class CommandTrashBanner(Archive[Banner]):      # Banner(ArchivableMixin, Entity)
@@ -629,7 +630,7 @@ class EntityEdits[T](EntityReads[T]):
         self.drafts().discard(self.draft_subject(entity, dto.id))
 
     def archive(self, dto: Any) -> None:
-        """The record put away — out of every reading, kept for a `Restore` — and the caller's
+        """The record put away — out of every list, kept for a `Restore` — and the caller's
         draft of it dropped.
 
             archive(CommandTrashBanner(id="0192…"))     ->  None; restorable until purged
