@@ -27,6 +27,7 @@ from sincpro_framework.context.infrastructure.distributed import (
 )
 from sincpro_framework.context.infrastructure.shared import SharedValues
 from sincpro_framework.context.infrastructure.tree import ROOT, current, entered
+from sincpro_framework.data_layer.store import NoticeChannel
 
 if TYPE_CHECKING:
     from sincpro_framework.bus import FrameworkBus
@@ -208,6 +209,7 @@ class BusContextMixin:
         store: ContextStore,
         ttl: timedelta = timedelta(hours=24),
         every: timedelta = timedelta(seconds=1),
+        notices: NoticeChannel | None = None,
     ) -> None:
         """Share this bounded context's context through `store` — and save there what it saves
         beside it: drafts, pipeline runs, leases, `bus.cache`, `bus.idempotency` (`bus.store()`).
@@ -225,15 +227,21 @@ class BusContextMixin:
         What others wrote is read again at most once per `every`. The process and the global
         levels are the process's (`store_context_in(...)`), never a bounded context's: a
         context with a Redis of its own keeps everything of its own there and nothing else.
+
+        `notices` is the channel its change notices wake the waiting with (`RedisChannel`,
+        `PostgresChannel`) — else the process's (`store_context_in(..., notices=)`), else this
+        process's memory.
         """
         if not (isinstance(self._published, SharedValues) and self._published.store is store):
             self._published = SharedValues(
                 store, f"bus:{self.name}", every, seed=self._published.current
             )
         self._published.set(ContextStore, store)
+        if notices is not None:
+            self._published.set(NoticeChannel, notices)
         self.shared_context = SharedContext(store, ttl, every)
         self._registrations.append(
-            lambda bus: bus.store_context_in(store, ttl=ttl, every=every)
+            lambda bus: bus.store_context_in(store, ttl=ttl, every=every, notices=notices)
         )
 
     def _process_joined(self) -> None:

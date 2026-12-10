@@ -64,9 +64,15 @@ def message_table(name: str, metadata: MetaData, *columns: Any) -> Table:
                 body · format · files · blocks · mentions — what it says
                 channel · external_id · delivery — where it was said, and how it went
                 pinned · edited_at · deleted_at · redacted_at · reactions
+                extension_type — which message class the row is
                 INDEX (subject_type, subject_id, id) · INDEX (external_id)
 
     `columns` are the context's own, beside these — a field its message class adds.
+
+    One table for the deployment: map the shared message class and each context's own on it —
+    `map_aggregates(registry, {Message: messages, SalesMessage: messages, BillingMessage:
+    messages})`. Each row stores its class (`extension_type`), so a context reads only its own
+    messages, typed, and a lookup by id never answers another context's.
     """
     moment = DateTime(timezone=True)
     return entity_table(
@@ -105,6 +111,7 @@ def message_table(name: str, metadata: MetaData, *columns: Any) -> Table:
         Column("deleted_at", moment),
         Column("redacted_at", moment),
         Column("reactions", TypedJson(list[Reaction]), nullable=False, default=list),
+        Column("extension_type", Text),
         Index(f"{name}_by_subject", "subject_type", "subject_id", "id"),
         Index(f"{name}_by_external_id", "external_id"),
         *columns,

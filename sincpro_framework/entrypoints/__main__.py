@@ -1,4 +1,7 @@
-"""Write a service's client contract without serving anything — for a build or a CI step:
+"""Read what a service serves, or write its client contract, without serving anything — for a
+person, a build or a CI step:
+
+    python -m sincpro_framework.entrypoints routes app.http:api
 
     python -m sincpro_framework.entrypoints export-client-contract app.http:gateways web/contracts
     python -m sincpro_framework.entrypoints export-client-contract app.http:gateways web/contracts --events
@@ -19,6 +22,7 @@ import importlib
 import sys
 from typing import Any
 
+from sincpro_framework.entrypoints.services import route_table
 from sincpro_framework.entrypoints.services.client_contract import export_client_contract
 
 
@@ -34,7 +38,8 @@ def _loaded(target: str) -> Any:
 def main(argv: list[str] | None = None) -> int:
     """Run the command `argv` names, and say what it wrote.
 
-    1. `export-client-contract <module:gateways> <out_dir> [--events]`: each context's contract
+    1. `routes <module:gateways>`: every operation served, as aligned columns.
+    2. `export-client-contract <module:gateways> <out_dir> [--events]`: each context's contract
        written — with its domain events, when asked.
     Final: one line per file written, `<context>: <path>` — the command's own output on
     stdout; what the framework logs while it runs (a gateway building its surface) goes to
@@ -53,7 +58,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="add each bounded context's domain events (left out by default)",
     )
+    served = commands.add_parser(
+        "routes",
+        help="print every operation the gateways serve: method, path, DTO, handler, access, role",
+    )
+    served.add_argument("gateways", help="module:name of a gateway, or of a list of gateways")
     arguments = parser.parse_args(argv)
+    if arguments.command == "routes":
+        with contextlib.redirect_stdout(sys.stderr):
+            lines = route_table.routes(_loaded(arguments.gateways))
+        print(route_table.table(lines))
+        return 0
     with contextlib.redirect_stdout(sys.stderr):
         written = export_client_contract(
             _loaded(arguments.gateways), arguments.out_dir, events=arguments.events

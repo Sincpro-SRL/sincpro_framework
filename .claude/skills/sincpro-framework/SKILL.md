@@ -19,6 +19,21 @@ framework repo); they are not shipped with the package, and nothing here depends
 > A version string alone does not establish these APIs: verify the installed artifact and
 > lockfile before upgrading a consumer. Skills from main can be newer than its dependency.
 
+## Read first: layers, components, decorators
+
+```text
+entrypoint              FastApiGateway, RpcGateway, McpGateway, a queue, a cron
+application components  EntityReads · EntityEdits · EntityImports · EntityConversation · Interaction · Pipeline
+use cases               Feature (atomic) · ApplicationService (orchestrates Features)
+domain                  Entity, value objects, DomainEvent, the repository's port
+```
+
+A component is built in, answers many DTOs, and is configured — not rewritten. Each decorator
+registers something and derives something; the framework repo's `docs/core/layers.md` has the
+table. Reading a project: its bounded contexts → a bus's dependencies → its components and use
+cases (their decorators) → what it serves (`python -m sincpro_framework.entrypoints routes
+app.http:api`) → what it tells (events, change notices, `store_context_in(..., notices=)`).
+
 ## Context
 
 `sincpro_framework` is the **application layer** of a service built with DDD and hexagonal
@@ -59,7 +74,7 @@ What it is not:
 | Adapter | A class in `adapters/` that wraps an external system or a replaceable mechanism, registered as a dependency. | convention | — |
 | Port | A `typing.Protocol` the use cases call (a Feature, an ApplicationService or the domain), in `domain/`, when there are 2+ implementations or a test double is a real consumer. A contract only an adapter calls — the one a facade holds its implementations by — lives in that adapter's folder, not in `domain/`. | convention | `from typing import Protocol` |
 | Gateway / entrypoint | A wire that reads one or more buses and publishes their use cases (REST, JSON-RPC, gRPC, MCP, queue). Built in `entrypoints/`; never registers a use case. | class | `from sincpro_framework.entrypoints import Gateway` (base) |
-| Exposure decorators | `@rest.get(...)`, `@rpc()`, `@grpc()`, `@mcp()`, `@queue(...)`, `@internal` on the existing handler in `services/`. Import no transport library. | decorator | `from sincpro_framework.entrypoints import rest, rpc, grpc, mcp, queue, internal` |
+| Exposure decorators | `@rest.get(...)`, `@rest.resource("/orders")` (a component at one base), `@rpc()`, `@grpc()`, `@mcp()`, `@queue(...)`, `@internal` on the existing handler in `services/` — or a route on one DTO. Import no transport library. | decorator | `from sincpro_framework.entrypoints import rest, rpc, grpc, mcp, queue, internal` |
 
 ## Architecture
 

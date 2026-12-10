@@ -915,3 +915,98 @@ def test_a_message_s_files_carry_their_link_when_a_gateway_serves_files(reposito
 
     assert served["url"] == "/files/k/a.pdf"
     assert "url" not in stored
+
+
+def test_a_post_tells_its_conversation_once_committed_and_a_rollback_tells_nothing(
+    repository,
+):
+    """No publisher, no subscriber: the conversation tells its own topic after the commit of
+    the unit of work it was written in — and never when that unit was undone."""
+    from sincpro_framework.context import use_context
+
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+    topic = f"conversation:shop.Order:{order.id}"
+
+    def position() -> str:
+        with bus.context({}):
+            return use_context().notices().positions([topic])[0].position
+
+    with pytest.raises(RuntimeError), repository.context():
+        _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+        raise RuntimeError("undone")
+    assert position() == ""
+
+    with repository.context():
+        _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+        assert position() == "", "not before the commit"
+    told = position()
+    assert told != ""
+
+    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Again"))
+    assert position() not in ("", told), "outside a unit: at once"
+
+
+def test_messages_of_two_contexts_share_one_table_each_read_as_its_own():
+    """One message table for the deployment: each context's class stores its kind, so a read of
+    one never answers the other's, and each records its own event in one events table."""
+    from sqlalchemy import text as sql
+
+    @dataclass(kw_only=True)
+    class CauorEvent(DeliverableEventMixin, MessageEvent):
+        name = "tests.cauor.v1.message"
+
+    @dataclass(kw_only=True)
+    class ShopTalk(MessageEvent):
+        name = "tests.cauor.shop.v1.message"
+
+    @dataclass(kw_only=True)
+    class PayTalk(MessageEvent):
+        name = "tests.cauor.pay.v1.message"
+
+    @dataclass(kw_only=True)
+    class CauorMessage(Message):
+        event_class = CauorEvent
+
+    @dataclass(kw_only=True)
+    class OrderMessage(CauorMessage):
+        event_class = ShopTalk
+
+    @dataclass(kw_only=True)
+    class PaymentMessage(CauorMessage):
+        event_class = PayTalk
+
+    shared = registry()
+    messages = message_table("cauor_messages", shared.metadata)
+    events = message_event_table("cauor_message_events", shared.metadata)
+    map_aggregates(
+        shared, {CauorMessage: messages, OrderMessage: messages, PaymentMessage: messages}
+    )
+    map_events(shared, MessageEvent, events)
+    store = Repository(fresh("sqlite://", shared.metadata))
+
+    on_order = OrderMessage(
+        subject_type="shop.Order", subject_id="o1", author="ana", body="a"
+    )
+    on_order.post()
+    store.save(on_order)
+    on_payment = PaymentMessage(
+        subject_type="pay.Payment", subject_id="p1", author="luis", body="b"
+    )
+    on_payment.post()
+    store.save(on_payment)
+
+    assert [m.body for m in store.fetch_all(OrderMessage, Criteria()).items] == ["a"]
+    assert [m.body for m in store.fetch_all(PaymentMessage, Criteria()).items] == ["b"]
+    assert sorted(
+        type(m).__name__ for m in store.fetch_all(CauorMessage, Criteria()).items
+    ) == [
+        "OrderMessage",
+        "PaymentMessage",
+    ]
+    with store.database.engine.connect() as connection:
+        names = sorted(
+            n for (n,) in connection.execute(sql("select name from cauor_message_events"))
+        )
+    assert names == ["tests.cauor.pay.v1.message", "tests.cauor.shop.v1.message"]

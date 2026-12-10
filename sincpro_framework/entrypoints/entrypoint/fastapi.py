@@ -32,6 +32,7 @@ from sincpro_framework.entrypoints.adapters.fastapi.wire import (
 )
 from sincpro_framework.entrypoints.domain.bindings import RestBinding
 from sincpro_framework.entrypoints.domain.layers import Wrapper
+from sincpro_framework.entrypoints.domain.resources import route_parts
 from sincpro_framework.entrypoints.domain.surface import Exposure, Profile, Resolved
 from sincpro_framework.entrypoints.infrastructure.changes import noticed_reads
 from sincpro_framework.entrypoints.infrastructure.http import contract_route
@@ -114,6 +115,19 @@ class FastApiGateway(Gateway):
             )
         super().add(alias, framework_instance, include, exclude)
         return self
+
+    def route(self, target: type, spec: str) -> "FastApiGateway":
+        """Publish `target` — a DTO or its handler — at a route of the project's, under its
+        group's prefix; the path's `{name}`s are the DTO's fields. It wins over a resource's
+        table and the decorator's route.
+
+            api.route(QueryOrderSummary, "GET /orders/{id}/summary")
+
+        The same as `@rest.get("/orders/{id}/summary")` on the DTO, written where the app is
+        composed.
+        """
+        method, path = route_parts(spec)
+        return self.bind(target, RestBinding(method=method, path=path))
 
     def _surface_of(
         self, bus: UseFramework | str | None, exclude: Iterable[type]

@@ -51,6 +51,7 @@ class ReleasePurchase(InteractionCommand):
 
 @sales.interaction
 class BuyTicket(Interaction[PurchaseState]):
+    @sales.interaction.operation
     def validate(self, dto: ValidatePurchase) -> Quote:
         quote = self.feature_bus(CommandQuote(seats=dto.seats), Quote)
         self.state.seats = dto.seats
@@ -58,9 +59,11 @@ class BuyTicket(Interaction[PurchaseState]):
         self.state.status = "quoted"
         return quote
 
+    @sales.interaction.operation
     def hold(self, dto: HoldPurchase) -> HeldSeat:
         return self.feature_bus(CommandHoldSeat(seat=dto.seat), HeldSeat)
 
+    @sales.interaction.operation
     def release(self, dto: ReleasePurchase) -> None:
         for seat in self.state.seats:
             self.feature_bus(CommandFreeSeat(seat=seat))
@@ -69,14 +72,19 @@ class BuyTicket(Interaction[PurchaseState]):
 
 That is all of it:
 
-- **Each public method is an operation** — one use case of the bus, named by its DTO
-  (`sales.ValidatePurchase`). A method takes one DTO: an `InteractionCommand` writes, an
-  `InteractionQuery` only reads.
+- **Each method marked `@sales.interaction.operation` is an operation** — one use case of the
+  bus, named by its DTO (`sales.ValidatePurchase`), on every wire the class is published on. It
+  takes one DTO: an `InteractionCommand` writes, an `InteractionQuery` only reads. A public
+  method with no mark is the class's own, called only by it; `find_problems(bus)` names one that
+  takes an interaction's call, most likely a forgotten mark. The mark is written above any
+  other decorator of the method, by the bus the class is registered on.
 - **`self.state` is the shared state.** Change it; when the method returns, the base stores it
   if it changed. A write that changes nothing stores nothing, and the version stays.
-- **`start`, `read`, `heartbeat`, `presence` and `list` are generated** when the class does not
-  write them: `BuyTicket.Start`, `BuyTicket.Read`, `BuyTicket.Heartbeat`, `BuyTicket.Presence`,
-  `BuyTicket.List`.
+- **`start`, `read`, `heartbeat`, `presence` and `list` are methods of `Interaction`** — open
+  the base and each is there, with what it does. The base answers them for a class that does not
+  write them, each with a DTO named after the class: `BuyTicket.Start`, `BuyTicket.Read`,
+  `BuyTicket.Heartbeat`, `BuyTicket.Presence`, `BuyTicket.List`. A class that writes `start` or
+  `read` has its own; `history = 50` adds `BuyTicket.History`.
 - **Dependencies are injected** as in any ApplicationService: `self.prices`, typed by the
   bounded context's base (section 5).
 - **The atomic work stays in Features**, through `self.feature_bus`. A seat two buyers want is
@@ -101,21 +109,18 @@ Its type is the class and the method: `BuyTicketValidateAnswer`, an
 `InteractionAnswer[PurchaseState, Quote]`. OpenAPI and the client contract publish one per
 operation.
 
-The conversation, as a generated client (`@sincpro/client-framework`) writes it:
+The calls, as a client writes them with `@sincpro/client-framework` — each operation a member,
+the id and the version sent by themselves:
 
 ```ts
-const opened = await client.buyTicketInteraction.start({});
-let { id, version } = opened;                                    // keep both
+import { interactionSession } from "@sincpro/client-framework";
 
-const quoted = await client.buyTicketInteraction.validate({ id, version, seats: ["a1"] });
-version = quoted.version;                                        // always the last one answered
-
-const mine = await client.buyTicketInteraction.list({});         // another device finds it
-const seen = await client.buyTicketInteraction.read({ id: mine.items[0].id });
-const beat = await client.buyTicketInteraction.heartbeat({ id, client_id: "phone", activity: "paying" });
-const here = await client.buyTicketInteraction.presence({ id }); // who is looking, and from where
-
-await client.buyTicketInteraction.release({ id, version });
+const purchase = interactionSession(operations, api.buyTicketInteraction, redraw);
+await purchase.start({});                                   // opens one
+await purchase.validate({ seats: ["a1"] });                 // id + last version go by themselves
+purchase.snapshot();                                        // { id, version, topic, state, allowed, present }
+await purchase.beat("phone", "paying");                     // who is here, and what each is doing
+await purchase.release({});
 ```
 
 **Reaching one process by a shared name.** A `start` that sends its own `id` opens the
@@ -152,8 +157,10 @@ interaction is told with an empty position ([a stream of changes](../entrypoints
 released, those `may_join` lets the caller into —, the most recently written first, each with
 `id`, `version`, `state` and `expires_at`.
 
-Over REST each operation is one route (`POST /sales/buy-ticket-start`, `POST
-/sales/validate-purchase`, …); over JSON-RPC and MCP, one method or tool. The contract tells a
+Over REST an interaction is a resource: `@rest.resource("/purchases")` on the class serves
+`POST /purchases` (start), `GET /purchases` (list), `GET /purchases/{id}` (read) and each write as
+an action, `POST /purchases/{id}/validate` — the whole table in
+[REST resources](../entrypoints/resources.md). Over JSON-RPC and MCP, one method or tool each. The contract tells a
 client everything it needs: each operation carries `interaction` and `member`
 (`"BuyTicket"`, `"validate"`), and an `interactions` section describes each class:
 
@@ -183,6 +190,30 @@ client everything it needs: each operation carries `interaction` and `member`
 
 A `heartbeat` never moves the version, so a client may beat every few seconds without ever
 making another client's write lose.
+
+### Two people writing at once, step by step
+
+```text
+Ana (desktop)                          server                                  Luis (phone)
+POST /purchases {id:"dues-12"}   ──>   opens dues-12, v1, tells the topic
+                                 <──   {id, version:1, topic, allowed}
+                                                                   POST /purchases {id:"dues-12"}
+                                       already open: may_join(Luis) → joins
+                                                                   {id, version:1, topic} ──>
+POST /purchases/dues-12/validate {version:1}
+                                       in its turn: v1 is current → runs, stores v2,
+                                       tells the topic at "2" once committed
+                                 <──   {version:2, state, allowed}
+                                       GET /changes: "2" ≠ the 1 Luis holds   ──> notice
+                                                                   GET /purchases/dues-12 → v2
+                                                                   POST …/hold {version:1}
+                                       v1 is no longer current → 409 conflict ──> reads v2 again,
+                                                                                  shows what won
+```
+
+What makes it safe is in the base, not in the class: the turn (one write of an interaction at a
+time, on every replica), the version every write sends, the owner's mark in the topic, and the
+notice told once the write is stored.
 
 ## 3. Who shares it
 

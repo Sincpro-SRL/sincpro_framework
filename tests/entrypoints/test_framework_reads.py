@@ -160,7 +160,9 @@ def test_json_rpc_publishes_a_get_as_idempotent():
         one for one in RpcGateway([bus]).surface() if one.operation.command is QueryGetIssue
     ]
 
-    assert resolved.operation.reads and not resolved.operation.is_query  # no `Query`, a read
+    assert (
+        resolved.operation.reads and not resolved.operation.is_read_only
+    )  # no `ReadOnly`, a read
     assert method_object("tracker.get_issue", resolved, {})["x-idempotent"] is True
 
 
@@ -248,9 +250,9 @@ def test_a_read_of_the_project_is_published_as_a_read_on_every_wire():
     assert kinds["ledger.QueryCashBalance"] == "features.query"
 
 
-def test_a_read_of_the_project_bound_with_no_verb_stays_post():
+def test_a_readonly_of_the_project_bound_with_no_verb_is_a_get():
     gateway_type, _ = _fastapi()
 
     derived = {entry.command: entry.method for entry in gateway_type([ledger()]).manifest()}
 
-    assert derived["ledger.QueryCashBalanceDerived"] == "POST"  # only a `Query` derives `GET`
+    assert derived["ledger.QueryCashBalanceDerived"] == "GET"  # a `ReadOnly` derives `GET`

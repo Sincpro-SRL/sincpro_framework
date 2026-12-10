@@ -51,21 +51,22 @@ class SalesMessage(Message):
 
 ### Where they are stored
 
+One pair of tables for the deployment. Each context keeps its own message class — its own event,
+the event subscribers hear — and maps it on the same table as the shared one:
+
 ```python
 from sincpro_framework.conversations.adapters.tables import message_event_table, message_table
 
-# one pair of tables for the whole application
-map_aggregates(registry, {Message: message_table("messages", metadata)})
+messages = message_table("messages", metadata)
+map_aggregates(registry, {Message: messages, SalesMessage: messages, BillingMessage: messages})
 map_events(registry, MessageEvent, message_event_table("message_events", metadata))
-
-# or one pair per context
-map_aggregates(registry, {SalesMessage: message_table("sales_messages", metadata,
-                                                     Column("priority", Text, default=""))})
-map_events(registry, SalesMessageEvent, message_event_table("sales_message_events", metadata))
 ```
 
-Map `Message` once for the shared tables, or a subclass per context for their own — not both in
-one application: a mapped class's subclass is mapped as its extension.
+Each row stores its class in `extension_type`: `SalesMessage`'s conversation reads only sales
+messages, typed, and a lookup by id never answers another context's. A read of `Message` answers
+every context's, each as its own class — the treasury inbox, «Por responder» across sales and
+billing. A field of a context's own is a column of the shared table (`message_table("messages",
+metadata, Column("priority", Text))`), empty for the others.
 
 | Table | Rows | Read by |
 |---|---|---|
@@ -73,13 +74,8 @@ one application: a mapped class's subclass is mapped as its extension.
 | `message_event_table` | one per change | revisions: `(entity_id, id)`; a subscriber: `(subject_type, subject_id, id)` |
 
 `subject_type` is `bounded_context.Entity` (`sales.Order`), so one shared table never mixes two
-contexts' `Order`.
-
-**Which to choose — one pair per deployment, unless a context lives apart.** Several contexts in
-one service and one database share one pair: a treasury inbox, «Por responder» across sales and
-billing, a person's list of conversations are each one indexed read. A context that runs as its
-own service, on its own database, keeps its own pair — its messages are its own as its records
-are. A message class of a context's own (its own fields) needs its own pair.
+contexts' `Order`. A context that runs as its own service, on its own database, keeps its own
+pair — its messages are its own as its records are.
 
 ## 2. The use cases
 
@@ -105,12 +101,29 @@ class CommandReadOrder(MarkConversationRead[Order, ResponseReadMarker[ReadMarker
 @sales.feature([CommandPostOrderMessage, CommandEditOrderMessage, CommandChangeOrderMessage,
                 CommandReactToOrderMessage, QueryOrderTimeline, QueryOrderMessageRevisions,
                 CommandFollowOrder, CommandReadOrder])
+@rest.resource("/orders")                                 # served under its record
 class OrderConversation(EntityConversation[Order]):
     def may(self, action, message, dto) -> bool:
         if action in (MessageAction.POST_INTERNAL, MessageAction.READ_INTERNAL):
             return "staff" in (self.context.get("roles") or [])
         return super().may(action, message, dto)
 ```
+
+**Over REST** the conversation lives under its record, at the base the project writes:
+
+| Operation | Route |
+|---|---|
+| `Timeline` | `GET /orders/{id}/messages` |
+| `PostMessage` | `POST /orders/{id}/messages` |
+| `EditMessage` | `PATCH /orders/{id}/messages/{message_id}` |
+| `ChangeMessage` | `POST /orders/{id}/messages/{message_id}/{action}` — `delete`, `restore`, `redact`, `pin`, `unpin`; no body |
+| `ReactToMessage` | `PUT /orders/{id}/messages/{message_id}/reactions/{emoji}` — `{"remove": true}` takes it away |
+| `MessageRevisions` | `GET /orders/{id}/messages/{message_id}/revisions` |
+| `FollowConversation` | `PUT /orders/{id}/following` |
+| `MarkConversationRead` | `PUT /orders/{id}/read` |
+
+`python -m sincpro_framework.entrypoints routes app:api` prints them as the service serves them
+([REST resources](../entrypoints/resources.md)).
 
 | DTO | Does | Role in the contract |
 |---|---|---|
@@ -168,9 +181,12 @@ The same for a reader who does not see notes; the first call of a process adds i
 
 **What is new.** `after=` answers what is newer than an id the screen shows, oldest first — a
 screen that refreshes asks only for what it lacks. **Live:** a timeline answers its `topic`
-(`conversation:sales.Order:<id>`) and the `position` it stood at when read; `ConversationEvents`
-tells the topic each message event it handles, and the caller's inbox (`inbox:sales:<user>`)
-each notification it makes. A screen listens on both with one stream and reads `after` the
+(`conversation:sales.Order:<id>`) and the `position` it stood at when read. The conversation
+tells that topic itself once the write committed — inside a unit of work, after its commit and
+never after a rollback; outside one, at once —, on the channel named where the context is saved
+([a stream of changes](../entrypoints/changes.md)). `ConversationEvents` tells the caller's inbox
+(`inbox:sales:<user>`) each notification it makes. A screen listens on both with one stream and
+reads `after` the
 newest entry it shows when a notice says another position:
 
 ```ts
@@ -187,11 +203,11 @@ live.addEventListener("notice", (e) => {
 Each topic is opened by its read as the caller — a record the caller cannot read, another
 person's inbox: 404 ([a stream of changes](../entrypoints/changes.md)).
 
-What tells them is the message's events reaching `ConversationEvents` once committed: the
-message class names its own event (`event_class = SalesMessageEvent`), the event is
-`DeliverableEventMixin`, and the context's repository publishes on commit to a publisher whose
-subscriber is the bus (`publish_on_commit=PublishOnCommit(publisher, when=…)`) — in the same
-process, a `SyncQueue`.
+Followers, notifications and the inbox are the message's events reaching `ConversationEvents`
+once committed: the message class names its own event (`event_class = SalesMessageEvent`), the
+event is `DeliverableEventMixin`, and the context's repository publishes on commit to a publisher
+whose subscriber is the bus (`publish_on_commit=PublishOnCommit(publisher, when=…)`) — in the
+same process, a `SyncQueue`.
 
 ```python
 @dataclass(kw_only=True)

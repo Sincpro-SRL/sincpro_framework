@@ -28,8 +28,9 @@ from sincpro_framework.context import (
     ContextStore,
     Entry,
     Owner,
+    use_context,
 )
-from sincpro_framework.data_layer.store import ChangeNotices, KeyValueStore
+from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions.domain.calls import OWNER_MARK, ClientPresent
 from sincpro_framework.sincpro_logger import logger
@@ -140,7 +141,7 @@ class InteractionEntries:
         self.presence_folder = (
             f"{ContextKey.INTERACTION_PRESENCE}:{self.owner}:{quote(name, safe='')}"
         )
-        self.notices = ChangeNotices(store.key_value_store())
+        self.notices = use_context().notices(store)
 
     def topic(self, interaction_id: str) -> str:
         """What the changes of one interaction are told on: its class, its owner's mark and its

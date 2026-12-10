@@ -123,6 +123,7 @@ def test_one_user_owns_the_session_and_two_devices_lose_a_stale_version():
 
     @sales.interaction
     class BuyTicket(Interaction[PurchaseState]):
+        @sales.interaction.operation
         def validate(self, dto: ValidatePurchase) -> Quote:
             quote = self.feature_bus(CommandQuote(seats=dto.seats), Quote)
             self.state.seats = list(dto.seats)
@@ -130,6 +131,7 @@ def test_one_user_owns_the_session_and_two_devices_lose_a_stale_version():
             self.state.status = "quoted"
             return quote
 
+        @sales.interaction.operation
         def hold(self, dto: HoldPurchase) -> HeldSeat:
             held = self.feature_bus(CommandHoldSeat(seat=dto.seat), HeldSeat)
             self.state.seats = [dto.seat]
@@ -189,6 +191,7 @@ def test_an_interaction_with_no_owner_is_one_entry_two_people_write():
     class SharedNote(Interaction[PurchaseState]):
         owned_by = ()
 
+        @desk.interaction.operation
         def write(self, dto: ValidatePurchase) -> None:
             self.state.seats = list(dto.seats)
             self.state.status = "quoted"
@@ -212,6 +215,7 @@ def test_an_api_key_on_the_context_names_who_can_open_the_interaction():
     class ApiNote(Interaction[PurchaseState]):
         owned_by = ("api_key",)
 
+        @gate.interaction.operation
         def write(self, dto: ValidatePurchase) -> None:
             self.state.seats = list(dto.seats)
 
@@ -232,6 +236,7 @@ def test_without_an_entity_or_a_graph_a_write_is_legal_and_the_contract_names_th
 
     @sales.interaction
     class OpenTicket(Interaction[PurchaseState]):
+        @sales.interaction.operation
         def hold(self, dto: HoldPurchase) -> str:
             self.state.seats = [dto.seat]
             self.state.status = "held"
@@ -282,14 +287,17 @@ def test_a_graph_refuses_what_it_does_not_list_and_release_ends_the_interaction(
         transitions = {"new": {"quote"}, "quoted": {"hold"}}
         expires = timedelta(seconds=30)
 
+        @sales.interaction.operation
         def quote(self, dto: ValidatePurchase) -> None:
             self.state.status = "quoted"
             self.state.seats = list(dto.seats)
 
+        @sales.interaction.operation
         def hold(self, dto: HoldPurchase) -> None:
             self.state.status = "held"
             self.state.seats = [dto.seat]
 
+        @sales.interaction.operation
         def release(self, dto: ReleasePurchase) -> None:
             self.state.status = "released"
             self.state.seats = []
@@ -348,6 +356,7 @@ def test_continue_with_runs_one_use_case_on_the_bus_once_the_state_is_stored():
 
     @sales.interaction
     class Checkout(Interaction[PurchaseState]):
+        @sales.interaction.operation
         def confirm(self, dto: ConfirmPurchase) -> Closed:
             self.state.status = "closed"
             self.save()
@@ -373,6 +382,7 @@ def test_continue_with_runs_one_use_case_on_the_bus_once_the_state_is_stored():
 
     @bare.interaction
     class EarlyCheckout(Interaction[PurchaseState]):
+        @bare.interaction.operation
         def early(self, dto: EarlyPurchase) -> None:
             self.state.status = "closing"
             self.continue_with(CommandClose(session_id="early"), Closed)
@@ -509,6 +519,7 @@ def test_an_expired_interaction_answers_only_release():
     class SeatHold(Interaction[PurchaseState]):
         expires = timedelta(seconds=-1)
 
+        @sales.interaction.operation
         def release(self, dto: ReleasePurchase) -> None:
             self.state.status = "released"
 
@@ -527,6 +538,7 @@ def test_writing_the_same_state_again_does_not_move_the_version():
 
     @sales.interaction
     class Note(Interaction[PurchaseState]):
+        @sales.interaction.operation
         def write(self, dto: ValidatePurchase) -> None:
             self.state.seats = list(dto.seats)
 
@@ -553,6 +565,7 @@ def test_a_fresh_generation_still_reads_the_open_interaction():
 
     @sales.interaction
     class Note(Interaction[PurchaseState]):
+        @sales.interaction.operation
         def write(self, dto: ValidatePurchase) -> None:
             self.state.seats = list(dto.seats)
 
@@ -576,6 +589,7 @@ def test_latest_takes_a_write_without_a_version_and_a_stale_one_still_loses():
         owned_by = ()
         concurrency = Concurrency.LATEST
 
+        @board.interaction.operation
         def write(self, dto: ValidatePurchase) -> None:
             self.state.seats = [*self.state.seats, *dto.seats]
 
@@ -614,9 +628,11 @@ def test_a_tenant_shares_one_interaction_and_may_join_says_who_takes_part():
     class Room(Interaction[RoomState]):
         owned_by = Owner.BY_TENANT
 
+        @desk.interaction.operation
         def start(self, dto: StartRoom) -> None:
             self.state.guests = [str(self.context.get(ContextKey.USER_ID))]
 
+        @desk.interaction.operation
         def invite(self, dto: Invite) -> None:
             self.state.guests = [*self.state.guests, dto.user]
 
@@ -647,6 +663,7 @@ def test_another_use_case_reads_the_state_the_interaction_stored():
 
     @sales.interaction
     class Cart(Interaction[PurchaseState]):
+        @sales.interaction.operation
         def quote(self, dto: ValidatePurchase) -> None:
             self.state.total = len(dto.seats) * 10
 
@@ -678,6 +695,7 @@ def test_a_project_base_stays_generic_and_its_subclass_is_the_interaction():
 
     @sales.interaction
     class Ticket(SalesInteraction[PurchaseState]):
+        @sales.interaction.operation
         def quote(self, dto: ValidatePurchase) -> None:
             self.state.status = "quoted"
 
@@ -705,9 +723,11 @@ def test_a_second_device_lists_what_the_first_one_started():
 
     @sales.interaction
     class Cart(Interaction[PurchaseState]):
+        @sales.interaction.operation
         def quote(self, dto: ValidatePurchase) -> None:
             self.state.seats = list(dto.seats)
 
+        @sales.interaction.operation
         def release(self, dto: ReleasePurchase) -> None:
             self.state.status = "released"
 
@@ -743,6 +763,7 @@ def test_a_start_that_names_its_id_opens_it_or_joins_it():
     class Dues(Interaction[PurchaseState]):
         owned_by = Owner.BY_TENANT
 
+        @desk.interaction.operation
         def start(self, dto: StartDues) -> None:
             started.append(str(self.context.get(ContextKey.USER_ID)))
             self.state.status = "drafting"
@@ -770,6 +791,7 @@ def test_a_cron_sweeps_every_owner_and_each_release_runs_as_its_owner():
     class SeatHold(Interaction[HoldState]):
         expires = timedelta(seconds=30)
 
+        @sales.interaction.operation
         def release(self, dto: ReleasePurchase) -> None:
             self.state.status = "released"
             self.state.released_by = str(self.context.get(ContextKey.USER_ID))
@@ -812,6 +834,7 @@ def test_an_interaction_reads_the_dependencies_of_its_bounded_context():
 
     @sales.interaction
     class Priced(SalesInteraction[PurchaseState]):
+        @sales.interaction.operation
         def quote(self, dto: ValidatePurchase) -> int:
             self.state.total = self.prices.of(dto.seats)
             return self.state.total
@@ -849,6 +872,7 @@ def test_on_a_shared_key_value_store_presence_list_and_a_sweep_of_every_owner_wo
     class SeatHold(Interaction[HoldState]):
         expires = timedelta(seconds=30)
 
+        @sales.interaction.operation
         def release(self, dto: ReleasePurchase) -> None:
             self.state.status = "released"
             self.state.released_by = str(self.context.get(ContextKey.USER_ID))
@@ -865,3 +889,41 @@ def test_on_a_shared_key_value_store_presence_list_and_a_sweep_of_every_owner_wo
     with sales.context(luis):
         released = SeatHold.state_of(other.id)
     assert released is not None and released.released_by == "luis"
+
+
+def test_only_the_methods_marked_are_operations_and_a_forgotten_mark_is_named():
+    """`@bus.interaction.operation` says what a client may call; an unmarked method is the
+    class's own. One that takes an interaction's call is named by `find_problems`, and a mark
+    from another bus is refused."""
+    from sincpro_framework.interactions import find_problems
+
+    sales = _bus("sales-marked")
+    billing = _bus("billing-marked")
+
+    @sales.interaction
+    class Basket(Interaction[PurchaseState]):
+        @sales.interaction.operation
+        def hold(self, dto: HoldPurchase) -> int:
+            return self.priced([dto.seat])
+
+        def priced(self, seats: list[str]) -> int:
+            return 10 * len(seats)
+
+        def forgotten(self, dto: ValidatePurchase) -> None:
+            """Takes a call, carries no mark."""
+
+    members = {step.member for step in Basket.declaration.steps.values()}
+    assert "hold" in members and not {"priced", "forgotten"} & members
+    assert Basket.declaration.unmarked == ("forgotten",)
+    assert find_problems(sales) == [
+        "sales-marked.Basket.forgotten takes an interaction's call but is no operation: mark "
+        "it @sales-marked.interaction.operation, or it is a method only the class calls"
+    ]
+
+    with pytest.raises(ProgrammingError, match="marked by sales-marked"):
+
+        @billing.interaction
+        class Till(Interaction[PurchaseState]):
+            @sales.interaction.operation
+            def hold(self, dto: HoldPurchase) -> None:
+                """Marked by the wrong bus."""

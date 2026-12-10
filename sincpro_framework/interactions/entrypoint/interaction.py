@@ -13,6 +13,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, cast
 
 from sincpro_framework.common.ids import new_entity_id
+from sincpro_framework.common.naming import kebab
 from sincpro_framework.context import ContextKey, ContextStore, Owner, use_context
 from sincpro_framework.interactions.adapters.entries import InteractionEntries
 from sincpro_framework.interactions.domain import exceptions
@@ -60,16 +61,19 @@ class Interaction(ApplicationService, Generic[StateT]):
 
         @sales.interaction
         class BuyTicket(Interaction[PurchaseState]):
+            @sales.interaction.operation
             def validate(self, dto: ValidatePurchase) -> Quote:
                 quote = self.feature_bus(CommandQuote(seats=dto.seats), Quote)
                 self.state.seats, self.state.total = dto.seats, quote.total
                 return quote
 
-    Each public method is an operation, `sales.ValidatePurchase` on the bus and
-    `buyTicketInteraction.validate` on a generated client. `self.state` is the shared state:
+    Each method marked `@sales.interaction.operation` is an operation, `sales.ValidatePurchase`
+    on the bus and `validate` on a client's session; an unmarked method is the class's own. `self.state` is the shared state:
     change it, and the base stores it when the method returns. `start`, `read`, `heartbeat`,
-    `presence` and `list` are generated when the class does not write them (`BuyTicket.Start`,
-    …). A `start` that names an id opens it, or joins it when it is already open.
+    `presence` and `list` are methods of this base, generated when the class does not write
+    them (`BuyTicket.Start`, …); `history` too, for a class that keeps one. A `start` that
+    names an id opens it, or joins it when it is already open. Served as a resource
+    (`@rest.resource("/tickets")`), each takes its route from `resource_route`.
 
     What the class body may declare:
 
@@ -358,6 +362,60 @@ class Interaction(ApplicationService, Generic[StateT]):
             )
         return sweeping.sweep_every_owner(cls.declaration, entries, releasing, firing, moment)
 
+    @classmethod
+    def resource_route(cls, dto: type) -> str | None:
+        """Where `dto` is served under the resource's base (`@rest.resource("/tickets")`):
+        opened at the base, listed there, read by its id, each write an action on it.
+
+            | Operation           | Route                        |
+            |---------------------|------------------------------|
+            | `start`             | POST   ""                    |
+            | `list`              | GET    ""                    |
+            | `read`              | GET    /{id}                 |
+            | a write (`pick`)    | POST   /{id}/pick            |
+            | a read (`quote`)    | GET    /{id}/quote           |
+            | `release`           | POST   /{id}/release         |
+            | `history`           | GET    /{id}/history         |
+            | `heartbeat`         | PUT    /{id}/presence        |
+            | `presence`          | GET    /{id}/presence        |
+        """
+        step = cls.declaration.steps.get(dto)
+        if step is None:
+            return None
+        named = kebab(step.member)
+        return {
+            MethodKind.START: "POST ",
+            MethodKind.LIST: "GET ",
+            MethodKind.READ: "GET /{id}" if step.member == "read" else f"GET /{{id}}/{named}",
+            MethodKind.WRITE: f"POST /{{id}}/{named}",
+            MethodKind.RELEASE: "POST /{id}/release",
+            MethodKind.HISTORY: "GET /{id}/history",
+            MethodKind.HEARTBEAT: "PUT /{id}/presence",
+            MethodKind.PRESENCE: "GET /{id}/presence",
+        }[step.kind]
+
+    def start(self, dto: Any) -> Any:
+        """Open a new interaction — or join the one `dto.id` names when it is open, open again
+        an expired one (`on_expired`). Generated: the base stores the first state once and
+        answers `<Class>StartAnswer`. A class writes `start` to fill that first state; what it
+        returns is the answer's `result`."""
+        return None
+
+    def read(self, dto: Any) -> Any:
+        """The state every client sees now: `id`, `version`, `topic`, `state`, `allowed`.
+        Generated: the base reads it — a screen reads again when the topic is told a change.
+        A class writes `read` to add a `result`."""
+        return None
+
+    def heartbeat(self, dto: Any) -> Any:
+        """One client is here (`client_id`) and what it is doing (`activity`) — stored apart,
+        the version never moves. Generated: the base answers who is present."""
+        return None
+
+    def presence(self, dto: Any) -> Any:
+        """The clients whose heartbeat still counts (`presence_ttl`). Generated."""
+        return None
+
     def execute(self, dto: DataTransferObject) -> DataTransferObject:
         """Run the operation `dto` names and answer what every client then sees: `id`,
         `version`, `state`, and the method's `result`."""
@@ -395,3 +453,9 @@ class Interaction(ApplicationService, Generic[StateT]):
             _from_server.reset(token)
         self._told(ran)
         return answered
+
+    def list(self, dto: Any) -> Any:
+        """The owner's open interactions of this class, the most recently written first — how a
+        second device finds what the first one started. Generated. Written last in the class:
+        inside its body the name `list` is this method."""
+        return None

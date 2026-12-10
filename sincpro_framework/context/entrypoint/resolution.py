@@ -25,13 +25,15 @@ from sincpro_framework.context.adapters.stores import KeyValueContexts, in_memor
 from sincpro_framework.context.domain import exceptions
 from sincpro_framework.context.domain.store import ContextStore
 from sincpro_framework.context.entrypoint.facade import use_context
-from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store import KeyValueStore, NoticeChannel
 from sincpro_framework.sincpro_logger import logger
 
 _said: set[type] = set()
 
 
-def store_context_in(store: KeyValueStore | ContextStore) -> ContextStore:
+def store_context_in(
+    store: KeyValueStore | ContextStore, notices: NoticeChannel | None = None
+) -> ContextStore:
     """Save what the context saves, for the whole process, on `store` — a `KeyValueStore`
     (Redis, Valkey, Memcached, DynamoDB) or a `ContextStore` built with a codec of its own.
     Answers the store set.
@@ -44,9 +46,15 @@ def store_context_in(store: KeyValueStore | ContextStore) -> ContextStore:
     bounded context with no store of its own saves: caches, idempotency, drafts, pipeline runs,
     leases, circuits. A bounded context that set its own (`bus.store_context_in(...)`) saves
     everything of its own there instead; its executions are shared only through that one.
+
+    `notices` is the channel a change notice wakes the waiting with — `RedisChannel`,
+    `PostgresChannel` —, what makes a write on one replica heard at once by a screen on another.
+    Without one, this process's memory: other replicas read the positions every second.
     """
     contexts = store if isinstance(store, ContextStore) else KeyValueContexts(store)
     use_context().root.set(ContextStore, contexts)
+    if notices is not None:
+        use_context().root.set(NoticeChannel, notices)
     return contexts
 
 

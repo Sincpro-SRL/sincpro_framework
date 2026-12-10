@@ -59,6 +59,7 @@ from sincpro_framework.conversations.services import (
     posting,
     reading,
     revisions,
+    telling,
     timeline,
 )
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
@@ -82,6 +83,22 @@ class ConversationRole(StrEnum):
     MESSAGE_REVISIONS = "message_revisions"
     FOLLOW = "follow"
     MARK_READ = "mark_read"
+
+
+ROUTES: dict[ConversationRole, str] = {
+    ConversationRole.TIMELINE: "GET /{id}/messages",
+    ConversationRole.POST_MESSAGE: "POST /{id}/messages",
+    ConversationRole.EDIT_MESSAGE: "PATCH /{id}/messages/{message_id}",
+    ConversationRole.CHANGE_MESSAGE: "POST /{id}/messages/{message_id}/{action}",
+    ConversationRole.REACT_TO_MESSAGE: "PUT /{id}/messages/{message_id}/reactions/{emoji}",
+    ConversationRole.MESSAGE_REVISIONS: "GET /{id}/messages/{message_id}/revisions",
+    ConversationRole.FOLLOW: "PUT /{id}/following",
+    ConversationRole.MARK_READ: "PUT /{id}/read",
+}
+"""Where each operation of a record's conversation is served under its resource's base
+(`@rest.resource("/orders")`): the messages under the record, a message by its own id beneath
+them. `action` is `delete`, `restore`, `redact`, `pin` or `unpin`; `remove` in the body takes a
+reaction away; `following: false` stops following."""
 
 
 class LinkedAnswer(DataTransferObject):
@@ -326,6 +343,17 @@ class EntityConversation[T](EntityReads[T]):
         """Who is calling: the context's user."""
         return str(self.context.get(ContextKey.USER_ID) or "")
 
+    @classmethod
+    def resource_route(cls, dto: type) -> str | None:
+        """Where `dto` is served under the resource's base, when it is an operation of the
+        conversation (`ROUTES`); a read of the record it extends takes the core's table.
+
+            resource_route(QueryOrderTimeline)   ->  "GET /{id}/messages"
+            resource_route(QueryGetOrder)        ->  None
+        """
+        role = getattr(dto, "entity_role", None)
+        return ROUTES.get(role) if isinstance(role, ConversationRole) else None
+
     def may(self, action: MessageAction, message: Message | None, dto: Any) -> bool:
         """Whether this caller may do `action` — on `message`, or on the conversation when it
         is none (`POST`, `POST_INTERNAL`, `READ_INTERNAL`). Everybody who reads the record may
@@ -449,6 +477,15 @@ class EntityConversation[T](EntityReads[T]):
             self.may(MessageAction.READ_INTERNAL, None, dto),
         )
 
+    def told(self, subject: tuple[str, str]) -> None:
+        """The record's conversation told, once its write committed — the topic a screen with
+        it open listens to (`conversation:<context>.<Entity>:<id>`)."""
+        telling.told_after_commit(
+            self.reads_from(),
+            use_context().notices(),
+            f"conversation:{subject[0]}:{subject[1]}",
+        )
+
     def post_message(self, dto: Any) -> Any:
         """The message saved with its first event; the files it took discarded when it was
         not."""
@@ -475,6 +512,7 @@ class EntityConversation[T](EntityReads[T]):
         except Exception:
             self.discard_attachments(files, dto)
             raise
+        self.told(subject)
         return self.answered(dto, message)
 
     def edit_message(self, dto: Any) -> Any:
@@ -500,6 +538,7 @@ class EntityConversation[T](EntityReads[T]):
             self.discard_attachments([one for one in files if one.key not in kept], dto)
             raise
         self.discard_attachments(dropped, dto)
+        self.told(subject)
         return self.answered(dto, message)
 
     def change_message(self, dto: Any) -> Any:
@@ -511,6 +550,7 @@ class EntityConversation[T](EntityReads[T]):
             self.reads_from(), message, dto.action, partial(self.may, dto=dto)
         )
         self.discard_attachments(erased, dto)
+        self.told(subject)
         return self.answered(dto, message)
 
     def react_to_message(self, dto: Any) -> Any:
@@ -526,6 +566,7 @@ class EntityConversation[T](EntityReads[T]):
             partial(self.may, dto=dto),
             partial(self.message_named, dto, subject),
         )
+        self.told(subject)
         return self.answered(dto, message)
 
     def timeline(self, dto: Any) -> Any:

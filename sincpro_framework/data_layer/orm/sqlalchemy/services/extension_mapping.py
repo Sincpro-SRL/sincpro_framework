@@ -300,9 +300,11 @@ def extension_options(
 
     1. The parent's table, and the root of the chain the parent is in.
     2. Columns in the parent's own table:
-       2.1 refused when none of the class's own fields is a column of it, or when the root
-           answers only itself — a row would never be read as the extension;
-       2.2 a row has it when any of those columns holds a value.
+       2.1 refused when none of the class's own fields is a column of it and the root's table
+           stores no type, or when the root answers only itself — a row would never be read as
+           the extension;
+       2.2 a row has it when any of those columns holds a value — or, a kind with no column of
+           its own, when the type its row stores is its own.
     3. A table of its own:
        3.1 refused when it does not reference the parent's key, or repeats a column of the
            parents;
@@ -321,17 +323,25 @@ def extension_options(
     }
     if shared:
         own = fields_added(entity, parent, table)
-        if not own:
+        stored = extension_typing.STORED_TYPE.get(root)
+        if not own and stored is None:
             raise exceptions.ProgrammingError(
                 f"{entity.__name__} shares {table.name} with {parent.__name__} but none of its "
-                "own fields is a column of it: add the columns to the table"
+                "own fields is a column of it: add the columns to the table — or an "
+                f"{extension_typing.STORED_ATTRIBUTE} column, so each row says which it is"
             )
         if root in strict or root in extension_typing.STRICT:
             raise exceptions.ProgrammingError(
                 f"{entity.__name__} stores its columns in {table.name} and {root.__name__} "
                 "answers only itself: a row would never be read as the extension"
             )
-        proof = or_(*[table.c[name].isnot(None) for name in own])
+        # A kind with no column of its own — a message of one context on a table every context
+        # shares — is the type its row stores; one with columns has them filled.
+        proof = (
+            stored == identity_of(entity)
+            if not own and stored is not None
+            else or_(*[table.c[name].isnot(None) for name in own])
+        )
     else:
         refuse_a_table_that_does_not_extend(entity, table, parent, above)
         refuse_a_column_the_parents_have(entity, table, parent)

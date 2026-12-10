@@ -89,7 +89,8 @@ def _declaring[T: type](binding: Binding) -> Callable[[T], T]:
 
 class _Rest:
     """`rest.get/post/put/patch/delete(path, ...)` fix the method; `rest(path, ...)` leaves it
-    to be derived — `GET` for a `Query`, `POST` for any other Command."""
+    to be derived — `GET` for a `ReadOnly` (a `Query` is one), `POST` for any other Command —;
+    `rest.resource(base)` serves a component's operations at one base."""
 
     def __call__[T: type](
         self,
@@ -106,7 +107,7 @@ class _Rest:
     ) -> Callable[[T], T]:
         """An HTTP operation, its method left to be derived unless given.
 
-            @rest("/invoices/{number}")              # GET for a Query, POST for a Command
+            @rest("/invoices/{number}")              # GET for a ReadOnly, POST for a Command
             @rest(method="PUT")                      # the path derived from the DTO's name
 
         `status` the success code, `location` the `Location` template of a 201, `responses`
@@ -169,7 +170,8 @@ class _Rest:
         concurrency: RestConcurrency | None = None,
         deprecated: Deprecated = None,
     ) -> Callable[[T], T]:
-        """A `GET` at `path` — a read: the Command must be a `Query`.
+        """A `GET` at `path` — a read: the Command must only read (`ReadOnly`, a `Query`, or a
+        framework read).
 
             @rest.get("/invoices/{number}")
 
@@ -311,9 +313,39 @@ class _Rest:
             deprecated,
         )
 
+    def resource[T: type](
+        self,
+        base: str,
+        tags: tuple[str, ...] = (),
+        deprecated: Deprecated = None,
+    ) -> Callable[[T], T]:
+        """Every operation of a component at one base the project writes — each one's route
+        from what it is for its entity: the resource table (`entrypoints.domain.resources`).
+
+            @rest.resource("/orders")
+            class OrderEdits(EntityEdits[Order], Feature): ...
+            ->  GET /orders · GET /orders/{id} · PATCH /orders/{id} · DELETE /orders/{id} …
+
+            @rest.resource("/orders")
+            class OrderTalk(EntityConversation[Order], Feature): ...
+            ->  GET /orders/{id}/messages · POST /orders/{id}/messages · …
+
+        A DTO that declares its own route keeps it (`@rest.get(...)` on the DTO). Served by
+        `FastApiGateway`; `python -m sincpro_framework.entrypoints routes` lists them.
+        """
+        if not base.startswith("/"):
+            raise ValueError(f"rest.resource({base!r}): a base starts with '/' — '/orders'")
+        return _declaring(
+            _declared_only(
+                RestBinding, resource=base, tags=tags, deprecated=_deprecation(deprecated)
+            )
+        )
+
 
 rest = _Rest()
-"""The REST decorator — `@rest.post("/invoices")`, or `@rest()` to derive it all."""
+"""The REST decorator — `@rest.post("/invoices")`, `@rest()` to derive it all, or
+`@rest.resource("/orders")` for a component. On a Feature, an ApplicationService or a DTO: a
+route its DTO declares wins over its handler's."""
 
 
 def rpc[T: type](

@@ -94,6 +94,7 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
             "sunset": None,
             "replacement": None,
             "binding": {
+                "resource": None,
                 "method": "POST",
                 "path": "/invoices",
                 "status": 201,
@@ -118,6 +119,7 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
             "sunset": "2099-01-01",
             "replacement": "manifest-billing.CommandIssueInvoice",
             "binding": {
+                "resource": None,
                 "method": "GET",
                 "path": "/invoices/{invoice_id}",
                 "status": None,

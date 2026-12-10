@@ -150,7 +150,7 @@ class McpWire(Wire[McpBinding]):
         """What the facts prove: the DTO's tool name, read-only for a read (`Operation.reads`),
         destructive for a write — the MCP default, since nothing proves a write harmless.
 
-            derive(Operation(command=QueryInvoice, is_query=True, ...), group)
+            derive(Operation(command=QueryInvoice, is_read_only=True, ...), group)
             ->  McpBinding(name="invoice", read_only=True, destructive=False)
         """
         return McpBinding(

@@ -64,18 +64,22 @@ Nobody refreshes.
 | the sweep | `interaction_sweeps(bus)`: a QR nobody paid is released, and the bank told |
 
 ```python
+@payments.interaction
 class QrPayment(Interaction[PaymentState]):
     expires = timedelta(minutes=10)
     transitions = {"waiting": {"mark_paid"}}
 
+    @payments.interaction.operation
     def start(self, dto: OpenQr) -> str:
         self.state.qr = self.bank.qr(dto.amount, reference=dto.id)
         self.state.status = "waiting"
         return self.state.qr
 
+    @payments.interaction.operation
     def mark_paid(self, dto: MarkPaid) -> None:
         self.state.status = "paid"
 
+    @payments.interaction.operation
     def release(self, dto: ReleaseQr) -> None:
         if self.state.status != "paid":
             self.bank.cancel(self.state.qr)

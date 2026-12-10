@@ -35,8 +35,10 @@ from .context.entrypoint.bus import FrameworkContext
 from .context.entrypoint.bus_context import BusContextMixin
 from .context.entrypoint.facade import Context
 from .data_layer.caching.entrypoint.facades import CacheFacade, IdempotencyFacade
+from .data_layer.store import NoticeChannel
 from .dependencies import TDeps
 from .error_handler import ErrorHandler
+from .interactions.mixins.bus_interactions import InteractionRegistration
 from .remote_execution.domain.address import HostedAt
 from .remote_execution.entrypoint.hosts import Attach, OpenHost
 from .sincpro_abstractions import DataTransferObject, TypeDTO, TypeDTOResponse
@@ -174,21 +176,18 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         answers from the next execution."""
         ...
 
-    @overload
-    def interaction[T: type](self, cls: T) -> T:
-        """Register the class as an Interaction: each public method is its own use case.
+    @property
+    def interaction(self) -> InteractionRegistration:
+        """Register an Interaction class, and mark the methods it exposes:
 
             @sales.interaction
-            class BuyTicket(Interaction[PurchaseState]): ...
+            class BuyTicket(Interaction[PurchaseState]):
+                @sales.interaction.operation
+                def validate(self, dto: ValidatePurchase) -> Quote: ...
 
-        The base adds `start`, `read`, `heartbeat`, `presence` and `list` when the class did
-        not.
+        The base adds `start`, `read`, `list`, `heartbeat` and `presence` when the class did
+        not write them.
         """
-        ...
-
-    @overload
-    def interaction[T: type](self) -> Callable[[T], T]:
-        """The same registration, written `@sales.interaction()`."""
         ...
 
     def handler_of(self, dto: type) -> type | None:
@@ -488,12 +487,14 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         store: ContextStore,
         ttl: timedelta = ...,
         every: timedelta = ...,
+        notices: NoticeChannel | None = ...,
     ) -> None:
         """Share this bounded context's context through `store`, and store there what it stores
         beside it — drafts, pipeline runs, leases, `cache`, `idempotency`. Its own level
         (`bus:<name>`) is read by every pod of it; every node of its executions is retained for
         `ttl`; what others wrote is read again at most once per `every`. The process and the
-        global levels stay on the process's store (`store_context_in(...)`).
+        global levels stay on the process's store (`store_context_in(...)`). `notices` is the
+        channel its change notices wake the waiting with (`RedisChannel`, `PostgresChannel`).
 
             billing.store_context_in(KeyValueContexts(RedisKeyValue(billing_redis)))
         """

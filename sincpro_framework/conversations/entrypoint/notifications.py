@@ -177,7 +177,6 @@ class ConversationEvents(Feature):
             return None
         bus = use_context().bus
         bounded_context = bus.label if bus is not None else ""
-        _told(f"conversation:{dto.subject_type}:{dto.subject_id}", dto.id)
         summary_class = type(self).summary_class
         if summary_class is not None:
             summaries.summarize(_repository(self), dto, summary_class, self.answers)

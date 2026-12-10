@@ -22,6 +22,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequen
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+from sincpro_framework.context.entrypoint.bus_store import notices_of
 from sincpro_framework.data_layer.store import ChangeNotices, watch_notices
 from sincpro_framework.entrypoints.domain import exceptions
 
@@ -92,12 +93,12 @@ def answered_topic(topic: str, answer: Any) -> None:
 def watched_by_store(
     opened: Sequence[tuple[str, "UseFramework"]],
 ) -> list[tuple[ChangeNotices, dict[str, str]]]:
-    """Each topic under the store its bus saves to — one group per store, every topic
-    `UNSEEN` so its position is told when the stream opens."""
+    """Each topic under the store and channel its bus tells it on (`notices_of`) — one group
+    per store, every topic `UNSEEN` so its position is told when the stream opens."""
     groups: dict[int, tuple[ChangeNotices, dict[str, str]]] = {}
     for topic, bus in opened:
-        store = bus.store().key_value_store()
-        group = groups.setdefault(id(store), (ChangeNotices(store), {}))
+        notices = notices_of(bus)
+        group = groups.setdefault(id(notices.store), (notices, {}))
         group[1][topic] = UNSEEN
     return list(groups.values())
 

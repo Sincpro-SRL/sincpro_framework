@@ -38,15 +38,18 @@ my_service/
 | Profile | What is published | Paths |
 |---|---|---|
 | `Profile.RESOURCE` (the default) | only the use cases with a `@rest...` binding (PRD_14 `DECLARED`) | what each binding declares, under the group's prefix |
-| `Profile.RPC` (`profile=Profile.RPC`) | every use case (`CATALOG`), each one logged | `POST /{group}/{kebab(Dto)}`; a `Query` on `GET`, and on `POST` for a criteria too long for a URL. This is RPC over HTTP, not REST |
+| `Profile.RPC` (`profile=Profile.RPC`) | every use case (`CATALOG`), each one logged | `POST /{group}/{kebab(Dto)}`; a `ReadOnly` on `GET`, and on `POST` for a criteria too long for a URL. This is RPC over HTTP, not REST |
 
-What a binding leaves out is derived: `GET` for a `Query`, `POST` for any other Command, `204` for a
-use case whose `execute` answers `None`. A framework read that is no `Query` — `Get`, `GetMany`,
-`LiteralSearch` — may be bound as `GET` (`@rest.get("/issues/{id}")`): its key from the path,
-criteria as the JSON parameter `Search` takes. Bound with no verb, it stays `POST`; a
-`PreviewEntity` keeps `POST`, carrying the whole record. Each is published as a read
-(`x-sincpro-query`) and asks for no `Idempotency-Key`. A read of the project's own that is no
-`Query` says so by its base and is served the same way — the pipelines' `GetRun` is one:
+What a binding leaves out is derived: `GET` for a `ReadOnly` (a `Query` is one), `POST` for any
+other Command, `204` for a use case whose `execute` answers `None`. A component — the framework's
+reads and edits, a conversation, an interaction — is served at one base with
+`@rest.resource("/orders")`, each operation's route from one table: [REST resources](resources.md).
+A framework read that is no `ReadOnly` — `Get`, `GetMany`, `LiteralSearch` — may be bound as `GET`
+(`@rest.get("/issues/{id}")`, or by its resource): its key from the path, criteria as the JSON
+parameter `Search` takes. Bound with no verb, it stays `POST`; a `PreviewEntity` keeps `POST`,
+carrying the whole record. Each is published as a read (`x-sincpro-query`) and asks for no
+`Idempotency-Key`. A read of the project's own says so by its base, `ReadOnly`, and is a `GET`
+the same way — the pipelines' `GetRun` is one:
 
 ```python
 from fastapi.testclient import TestClient
