@@ -22,8 +22,9 @@ written by its members.
     @rest.resource("/chats")
     class ChatMessages(ChatConversation[Chat]): pass
 
-Over REST, both under one base: `POST /chats`, `POST /chats/direct`, `GET /chats`,
-`PATCH /chats/{id}`, `PATCH /chats/{id}/members`, and the conversation's own routes —
+Over REST, both under one base: `POST /chats`, `POST /chats/direct`, `GET /chats/mine` (the
+caller's chats by activity), `PATCH /chats/{id}`, `PATCH /chats/{id}/members` — a `Search` of
+the chat entity at `GET /chats`, within what the caller sees —, and the conversation's own routes —
 `GET /chats/{id}/messages`, `POST /chats/{id}/messages`, ….
 
 One permission question each: `ChatDirectory.may(action, chat, dto)` for what is done to a chat,
@@ -63,6 +64,7 @@ from sincpro_framework.conversations.entrypoint.entity_conversation import (
 from sincpro_framework.conversations.services import chats, telling
 from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.ddd.reads.reads import EntityReads, declared_by
+from sincpro_framework.ddd.repositories.data_filters import DataFilters
 from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
 
 
@@ -166,7 +168,7 @@ ROUTES: dict[ChatRole, str] = {
     ChatRole.OPEN_DIRECT_CHAT: "POST /direct",
     ChatRole.CHANGE_CHAT_MEMBERS: "PATCH /{id}/members",
     ChatRole.EDIT_CHAT: "PATCH /{id}",
-    ChatRole.CHAT_LIST: "GET ",
+    ChatRole.CHAT_LIST: "GET /mine",
 }
 """Where each operation on chats is served under the resource's base (`@rest.resource("/chats")`)."""
 
@@ -428,9 +430,9 @@ class ChatDirectory[C](EntityReads[C]):
         )
 
     def execute(self, dto: Any) -> Any:
-        """Each chat DTO to its use case. A chat is read through `ChatList` and its
-        conversation, never through a read of the entity: a `Get` or a `Search` registered here
-        would answer private chats — who talks with whom — to anyone."""
+        """Each chat DTO to its use case; a read of the chat entity — `Get`, `GetMany`,
+        `Search`, `LiteralSearch` — answered within what the caller sees (`VisibleChats`): their
+        chats and the channels. A private chat is never answered to anyone else."""
         match dto:
             case OpenChat():
                 return self.open_chat(dto)
@@ -442,11 +444,17 @@ class ChatDirectory[C](EntityReads[C]):
                 return self.edit_chat(dto)
             case ChatList():
                 return self.chat_list(dto)
-        raise exceptions.ProgrammingError(
-            f"{type(self).__name__} answers the chat DTOs (OpenChat, OpenDirectChat, "
-            f"ChangeChatMembers, EditChat, ChatList), not {type(dto).__name__}: a read of chats "
-            "is ChatList's — a Get or a Search here would answer private chats to anyone"
+        chat_class = self.chat_class(dto)
+        bus = use_context().bus
+        subject_type = f"{bus.label if bus is not None else ''}.{chat_class.__name__}"
+        visible = chats.VisibleChats(
+            chat_class,
+            chats.member_of(
+                self.reads_from(), type(self).subscription_class, subject_type, self.viewer()
+            ),
         )
+        with DataFilters.applied(visible):
+            return super().execute(dto)
 
 
 _membership: ContextVar[tuple[Chat, Subscription | None] | None] = ContextVar(

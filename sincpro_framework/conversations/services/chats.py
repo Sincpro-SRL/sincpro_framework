@@ -26,8 +26,9 @@ from sincpro_framework.conversations.domain.summary import ConversationSummary
 from sincpro_framework.conversations.services.committed import apart
 from sincpro_framework.conversations.services.summaries import exactly, unread_notifications
 from sincpro_framework.ddd import IRepository
-from sincpro_framework.ddd.criteria import All, Condition, Criteria, Operator
+from sincpro_framework.ddd.criteria import All, Any_, Condition, Criteria, Operator
 from sincpro_framework.ddd.exceptions import DuplicateAggregate
+from sincpro_framework.ddd.repositories.data_filters import DataFilter
 
 type SubjectOf = Callable[[Chat], tuple[str, str]]
 """How a chat is named as a conversation's subject — `("chat.Chat", "0192…")`."""
@@ -47,6 +48,67 @@ class ChatListed:
     unread: bool
     notified: int
     level: NotificationLevel
+
+
+class VisibleChats(DataFilter):
+    """What a caller sees of the chats: the ones they are a member of, and the channels — every
+    read of the chat entity a `ChatDirectory` answers (`Get`, `GetMany`, `Search`,
+    `LiteralSearch`), so a private chat is never answered to anyone else, through any read.
+
+        with DataFilters.applied(VisibleChats(Chat, ("c1", "c7"))):
+            repository.search(Chat, criteria)   ->  … AND (kind = 'channel' OR id IN ('c1', 'c7'))
+
+    A view, not an isolation: it narrows reads and leaves writes to the use cases that check
+    them (`guards_writes = False`)."""
+
+    name = "visible_chats"
+    guards_writes = False
+
+    def __init__(self, chat_class: type[Chat], member_of: tuple[str, ...]) -> None:
+        """`member_of` are the ids of the chats of `chat_class` the caller is a member of."""
+        self.chat_class = chat_class
+        self.member_of = member_of
+
+    def caller_key(self) -> str | None:
+        """Who it is computed for: an answer read through it is never shared with another
+        caller."""
+        return ",".join(self.member_of)
+
+    def criteria(self, aggregate: type) -> Criteria | None:
+        """The channels and the caller's chats, for a read of the chat class."""
+        if not (isinstance(aggregate, type) and issubclass(aggregate, self.chat_class)):
+            return None
+        return Criteria(
+            selection=Any_(
+                any=[
+                    Condition(field="kind", value=ChatKind.CHANNEL),
+                    Condition(field="id", operator=Operator.IN, value=list(self.member_of)),
+                ]
+            )
+        )
+
+
+def member_of(
+    repository: IRepository,
+    subscription_class: type[Subscription],
+    subject_type: str,
+    person: str,
+) -> tuple[str, ...]:
+    """The ids of the chats of `subject_type` `person` is a member of — one read of their
+    memberships."""
+    found: Any = repository.fetch_all(
+        subscription_class,
+        Criteria(
+            selection=All(
+                all=[
+                    Condition(field="subscriber", value=person),
+                    Condition(field="subject_type", value=subject_type),
+                    Condition(field="reason", value=SubscriptionReason.MEMBER),
+                ]
+            )
+        ),
+    )
+    return tuple(sorted(one.subject_id for one in found))
 
 
 def members_of(
