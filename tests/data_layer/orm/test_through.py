@@ -1,7 +1,7 @@
 """A filter that crosses a relation — `Through` — answered the same by memory and by SQL.
 
 The cases are a shop: orders with lines (a foreign key, owned), a customer each order points at
-(a to-one), tags an order shares with others (a many-to-many), lines that may be archived, and a
+(a to-one; Bo is archived, and his order still points at him), tags an order shares with others (a many-to-many), lines that may be archived, and a
 relation that only reads the open lines (its own scope). Every case asks one question of both
 stores and expects the same orders back: some record the relation holds answers the selection.
 """
@@ -36,7 +36,7 @@ from .engines import ENGINES, fresh
 
 
 @dataclass
-class ShopCustomer(Entity):
+class ShopCustomer(ArchivableMixin, Entity):
     name: str = ""
     city: str = ""
 
@@ -71,6 +71,7 @@ customer_table = entity_table(
     shop.metadata,
     Column("name", Text, nullable=False),
     Column("city", Text, nullable=False),
+    *archive_columns(),
 )
 tag_table = entity_table("through_tag", shop.metadata, Column("label", Text, nullable=False))
 order_table = entity_table(
@@ -148,6 +149,7 @@ def in_memory() -> tuple[MemoryRepository, dict[str, str]]:
         order.open_lines = [one for one in order.lines if one.state == "open"]
     first.tags, second.tags = [tags[0]], [tags[0], tags[1]]
     lines[3].archived_at = lines[3].created_at
+    customers[1].archived_at = customers[1].created_at
     return MemoryRepository().add(*orders), {one.id: one.number for one in orders}
 
 
@@ -162,6 +164,7 @@ def in_sql(url: str) -> tuple[Repository, dict[str, str]]:
         repository.save(lines)
     with store.context() as repository:
         repository.archive(repository.get(ShopLine, lines[3].id))
+        repository.archive(repository.get(ShopCustomer, customers[1].id))
     return store, {one.id: one.number for one in orders}
 
 
@@ -211,6 +214,14 @@ def test_a_to_one_relation_is_crossed_too(shop_store):
     asked = Through(through="customer", selection=Condition(field="city", value="La Paz"))
 
     assert numbers(store, names, asked) == ["O-1", "O-3"]
+
+
+def test_an_archived_record_a_to_one_points_at_is_reached(shop_store):
+    store, names = shop_store
+
+    asked = Through(through="customer", selection=Condition(field="name", value="Bo"))
+
+    assert numbers(store, names, asked) == ["O-2"]
 
 
 def test_a_many_to_many_is_crossed_through_its_table(shop_store):
@@ -292,3 +303,33 @@ def test_a_relation_asked_with_a_page_of_none_brings_no_lines_and_filters_nothin
 
     assert sorted(names[one.id] for one in page.items) == ["O-1", "O-2", "O-3"]
     assert all(len(one.lines) == 0 for one in page.items)
+
+
+@pytest.mark.parametrize("url", ENGINES)
+def test_an_order_is_read_with_its_customer_archived_too_and_with_its_live_lines(url):
+    """A to-one points at one record by its identity: Bo is archived and still O-2's customer.
+    A to-many is a collection: its archived line stays out unless the node names `archived_at`.
+    Memory holds each record with its relations whole, so this is the database's question."""
+    store, names = in_sql(url)
+    reading = Specification(
+        {"number": Criteria(), "customer": Criteria(), "lines": Criteria()}
+    )
+    archived_lines = Criteria(
+        selection=Condition(field="archived_at", operator=Operator.IS_NULL, value=False)
+    )
+
+    page = store.search(ShopOrder, Criteria(specification=reading))
+    with_archived = store.search(
+        ShopOrder,
+        Criteria(
+            specification=Specification({"number": Criteria(), "lines": archived_lines})
+        ),
+    )
+
+    customers = {
+        names[one.id]: one.customer.name if one.customer else None for one in page.items
+    }
+    assert customers == {"O-1": "Ana", "O-2": "Bo", "O-3": "Ana"}
+    assert all(not line.is_archived for one in page.items for line in one.lines)
+    assert sum(len(one.lines) for one in page.items) == 3
+    assert [line.is_archived for one in with_archived.items for line in one.lines] == [True]

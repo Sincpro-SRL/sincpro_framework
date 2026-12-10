@@ -91,7 +91,7 @@ from sincpro_framework.ddd.entity.entity_meta import (
     records_class,
     related_class,
 )
-from sincpro_framework.ddd.entity.mixins.archivable import ArchivableMixin
+from sincpro_framework.ddd.entity.mixins.archivable import archived_too
 from sincpro_framework.ddd.entity.relations import relation_attribute
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.field_access import UNRESTRICTED, FieldAccess
@@ -411,24 +411,6 @@ def history_of(*records: Any) -> Criteria:
         for one in records
     ]
     return Criteria(selection=pairs[0] if len(pairs) == 1 else Any_(any=pairs))
-
-
-def archived_too(entity: type, where: Expression) -> Expression:
-    """`where` read by identity: an archivable entity's archived records found too — a search
-    leaves them out only by default, while nothing names `archived_at`.
-
-        archived_too(Account, id = "1.2")   ->  id = "1.2" and (archived_at is null or not null)
-        archived_too(Invoice, id = "F-1")   ->  id = "F-1", not archivable
-    """
-    if not issubclass(entity, ArchivableMixin):
-        return where
-    either = Any_(
-        any=[
-            Condition(field="archived_at", operator=Operator.IS_NULL, value=True),
-            Condition(field="archived_at", operator=Operator.IS_NULL, value=False),
-        ]
-    )
-    return All(all=[where, either])
 
 
 def told(event: Any, unreadable: frozenset[str], display: str) -> Any:

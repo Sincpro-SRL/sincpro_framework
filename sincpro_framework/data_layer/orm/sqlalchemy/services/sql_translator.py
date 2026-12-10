@@ -431,13 +431,17 @@ def column_attribute(entity: type, field: str) -> Any:
     return getattr(entity, mapper.get_property_by_column(column).key)
 
 
-def relation_reading(relation: Any, asked: Expression | None = None) -> Expression | None:
-    """What a relation reads, with `asked` on top: its own scope and, for an archivable record,
-    the archived left out — unless what is asked names `archived_at` itself.
+def relation_reading(
+    relation: Any, many: bool, asked: Expression | None = None
+) -> Expression | None:
+    """What a relation reads, with `asked` on top: its own scope and, for a to-many of
+    archivable records, the archived left out — unless what is asked names `archived_at` itself.
+    A to-one points at one record by its identity: an archived one is reached, never skipped.
 
-        Order.customer, nothing asked          ->  customer.archived_at is null
-        Order.customer, name like "ana"        ->  All([name like "ana", archived_at is null])
-        Order.lines (scope: qty > 0), nothing  ->  qty > 0
+        Order.lines, nothing asked             ->  line.archived_at is null
+        Order.lines, product = "desk"          ->  All([product = "desk", archived_at is null])
+        Order.customer, name like "ana"        ->  name like "ana", archived or not
+        Order.lines (scope: qty > 0), nothing  ->  qty > 0 and archived_at is null
 
     Context: the one rule for «a record this relation reaches»: a filter that crosses it
     (`Through`) and a grouping that joins it (`field_paths.Joins`) both read it, so a group never
@@ -446,9 +450,13 @@ def relation_reading(relation: Any, asked: Expression | None = None) -> Expressi
     inner = Node.combined(
         relation.scope.expression if relation.scope is not None else None, asked
     )
-    if issubclass(relation.related, ArchivableMixin) and not any(
-        one.field == "archived_at"
-        for one in (inner.conditions() if inner is not None else [])
+    if (
+        many
+        and issubclass(relation.related, ArchivableMixin)
+        and not any(
+            one.field == "archived_at"
+            for one in (inner.conditions() if inner is not None else [])
+        )
     ):
         inner = Node.combined(
             inner, Condition(field="archived_at", operator=Operator.IS_NULL, value=True)
@@ -468,9 +476,9 @@ def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
 
     1. The relation as the data mapper declared or inferred it; one the database does not keep
        — a resolver, a bus — has been dropped by the model already, and is refused here.
-    2. Inside, what the relation reads too (`relation_reading`): its own scope and, for an
-       archivable record, the archived left out — so a filter never looks at a record the
-       reading would not bring.
+    2. Inside, what the relation reads too (`relation_reading`): its own scope and, for a
+       to-many of archivable records, the archived left out — so a filter never looks at a
+       record the reading would not bring; a to-one reaches its record archived or not.
     3. A to-many or a to-one meets by the two fields the relation declares (`key_pair`); a
        many-to-many through its table in between. An `EXISTS` either way, so no parent row is
        repeated.
@@ -486,7 +494,11 @@ def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
             "cannot cross it"
         )
     related: Any = relation.related  # a mapped class: its mapper is there
-    inner = relation_reading(relation, node.selection)
+    many = related_class(model_of(entity).annotations.get(node.through))[1]
+    if relation.many is not None:
+        many = relation.many
+    many = many or relation.kind is RelationKind.MANY_TO_MANY
+    inner = relation_reading(relation, many, node.selection)
     identity = sqlalchemy.inspect(entity).primary_key[0].key
     related_mapper: Any = sqlalchemy.inspect(related)
     related_identity = related_mapper.primary_key[0].key
@@ -505,7 +517,6 @@ def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
             .where(table.c[relation.identified_by] == column_attribute(entity, identity))
         )
     else:
-        many = related_class(model_of(entity).annotations.get(node.through))[1]
         here, there = key_pair(identity, relation, many)
         statement = select(1).where(
             column_attribute(related, there) == column_attribute(entity, here)

@@ -780,24 +780,31 @@ class MemoryRepository(
         self, aggregate: type, expression: Expression | None
     ) -> Expression | None:
         """The filter with every crossing of a relation reading as the relation reads: the
-        archived records it holds left out, unless the selection named `archived_at` — so a
-        filter never looks at a record a reading would not bring, as SQL's `EXISTS` does.
+        archived records a to-many holds left out, unless the selection named `archived_at` — so
+        a filter never looks at a record a reading would not bring, as SQL's `EXISTS` does. A
+        to-one points at one record by its identity: an archived one is reached.
 
             Through("lines", product = "desk")   ->  Through("lines", product = "desk" and
                                                       archived_at is null)    lines archivable
+            Through("customer", name = "ana")    ->  unchanged, archived or not
         """
         if expression is None:
             return None
         annotations = model_of(aggregate).annotations
 
         def live(node: Through) -> Through:
-            """One crossing, and the crossings inside it, reading the live records only."""
-            related = related_class(annotations.get(node.through, None))[0]
+            """One crossing, and the crossings inside it, reading as the relation reads."""
+            related, many = related_class(annotations.get(node.through, None))
             if related is None:
                 return node
             inner = self._crossing_live(related, node.selection)
-            if issubclass(related, ArchivableMixin) and not any(
-                one.field == "archived_at" for one in (inner.conditions() if inner else [])
+            if (
+                many
+                and issubclass(related, ArchivableMixin)
+                and not any(
+                    one.field == "archived_at"
+                    for one in (inner.conditions() if inner else [])
+                )
             ):
                 inner = Node.combined(
                     inner,

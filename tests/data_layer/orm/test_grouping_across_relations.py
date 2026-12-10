@@ -6,9 +6,9 @@ count, its display, and the criteria that opens it. The one promise every test h
 first: **opening a group selects exactly the rows it counted** — for the empty group too, which
 holds the order with no customer as much as the customer with no country.
 
-    Bolivia   ana (2 orders)         dani (1 order) is archived: not reached through `customer`
+    Bolivia   ana (2 orders), dani (1 order) — archived, and still reached through `customer`
     Chile     beto (1 order)
-    —         caro, who has no country (1), an order with no customer (1), dani's order (1)
+    —         caro, who has no country (1), an order with no customer (1)
 """
 
 from collections.abc import Callable, Generator
@@ -154,7 +154,7 @@ def store(request) -> Repository:
                 due_on=date(2026, 12, 31),
             ),
             Order(
-                number="o6", total=60, customer_id=dani.id, placed_at=datetime(2026, 12, 21)
+                number="o6", total=70, customer_id=dani.id, placed_at=datetime(2026, 12, 21)
             ),
         ]
     )
@@ -211,17 +211,17 @@ def test_a_path_groups_by_the_field_of_the_record_it_reaches(store):
     by_country = grouped(store, "customer.country")
 
     assert [(one.display, one.count) for one in by_country] == [
-        ("Bolivia", 2),
+        ("Bolivia", 3),
         ("Chile", 1),
-        (None, 3),
+        (None, 2),
     ]
     assert by_country[-1].value is None
 
 
 def test_opening_a_group_selects_exactly_what_it_counted_the_empty_one_too(store):
-    """**The promise of a group.** The empty group of a path holds the order with no customer,
-    the customer with no country and the customer that is archived — three different reasons —
-    and its criteria has to select all three and nothing else."""
+    """**The promise of a group.** The empty group of a path holds the order with no customer
+    and the customer with no country — two different reasons — and its criteria has to select
+    both and nothing else; the archived customer's order is in its country's group."""
     for one in every_bucket(grouped(store, "customer.country", "customer.name")):
         assert opened(store, one) == one.count, one.field
 
@@ -261,8 +261,8 @@ def test_a_measure_orders_the_groups_of_a_path_and_a_page_cuts_them(store):
     )
 
     assert [(one.display, one.measures["total"]) for one in biggest_first] == [
-        (None, 150),
-        ("Bolivia", 30),
+        ("Bolivia", 100),
+        (None, 90),
     ]
 
 
@@ -296,9 +296,9 @@ def test_a_record_the_caller_may_not_read_names_no_group(store):
         by_country = grouped(store, "customer.country")
 
         assert [(one.display, one.count) for one in by_country] == [
-            ("Bolivia", 2),
+            ("Bolivia", 3),
             (None, 1),
-            (None, 3),
+            (None, 2),
         ]
         assert by_country[1].value is not None and by_country[2].value is None
         assert all(opened(store, one) == one.count for one in by_country)

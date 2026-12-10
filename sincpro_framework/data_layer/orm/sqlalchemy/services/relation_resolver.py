@@ -44,6 +44,7 @@ from sincpro_framework.ddd.entity.entity_collection import (
     identity_of,
 )
 from sincpro_framework.ddd.entity.entity_meta import FieldType, Meta
+from sincpro_framework.ddd.entity.mixins.archivable import archived_too
 from sincpro_framework.ddd.entity.relations import (
     Groups,
     RelationKind,
@@ -322,12 +323,14 @@ def _by_foreign_key_here(prepare, session, meta, parents, relation, node, droppe
             ->  {line_id: EntityCollection[(Invoice,)]}
 
     1. The distinct non-NULL values the parents hold; none answers no groups.
-    2. One read of the related records matching them, the node's filter added.
+    2. One read of the related records matching them, the node's filter added — by identity,
+       so an archived one is read too (`archived_too`), unless the node itself asks otherwise.
     3. Final: each parent gets a one-item collection of its match — none when the filter left
        it out — and the node's own relations are resolved over what was found.
     """
     related = relation.related
     here, there = key_pair(meta.identity, relation, many=False)
+    node = node.model_copy(update={"selection": archived_too(related, node.expression)})
     clause, sorts, definition, node_dropped = prepare(related, node)
     dropped.extend(node_dropped)
     wanted = {getattr(parent, here) for parent in parents} - {None}
