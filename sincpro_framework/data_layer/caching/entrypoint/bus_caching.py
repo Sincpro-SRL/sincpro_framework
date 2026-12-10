@@ -11,15 +11,17 @@ idempotency where it stores its context — `billing.cache`, `billing.idempotenc
     billing.cache.queries(QueryBalance)                               a Query's answer
     billing.add_dependency("siat", SiatClient(cache=billing.cache))    an adapter, injected
 
-Context: the facades write to the bus's store (`bus.store()` — its own, else the process's, else
-this process's memory), read at every call, so a store set after the facade was taken is the one
+Context: the facades write to the bus's store for their section (`bus.store(StoreSection.CACHE)`,
+`bus.store(StoreSection.IDEMPOTENCY)` — its own, else the process's, else this process's memory),
+read at every call, so a store set after the facade was taken is the one
 it writes to. Their keys carry the bus's name, so bounded contexts sharing one store never read
 each other's.
 """
 
+from functools import partial
 from typing import TYPE_CHECKING
 
-from sincpro_framework.context import ContextStore
+from sincpro_framework.context import ContextStore, StoreSection
 from sincpro_framework.data_layer.caching.entrypoint import facades
 from sincpro_framework.data_layer.caching.entrypoint.facades import (
     CacheFacade,
@@ -41,7 +43,7 @@ class BusCachingMixin:
             """The bus's name — declared for the type checker; `UseFramework` defines it."""
             ...
 
-        def store(self) -> ContextStore:
+        def store(self, section: StoreSection | None = None) -> ContextStore:
             """The bus's store — declared for the type checker; `BusStoreMixin` defines it."""
             ...
 
@@ -57,7 +59,7 @@ class BusCachingMixin:
         """
         found = self.__dict__.get("_cache_facade")
         if found is None:
-            found = CacheFacade(self.name, self.store, self)
+            found = CacheFacade(self.name, partial(self.store, StoreSection.CACHE), self)
             self.__dict__["_cache_facade"] = found
         return found
 
@@ -73,7 +75,9 @@ class BusCachingMixin:
         """
         found = self.__dict__.get("_idempotency_facade")
         if found is None:
-            found = IdempotencyFacade(self.name, self.store, self)
+            found = IdempotencyFacade(
+                self.name, partial(self.store, StoreSection.IDEMPOTENCY), self
+            )
             self.__dict__["_idempotency_facade"] = found
         return found
 

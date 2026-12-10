@@ -149,17 +149,17 @@ Two jobs, two places, both named where the context is saved:
 from sincpro_framework.context import KeyValueContexts
 from sincpro_framework.data_layer.store import InMemoryNoticeChannel, InMemoryKeyValue
 
-# store_context_in(KeyValueContexts(RedisKeyValue(redis)), notices=RedisNoticeChannel(redis))
-# billing.store_context_in(own_store, notices=PostgresNoticeChannel(database))
+# store_context_in(KeyValueContexts(RedisKeyValue(redis)), notice_channel=RedisNoticeChannel(redis))
+# billing.store_context_in(own_store, notice_channel=PostgresNoticeChannel(database))
 channel = InMemoryNoticeChannel()
-billing.store_context_in(KeyValueContexts(InMemoryKeyValue()), notices=channel)
+billing.store_context_in(KeyValueContexts(InMemoryKeyValue()), notice_channel=channel)
 with billing.context({}):
     assert use_context().notices().channel is channel
 ```
 
-Name it once for the deployment with the process's `store_context_in(store, notices=…)`; a bounded
+Name it once for the deployment with the process's `store_context_in(store, notice_channel=…)`; a bounded
 context that keeps its context in a store of its own names its own beside it
-(`billing.store_context_in(own_store, notices=…)`). A context's own wins over the process's.
+(`billing.store_context_in(own_store, notice_channel=…)`). A context's own wins over the process's.
 
 | Channel | A notice reaches a waiting stream | Costs | Extra |
 |---|---|---|---|

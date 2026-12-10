@@ -28,9 +28,8 @@ from sincpro_framework.context import (
     ContextStore,
     Entry,
     Owner,
-    use_context,
 )
-from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store import ChangeNotices, KeyValueStore
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions.domain.calls import OWNER_MARK, ClientPresent
 from sincpro_framework.sincpro_logger import logger
@@ -123,10 +122,15 @@ class InteractionEntries:
     """The interactions of one class for one owner, read from the context that opened them."""
 
     def __init__(
-        self, store: ContextStore, context: Mapping[Any, Any], by: Sequence[str], name: str
+        self,
+        store: ContextStore,
+        notices: ChangeNotices,
+        context: Mapping[Any, Any],
+        by: Sequence[str],
+        name: str,
     ) -> None:
         """The interactions `name` (`sales.BuyTicket`) in `store`, of the owner `context`
-        names by the keys `by`."""
+        names by the keys `by`, each change told on `notices`."""
         self.store = store
         self.context = context
         self.name = name
@@ -141,7 +145,7 @@ class InteractionEntries:
         self.presence_folder = (
             f"{ContextKey.INTERACTION_PRESENCE}:{self.owner}:{quote(name, safe='')}"
         )
-        self.notices = use_context().notices(store)
+        self.notices = notices
 
     def topic(self, interaction_id: str) -> str:
         """What the changes of one interaction are told on: its class, its owner's mark and its

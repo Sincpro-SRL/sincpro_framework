@@ -19,6 +19,7 @@ given explicitly is never warned about — whoever passed it chose it.
 from collections.abc import Callable
 from datetime import timedelta
 
+from sincpro_framework.context.domain.store import StoreSection
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.exceptions import ServiceUnavailableError
@@ -46,10 +47,11 @@ class KeyValueStoreMixin:
         self._unshared_warned = False
 
     def store(self) -> KeyValueStore:
-        """The store given, else the running context's — resolved at every call."""
+        """The store given, else the one the running context saves auth on — resolved at every
+        call."""
         if self._store is not None:
             return self._store
-        resolved = key_value_store_of(current_store())
+        resolved = key_value_store_of(current_store(StoreSection.AUTH))
         if self.warn_when_unshared and not self._unshared_warned and not resolved.shared():
             self._unshared_warned = True
             logger.warning(

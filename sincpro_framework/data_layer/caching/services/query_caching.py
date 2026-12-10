@@ -52,7 +52,7 @@ from pydantic import TypeAdapter
 
 from sincpro_framework.common.naming import registered_name
 from sincpro_framework.common.reads import aggregate_tag, noting_reads
-from sincpro_framework.context import Owner
+from sincpro_framework.context import Owner, StoreSection
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.caching.adapters.keys import KeyEncoder
 from sincpro_framework.data_layer.caching.domain import exceptions
@@ -153,14 +153,16 @@ class QueryCaching:
                     `user_id` is never shared across users
 
         1. The store: the one given; else `store_of`; else the running context's
-           (`key_value_store_of(current_store())`) — the last two asked at every call.
+           cache (`current_store(StoreSection.CACHE)`) — the last two asked at every call.
         2. The settings stored: namespace, enabled, near, sensitive, the clock, the dice and
            the bus it caches for.
         3. Nothing declared yet: no Query, no near entry, no single-flight per store.
         Final: the store is first touched by a call, never here.
         """
         self._given = store
-        self._store_of = store_of or (lambda: key_value_store_of(current_store()))
+        self._store_of = store_of or (
+            lambda: key_value_store_of(current_store(StoreSection.CACHE))
+        )
         self.namespace = namespace
         self.enabled = enabled
         self.near = near

@@ -24,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
-from sincpro_framework.context import ContextStore, use_context
+from sincpro_framework.context import ContextStore, StoreSection, use_context
 from sincpro_framework.context.entrypoint.resolution import key_value_store_of
 from sincpro_framework.data_layer.object_storage.domain import exceptions
 from sincpro_framework.data_layer.object_storage.domain.file_types import FileType
@@ -63,7 +63,9 @@ class Publications:
     def saved_in(self) -> KeyValueStore:
         """Where publications are saved: the `KeyValueStore` of the store given, else of the
         context's store in play."""
-        return key_value_store_of(use_context().store_in_use(self.store))
+        return key_value_store_of(
+            use_context().store_in_use(self.store, StoreSection.OBJECTS)
+        )
 
     def publish(
         self,

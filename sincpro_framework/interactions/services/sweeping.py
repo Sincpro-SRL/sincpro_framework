@@ -63,7 +63,9 @@ def sweep_every_owner(
     a user who never came back still holds."""
     swept: list[str] = []
     for owner in entries.owners():
-        owned = InteractionEntries(entries.store, owner, declaration.owned_by, entries.name)
+        owned = InteractionEntries(
+            entries.store, entries.notices, owner, declaration.owned_by, entries.name
+        )
         swept.extend(
             sweep(
                 declaration,

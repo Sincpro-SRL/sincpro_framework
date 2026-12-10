@@ -55,7 +55,7 @@ from datetime import timedelta
 from typing import Any, TypeVar, cast
 
 from sincpro_framework import exceptions
-from sincpro_framework.context import use_context
+from sincpro_framework.context import StoreSection, use_context
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.store import KeyValueStore, StoreBypass, StoreUnavailable
 from sincpro_framework.observability.metrics import Instrument, InstrumentKind, metrics
@@ -165,12 +165,12 @@ class RateLimiter:
         self._bypass = StoreBypass(STORE_BYPASS, clock)
 
     def store(self) -> KeyValueStore:
-        """Where the counts are: the store given, else the `KeyValueStore` of the running
-        context — read at every call, so a limiter built before any execution follows the bus it
-        runs in."""
+        """Where the counts are: the store given, else the `KeyValueStore` the running context
+        saves its rate limits on — read at every call, so a limiter built before any execution
+        follows the bus it runs in."""
         if self._store is not None:
             return self._store
-        return key_value_store_of(current_store())
+        return key_value_store_of(current_store(StoreSection.RATE_LIMITS))
 
     def _reserve(self, give_up_at: float) -> float:
         """This call's turn, taken: 0 when it is now, the seconds until it when the call may

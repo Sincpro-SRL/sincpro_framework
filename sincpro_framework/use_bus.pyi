@@ -15,6 +15,7 @@ from typing import (
     Optional,
     Sequence,
     Type,
+    Unpack,
     overload,
 )
 
@@ -30,12 +31,12 @@ from .bus_pipeline.interceptors.interceptor import Intercepting
 from .circuit_breaker import CircuitBreaker
 from .context.domain.level import EntrypointKind
 from .context.domain.providers import ContextProviderFunction
-from .context.domain.store import ContextStore
+from .context.domain.store import ContextStore, StoreSection, StoreSections
 from .context.entrypoint.bus import FrameworkContext
 from .context.entrypoint.bus_context import BusContextMixin
 from .context.entrypoint.facade import Context
 from .data_layer.caching.entrypoint.facades import CacheFacade, IdempotencyFacade
-from .data_layer.store import NoticeChannel
+from .data_layer.store import KeyValueStore, NoticeChannel
 from .dependencies import TDeps
 from .error_handler import ErrorHandler
 from .interactions.mixins.bus_interactions import InteractionRegistration
@@ -484,26 +485,30 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
 
     def store_context_in(
         self,
-        store: ContextStore,
+        store: KeyValueStore | ContextStore,
         ttl: timedelta = ...,
         every: timedelta = ...,
-        notices: NoticeChannel | None = ...,
+        notice_channel: NoticeChannel | None = ...,
+        **sections: Unpack[StoreSections],
     ) -> None:
         """Share this bounded context's context through `store`, and store there what it stores
         beside it — drafts, pipeline runs, leases, `cache`, `idempotency`. Its own level
         (`bus:<name>`) is read by every pod of it; every node of its executions is retained for
         `ttl`; what others wrote is read again at most once per `every`. The process and the
-        global levels stay on the process's store (`store_context_in(...)`). `notices` is the
-        channel its change notices wake the waiting with (`RedisNoticeChannel`, `PostgresNoticeChannel`).
+        global levels stay on the process's store (`store_context_in(...)`). `sections` puts a
+        section on a store of its own (`cache=`, `interactions=`, `notices=`, …);
+        `notice_channel` is the channel its change notices wake the waiting with
+        (`RedisNoticeChannel`, `PostgresNoticeChannel`).
 
             billing.store_context_in(KeyValueContexts(RedisKeyValue(billing_redis)))
+            billing.store_context_in(own_store, cache=MemcachedKeyValue(memcached))
         """
         ...
 
-    def store(self) -> ContextStore:
-        """Where this bounded context stores what it stores: its own store
-        (`bus.store_context_in`), else the process's (`store_context_in`), else this process's
-        memory."""
+    def store(self, section: StoreSection | None = ...) -> ContextStore:
+        """Where this bounded context stores `section`: the store it named for the section, else
+        its own store (`bus.store_context_in`), else the process's (`store_context_in`), else
+        this process's memory."""
         ...
 
     @property

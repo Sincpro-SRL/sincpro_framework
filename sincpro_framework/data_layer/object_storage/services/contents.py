@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
-from sincpro_framework.context import ContextStore, use_context
+from sincpro_framework.context import ContextStore, StoreSection, use_context
 from sincpro_framework.context.entrypoint.resolution import key_value_store_of
 from sincpro_framework.data_layer.object_storage.domain import exceptions
 from sincpro_framework.data_layer.object_storage.domain.object_store import (
@@ -74,7 +74,9 @@ class Contents:
         2. Open it, then delete it.
         Final: the claim is let go, so the key can be stored and taken again.
         """
-        claims = key_value_store_of(use_context().store_in_use(self.context_store))
+        claims = key_value_store_of(
+            use_context().store_in_use(self.context_store, StoreSection.OBJECTS)
+        )
         claim = f"{CLAIMS}:{key}"
         if not claims.add(claim, b"", CLAIM_TTL):
             raise exceptions.ObjectNotFound(

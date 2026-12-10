@@ -32,7 +32,7 @@ A component is built in, answers many DTOs, and is configured — not rewritten.
 registers something and derives something; the framework repo's `docs/core/layers.md` has the
 table. Reading a project: its bounded contexts → a bus's dependencies → its components and use
 cases (their decorators) → what it serves (`python -m sincpro_framework.entrypoints routes
-app.http:api`) → what it tells (events, change notices, `store_context_in(..., notices=)`).
+app.http:api`) → what it tells (events, change notices, `store_context_in(..., notice_channel=)`).
 
 ## Context
 

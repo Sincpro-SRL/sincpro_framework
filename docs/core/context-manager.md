@@ -425,6 +425,46 @@ keyed apart by the bus's name. A bus holds them on its own store (`bus.store_con
 the process's — `store_context_in(redis)` sets it in one line, the same as
 `use_context().root.set(ContextStore, KeyValueContexts(redis))` — else in this process's memory.
 
+### A section on a store of its own
+
+Every component names its section when it asks where to save — `StoreSection`: `cache`,
+`idempotency`, `drafts`, `sessions`, `interactions`, `pipelines`, `notices`, `leases`, `circuits`,
+`rate_limits`, `auth`, `objects`. Nine services in ten put everything on one store; the one that
+grows puts a section apart, with an option of the same call:
+
+```python
+from sincpro_framework.context import InMemoryContexts, StoreSection, store_context_in
+from sincpro_framework.data_layer.store import InMemoryKeyValue, InMemoryNoticeChannel
+
+one = InMemoryKeyValue()                                  # RedisKeyValue(redis)
+cache = InMemoryKeyValue()                                # MemcachedKeyValue(memcached)
+interactions = InMemoryContexts(entry_ttl=timedelta(days=90))   # its own lifetime
+contexts = store_context_in(
+    one,
+    notice_channel=InMemoryNoticeChannel(),               # RedisNoticeChannel(redis): what wakes screens
+    cache=cache,
+    interactions=interactions,
+)
+orders = UseFramework("orders")                           # a bounded context with no store of its own
+assert orders.store(StoreSection.CACHE).key_value_store() is cache
+assert orders.store(StoreSection.INTERACTIONS) is interactions
+assert orders.store(StoreSection.DRAFTS) is contexts      # every other section: the one store
+```
+
+A section takes a `KeyValueStore`, or a `ContextStore` with its own `entry_ttl` and codec. The
+nearest level decides whole, so a bounded context that names a store keeps every section of its
+own there unless it names a section apart:
+
+| `bus.store(section)` asks | Answered by |
+|---|---|
+| 1 | the store the bus named for the section (`bus.store_context_in(store, cache=…)`) |
+| 2 | the bus's store (`bus.store_context_in(store)`) |
+| 3 | the store the process named for the section (`store_context_in(store, cache=…)`) |
+| 4 | the process's store (`store_context_in(store)`) |
+| 5 | this process's memory, said once in the logs |
+
+Inside an execution the context answers the same: `use_context().store(section=StoreSection.DRAFTS)`.
+
 A store persists **what a flow is** — a tenant's defaults, a session, a flow to resume — not what can be
 recomputed (that is a cache). `InMemoryContexts` for one process; `KeyValueContexts` over any
 `KeyValueStore` — Redis, Valkey, Memcached — for every replica and service. How it is written is a

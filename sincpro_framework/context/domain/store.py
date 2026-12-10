@@ -23,12 +23,20 @@ is asked of it.
 **Beside it, on the same `KeyValueStore`** (`key_value_store()`): what is saved for the service
 but is not what a flow is — leases, circuits, caches, idempotency records — each in a section
 of its own. A cache is never an entry of the context; it lives where the context lives.
+
+**A section on a store of its own.** Each component names its section (`StoreSection`) when it
+asks where to save; the project may give any section a store apart — the cache on Memcached,
+the interactions on the database, the notices on their own Redis — and every other section stays
+on the one store:
+
+    store_context_in(RedisKeyValue(redis), cache=MemcachedKeyValue(memcached))
 """
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
-from typing import Any
+from enum import StrEnum
+from typing import Any, TypedDict
 
 from sincpro_framework.context.domain import exceptions
 from sincpro_framework.data_layer.store import KeyValueStore, Leases
@@ -141,3 +149,57 @@ class ContextStore(ABC):
         Not a context's entry: a cache is never what a flow *is*. The store its leases stand
         on, unless a store says otherwise."""
         return self.leases().store
+
+
+class StoreSection(StrEnum):
+    """What a component saves beside the context — each a section a project may put on a store
+    of its own (`store_context_in(store, cache=…, interactions=…)`); a section not named is saved
+    on the one store.
+
+    | Section | Saved there |
+    |---|---|
+    | `cache` | `bus.cache`, `Cache`, a Query's cached answers |
+    | `idempotency` | `bus.idempotency`: the records of the writes that ran once |
+    | `drafts` | the drafts of a form (`Edit`, `use_context().drafts()`) |
+    | `sessions` | `use_context().sessions()` |
+    | `interactions` | each interaction's state, who is present, its owners |
+    | `pipelines` | the runs of a pipeline |
+    | `notices` | where each change notice's topic stands (`use_context().notices()`) |
+    | `leases` | `use_context().leases()`: a cron's tick, a lock |
+    | `circuits` | the state of each circuit breaker |
+    | `rate_limits` | the counters of each rate limit |
+    | `auth` | revocations, refresh tokens, login attempts, one-time tokens, grants |
+    | `objects` | object storage's publications and upload claims |
+    """
+
+    CACHE = "cache"
+    IDEMPOTENCY = "idempotency"
+    DRAFTS = "drafts"
+    SESSIONS = "sessions"
+    INTERACTIONS = "interactions"
+    PIPELINES = "pipelines"
+    NOTICES = "notices"
+    LEASES = "leases"
+    CIRCUITS = "circuits"
+    RATE_LIMITS = "rate_limits"
+    AUTH = "auth"
+    OBJECTS = "objects"
+
+
+class StoreSections(TypedDict, total=False):
+    """The sections a project puts on a store of their own — the options of `store_context_in`,
+    one per `StoreSection`, each a `KeyValueStore` or a `ContextStore` (its own `entry_ttl`).
+    """
+
+    cache: KeyValueStore | ContextStore
+    idempotency: KeyValueStore | ContextStore
+    drafts: KeyValueStore | ContextStore
+    sessions: KeyValueStore | ContextStore
+    interactions: KeyValueStore | ContextStore
+    pipelines: KeyValueStore | ContextStore
+    notices: KeyValueStore | ContextStore
+    leases: KeyValueStore | ContextStore
+    circuits: KeyValueStore | ContextStore
+    rate_limits: KeyValueStore | ContextStore
+    auth: KeyValueStore | ContextStore
+    objects: KeyValueStore | ContextStore

@@ -24,6 +24,7 @@ from sincpro_framework.context import (
     ContextStore,
     Entry,
     Owner,
+    StoreSection,
     use_context,
 )
 from sincpro_framework.data_layer.store import LeaseState
@@ -61,7 +62,7 @@ class PipelineRuns:
             PipelineRuns.of(context, store=InMemoryContexts())   ->  that context's, in that store
         """
         read = context if context is not None else use_context()
-        return cls(read.store_in_use(store), read, by)
+        return cls(read.store_in_use(store, StoreSection.PIPELINES), read, by)
 
     def _folder(self, pipeline: str) -> str:
         """The folder of `pipeline`'s runs for this owner — the pipeline encoded, so a `:` in

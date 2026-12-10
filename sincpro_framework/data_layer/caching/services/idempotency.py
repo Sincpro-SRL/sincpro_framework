@@ -66,7 +66,7 @@ from typing import Any, ClassVar, cast, get_type_hints
 from weakref import WeakKeyDictionary
 
 from sincpro_framework.common.naming import registered_name
-from sincpro_framework.context import Owner, context_executions, use_context
+from sincpro_framework.context import Owner, StoreSection, context_executions, use_context
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
 from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
@@ -127,9 +127,9 @@ _context_records: WeakKeyDictionary[KeyValueStore, KeyValueRecords] = WeakKeyDic
 
 
 def _records_here() -> IdempotencyRecords:
-    """The records on the store of the running context: the bus in play, else the process,
-    else this process's memory."""
-    store = key_value_store_of(current_store())
+    """The records on the store the running context saves idempotency on: the bus in play,
+    else the process, else this process's memory."""
+    store = key_value_store_of(current_store(StoreSection.IDEMPOTENCY))
     records = _context_records.get(store)
     if records is None:
         records = _context_records[store] = KeyValueRecords(store)

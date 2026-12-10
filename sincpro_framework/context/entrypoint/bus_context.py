@@ -5,11 +5,12 @@ configure them."""
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Unpack, cast
 
 from pydantic import TypeAdapter
 
 from sincpro_framework.common.ids import new_entity_id
+from sincpro_framework.context.adapters.stores import KeyValueContexts
 from sincpro_framework.context.domain.keys import CONTEXT_NODE
 from sincpro_framework.context.domain.level import SCOPES, ContextLevel, EntrypointKind
 from sincpro_framework.context.domain.node import ContextNode, Values
@@ -17,9 +18,10 @@ from sincpro_framework.context.domain.providers import (
     ContextProvider,
     ContextProviderFunction,
 )
-from sincpro_framework.context.domain.store import ContextStore
+from sincpro_framework.context.domain.store import ContextStore, StoreSection, StoreSections
 from sincpro_framework.context.entrypoint.bus import FrameworkContext
 from sincpro_framework.context.entrypoint.facade import Context
+from sincpro_framework.context.entrypoint.resolution import stores_by_section
 from sincpro_framework.context.infrastructure.distributed import (
     PROCESS_EVERY,
     SharedContext,
@@ -27,7 +29,7 @@ from sincpro_framework.context.infrastructure.distributed import (
 )
 from sincpro_framework.context.infrastructure.shared import SharedValues
 from sincpro_framework.context.infrastructure.tree import ROOT, current, entered
-from sincpro_framework.data_layer.store import NoticeChannel
+from sincpro_framework.data_layer.store import KeyValueStore, NoticeChannel
 
 if TYPE_CHECKING:
     from sincpro_framework.bus import FrameworkBus
@@ -206,15 +208,17 @@ class BusContextMixin:
 
     def store_context_in(
         self,
-        store: ContextStore,
+        store: KeyValueStore | ContextStore,
         ttl: timedelta = timedelta(hours=24),
         every: timedelta = timedelta(seconds=1),
-        notices: NoticeChannel | None = None,
+        notice_channel: NoticeChannel | None = None,
+        **sections: Unpack[StoreSections],
     ) -> None:
         """Share this bounded context's context through `store` — and save there what it saves
         beside it: drafts, pipeline runs, leases, `bus.cache`, `bus.idempotency` (`bus.store()`).
 
             billing.store_context_in(KeyValueContexts(RedisKeyValue(billing_redis)))
+            billing.store_context_in(own_store, cache=MemcachedKeyValue(memcached))
 
         The API does not change: `self.context`, `use_context()`, `bus.context(...)` read and
         write as always. What lives in `store`:
@@ -228,20 +232,27 @@ class BusContextMixin:
         levels are the process's (`store_context_in(...)`), never a bounded context's: a
         context with a Redis of its own keeps everything of its own there and nothing else.
 
-        `notices` is the channel its change notices wake the waiting with (`RedisNoticeChannel`,
-        `PostgresNoticeChannel`) — else the process's (`store_context_in(..., notices=)`), else this
-        process's memory.
+        `sections` puts a section of this bounded context on a store of its own
+        (`StoreSection`: `cache`, `drafts`, `interactions`, `notices`, …) — a `KeyValueStore` or
+        a `ContextStore`; every section not named stays on `store`, never on the process's.
+
+        `notice_channel` is the channel its change notices wake the waiting with
+        (`RedisNoticeChannel`, `PostgresNoticeChannel`) — else the process's
+        (`store_context_in(..., notice_channel=)`), else this process's memory.
         """
+        if not isinstance(store, ContextStore):
+            store = KeyValueContexts(store)
         if not (isinstance(self._published, SharedValues) and self._published.store is store):
             self._published = SharedValues(
                 store, f"bus:{self.name}", every, seed=self._published.current
             )
         self._published.set(ContextStore, store)
-        if notices is not None:
-            self._published.set(NoticeChannel, notices)
+        self._published.set(StoreSection, stores_by_section(sections))
+        if notice_channel is not None:
+            self._published.set(NoticeChannel, notice_channel)
         self.shared_context = SharedContext(store, ttl, every)
         self._registrations.append(
-            lambda bus: bus.store_context_in(store, ttl=ttl, every=every, notices=notices)
+            lambda bus: bus.store_context_in(store, ttl, every, notice_channel, **sections)
         )
 
     def _process_joined(self) -> None:

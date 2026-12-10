@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, cast
 
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.common.naming import kebab
-from sincpro_framework.context import ContextKey, ContextStore, Owner, use_context
+from sincpro_framework.context import ContextKey, Owner, StoreSection, use_context
+from sincpro_framework.context.entrypoint.bus_store import notices_of
 from sincpro_framework.interactions.adapters.entries import InteractionEntries
 from sincpro_framework.interactions.domain import exceptions
 from sincpro_framework.interactions.domain.call import Call
@@ -138,17 +139,25 @@ class Interaction(ApplicationService, Generic[StateT]):
                 setattr(cls, step.member.title(), step.dto)
 
     @classmethod
-    def _entries(cls, store: ContextStore | None = None) -> InteractionEntries:
-        """The interactions of this class for the owner in play, in `store` — else the one the
-        context uses. Named by the bounded context too, so `sales.Checkout` and
-        `billing.Checkout` never share an entry."""
+    def _entries(cls, bus: "UseFramework | None" = None) -> InteractionEntries:
+        """The interactions of this class for the owner in play — on the store `bus` saves its
+        interactions on and told on its notices, else the context in play's. Named by the
+        bounded context too, so `sales.Checkout` and `billing.Checkout` never share an entry.
+        """
         if not cls.bounded_context:
             raise exceptions.ProgrammingError(
                 f"{cls.__name__} is not registered on a bus: @bus.interaction"
             )
         context = use_context()
+        if bus is None:
+            store = context.store_in_use(section=StoreSection.INTERACTIONS)
+            notices = context.notices()
+        else:
+            store = bus.store(StoreSection.INTERACTIONS)
+            notices = notices_of(bus)
         return InteractionEntries(
-            store or context.store_in_use(),
+            store,
+            notices,
             context,
             cls.declaration.owned_by,
             f"{cls.bounded_context}.{cls.__name__}",
@@ -291,7 +300,7 @@ class Interaction(ApplicationService, Generic[StateT]):
         version needed —, in the interaction's turn; a `call_id` makes a redelivered event run once.
         An id never opened is `InteractionNotFound`.
         """
-        owner = cls._entries(bus.store()).owner_of(dto.id or "")
+        owner = cls._entries(bus).owner_of(dto.id or "")
         if owner is None:
             raise exceptions.InteractionNotFound(f"{cls.__name__} {dto.id} was never opened")
         token = _from_server.set(True)
@@ -349,7 +358,7 @@ class Interaction(ApplicationService, Generic[StateT]):
                 )
                 calling(owner, cast(InteractionCommand, dto))
 
-        entries = cls._entries(bus.store())
+        entries = cls._entries(bus)
         if scope is Sweep.OWNER_IN_PLAY:
             entries.register_owner()
             owner = entries.owner_values
