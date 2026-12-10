@@ -95,6 +95,7 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
             "replacement": None,
             "binding": {
                 "resource": None,
+                "segments": {},
                 "method": "POST",
                 "path": "/invoices",
                 "status": 201,
@@ -120,6 +121,7 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
             "replacement": "manifest-billing.CommandIssueInvoice",
             "binding": {
                 "resource": None,
+                "segments": {},
                 "method": "GET",
                 "path": "/invoices/{invoice_id}",
                 "status": None,

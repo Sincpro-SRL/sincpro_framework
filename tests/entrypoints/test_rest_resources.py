@@ -243,3 +243,24 @@ def test_a_readonly_is_a_get_and_a_route_a_dto_says_wins_over_the_resource():
         "role",
     ]
     assert "OrderFigures" in printed
+
+
+def test_a_resource_speaks_the_project_language():
+    """The table's fixed segments are the project's to rename; ids and actions stay."""
+    from sincpro_framework.entrypoints import FastApiGateway
+
+    shop = UseFramework("shop", log_after_execution=False)
+
+    @shop.feature([QueryOrderTimeline, CommandChangeOrderMessage])
+    @rest.resource("/pedidos", segments={"messages": "mensajes"})
+    class Conversacion(EntityConversation[Order]):
+        pass
+
+    assert _served(FastApiGateway([shop])) == [
+        ("GET", "/shop/pedidos/{id}/mensajes", "QueryOrderTimeline"),
+        (
+            "POST",
+            "/shop/pedidos/{id}/mensajes/{message_id}/{action}",
+            "CommandChangeOrderMessage",
+        ),
+    ]

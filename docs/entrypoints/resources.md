@@ -124,6 +124,25 @@ what it is for its entity.
 DTO has an `id`, `POST /orders/<name>` otherwise, `GET` for a `ReadOnly` — `<name>` the DTO's name
 in kebab case without `Command`/`Query`.
 
+**The project's language.** A table's fixed segments are the project's to rename — ids and
+actions stay as they are:
+
+```python
+from sincpro_framework.entrypoints.domain.resources import resource_route
+
+assert resource_route(PickSeats, BuyTicket, "/compras", {"presence": "presencia"}) == (
+    "POST",
+    "/compras/{id}/pick",
+)
+assert resource_route(BuyTicket.Heartbeat, BuyTicket, "/compras", {"presence": "presencia"}) == (
+    "PUT",
+    "/compras/{id}/presencia",
+)
+```
+
+`@rest.resource("/pedidos", segments={"messages": "mensajes"})` serves a conversation at
+`/pedidos/{id}/mensajes`.
+
 The tables live with what they route: `entrypoints.domain.resources.ROUTES` for reads and edits,
 `conversations…entity_conversation.ROUTES` for a conversation, `Interaction.resource_route` for an
 interaction. A component of the project's own says its routes the same way: a class method

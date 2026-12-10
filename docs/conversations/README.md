@@ -141,8 +141,9 @@ class OrderConversation(EntityConversation[Order]):
 | `FollowConversation` | `PUT /orders/{id}/following` |
 | `MarkConversationRead` | `PUT /orders/{id}/read` |
 
-`python -m sincpro_framework.entrypoints routes app:api` prints them as the service serves them
-([REST resources](../entrypoints/resources.md)).
+In the project's language: `@rest.resource("/pedidos", segments={"messages": "mensajes"})` serves
+`/pedidos/{id}/mensajes`. `python -m sincpro_framework.entrypoints routes app:api` prints them as
+the service serves them ([REST resources](../entrypoints/resources.md)).
 
 | DTO | Does | Role in the contract |
 |---|---|---|
