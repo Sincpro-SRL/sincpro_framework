@@ -7,13 +7,17 @@ conversations a person follows."""
 from datetime import timedelta
 from typing import Any
 
+import pytest
+
 from sincpro_framework.conversations import (
     Channel,
     ChannelDeliveries,
     ConversationSummary,
     Delivery,
     DeliveryStatus,
+    MessageAction,
     MessageEvent,
+    MessageNotFound,
     Notification,
     NotificationLevel,
     OutboundMessage,
@@ -33,6 +37,7 @@ from tests.conversations.shop import (
     CUSTOMER,
     EMAIL,
     STAFF,
+    CommandChangeOrderMessage,
     CommandFollowOrder,
     CommandPostOrderMessage,
     CommandReadOrder,
@@ -138,15 +143,19 @@ def test_a_receipt_moves_a_delivery_forward_and_never_back(repository):
             channel="email", external_id=sent.external_id, status=DeliveryStatus.DELIVERED
         )
     )
-    unknown: Any = bus(
-        CommandRecordShopDelivery(
-            channel="email", external_id="nobody", status=DeliveryStatus.READ
+    with pytest.raises(MessageNotFound):  # a receipt that outran its send: told again later
+        bus(
+            CommandRecordShopDelivery(
+                channel="email", external_id="nobody", status=DeliveryStatus.READ
+            )
         )
+    by_key: Any = bus(
+        CommandRecordShopDelivery(channel="email", key=sent.id, status=DeliveryStatus.READ)
     )
 
     assert read.delivery.status == DeliveryStatus.READ
     assert late.delivery.status == DeliveryStatus.READ
-    assert unknown.delivery is None
+    assert by_key.delivery.id == sent.id
 
 
 def test_what_failed_is_sent_again_once_the_provider_answers(repository):
@@ -280,3 +289,106 @@ def test_an_in_memory_channel_answers_sent_with_an_id_of_its_own():
     assert [one.body for one in channel.sent] == ["hi"]
     assert SubscriptionReason.MEMBER == "member"
     assert MessageEvent().thread_id == ""
+
+
+def test_a_late_receipt_never_brings_back_a_failed_delivery_and_a_resend_s_id_stands():
+    """A send failed; a `sent` the provider tells late is a receipt of the failed send, not a new
+    one: it changes nothing. A send of our own takes the id it answers, so later receipts name
+    the new send."""
+    delivery = Delivery(channel="whatsapp", status=DeliveryStatus.SENT, external_id="p1")
+
+    assert delivery.received(Receipt(status=DeliveryStatus.FAILED, detail="rejected"))
+    assert not delivery.received(Receipt(status=DeliveryStatus.SENT, external_id="p1"))
+    assert delivery.status == DeliveryStatus.FAILED
+
+    delivery.sent(Receipt(status=DeliveryStatus.SENT, external_id="p2"))
+    assert (delivery.status, delivery.external_id) == (DeliveryStatus.SENT, "p2")
+    assert delivery.received(Receipt(status=DeliveryStatus.DELIVERED))
+
+
+def test_a_delivery_is_claimed_before_it_is_sent_so_two_senders_send_once(repository):
+    """The send after a commit and a resend race for one queued delivery: the first claims it,
+    the second finds it gone out and sends nothing."""
+    from sincpro_framework.conversations.services import delivering
+
+    EMAIL.sent.clear()
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+    _call(bus, STAFF, CommandFollowOrder(id=order.id))
+    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+    event = repository.fetch_all(ShopMessageEvent, Criteria())[0]
+    _, queued = notifying.notify(
+        repository,
+        event,
+        Subscription,
+        Notification,
+        Delivery,
+        lambda subscription: True,
+        lambda subscription: [(EMAIL, f"{subscription.subscriber}@shop.test")],
+    )
+
+    first = delivering.send(repository, queued)
+    second = delivering.send(repository, queued)
+
+    assert (len(first), len(second)) == (1, 0)
+    assert len(EMAIL.sent) == 1
+
+
+def test_a_resend_hands_over_at_most_its_limit_and_gives_up_after_its_attempts(repository):
+    whatsapp = FlakyChannel()
+    whatsapp.name = "whatsapp"  # type: ignore[misc]
+    bus = a_shop(repository)
+    _with_deliveries(bus, [whatsapp])
+    for handler in bus.feature_handlers().values():
+        if handler.__name__ == "ShopNotifications":
+            handler.channels_for = lambda self, subscription, event: [  # type: ignore[method-assign]
+                (whatsapp, "+59170000000")
+            ]
+    order = Order(number="O-1")
+    repository.save(order)
+    for person in ("ana", "eva", "rosa"):
+        _call(bus, {"user_id": person}, CommandFollowOrder(id=order.id))
+    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+    _delivered(bus, repository)
+
+    two: Any = bus(CommandResendShopDeliveries(older_than=timedelta(0), limit=2))
+    capped: Any = bus(
+        CommandResendShopDeliveries(older_than=timedelta(0), limit=10, max_attempts=2)
+    )
+
+    assert len(two.deliveries) == 2  # still down: failed again, each tried twice now
+    assert [one.attempts for one in capped.deliveries] == [2]  # the third one's second try
+    after: Any = bus(CommandResendShopDeliveries(older_than=timedelta(0), max_attempts=2))
+    assert after.deliveries == []  # every one tried twice: given up
+
+
+def test_a_message_deleted_before_its_event_is_delivered_again_tells_nobody(repository):
+    EMAIL.sent.clear()
+    bus = a_shop(repository)
+    order = Order(number="O-1")
+    repository.save(order)
+    _call(bus, STAFF, CommandFollowOrder(id=order.id))
+    posted = _call(
+        bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="My card is 4111")
+    ).message
+    _call(
+        bus,
+        CUSTOMER,
+        CommandChangeOrderMessage(
+            id=order.id, message_id=posted.id, action=MessageAction.REDACT
+        ),
+    )
+
+    _delivered(bus, repository)
+
+    assert EMAIL.sent == []
+    assert _call(bus, STAFF, QueryMyInbox()).notifications == []
+
+
+def test_the_old_channel_keyword_is_refused_by_name():
+    from sincpro_framework.context import store_context_in
+    from sincpro_framework.data_layer.store import InMemoryKeyValue, InMemoryNoticeChannel
+
+    with pytest.raises(Exception, match="notice_channel="):
+        store_context_in(InMemoryKeyValue(), notices=InMemoryNoticeChannel())  # type: ignore[arg-type]

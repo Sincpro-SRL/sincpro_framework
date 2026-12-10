@@ -200,12 +200,13 @@ class PipelineRecorder:
     def _run(self, dto: Any, call_next: Callable[[Any], Any], name: str, bus: str) -> Any:
         """The run driven — under its lease when the pipeline holds one: taken before the run is
         touched, so a second execution of the same run is refused (`LeaseTaken`) before it writes
-        or runs a step, and renewed while its steps run."""
+        or runs a step, and renewed while its steps run. The lease lives on the store the runs
+        live on, so a reclaimer that reads the runs reads their leases too."""
         run_id = str(getattr(dto, "run_id", "") or new_entity_id())
         if self.pipeline.lease is None:
             return self._driven(dto, call_next, name, bus, run_id, None)
         execution = context_executions.current()
-        with use_context().leases().held(
+        with self._runs().store.leases().held(
             self._runs().lease_name(name, run_id),
             owner=execution.execution_id if execution is not None else "",
             ttl=self.pipeline.lease,

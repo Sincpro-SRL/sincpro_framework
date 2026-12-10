@@ -54,7 +54,7 @@ from typing import Any, TypeVar, cast
 
 from sincpro_framework import exceptions
 from sincpro_framework.common.failures import refined_failure_kind
-from sincpro_framework.context.domain.store import StoreSection
+from sincpro_framework.context import StoreSection
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.store import KeyValueStore, StoreBypass, StoreUnavailable
 from sincpro_framework.sincpro_logger import logger

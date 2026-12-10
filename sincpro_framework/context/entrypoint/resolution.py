@@ -23,7 +23,7 @@ The components ask here, each naming its section (`StoreSection`), not each in i
 """
 
 from collections.abc import Mapping
-from typing import Unpack, cast
+from typing import Any, Unpack, cast
 
 from sincpro_framework.context.adapters.stores import KeyValueContexts, in_memory_contexts
 from sincpro_framework.context.domain import exceptions
@@ -42,8 +42,16 @@ def stores_by_section(sections: StoreSections) -> dict[StoreSection, ContextStor
         stores_by_section({"cache": MemcachedKeyValue(mc)})
             ->  {StoreSection.CACHE: KeyValueContexts(MemcachedKeyValue(mc))}
         stores_by_section({"cahce": …})   ->  ValueError: 'cahce' is not a valid StoreSection
+        stores_by_section({"notices": RedisNoticeChannel(…)})
+            ->  ProgrammingError: the channel is notice_channel=
     """
-    named = cast(Mapping[str, KeyValueStore | ContextStore], sections)
+    named = cast(Mapping[str, Any], sections)
+    for name, one in named.items():
+        if isinstance(one, NoticeChannel):
+            raise exceptions.ProgrammingError(
+                f"{name}= takes where a section is saved, not a {type(one).__name__}: the "
+                "channel that wakes the waiting is notice_channel="
+            )
     return {
         StoreSection(name): one if isinstance(one, ContextStore) else KeyValueContexts(one)
         for name, one in named.items()

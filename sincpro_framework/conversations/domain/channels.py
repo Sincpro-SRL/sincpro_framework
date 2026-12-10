@@ -116,24 +116,34 @@ class Delivery(Entity):
         default=0, metadata={"label": {"default": "Attempts", "es": "Intentos"}}
     )
 
-    def received(self, receipt: Receipt) -> bool:
-        """What the provider said, taken — only forward (`PROGRESS`), a failure from anywhere
-        but a read message. Answers whether it changed.
+    def sent(self, receipt: Receipt) -> None:
+        """What the provider answered to this send — an attempt of our own: its word stands, and
+        the id it gave replaces an earlier attempt's, so a later receipt names this send."""
+        self.status = receipt.status
+        self.detail = receipt.detail
+        self.external_id = receipt.external_id or self.external_id
 
-            queued  + Receipt(SENT, "wamid.1")   ->  True, sent as wamid.1
-            read    + Receipt(DELIVERED)         ->  False, it was read already
-            sent    + Receipt(FAILED, detail=…)  ->  True, failed
+    def received(self, receipt: Receipt) -> bool:
+        """What the provider told later of what it sent (a webhook's receipt) — taken only
+        forward (`PROGRESS`): a receipt that arrives late never moves it back, a `SENT` never
+        brings back one that failed — only a send of our own does (`sent`) —, and a failure is
+        taken from anywhere but a message read. Answers whether it changed.
+
+            sent      + Receipt(READ)                 ->  True, read
+            read      + Receipt(DELIVERED)            ->  False, it was read already
+            failed    + Receipt(SENT)                 ->  False, a late receipt of a failed send
+            failed    + Receipt(DELIVERED)            ->  True, it arrived after all
+            sent      + Receipt(FAILED, detail=…)     ->  True, failed
         """
         if receipt.status is DeliveryStatus.FAILED:
             moved = self.status not in (DeliveryStatus.READ, DeliveryStatus.FAILED)
+        elif self.status is DeliveryStatus.FAILED:
+            moved = receipt.status in (DeliveryStatus.DELIVERED, DeliveryStatus.READ)
         else:
-            moved = PROGRESS.index(receipt.status) > (
-                PROGRESS.index(self.status) if self.status in PROGRESS else -1
-            )
+            moved = PROGRESS.index(receipt.status) > PROGRESS.index(self.status)
         if moved:
             self.status = receipt.status
             self.detail = receipt.detail
-        self.external_id = self.external_id or receipt.external_id
         return moved
 
 

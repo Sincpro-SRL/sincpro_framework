@@ -49,7 +49,16 @@ from sincpro_framework.conversations.domain.subscription import (
 )
 from sincpro_framework.conversations.domain.summary import ConversationSummary
 from sincpro_framework.conversations.entrypoint.entity_conversation import (
+    ChangeMessage,
+    EditMessage,
     EntityConversation,
+    FollowConversation,
+    MarkConversationRead,
+    MessageRevisions,
+    PostMessage,
+    ReactToMessage,
+    ReceiveMessage,
+    Timeline,
 )
 from sincpro_framework.conversations.services import chats, telling
 from sincpro_framework.ddd.multi_language import MultiLanguage
@@ -220,8 +229,10 @@ class ChatDirectory[C](EntityReads[C]):
         renames and leaves; anyone joins a channel; the one who opened it removes people and
         archives it; a direct chat's people never change, unless the project says otherwise.
         """
-        if action is ChatAction.OPEN or chat is None:
+        if action is ChatAction.OPEN:
             return True
+        if chat is None:
+            return False
         member = chats.membership(
             self.reads_from(),
             type(self).subscription_class,
@@ -257,11 +268,23 @@ class ChatDirectory[C](EntityReads[C]):
         )
 
     def chat_named(self, dto: Any) -> Chat:
-        """The chat `dto.id` names, within the caller's reach."""
-        chat_class = self.chat_class(dto)
-        identity = self.identity_within_reach(chat_class, dto.id.strip())
-        found: Any = self.reads_from().get(chat_class, identity)
-        return found
+        """The chat `dto.id` names, within the caller's reach — archived too —; a direct or a
+        group chat the caller is not a member of is not found: they never learn it exists, nor
+        who is in it."""
+        chat: Any = self.record_within_reach(self.chat_class(dto), dto.id.strip())
+        if chat.kind is not ChatKind.CHANNEL and (
+            chats.membership(
+                self.reads_from(),
+                type(self).subscription_class,
+                self.subject_of(chat),
+                self.viewer(),
+            )
+            is None
+        ):
+            raise exceptions.MessageNotFound(
+                str(MultiLanguage("There is no such chat.", es="No existe ese chat."))
+            )
+        return chat
 
     def told(self, chat: Chat) -> None:
         """The chat's conversation told it changed — its members, its name —, once committed."""
@@ -405,7 +428,9 @@ class ChatDirectory[C](EntityReads[C]):
         )
 
     def execute(self, dto: Any) -> Any:
-        """Each chat DTO to its use case; every other DTO is a read `EntityReads` answers."""
+        """Each chat DTO to its use case. A chat is read through `ChatList` and its
+        conversation, never through a read of the entity: a `Get` or a `Search` registered here
+        would answer private chats — who talks with whom — to anyone."""
         match dto:
             case OpenChat():
                 return self.open_chat(dto)
@@ -417,7 +442,11 @@ class ChatDirectory[C](EntityReads[C]):
                 return self.edit_chat(dto)
             case ChatList():
                 return self.chat_list(dto)
-        return super().execute(dto)
+        raise exceptions.ProgrammingError(
+            f"{type(self).__name__} answers the chat DTOs (OpenChat, OpenDirectChat, "
+            f"ChangeChatMembers, EditChat, ChatList), not {type(dto).__name__}: a read of chats "
+            "is ChatList's — a Get or a Search here would answer private chats to anyone"
+        )
 
 
 _membership: ContextVar[tuple[Chat, Subscription | None] | None] = ContextVar(
@@ -455,10 +484,47 @@ class ChatConversation[C](EntityConversation[C]):
         _membership.set((chat, member))
         return entity, subject, record
 
+    def follow(self, dto: Any) -> Any:
+        """The caller's level in the chat — a member's only: who is not one joins first."""
+        self.about(dto)
+        held = _membership.get()
+        if held is None or held[1] is None:
+            raise _refused("Join the chat to follow it.", "Únete al chat para seguirlo.")
+        return super().follow(dto)
+
+    def execute(self, dto: Any) -> Any:
+        """The conversation's DTOs, with the chat and the caller's membership read once per
+        call and let go of after it. Only the conversation's: a read of the chat entity here
+        would answer private chats to anyone."""
+        if not isinstance(
+            dto,
+            (
+                PostMessage,
+                EditMessage,
+                ChangeMessage,
+                ReactToMessage,
+                Timeline,
+                MessageRevisions,
+                FollowConversation,
+                MarkConversationRead,
+                ReceiveMessage,
+            ),
+        ):
+            raise exceptions.ProgrammingError(
+                f"{type(self).__name__} answers a chat's conversation, not "
+                f"{type(dto).__name__}: chats are read through ChatList"
+            )
+        token = _membership.set(None)
+        try:
+            return super().execute(dto)
+        finally:
+            _membership.reset(token)
+
     def may(self, action: MessageAction, message: Message | None, dto: Any) -> bool:
         """Whether this caller may do `action` in the chat: its members post, react and pin, and
         change what they said; nobody writes in an archived chat; a chat holds no internal
-        notes. Asked after `about`, which read the chat and the membership once."""
+        notes, and takes no message a channel brought (`RECEIVE`) unless the project grants it
+        to its webhook. Asked after `about`, which read the chat and the membership once."""
         held = _membership.get()
         if held is None:
             return False
@@ -466,9 +532,10 @@ class ChatConversation[C](EntityConversation[C]):
         if member is None or action in (
             MessageAction.POST_INTERNAL,
             MessageAction.READ_INTERNAL,
+            MessageAction.RECEIVE,
         ):
             return False
-        if chat.is_archived and action is not MessageAction.RECEIVE:
+        if chat.is_archived:
             return False
         if action in (
             MessageAction.EDIT,

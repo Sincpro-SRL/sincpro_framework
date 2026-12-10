@@ -32,9 +32,9 @@ from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
 
 
 class ResponseDelivery[D](DataTransferObject):
-    """The delivery a receipt named, as it moved — none when no delivery has that id."""
+    """The delivery a receipt named, as it is after it."""
 
-    delivery: D | None = None
+    delivery: D
 
 
 class ResponseDeliveries[D](DataTransferObject):
@@ -44,24 +44,30 @@ class ResponseDeliveries[D](DataTransferObject):
 
 
 class RecordDelivery[R: DataTransferObject](DataTransferObject):
-    """What a provider tells of something it sent: the delivery its id names on that channel,
-    moved forward — never back.
+    """What a provider tells of something it sent: the delivery it names on that channel —
+    by our `key` (the `OutboundMessage.key` the send handed over, when the provider echoes it),
+    else by its own id —, moved forward, never back. One that names no delivery is not found
+    (404): a receipt that outran the send it answers is told again by its provider.
 
     CommandRecordShopDelivery(channel="whatsapp", external_id="wamid.1", status=DeliveryStatus.READ)
+    CommandRecordShopDelivery(channel="email", key="0193…", status=DeliveryStatus.DELIVERED)
     """
 
     channel: str
-    external_id: str
+    external_id: str = ""
+    key: str = ""
     status: DeliveryStatus
     detail: str = ""
 
 
 class ResendDeliveries[R: DataTransferObject](DataTransferObject):
-    """Send again what never went out — queued or failed, older than `older_than` —, the
-    oldest first, at most `limit`."""
+    """Send again what never went out — queued or failed, older than `older_than`, tried fewer
+    than `max_attempts` times —, the oldest first, at most `limit`. One whose message is gone,
+    or whose channel nobody names, fails for good."""
 
     older_than: timedelta = timedelta(minutes=5)
     limit: int = Field(default=100, ge=1, le=1000)
+    max_attempts: int = Field(default=5, ge=1, le=100)
 
 
 def _response(dto: Any) -> type:
@@ -107,6 +113,7 @@ class ChannelDeliveries(Feature):
                     type(self).delivery_class,
                     dto.channel,
                     dto.external_id,
+                    dto.key,
                     Receipt(
                         status=dto.status, external_id=dto.external_id, detail=dto.detail
                     ),
@@ -120,6 +127,7 @@ class ChannelDeliveries(Feature):
                     {channel.name: channel for channel in self.channels()},
                     dto.older_than,
                     dto.limit,
+                    dto.max_attempts,
                 )
                 return response(deliveries=handed)
         raise exceptions.ProgrammingError(

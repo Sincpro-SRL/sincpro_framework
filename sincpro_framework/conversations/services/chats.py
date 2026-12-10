@@ -23,6 +23,7 @@ from sincpro_framework.conversations.domain.subscription import (
     SubscriptionReason,
 )
 from sincpro_framework.conversations.domain.summary import ConversationSummary
+from sincpro_framework.conversations.services.committed import apart
 from sincpro_framework.conversations.services.summaries import exactly, unread_notifications
 from sincpro_framework.ddd import IRepository
 from sincpro_framework.ddd.criteria import All, Condition, Criteria, Operator
@@ -98,8 +99,8 @@ def joined(
     people: list[str],
 ) -> list[str]:
     """Each of `people` a member of `chat`, at the kind's level — one who followed it already
-    becomes a member, keeping the level they chose; one who is a member already stays as is.
-    Answers who joined."""
+    becomes a member, keeping the level they chose; one who left it comes back at the kind's
+    level; one who is a member already stays as is. Answers who joined."""
     following: Any = repository.fetch_all(
         subscription_class,
         Criteria(
@@ -124,9 +125,12 @@ def joined(
             subscriber=person,
             level=chat.kind.default_level(),
         )
+        if member.reason is SubscriptionReason.LEFT:
+            member.level = chat.kind.default_level()
         member.reason = SubscriptionReason.MEMBER
         try:
-            repository.save(member)
+            with apart(repository):
+                repository.save(member)
         except DuplicateAggregate:
             continue  # another call made them a member first
         added.append(person)
@@ -139,15 +143,18 @@ def left(
     subject: tuple[str, str],
     people: list[str],
 ) -> list[str]:
-    """Each of `people` no longer a member of the chat — they follow it no more. Answers who
-    left."""
-    removed: list[str] = []
+    """Each of `people` no longer a member of the chat: their row stays as `LEFT`, told nothing
+    — so the conversation is still known as a chat once everybody left it. Answers who left.
+    """
+    gone: list[str] = []
     for person in people:
         member = membership(repository, subscription_class, subject, person)
         if member is not None:
-            repository.remove(member)
-            removed.append(person)
-    return removed
+            member.reason = SubscriptionReason.LEFT
+            member.level = NotificationLevel.NOTHING
+            repository.save(member)
+            gone.append(person)
+    return gone
 
 
 def opened(
@@ -192,7 +199,8 @@ def direct(
     if chat is None:
         chat = chat_class(kind=ChatKind.DIRECT, created_by=creator, direct_key=key)
         try:
-            repository.save(chat)
+            with apart(repository):
+                repository.save(chat)
         except DuplicateAggregate:
             chat = found()
             if chat is None:

@@ -232,6 +232,8 @@ def a_shop(repository: Repository) -> UseFramework:
         def may(self, action, message, dto) -> bool:
             if action in (MessageAction.POST_INTERNAL, MessageAction.READ_INTERNAL):
                 return bool(self.context.get("staff"))
+            if action is MessageAction.RECEIVE:
+                return self.viewer().endswith("-webhook")
             return super().may(action, message, dto)
 
         def actor_display(self, dto) -> str:
@@ -335,6 +337,10 @@ class CommandFollowChat(FollowConversation[Chat, ResponseFollow[Subscription]]):
     pass
 
 
+class CommandReceiveChatMessage(ReceiveMessage[Chat, ResponseShopMessage]):
+    pass
+
+
 def with_chats(bus: UseFramework) -> UseFramework:
     """The shop's bus with chats: opened, joined, listed — and each chat's conversation, said in
     the shop's own messages and told by the shop's subscriber."""
@@ -358,6 +364,7 @@ def with_chats(bus: UseFramework) -> UseFramework:
             QueryChatTimeline,
             CommandReadChat,
             CommandFollowChat,
+            CommandReceiveChatMessage,
         ]
     )
     class ChatMessages(ChatConversation[Chat]):

@@ -429,9 +429,12 @@ attempt: the idempotency key a provider that takes one dedupes a retried send by
 `conversations.adapters.in_memory_channel.InMemoryChannel` keeps what it sends.
 
 **Each send is a row** (`Delivery`, `delivery_table`): queued with its notification, sent once it
-committed, moved by the provider's receipts — at once, and later through its webhooks — and only
-forward (`QUEUED` → `SENT` → `DELIVERED` → `READ`; `FAILED`). `ChannelDeliveries` answers the two
-calls a provider and a cron make:
+committed — **claimed first**: read again and its attempt counted, so an event handled twice at
+once, or a resend racing the send, sends once —, and moved by what the provider says. What a send
+of ours answers stands (`Delivery.sent`, the provider's id of that send replacing an earlier
+one's); what the provider tells later only moves it forward (`QUEUED` → `SENT` → `DELIVERED` →
+`READ`), and a late `sent` never brings back a delivery that failed. `ChannelDeliveries` answers
+the two calls a provider and a cron make:
 
 ```python
 class ResponseShopDelivery(ResponseDelivery[Delivery]): pass
@@ -449,8 +452,15 @@ class ShopDeliveries(ChannelDeliveries):
 
 
 shop(CommandRecordShopDelivery(channel="whatsapp", external_id="wamid.1", status=DeliveryStatus.READ))
+shop(CommandRecordShopDelivery(channel="email", key=delivery_id, status=DeliveryStatus.DELIVERED))
 shop(CommandResendShopDeliveries(older_than=timedelta(minutes=5)))   # a cron: what stayed queued or failed
 ```
+
+A receipt names its delivery by our `key` — the `OutboundMessage.key` the send handed over, when
+the provider echoes it back — or by the provider's id; one that names none is not found (404), so
+the provider tells it again once the send that it answers saved its id. A resend hands over at most
+`limit`, never one tried `max_attempts` times (5), and fails for good the deliveries whose message
+is gone, deleted or erased, or whose channel nobody names.
 
 The tables — one of each for the deployment, as the messages: `subscription_table`,
 `notification_table`, `delivery_table` (once a channel is named), `read_marker_table`,
@@ -498,11 +508,24 @@ sales(CommandReceiveOrderMessage(id=order.id, channel="whatsapp", external_id="w
                                  author="contact:7", author_display="María", body="¡Gracias!"))
 ```
 
-It is taken once per `(channel, external_id)`: a provider that calls its webhook again is answered
-the message it already brought. It is posted by its `author` — the event's actor is who said it,
-not the webhook —, so she is never told her own message and a customer's message waits for an
-answer. `may(MessageAction.RECEIVE, …)` is asked (everybody, unless the project says otherwise);
-files go through `attachments_of`, as a post's. Over REST: `POST /orders/{id}/messages/received`.
+It is taken once per `(channel, external_id)` — the table holds that pair unique per
+conversation, so two webhooks that race meet in the database and the second is answered the
+message the first brought. It is posted by its `author` — the event's actor is who said it, not
+the webhook —, so she is never told her own message and a customer's message waits for an answer.
+
+**Nobody brings a message unless the project says who.** A received message is signed with the
+author the call names, so `may(MessageAction.RECEIVE, …)` is `False` until the project grants it
+to its webhook's identity — never to the people who talk there:
+
+```python
+def may(self, action, message, dto) -> bool:
+    if action is MessageAction.RECEIVE:
+        return self.viewer() == "whatsapp-webhook"
+    return super().may(action, message, dto)
+```
+
+Files go through `attachments_of`, as a post's; a retried webhook's files are discarded but the
+ones the message already holds. Over REST: `POST /orders/{id}/messages/received`.
 
 **A WhatsApp service, end to end.** The customer follows the record — a subscription whose
 subscriber is a contact —, `channels_for` reaches contacts on WhatsApp, the staff write in the
@@ -591,13 +614,22 @@ class ChatMessages(ChatConversation[Chat]): pass
 
 **Members are followers** (`SubscriptionReason.MEMBER`) at the kind's level — every post in a
 direct or a group chat, what names them in a channel —, each member free to choose another
-(`FollowConversation(level=…)`). In a chat, posting and naming somebody make nobody a follower:
-naming who is not a member never lets them in.
+(`FollowConversation(level=…)`, a member's only). Who leaves stays a row (`LEFT`, told nothing),
+so a conversation is known as a chat even once everybody left it: in a chat, posting and naming
+somebody make nobody a follower, and naming who is not a member never lets them in.
 
-**For anyone else a private chat does not exist.** `ChatConversation` reads the chat within reach
-and the caller's membership once per call: a direct or a group chat they are not in is not found;
+**For anyone else a private chat does not exist.** `ChatConversation` and every operation of
+`ChatDirectory` read the chat within reach and the caller's membership once per call: a direct
+or a group chat they are not in is not found — they never learn it exists, nor who is in it —;
 an open channel is read by everybody and written by its members; an archived chat is read and
-never written; a chat holds no internal notes.
+never written; a chat holds no internal notes and takes no received message unless the project
+grants `RECEIVE`. Chats are read through `ChatList` and their conversations, never through a
+`Get` or a `Search` of the entity: `ChatDirectory` refuses them, as they would answer private
+chats to anyone.
+
+**One direct chat per two people** — the pair's key is unique (`direct_key`, each person's id
+encoded). A service whose people's ids repeat in each tenant makes it the tenant's:
+`chat_table("chats", metadata, *tenant_columns(), direct_unique=("tenant_id", "direct_key"))`.
 
 **Two permission questions.** `ChatDirectory.may(action: ChatAction, chat, dto)` — what is done to
 a chat: a member adds people, renames and leaves; anyone joins a channel; the one who opened it

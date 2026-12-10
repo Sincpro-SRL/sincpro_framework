@@ -199,3 +199,66 @@ def test_another_context_hangs_a_bot_on_the_message_event(repository):
         "El envío tarda 48 horas",
         "¿Y el envío?",
     ]
+
+
+def test_a_retried_webhook_keeps_the_files_its_message_holds(repository):
+    from tests.conversations.shop import DISCARDED
+
+    bus = a_shop(repository)
+    order = Order(number="O-10")
+    repository.save(order)
+    brought = CommandReceiveOrderMessage(
+        id=order.id,
+        channel="whatsapp",
+        external_id="wamid.in.9",
+        author="contact:7",
+        body="la factura",
+        files=["uploads/factura.pdf"],
+    )
+
+    _call(bus, WEBHOOK, brought)
+    again = _call(bus, WEBHOOK, brought)
+
+    assert [one.key for one in again.message.files] == ["uploads/factura.pdf"]
+    assert "uploads/factura.pdf" not in DISCARDED
+
+
+def test_a_provider_id_is_taken_once_even_when_two_webhooks_race(repository):
+    """The database holds one message per conversation and provider id: a second insert that
+    raced past the first read collides, and is answered the message already there."""
+    from sincpro_framework.conversations.services import receiving
+    from sincpro_framework.messages.content import MessageContent
+
+    order = Order(number="O-11")
+    repository.save(order)
+    subject = ("shop.Order", order.id)
+    first, _ = receiving.receive(
+        repository,
+        ShopMessage,
+        subject,
+        "whatsapp",
+        "wamid.race",
+        ("contact:7", ""),
+        MessageContent(body="uno"),
+        {},
+    )
+    raced = ShopMessage(
+        subject_type=subject[0],
+        subject_id=subject[1],
+        author="contact:7",
+        channel="whatsapp",
+        external_id="wamid.race",
+        body="uno",
+    )
+    raced.post()
+
+    from sincpro_framework.ddd.exceptions import DuplicateAggregate
+
+    with pytest.raises(DuplicateAggregate):
+        repository.save(raced)  # what the second webhook's insert meets
+    plain = ShopMessage(
+        subject_type=subject[0], subject_id=subject[1], author="ana", body="a"
+    )
+    plain.post()
+    repository.save(plain)  # ordinary posts carry no provider id: never in the way
+    assert first.external_id == "wamid.race"

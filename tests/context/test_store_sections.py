@@ -181,3 +181,15 @@ def test_an_interaction_is_saved_on_the_interactions_store():
 
     assert any("SINCPRO_INTERACTION_CONTEXT" in key for key in _keys(interactions))
     assert not any("SINCPRO_INTERACTION_CONTEXT" in key for key in _keys(one))
+
+
+def test_a_scope_that_hid_what_it_inherited_saves_in_memory_and_never_fails():
+    """`clear()` hides every inherited value of a scope — the stores and their sections too: what
+    it saves goes to this process's memory, as before sections existed, never an error."""
+    store_context_in(InMemoryKeyValue(), drafts=InMemoryKeyValue())
+
+    with use_context().scoped({"tenant_id": "acme"}) as scope:
+        scope.clear()
+        drafts = use_context().drafts()
+
+    assert drafts is not None

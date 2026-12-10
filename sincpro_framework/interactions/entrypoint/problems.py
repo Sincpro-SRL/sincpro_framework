@@ -6,8 +6,8 @@ sentence each.
 
 from typing import TYPE_CHECKING
 
-from sincpro_framework.context import StoreSection
-from sincpro_framework.context.adapters.stores import in_memory_contexts
+from sincpro_framework.context import ContextStore, StoreSection, use_context
+from sincpro_framework.context.entrypoint.resolution import process_store
 from sincpro_framework.interactions.entrypoint.interaction import Interaction
 
 if TYPE_CHECKING:
@@ -38,7 +38,10 @@ def find_problems(bus: "UseFramework") -> list[str]:
     problems: list[str] = []
     interactions = registered(bus)
     store = bus.store(StoreSection.INTERACTIONS)
-    if interactions and store is in_memory_contexts():
+    nothing_set = use_context().root.get(ContextStore) is None and store is process_store(
+        StoreSection.INTERACTIONS
+    )
+    if interactions and nothing_set:
         problems.append(
             f"{bus.name}'s interactions are saved in this process's memory: a restart loses "
             "every open one and another replica never sees it — store_context_in(store), or "

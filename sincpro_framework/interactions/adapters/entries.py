@@ -52,6 +52,10 @@ first interaction rewrites one of them, not one document every owner shares."""
 INDEX_SHARDS = 16
 """How many documents one owner's index of open interactions is spread over."""
 
+PENDING = timedelta(minutes=1)
+"""How long an interaction indexed and not stored yet is taken for a start on its way, never
+forgotten by a listing that read it in between."""
+
 
 @dataclass(frozen=True)
 class StoredInteraction:
@@ -226,13 +230,40 @@ class InteractionEntries:
         return f"{self.owners_key}:{quote(interaction_id, safe='')}"
 
     def _due_at(self, interaction_id: str, due: datetime | None) -> None:
-        """`interaction_id` in this owner's index, due at `due` — written only when it moved."""
+        """`interaction_id` in this owner's index, due at `due` — written only when it moved.
+        What the store holds once a save went through: never before it."""
         moment = "" if due is None else due.isoformat()
-        _merged(
-            self.store.key_value_store(),
-            self._index_shard(interaction_id),
-            lambda index: {**index, interaction_id: moment},
-        )
+
+        def exact(index: dict[str, Any]) -> dict[str, Any]:
+            held = index.get(interaction_id)
+            if isinstance(held, dict) and held.get("due") == moment:
+                return index
+            return {
+                **index,
+                interaction_id: {"due": moment, "at": datetime.now(UTC).isoformat()},
+            }
+
+        _merged(self.store.key_value_store(), self._index_shard(interaction_id), exact)
+
+    def _due_no_later_than(self, interaction_id: str, due: datetime | None) -> None:
+        """`interaction_id` due no later than `due` in this owner's index — before a save that
+        may lose: an earlier moment is written at once, a later one, or none, waits for the save
+        to go through (`_due_at`). A sweep that comes early reads the entry and finds nothing to
+        do; one that came late would miss what is due."""
+        if due is None:
+            return
+
+        def earlier(index: dict[str, Any]) -> dict[str, Any]:
+            held = index.get(interaction_id)
+            moment = held.get("due", "") if isinstance(held, dict) else ""
+            if moment and datetime.fromisoformat(moment) <= due:
+                return index
+            return {
+                **index,
+                interaction_id: {"due": due.isoformat(), "at": datetime.now(UTC).isoformat()},
+            }
+
+        _merged(self.store.key_value_store(), self._index_shard(interaction_id), earlier)
 
     def _opened(self, interaction_id: str, due: datetime | None) -> None:
         """`interaction_id` opened by this owner: in its index, the owner in the owners index
@@ -251,22 +282,23 @@ class InteractionEntries:
             lambda owners: {**owners, self.owner: self.owner_values},
         )
 
-    def _index(self) -> dict[str, str]:
-        """This owner's open interactions, each with the moment it is due — its shards read at
-        once; empty when none."""
+    def _index(self) -> dict[str, dict[str, str]]:
+        """This owner's open interactions, each with the moment it is due and when it was last
+        indexed — its shards read at once; empty when none."""
         shards = self.store.key_value_store().get_many(
             [f"{self.index_key}:{one}" for one in range(INDEX_SHARDS)]
         )
         return {
-            interaction_id: due
+            interaction_id: indexed
             for shard in shards
             if shard is not None
-            for interaction_id, due in json.loads(shard).items()
+            for interaction_id, indexed in json.loads(shard).items()
         }
 
     def _forgotten(self, interaction_id: str) -> None:
         """`interaction_id` out of this owner's index and its owners; the owner out of the
-        owners index once it holds none."""
+        owners index once it holds none — and back in it when another interaction of the owner
+        was opened meanwhile, so an owner holding one is never left out of a sweep."""
         store = self.store.key_value_store()
         _merged(
             store,
@@ -281,6 +313,12 @@ class InteractionEntries:
                     key: values for key, values in shard.items() if key != self.owner
                 },
             )
+            if self._index():
+                _merged(
+                    store,
+                    self._shard(self.owner),
+                    lambda shard: {**shard, self.owner: self.owner_values},
+                )
         _merged(
             store,
             self._owners_of_id(interaction_id),
@@ -317,12 +355,14 @@ class InteractionEntries:
         expected: int,
     ) -> int:
         """Store the interaction over `expected` — `0` creates it — and answer the new version. A
-        version that moved raises `EntryConflict`. Indexed first, with the moment it is due.
+        version that moved raises `EntryConflict`. A new one is indexed first, so none is stored
+        that no sweep finds; the moment it is due is written no later before the save and exact
+        after it, so a save that loses never leaves a sweep late.
         """
         if expected == 0:
             self._opened(interaction_id, stored.next_due())
         else:
-            self._due_at(interaction_id, stored.next_due())
+            self._due_no_later_than(interaction_id, stored.next_due())
         entry = self.store.save_entry(
             self.key(interaction_id),
             {
@@ -338,6 +378,7 @@ class InteractionEntries:
             },
             expected,
         )
+        self._due_at(interaction_id, stored.next_due())
         self.notify(interaction_id, str(entry.version))
         return entry.version
 
@@ -348,20 +389,27 @@ class InteractionEntries:
         self._forgotten(interaction_id)
         self.notify(interaction_id, "")
 
-    def _read_indexed(self, ids: Sequence[str]) -> list[tuple[str, StoredInteraction]]:
-        """Each of `ids` read; one the store no longer holds — its entry outlived — forgotten."""
+    def _read_indexed(
+        self, indexed: Sequence[tuple[str, dict[str, str]]]
+    ) -> list[tuple[str, StoredInteraction]]:
+        """Each indexed interaction read; one the store no longer holds — its entry outlived —
+        forgotten, unless it was indexed within `PENDING`: a start that indexed it and has not
+        stored it yet."""
         found: list[tuple[str, StoredInteraction]] = []
-        for interaction_id in ids:
+        now = datetime.now(UTC)
+        for interaction_id, held in indexed:
             stored = self.read(interaction_id)
             if stored is None:
-                self._forgotten(interaction_id)
+                at = held.get("at", "") if isinstance(held, dict) else ""
+                if not at or now - datetime.fromisoformat(at) > PENDING:
+                    self._forgotten(interaction_id)
                 continue
             found.append((interaction_id, stored))
         return found
 
     def stored(self) -> list[tuple[str, StoredInteraction]]:
         """Every open interaction of this owner, with its id, the most recently written first."""
-        found = self._read_indexed(list(self._index()))
+        found = self._read_indexed(list(self._index().items()))
         oldest = datetime.min.replace(tzinfo=UTC)
         return sorted(found, key=lambda pair: pair[1].saved_at or oldest, reverse=True)
 
@@ -369,11 +417,13 @@ class InteractionEntries:
         """This owner's interactions with something due by `now` — a timer, a deadline —, the
         earliest first. One the index says is due later is never read."""
         due = sorted(
-            (moment, interaction_id)
-            for interaction_id, moment in self._index().items()
-            if moment and datetime.fromisoformat(moment) <= now
+            (held["due"], interaction_id, held)
+            for interaction_id, held in self._index().items()
+            if isinstance(held, dict)
+            and held.get("due")
+            and datetime.fromisoformat(held["due"]) <= now
         )
-        return self._read_indexed([interaction_id for _, interaction_id in due])
+        return self._read_indexed([(interaction_id, held) for _, interaction_id, held in due])
 
     def owners(self) -> list[dict[str, Any]]:
         """What the context said of the owner keys, for every owner that holds an interaction

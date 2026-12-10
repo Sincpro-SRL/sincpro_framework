@@ -66,10 +66,10 @@ def test_a_group_is_its_members_and_for_anyone_else_it_does_not_exist(repository
         _call(bus, EVA, QueryChatTimeline(id=group.id))
     with pytest.raises(MessageNotFound):
         _call(bus, EVA, CommandPostChatMessage(id=group.id, body="hola"))
-    with pytest.raises(MessageRefused):
-        _call(
-            bus, EVA, CommandChangeChatMembers(id=group.id, add=["eva"])
-        )  # nobody joins a group
+    with pytest.raises(MessageNotFound):  # nobody joins a group: for her it does not exist
+        _call(bus, EVA, CommandChangeChatMembers(id=group.id, add=["eva"]))
+    with pytest.raises(MessageNotFound):  # nor learns who is in it by asking for nothing
+        _call(bus, EVA, CommandEditChat(id=group.id))
 
     _call(bus, LUIS, CommandChangeChatMembers(id=group.id, add=["eva"]))
     assert _call(bus, EVA, QueryChatTimeline(id=group.id)).entries
@@ -265,3 +265,87 @@ def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
     assert [one["chat"]["id"] for one in listed.json()["chats"]] == [chat_id]
     outsider = http.get(f"/chat/chats/{chat_id}/messages", headers={"baggage": "user_id=eva"})
     assert outsider.status_code == 404
+
+
+def test_a_member_never_signs_as_another_through_a_received_message(repository):
+    """`ReceiveMessage` writes whatever author it is given: a chat takes none unless the project
+    grants it to its webhook — a member who tries to post as luis is refused."""
+    from tests.conversations.shop import CommandReceiveChatMessage
+
+    bus = _chats(repository)
+    group = _call(bus, ANA, CommandOpenChat(name="Aprobaciones", members=["luis"])).chat
+
+    with pytest.raises(MessageRefused):
+        _call(
+            bus,
+            ANA,
+            CommandReceiveChatMessage(
+                id=group.id, channel="app", external_id="x1", author="luis", body="Apruebo"
+            ),
+        )
+    assert _call(bus, LUIS, QueryChatTimeline(id=group.id)).entries == []
+
+
+def test_an_archived_chat_is_brought_back_by_who_opened_it(repository):
+    bus = _chats(repository)
+    group = _call(bus, ANA, CommandOpenChat(name="Cobranzas", members=["luis"])).chat
+    _call(bus, ANA, CommandEditChat(id=group.id, archived=True))
+
+    with pytest.raises(MessageRefused):
+        _call(bus, LUIS, CommandEditChat(id=group.id, archived=False))
+    back = _call(bus, ANA, CommandEditChat(id=group.id, archived=False))
+
+    assert not back.chat.is_archived
+    assert [one.chat.id for one in _call(bus, LUIS, QueryMyChats()).chats] == [group.id]
+
+
+def test_a_separator_in_a_person_s_id_never_makes_another_pair_s_key():
+    from sincpro_framework.conversations import Chat
+
+    assert Chat.key_of(["a|b", "c"]) != Chat.key_of(["a", "b|c"])
+    chat = Chat(kind=ChatKind.DIRECT, direct_key=Chat.key_of(["a|b", "c"]))
+    assert sorted(chat.people()) == ["a|b", "c"]
+
+
+def test_a_chat_is_read_through_its_list_never_through_a_read_of_the_entity(repository):
+    from sincpro_framework import UseFramework
+    from sincpro_framework.conversations import ChatDirectory
+    from sincpro_framework.ddd.reads.reads import Get, ResponseRecord
+    from sincpro_framework.exceptions import ProgrammingError
+    from tests.conversations.shop import Chat
+
+    class ResponseChatRecord(ResponseRecord):
+        chat: Chat
+
+    class QueryGetChat(Get[Chat, ResponseChatRecord]):
+        pass
+
+    bus = UseFramework("chat-reads", log_after_execution=False)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature([QueryGetChat])
+    class Chats(ChatDirectory[Chat]):
+        pass
+
+    with pytest.raises(ProgrammingError, match="ChatList"):
+        bus(QueryGetChat(id="anything"))
+
+
+def test_a_chat_everybody_left_still_never_lets_a_named_outsider_in(repository):
+    bus = _chats(repository)
+    group = _call(bus, ANA, CommandOpenChat(name="Secreto", members=["luis"])).chat
+    _call(
+        bus,
+        ANA,
+        CommandPostChatMessage(
+            id=group.id, body="@eva mira esto", mentions=[EntityRef("auth", "User", "eva")]
+        ),
+    )
+    _call(bus, ANA, CommandChangeChatMembers(id=group.id, remove=["ana"]))
+    _call(bus, LUIS, CommandChangeChatMembers(id=group.id, remove=["luis"]))
+
+    _delivered(bus, repository)
+
+    assert _call(bus, EVA, QueryMyInbox()).notifications == []
+    with pytest.raises(MessageNotFound):
+        _call(bus, EVA, QueryChatTimeline(id=group.id))

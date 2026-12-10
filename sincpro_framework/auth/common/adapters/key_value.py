@@ -19,7 +19,7 @@ given explicitly is never warned about — whoever passed it chose it.
 from collections.abc import Callable
 from datetime import timedelta
 
-from sincpro_framework.context.domain.store import StoreSection
+from sincpro_framework.context import StoreSection
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.exceptions import ServiceUnavailableError

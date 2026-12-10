@@ -33,6 +33,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    text,
 )
 
 from sincpro_framework.conversations.domain.chat import ChatKind
@@ -74,7 +75,10 @@ def message_table(name: str, metadata: MetaData, *columns: Any) -> Table:
                 pinned · edited_at · deleted_at · redacted_at · reactions
                 extension_type — which message class the row is
                 INDEX (subject_type, subject_id, thread_id, id) — a page of the main timeline
-                or of one thread · INDEX (channel, external_id) — a message a provider names
+                or of one thread
+                UNIQUE (subject_type, subject_id, channel, external_id) WHERE external_id <> ''
+                — a message a provider brought, taken once however many webhooks race for it
+                (Postgres and SQLite; on another engine, the project's migration says its own)
 
     `columns` are the context's own, beside these — a field its message class adds.
 
@@ -123,7 +127,16 @@ def message_table(name: str, metadata: MetaData, *columns: Any) -> Table:
         Column("reactions", TypedJson(list[Reaction]), nullable=False, default=list),
         Column("extension_type", Text),
         Index(f"{name}_by_subject", "subject_type", "subject_id", "thread_id", "id"),
-        Index(f"{name}_by_external_id", "channel", "external_id"),
+        Index(
+            f"{name}_one_per_provider_id",
+            "subject_type",
+            "subject_id",
+            "channel",
+            "external_id",
+            unique=True,
+            postgresql_where=text("external_id <> ''"),
+            sqlite_where=text("external_id <> ''"),
+        ),
         *columns,
     )
 
@@ -323,12 +336,21 @@ def delivery_table(name: str, metadata: MetaData, *columns: Any) -> Table:
     )
 
 
-def chat_table(name: str, metadata: MetaData, *columns: Any) -> Table:
+def chat_table(
+    name: str,
+    metadata: MetaData,
+    *columns: Any,
+    direct_unique: tuple[str, ...] = ("direct_key",),
+) -> Table:
     """The chats: one row per direct message, group or channel — its members are rows of the
     subscriptions, its messages rows of the messages.
 
     out     the entity's columns + kind · name · topic · created_by · direct_key · archived_at
             UNIQUE (direct_key) — one direct chat per two people
+
+    `direct_unique` is what that uniqueness holds over: a service whose people's ids repeat in
+    each tenant makes it the tenant's — `chat_table("chats", metadata, *tenant_columns(),
+    direct_unique=("tenant_id", "direct_key"))`.
     """
     return entity_table(
         name,
@@ -343,6 +365,6 @@ def chat_table(name: str, metadata: MetaData, *columns: Any) -> Table:
         Column("created_by", Text, nullable=False, default=""),
         Column("direct_key", Text),
         *archive_columns(),
-        UniqueConstraint("direct_key", name=f"{name}_direct"),
+        UniqueConstraint(*direct_unique, name=f"{name}_direct"),
         *columns,
     )

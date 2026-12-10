@@ -255,3 +255,92 @@ def test_an_owner_s_index_is_spread_so_one_save_rewrites_a_part_of_it():
     assert sum(len(one) for one in shards) == 1000
     assert len(shards) == 16
     assert max(len(one) for one in shards) < 120
+
+
+def test_a_save_that_loses_never_leaves_what_is_due_unswept():
+    """The second write read an older version and drops the timer: it loses (`EntryConflict`)
+    and the index still says the timer is due — the sweep fires it."""
+    from sincpro_framework.context import EntryConflict
+    from sincpro_framework.interactions.adapters.entries import StoredInteraction
+
+    bus = UseFramework("dues-lost-save", log_after_execution=False)
+    bus.store_context_in(KeyValueContexts(InMemoryKeyValue()))
+
+    @bus.interaction
+    class Reminder(Interaction[Dues]):
+        owned_by = ()
+
+    opened = _call(bus, Reminder.Start())
+    entries = Reminder._entries(bus)
+    stored = entries.read(opened.id)
+    assert stored is not None
+    soon = (datetime.now(UTC) + timedelta(minutes=5)).isoformat()
+    with_timer = StoredInteraction(
+        **{
+            **stored.__dict__,
+            "timers": [{"at": soon, "member": "pay", "values": {}, "call_id": "t1"}],
+        }
+    )
+    entries.save(opened.id, with_timer, stored.version)
+
+    with pytest.raises(EntryConflict):
+        entries.save(
+            opened.id, StoredInteraction(**{**stored.__dict__, "timers": []}), stored.version
+        )
+
+    later = datetime.now(UTC) + timedelta(hours=1)
+    assert [interaction_id for interaction_id, _ in entries.due_by(later)] == [opened.id]
+
+
+def test_an_owner_that_opened_another_meanwhile_stays_in_the_owners_index(monkeypatch):
+    """One interaction of the owner is forgotten while another is opened: the forgetting saw an
+    empty index, the opening registered the owner — the owner is put back, never left out."""
+    bus = UseFramework("dues-owner-race", log_after_execution=False)
+    bus.store_context_in(InMemoryContexts())
+
+    @bus.interaction
+    class Basket(Interaction[Dues]):
+        owned_by = ()
+
+    first = _call(bus, Basket.Start())
+    entries = Basket._entries(bus)
+    _call(bus, Basket.Start())  # the other one, opened while the first is forgotten
+    real = entries._index
+    asked: list[int] = []
+
+    def stale_first() -> dict:
+        asked.append(1)
+        return {} if len(asked) == 1 else real()  # the first look saw nothing open
+
+    monkeypatch.setattr(entries, "_index", stale_first)
+
+    entries._forgotten(first.id)
+
+    assert len(asked) == 2  # it looked again after taking the owner out
+    assert len(entries.owners()) == 1
+
+
+def test_a_listing_never_forgets_a_start_on_its_way():
+    """A start indexed its interaction and has not stored it yet: a listing that reads the index
+    in between leaves it alone; one indexed long ago and never stored is forgotten."""
+    store = InMemoryKeyValue()
+    bus = UseFramework("dues-pending", log_after_execution=False)
+    bus.store_context_in(KeyValueContexts(store))
+
+    @bus.interaction
+    class Seat(Interaction[Dues]):
+        owned_by = ()
+
+    entries = Seat._entries(bus)
+    entries._opened("on-its-way", None)
+
+    assert entries.stored() == []
+    assert "on-its-way" in entries._index()
+
+    shard = entries._index_shard("on-its-way")
+    held = json.loads(store.get(shard) or b"{}")
+    held["on-its-way"]["at"] = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
+    store.set(shard, json.dumps(held).encode())
+
+    assert entries.stored() == []
+    assert "on-its-way" not in entries._index()

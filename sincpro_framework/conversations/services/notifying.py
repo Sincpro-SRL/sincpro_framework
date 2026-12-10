@@ -27,13 +27,25 @@ from sincpro_framework.conversations.domain.subscription import (
     Subscription,
     SubscriptionReason,
 )
+from sincpro_framework.conversations.services.committed import apart
 from sincpro_framework.ddd import IRepository
-from sincpro_framework.ddd.criteria import All, Condition, Criteria, Operator
+from sincpro_framework.ddd.criteria import (
+    All,
+    Condition,
+    CountMode,
+    Criteria,
+    Operator,
+    Pagination,
+)
 from sincpro_framework.ddd.exceptions import DuplicateAggregate
 from sincpro_framework.messages import MessageContent
 
 EXCERPT_MAX = 140
 """How much of a message's text its notification carries."""
+
+CHAT_REASONS = (SubscriptionReason.MEMBER, SubscriptionReason.LEFT)
+"""What a chat's followers follow it for: a conversation that has any is a chat — even once
+everybody left it."""
 
 type Queued = tuple[Channel, Delivery, OutboundMessage]
 """A delivery still to send: the channel, the row, and what goes out."""
@@ -62,14 +74,15 @@ def _followed(
     for subscriber, reason in who:
         if subscriber and subscriber not in known:
             try:
-                repository.save(
-                    subscription_class(
-                        subject_type=event.subject_type,
-                        subject_id=event.subject_id,
-                        subscriber=subscriber,
-                        reason=reason,
+                with apart(repository):
+                    repository.save(
+                        subscription_class(
+                            subject_type=event.subject_type,
+                            subject_id=event.subject_id,
+                            subscriber=subscriber,
+                            reason=reason,
+                        )
                     )
-                )
             except DuplicateAggregate:
                 pass  # another delivery of the event followed them first
             known.add(subscriber)
@@ -104,6 +117,30 @@ def _lets_in(
     return subscription.level is NotificationLevel.ALL or who in mentioned
 
 
+def _taken_back(repository: IRepository, event: MessageEvent) -> bool:
+    """Whether the message `event` is about was deleted or erased after it — one read of the
+    message's later events, by the `(entity_id, id)` index."""
+    later: Any = repository.search(
+        type(event),
+        Criteria(
+            selection=All(
+                all=[
+                    Condition(field="entity_id", value=event.entity_id),
+                    Condition(field="id", operator=Operator.GT, value=event.id),
+                    Condition(
+                        field="change",
+                        operator=Operator.IN,
+                        value=[MessageChange.DELETED, MessageChange.REDACTED],
+                    ),
+                ]
+            ),
+            pagination=Pagination(limit=1),
+            count=CountMode.NONE,
+        ),
+    ).items
+    return bool(later)
+
+
 def _notification(
     repository: IRepository,
     notification_class: type[Notification],
@@ -126,7 +163,8 @@ def _notification(
         excerpt=excerpt,
     )
     try:
-        repository.save(notification)
+        with apart(repository):
+            repository.save(notification)
     except DuplicateAggregate:
         return None
     return notification
@@ -197,7 +235,8 @@ def _queued(
                 message_id=event.entity_id,
             )
             try:
-                repository.save(delivery)
+                with apart(repository):
+                    repository.save(delivery)
             except DuplicateAggregate:
                 continue  # another delivery of the event queued it first
         if delivery.status is DeliveryStatus.QUEUED:
@@ -221,10 +260,12 @@ def notify(
 ) -> tuple[list[Notification], list[Queued]]:
     """The notifications `event` makes, and the deliveries still to send once they committed.
 
+    0. A message deleted or erased since — a redelivery after it — tells nobody: what it said
+       never goes out.
     1. A post makes its author a follower (`AUTHOR`) and the people it names (`mentioned`)
        followers too (`MENTIONED`), unless they already follow it, whatever their level — in
-       a record's conversation: a chat's followers are its members, and naming somebody who
-       is not one never lets them in.
+       a record's conversation: a chat's followers are its members (and who left it), and
+       naming somebody who is not one never lets them in.
     2. Who is told: each follower but the one who did it, whose level lets it in
        (`NotificationLevel`) — and, for a reply in a thread, only the thread's `participants`
        and whoever it names —, and whom `receives` lets in.
@@ -241,10 +282,12 @@ def notify(
             Criteria(selection=Condition(field="event_id", value=event.id)),
         )
     }
+    if _taken_back(repository, event):
+        return [], []
     following = list(
         repository.fetch_all(subscription_class, Criteria(selection=_about(event)))
     )
-    a_chat = any(one.reason is SubscriptionReason.MEMBER for one in following)
+    a_chat = any(one.reason in CHAT_REASONS for one in following)
     if event.change == MessageChange.POSTED and not a_chat:
         _followed(
             repository,

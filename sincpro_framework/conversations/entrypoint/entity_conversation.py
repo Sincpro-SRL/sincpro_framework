@@ -410,9 +410,18 @@ class EntityConversation[T](EntityReads[T]):
 
     def may(self, action: MessageAction, message: Message | None, dto: Any) -> bool:
         """Whether this caller may do `action` — on `message`, or on the conversation when it
-        is none (`POST`, `POST_INTERNAL`, `READ_INTERNAL`). Everybody who reads the record may
-        do everything but change what another said: editing, deleting, restoring and redacting
-        are the author's, unless the project says otherwise."""
+        is none (`POST`, `POST_INTERNAL`, `READ_INTERNAL`, `RECEIVE`). Everybody who reads the
+        record may do everything but change what another said: editing, deleting, restoring and
+        redacting are the author's. Nobody brings a message a channel received (`RECEIVE`): it
+        is signed by whoever the call says, so the project grants it to its webhook alone —
+
+            def may(self, action, message, dto) -> bool:
+                if action is MessageAction.RECEIVE:
+                    return self.viewer() == "whatsapp-webhook"
+                return super().may(action, message, dto)
+        """
+        if action is MessageAction.RECEIVE:
+            return False
         if action in (
             MessageAction.EDIT,
             MessageAction.DELETE,
@@ -713,7 +722,7 @@ class EntityConversation[T](EntityReads[T]):
 
     def receive_message(self, dto: Any) -> Any:
         """A message a channel brought, taken once; the files it brought discarded when it was
-        brought before, or not stored."""
+        not stored — or, brought before, the ones the stored message does not hold."""
         _, subject, _ = self.about(dto)
         if not self.may(MessageAction.RECEIVE, None, dto):
             raise exceptions.MessageRefused(
@@ -742,7 +751,8 @@ class EntityConversation[T](EntityReads[T]):
             self.discard_attachments(files, dto)
             raise
         if not now:
-            self.discard_attachments(files, dto)
+            kept = {one.key for one in message.files}
+            self.discard_attachments([one for one in files if one.key not in kept], dto)
             return self.answered(dto, message)
         self.told(subject)
         return self.answered(dto, message)

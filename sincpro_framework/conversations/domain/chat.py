@@ -14,6 +14,7 @@ Slack's and Discuss's are.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from urllib.parse import quote, unquote
 
 from sincpro_framework.conversations.domain.subscription import NotificationLevel
 from sincpro_framework.ddd.entity.entity import Entity
@@ -75,14 +76,16 @@ class Chat(ArchivableMixin, Entity):
 
     @staticmethod
     def key_of(people: list[str]) -> str:
-        """The `direct_key` of two people, whatever their order.
+        """The `direct_key` of two people, whatever their order — each person's id encoded, so
+        an id that holds the separator never makes the key of another pair.
 
-        Chat.key_of(["luis", "ana"])   ->  "ana|luis"
+        Chat.key_of(["luis", "ana"])     ->  "ana|luis"
+        Chat.key_of(["a|b", "c"])        ->  "a%7Cb|c"      never the key of ["a", "b|c"]
         """
-        return DIRECT_SEPARATOR.join(sorted(people))
+        return DIRECT_SEPARATOR.join(sorted(quote(one, safe="") for one in people))
 
     def people(self) -> list[str]:
         """The two people of a direct chat, read off its key — none for another kind."""
         if self.kind is not ChatKind.DIRECT or not self.direct_key:
             return []
-        return self.direct_key.split(DIRECT_SEPARATOR)
+        return [unquote(one) for one in self.direct_key.split(DIRECT_SEPARATOR)]

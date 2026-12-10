@@ -281,10 +281,13 @@ class Context(dict[Any, Any]):
             return given
         for node in self._node.chain():
             own = node.values.current
-            named = (own.get(StoreSection) or {}).get(section)
+            sections = own.get(StoreSection)
+            named = sections.get(section) if isinstance(sections, Mapping) else None
             if isinstance(named, ContextStore):
                 return named
             found = own.get(ContextStore)
+            if found is REMOVED:
+                return None  # a scope that hid what it inherited (`clear`, `replace`)
             if isinstance(found, ContextStore):
                 return found
         return None

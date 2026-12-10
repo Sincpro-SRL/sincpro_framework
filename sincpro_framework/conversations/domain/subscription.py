@@ -35,6 +35,9 @@ class SubscriptionReason(StrEnum):
     """They chose to follow it."""
     MEMBER = "member"
     """They are a member of the chat — a direct message, a group, a channel."""
+    LEFT = "left"
+    """They were a member of the chat and left it: told nothing, listed nowhere; joining again
+    makes them a member."""
 
 
 class NotificationLevel(StrEnum):
