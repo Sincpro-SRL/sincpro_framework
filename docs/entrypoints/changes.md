@@ -147,21 +147,25 @@ Two jobs, two places, both named where the context is saved:
 
 ```python
 from sincpro_framework.context import KeyValueContexts
-from sincpro_framework.data_layer.store import InMemoryChannel, InMemoryKeyValue
+from sincpro_framework.data_layer.store import InMemoryNoticeChannel, InMemoryKeyValue
 
-# store_context_in(KeyValueContexts(RedisKeyValue(redis)), notices=RedisChannel(redis))
-# billing.store_context_in(own_store, notices=PostgresChannel(database))
-channel = InMemoryChannel()
+# store_context_in(KeyValueContexts(RedisKeyValue(redis)), notices=RedisNoticeChannel(redis))
+# billing.store_context_in(own_store, notices=PostgresNoticeChannel(database))
+channel = InMemoryNoticeChannel()
 billing.store_context_in(KeyValueContexts(InMemoryKeyValue()), notices=channel)
 with billing.context({}):
     assert use_context().notices().channel is channel
 ```
 
+Name it once for the deployment with the process's `store_context_in(store, notices=…)`; a bounded
+context that keeps its context in a store of its own names its own beside it
+(`billing.store_context_in(own_store, notices=…)`). A context's own wins over the process's.
+
 | Channel | A notice reaches a waiting stream | Costs | Extra |
 |---|---|---|---|
 | none named: this process's memory | at once in this process; another replica within a second, by reading the positions again (said once in the log) | one read per stream per second | — |
-| `RedisChannel(client)` | at once, every replica | one `PUBLISH` per notice, one subscription per process | `[redis]` |
-| `PostgresChannel(database)` | at once, every replica | one `pg_notify` per notice, one `LISTEN` connection per process | `[sqlalchemy]`, psycopg 3 |
+| `RedisNoticeChannel(client)` | at once, every replica | one `PUBLISH` per notice, one subscription per process | `[redis]` |
+| `PostgresNoticeChannel(database)` | at once, every replica | one `pg_notify` per notice, one `LISTEN` connection per process | `[sqlalchemy]`, psycopg 3 |
 
 When the channel is down, nothing is lost: the positions are read again every second. A stream
 reads its topics' positions in one call per second, whatever their number. A channel of the

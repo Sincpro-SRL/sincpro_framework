@@ -125,6 +125,7 @@ class ConversationEvents(Feature):
 
     subscription_class: ClassVar[type[Subscription]] = Subscription
     notification_class: ClassVar[type[Notification]] = Notification
+
     summary_class: ClassVar[type[ConversationSummary] | None] = None
     """The summary kept per record (`ConversationSummary`, mapped by the context) — none kept
     unless the class names it."""
@@ -201,6 +202,20 @@ class NotificationInbox(Feature):
     """The caller's notifications: `Inbox` reads them, `MarkNotificationsRead` marks them."""
 
     notification_class: ClassVar[type[Notification]] = Notification
+
+    @classmethod
+    def resource_route(cls, dto: type) -> str | None:
+        """Where the inbox is served under its base (`@rest.resource("/inbox")`): read at the
+        base, marked read beneath it.
+
+            resource_route(QueryMyInbox)                ->  "GET "
+            resource_route(CommandReadMyNotifications)  ->  "PUT /read"
+        """
+        if issubclass(dto, Inbox):
+            return "GET "
+        if issubclass(dto, MarkNotificationsRead):
+            return "PUT /read"
+        return None
 
     def recipient(self) -> str:
         """Whose inbox: the context's user — refused without one."""

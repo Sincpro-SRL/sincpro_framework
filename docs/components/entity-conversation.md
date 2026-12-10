@@ -12,6 +12,16 @@ A message class (its event says what subscribers hear), the DTOs, the Feature, a
 `ConversationEvents` for followers and notifications:
 
 ```python
+from sincpro_framework.conversations import (
+    ConversationEvents,
+    EntityConversation,
+    Message,
+    MessageEvent,
+)
+from sincpro_framework.ddd.events import DeliverableEventMixin
+from sincpro_framework.entrypoints import rest
+
+
 @dataclass(kw_only=True)
 class SalesMessageEvent(DeliverableEventMixin, MessageEvent):
     name = "sales.message.v1"
@@ -33,7 +43,9 @@ class SalesConversationEvents(ConversationEvents):
 ```
 
 The message tables are one for the deployment: `map_aggregates(registry, {Message: t,
-SalesMessage: t})`.
+SalesMessage: t})`, one `map_events(registry, MessageEvent, events)` for every context's event.
+The context's repository publishes on commit — `Repository(database,
+publish_on_commit=PublishOnCommit(publisher))` — to a publisher whose subscriber is the bus.
 
 ## 3. What it gets
 

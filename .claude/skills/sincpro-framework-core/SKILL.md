@@ -276,7 +276,7 @@ is stored in the context store when it changed, and `start`, `read`, `heartbeat`
 are methods of the base `Interaction`, answered for a class that does not write them, each with a
 DTO named after it (`BuyTicket.Start()`); a `start` with its own `id` opens or joins it (a shared name like
 `dues-2026-12`; `OnExpired.RESTART` reopens an expired one). Every call answers
-`{id, version, state, result, released, expires_at, allowed}` typed per method
+`{id, version, topic, state, result, released, expires_at, allowed}` typed per method
 (`BuyTicketValidateAnswer`); a client sends back the last `version` (`Concurrency.VERSIONED`, the
 default), none (`Concurrency.LATEST`), or an older one whose fields were not changed since
 (`Concurrency.MERGE`). Writes of one interaction run one at a time (`Turns.ONE_AT_A_TIME`,

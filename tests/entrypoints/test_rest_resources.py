@@ -283,3 +283,47 @@ def test_a_component_on_derived_paths_is_named_and_one_on_a_resource_is_not():
 
     (problem,) = FastApiGateway([shop]).find_problems()
     assert problem.startswith("shop.Derived answers 2 operations on paths derived")
+
+
+def test_the_inbox_and_the_conversations_list_are_resources_of_the_caller():
+    from sincpro_framework.conversations import ConversationListing, NotificationInbox
+    from sincpro_framework.entrypoints import FastApiGateway
+    from tests.conversations.test_conversations_sql import (
+        CommandReadMyNotifications,
+        QueryMyConversations,
+        QueryMyInbox,
+    )
+
+    shop = UseFramework("shop", log_after_execution=False)
+
+    @shop.feature([QueryMyInbox, CommandReadMyNotifications])
+    @rest.resource("/inbox")
+    class MyInbox(NotificationInbox):
+        pass
+
+    @shop.feature([QueryMyConversations])
+    @rest.resource("/conversations")
+    class MyConversations(ConversationListing):
+        pass
+
+    assert _served(FastApiGateway([shop])) == [
+        ("GET", "/shop/conversations", "QueryMyConversations"),
+        ("GET", "/shop/inbox", "QueryMyInbox"),
+        ("PUT", "/shop/inbox/read", "CommandReadMyNotifications"),
+    ]
+
+
+def test_a_group_with_an_empty_prefix_serves_the_resource_at_its_base():
+    """`/pedidos/pedidos/{id}` is the context's prefix over the resource's base: an empty prefix
+    leaves the base alone."""
+    from sincpro_framework.entrypoints import FastApiGateway
+
+    pedidos = UseFramework("pedidos", log_after_execution=False)
+
+    @pedidos.feature([QueryOrderTimeline])
+    @rest.resource("/pedidos", segments={"messages": "mensajes"})
+    class Conversacion(EntityConversation[Order]):
+        pass
+
+    api = FastApiGateway([pedidos]).group(pedidos, prefix="", version="v1")
+    assert _served(api) == [("GET", "/v1/pedidos/{id}/mensajes", "QueryOrderTimeline")]

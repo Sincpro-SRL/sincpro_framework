@@ -47,8 +47,8 @@ def store_context_in(
     leases, circuits. A bounded context that set its own (`bus.store_context_in(...)`) saves
     everything of its own there instead; its executions are shared only through that one.
 
-    `notices` is the channel a change notice wakes the waiting with — `RedisChannel`,
-    `PostgresChannel` —, what makes a write on one replica heard at once by a screen on another.
+    `notices` is the channel a change notice wakes the waiting with — `RedisNoticeChannel`,
+    `PostgresNoticeChannel` —, what makes a write on one replica heard at once by a screen on another.
     Without one, this process's memory: other replicas read the positions every second.
     """
     contexts = store if isinstance(store, ContextStore) else KeyValueContexts(store)

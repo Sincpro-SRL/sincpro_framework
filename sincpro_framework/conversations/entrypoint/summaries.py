@@ -83,6 +83,12 @@ class ConversationListing(Feature):
     subscription_class: ClassVar[type[Subscription]] = Subscription
     marker_class: ClassVar[type[ReadMarker]] = ReadMarker
 
+    @classmethod
+    def resource_route(cls, dto: type) -> str | None:
+        """The caller's conversations, read at the resource's base
+        (`@rest.resource("/conversations")` -> `GET /conversations`)."""
+        return "GET " if issubclass(dto, ConversationList) else None
+
     def person(self) -> str:
         """Whose list: the context's user — refused without one."""
         user = self.context.get(ContextKey.USER_ID)

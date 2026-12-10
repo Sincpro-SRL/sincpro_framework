@@ -7,30 +7,39 @@
 
 ```python
 from dataclasses import dataclass
+
 from sincpro_framework.conversations import Message, MessageEvent
 from sincpro_framework.conversations.adapters.tables import message_event_table, message_table
+from sincpro_framework.data_layer.orm import map_aggregates, map_events
+from sincpro_framework.ddd.events import DeliverableEventMixin
 
 
 @dataclass(kw_only=True)
-class SalesMessageEvent(MessageEvent):
-    name = "sales.message"
+class SalesMessageEvent(DeliverableEventMixin, MessageEvent):   # deliverable: published on commit
+    name = "sales.message.v1"
 
 
 @dataclass(kw_only=True)
 class SalesMessage(Message):
     event_class = SalesMessageEvent
-    priority: str = ""          # the context's own field — a column of its table
 
 
-map_aggregates(registry, {SalesMessage: message_table("sales_messages", metadata,
-                                                     Column("priority", Text, default=""))})
-map_events(registry, SalesMessageEvent, message_event_table("sales_message_events", metadata))
+# ONE pair of tables for the deployment: every context's class on the same table
+messages = message_table("messages", metadata)                  # + Column(...) for a context's own field
+map_aggregates(registry, {Message: messages, SalesMessage: messages, BillingMessage: messages})
+map_events(registry, MessageEvent, message_event_table("message_events", metadata))
 ```
 
-- One shared pair: map `Message` and `MessageEvent` themselves. One pair per context: map the
-  subclasses. Never both — a mapped class's subclass is mapped as its extension.
+- Each row stores its class (`extension_type`): `SalesMessage`'s conversation reads only sales
+  messages; a read of `Message` answers every context's. A context on its own database keeps
+  its own pair.
+- One `map_events(registry, MessageEvent, …)` holds every context's event subclass, told apart by
+  `name` — no mapping per event class.
+- The conversation reads and writes through the dependency named `repository` (the record too).
 - A message is never stored in the record's event table, and posting never saves the record.
 - Every change is one `MessageEvent` with `change: MessageChange` — filter on that column.
+- Moving existing rows: `conversations.adapters.one_table.fold_messages` / `type_messages` in a
+  migration step.
 
 ## 2. The Feature
 
@@ -61,7 +70,9 @@ class OrderConversation(EntityConversation[Order]):
 ```
 
 The message class is what `MessageAnswer[...]` names; the record's event class is what
-`ResponseTimeline[..., E]` names. Nothing else is declared.
+`ResponseTimeline[..., E]` names — `ResponseTimeline[SalesMessage, None]` for a record with no
+events. Imports: `from sincpro_framework.conversations import EntityConversation, PostMessage,
+Timeline, …, ConversationEvents, NotificationInbox, ConversationListing`.
 
 | Override | Default |
 |---|---|
@@ -89,7 +100,8 @@ The message class is what `MessageAnswer[...]` names; the record's event class i
   contract as `maxLength`/`maxItems` on `PostMessage`/`EditMessage`.
 - Refusals are told in the caller's language (`lang` / `Accept-Language`; en, es).
 - `conversations.find_problems(bus)`: default `may` (notes open to every reader), no
-  `ConversationEvents`, a kept class the repository does not read.
+  `ConversationEvents`, a message class whose events nobody hears (`event_class` left as
+  `MessageEvent`), a message event that is not deliverable, a class the repository does not map.
 - A message event's `partition_key()` is its conversation: Kafka's key (`keyed_by_partition`)
   and a FIFO queue's group keep a record's messages in order.
 - REST: `@rest.resource("/orders")` on the conversation → `GET`/`POST /orders/{id}/messages`,
@@ -119,7 +131,12 @@ class SalesConversationEvents(ConversationEvents):
         return [(self.email, email_of(subscription.subscriber))]
 
 
+class ResponseMyInbox(ResponseInbox[Notification]): pass
+class QueryMyInbox(Inbox[ResponseMyInbox]): pass
+class CommandReadMyNotifications(MarkNotificationsRead[ResponseNotificationsRead]): pass
+
 @sales.feature([QueryMyInbox, CommandReadMyNotifications])
+@rest.resource("/inbox")                       # GET /inbox · PUT /inbox/read
 class MyInbox(NotificationInbox): pass
 
 
@@ -127,15 +144,17 @@ class ResponseMyConversations(ResponseConversations[ConversationSummary]): pass
 class QueryMyConversations(ConversationList[ResponseMyConversations]): pass
 
 @sales.feature([QueryMyConversations])
+@rest.resource("/conversations")               # GET /conversations
 class MyConversations(ConversationListing): pass
 ```
 
 - A bus takes one Feature per event: `ConversationEvents` is the only subscriber of the message
   event, and does followers, notifications, channels and summaries.
 
-- Map `Subscription`, `Notification`, `ReadMarker` with `subscription_table`,
-  `notification_table`, `read_marker_table` (or subclasses named by `subscription_class` /
-  `notification_class`).
+- Map `Subscription`, `Notification`, `ReadMarker` (and `ConversationSummary`) with
+  `subscription_table`, `notification_table`, `read_marker_table`, `summary_table` — one of each
+  for the deployment, as the messages: `map_aggregates(registry, {Subscription:
+  subscription_table("subscriptions", metadata), Notification: notification_table(...), …})`.
 - A post makes its author a follower, and the people it mentions (`mentioned(event)`: the
   mentions of a `User` entity by default); every follower but the actor, not muted, that `receives`
   it gets a `Notification` and is sent through `channels_for`. A channel that raises is a
@@ -143,7 +162,10 @@ class MyConversations(ConversationListing): pass
 - `Channel.send(OutboundMessage) -> Delivery` is the port for email, WhatsApp (templates as a
   `TemplateBlock`), SMS, push or a prompt. `adapters.in_memory_channel.InMemoryChannel` keeps
   what it sends, for tests.
-- Run it after the commit (`publish_on_commit`): telling people never slows nor refuses a post.
+- Run it after the commit: the context's repository publishes deliverable events once committed
+  — `Repository(database, publish_on_commit=PublishOnCommit(publisher))`, every deliverable event;
+  `entities=` / `when=` only narrow — to a publisher whose subscriber is the bus (in process, a
+  `SyncQueue`). Telling people never slows nor refuses a post.
   For a broker the message event is deliverable with a versioned name —
   `class SalesMessageEvent(DeliverableEventMixin, MessageEvent): name = "sales.message.v1"` —
   and a cron calls `PublishOnCommit(...).redeliver(repository, SalesMessageEvent)` for what a

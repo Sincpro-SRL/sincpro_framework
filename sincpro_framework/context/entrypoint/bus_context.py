@@ -228,8 +228,8 @@ class BusContextMixin:
         levels are the process's (`store_context_in(...)`), never a bounded context's: a
         context with a Redis of its own keeps everything of its own there and nothing else.
 
-        `notices` is the channel its change notices wake the waiting with (`RedisChannel`,
-        `PostgresChannel`) — else the process's (`store_context_in(..., notices=)`), else this
+        `notices` is the channel its change notices wake the waiting with (`RedisNoticeChannel`,
+        `PostgresNoticeChannel`) — else the process's (`store_context_in(..., notices=)`), else this
         process's memory.
         """
         if not (isinstance(self._published, SharedValues) and self._published.store is store):

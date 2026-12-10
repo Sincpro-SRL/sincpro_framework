@@ -21,14 +21,16 @@ class BuyTicket(Interaction[PurchaseState]):
 ## 3. What it gets
 
 The methods it marks, and the base's — `start`, `read`, `list`, `heartbeat`, `presence` (and
-`history` with `history = N`) — each a DTO named after the class (`BuyTicket.Read`). Every answer
-is the envelope `{id, version, topic, state, result, released, allowed}`.
+`history` with `history = N`) — each a DTO named after the class: `BuyTicket.Read` is the class
+`BuyTicketRead`. Every answer is the envelope
+`{id, version, topic, state, result, released, expires_at, allowed}`.
 
 ## 4. Its REST resource
 
 `POST /purchases` (start), `GET /purchases` (list), `GET /purchases/{id}` (read),
-`POST /purchases/{id}/validate` (a write), `GET /purchases/{id}/<read>`, `POST …/release`,
-`PUT`/`GET …/presence`.
+`POST /purchases/{id}/validate` (a write), `GET /purchases/{id}/<read>`, `POST …/release` (when
+the class writes `release`), `GET …/history` (with `history = N`), `PUT`/`GET …/presence`. Every
+fixed segment in the project's language with `segments=` (`{"presence": "presencia"}`).
 
 ## 5. Its events and notices
 

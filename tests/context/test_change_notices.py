@@ -17,18 +17,18 @@ from sincpro_framework.context import KeyValueContexts, use_context
 from sincpro_framework.data_layer.orm import (
     Database,
     DatabaseKeyValue,
-    PostgresChannel,
+    PostgresNoticeChannel,
     template_table,
 )
 from sincpro_framework.data_layer.store import (
     ChangeNotice,
     ChangeNotices,
-    InMemoryChannel,
     InMemoryKeyValue,
+    InMemoryNoticeChannel,
     KeyValueStore,
     NoticeChannel,
-    RedisChannel,
     RedisKeyValue,
+    RedisNoticeChannel,
     watch_notices,
 )
 from sincpro_framework.interactions import Interaction, InteractionCommand
@@ -61,7 +61,7 @@ async def _first_move(
 
 
 def test_a_notice_is_saved_and_read_by_topic():
-    notices = ChangeNotices(InMemoryKeyValue(), InMemoryChannel())
+    notices = ChangeNotices(InMemoryKeyValue(), InMemoryNoticeChannel())
 
     notices.notify(TOPIC, "1765300000123")
 
@@ -79,12 +79,12 @@ def test_the_context_saves_notices_where_it_saves_everything_else():
     with bus.context({}):
         use_context().notices().notify(TOPIC, "7")
 
-    assert ChangeNotices(store, InMemoryChannel()).positions([TOPIC])[0].position == "7"
+    assert ChangeNotices(store, InMemoryNoticeChannel()).positions([TOPIC])[0].position == "7"
 
 
 def test_the_channel_is_named_where_the_context_is_saved():
     """The bus's channel, else the process's, else this process's memory."""
-    channel = InMemoryChannel()
+    channel = InMemoryNoticeChannel()
     bus = UseFramework("sales", log_after_execution=False)
     bus.store_context_in(KeyValueContexts(InMemoryKeyValue()), notices=channel)
 
@@ -95,24 +95,26 @@ def test_the_channel_is_named_where_the_context_is_saved():
 def _redis_channels() -> tuple[NoticeChannel, NoticeChannel]:
     server = fakeredis.FakeServer()
     return (
-        RedisChannel(fakeredis.FakeRedis(server=server), prefix="shop:"),
-        RedisChannel(fakeredis.FakeRedis(server=server), prefix="shop:"),
+        RedisNoticeChannel(fakeredis.FakeRedis(server=server), prefix="shop:"),
+        RedisNoticeChannel(fakeredis.FakeRedis(server=server), prefix="shop:"),
     )
 
 
 def _postgres_channels() -> tuple[NoticeChannel, NoticeChannel]:
     if not POSTGRES_URL:
         pytest.skip("SINCPRO_POSTGRES_URL is not set")
-    return PostgresChannel(Database(POSTGRES_URL)), PostgresChannel(Database(POSTGRES_URL))
+    return PostgresNoticeChannel(Database(POSTGRES_URL)), PostgresNoticeChannel(
+        Database(POSTGRES_URL)
+    )
 
 
 class TestInMemoryChannel(NoticeChannelContract):
     def make_channels(self):
-        channel = InMemoryChannel()
+        channel = InMemoryNoticeChannel()
         return channel, channel
 
 
-class TestRedisChannel(NoticeChannelContract):
+class TestRedisNoticeChannel(NoticeChannelContract):
     def make_channels(self):
         return _redis_channels()
 
@@ -124,12 +126,12 @@ class TestPostgresChannel(NoticeChannelContract):
 
 def test_a_postgres_channel_is_refused_on_another_engine(tmp_path):
     with pytest.raises(Exception, match="needs Postgres"):
-        PostgresChannel(Database(f"sqlite:///{tmp_path / 'x.db'}"))
+        PostgresNoticeChannel(Database(f"sqlite:///{tmp_path / 'x.db'}"))
 
 
 @pytest.mark.parametrize(
     "channels",
-    [lambda: (InMemoryChannel(),) * 2, _redis_channels, _postgres_channels],
+    [lambda: (InMemoryNoticeChannel(),) * 2, _redis_channels, _postgres_channels],
     ids=["memory", "redis", "postgres"],
 )
 def test_a_channel_wakes_the_wait_at_once(channels):
@@ -160,8 +162,8 @@ def test_with_no_channel_reaching_it_a_replica_reads_the_positions_again(tmp_pat
 
     moved, heard_in = asyncio.run(
         _first_move(
-            ChangeNotices(store, InMemoryChannel(), every=timedelta(milliseconds=50)),
-            ChangeNotices(store, InMemoryChannel()),
+            ChangeNotices(store, InMemoryNoticeChannel(), every=timedelta(milliseconds=50)),
+            ChangeNotices(store, InMemoryNoticeChannel()),
             after=0.1,
         )
     )

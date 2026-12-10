@@ -46,7 +46,7 @@ page per component, each in the same eight parts.
 |---|---|---|---|---|
 | `@bus.feature(Dto)` / `@bus.feature([…])` | a `Feature`, a component | the handler of each DTO on the bus | nothing | `bus.handlers()` |
 | `@bus.app_service(Dto)` | an `ApplicationService`, a `Pipeline` | the same, in the application layer | nothing | `bus.handlers()` |
-| `@bus.interaction` | an `Interaction` | every operation of the class: its methods and the base's | one DTO per base operation, named after the class (`BuyTicketRead`) | `BuyTicket.declaration` |
+| `@bus.interaction` | an `Interaction` | every operation of the class: its methods and the base's | one DTO per base operation, named after the class (`BuyTicket.Read`, the class `BuyTicketRead`) | `BuyTicket.declaration` |
 | `@rest.resource("/orders")` | a component | the base its operations are served under | each operation's verb and path from its role | `routes`, OpenAPI, the contract |
 | `@rest.get/post/put/patch/delete(path)` | a handler or a DTO | that route — on a DTO it wins over its handler's | `status` 204 for an answer of `None` | `routes` |
 | `@rest()` | a Feature of one DTO | a route | `POST /<dto-name>`, `GET` for a `ReadOnly` | `routes` |
