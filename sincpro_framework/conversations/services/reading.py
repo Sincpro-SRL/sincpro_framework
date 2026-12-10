@@ -1,5 +1,5 @@
-"""How far a person read: a record's conversation up to one message (`ReadMarker`), and the
-notifications they were told."""
+"""How far a person read: a conversation up to one message (`ReadMarker`) — its notifications
+with it —, and the notifications they were told."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -18,17 +18,44 @@ from sincpro_framework.ddd.criteria import (
     Sort,
 )
 from sincpro_framework.ddd.criteria.domain.pagination import CursorKeys
+from sincpro_framework.ddd.repositories.capabilities import WritesInBulk
+
+
+def _read_now(
+    repository: IRepository, notification_class: type[Notification], parts: list[Expression]
+) -> int:
+    """The unread notifications `parts` select, read now — in one statement where the store
+    writes in bulk, one by one otherwise —, and how many."""
+    selection = All(
+        all=[*parts, Condition(field="read_at", operator=Operator.IS_NULL, value=True)]
+    )
+    now = datetime.now(UTC)
+    if isinstance(repository, WritesInBulk):
+        return repository.update_all(
+            notification_class, Criteria(selection=selection), {"read_at": now}
+        )
+    changed = 0
+    for notification in repository.fetch_all(
+        notification_class, Criteria(selection=selection)
+    ):
+        notification.read_at = now
+        repository.save(notification)
+        changed += 1
+    return changed
 
 
 def mark_read(
     repository: IRepository,
     marker_class: type[ReadMarker],
+    notification_class: type[Notification],
     subject: tuple[str, str],
     reader: str,
     last_read: str,
 ) -> ReadMarker:
-    """`reader` read the record's conversation up to the message `last_read` — never back: a
-    marker only moves forward, as two devices read at their own pace."""
+    """`reader` read the conversation up to the message `last_read` — never back: a marker
+    only moves forward, as two devices read at their own pace. Their unread notifications of
+    the conversation up to that message — a handful, read and compared by their message's id,
+    a UUID v7 — are read too: the badge clears with the conversation."""
     found: Any = repository.fetch_all(
         marker_class,
         Criteria(
@@ -49,6 +76,26 @@ def mark_read(
     if last_read > marker.last_read:
         marker.last_read = last_read
         repository.save(marker)
+    mine: list[Expression] = [
+        Condition(field="recipient", value=reader),
+        Condition(field="subject_type", value=subject[0]),
+        Condition(field="subject_id", value=subject[1]),
+        Condition(field="read_at", operator=Operator.IS_NULL, value=True),
+    ]
+    seen = [
+        one.id
+        for one in repository.fetch_all(notification_class, Criteria(selection=All(all=mine)))
+        if one.message_id <= marker.last_read
+    ]
+    if seen:
+        _read_now(
+            repository,
+            notification_class,
+            [
+                Condition(field="recipient", value=reader),
+                Condition(field="id", operator=Operator.IN, value=seen),
+            ],
+        )
     return marker
 
 
@@ -102,18 +149,7 @@ def mark_notifications_read(
 ) -> int:
     """`recipient`'s notifications `ids` read — every unread one when `ids` is empty —, and how
     many changed. Another person's id is not theirs to mark: it is skipped."""
-    parts: list[Expression] = [
-        Condition(field="recipient", value=recipient),
-        Condition(field="read_at", operator=Operator.IS_NULL, value=True),
-    ]
+    parts: list[Expression] = [Condition(field="recipient", value=recipient)]
     if ids:
         parts.append(Condition(field="id", operator=Operator.IN, value=ids))
-    now = datetime.now(UTC)
-    changed = 0
-    for notification in repository.fetch_all(
-        notification_class, Criteria(selection=All(all=parts))
-    ):
-        notification.read_at = now
-        repository.save(notification)
-        changed += 1
-    return changed
+    return _read_now(repository, notification_class, parts)

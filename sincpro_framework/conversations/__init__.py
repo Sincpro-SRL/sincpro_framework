@@ -41,7 +41,12 @@ whole application, or one per context. The record is never written when somebody
     entrypoint/   the DTO bases, `EntityConversation`, and the event-driven Features
 """
 
-from sincpro_framework.conversations.domain.channels import Channel, Delivery, OutboundMessage
+from sincpro_framework.conversations.domain.channels import (
+    Channel,
+    Delivery,
+    OutboundMessage,
+    Receipt,
+)
 from sincpro_framework.conversations.domain.exceptions import MessageNotFound, MessageRefused
 from sincpro_framework.conversations.domain.message import (
     APP,
@@ -56,11 +61,19 @@ from sincpro_framework.conversations.domain.message import (
 )
 from sincpro_framework.conversations.domain.subscription import (
     Notification,
+    NotificationLevel,
     ReadMarker,
     Subscription,
     SubscriptionReason,
 )
 from sincpro_framework.conversations.domain.summary import ConversationSummary
+from sincpro_framework.conversations.entrypoint.deliveries import (
+    ChannelDeliveries,
+    RecordDelivery,
+    ResendDeliveries,
+    ResponseDeliveries,
+    ResponseDelivery,
+)
 from sincpro_framework.conversations.entrypoint.entity_conversation import (
     ChangeMessage,
     ConversationRole,
@@ -99,6 +112,7 @@ __all__ = [
     "APP",
     "ChangeMessage",
     "Channel",
+    "ChannelDeliveries",
     "ConversationEvents",
     "ConversationItem",
     "ConversationList",
@@ -124,13 +138,19 @@ __all__ = [
     "MessageRevisions",
     "Notification",
     "NotificationInbox",
+    "NotificationLevel",
     "OutboundMessage",
     "PostMessage",
     "Quote",
     "Reaction",
     "ReactToMessage",
     "ReadMarker",
+    "Receipt",
+    "RecordDelivery",
+    "ResendDeliveries",
     "ResponseConversations",
+    "ResponseDeliveries",
+    "ResponseDelivery",
     "ResponseFollow",
     "ResponseInbox",
     "ResponseNotificationsRead",

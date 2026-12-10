@@ -5,26 +5,42 @@ each provider is an adapter the project brings, or installs ready.
     class WhatsAppChannel(Channel):
         name = "whatsapp"
 
-        def send(self, outbound: OutboundMessage) -> Delivery:
+        def send(self, outbound: OutboundMessage) -> Receipt:
             sent = self.client.messages.create(to=outbound.address, body=outbound.body)
-            return Delivery(channel=self.name, external_id=sent.sid, status=DeliveryStatus.SENT)
+            return Receipt(status=DeliveryStatus.SENT, external_id=sent.sid)
 
 What it sends is what any message says (`MessageContent`): a text in a format, files, and cards —
-a WhatsApp template is a `TemplateBlock`, a prompt's context a `RecordBlock`. What a provider
-answers later — delivered, read, failed — comes back as `Message.delivered(status)`, one more
-event of the message.
+a WhatsApp template is a `TemplateBlock`, a prompt's context a `RecordBlock`.
+
+**Each send is a row.** A notification told through a channel is one `Delivery`: queued when the
+notification is written, sent once its write committed, and moved forward by what the provider
+answers (`Receipt`) — at once, and later through its webhooks (`RecordDelivery`), found by the
+provider's id. Nothing is sent before it is stored, nothing stored is lost to a crash: what stayed
+queued is sent again (`ResendDeliveries`). `OutboundMessage.key` is the delivery's id — the
+idempotency key a provider that takes one dedupes a retried send by.
 """
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from pydantic import Field
 
 from sincpro_framework.conversations.domain.message import DeliveryStatus
+from sincpro_framework.ddd.entity.entity import Entity
 from sincpro_framework.ddd.stored_file import StoredFile
 from sincpro_framework.messages.blocks import Block
 from sincpro_framework.messages.content import BodyFormat
 from sincpro_framework.sincpro_abstractions import DataTransferObject
+
+PROGRESS = (
+    DeliveryStatus.QUEUED,
+    DeliveryStatus.SENT,
+    DeliveryStatus.DELIVERED,
+    DeliveryStatus.READ,
+)
+"""How far a delivery goes, in order: a receipt never moves it back — a `delivered` that
+arrives after a `read` changes nothing."""
 
 
 class OutboundMessage(DataTransferObject):
@@ -36,19 +52,23 @@ class OutboundMessage(DataTransferObject):
     """The person, as the application names them — their user id."""
     address: str = ""
     """Where the channel reaches them, as the project resolved it."""
+    key: str = ""
+    """The delivery's id: the same for every attempt — what a provider dedupes a retry by."""
     subject_type: str = ""
     subject_id: str = ""
     message_id: str = ""
+    thread_id: str = ""
+    """The thread it was said in — empty for the conversation's main timeline."""
     body: str = ""
     format: BodyFormat = BodyFormat.TEXT
     files: list[StoredFile] = Field(default_factory=list)
     blocks: list[Block] = Field(default_factory=list)
 
 
-class Delivery(DataTransferObject):
-    """What a channel answered for one outbound message."""
+class Receipt(DataTransferObject):
+    """What a provider said of one delivery: when it took it (`Channel.send`), and each time it
+    tells later — delivered, read, failed."""
 
-    channel: str
     status: DeliveryStatus
     external_id: str = ""
     """The provider's id of what it sent — what its later callbacks name."""
@@ -56,13 +76,73 @@ class Delivery(DataTransferObject):
     """Why it failed, as the provider said it."""
 
 
+@dataclass(kw_only=True)
+class Delivery(Entity):
+    """One notification through one channel: who it is for and where, how far it went
+    (`status`), the provider's id (`external_id`) and how many times it was handed over."""
+
+    notification_id: str = field(
+        default="", metadata={"label": {"default": "Notification", "es": "Notificación"}}
+    )
+    recipient: str = field(
+        default="", metadata={"label": {"default": "Recipient", "es": "Destinatario"}}
+    )
+    channel: str = field(
+        default="", metadata={"label": {"default": "Channel", "es": "Canal"}}
+    )
+    address: str = field(
+        default="", metadata={"label": {"default": "Address", "es": "Dirección"}}
+    )
+    subject_type: str = field(
+        default="", metadata={"label": {"default": "About", "es": "Sobre"}}
+    )
+    subject_id: str = field(
+        default="", metadata={"label": {"default": "Record", "es": "Registro"}}
+    )
+    message_id: str = field(
+        default="", metadata={"label": {"default": "Message", "es": "Mensaje"}}
+    )
+    status: DeliveryStatus = field(
+        default=DeliveryStatus.QUEUED,
+        metadata={"label": {"default": "Status", "es": "Estado"}},
+    )
+    external_id: str = field(
+        default="", metadata={"label": {"default": "Provider id", "es": "Id del proveedor"}}
+    )
+    detail: str = field(
+        default="", metadata={"label": {"default": "Detail", "es": "Detalle"}}
+    )
+    attempts: int = field(
+        default=0, metadata={"label": {"default": "Attempts", "es": "Intentos"}}
+    )
+
+    def received(self, receipt: Receipt) -> bool:
+        """What the provider said, taken — only forward (`PROGRESS`), a failure from anywhere
+        but a read message. Answers whether it changed.
+
+            queued  + Receipt(SENT, "wamid.1")   ->  True, sent as wamid.1
+            read    + Receipt(DELIVERED)         ->  False, it was read already
+            sent    + Receipt(FAILED, detail=…)  ->  True, failed
+        """
+        if receipt.status is DeliveryStatus.FAILED:
+            moved = self.status not in (DeliveryStatus.READ, DeliveryStatus.FAILED)
+        else:
+            moved = PROGRESS.index(receipt.status) > (
+                PROGRESS.index(self.status) if self.status in PROGRESS else -1
+            )
+        if moved:
+            self.status = receipt.status
+            self.detail = receipt.detail
+        self.external_id = self.external_id or receipt.external_id
+        return moved
+
+
 class Channel(ABC):
-    """One way out. `send` answers what the provider said, or a `Delivery` with
-    `DeliveryStatus.FAILED` — a channel that is down never fails the notification of the
-    others."""
+    """One way out. `send` answers what the provider said — a `Receipt`; a channel that raises
+    is a `FAILED` delivery, and never fails the deliveries of the others."""
 
     name: ClassVar[str] = ""
 
     @abstractmethod
-    def send(self, outbound: OutboundMessage) -> Delivery:
+    def send(self, outbound: OutboundMessage) -> Receipt:
         """Hand `outbound` to the provider."""

@@ -9,6 +9,7 @@ each.
 from typing import TYPE_CHECKING
 
 from sincpro_framework.conversations.domain.message import MessageEvent
+from sincpro_framework.conversations.entrypoint.deliveries import ChannelDeliveries
 from sincpro_framework.conversations.entrypoint.entity_conversation import (
     EntityConversation,
     ResponseTimeline,
@@ -31,7 +32,8 @@ if TYPE_CHECKING:
 
 def _stored(bus: "UseFramework") -> list[type]:
     """Every class the conversations of `bus` read and write in its repository: each timeline's
-    message class, and what the events, the inbox and the listing keep."""
+    message class, and what the events, the inbox, the listing and the deliveries keep — the
+    deliveries once a subscriber tells through a channel."""
     found: list[type] = []
     for dto, handler in bus.feature_handlers().items():
         held: list[type | None] = []
@@ -43,10 +45,14 @@ def _stored(bus: "UseFramework") -> list[type]:
                 handler.notification_class,
                 handler.summary_class,
             ]
+            if handler.channels_for is not ConversationEvents.channels_for:
+                held.append(handler.delivery_class)
         if issubclass(handler, NotificationInbox):
             held.append(handler.notification_class)
         if issubclass(handler, ConversationListing):
             held += [handler.summary_class, handler.subscription_class]
+        if issubclass(handler, ChannelDeliveries):
+            held.append(handler.delivery_class)
         found += [one for one in held if isinstance(one, type) and one not in found]
     return found
 

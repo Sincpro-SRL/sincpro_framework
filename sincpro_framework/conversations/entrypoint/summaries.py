@@ -19,7 +19,12 @@ from pydantic import Field
 
 from sincpro_framework.context import ContextKey
 from sincpro_framework.conversations.domain import exceptions
-from sincpro_framework.conversations.domain.subscription import ReadMarker, Subscription
+from sincpro_framework.conversations.domain.subscription import (
+    Notification,
+    NotificationLevel,
+    ReadMarker,
+    Subscription,
+)
 from sincpro_framework.conversations.domain.summary import ConversationSummary
 from sincpro_framework.conversations.services import summaries
 from sincpro_framework.ddd import IRepository
@@ -29,11 +34,14 @@ from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature, 
 
 class ConversationItem[S](DataTransferObject):
     """One conversation the caller follows: its summary, whether something in it is unread
-    for them, and whether they muted it."""
+    for them (its last message past their read marker), how many of their notifications in it
+    are unread — the badge: mentions, and every post where they are told all —, and how much
+    they are told (`NotificationLevel`)."""
 
     summary: S
     unread: bool = False
-    muted: bool = False
+    notified: int = 0
+    level: NotificationLevel = NotificationLevel.ALL
 
 
 class ResponseConversations[S](DataTransferObject):
@@ -82,6 +90,7 @@ class ConversationListing(Feature):
     summary_class: ClassVar[type[ConversationSummary]] = ConversationSummary
     subscription_class: ClassVar[type[Subscription]] = Subscription
     marker_class: ClassVar[type[ReadMarker]] = ReadMarker
+    notification_class: ClassVar[type[Notification]] = Notification
 
     @classmethod
     def resource_route(cls, dto: type) -> str | None:
@@ -115,6 +124,7 @@ class ConversationListing(Feature):
             type(self).summary_class,
             type(self).subscription_class,
             type(self).marker_class,
+            type(self).notification_class,
             self.person(),
             dto.awaiting_only,
             dto.cursor,
@@ -122,8 +132,13 @@ class ConversationListing(Feature):
         )
         return _response(dto)(
             conversations=[
-                {"summary": summary, "unread": unread, "muted": muted}
-                for summary, unread, muted in page
+                {
+                    "summary": one.summary,
+                    "unread": one.unread,
+                    "notified": one.notified,
+                    "level": one.level,
+                }
+                for one in page
             ],
             cursor=cursor,
         )

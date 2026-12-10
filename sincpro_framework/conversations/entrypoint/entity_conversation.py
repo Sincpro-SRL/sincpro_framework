@@ -53,6 +53,10 @@ from pydantic import (
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.conversations.domain import exceptions
 from sincpro_framework.conversations.domain.message import Message, MessageAction
+from sincpro_framework.conversations.domain.subscription import (
+    Notification,
+    NotificationLevel,
+)
 from sincpro_framework.conversations.services import (
     changing,
     notifying,
@@ -173,16 +177,18 @@ class ResponseReadMarker[RM](DataTransferObject):
 
 
 class FollowConversation[T, R: DataTransferObject](DataTransferObject):
-    """The caller follows the record's conversation — mutes it with `muted`, or stops following
-    it with `following=False` (the answer's subscription is then none).
+    """The caller follows the conversation, told what `level` says — every post, only what
+    names them, or nothing —, or stops following it with `following=False` (the answer's
+    subscription is then none).
 
     class CommandFollowOrder(FollowConversation[Order, ResponseFollow[Subscription]]): pass
+    CommandFollowOrder(id="0192…", level=NotificationLevel.MENTIONS)
     """
 
     entity_role: ClassVar[ConversationRole] = ConversationRole.FOLLOW
 
     id: str
-    muted: bool = False
+    level: NotificationLevel = NotificationLevel.ALL
     following: bool = True
 
 
@@ -339,6 +345,10 @@ class EntityConversation[T](EntityReads[T]):
     """A record's conversation. Inherit it with the entity, register it with the DTOs it
     answers; every read `EntityReads` answers is answered too."""
 
+    notification_class: ClassVar[type[Notification]] = Notification
+    """The notifications a read marker clears — the context's own class when it keeps them
+    apart."""
+
     def viewer(self) -> str:
         """Who is calling: the context's user."""
         return str(self.context.get(ContextKey.USER_ID) or "")
@@ -444,7 +454,9 @@ class EntityConversation[T](EntityReads[T]):
     def about(self, dto: Any) -> tuple[type, tuple[str, str], tuple[str, str]]:
         """The entity `dto` names, and the record it is about as a conversation names it
         (`("sales.Order", "0192…")`) and as its events do (`("Order", "0192…")`) — the record
-        read within the caller's reach: who cannot read a record does not talk about it."""
+        read within the caller's reach, always: who cannot read a record neither reads nor
+        writes what is said about it, whatever filter hides it (a tenant's, a record rule's).
+        """
         entity, _ = declared_by(type(dto))
         key = dto.id.strip()
         if not key:
@@ -452,7 +464,7 @@ class EntityConversation[T](EntityReads[T]):
                 f"{type(dto).__name__} needs the {entity.__name__}'s key: a blank one names no "
                 "record"
             )
-        identity = self.history_identity(entity, key, dto)
+        identity = self.identity_within_reach(entity, key)
         bus = use_context().bus
         bounded_context = bus.label if bus is not None else ""
         return (
@@ -623,7 +635,7 @@ class EntityConversation[T](EntityReads[T]):
         )
 
     def follow(self, dto: Any) -> Any:
-        """The caller follows the conversation, or mutes it."""
+        """The caller follows the conversation at a level, or stops following it."""
         _, subject, _ = self.about(dto)
         _, response = declared_by(type(dto))
         subscription_class = generic_arguments(response, ResponseFollow)[0]
@@ -632,18 +644,24 @@ class EntityConversation[T](EntityReads[T]):
             subscription_class,
             subject,
             self.viewer(),
-            dto.muted,
+            dto.level,
             dto.following,
         )
         return response(subscription=subscription)
 
     def mark_read(self, dto: Any) -> Any:
-        """The caller read the conversation up to `last_read` — a marker never moves back."""
+        """The caller read the conversation up to `last_read` — a marker never moves back —, and
+        their notifications of it up to there."""
         _, subject, _ = self.about(dto)
         _, response = declared_by(type(dto))
         marker_class = generic_arguments(response, ResponseReadMarker)[0]
         marker = reading.mark_read(
-            self.reads_from(), marker_class, subject, self.viewer(), dto.last_read
+            self.reads_from(),
+            marker_class,
+            type(self).notification_class,
+            subject,
+            self.viewer(),
+            dto.last_read,
         )
         return response(marker=marker)
 

@@ -4,7 +4,7 @@ shows what would go out before a provider is wired."""
 from typing import ClassVar
 
 from sincpro_framework.common.ids import new_entity_id
-from sincpro_framework.conversations.domain.channels import Channel, Delivery, OutboundMessage
+from sincpro_framework.conversations.domain.channels import Channel, OutboundMessage, Receipt
 from sincpro_framework.conversations.domain.message import DeliveryStatus
 
 
@@ -19,8 +19,7 @@ class InMemoryChannel(Channel):
         self.name = name  # type: ignore[misc]
         self.sent: list[OutboundMessage] = []
 
-    def send(self, outbound: OutboundMessage) -> Delivery:
+    def send(self, outbound: OutboundMessage) -> Receipt:
+        """Kept in `sent`; answered `SENT` with an id of its own."""
         self.sent.append(outbound)
-        return Delivery(
-            channel=self.name, status=DeliveryStatus.SENT, external_id=new_entity_id()
-        )
+        return Receipt(status=DeliveryStatus.SENT, external_id=new_entity_id())

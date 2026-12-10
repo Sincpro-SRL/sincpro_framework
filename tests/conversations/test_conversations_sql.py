@@ -7,276 +7,78 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from sqlalchemy import Column, MetaData, Text, event
+from sqlalchemy import (
+    MetaData,
+    event,
+)
 from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework
 from sincpro_framework.conversations import (
-    ChangeMessage,
-    Channel,
     ConversationEvents,
-    ConversationList,
-    ConversationListing,
     ConversationSummary,
-    EditMessage,
+    Delivery,
+    DeliveryStatus,
     EntityConversation,
     EventPayload,
-    FollowConversation,
-    Inbox,
-    MarkConversationRead,
-    MarkNotificationsRead,
     Message,
     MessageAction,
-    MessageAnswer,
     MessageChange,
     MessageEvent,
     MessageNotFound,
     MessageRefused,
-    MessageRevisions,
-    Notification,
-    NotificationInbox,
-    PostMessage,
-    ReactToMessage,
-    ReadMarker,
-    ResponseConversations,
-    ResponseFollow,
-    ResponseInbox,
-    ResponseNotificationsRead,
-    ResponseReadMarker,
-    ResponseRevisions,
+    NotificationLevel,
     ResponseTimeline,
     Subscription,
     SubscriptionReason,
     Timeline,
 )
-from sincpro_framework.conversations.adapters.in_memory_channel import InMemoryChannel
 from sincpro_framework.conversations.adapters.tables import (
     message_event_table,
     message_table,
-    notification_table,
-    read_marker_table,
-    subscription_table,
-    summary_table,
 )
 from sincpro_framework.data_layer.orm import (
     Repository,
     map_aggregates,
     map_events,
-    template_table,
 )
-from sincpro_framework.ddd import DomainEvent, Entity
-from sincpro_framework.ddd.criteria import Condition, Criteria, Sort
+from sincpro_framework.ddd.criteria import (
+    Condition,
+    Criteria,
+    Sort,
+)
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.events import DeliverableEventMixin
 from sincpro_framework.ddd.exceptions import InvalidValue
 from sincpro_framework.ddd.repositories.publication import PublishOnCommit
-from sincpro_framework.ddd.stored_file import StoredFile
-from tests.data_layer.orm.engines import ENGINES, fresh
-
-
-@dataclass(kw_only=True)
-class ShopEvent(DomainEvent):
-    name = "tests.conversations.shop.v1.event"
-
-
-@dataclass(kw_only=True)
-class OrderPaid(ShopEvent):
-    name = "tests.conversations.shop.v1.order_paid"
-    amount: int = 0
-
-
-@dataclass(kw_only=True)
-class Shipped(DeliverableEventMixin, ShopEvent):
-    name = "tests.conversations.shop.v1.shipped"
-
-
-@dataclass
-class Order(Entity):
-    number: str = ""
-
-
-@dataclass(kw_only=True)
-class ShopMessageEvent(DeliverableEventMixin, MessageEvent):
-    name = "tests.conversations.shop.v1.message"
-
-
-@dataclass(kw_only=True)
-class ShopMessage(Message):
-    event_class = ShopMessageEvent
-    priority: str = ""
-
-
-shop_registry = registry()
-metadata = shop_registry.metadata
-map_aggregates(
-    shop_registry,
-    {
-        Order: template_table.entity_table("cv_order", metadata, Column("number", Text)),
-        ShopMessage: message_table(
-            "cv_shop_messages", metadata, Column("priority", Text, nullable=False, default="")
-        ),
-    },
+from tests.conversations.shop import (
+    CUSTOMER,
+    DISCARDED,
+    EMAIL,
+    STAFF,
+    CommandChangeOrderMessage,
+    CommandEditOrderMessage,
+    CommandFollowOrder,
+    CommandPostOrderMessage,
+    CommandReactToOrderMessage,
+    CommandReadMyNotifications,
+    CommandReadOrder,
+    Order,
+    OrderPaid,
+    QueryMyConversations,
+    QueryMyInbox,
+    QueryOrderMessageRevisions,
+    QueryOrderTimeline,
+    Shipped,
+    ShopEvent,
+    ShopMessage,
+    ShopMessageEvent,
+    _call,
+    _delivered,
+    a_shop,
+    metadata,
 )
-map_aggregates(
-    shop_registry,
-    {
-        Subscription: subscription_table("cv_subscriptions", metadata),
-        Notification: notification_table("cv_notifications", metadata),
-        ReadMarker: read_marker_table("cv_read_markers", metadata),
-        ConversationSummary: summary_table("cv_summaries", metadata),
-    },
-)
-map_events(shop_registry, ShopEvent, template_table.event_table("cv_shop_events", metadata))
-map_events(
-    shop_registry, ShopMessageEvent, message_event_table("cv_shop_message_events", metadata)
-)
-
-
-class ResponseShopMessage(MessageAnswer[ShopMessage]):
-    pass
-
-
-class ResponseOrderTimeline(ResponseTimeline[ShopMessage, ShopEvent]):
-    pass
-
-
-class ResponseShopRevisions(ResponseRevisions[ShopMessage, ShopMessageEvent]):
-    pass
-
-
-class CommandPostOrderMessage(PostMessage[Order, ResponseShopMessage]):
-    priority: str = ""
-
-
-class CommandEditOrderMessage(EditMessage[Order, ResponseShopMessage]):
-    pass
-
-
-class CommandChangeOrderMessage(ChangeMessage[Order, ResponseShopMessage]):
-    pass
-
-
-class CommandReactToOrderMessage(ReactToMessage[Order, ResponseShopMessage]):
-    pass
-
-
-class QueryOrderTimeline(Timeline[Order, ResponseOrderTimeline]):
-    pass
-
-
-class QueryOrderMessageRevisions(MessageRevisions[Order, ResponseShopRevisions]):
-    pass
-
-
-class CommandFollowOrder(FollowConversation[Order, ResponseFollow[Subscription]]):
-    pass
-
-
-class CommandReadOrder(MarkConversationRead[Order, ResponseReadMarker[ReadMarker]]):
-    pass
-
-
-class ResponseMyInbox(ResponseInbox[Notification]):
-    pass
-
-
-class QueryMyInbox(Inbox[ResponseMyInbox]):
-    pass
-
-
-class CommandReadMyNotifications(MarkNotificationsRead[ResponseNotificationsRead]):
-    pass
-
-
-class ResponseMyConversations(ResponseConversations[ConversationSummary]):
-    pass
-
-
-class QueryMyConversations(ConversationList[ResponseMyConversations]):
-    pass
-
-
-DISCARDED: list[str] = []
-EMAIL = InMemoryChannel("email")
-STAFF = {"user_id": "ana", "staff": True}
-CUSTOMER = {"user_id": "luis"}
-
-
-@pytest.fixture(params=ENGINES, ids=lambda url: url.split(":")[0].split("+")[0])
-def repository(request) -> Repository:
-    DISCARDED.clear()
-    return Repository(fresh(request.param, metadata))
-
-
-def a_shop(repository: Repository) -> UseFramework:
-    bus = UseFramework("shop", log_after_execution=False)
-    bus.add_dependency("repository", repository)
-
-    @bus.feature(
-        [
-            CommandPostOrderMessage,
-            CommandEditOrderMessage,
-            CommandChangeOrderMessage,
-            CommandReactToOrderMessage,
-            QueryOrderTimeline,
-            QueryOrderMessageRevisions,
-            CommandFollowOrder,
-            CommandReadOrder,
-        ]
-    )
-    class OrderConversation(EntityConversation[Order]):
-        def may(self, action, message, dto) -> bool:
-            if action in (MessageAction.POST_INTERNAL, MessageAction.READ_INTERNAL):
-                return bool(self.context.get("staff"))
-            return super().may(action, message, dto)
-
-        def actor_display(self, dto) -> str:
-            return {"ana": "Ana", "luis": "Luis"}.get(self.viewer(), "")
-
-        def attachments_of(self, dto) -> list[StoredFile]:
-            return [
-                StoredFile(key=one, name=one, content_type="text/plain", size=1)
-                for one in dto.files
-            ]
-
-        def discard_attachments(self, files, dto) -> None:
-            DISCARDED.extend(one.key for one in files)
-
-    @bus.feature([ShopMessageEvent])
-    class ShopNotifications(ConversationEvents):
-        summary_class = ConversationSummary
-        message_class = ShopMessage
-
-        def answers(self, event) -> bool:
-            return event.actor == "ana"
-
-        def receives(self, subscription, event) -> bool:
-            return not event.internal or subscription.subscriber == "ana"
-
-        def channels_for(self, subscription, event) -> list[tuple[Channel, str]]:
-            return [(EMAIL, f"{subscription.subscriber}@shop.test")]
-
-    @bus.feature([QueryMyInbox, CommandReadMyNotifications])
-    class MyInbox(NotificationInbox):
-        pass
-
-    @bus.feature([QueryMyConversations])
-    class MyConversations(ConversationListing):
-        pass
-
-    return bus
-
-
-def _delivered(bus: UseFramework, repository: Repository, after: str = "") -> None:
-    """What a subscriber gets once the messages are committed: each event, in order."""
-    for one in repository.fetch_all(ShopMessageEvent, Criteria(order=Sort.parse("id"))):
-        if one.id > after:
-            bus(one)
-
-
-def _call(bus: UseFramework, who: dict[str, Any], dto: Any) -> Any:
-    with bus.context(who):
-        return bus(dto)
+from tests.data_layer.orm.engines import fresh
 
 
 def test_a_message_is_saved_apart_and_the_record_is_never_written(repository):
@@ -336,7 +138,7 @@ def test_a_timeline_merges_the_record_s_events_and_its_messages_newest_first(rep
         )
 
 
-def test_each_page_is_two_reads_and_its_cursor_reaches_the_next(repository):
+def test_each_page_is_three_reads_and_its_cursor_reaches_the_next(repository):
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
@@ -366,7 +168,7 @@ def test_each_page_is_two_reads_and_its_cursor_reaches_the_next(repository):
         event.remove(repository.database.engine, "before_cursor_execute", selects)
 
     assert read == list(reversed(written))
-    assert len([one for one in statements if "SELECT DISTINCT" not in one]) == 2 * 3
+    assert len([one for one in statements if "SELECT DISTINCT" not in one]) == 3 * 3
 
 
 def test_an_edit_is_a_revision_and_only_the_author_makes_it(repository):
@@ -493,24 +295,34 @@ def test_followers_are_told_through_their_channels_and_the_inbox_counts_what_is_
     order = Order(number="O-1")
     repository.save(order)
     _call(bus, STAFF, CommandFollowOrder(id=order.id))
-    _call(bus, {"user_id": "eva"}, CommandFollowOrder(id=order.id, muted=True))
+    _call(
+        bus,
+        {"user_id": "eva"},
+        CommandFollowOrder(id=order.id, level=NotificationLevel.NOTHING),
+    )
 
     posted = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
     note = _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="x", internal=True))
     _delivered(bus, repository)
 
     followers = repository.fetch_all(Subscription, Criteria(order=Sort.parse("id")))
-    assert [(one.subscriber, one.reason, one.muted) for one in followers] == [
-        ("ana", SubscriptionReason.MANUAL, False),
-        ("eva", SubscriptionReason.MANUAL, True),
-        ("luis", SubscriptionReason.AUTHOR, False),
+    assert [(one.subscriber, one.reason, one.level) for one in followers] == [
+        ("ana", SubscriptionReason.MANUAL, NotificationLevel.ALL),
+        ("eva", SubscriptionReason.MANUAL, NotificationLevel.NOTHING),
+        ("luis", SubscriptionReason.AUTHOR, NotificationLevel.ALL),
     ]
     anas = _call(bus, STAFF, QueryMyInbox())
     assert [(one.message_id, one.actor, one.excerpt) for one in anas.notifications] == [
         (posted.id, "luis", "Paid?")
     ]
-    assert anas.unread == 1 and anas.notifications[0].deliveries[0].channel == "email"
-    assert [(one.address, one.body) for one in EMAIL.sent] == [("ana@shop.test", "Paid?")]
+    deliveries = repository.fetch_all(Delivery, Criteria())
+    assert anas.unread == 1
+    assert [(one.notification_id, one.channel, one.status) for one in deliveries] == [
+        (anas.notifications[0].id, "email", DeliveryStatus.SENT)
+    ]
+    assert [(one.address, one.body, one.key) for one in EMAIL.sent] == [
+        ("ana@shop.test", "Paid?", deliveries[0].id)
+    ]
     assert (
         _call(bus, CUSTOMER, QueryMyInbox()).notifications == []
     )  # the note tells nobody else

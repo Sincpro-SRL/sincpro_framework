@@ -9,8 +9,8 @@ PostMessage ──> Message (an entity) ──save──> messages table
                    │ records
                    └─> MessageEvent(change=POSTED) ──> message_events table ──publish──> ConversationEvents
                                                                                          ├─> Subscription (author, mentioned)
-                                                                                         ├─> Notification per follower
-                                                                                         ├─> Channel.send (email, WhatsApp, …)
+                                                                                         ├─> Notification per follower, by level
+                                                                                         ├─> Delivery per channel ──after commit──> Channel.send
                                                                                          └─> ConversationSummary («Por responder»)
 ```
 
@@ -21,7 +21,9 @@ PostMessage ──> Message (an entity) ──save──> messages table
 | `internal` | A note the record's people outside never read | Zendesk's internal note |
 | redaction | Content and its revisions erased for good | Matrix and Zendesk redaction |
 | `Subscription` + `SubscriptionReason` | Who follows a record's conversation, and why | GitHub's subscription and notification `reason`; Odoo's followers |
+| `NotificationLevel` | How much a follower is told: every post, only what names them, nothing | Slack's and Discord's per-conversation setting |
 | `Notification` | One person told one thing | GitHub, Knock, Novu |
+| `Delivery` + `Receipt` | One notification through one channel, and what its provider said | Novu's and Knock's message per channel; a delivery receipt |
 | `ReadMarker` | How far a person read | Slack's `last_read` |
 | `ConversationSummary` + `awaiting_reply` | A record's conversation in one row, and whether it waits for an answer | Zendesk's and Intercom's "awaiting reply", Front's "unreplied" |
 | `Channel` | A way out — email, WhatsApp, SMS, push, a prompt | Novu and Knock channels |
@@ -165,8 +167,8 @@ the service serves them ([REST resources](../entrypoints/resources.md)).
 | `ReactToMessage` | an emoji, or `remove=True` to take it back | `react_to_message` |
 | `Timeline` | a page newest first; `include_events=False` for the messages alone; `after=` what is newer than an id, oldest first | `timeline` |
 | `MessageRevisions` | the message and what it said each time | `message_revisions` |
-| `FollowConversation` | the caller follows the record's conversation, mutes it, or stops following (`following=False`) | `follow` |
-| `MarkConversationRead` | the caller read it up to one message — a marker only moves forward | `mark_read` |
+| `FollowConversation` | the caller follows the conversation at a `level` — `ALL`, `MENTIONS`, `NOTHING` —, or stops following (`following=False`) | `follow` |
+| `MarkConversationRead` | the caller read it up to one message — a marker only moves forward —, and their notifications of it up to there | `mark_read` |
 
 Every write answers `MessageAnswer`: the message as the reader sees it, and `viewer_can` — the
 actions `may` allows that its state leaves (a deleted message is restored, not edited; a pinned
@@ -192,12 +194,13 @@ page = sales(QueryOrderTimeline(id=order.id))                       # the newest
 older = sales(QueryOrderTimeline(id=order.id, cursor=page.cursor))  # the fifty before
 ```
 
-Each entry is a message (with its `viewer_can`) or one of the record's events. Past the read of
-the record — who cannot read it does not talk about it —, a page is **two reads**, the first page
-or the thousandth: the record's messages by their index and its events by theirs, each resumed
-past the cursor as a keyset, then merged by id — ids are UUID v7 in both tables, so ordering by id
-is ordering by time, and the cursor (the last id answered) is one point in both. A note the caller
-does not read is left out by the database, never after the page is cut.
+Each entry is a message (with its `viewer_can`) or one of the record's events. A page is **three
+reads**, the first page or the thousandth: the record, within the caller's reach — who cannot read
+it neither reads nor writes what is said about it, whatever filter hides it (a tenant's, a record
+rule's) —; its messages by their index; and its events by theirs, each resumed past the cursor as
+a keyset, then merged by id — ids are UUID v7 in both tables, so ordering by id is ordering by
+time, and the cursor (the last id answered) is one point in both. A note the caller does not read
+is left out by the database, never after the page is cut.
 
 Measured on Postgres, one record with 100,000 messages (and 50,000 of another record in the same
 table) and 5,000 events of its own, pages of 50 walked by their cursor:
@@ -279,6 +282,39 @@ class whose events no `ConversationEvents` hears (its `event_class` left as `Mes
 message event that is not deliverable (`publish_on_commit` never hands it on), a class the
 conversations keep that the repository does not read (a table not mapped).
 
+### A service that isolates tenants
+
+Nothing about tenants is baked in: the context's own classes carry the tenant, the tables a tenant
+column, and tenancy does the rest — each message, follower, notification, delivery, read marker
+and summary is stamped with the tenant it was written in (the subscriber's rows with the tenant of
+the event's context), and every read narrowed to it:
+
+```python
+@dataclass(kw_only=True)
+class DeskMessageEvent(TenantOwnedMixin, DeliverableEventMixin, MessageEvent):
+    name = "desk.message.v1"
+
+@dataclass(kw_only=True)
+class DeskMessage(TenantOwnedMixin, Message):
+    event_class = DeskMessageEvent
+
+@dataclass(kw_only=True)
+class DeskNotification(TenantOwnedMixin, Notification): pass        # and Subscription, ReadMarker,
+                                                                    # ConversationSummary, Delivery
+
+map_aggregates(registry, {DeskMessage: message_table("messages", metadata, *tenant_columns()), …})
+for partitioned in (DeskMessage, DeskMessageEvent, DeskNotification, …):
+    tenancy.discriminator(partitioned)
+tenancy.on(desk)
+```
+
+The Features name them — `notification_class`, `subscription_class`, `summary_class`,
+`marker_class`, `delivery_class`, `message_class` —, and an event reaches its subscriber in the
+context it was written in (in process, `publish_on_commit`; on a broker,
+`QueueOptions(trust_context=True)`). One person who works in two companies reads each company's
+inbox and list apart; another company's caller is answered not found, reading or writing. The
+whole recipe runs in `tests/conversations/test_conversation_tenancy.py`.
+
 ## 4. Event-driven: followers, notifications, channels
 
 Telling people is the subscriber of the messages' events — after the commit (`publish_on_commit`),
@@ -303,14 +339,16 @@ class SalesConversationEvents(ConversationEvents):
         return [(self.email, email)] if email else []
 ```
 
-1. An event already told tells nobody again — a broker delivers at least once; a notification
-   is one per recipient and event (`event_id`).
-2. A post makes its author a follower (`SubscriptionReason.AUTHOR`), and the people it mentions
-   (`SubscriptionReason.MENTIONED`).
-3. Each follower but the one who did it, not muted, that `receives` it: a `Notification` with the
-   reason they follow.
-4. Through each channel `channels_for` gives: sent, each `Delivery` kept on the notification — a
-   channel that raises is a `FAILED` delivery, the others still sent.
+1. A post makes its author a follower (`SubscriptionReason.AUTHOR`), and the people it mentions
+   (`SubscriptionReason.MENTIONED`) — unless they follow it already, whatever their level.
+2. Who is told: each follower but the one who did it whose `level` lets the post in — `ALL`
+   every post, `MENTIONS` only one that names them, `NOTHING` nothing — and that `receives` it.
+3. One `Notification` per recipient and event: a broker delivers at least once, so a recipient
+   told by an earlier delivery keeps the one it has, and the others get theirs.
+4. One `Delivery` per notification and channel `channels_for` gives, queued — and sent through
+   its channel **once the notifications committed**, never before: what its provider answers
+   (`Receipt`) moves it to `SENT` or `FAILED`. A channel that raises fails its own delivery and
+   never the others'. A redelivery of the event sends only what is still queued.
 
 | Hook | Default |
 |---|---|
@@ -318,19 +356,22 @@ class SalesConversationEvents(ConversationEvents):
 | `mentioned(event)` | the keys of the post's mentions of a `User` entity |
 | `answers(event)` | `True` — every post answers, so nothing waits until the project says who replies |
 | `receives(subscription, event)` | everybody, but an internal note tells nobody until the project says who reads notes |
-| `channels_for(subscription, event)` | none: the notification is stored, the inbox shows it |
+| `channels_for(subscription, event)` | none: the notification is stored, the inbox shows it — and the deliveries table is never touched |
 
 **«Por responder».** With a `summary_class`, each record's conversation is one row —
 `ConversationSummary`: how many messages, the last one, its author and excerpt, and
 `awaiting_reply` with `awaiting_since`: the last post did not answer (`answers`), and nothing
 answered since. A back office counts and filters them as any entity, with its own `Search`
 (`awaiting_reply` per `subject_type`, the oldest `awaiting_since` first). Notes change nothing.
-Each summary keeps the last event it took, so an event delivered again — or late, after a newer
-one — changes nothing.
+Each summary keeps the last events it took (`taken`, the last 32), so an event delivered again
+changes nothing, and one that arrives late — after a newer one — is counted without moving the
+last message.
 
 **The caller's conversations.** `ConversationListing` answers `ConversationList`: the summaries
-of the records the caller follows, newest activity first, each `unread` by their read marker and
-`muted`; `awaiting_only=True` for the ones waiting for an answer.
+of exactly the conversations the caller follows, newest activity first, each with `unread` (its
+last message past their read marker), `notified` (their unread notifications in it — the badge)
+and their `level`; `awaiting_only=True` for the ones waiting for an answer. Reading a
+conversation (`MarkConversationRead`) clears its badge.
 
 ```python
 class ResponseMyConversations(ResponseConversations[ConversationSummary]): pass
@@ -357,15 +398,40 @@ class MyInbox(NotificationInbox): pass
 
 `@rest.resource("/conversations")` on a `ConversationListing` serves `GET /conversations`.
 
-**Channels.** `Channel` is one port — `send(OutboundMessage) -> Delivery` — that a provider
+**Channels.** `Channel` is one port — `send(OutboundMessage) -> Receipt` — that a provider
 implements: email, WhatsApp, SMS, push, a webhook, a language model's prompt. What it sends is
 what any message says (`sincpro_framework.messages`): text in a format, files, cards — a WhatsApp
-template is a `TemplateBlock`. What a provider reports later comes back as
-`message.delivered(DeliveryStatus.READ, external_id)`, one more event of the message.
+template is a `TemplateBlock`. `OutboundMessage.key` is the delivery's id, the same for every
+attempt: the idempotency key a provider that takes one dedupes a retried send by.
 `conversations.adapters.in_memory_channel.InMemoryChannel` keeps what it sends.
 
+**Each send is a row** (`Delivery`, `delivery_table`): queued with its notification, sent once it
+committed, moved by the provider's receipts — at once, and later through its webhooks — and only
+forward (`QUEUED` → `SENT` → `DELIVERED` → `READ`; `FAILED`). `ChannelDeliveries` answers the two
+calls a provider and a cron make:
+
+```python
+class ResponseShopDelivery(ResponseDelivery[Delivery]): pass
+class CommandRecordShopDelivery(RecordDelivery[ResponseShopDelivery]): pass
+class ResponseShopDeliveries(ResponseDeliveries[Delivery]): pass
+class CommandResendShopDeliveries(ResendDeliveries[ResponseShopDeliveries]): pass
+
+
+@shop.feature([CommandRecordShopDelivery, CommandResendShopDeliveries])
+class ShopDeliveries(ChannelDeliveries):
+    message_class = ShopMessage
+
+    def channels(self) -> list[Channel]:
+        return [self.email, self.whatsapp]
+
+
+shop(CommandRecordShopDelivery(channel="whatsapp", external_id="wamid.1", status=DeliveryStatus.READ))
+shop(CommandResendShopDeliveries(older_than=timedelta(minutes=5)))   # a cron: what stayed queued or failed
+```
+
 The tables — one of each for the deployment, as the messages: `subscription_table`,
-`notification_table`, `read_marker_table`, `summary_table` —
+`notification_table`, `delivery_table` (once a channel is named), `read_marker_table`,
+`summary_table` —
 `map_aggregates(registry, {Subscription: subscription_table("subscriptions", metadata), …})` —,
 the framework's `Subscription`, `Notification`, `ReadMarker` and `ConversationSummary`, or a
 subclass per context named by the Features (`subscription_class`, `notification_class`,

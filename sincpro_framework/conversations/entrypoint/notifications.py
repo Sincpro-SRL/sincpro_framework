@@ -32,7 +32,7 @@ from pydantic import Field
 
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.conversations.domain import exceptions
-from sincpro_framework.conversations.domain.channels import Channel
+from sincpro_framework.conversations.domain.channels import Channel, Delivery
 from sincpro_framework.conversations.domain.message import (
     Message,
     MessageChange,
@@ -40,7 +40,15 @@ from sincpro_framework.conversations.domain.message import (
 )
 from sincpro_framework.conversations.domain.subscription import Notification, Subscription
 from sincpro_framework.conversations.domain.summary import ConversationSummary
-from sincpro_framework.conversations.services import notifying, reading, summaries
+from sincpro_framework.conversations.services import (
+    delivering,
+    notifying,
+    reading,
+    summaries,
+    threads,
+)
+from sincpro_framework.conversations.services.committed import once_committed
+from sincpro_framework.data_layer.store import ChangeNotices
 from sincpro_framework.ddd import IRepository
 from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature, ReadOnly
@@ -109,11 +117,12 @@ def _repository(feature: Any) -> IRepository:
     return repository
 
 
-def _told(topic: str, position: str) -> None:
-    """`topic` stands at `position` now, where the context is saved. What was stored stays
-    stored when the notice cannot be told: a client streaming it reads the position again."""
+def _told(notices: ChangeNotices, topic: str, position: str) -> None:
+    """`topic` stands at `position` now, where the context saves its notices. What was stored
+    stays stored when the notice cannot be told: a client streaming it reads the position
+    again."""
     try:
-        use_context().notices().notify(topic, position)
+        notices.notify(topic, position)
     except Exception as error:
         logger.warning(f"{topic}: its change was not told: {error}")
 
@@ -125,6 +134,9 @@ class ConversationEvents(Feature):
 
     subscription_class: ClassVar[type[Subscription]] = Subscription
     notification_class: ClassVar[type[Notification]] = Notification
+    delivery_class: ClassVar[type[Delivery]] = Delivery
+    """Each notification through each channel — `Delivery`, mapped by the context when it
+    tells through any channel."""
 
     summary_class: ClassVar[type[ConversationSummary] | None] = None
     """The summary kept per record (`ConversationSummary`, mapped by the context) — none kept
@@ -171,30 +183,50 @@ class ConversationEvents(Feature):
         """
         return True
 
+    def participants(self, event: MessageEvent) -> list[str] | None:
+        """Who a reply in a thread tells: the root's author and whoever replied in it — none for
+        the main timeline, where every follower's level decides."""
+        if not event.thread_id:
+            return None
+        return threads.participants(_repository(self), type(self).message_class, event)
+
     def execute(self, dto: Any) -> Any:
         """A message event: summed up when the class keeps summaries, and told to the followers
-        when `notifies` says so."""
+        when `notifies` says so — the deliveries sent and the inboxes told once committed."""
         if not isinstance(dto, MessageEvent):
             return None
+        repository = _repository(self)
         bus = use_context().bus
         bounded_context = bus.label if bus is not None else ""
         summary_class = type(self).summary_class
         if summary_class is not None:
-            summaries.summarize(_repository(self), dto, summary_class, self.answers)
+            summaries.summarize(repository, dto, summary_class, self.answers)
         if not self.notifies(dto):
             return None
-        notified = notifying.notify(
-            _repository(self),
+        made, queued = notifying.notify(
+            repository,
             dto,
             type(self).subscription_class,
             type(self).notification_class,
+            type(self).delivery_class,
             lambda subscription: self.receives(subscription, dto),
             lambda subscription: self.channels_for(subscription, dto),
             self.mentioned(dto),
             type(self).message_class,
+            self.participants(dto),
         )
-        for notification in notified:
-            _told(f"inbox:{bounded_context}:{notification.recipient}", notification.id)
+        notices = use_context().notices()
+
+        def sent() -> None:
+            delivering.send(repository, queued)
+            for notification in made:
+                _told(
+                    notices,
+                    f"inbox:{bounded_context}:{notification.recipient}",
+                    notification.id,
+                )
+
+        once_committed(repository, sent)
         return None
 
 
