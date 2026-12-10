@@ -163,12 +163,12 @@ the service serves them ([REST resources](../entrypoints/resources.md)).
 
 | DTO | Does | Role in the contract |
 |---|---|---|
-| `PostMessage` | a message, a note (`internal`), a reply (`reply_to`, quoted as it is now), with files, cards and mentions | `post_message` |
+| `PostMessage` | a message, a note (`internal`), a reply (`reply_to`, quoted as it is now), a reply in a thread (`thread_id`), with files, cards and mentions | `post_message` |
 | `ReceiveMessage` | a message a channel brought — once per `(channel, external_id)`, posted by its `author` | `receive_message` |
 | `EditMessage` | a new revision; files left out are discarded | `edit_message` |
 | `ChangeMessage` | `action`: delete, restore, redact, pin, unpin | `change_message` |
 | `ReactToMessage` | an emoji, or `remove=True` to take it back | `react_to_message` |
-| `Timeline` | a page newest first; `include_events=False` for the messages alone; `after=` what is newer than an id, oldest first | `timeline` |
+| `Timeline` | a page newest first; `include_events=False` for the messages alone; `after=` what is newer than an id, oldest first; `thread_id=` one thread's replies | `timeline` |
 | `MessageRevisions` | the message and what it said each time | `message_revisions` |
 | `FollowConversation` | the caller follows the conversation at a `level` — `ALL`, `MENTIONS`, `NOTHING` —, or stops following (`following=False`) | `follow` |
 | `MarkConversationRead` | the caller read it up to one message — a marker only moves forward —, and their notifications of it up to there | `mark_read` |
@@ -197,13 +197,14 @@ page = sales(QueryOrderTimeline(id=order.id))                       # the newest
 older = sales(QueryOrderTimeline(id=order.id, cursor=page.cursor))  # the fifty before
 ```
 
-Each entry is a message (with its `viewer_can`) or one of the record's events. A page is **three
-reads**, the first page or the thousandth: the record, within the caller's reach — who cannot read
-it neither reads nor writes what is said about it, whatever filter hides it (a tenant's, a record
-rule's) —; its messages by their index; and its events by theirs, each resumed past the cursor as
-a keyset, then merged by id — ids are UUID v7 in both tables, so ordering by id is ordering by
-time, and the cursor (the last id answered) is one point in both. A note the caller does not read
-is left out by the database, never after the page is cut.
+Each entry is a message (with its `viewer_can` and how many `replies` its thread has) or one of
+the record's events. A page is **four reads**, the first page or the thousandth: the record,
+within the caller's reach — who cannot read it neither reads nor writes what is said about it,
+whatever filter hides it (a tenant's, a record rule's) —; its messages by their index; its events
+by theirs, each resumed past the cursor as a keyset, then merged by id — ids are UUID v7 in both
+tables, so ordering by id is ordering by time, and the cursor (the last id answered) is one point
+in both —; and one grouped count of the replies of the page's messages. A note the caller does
+not read is left out by the database, never after the page is cut.
 
 Measured on Postgres, one record with 100,000 messages (and 50,000 of another record in the same
 table) and 5,000 events of its own, pages of 50 walked by their cursor:
@@ -261,6 +262,25 @@ class SalesMessage(Message):
 class SalesConversationEvents(ConversationEvents):
     message_class = SalesMessage
 ```
+
+### Threads
+
+A reply can open a side conversation under one message, one level deep — Slack's and Discord's
+threads:
+
+```python
+root = sales(CommandPostOrderMessage(id=order.id, body="¿Factura?")).message
+sales(CommandPostOrderMessage(id=order.id, body="Hoy", thread_id=root.id))      # a reply in its thread
+
+page = sales(QueryOrderTimeline(id=order.id))                  # the main timeline: root.replies == 1
+thread = sales(QueryOrderTimeline(id=order.id, thread_id=root.id))   # its replies, and thread.root
+```
+
+The main timeline holds what was said in it, each message with how many replies it has; a
+thread's page holds its replies and answers its `root`. A reply tells the thread's participants —
+the root's author, whoever replied, whoever it names — instead of every follower (one told
+`NOTHING` stays told nothing), and the record's summary moves only with the main timeline. A
+reply is never itself a root.
 
 ## 3. What the project decides
 

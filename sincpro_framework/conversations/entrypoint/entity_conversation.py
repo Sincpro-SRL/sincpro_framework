@@ -65,6 +65,7 @@ from sincpro_framework.conversations.services import (
     receiving,
     revisions,
     telling,
+    threads,
     timeline,
 )
 from sincpro_framework.ddd.entity.entity_collection import identity_name
@@ -145,6 +146,8 @@ class TimelineEntry[M, E](DataTransferObject):
     message: M | None = None
     event: E | None = None
     viewer_can: list[MessageAction] = Field(default_factory=list)
+    replies: int = 0
+    """How many replies a message of the main timeline has in its thread."""
 
 
 class ResponseTimeline[M, E](LinkedAnswer):
@@ -154,6 +157,8 @@ class ResponseTimeline[M, E](LinkedAnswer):
 
     entries: list[TimelineEntry[M, E]]
     cursor: str | None = None
+    root: M | None = None
+    """The message a thread's page is the replies of — none for the main timeline."""
     topic: str = ""
     """What the conversation's changes are told on (`conversation:sales.Order:<id>`)."""
     position: str = ""
@@ -265,6 +270,8 @@ class PostMessage[T, R: DataTransferObject](DataTransferObject):
     internal: bool = False
     reply_to: str = ""
     """The id of the message it answers, empty when it answers none."""
+    thread_id: str = ""
+    """The message it replies under, in a thread — empty for the main timeline."""
 
 
 class EditMessage[T, R: DataTransferObject](DataTransferObject):
@@ -343,6 +350,7 @@ class Timeline[T, R: DataTransferObject](ReadOnly):
         QueryOrderTimeline(id="0192…", cursor=answer.cursor)  the fifty before
         QueryOrderTimeline(id="0192…", include_events=False)  the messages alone
         QueryOrderTimeline(id="0192…", after=shown[-1].id)    what is new, oldest first
+        QueryOrderTimeline(id="0192…", thread_id="0193…")    the replies of one message
 
     `after` is what a screen that refreshes sends: the newest id it shows. Its answer's
     `cursor` is there when more new ones are left; otherwise the last entry is the next `after`.
@@ -354,6 +362,9 @@ class Timeline[T, R: DataTransferObject](ReadOnly):
     include_events: bool = True
     cursor: str | None = None
     after: str | None = None
+    thread_id: str = ""
+    """The message whose replies are read — empty for the main timeline, where each message
+    says how many replies it has."""
 
     @classmethod
     def notice_topic(cls, bounded_context: str, key: str) -> str:
@@ -561,6 +572,7 @@ class EntityConversation[T](EntityReads[T]):
                 ),
                 dto.internal,
                 dto.reply_to,
+                dto.thread_id,
                 (self.viewer(), self.actor_display(dto)),
                 self.message_fields(dto),
                 lambda action, message: self.may(action, message, dto),
@@ -627,10 +639,24 @@ class EntityConversation[T](EntityReads[T]):
 
     def timeline(self, dto: Any) -> Any:
         """A page of the record's messages — and of its events, when the response names their
-        class and the call wants them —, newest first."""
+        class and the call wants them —, newest first: the main timeline, each message with how
+        many replies it has, or the replies of the thread `thread_id` names, with its root."""
         entity, subject, record = self.about(dto)
         _, response = declared_by(type(dto))
         message_class, events_class = generic_arguments(response, ResponseTimeline)
+        reads_internal = self.may(MessageAction.READ_INTERNAL, None, dto)
+        root = (
+            changing.stored_message(
+                self.reads_from(),
+                message_class,
+                subject[0],
+                subject[1],
+                dto.thread_id,
+                reads_internal,
+            )
+            if dto.thread_id
+            else None
+        )
         events = (
             events_class
             if dto.include_events
@@ -646,23 +672,41 @@ class EntityConversation[T](EntityReads[T]):
             events,
             subject,
             record,
-            self.may(MessageAction.READ_INTERNAL, None, dto),
+            reads_internal,
             dto.cursor,
             dto.limit,
             FieldAccess.current().unreadable(entity),
             model_of(entity).presented.display,
             dto.after,
+            dto.thread_id,
+        )
+        replies = (
+            {}
+            if root is not None
+            else threads.replies(
+                self.reads_from(),
+                message_class,
+                subject,
+                [one.id for one in entries if isinstance(one, Message)],
+                reads_internal,
+            )
         )
         return response(
             entries=[
                 (
-                    {"id": one.id, "message": one, "viewer_can": self.viewer_can(one, dto)}
+                    {
+                        "id": one.id,
+                        "message": one,
+                        "viewer_can": self.viewer_can(one, dto),
+                        "replies": replies.get(one.id, 0),
+                    }
                     if isinstance(one, Message)
                     else {"id": one.id, "event": one}
                 )
                 for one in entries
             ],
             cursor=cursor,
+            root=None if root is None else root.shown(),
             topic=topic,
             position=position,
         )

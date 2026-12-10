@@ -20,6 +20,7 @@ def post(
     content: MessageContent,
     internal: bool,
     reply_to: str,
+    thread_id: str,
     author: tuple[str, str],
     fields: Mapping[str, Any],
     may: Callable[[MessageAction, Message | None], bool],
@@ -28,8 +29,10 @@ def post(
     (`(user id, display)`), saved.
 
     1. The project's `may` lets the caller post — and post a note, for an internal one.
-    2. A reply answers a message of this record the caller reads, quoted as it is now.
-    3. The content checked: it says something, within its class's limits.
+    2. A reply in a thread (`thread_id`) answers a message of this record the caller reads that
+       is itself in the main timeline: a thread is one level deep.
+    3. A reply answers a message of this record the caller reads, quoted as it is now.
+    4. The content checked: it says something, within its class's limits.
     Final: the message, with the context's own `fields`, posted and saved.
     """
     if not may(MessageAction.POST, None):
@@ -51,9 +54,22 @@ def post(
             )
         )
     subject_type, subject_id = subject
+    reads_internal = may(MessageAction.READ_INTERNAL, None)
+    if thread_id.strip():
+        root = stored_message(
+            repository, message_class, subject_type, subject_id, thread_id, reads_internal
+        )
+        if root.thread_id:
+            raise exceptions.ClientError(
+                str(
+                    MultiLanguage(
+                        "A thread is one level deep: reply under the message it started from.",
+                        es="Un hilo tiene un solo nivel: responde bajo el mensaje que lo inició.",
+                    )
+                )
+            )
     quote = None
     if reply_to.strip():
-        reads_internal = may(MessageAction.READ_INTERNAL, None)
         parent = stored_message(
             repository, message_class, subject_type, subject_id, reply_to, reads_internal
         )
@@ -66,6 +82,7 @@ def post(
         author_display=author[1],
         internal=internal,
         reply_to=quote,
+        thread_id=thread_id.strip(),
         body=checked.body,
         format=checked.format,
         files=checked.files,

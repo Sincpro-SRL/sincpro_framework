@@ -1,5 +1,5 @@
 """A record's timeline: its messages and, when asked, its own events, newest first, a page at a
-time.
+time — or one thread's replies.
 
 Two reads a page, the first page or the thousandth: the messages by the record's index, and the
 record's events by theirs — each resumed past the cursor and one past the page, then merged by
@@ -42,6 +42,7 @@ def page(
     unreadable: frozenset[str],
     display: str,
     after: str | None = None,
+    thread_id: str = "",
 ) -> tuple[list[Any], str | None]:
     """One page of the timeline — messages and events newest first — and the cursor of the
     next, none when this one is the last.
@@ -50,10 +51,11 @@ def page(
              True, None, 50, frozenset(), "number")
             ->  ([SalesMessage(…), OrderPaid(…), SalesMessage(…)], "0193…")
 
-    1. The record's messages (`about`), without notes unless `reads_internal`, older than
-       `cursor`, `limit + 1` of them.
-    2. With `events_class`, the record's own events (`record`: its entity and identity) the
-       same way, each as the caller is told it (`told`).
+    1. The record's messages (`about`) of the main timeline — or of the thread `thread_id`
+       names —, without notes unless `reads_internal`, older than `cursor`, `limit + 1` of
+       them.
+    2. With `events_class`, in the main timeline only, the record's own events (`record`: its
+       entity and identity) the same way, each as the caller is told it (`told`).
     3. With `after`, the same reads forward: newer than `after`, oldest first.
     Final: both merged by id, cut at `limit`; the cursor is the last id when more are left.
     """
@@ -69,6 +71,7 @@ def page(
     parts: list[Expression] = [
         Condition(field="subject_type", value=about[0]),
         Condition(field="subject_id", value=about[1]),
+        Condition(field="thread_id", value=thread_id),
     ]
     if not reads_internal:
         parts.append(Condition(field="internal", value=False))
@@ -83,7 +86,7 @@ def page(
             ),
         ).items
     )
-    if events_class is not None:
+    if events_class is not None and not thread_id:
         events = repository.search(
             events_class,
             Criteria(

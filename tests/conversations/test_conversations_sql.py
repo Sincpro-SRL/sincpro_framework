@@ -138,7 +138,7 @@ def test_a_timeline_merges_the_record_s_events_and_its_messages_newest_first(rep
         )
 
 
-def test_each_page_is_three_reads_and_its_cursor_reaches_the_next(repository):
+def test_each_page_is_four_reads_and_its_cursor_reaches_the_next(repository):
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
@@ -168,7 +168,7 @@ def test_each_page_is_three_reads_and_its_cursor_reaches_the_next(repository):
         event.remove(repository.database.engine, "before_cursor_execute", selects)
 
     assert read == list(reversed(written))
-    assert len([one for one in statements if "SELECT DISTINCT" not in one]) == 3 * 3
+    assert len([one for one in statements if "SELECT DISTINCT" not in one]) == 3 * 4
 
 
 def test_an_edit_is_a_revision_and_only_the_author_makes_it(repository):
@@ -684,6 +684,7 @@ def test_a_message_class_s_limits_are_enforced_on_a_post_and_an_edit(repository)
             MessageContent(body="x" * 11),
             False,
             "",
+            "",
             ("luis", "Luis"),
             {},
             lambda action, message: True,
@@ -694,6 +695,7 @@ def test_a_message_class_s_limits_are_enforced_on_a_post_and_an_edit(repository)
         subject,
         MessageContent(body="short"),
         False,
+        "",
         "",
         ("luis", "Luis"),
         {},
