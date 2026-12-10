@@ -250,9 +250,9 @@ def test_a_read_of_the_project_is_published_as_a_read_on_every_wire():
     assert kinds["ledger.QueryCashBalance"] == "features.query"
 
 
-def test_a_read_of_the_project_bound_with_no_verb_stays_post():
+def test_a_readonly_of_the_project_bound_with_no_verb_is_a_get():
     gateway_type, _ = _fastapi()
 
     derived = {entry.command: entry.method for entry in gateway_type([ledger()]).manifest()}
 
-    assert derived["ledger.QueryCashBalanceDerived"] == "POST"  # only a `Query` derives `GET`
+    assert derived["ledger.QueryCashBalanceDerived"] == "GET"  # a `ReadOnly` derives `GET`
