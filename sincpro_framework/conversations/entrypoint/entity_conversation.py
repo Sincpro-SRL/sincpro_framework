@@ -62,6 +62,7 @@ from sincpro_framework.conversations.services import (
     notifying,
     posting,
     reading,
+    receiving,
     revisions,
     telling,
     timeline,
@@ -70,6 +71,7 @@ from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
+from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.ddd.reads.reads import EntityReads, declared_by, named_in_type
 from sincpro_framework.ddd.stored_file import StoredFile, answer_context
 from sincpro_framework.messages.blocks import Block
@@ -88,6 +90,7 @@ class ConversationRole(StrEnum):
     MESSAGE_REVISIONS = "message_revisions"
     FOLLOW = "follow"
     MARK_READ = "mark_read"
+    RECEIVE_MESSAGE = "receive_message"
 
 
 ROUTES: dict[ConversationRole, str] = {
@@ -99,6 +102,7 @@ ROUTES: dict[ConversationRole, str] = {
     ConversationRole.MESSAGE_REVISIONS: "GET /{id}/messages/{message_id}/revisions",
     ConversationRole.FOLLOW: "PUT /{id}/following",
     ConversationRole.MARK_READ: "PUT /{id}/read",
+    ConversationRole.RECEIVE_MESSAGE: "POST /{id}/messages/received",
 }
 """Where each operation of a record's conversation is served under its resource's base
 (`@rest.resource("/orders")`): the messages under the record, a message by its own id beneath
@@ -301,6 +305,34 @@ class ReactToMessage[T, R: DataTransferObject](DataTransferObject):
     message_id: str
     emoji: str
     remove: bool = False
+
+
+class ReceiveMessage[T, R: DataTransferObject](DataTransferObject):
+    """A message that arrived through a channel — a WhatsApp reply, an email —, said in the
+    record's conversation by `author`, the person as the application names them (a contact's
+    id). Taken once per `(channel, external_id)`: a provider that calls its webhook again is
+    answered the message it already brought.
+
+    CommandReceiveOrderMessage(id="0192…", channel="whatsapp", external_id="wamid.1",
+                               author="contact:7", author_display="María", body="¿Ya salió?")
+    """
+
+    entity_role: ClassVar[ConversationRole] = ConversationRole.RECEIVE_MESSAGE
+    model_config = ConfigDict(json_schema_extra=_message_limits)
+
+    id: str
+    """The record's key (`DEFAULT_GET_ID`)."""
+    channel: str
+    external_id: str
+    """The provider's id of the message — what a retried webhook names again."""
+    author: str
+    author_display: str = ""
+    body: str = ""
+    format: BodyFormat = BodyFormat.TEXT
+    files: list[str] = Field(default_factory=list)
+    """What it brought, stored by the project's webhook first and named as its uploads name
+    them — taken by `attachments_of`."""
+    blocks: list[Block] = Field(default_factory=list)
 
 
 class Timeline[T, R: DataTransferObject](ReadOnly):
@@ -635,6 +667,42 @@ class EntityConversation[T](EntityReads[T]):
             position=position,
         )
 
+    def receive_message(self, dto: Any) -> Any:
+        """A message a channel brought, taken once; the files it brought discarded when it was
+        brought before, or not stored."""
+        _, subject, _ = self.about(dto)
+        if not self.may(MessageAction.RECEIVE, None, dto):
+            raise exceptions.MessageRefused(
+                str(
+                    MultiLanguage(
+                        "You may not bring messages into this conversation.",
+                        es="No puedes traer mensajes a esta conversación.",
+                    )
+                )
+            )
+        files = self.attachments_of(dto)
+        try:
+            message, now = receiving.receive(
+                self.reads_from(),
+                self.message_class(dto),
+                subject,
+                dto.channel,
+                dto.external_id,
+                (dto.author, dto.author_display),
+                MessageContent(
+                    body=dto.body, format=dto.format, files=files, blocks=list(dto.blocks)
+                ),
+                self.message_fields(dto),
+            )
+        except Exception:
+            self.discard_attachments(files, dto)
+            raise
+        if not now:
+            self.discard_attachments(files, dto)
+            return self.answered(dto, message)
+        self.told(subject)
+        return self.answered(dto, message)
+
     def message_revisions(self, dto: Any) -> Any:
         """The message and what it said each time."""
         _, subject, _ = self.about(dto)
@@ -697,4 +765,6 @@ class EntityConversation[T](EntityReads[T]):
                 return self.follow(dto)
             case MarkConversationRead():
                 return self.mark_read(dto)
+            case ReceiveMessage():
+                return self.receive_message(dto)
         return super().execute(dto)

@@ -42,6 +42,7 @@ from sincpro_framework.conversations import (
     PostMessage,
     ReactToMessage,
     ReadMarker,
+    ReceiveMessage,
     ResponseChats,
     ResponseConversations,
     ResponseFollow,
@@ -168,6 +169,10 @@ class QueryOrderTimeline(Timeline[Order, ResponseOrderTimeline]):
     pass
 
 
+class CommandReceiveOrderMessage(ReceiveMessage[Order, ResponseShopMessage]):
+    pass
+
+
 class QueryOrderMessageRevisions(MessageRevisions[Order, ResponseShopRevisions]):
     pass
 
@@ -220,6 +225,7 @@ def a_shop(repository: Repository) -> UseFramework:
             QueryOrderMessageRevisions,
             CommandFollowOrder,
             CommandReadOrder,
+            CommandReceiveOrderMessage,
         ]
     )
     class OrderConversation(EntityConversation[Order]):

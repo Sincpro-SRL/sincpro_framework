@@ -164,6 +164,7 @@ the service serves them ([REST resources](../entrypoints/resources.md)).
 | DTO | Does | Role in the contract |
 |---|---|---|
 | `PostMessage` | a message, a note (`internal`), a reply (`reply_to`, quoted as it is now), with files, cards and mentions | `post_message` |
+| `ReceiveMessage` | a message a channel brought — once per `(channel, external_id)`, posted by its `author` | `receive_message` |
 | `EditMessage` | a new revision; files left out are discarded | `edit_message` |
 | `ChangeMessage` | `action`: delete, restore, redact, pin, unpin | `change_message` |
 | `ReactToMessage` | an emoji, or `remove=True` to take it back | `react_to_message` |
@@ -464,6 +465,57 @@ notification is one per recipient and event, a summary takes an event once.
 **In the order it was said.** A message event's `partition_key()` is its conversation
 (`sales.Order:0192…`), not the message: Kafka's key (`keyed_by_partition`) and a FIFO SQS
 queue's group keep every message of one record in order, and spread records across partitions.
+
+### Channels in: what a provider brings
+
+A reply that arrives through a channel — a WhatsApp answer, an email — is one call, made by the
+project's webhook once it read the provider's payload:
+
+```python
+class CommandReceiveOrderMessage(ReceiveMessage[Order, ResponseSalesMessage]): pass
+
+sales(CommandReceiveOrderMessage(id=order.id, channel="whatsapp", external_id="wamid.1",
+                                 author="contact:7", author_display="María", body="¡Gracias!"))
+```
+
+It is taken once per `(channel, external_id)`: a provider that calls its webhook again is answered
+the message it already brought. It is posted by its `author` — the event's actor is who said it,
+not the webhook —, so she is never told her own message and a customer's message waits for an
+answer. `may(MessageAction.RECEIVE, …)` is asked (everybody, unless the project says otherwise);
+files go through `attachments_of`, as a post's. Over REST: `POST /orders/{id}/messages/received`.
+
+**A WhatsApp service, end to end.** The customer follows the record — a subscription whose
+subscriber is a contact —, `channels_for` reaches contacts on WhatsApp, the staff write in the
+application: each post goes out as a delivery once committed; what she answers comes back through
+`ReceiveMessage`; the provider's receipts move each delivery (`RecordDelivery`); a cron resends
+what never went out (`ResendDeliveries`). `tests/conversations/test_channels.py` runs it.
+
+### More reactions: handlers on the message event
+
+The message event is the decoupled API. Every change of every message is one `MessageEvent` —
+posted, edited, deleted, redacted, pinned, reacted to, delivered — with its conversation
+(`subject_type`, `subject_id`), its thread and who did it. `ConversationEvents` is one subscriber
+of it; any bounded context adds its own, and the `Subscriber` hands each event to every bus that
+answers it — in process (`SyncQueue`), in a worker (`BackgroundQueue`) or behind a broker, the
+same code:
+
+```python
+@bots.feature([SalesMessageEvent])
+class AnswerShipping(Feature):                       # a bot, in a bounded context of its own
+    def execute(self, dto: SalesMessageEvent) -> None:
+        if dto.change == MessageChange.POSTED and "envío" in dto.body:
+            with sales.context({"user_id": "bot"}):
+                sales(CommandPostOrderMessage(id=dto.subject_id, body="Tarda 48 horas"))
+
+
+publisher = Publisher(SyncQueue(Subscriber(sales, bots, search)))
+Repository(database, publish_on_commit=PublishOnCommit(publisher))
+```
+
+A search index, a language model that drafts answers, a bridge to another system, an audit: each
+is a Feature on the message event, never a change to the conversation. Within the conversation's
+own bounded context a bus takes one Feature per event, so a reaction there is a method of
+`ConversationEvents` overridden with `super()`.
 
 ## 5. Chats: conversations of their own
 
