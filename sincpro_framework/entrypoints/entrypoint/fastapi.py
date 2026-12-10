@@ -129,6 +129,35 @@ class FastApiGateway(Gateway):
         method, path = route_parts(spec)
         return self.bind(target, RestBinding(method=method, path=path))
 
+    def find_problems(self) -> list[str]:
+        """What this surface serves that a reader will not find, one sentence each — read at
+        startup or printed by `routes`; nothing is refused.
+
+        - A handler that answers several DTOs, each on a path derived from its name: a component
+          (`EntityConversation`, an `Interaction`, `EntityReads`) served with `@rest()` instead of
+          `@rest.resource(base)`.
+
+            api.find_problems()
+            ->  ["shop.OrderTalk answers 8 operations on paths derived from their names
+                  (/post-order-message, /order-timeline, …): serve it at one base —
+                  @rest.resource('/orders')"]
+        """
+        derived: dict[tuple[str, type], list[str]] = {}
+        for resolved in self.surface():
+            operation, binding = resolved.operation, resolved.binding
+            if binding.resource is not None:
+                continue
+            if binding.path == self._wire.derive(operation, resolved.group).path:
+                key = (operation.alias, operation.handler)
+                derived.setdefault(key, []).append(binding.path or "")
+        return [
+            f"{alias}.{handler.__name__} answers {len(paths)} operations on paths derived from "
+            f"their names ({', '.join(sorted(paths)[:2])}, …): serve it at one base — "
+            "@rest.resource('/<records>')"
+            for (alias, handler), paths in derived.items()
+            if len(paths) > 1
+        ]
+
     def _surface_of(
         self, bus: UseFramework | str | None, exclude: Iterable[type]
     ) -> list[Resolved[RestBinding]]:

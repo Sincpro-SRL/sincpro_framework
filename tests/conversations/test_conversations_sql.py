@@ -1010,3 +1010,93 @@ def test_messages_of_two_contexts_share_one_table_each_read_as_its_own():
             n for (n,) in connection.execute(sql("select name from cauor_message_events"))
         )
     assert names == ["tests.cauor.pay.v1.message", "tests.cauor.shop.v1.message"]
+
+
+def test_messages_of_a_context_table_fold_into_the_shared_one_typed_as_their_context(
+    tmp_path,
+):
+    """A deployment that kept one table per context moves to one: the rows already stored are
+    copied with their class, and a shared table's untyped rows take their context's — each
+    context then reads them as its own. Run again, nothing is copied twice."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import text as sql
+
+    from sincpro_framework.conversations.adapters.one_table import (
+        fold_messages,
+        type_messages,
+    )
+
+    @dataclass(kw_only=True)
+    class FoldEvent(DeliverableEventMixin, MessageEvent):
+        name = "tests.fold.v1.message"
+
+    @dataclass(kw_only=True)
+    class FoldBase(Message):
+        event_class = FoldEvent
+
+    @dataclass(kw_only=True)
+    class SalesTalk(FoldBase):
+        event_class = FoldEvent
+
+    @dataclass(kw_only=True)
+    class BillingTalk(FoldBase):
+        event_class = FoldEvent
+
+    before = MetaData()
+    old_sales = message_table("fold_sales_messages", before)
+    old_sales_events = message_event_table("fold_sales_message_events", before)
+    url = f"sqlite:///{tmp_path / 'fold.db'}"
+    database = fresh(url, before)
+
+    shared = registry()
+    messages = message_table("fold_messages", shared.metadata)
+    events = message_event_table("fold_message_events", shared.metadata)
+    shared.metadata.create_all(database.engine)
+    map_aggregates(shared, {FoldBase: messages, SalesTalk: messages, BillingTalk: messages})
+    map_events(shared, MessageEvent, events)
+    store = Repository(database)
+
+    moment = datetime(2026, 12, 1, tzinfo=UTC)
+    with database.engine.begin() as connection:
+        connection.execute(
+            old_sales.insert().values(
+                id="m-sales",
+                created_at=moment,
+                updated_at=moment,
+                version=1,
+                subject_type="sales.Order",
+                subject_id="o1",
+                author="ana",
+                body="from sales",
+            )
+        )
+        connection.execute(
+            messages.insert().values(
+                id="m-billing",
+                created_at=moment,
+                updated_at=moment,
+                version=1,
+                subject_type="billing.Invoice",
+                subject_id="i1",
+                author="luis",
+                body="untyped",
+            )
+        )
+        moved = fold_messages(
+            connection,
+            "fold_sales_messages",
+            "fold_messages",
+            SalesTalk,
+            "fold_sales_message_events",
+            "fold_message_events",
+        )
+        again = fold_messages(connection, "fold_sales_messages", "fold_messages", SalesTalk)
+        typed = type_messages(connection, "fold_messages", {"billing": BillingTalk})
+        assert old_sales_events.name == "fold_sales_message_events"
+
+    assert (moved, again, typed) == (1, 0, 1)
+    assert [m.body for m in store.fetch_all(SalesTalk, Criteria()).items] == ["from sales"]
+    assert [m.body for m in store.fetch_all(BillingTalk, Criteria()).items] == ["untyped"]
+    with database.engine.connect() as connection:
+        assert connection.execute(sql("select count(*) from fold_messages")).scalar() == 2

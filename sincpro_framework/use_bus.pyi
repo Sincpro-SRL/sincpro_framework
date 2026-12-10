@@ -494,7 +494,7 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         (`bus:<name>`) is read by every pod of it; every node of its executions is retained for
         `ttl`; what others wrote is read again at most once per `every`. The process and the
         global levels stay on the process's store (`store_context_in(...)`). `notices` is the
-        channel its change notices wake the waiting with (`RedisChannel`, `PostgresChannel`).
+        channel its change notices wake the waiting with (`RedisNoticeChannel`, `PostgresNoticeChannel`).
 
             billing.store_context_in(KeyValueContexts(RedisKeyValue(billing_redis)))
         """

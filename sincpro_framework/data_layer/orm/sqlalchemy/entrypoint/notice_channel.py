@@ -1,7 +1,7 @@
-"""`PostgresChannel`: change notices across every replica on one Postgres — `pg_notify` to
+"""`PostgresNoticeChannel`: change notices across every replica on one Postgres — `pg_notify` to
 announce, one `LISTEN` connection per process to hear.
 
-    store_context_in(store, notices=PostgresChannel(database))
+    store_context_in(store, notices=PostgresNoticeChannel(database))
 
 Context: for a service with no Redis that already shares one Postgres. The listening connection
 is taken out of the pool (`detach`) and closed when the last listener leaves: it is never handed
@@ -20,7 +20,7 @@ from sincpro_framework.data_layer.store import ChangeNotice, Heard, Listeners, N
 from sincpro_framework.exceptions import ProgrammingError
 
 
-class PostgresChannel(NoticeChannel):
+class PostgresNoticeChannel(NoticeChannel):
     """`LISTEN`/`NOTIFY` on `database`, on the channel `name`."""
 
     def __init__(
@@ -28,7 +28,7 @@ class PostgresChannel(NoticeChannel):
     ) -> None:
         if database.engine.dialect.name != "postgresql":
             raise ProgrammingError(
-                f"PostgresChannel needs Postgres, not {database.engine.dialect.name}: name "
+                f"PostgresNoticeChannel needs Postgres, not {database.engine.dialect.name}: name "
                 "another channel, or none — the positions are read again every second"
             )
         self.database = database

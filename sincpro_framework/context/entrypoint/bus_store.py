@@ -43,7 +43,7 @@ def notices_of(bus: Any) -> ChangeNotices:
     and channel, else the process's, else this process's memory: what a stream of changes reads
     outside any execution of the bus.
 
-        notices_of(billing)   ->  ChangeNotices(billing's store, RedisChannel(…))
+        notices_of(billing)   ->  ChangeNotices(billing's store, RedisNoticeChannel(…))
     """
     own: Any = bus._published.current.get(NoticeChannel)
     process: Any = use_context().root.get(NoticeChannel)

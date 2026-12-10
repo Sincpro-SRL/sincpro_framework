@@ -78,8 +78,9 @@ That is all of it:
   method with no mark is the class's own, called only by it; `find_problems(bus)` names one that
   takes an interaction's call, most likely a forgotten mark. The mark is written above any
   other decorator of the method, by the bus the class is registered on.
-- **`self.state` is the shared state.** Change it; when the method returns, the base stores it
-  if it changed. A write that changes nothing stores nothing, and the version stays.
+- **`self.state` is the shared state.** Change it — in place too (`self.state.seats.append(…)`):
+  when the method returns, the base compares it with what it read and stores it if it changed.
+  A write that changes nothing stores nothing, and the version stays.
 - **`start`, `read`, `heartbeat`, `presence` and `list` are methods of `Interaction`** — open
   the base and each is there, with what it does. The base answers them for a class that does not
   write them, each with a DTO named after the class: `BuyTicket.Start`, `BuyTicket.Read`,
@@ -96,7 +97,8 @@ Every operation answers the same envelope — the state every client now sees, w
 returned, and what the client may call next:
 
 ```json
-{"id": "01a25…", "version": 7, "state": {"status": "quoted", "seats": ["a1"], "total": 10},
+{"id": "01a25…", "version": 7, "topic": "interaction:sales.BuyTicket:9f2c…:01a25…",
+ "state": {"status": "quoted", "seats": ["a1"], "total": 10},
  "result": {"total": 10}, "released": false, "expires_at": "2026-12-09T15:30:00Z",
  "allowed": ["hold", "validate", "release"]}
 ```
@@ -113,12 +115,16 @@ The calls, as a client writes them with `@sincpro/client-framework` — each ope
 the id and the version sent by themselves:
 
 ```ts
-import { interactionSession } from "@sincpro/client-framework";
+import { interactionSession, restOperations, restTransport } from "@sincpro/client-framework";
+import { api } from "./generated/client";                  // generated from the contract
 
+const operations = restOperations(restTransport({ base: "/v1", headers: session }));
+// api.buyTicketInteraction: the class's operations, grouped as `<camelCase class>Interaction`
 const purchase = interactionSession(operations, api.buyTicketInteraction, redraw);
 await purchase.start({});                                   // opens one
 await purchase.validate({ seats: ["a1"] });                 // id + last version go by themselves
 purchase.snapshot();                                        // { id, version, topic, state, allowed, present }
+// purchase.beat(clientId, activity) is the session's heartbeat; purchase.read / list as members
 await purchase.beat("phone", "paying");                     // who is here, and what each is doing
 await purchase.release({});
 ```
@@ -129,7 +135,8 @@ run again, `may_join` is asked, and the state is answered. Everybody who names
 `dues-2026-12` lands in the same one, with no id passed around:
 
 ```ts
-const dues = await client.duesInteraction.start({ id: "dues-2026-12" });   // opens or joins
+const dues = interactionSession(operations, api.duesInteraction, redraw);
+await dues.start({ id: "dues-2026-12" });                    // opens or joins
 ```
 
 Two clients that start the same id at the same moment: one opens it, the other gets a 409 and
@@ -192,6 +199,9 @@ A `heartbeat` never moves the version, so a client may beat every few seconds wi
 making another client's write lose.
 
 ### Two people writing at once, step by step
+
+Two people share one interaction when its owner is not one person: `owned_by = Owner.BY_TENANT`
+(everybody of the company) — the default is one user, on any of their devices.
 
 ```text
 Ana (desktop)                          server                                  Luis (phone)

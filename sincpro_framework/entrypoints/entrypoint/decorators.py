@@ -24,7 +24,7 @@ added later — REST today, another tomorrow — never publishes it by forgettin
 in the registry, never written onto the class; the handler or its Command may carry it.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from sincpro_framework.entrypoints.domain.bindings import (
@@ -316,6 +316,7 @@ class _Rest:
     def resource[T: type](
         self,
         base: str,
+        segments: Mapping[str, str] | None = None,
         tags: tuple[str, ...] = (),
         deprecated: Deprecated = None,
     ) -> Callable[[T], T]:
@@ -330,6 +331,11 @@ class _Rest:
             class OrderTalk(EntityConversation[Order], Feature): ...
             ->  GET /orders/{id}/messages · POST /orders/{id}/messages · …
 
+        `segments` renames the table's fixed segments, in the project's language:
+
+            @rest.resource("/pedidos", segments={"messages": "mensajes"})
+            ->  GET /pedidos/{id}/mensajes · POST /pedidos/{id}/mensajes/{message_id}/{action} …
+
         A DTO that declares its own route keeps it (`@rest.get(...)` on the DTO). Served by
         `FastApiGateway`; `python -m sincpro_framework.entrypoints routes` lists them.
         """
@@ -337,7 +343,11 @@ class _Rest:
             raise ValueError(f"rest.resource({base!r}): a base starts with '/' — '/orders'")
         return _declaring(
             _declared_only(
-                RestBinding, resource=base, tags=tags, deprecated=_deprecation(deprecated)
+                RestBinding,
+                resource=base,
+                segments=dict(segments or {}),
+                tags=tags,
+                deprecated=_deprecation(deprecated),
             )
         )
 

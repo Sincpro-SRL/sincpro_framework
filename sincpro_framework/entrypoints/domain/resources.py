@@ -25,12 +25,15 @@ same words. Any other operation is an action of the resource, Stripe's way: `POS
 when its DTO names a record (`id`), `POST /<name>` otherwise — `GET` for a `ReadOnly` —, `<name>`
 the DTO's name in kebab case without `Command`/`Query`.
 
+A fixed segment of a table is the project's to rename: `@rest.resource("/pedidos",
+segments={"messages": "mensajes"})` serves `GET /pedidos/{id}/mensajes`.
+
 A route is written `"<METHOD> <path>"`, the path's `{name}`s the DTO's fields: what a route a DTO
 declares (`@rest.get(...)` on the DTO, `gateway.route(Dto, "GET /x/{id}")`) also says, and it
 wins over the table.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from sincpro_framework.common.naming import kebab
@@ -83,13 +86,17 @@ def action_route(dto: type) -> str:
     return f"{method} {'/{id}' if 'id' in fields else ''}/{kebab(name)}"
 
 
-def resource_route(dto: type, handler: type, base: str) -> tuple[HttpMethod, str]:
+def resource_route(
+    dto: type, handler: type, base: str, segments: Mapping[str, str] | None = None
+) -> tuple[HttpMethod, str]:
     """Where `dto` is served under `base`: what its handler says for it, else the table by its
-    role, else an action of the resource.
+    role, else an action of the resource — each fixed segment renamed by `segments`.
 
         resource_route(QueryGetOrder, OrderReads, "/orders")         ->  ("GET", "/orders/{id}")
         resource_route(CommandPostOrderMessage, OrderTalk, "/orders")
             ->  ("POST", "/orders/{id}/messages")                     # the conversation says it
+        resource_route(CommandPostOrderMessage, OrderTalk, "/pedidos", {"messages": "mensajes"})
+            ->  ("POST", "/pedidos/{id}/mensajes")
     """
     said: Callable[[type], str | None] | None = getattr(handler, "resource_route", None)
     spec: Any = said(dto) if callable(said) else None
@@ -97,4 +104,6 @@ def resource_route(dto: type, handler: type, base: str) -> tuple[HttpMethod, str
         role = role_of(dto)
         spec = ROUTES.get(role) if isinstance(role, Role) else None
     method, path = route_parts(spec or action_route(dto))
+    renamed = (segments or {}).get
+    path = "/".join(renamed(part, part) for part in path.split("/"))
     return method, f"{base.rstrip('/')}{path}" or "/"

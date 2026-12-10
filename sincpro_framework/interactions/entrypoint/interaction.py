@@ -374,8 +374,8 @@ class Interaction(ApplicationService, Generic[StateT]):
             | `read`              | GET    /{id}                 |
             | a write (`pick`)    | POST   /{id}/pick            |
             | a read (`quote`)    | GET    /{id}/quote           |
-            | `release`           | POST   /{id}/release         |
-            | `history`           | GET    /{id}/history         |
+            | `release` (written) | POST   /{id}/release         |
+            | `history` (kept)    | GET    /{id}/history         |
             | `heartbeat`         | PUT    /{id}/presence        |
             | `presence`          | GET    /{id}/presence        |
         """

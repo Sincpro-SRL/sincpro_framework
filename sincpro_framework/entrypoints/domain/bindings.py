@@ -49,11 +49,13 @@ class RestBinding(Binding):
     """An HTTP operation: `method` + `path`, a template whose `{field}` names a Command field;
     `location` a template whose `{field}` names a response field (the `Location` of a 201).
     `resource` is the base a component is served under: each of its operations takes its route
-    from the resource table (`entrypoints.domain.resources`)."""
+    from the resource table (`entrypoints.domain.resources`); `segments` renames the table's
+    fixed segments under it (`{"messages": "mensajes"}`)."""
 
     wire: ClassVar[str] = "rest"
 
     resource: str | None = None
+    segments: dict[str, str] = {}
 
     method: HttpMethod | None = None
     path: str | None = None

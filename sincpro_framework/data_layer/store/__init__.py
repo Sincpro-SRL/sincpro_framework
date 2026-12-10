@@ -15,8 +15,9 @@ bounded context uses is the context's to say (`sincpro_framework.context.store_c
     domain/          KeyValueStore (the protocol every engine satisfies), Lease, LeaseState,
                      ChangeNotice and NoticeChannel (what wakes who waits), what the store raises
     adapters/        one engine each: InMemoryKeyValue, RedisKeyValue (Redis, Valkey),
-                     MemcachedKeyValue, DynamoKeyValue; the notice channels InMemoryChannel and
-                     RedisChannel (Postgres': data_layer.orm.PostgresChannel)
+                     MemcachedKeyValue, DynamoKeyValue; the notice channels
+                     InMemoryNoticeChannel and RedisNoticeChannel (Postgres':
+                     data_layer.orm.PostgresNoticeChannel)
     infrastructure/  what the engines that reach a client share, and `Listeners` — the one
                      thread per store that hears what an engine announces
     services/        Leases — a name held by one owner at a time, on any KeyValueStore —,
@@ -31,8 +32,8 @@ from sincpro_framework.data_layer.store.adapters.dynamodb import DynamoKeyValue
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.data_layer.store.adapters.memcached import MemcachedKeyValue
 from sincpro_framework.data_layer.store.adapters.notice_channels import (
-    InMemoryChannel,
-    RedisChannel,
+    InMemoryNoticeChannel,
+    RedisNoticeChannel,
 )
 from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.data_layer.store.domain.exceptions import (
@@ -53,8 +54,8 @@ __all__ = [
     "ChangeNotices",
     "DynamoKeyValue",
     "Heard",
-    "InMemoryChannel",
     "InMemoryKeyValue",
+    "InMemoryNoticeChannel",
     "KeyValueStore",
     "Lease",
     "LeaseLost",
@@ -64,8 +65,8 @@ __all__ = [
     "Listeners",
     "MemcachedKeyValue",
     "NoticeChannel",
-    "RedisChannel",
     "RedisKeyValue",
+    "RedisNoticeChannel",
     "StoreBypass",
     "StoreUnavailable",
     "watch_notices",

@@ -35,18 +35,25 @@ never writes the record, so its version does not move, its `before_save` does no
 whoever edits it at the same time never conflicts.
 
 Every change of a message is **one** event class, `MessageEvent`, told apart by its `change`. A
-context that wants its own tables therefore declares two classes — not one per change:
+context declares two classes — its message and its event, not one per change. The event is
+deliverable, so it is published once its write committed:
 
 ```python
+from dataclasses import dataclass
+
+from sincpro_framework.conversations import Message, MessageEvent
+from sincpro_framework.ddd.events import DeliverableEventMixin
+
+
 @dataclass(kw_only=True)
-class SalesMessageEvent(MessageEvent):
-    name = "sales.message"
+class SalesMessageEvent(DeliverableEventMixin, MessageEvent):
+    name = "sales.message.v1"
 
 
 @dataclass(kw_only=True)
 class SalesMessage(Message):
     event_class = SalesMessageEvent
-    priority: str = ""                      # a field of the context's own: a column of its table
+    priority: str = ""                      # a field of the context's own: a column of the table
 ```
 
 ### Where they are stored
@@ -61,6 +68,10 @@ messages = message_table("messages", metadata)
 map_aggregates(registry, {Message: messages, SalesMessage: messages, BillingMessage: messages})
 map_events(registry, MessageEvent, message_event_table("message_events", metadata))
 ```
+
+One `map_events(registry, MessageEvent, …)` holds every context's event, told apart by its
+`name` — no mapping per event class. The conversation reads and writes through the dependency
+named `repository`, the record's too.
 
 Each row stores its class in `extension_type`: `SalesMessage`'s conversation reads only sales
 messages, typed, and a lookup by id never answers another context's. A read of `Message` answers
@@ -77,6 +88,25 @@ metadata, Column("priority", Text))`), empty for the others.
 contexts' `Order`. A context that runs as its own service, on its own database, keeps its own
 pair — its messages are its own as its records are.
 
+### Moving to one table
+
+A deployment that kept one table per context, or a shared table whose rows were saved before each
+context had a class of its own, moves in one migration step. The rows already stored take their
+context's class; nothing is read into Python, and running it again copies nothing twice:
+
+```python
+from sincpro_framework.conversations.adapters.one_table import fold_messages, type_messages
+
+
+def upgrade() -> None:                                         # a step of the timeline
+    connection = op.get_bind()
+    fold_messages(connection, "sales_messages", "messages", SalesMessage,
+                  "sales_message_events", "message_events")    # a context's own tables
+    type_messages(connection, "messages", {"billing": BillingMessage})   # untyped shared rows
+```
+
+The old tables are left as they were: dropping them is a later step, once the reads are checked.
+
 ## 2. The use cases
 
 The DTO bases, one Feature. Which classes are read is what the responses name — nothing else is
@@ -85,6 +115,7 @@ declared:
 ```python
 class ResponseSalesMessage(MessageAnswer[SalesMessage]): pass
 class ResponseOrderTimeline(ResponseTimeline[SalesMessage, SalesEvent]): pass    # with the record's history
+                                                       # [SalesMessage, None]: a record with no events
 class ResponseSalesRevisions(ResponseRevisions[SalesMessage, SalesMessageEvent]): pass
 
 class CommandPostOrderMessage(PostMessage[Order, ResponseSalesMessage]):
@@ -122,8 +153,9 @@ class OrderConversation(EntityConversation[Order]):
 | `FollowConversation` | `PUT /orders/{id}/following` |
 | `MarkConversationRead` | `PUT /orders/{id}/read` |
 
-`python -m sincpro_framework.entrypoints routes app:api` prints them as the service serves them
-([REST resources](../entrypoints/resources.md)).
+In the project's language: `@rest.resource("/pedidos", segments={"messages": "mensajes"})` serves
+`/pedidos/{id}/mensajes`. `python -m sincpro_framework.entrypoints routes app:api` prints them as
+the service serves them ([REST resources](../entrypoints/resources.md)).
 
 | DTO | Does | Role in the contract |
 |---|---|---|
@@ -206,7 +238,8 @@ person's inbox: 404 ([a stream of changes](../entrypoints/changes.md)).
 Followers, notifications and the inbox are the message's events reaching `ConversationEvents`
 once committed: the message class names its own event (`event_class = SalesMessageEvent`), the
 event is `DeliverableEventMixin`, and the context's repository publishes on commit to a publisher
-whose subscriber is the bus (`publish_on_commit=PublishOnCommit(publisher, when=…)`) — in the
+whose subscriber is the bus (`Repository(database, publish_on_commit=PublishOnCommit(publisher))`
+publishes every deliverable event; `entities=` and `when=` only narrow) — in the
 same process, a `SyncQueue`.
 
 ```python
@@ -308,7 +341,21 @@ class MyConversations(ConversationListing): pass
 ```
 
 **The inbox.** `NotificationInbox` answers `Inbox` (a keyset page newest first and the `unread`
-badge) and `MarkNotificationsRead` (some ids, or every unread one).
+badge) and `MarkNotificationsRead` (some ids, or every unread one); `ConversationListing`
+answers `ConversationList`. Each is the caller's own resource:
+
+```python
+class ResponseMyInbox(ResponseInbox[Notification]): pass
+class QueryMyInbox(Inbox[ResponseMyInbox]): pass
+class CommandReadMyNotifications(MarkNotificationsRead[ResponseNotificationsRead]): pass
+
+
+@sales.feature([QueryMyInbox, CommandReadMyNotifications])
+@rest.resource("/inbox")                                  # GET /inbox · PUT /inbox/read
+class MyInbox(NotificationInbox): pass
+```
+
+`@rest.resource("/conversations")` on a `ConversationListing` serves `GET /conversations`.
 
 **Channels.** `Channel` is one port — `send(OutboundMessage) -> Delivery` — that a provider
 implements: email, WhatsApp, SMS, push, a webhook, a language model's prompt. What it sends is
@@ -317,7 +364,9 @@ template is a `TemplateBlock`. What a provider reports later comes back as
 `message.delivered(DeliveryStatus.READ, external_id)`, one more event of the message.
 `conversations.adapters.in_memory_channel.InMemoryChannel` keeps what it sends.
 
-The tables: `subscription_table`, `notification_table`, `read_marker_table`, `summary_table` —
+The tables — one of each for the deployment, as the messages: `subscription_table`,
+`notification_table`, `read_marker_table`, `summary_table` —
+`map_aggregates(registry, {Subscription: subscription_table("subscriptions", metadata), …})` —,
 the framework's `Subscription`, `Notification`, `ReadMarker` and `ConversationSummary`, or a
 subclass per context named by the Features (`subscription_class`, `notification_class`,
 `summary_class`, `marker_class`) and the responses (`ResponseFollow[...]`,

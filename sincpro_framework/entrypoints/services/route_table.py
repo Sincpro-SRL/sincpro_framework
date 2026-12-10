@@ -50,3 +50,15 @@ def table(lines: Sequence[tuple[str, ...]]) -> str:
         "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
         for row in rows
     )
+
+
+def problems(gateways: Any) -> list[str]:
+    """What each gateway says a reader will not find (`find_problems`), for a gateway that says
+    anything."""
+    listed: Iterable[Any] = gateways if isinstance(gateways, Sequence) else (gateways,)
+    return [
+        problem
+        for gateway in listed
+        if callable(getattr(gateway, "find_problems", None))
+        for problem in gateway.find_problems()
+    ]

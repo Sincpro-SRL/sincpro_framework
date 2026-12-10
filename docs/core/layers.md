@@ -37,7 +37,8 @@ how every wire publishes it.
 | `Interaction[State]` | `start`, `read`, `list`, `heartbeat`, `presence` (methods of the base) and every method its class writes | [interactions](../interactions/README.md) |
 | `Pipeline` | the steps of a plan the server walks, resumed where it failed | [pipelines](pipelines.md) |
 
-[Choosing](choosing.md) says which one a job needs.
+[Choosing](choosing.md) says which one a job needs; [components/](../components/README.md) has one
+page per component, each in the same eight parts.
 
 ## Every decorator, in one table
 
@@ -45,7 +46,7 @@ how every wire publishes it.
 |---|---|---|---|---|
 | `@bus.feature(Dto)` / `@bus.feature([…])` | a `Feature`, a component | the handler of each DTO on the bus | nothing | `bus.handlers()` |
 | `@bus.app_service(Dto)` | an `ApplicationService`, a `Pipeline` | the same, in the application layer | nothing | `bus.handlers()` |
-| `@bus.interaction` | an `Interaction` | every operation of the class: its methods and the base's | one DTO per base operation, named after the class (`BuyTicketRead`) | `BuyTicket.declaration` |
+| `@bus.interaction` | an `Interaction` | every operation of the class: its methods and the base's | one DTO per base operation, named after the class (`BuyTicket.Read`, the class `BuyTicketRead`) | `BuyTicket.declaration` |
 | `@rest.resource("/orders")` | a component | the base its operations are served under | each operation's verb and path from its role | `routes`, OpenAPI, the contract |
 | `@rest.get/post/put/patch/delete(path)` | a handler or a DTO | that route — on a DTO it wins over its handler's | `status` 204 for an answer of `None` | `routes` |
 | `@rest()` | a Feature of one DTO | a route | `POST /<dto-name>`, `GET` for a `ReadOnly` | `routes` |
@@ -74,5 +75,5 @@ What a newcomer — or an AI asked to change the service — reads, and what eac
 |---|---|
 | Which routes, verbs, DTOs, handlers, access? | `python -m sincpro_framework.entrypoints routes app.http:api` |
 | What would a client generate from? | `python -m sincpro_framework.entrypoints export-client-contract app.http:gateways out/` |
-| What will hurt at runtime? | `conversations.find_problems(bus)`, `interactions.find_problems(bus)`, `Tenancy.of(bus).find_problems()` |
+| What will hurt at runtime? | `conversations.find_problems(bus)`, `interactions.find_problems(bus)`, `Tenancy.of(bus).find_problems()`, `api.find_problems()` (a component on derived paths) |
 | Does the surface hold? | `gateway.verify()` — every reason it would be refused, nothing raised |

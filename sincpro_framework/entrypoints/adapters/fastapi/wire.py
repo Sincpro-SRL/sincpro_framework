@@ -440,7 +440,9 @@ class FastApiWire(Wire[RestBinding]):
         base = declared.get("resource")
         if not base:
             return derived
-        method, path = resource_route(operation.command, operation.handler, base)
+        method, path = resource_route(
+            operation.command, operation.handler, base, declared.get("segments")
+        )
         return derived.model_copy(update={"method": method, "path": path})
 
     def prefix_of(self, group: Group) -> str:

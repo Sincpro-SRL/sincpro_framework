@@ -1,10 +1,10 @@
 """`NoticeChannelContract`: the behaviour every `NoticeChannel` owes, as a test class to inherit.
 
-    class TestRedisChannel(NoticeChannelContract):
+    class TestRedisNoticeChannel(NoticeChannelContract):
         def make_channels(self):
             server = fakeredis.FakeServer()
-            return (RedisChannel(fakeredis.FakeRedis(server=server)),
-                    RedisChannel(fakeredis.FakeRedis(server=server)))
+            return (RedisNoticeChannel(fakeredis.FakeRedis(server=server)),
+                    RedisNoticeChannel(fakeredis.FakeRedis(server=server)))
 
 `make_channels` answers two channels as two replicas see one engine — the same object twice for
 a channel of one process. pytest collects the inherited `test_*` methods. Nothing here imports

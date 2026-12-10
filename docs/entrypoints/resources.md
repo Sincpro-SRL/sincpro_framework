@@ -16,7 +16,9 @@ Every block on this page runs, in order, in `tests/docs/test_persistence_guide.p
 | `@rest()` on a Feature of one DTO | `POST /<dto-name>` — the name in kebab case without `Command`/`Query` —, `GET` for a `ReadOnly` | a single use case whose path does not matter |
 
 Everything is under the bounded context's group: `FastApiGateway([sales])` serves `/sales/…`,
-`api.group(sales, prefix="/api", version="v1")` serves `/v1/api/…`.
+`api.group(sales, prefix="/api", version="v1")` serves `/v1/api/…`. A base named as its context
+(`@rest.resource("/pedidos")` on the `pedidos` bus) would be `/pedidos/pedidos/…`: give the group
+an empty prefix, `api.group(pedidos, prefix="", version="v1")` → `/v1/pedidos/{id}/…`.
 
 ## A component served as a resource
 
@@ -116,13 +118,34 @@ what it is for its entity.
 | `read` | `GET /purchases/{id}` |
 | a write of the class (`pick`) | `POST /purchases/{id}/pick` |
 | a read of the class (`quote`) | `GET /purchases/{id}/quote` |
-| `release` | `POST /purchases/{id}/release` |
-| `history` | `GET /purchases/{id}/history` |
+| `release` — when the class writes one | `POST /purchases/{id}/release` |
+| `history` — with `history = N` | `GET /purchases/{id}/history` |
 | `heartbeat` / `presence` | `PUT` / `GET /purchases/{id}/presence` |
 
 **Any other operation** of a resource is one of its actions: `POST /orders/{id}/<name>` when its
 DTO has an `id`, `POST /orders/<name>` otherwise, `GET` for a `ReadOnly` — `<name>` the DTO's name
 in kebab case without `Command`/`Query`.
+
+**The project's language.** Every fixed segment of every table — `messages`, `following`, `read`,
+`reactions`, `revisions`, `events`, `presence`, `release`, `history`, `lookup`, … — is the
+project's to rename with `segments=`; `{fields}` and the names of a class's own methods stay as
+they are:
+
+```python
+from sincpro_framework.entrypoints.domain.resources import resource_route
+
+assert resource_route(PickSeats, BuyTicket, "/compras", {"presence": "presencia"}) == (
+    "POST",
+    "/compras/{id}/pick",
+)
+assert resource_route(BuyTicket.Heartbeat, BuyTicket, "/compras", {"presence": "presencia"}) == (
+    "PUT",
+    "/compras/{id}/presencia",
+)
+```
+
+`@rest.resource("/pedidos", segments={"messages": "mensajes"})` serves a conversation at
+`/pedidos/{id}/mensajes`.
 
 The tables live with what they route: `entrypoints.domain.resources.ROUTES` for reads and edits,
 `conversations…entity_conversation.ROUTES` for a conversation, `Interaction.resource_route` for an
@@ -200,7 +223,12 @@ GET     /tickets/purchases/{id}             BuyTicketRead    BuyTicket  open    
 …
 ```
 
+`find_problems()` on the gateway names a component served on derived paths — a handler that
+answers several DTOs with `@rest()` instead of `@rest.resource(base)`; `routes` prints it under
+the table, marked `!`.
+
 ```python
+assert api.find_problems() == []
 printed = table(routes(api))
 assert printed.splitlines()[0].split() == ["method", "path", "dto", "handler", "access", "role"]
 ```

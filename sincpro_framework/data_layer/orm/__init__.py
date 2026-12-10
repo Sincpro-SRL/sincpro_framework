@@ -60,7 +60,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.mapping import (
     register_part_translator,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.notice_channel import (
-    PostgresChannel,
+    PostgresNoticeChannel,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.tenancy_stores import (
@@ -85,16 +85,16 @@ __all__ = [
     "DatabaseIdempotencyRecords",
     "DatabaseKeyValue",
     "DatabaseMemberships",
+    "DatabaseNumbering",
     "DatabaseRefreshTokens",
     "DatabaseTenantCatalog",
-    "DatabaseNumbering",
     "Isolation",
     "JsonText",
     "Orphans",
-    "PostgresChannel",
-    "TableRelation",
+    "PostgresNoticeChannel",
     "Repository",
     "SqlUseCases",
+    "TableRelation",
     "TranslatedText",
     "TypedJson",
     "Writes",
