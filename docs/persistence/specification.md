@@ -103,8 +103,8 @@ containment.
   `Specification` (a `selection` there would hide records from every read); a template that never
   uses `TEXT`, sets anything besides `selection`, or asks a prefix of a number — each is refused
   naming it. A mapped class whose key is not the identity needs that column unique.
-- **`DEFAULT_READING` is a `Specification`, and its nodes are criteria.** The order, page and
-  depth of a relation live in its node; a relation whose node names no order comes in the
+- **`DEFAULT_READING` is a `Specification`, and its nodes are criteria.** The order, page,
+  depth and `archived` of a relation live in its node ([archived records](archiving.md)); a relation whose node names no order comes in the
   related entity's own `DEFAULT_ORDER`. Below the first level a name is not checked at import:
   a store drops it and reports it (rule 7).
 - **The key is how a record is asked for, not its identity.** `DEFAULT_GET_ID = "code"` makes

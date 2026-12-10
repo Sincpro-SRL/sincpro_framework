@@ -276,8 +276,9 @@ table. So this one place raises instead.
 ## 11e. Two conventions an aggregate opts into: `AuditedMixin` and `ArchivableMixin`
 
 **Decision.** `AuditedMixin` adds `created_by` / `updated_by`, stamped by the adapter from the
-`Database`'s actor. `ArchivableMixin` adds `archived_at`: `archive` stamps it, `remove` deletes, and a
-reading leaves the archived out unless the criteria names the column.
+`Database`'s actor. `ArchivableMixin` adds `archived_at`: `archive` stamps it, `remove` deletes, a
+list leaves the archived out unless its criteria asks, and a read by identity always finds them
+([archived records](archiving.md)).
 
 **Why.** Both are written by hand in every project, and both are wrong in the same way when
 they are: somebody forgets. The actor comes from a callable the provider hands the database,

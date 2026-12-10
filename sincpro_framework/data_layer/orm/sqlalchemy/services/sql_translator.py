@@ -52,6 +52,7 @@ from sincpro_framework.ddd.criteria import (
     All,
     Any_,
     Condition,
+    Criteria,
     Expression,
     FromField,
     Grain,
@@ -69,13 +70,14 @@ from sincpro_framework.ddd.criteria.domain.accents import (
     TO_LETTERS,
 )
 from sincpro_framework.ddd.criteria.domain.local_time import LOCAL_TIME_FUNCTION, is_utc
-from sincpro_framework.ddd.entity import ArchivableMixin, extensions
+from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_meta import (
     FieldType,
     Meta,
     logical_type,
     related_class,
 )
+from sincpro_framework.ddd.entity.mixins.archivable import archived_mask
 from sincpro_framework.ddd.entity.relations import RelationKind, key_pair
 from sincpro_framework.ddd.metamodel import model_of
 
@@ -435,33 +437,28 @@ def relation_reading(
     relation: Any, many: bool, asked: Expression | None = None
 ) -> Expression | None:
     """What a relation reads, with `asked` on top: its own scope and, for a to-many of
-    archivable records, the archived left out — unless what is asked names `archived_at` itself.
-    A to-one points at one record by its identity: an archived one is reached, never skipped.
+    archivable records, what `archived_mask` adds — the archived left out unless the scope
+    declares `archived` or what is asked names `archived_at` itself. A to-one points at one
+    record by its identity: an archived one is reached, never skipped.
 
         Order.lines, nothing asked             ->  line.archived_at is null
         Order.lines, product = "desk"          ->  All([product = "desk", archived_at is null])
         Order.customer, name like "ana"        ->  name like "ana", archived or not
         Order.lines (scope: qty > 0), nothing  ->  qty > 0 and archived_at is null
+        Order.lines (scope: archived=included) ->  nothing added
 
     Context: the one rule for «a record this relation reaches»: a filter that crosses it
     (`Through`) and a grouping that joins it (`field_paths.Joins`) both read it, so a group never
     counts a record that opening it would not select.
     """
-    inner = Node.combined(
-        relation.scope.expression if relation.scope is not None else None, asked
+    scope = relation.scope if relation.scope is not None else Criteria()
+    inner = Node.combined(scope.expression, asked)
+    if not many:
+        return inner
+    reading = Criteria.model_construct(
+        scope.model_fields_set & {"archived"}, selection=inner, archived=scope.archived
     )
-    if (
-        many
-        and issubclass(relation.related, ArchivableMixin)
-        and not any(
-            one.field == "archived_at"
-            for one in (inner.conditions() if inner is not None else [])
-        )
-    ):
-        inner = Node.combined(
-            inner, Condition(field="archived_at", operator=Operator.IS_NULL, value=True)
-        )
-    return inner
+    return Node.combined(inner, archived_mask(relation.related, reading))
 
 
 def _crossing(entity: type, node: Through) -> ColumnElement[bool]:

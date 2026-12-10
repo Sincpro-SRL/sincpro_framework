@@ -78,7 +78,7 @@ from sincpro_framework.ddd.criteria import (
 from sincpro_framework.ddd.criteria.domain.grouping import GROUP_COUNT
 from sincpro_framework.ddd.editing import bulk_rules
 from sincpro_framework.ddd.editing.editing import recompute_row
-from sincpro_framework.ddd.entity import ArchivableMixin, Entity, extensions, utc_now
+from sincpro_framework.ddd.entity import Entity, extensions, utc_now
 from sincpro_framework.ddd.entity.entity_collection import (
     Count,
     Dropped,
@@ -93,6 +93,7 @@ from sincpro_framework.ddd.entity.entity_meta import (
     ambient_resolution,
     related_class,
 )
+from sincpro_framework.ddd.entity.mixins.archivable import archived_mask
 from sincpro_framework.ddd.entity.mixins.event_sourced import EventSourcedMixin
 from sincpro_framework.ddd.events.domain_event import NAME, DomainEvent
 from sincpro_framework.ddd.events.mixins.deliverable import (
@@ -767,15 +768,6 @@ class MemoryRepository(
             for record in held.values()
         ]
 
-    def _live(self, aggregate: type, criteria: Criteria) -> bool:
-        """Whether the archived have to be left out: they do, unless the criteria named them."""
-        if not (isinstance(aggregate, type) and issubclass(aggregate, ArchivableMixin)):
-            return False
-        where = criteria.expression
-        return where is None or not any(
-            one.field == "archived_at" for one in where.conditions()
-        )
-
     def _crossing_live(
         self, aggregate: type, expression: Expression | None
     ) -> Expression | None:
@@ -798,18 +790,9 @@ class MemoryRepository(
             if related is None:
                 return node
             inner = self._crossing_live(related, node.selection)
-            if (
-                many
-                and issubclass(related, ArchivableMixin)
-                and not any(
-                    one.field == "archived_at"
-                    for one in (inner.conditions() if inner else [])
-                )
-            ):
-                inner = Node.combined(
-                    inner,
-                    Condition(field="archived_at", operator=Operator.IS_NULL, value=True),
-                )
+            if many:
+                reading = Criteria.model_construct(selection=inner)
+                inner = Node.combined(inner, archived_mask(related, reading))
             return node.model_copy(update={"selection": inner})
 
         return expression.mapped(lambda one: one, live)
@@ -863,6 +846,7 @@ class MemoryRepository(
         )
         expression, dropped = self._filterable(aggregate).accept(criteria.expression)
         expression = Node.combined(self._filtered_by(aggregate, writing), expression)
+        expression = Node.combined(expression, archived_mask(aggregate, criteria))
         expression = self._crossing_live(aggregate, expression)
         _, unanswerable = meta.accept_specification(criteria.specification)
         program = Evaluation.program(expression)
@@ -871,8 +855,6 @@ class MemoryRepository(
             for record in self._rows(aggregate)
             if program(partial(getattr, _Lenient(record)))
         ]
-        if self._live(aggregate, criteria):
-            rows = [record for record in rows if not record.is_archived]
         return rows, dropped + unanswerable
 
     def _ordering(self, aggregate: type, criteria: Criteria) -> tuple[Sort, ...]:

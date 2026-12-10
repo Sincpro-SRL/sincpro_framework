@@ -23,6 +23,7 @@ Context: the class behind `Any` is `Any_`, because the modules that define and r
 """
 
 from sincpro_framework.ddd.criteria.domain.criteria import (
+    Archived,
     Bucket,
     CountMode,
     Criteria,
@@ -91,6 +92,7 @@ __all__ = [
     "All",
     "Any",
     "Any_",
+    "Archived",
     "Bucket",
     "Condition",
     "CountMode",

@@ -11,6 +11,7 @@
   "grouping":      {"group_by": [{"field": "author_id"}, {"field": "printed_at", "grain": "month"}],
                     "measures": {"pages": {"function": "sum", "field": "pages"}}},
   "count":         "capped",
+  "archived":      "excluded",
   "meta":          true
 }
 ```
@@ -23,6 +24,7 @@
 | `specification` | field → criteria, recursive | what to bring back; relations named here are resolved |
 | `grouping` | `group_by`, `measures`, `where_measures`, `order`, `pagination` | used by `group_by_levels`, by `search` for "a page per group", and answered by the generic `Search` as `groups` |
 | `count` | `none`, `capped` (default), `exact` | |
+| `archived` | `excluded` (default: live only), `only`, `included` | archivable entities only; a read by id finds archived records anyway; unset + a selection naming `archived_at` → the selection decides |
 
 Unknown keys are refused: `op`, `desc`, a top-level `limit` or `grouping.by` raise a
 `ValidationError` naming them, so a typo never silently falls back to a default. Use the names
@@ -122,6 +124,6 @@ relation holds answers the inner selection (`Through(through="lines", selection=
 Composes inside `all`/`any`/`negate` and another `through`. The inner fields are the related
 record's, checked against its model; a loss comes back with its path (`lines.colour`). SQL: a
 correlated `EXISTS` (foreign key, to-one, or through a many-to-many's table), the relation's scope
-and the archived rule applied inside. Only a relation the store keeps is crossed (`navigable` in
+applied inside and, for a to-many, the archived left out (a to-one reaches its archived record). Only a relation the store keeps is crossed (`navigable` in
 `Meta`); a resolver/bus relation is dropped as `not_navigable`. A relation in the `specification`
 never filters parents — `limit: 0` there brings no records of it and every parent.

@@ -40,6 +40,19 @@ class CountMode(StrEnum):
     EXACT = "exact"
 
 
+class Archived(StrEnum):
+    """Which records of an archivable entity a reading brings: the live ones by default.
+
+    EXCLUDED    the live records only — what a reading brings unless asked otherwise
+    ONLY        the archived records only
+    INCLUDED    live and archived together
+    """
+
+    EXCLUDED = "excluded"
+    ONLY = "only"
+    INCLUDED = "included"
+
+
 class Bucket(DataTransferObject):
     """One group: what its rows share, how many there are, and how to see them.
 
@@ -187,6 +200,11 @@ class Criteria(Strict):
 
     count: CountMode = CountMode.CAPPED
 
+    archived: Archived = Archived.EXCLUDED
+    """Which records of an archivable entity this reading brings: the live ones (`excluded`), the
+    archived ones (`only`) or both (`included`). Left unset, a selection that names `archived_at`
+    decides instead — an explicit filter wins. Nothing for an entity that cannot be archived."""
+
     @field_validator("selection", mode="before")
     @classmethod
     def _reads_the_filter(cls, value: Any, info: ValidationInfo) -> Any:
@@ -300,7 +318,9 @@ class Criteria(Strict):
 
         Conditions accumulate, because both filters apply. Scalars are replaced, because
         "twenty per page" and "fifty per page" have no combination. Sets union. The
-        specification intersects, because a mask can only take away.
+        specification intersects, because a mask can only take away. `archived` is held by
+        this side when it set one — a relation's scope that declares it cannot be widened by a
+        node —, otherwise it is the other's.
 
         The cursor is replaced and never carried over: it belongs to one ordering over one
         filter, and a merge that changed either would page through a set that no longer exists.
@@ -322,6 +342,9 @@ class Criteria(Strict):
             ),
             grouping=other.grouping if other.grouping.asked else self.grouping,
             count=other.count,
+            archived=(
+                self.archived if "archived" in self.model_fields_set else other.archived
+            ),
         )
         # What either side asked stays asked, and nothing more: a merge must not turn an
         # untouched default into a request that would hide the entity's own (`replaced_by`).

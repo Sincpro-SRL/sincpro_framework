@@ -2,8 +2,17 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
-from sincpro_framework.ddd.criteria import All, Any_, Condition, Expression, Operator
+from sincpro_framework.ddd.criteria import (
+    All,
+    Any_,
+    Archived,
+    Condition,
+    Criteria,
+    Expression,
+    Operator,
+)
 from sincpro_framework.ddd.entity.entity import utc_now
 
 
@@ -19,14 +28,15 @@ class ArchivableMixin:
         repository.remove(account)          →  DELETE, when it really has to go
         repository.search(Accounts)         →  the live ones
         repository.get(Account, account.id) →  the account, archived or not
-        Criteria(selection=Condition(field="archived_at", operator=Operator.IS_NULL, value=False))
-                                            →  the archived ones, asked for by name
+        repository.search(Accounts, Criteria(archived=Archived.ONLY))
+                                            →  the archived ones, asked for
 
-    **An archived record still exists: only a search leaves it out by default, while its
-    criteria does not name `archived_at`.** A read by identity — `get`, `browse`, the built-in
-    `Get` — always finds it. What a business
-    calls deleting is almost always this: the record has to stop appearing and cannot be lost,
-    because invoices point at it. Odoo spells it `active`; the column here says when.
+    **An archived record still exists: a list leaves it out by default.** A criteria brings it
+    with `archived` (`only`, `included`) or a selection naming `archived_at`; a read by identity
+    — `get`, `browse`, the built-in `Get`, a to-one relation — always finds it
+    (`docs/persistence/archiving.md`). What a business calls deleting is almost always this: the
+    record has to stop appearing and cannot be lost, because invoices point at it. Odoo spells
+    it `active`; the column here says when.
 
     The column goes on the table with `archive_columns()`.
     """
@@ -69,3 +79,33 @@ def archived_too(entity: type, where: Expression | None) -> Expression | None:
         ]
     )
     return either if where is None else All(all=[where, either])
+
+
+def archived_mask(entity: Any, criteria: Criteria) -> Expression | None:
+    """What a reading of `entity` adds for its archived records — the one rule every store reads.
+
+        Criteria()                                  ->  archived_at is null
+        Criteria(archived="only")                   ->  archived_at is not null
+        Criteria(archived="included")               ->  nothing
+        Criteria(selection=archived_at < "2026-01") ->  nothing: the explicit filter decides
+        any criteria, an entity not archivable      ->  nothing
+
+    1. `None` for an entity that cannot be archived.
+    2. `archived` left unset and a selection that names `archived_at`: the selection decides.
+    Final: the condition `archived` asks for — none for `INCLUDED`.
+    """
+    if not (isinstance(entity, type) and issubclass(entity, ArchivableMixin)):
+        return None
+    where = criteria.expression
+    if "archived" not in criteria.model_fields_set and any(
+        one.field == "archived_at"
+        for one in (where.conditions() if where is not None else [])
+    ):
+        return None
+    if criteria.archived is Archived.INCLUDED:
+        return None
+    return Condition(
+        field="archived_at",
+        operator=Operator.IS_NULL,
+        value=criteria.archived is Archived.EXCLUDED,
+    )

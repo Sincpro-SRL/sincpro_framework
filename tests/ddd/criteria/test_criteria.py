@@ -303,3 +303,25 @@ def test_the_filter_nodes_are_written_in_code_by_the_names_json_uses():
         ddd.Not,
         ddd.Condition,
     )
+
+
+def test_the_archived_option_the_caller_names_replaces_the_entitys_default():
+    """An entity's default reading is a default: the caller's `archived` takes its place, and a
+    caller that names none keeps it."""
+    default = Criteria(archived=ddd.Archived.INCLUDED)
+
+    assert default.replaced_by(Criteria(archived=ddd.Archived.ONLY)).archived == "only"
+    assert default.replaced_by(Criteria()).archived == "included"
+
+
+def test_a_scope_that_declares_archived_holds_it_and_one_that_does_not_takes_the_nodes():
+    """A relation's scope is what the relation is: a node cannot widen the `archived` it
+    declares, and sets it when the scope says nothing of it."""
+    live_only = Criteria(archived=ddd.Archived.EXCLUDED)
+    silent = Criteria()
+
+    assert (
+        live_only.merged_with(Criteria(archived=ddd.Archived.INCLUDED)).archived == "excluded"
+    )
+    assert silent.merged_with(Criteria(archived=ddd.Archived.ONLY)).archived == "only"
+    assert "archived" not in silent.merged_with(Criteria()).model_fields_set

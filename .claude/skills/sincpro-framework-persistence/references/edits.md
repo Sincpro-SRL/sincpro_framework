@@ -90,7 +90,7 @@ by itself, stored with the removal. `deleting` never runs in a dry run.
 @dataclass
 class Banner(ArchivableMixin, SiteEntity): ...         # SiteEntity names delete/archive/restore_event
 
-class CommandTrashBanner(Archive[Banner]): ...          # out of every reading, kept
+class CommandTrashBanner(Archive[Banner]): ...          # out of every list, kept; its id finds it
 class CommandRestoreBanner(Restore[Banner]): ...        # back
 class CommandPurgeBanners(Purge[Banner]): ...           # archived longer than older_than: gone
 
@@ -99,7 +99,7 @@ self.site(CommandPurgeBanners(older_than=timedelta(days=30)))
 ```
 
 The usual case is a direct `Delete` with its audit; a trash is for a business that wants to bring
-records back. The trash list is a `Search` naming `archived_at`.
+records back. The trash list is a `Search` with `Criteria(archived=Archived.ONLY)`.
 
 ## Mistakes to avoid
 
