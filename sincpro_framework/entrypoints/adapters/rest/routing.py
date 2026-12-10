@@ -27,11 +27,11 @@ from sincpro_framework.auth import Credentials
 from sincpro_framework.common.failures import Problem, problem_of
 from sincpro_framework.common.naming import kebab
 from sincpro_framework.context import EntrypointKind, use_context
-from sincpro_framework.ddd.query import Query
 from sincpro_framework.entrypoints.adapters.rest import exceptions
 from sincpro_framework.entrypoints.domain.layers import Scalar
 from sincpro_framework.entrypoints.domain.packed import PackedFeatureOrAppService
 from sincpro_framework.observability import process
+from sincpro_framework.sincpro_abstractions import ReadOnly
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.use_bus import UseFramework
 
@@ -40,8 +40,9 @@ PLAIN_TYPES = {"string", "integer", "number", "boolean"}
 
 
 def is_query(operation: PackedFeatureOrAppService) -> bool:
-    """A use case that reads: its DTO is a `Query` — answered on GET, cacheable."""
-    return isinstance(operation.dto, type) and issubclass(operation.dto, Query)
+    """A use case that reads: its DTO is a `ReadOnly` (a `Query` is one) — answered on GET,
+    cacheable."""
+    return isinstance(operation.dto, type) and issubclass(operation.dto, ReadOnly)
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,7 @@ def build_routes(
             ("invoice_id",)
 
     1. The route the project gave the DTO, or `{prefix}/{alias}/{kebab(name)}` — GET and POST for
-       a `Query`, POST for anything else.
+       a `ReadOnly` (a `Query` is one), POST for anything else.
     2. Final: refused when two use cases would answer the same method on the same path.
     """
     listed = list(operations)

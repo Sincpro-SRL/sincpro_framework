@@ -4,6 +4,10 @@ Documentation is organised by layer. Each folder is one layer of the framework: 
 how it is designed, how to use it, and why it is the way it is. The root [README](../README.md) is
 the tutorial; these pages are the reference and the reasoning behind it.
 
+**Reading a project, or this framework, for the first time:** [core/layers.md](core/layers.md) —
+the four layers, the built-in components, every decorator in one table, and the commands that ask
+a running service what it serves.
+
 Upgrading a consumer after the persistence and event refactors? Start with
 [events/upgrading.md](events/upgrading.md), including the Forge and MCP Odoo migration checks.
 

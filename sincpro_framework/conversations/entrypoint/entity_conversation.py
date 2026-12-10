@@ -85,6 +85,22 @@ class ConversationRole(StrEnum):
     MARK_READ = "mark_read"
 
 
+ROUTES: dict[ConversationRole, str] = {
+    ConversationRole.TIMELINE: "GET /{id}/messages",
+    ConversationRole.POST_MESSAGE: "POST /{id}/messages",
+    ConversationRole.EDIT_MESSAGE: "PATCH /{id}/messages/{message_id}",
+    ConversationRole.CHANGE_MESSAGE: "POST /{id}/messages/{message_id}/{action}",
+    ConversationRole.REACT_TO_MESSAGE: "PUT /{id}/messages/{message_id}/reactions/{emoji}",
+    ConversationRole.MESSAGE_REVISIONS: "GET /{id}/messages/{message_id}/revisions",
+    ConversationRole.FOLLOW: "PUT /{id}/following",
+    ConversationRole.MARK_READ: "PUT /{id}/read",
+}
+"""Where each operation of a record's conversation is served under its resource's base
+(`@rest.resource("/orders")`): the messages under the record, a message by its own id beneath
+them. `action` is `delete`, `restore`, `redact`, `pin` or `unpin`; `remove` in the body takes a
+reaction away; `following: false` stops following."""
+
+
 class LinkedAnswer(DataTransferObject):
     """An answer that holds messages, and so their files: written with each file's link when a
     gateway that serves files answers it (`linking`, `FileLinks`) — as a record answer is.
@@ -326,6 +342,17 @@ class EntityConversation[T](EntityReads[T]):
     def viewer(self) -> str:
         """Who is calling: the context's user."""
         return str(self.context.get(ContextKey.USER_ID) or "")
+
+    @classmethod
+    def resource_route(cls, dto: type) -> str | None:
+        """Where `dto` is served under the resource's base, when it is an operation of the
+        conversation (`ROUTES`); a read of the record it extends takes the core's table.
+
+            resource_route(QueryOrderTimeline)   ->  "GET /{id}/messages"
+            resource_route(QueryGetOrder)        ->  None
+        """
+        role = getattr(dto, "entity_role", None)
+        return ROUTES.get(role) if isinstance(role, ConversationRole) else None
 
     def may(self, action: MessageAction, message: Message | None, dto: Any) -> bool:
         """Whether this caller may do `action` — on `message`, or on the conversation when it

@@ -52,6 +52,7 @@ AUTH_ACCOUNTS = ROOT / "docs" / "auth" / "accounts.md"
 REST = ROOT / "docs" / "entrypoints" / "rest.md"
 FASTAPI = ROOT / "docs" / "entrypoints" / "fastapi.md"
 CHANGES = ROOT / "docs" / "entrypoints" / "changes.md"
+RESOURCES = ROOT / "docs" / "entrypoints" / "resources.md"
 READINESS = ROOT / "docs" / "entrypoints" / "readiness.md"
 METRICS = ROOT / "docs" / "observability" / "metrics.md"
 SPAN_ATTRIBUTES = ROOT / "docs" / "observability" / "span-attributes.md"
@@ -117,6 +118,7 @@ def _failing_line(error: Exception, path: Path) -> int:
         REST,
         FASTAPI,
         CHANGES,
+        RESOURCES,
         READINESS,
         METRICS,
         SPAN_ATTRIBUTES,

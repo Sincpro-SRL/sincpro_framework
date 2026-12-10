@@ -8,8 +8,10 @@ around them and what its routes break together.
 
 Context — two profiles. `resource`, the default, publishes only what a use case declares
 (`@rest.post("/invoices", status=201, location="/invoices/{number}")`, PRD_14 DECLARED). `rpc`
-publishes every use case (CATALOG) at `POST /{group}/{kebab(Dto)}`, a `Query` on `GET` and on
-`POST` for a criteria too long for a URL — documented as RPC over HTTP, never as REST.
+publishes every use case (CATALOG) at `POST /{group}/{kebab(Dto)}`, a `ReadOnly` on `GET` and on
+`POST` for a criteria too long for a URL — documented as RPC over HTTP, never as REST. A component
+served as a resource (`@rest.resource("/orders")`) takes each route from the resource table
+(`entrypoints.domain.resources`).
 
 Validate once: a Command's body is annotated with its DTO — FastAPI validates it and hands the
 instance, path fields merged into the body before that one validation; a `Query` on `GET` (or a
@@ -22,7 +24,7 @@ import asyncio
 import inspect
 import json
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, FastAPI, Request, Response
@@ -70,6 +72,7 @@ from sincpro_framework.entrypoints.adapters.rest.routing import (
     payload_from_query,
 )
 from sincpro_framework.entrypoints.domain.bindings import RestBinding
+from sincpro_framework.entrypoints.domain.resources import resource_route
 from sincpro_framework.entrypoints.domain.surface import (
     Group,
     Operation,
@@ -329,8 +332,11 @@ class _PathIntoBody(APIRoute):
 
             1. A body that is not JSON, or not an object, goes on untouched — FastAPI answers
                it its own 400 / 422.
-            2. The path parameters over the body's fields.
-            Final: FastAPI's handler with a request whose `receive` answers the merged body.
+            2. The path parameters over the body's fields — no body at all is `{}`: an action
+               whose fields are all in its path (`POST /orders/{id}/messages/{message_id}/pin`)
+               is sent with none.
+            Final: FastAPI's handler with a request whose `receive` answers the merged body, as
+            JSON.
             """
             raw = await request.body()
             try:
@@ -340,12 +346,21 @@ class _PathIntoBody(APIRoute):
             if not isinstance(body, dict):
                 return await handler(request)
             content = json.dumps({**body, **request.path_params}).encode()
+            headers = [
+                (name, value)
+                for name, value in request.scope["headers"]
+                if name not in (b"content-type", b"content-length")
+            ]
+            headers += [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(content)).encode()),
+            ]
 
             async def receive() -> dict[str, Any]:
                 """The merged body, as one ASGI message."""
                 return {"type": "http.request", "body": content, "more_body": False}
 
-            return await handler(Request(request.scope, receive))
+            return await handler(Request({**request.scope, "headers": headers}, receive))
 
         return merged
 
@@ -390,8 +405,9 @@ class FastApiWire(Wire[RestBinding]):
     # Deriving and naming
 
     def derive(self, operation: Operation, group: Group) -> RestBinding:
-        """`GET` for a `Query`, `POST` for any other Command; `/{kebab(Dto)}` in the rpc profile,
-        the name without `Command`/`Query` in the resource one; 204 for what answers nothing.
+        """`GET` for a `ReadOnly` (a `Query` is one), `POST` for any other Command;
+        `/{kebab(Dto)}` in the rpc profile, the name without `Command`/`Query` in the resource
+        one; 204 for what answers nothing.
 
             derive(<CommandIssueInvoice>, Group(alias="billing"))   # Profile.RESOURCE
             ->  RestBinding(method="POST", path="/issue-invoice")
@@ -402,7 +418,7 @@ class FastApiWire(Wire[RestBinding]):
         if self.profile == Profile.RESOURCE:
             name = name.removeprefix("Command").removeprefix("Query") or name
         fields: dict[str, Any] = {
-            "method": "GET" if operation.is_query else "POST",
+            "method": "GET" if operation.is_read_only else "POST",
             "path": f"/{kebab(name)}",
         }
         if operation.response is type(None):
@@ -410,6 +426,22 @@ class FastApiWire(Wire[RestBinding]):
         if group.tags:
             fields["tags"] = group.tags
         return RestBinding(**fields)
+
+    def derive_declared(
+        self, operation: Operation, group: Group, declared: Mapping[str, Any]
+    ) -> RestBinding:
+        """What `derive` gives, and for a component served as a resource (`@rest.resource`)
+        the route the resource table gives its operation under the base.
+
+            derive_declared(<QueryGetOrder of OrderReads>, group, {"resource": "/orders"})
+            ->  RestBinding(method="GET", path="/orders/{id}")
+        """
+        derived = self.derive(operation, group)
+        base = declared.get("resource")
+        if not base:
+            return derived
+        method, path = resource_route(operation.command, operation.handler, base)
+        return derived.model_copy(update={"method": method, "path": path})
 
     def prefix_of(self, group: Group) -> str:
         """`/{version}{prefix}` — the prefix is `/{alias}` unless the group says one."""
@@ -422,13 +454,13 @@ class FastApiWire(Wire[RestBinding]):
         return f"{resolved.operation.alias}_{name}" if name in self._repeated else name
 
     def _methods(self, resolved: Resolved[RestBinding]) -> list[str]:
-        """A `Query` on its derived rpc path answers `POST` too, for a criteria too long for a
+        """A `ReadOnly` on its derived rpc path answers `POST` too, for a criteria too long for a
         URL — a path the use case declared answers only what it declared."""
         method = resolved.binding.method or "POST"
         derived = f"/{kebab(resolved.operation.command.__name__)}"
         if (
             self.profile == Profile.RPC
-            and resolved.operation.is_query
+            and resolved.operation.is_read_only
             and method == "GET"
             and resolved.binding.path == derived
         ):

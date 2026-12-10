@@ -32,6 +32,7 @@ The wires of this package are the transports above. A program that stays up and 
 | **wire** | One protocol: `rest`, `rpc`, `grpc`, `mcp`, `queue` | name | — |
 | **binding** | What a use case declares for one wire: path, verb, status, tool name… One per wire per class | DTO (`RestBinding`, `McpBinding`…) | `sincpro_framework.entrypoints` |
 | `@rest.post(...)`, `@mcp()`, `@rpc()`, `@grpc()`, `@queue.consumes(...)` | Record a binding for the handler they decorate. They import no web library | decorator | `sincpro_framework.entrypoints` |
+| `@rest.resource("/orders")` | A component (`EntityReads`/`EntityEdits`, `EntityConversation`, an `Interaction`) served at one base: each operation's verb and path from its role — `GET /orders/{id}`, `POST /orders/{id}/messages`, `POST /purchases/{id}/pick` (`docs/entrypoints/resources.md`). A route on the DTO (`@rest.get(...)` on the DTO class, or `api.route(Dto, "GET /x/{id}")`) wins | decorator | `sincpro_framework.entrypoints` |
 | `@internal` | Never on any wire, whatever else is declared | decorator | `sincpro_framework.entrypoints` |
 | **gateway** | Reads N buses, resolves what is published on its wire, builds what is served | class (`FastApiGateway`, `RpcGateway`, `GrpcGateway`, `McpGateway`, `QueueGateway`) | `sincpro_framework.entrypoints.<wire>` |
 | **mode** (`Exposure`) | What a gateway publishes: `DECLARED` = only use cases with a binding for its wire; `CATALOG` = every use case | enum | `sincpro_framework.entrypoints` |
@@ -120,6 +121,25 @@ api.group(billing, version="v1")         # /v1/billing/invoices
 api.readiness.add("valkey", valkey.ping)  # readiness: a binary, a key, a store — bounded in time
 app = api.app()                          # routes, OpenAPI (each entity's contract, ETag), RFC 9457 problems, /healthz, /readyz
 ```
+
+A component answers many DTOs: serve it as a resource, never with `@rest()` (each DTO would get a
+derived `/<dto-name>`):
+
+```python
+@sales.feature([CommandPostOrderMessage, QueryOrderTimeline, ...])
+@rest.resource("/orders")                 # GET/POST /orders/{id}/messages, PATCH …/{message_id}, …
+class OrderTalk(EntityConversation[Order]): ...
+
+@sales.interaction
+@rest.resource("/dues")                   # POST /dues, GET /dues/{id}, POST /dues/{id}/answer, …
+class DuesAssistant(Interaction[DuesState]): ...
+```
+
+Ask the service what it serves instead of reading the derivation:
+`python -m sincpro_framework.entrypoints routes my_service.entrypoints.http.app:api` — method,
+path, DTO, handler, access and role per line. A `ReadOnly` (a `Query` is one) is a `GET` with its
+fields in the query string; ids are path `{fields}` of the DTO; an action whose fields are all in
+its path is sent with no body.
 
 `uvicorn my_service.entrypoints.http.app:app`. Who may call each route is the bus's
 `AccessControl` (see `sincpro-framework-auth`) — open unless a use case restricts it.

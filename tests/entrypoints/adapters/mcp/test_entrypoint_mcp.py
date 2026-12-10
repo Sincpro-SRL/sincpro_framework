@@ -447,7 +447,7 @@ def test_a_write_nobody_said_is_harmless_stays_destructive_whatever_the_wire_der
     class Undecided(McpWire):
         def derive(self, operation: Any, group: Any) -> McpBinding:
             return McpBinding(
-                name=tool_name_of(operation.command), read_only=operation.is_query
+                name=tool_name_of(operation.command), read_only=operation.is_read_only
             )
 
     gateway = McpGateway([_billing()], exposure=Exposure.CATALOG, port=Undecided())

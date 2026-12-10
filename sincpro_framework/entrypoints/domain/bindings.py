@@ -47,9 +47,13 @@ class Binding(DataTransferObject):
 
 class RestBinding(Binding):
     """An HTTP operation: `method` + `path`, a template whose `{field}` names a Command field;
-    `location` a template whose `{field}` names a response field (the `Location` of a 201)."""
+    `location` a template whose `{field}` names a response field (the `Location` of a 201).
+    `resource` is the base a component is served under: each of its operations takes its route
+    from the resource table (`entrypoints.domain.resources`)."""
 
     wire: ClassVar[str] = "rest"
+
+    resource: str | None = None
 
     method: HttpMethod | None = None
     path: str | None = None

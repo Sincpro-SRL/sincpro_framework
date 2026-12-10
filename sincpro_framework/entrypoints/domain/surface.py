@@ -7,7 +7,7 @@ schemas — so a wire translates it into its own concepts without the core knowi
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from enum import StrEnum
 from typing import Any, ClassVar
@@ -71,9 +71,9 @@ class Operation(DataTransferObject):
     nothing."""
     json_schema: dict[str, Any]
     response_json_schema: dict[str, Any] | None
-    is_query: bool
-    """A `Query` DTO — what REST derives a `GET` for by default; whether it only reads is
-    `reads`."""
+    is_read_only: bool
+    """A `ReadOnly` DTO (a `Query` is one) — what REST derives a `GET` for by default; whether
+    it only reads is `reads`."""
     idempotent: bool
     """`@idempotency.once` declared: a retry is safe."""
     access: str
@@ -93,7 +93,8 @@ class Operation(DataTransferObject):
         """Whether it writes nothing (`only_reads`): a `Query`, or a framework read of an entity
         — `Get`, `GetMany`, `LiteralSearch`, `PreviewEntity`. Every wire publishes it as a read
         — MCP read-only, JSON-RPC idempotent, the manifest's `query`, no `Idempotency-Key` —;
-        how REST serves it by default is `is_query`'s, so no route moves."""
+        how REST serves it by default is `is_read_only`'s: a framework read that is no
+        `ReadOnly` keeps its `POST` unless a resource names its route."""
         return only_reads(self.command)
 
 
@@ -154,6 +155,14 @@ class Wire[B: Binding](ABC):
     def derive(self, operation: Operation, group: Group) -> B:
         """The binding this wire gives an operation by itself — its group's conventions and
         what the facts prove; a declared field overrides it, a declared collection adds."""
+
+    def derive_declared(
+        self, operation: Operation, group: Group, declared: Mapping[str, Any]
+    ) -> B:
+        """What this wire derives knowing what was declared — `derive` unless a declaration
+        changes what is derived: a REST resource's base gives each operation its route under
+        it. A declared field still overrides what this answers."""
+        return self.derive(operation, group)
 
     def name_of(self, resolved: Resolved[B]) -> str:
         """What the wire calls the operation — its manifest name. The Command's by default."""

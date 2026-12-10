@@ -160,7 +160,9 @@ def test_json_rpc_publishes_a_get_as_idempotent():
         one for one in RpcGateway([bus]).surface() if one.operation.command is QueryGetIssue
     ]
 
-    assert resolved.operation.reads and not resolved.operation.is_query  # no `Query`, a read
+    assert (
+        resolved.operation.reads and not resolved.operation.is_read_only
+    )  # no `ReadOnly`, a read
     assert method_object("tracker.get_issue", resolved, {})["x-idempotent"] is True
 
 

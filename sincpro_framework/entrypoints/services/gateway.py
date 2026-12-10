@@ -35,7 +35,6 @@ from sincpro_framework.auth import OPEN, AccessControl
 from sincpro_framework.common.naming import registered_name
 from sincpro_framework.data_layer.caching import Idempotency
 from sincpro_framework.ddd.events import DomainEvent
-from sincpro_framework.ddd.query import Query
 from sincpro_framework.entrypoints.domain.bindings import (
     BUILT_IN_BINDINGS,
     Binding,
@@ -59,6 +58,7 @@ from sincpro_framework.entrypoints.services.catalog import Catalog
 from sincpro_framework.entrypoints.services.readiness import ReadinessChecks
 from sincpro_framework.introspection import inspector
 from sincpro_framework.introspection.entity_tags import only_reads
+from sincpro_framework.sincpro_abstractions import ReadOnly
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy import Tenancy
 from sincpro_framework.use_bus import UseFramework
@@ -141,6 +141,27 @@ def _merged(baseline: Binding | None, declared: Mapping[str, Any]) -> dict[str, 
         else:
             merged[name] = value
     return merged
+
+
+def _declared(bus: UseFramework, command: type, handler: type) -> dict[str, Binding]:
+    """What one use case declares, by wire: its handler's binding — or the one of the handler it
+    replaced —, with the fields its DTO declares over it. A component answers many DTOs, so the
+    route a DTO says wins over its handler's.
+
+        _declared(sales, CommandPostOrderMessage, OrderTalk)
+        ->  {"rest": RestBinding(resource="/orders")}                     # the handler's
+        _declared(sales, QueryOrderSummary, OrderTalk)                    # @rest.get on the DTO
+        ->  {"rest": RestBinding(resource="/orders", method="GET", path="/orders/{id}/summary")}
+    """
+    found = dict(entrypoint_bindings.of(handler, bus.replaced_for(command)))
+    if command is handler:
+        return found
+    for wire, own in entrypoint_bindings.of(command).items():
+        held = found.get(wire)
+        found[wire] = (
+            own if held is None else type(own)(**{**_fields_set(held), **_fields_set(own)})
+        )
+    return found
 
 
 def _rest_problems(
@@ -479,7 +500,7 @@ class Gateway:
             response=packed.response,
             json_schema=packed.json_schema,
             response_json_schema=packed.response_json_schema,
-            is_query=(isinstance(packed.dto, type) and issubclass(packed.dto, Query)),
+            is_read_only=(isinstance(packed.dto, type) and issubclass(packed.dto, ReadOnly)),
             idempotent=Idempotency.declared_by(handler),
             access=self._access_of(bus, packed.dto),
             tenancy=None if tenancy is None else tenancy.decision_of(bus, packed.dto),
@@ -498,17 +519,18 @@ class Gateway:
     ) -> Resolved[Any] | None:
         """One use case's binding on this wire, by precedence — `None` when it is not on it.
 
-        1. `@internal` and `exclude` / `include` already left it out of the catalog.
-        2. The decorator's binding, then the composition's layers in call order, by field.
-        3. Not bound in DECLARED mode: not published — an `override` alone is refused — unless
-           the wire publishes it by default (`_published_by_default`).
-        4. Final: the declared fields over what the port derives from the group and the facts,
-           validated against the facts and the fallback access rule.
+         1. `@internal` and `exclude` / `include` already left it out of the catalog.
+         2. The decorator's binding — the handler's, the DTO's over it —, then the composition's
+        layers in call order, by field.
+         3. Not bound in DECLARED mode: not published — an `override` alone is refused — unless
+            the wire publishes it by default (`_published_by_default`).
+         4. Final: the declared fields over what the port derives from the group and the facts,
+            validated against the facts and the fallback access rule.
         """
         alias, bus, packed = published
         command = packed.dto
         handler = packed.handler or bus.handler_of(command) or command
-        declared = entrypoint_bindings.of(handler, bus.replaced_for(command)).get(wire)
+        declared = _declared(bus, command, handler).get(wire)
         layers, bound = self._composed_for(command, handler)
         if declared is not None:
             layers.insert(0, _fields_set(declared))
@@ -529,7 +551,11 @@ class Gateway:
             fields.update(layer)
         operation = self._operation(published, handler)
         group = self._groups.get(alias, Group(alias=alias))
-        baseline = self._port.derive(operation, group) if self._port is not None else None
+        baseline = (
+            self._port.derive_declared(operation, group, fields)
+            if self._port is not None
+            else None
+        )
         try:
             binding = self._binding_type()(**_merged(baseline, fields))
         except ValidationError as refused:
@@ -556,7 +582,7 @@ class Gateway:
         for bus in dict.fromkeys(self.buses()):
             responses = _responses_of(bus)
             for command, handler in bus.handlers().items():
-                declared = entrypoint_bindings.of(handler, bus.replaced_for(command))
+                declared = _declared(bus, command, handler)
                 _, bound = self._composed_for(command, handler)
                 if entrypoint_bindings.is_internal(command, handler) and (declared or bound):
                     wires = ", ".join(sorted(declared)) or str(self.wire_name)
@@ -604,9 +630,7 @@ class Gateway:
                     continue
                 command = packed.dto
                 handler = packed.handler or bus.handler_of(command) or command
-                declared = entrypoint_bindings.of(handler, bus.replaced_for(command)).get(
-                    wire
-                )
+                declared = _declared(bus, command, handler).get(wire)
                 _, bound = self._composed_for(command, handler)
                 if declared is None and not bound:
                     continue

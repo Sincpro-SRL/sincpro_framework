@@ -92,6 +92,10 @@ The message class is what `MessageAnswer[...]` names; the record's event class i
   `ConversationEvents`, a kept class the repository does not read.
 - A message event's `partition_key()` is its conversation: Kafka's key (`keyed_by_partition`)
   and a FIFO queue's group keep a record's messages in order.
+- REST: `@rest.resource("/orders")` on the conversation → `GET`/`POST /orders/{id}/messages`,
+  `PATCH /orders/{id}/messages/{message_id}`, `POST …/{message_id}/{action}` (no body),
+  `PUT …/{message_id}/reactions/{emoji}`, `GET …/{message_id}/revisions`, `PUT /orders/{id}/following`,
+  `PUT /orders/{id}/read`.
 - Tables: one pair per deployment — `map_aggregates(registry, {Message: messages, SalesMessage:
   messages, BillingMessage: messages})`; each row stores its class (`extension_type`), so each
   context reads only its own. A context on its own database keeps its own pair.

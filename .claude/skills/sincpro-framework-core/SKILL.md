@@ -271,7 +271,8 @@ each read and write a piece of the same process — a purchase on a phone and a 
 team fills — write one `class BuyTicket(Interaction[PurchaseState])` registered with `@bus.interaction`: each
 public method taking an `InteractionCommand` (writes) or `InteractionQuery` (reads) is an operation, `self.state`
 is stored in the context store when it changed, and `start`, `read`, `heartbeat`, `presence`, `list`
-are generated (`BuyTicket.Start()`); a `start` with its own `id` opens or joins it (a shared name like
+are methods of the base `Interaction`, answered for a class that does not write them, each with a
+DTO named after it (`BuyTicket.Start()`); a `start` with its own `id` opens or joins it (a shared name like
 `dues-2026-12`; `OnExpired.RESTART` reopens an expired one). Every call answers
 `{id, version, state, result, released, expires_at, allowed}` typed per method
 (`BuyTicketValidateAnswer`); a client sends back the last `version` (`Concurrency.VERSIONED`, the
@@ -287,7 +288,11 @@ for one) — `interaction_sweeps(bus)` (`entrypoints.adapters.cron`) is that cro
 gets an `InteractionEvent` per stored write (STARTED/CHANGED/SIGNALED/RELEASED, `fields`) after the
 call answered; `history = N` adds a generated `history` operation. Every answer carries its
 `topic`; each version stored is told there as a `ChangeNotice`, and a screen listens on
-`GET /changes?topic=…` and reads again (`docs/entrypoints/changes.md`). The atomic work stays in Features through `self.feature_bus`; another use case reads it with
+`GET /changes?topic=…` and reads again (`docs/entrypoints/changes.md`). Over REST it is a
+resource: `@rest.resource("/purchases")` → `POST /purchases` (start), `GET /purchases` (list),
+`GET /purchases/{id}` (read), `POST /purchases/{id}/<write>`, `GET …/{id}/<read>`,
+`PUT`/`GET …/{id}/presence`. A client calls members (`session.validate({...})`), never a member
+name as a string (`interactionSession`, `@sincpro/client-framework`). The atomic work stays in Features through `self.feature_bus`; another use case reads it with
 `BuyTicket.state_of(id)`. Not a `Pipeline` (no plan) and not drafts (no record). Depth:
 `docs/interactions/README.md`.
 

@@ -61,6 +61,10 @@ result it answers. `list` names no interaction: its DTO is a bare read, and it a
 `InteractionListing`. A class that writes a method called `list` has that operation instead.
 `history` is generated only for a class that keeps one (`history = 50`)."""
 
+OPERATIONS = frozenset({*RESERVED, *(str(kind) for kind in GENERATED)})
+"""The operation names the base declares as methods: a class that writes one has it instead of
+the generated one."""
+
 TAKES = {
     MethodKind.START: InteractionCommand,
     MethodKind.WRITE: InteractionCommand,
@@ -194,7 +198,8 @@ def _methods(cls: type, base: type) -> dict[str, Callable[..., Any]]:
         if not issubclass(klass, base) or klass is base:
             continue
         for name, value in klass.__dict__.items():
-            if name.startswith("_") or hasattr(base, name) or not inspect.isfunction(value):
+            inherited = hasattr(base, name) and name not in OPERATIONS
+            if name.startswith("_") or inherited or not inspect.isfunction(value):
                 continue
             found[name] = value
     return found

@@ -101,12 +101,29 @@ class CommandReadOrder(MarkConversationRead[Order, ResponseReadMarker[ReadMarker
 @sales.feature([CommandPostOrderMessage, CommandEditOrderMessage, CommandChangeOrderMessage,
                 CommandReactToOrderMessage, QueryOrderTimeline, QueryOrderMessageRevisions,
                 CommandFollowOrder, CommandReadOrder])
+@rest.resource("/orders")                                 # served under its record
 class OrderConversation(EntityConversation[Order]):
     def may(self, action, message, dto) -> bool:
         if action in (MessageAction.POST_INTERNAL, MessageAction.READ_INTERNAL):
             return "staff" in (self.context.get("roles") or [])
         return super().may(action, message, dto)
 ```
+
+**Over REST** the conversation lives under its record, at the base the project writes:
+
+| Operation | Route |
+|---|---|
+| `Timeline` | `GET /orders/{id}/messages` |
+| `PostMessage` | `POST /orders/{id}/messages` |
+| `EditMessage` | `PATCH /orders/{id}/messages/{message_id}` |
+| `ChangeMessage` | `POST /orders/{id}/messages/{message_id}/{action}` — `delete`, `restore`, `redact`, `pin`, `unpin`; no body |
+| `ReactToMessage` | `PUT /orders/{id}/messages/{message_id}/reactions/{emoji}` — `{"remove": true}` takes it away |
+| `MessageRevisions` | `GET /orders/{id}/messages/{message_id}/revisions` |
+| `FollowConversation` | `PUT /orders/{id}/following` |
+| `MarkConversationRead` | `PUT /orders/{id}/read` |
+
+`python -m sincpro_framework.entrypoints routes app:api` prints them as the service serves them
+([REST resources](../entrypoints/resources.md)).
 
 | DTO | Does | Role in the contract |
 |---|---|---|
