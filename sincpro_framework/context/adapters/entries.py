@@ -245,10 +245,15 @@ class KeyValueEntries(Entries):
             last += 1
         return last
 
+    def _listed_at(self, key: str) -> str:
+        """Where `key` remembers its position in its folder's list."""
+        return f"{self.prefix}:{key}:listed_at"
+
     def _list(self, key: str) -> None:
         """`key` named in its folder's list, in a position won with the store's atomic `add` —
         as a version is — so saves that list at the same instant, on any replica, never lose one
-        another, and every key of the list carries the TTL."""
+        another, and every key of the list carries the TTL. The position is remembered beside
+        the entry, so a save that follows keeps it listed."""
         folder = key.rsplit(":", 1)[0]
         position = self._last_listed(folder) + 1
         while not self.store.add(
@@ -256,6 +261,27 @@ class KeyValueEntries(Entries):
         ):
             position += 1
         self.store.set(self._listing(folder), str(position).encode(), self.ttl)
+        self.store.set(self._listed_at(key), str(position).encode(), self.ttl)
+
+    def _keep_listed(self, key: str) -> None:
+        """A live entry saved again stays listed as long as it lives: its position, and the
+        folder's last position, carry the TTL again. An entry whose position was lost — evicted,
+        or listed before positions were remembered — is listed again.
+
+            entries.save("drafts:acme:d1", …)   day 0  ->  listed at 1, for 7 days
+            entries.save("drafts:acme:d1", …)   day 6  ->  still at 1, for 7 days from today
+        """
+        folder = key.rsplit(":", 1)[0]
+        held = self.store.get(self._listed_at(key))
+        position = f"{self._listing(folder)}:{0 if held is None else int(held)}"
+        if held is None or self.store.get(position) != key.encode():
+            self._list(key)
+            return
+        self.store.set(position, key.encode(), self.ttl)
+        self.store.set(self._listed_at(key), held, self.ttl)
+        last = self.store.get(self._listing(folder))
+        if last is not None:
+            self.store.set(self._listing(folder), last, self.ttl)
 
     def _head(self, key: str) -> str:
         """The first pointer to where `key`'s chain was last seen."""
@@ -383,8 +409,8 @@ class KeyValueEntries(Entries):
            chain started again takes the first free slot from its start, past the slots of a
            chain whose pointers and marks were lost; its first slot spent as `DEAD` means the
            start was judged stopped, and this save lost.
-        Final: the pointers move to it, and an entry that was not live is named in its
-        folder's list.
+        Final: the pointers move to it; an entry that was not live is named in its folder's
+        list, and one that was keeps its place there for another TTL.
 
             entries.save("drafts:acme:d1", {"total": 10}, 0)
                 ->  Entry(version=1729753200000), in slot "…:drafts:acme:d1:1729753200000"
@@ -418,7 +444,9 @@ class KeyValueEntries(Entries):
                 version += 1
                 entry = self._entry(key, values, version, moment)
         self._point(key, version)
-        if not live:
+        if live:
+            self._keep_listed(key)
+        else:
             self._list(key)
         return entry
 
