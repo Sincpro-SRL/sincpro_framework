@@ -14,8 +14,9 @@ has no table to join. Both are refused by name, before a statement exists.
 **A LEFT JOIN, never an inner one**: an order with no customer, or with a customer that has no
 country, stays in the answer — in the empty group, whose value is `None`. Its rows are opened by
 the same filter language as every other group (`FieldPath.selecting`), which crosses the same
-relations with `EXISTS` and reads them the way the joins read them: the relation's scope, the
-archived left out (`relation_reading`), the execution's data filters on both. That is what keeps
+relations with `EXISTS` and reads them the way the joins read them: the relation's scope
+(`relation_reading`; a to-one reaches its record archived or not), the execution's data filters
+on both. That is what keeps
 the count of a group and the rows its criteria opens the same number.
 
 **One join per crossing, named by the path.** Two levels of one grouping that start with
@@ -107,7 +108,7 @@ def crossing_of(owner: type, name: str) -> Crossing | None:
         related=relation.related,
         here=here,
         there=there,
-        reading=sql_translator.relation_reading(relation),
+        reading=sql_translator.relation_reading(relation, False),
     )
 
 

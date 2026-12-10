@@ -58,7 +58,7 @@ from sincpro_framework.ddd.criteria import (
     Sort,
     Specification,
 )
-from sincpro_framework.ddd.entity import ArchivableMixin, EventSourcedMixin
+from sincpro_framework.ddd.entity import EventSourcedMixin
 from sincpro_framework.ddd.entity.entity_collection import (
     Count,
     Dropped,
@@ -744,9 +744,11 @@ class Reading(RepositoryState):
         nowait: bool = False,
         detail: Criteria | None = None,
     ) -> T | None:
-        """One record by its identity, or `None` when there is none.
+        """One record by its identity, or `None` when there is none — archived or not: asked by
+        its identity, a record is never skipped for being archived.
 
             in      Dataset, "ds_01a0…"    →  out  Dataset(ds_01a0…, 'labs')
+            in      Dataset, "ds_09ff…"    →  out  Dataset(ds_09ff…, archived_at=…)
             in      Dataset, "gone"        →  out  None
 
         The read a use case does before it decides: what it gets back is the aggregate as
@@ -760,8 +762,8 @@ class Reading(RepositoryState):
 
         1. An event-sourced aggregate is rebuilt from its events instead of read from a row.
         2. The lock asked for is checked, as for `search`.
-        3. In one session, the row by its identity — `None` when there is none, when it is
-           outside the repository's scope, or when it is archived.
+        3. In one session, the row by its identity — `None` when there is none or when it is
+           outside the repository's scope.
         4. The record read as the caller sees it (`_read`).
         5. With `detail`, the relations it names resolved onto that one record.
         Final: the record, or `None`.
@@ -773,8 +775,6 @@ class Reading(RepositoryState):
         with self._session() as session:
             found = self._one(session, model, identity, lock)
             if found is None or not self._in_scope(found):
-                return None
-            if isinstance(found, ArchivableMixin) and found.is_archived:
                 return None
             read = self._read(found)
             if detail is not None and detail.specification is not None and read is not None:

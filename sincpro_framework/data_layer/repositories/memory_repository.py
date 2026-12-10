@@ -11,8 +11,8 @@ production; it holds everything it was given and offers no transaction.
 
 Four things it deliberately does the way the adapter does, because a Feature can see them: the
 version is raised on every save and a stale one is refused, `updated_at` is stamped, who wrote it
-is stamped when an `actor` was given, and an archived aggregate is left out of a reading that did
-not ask for it. **What it hands back is the record it holds, not a copy.** Two callers in one process end up
+is stamped when an `actor` was given, and an archived aggregate is left out of a search that did
+not ask for it — never out of a read by identity. **What it hands back is the record it holds, not a copy.** Two callers in one process end up
 with the same object, so one's changes are visible to the other before any save — and a
 `StaleAggregate` race, which needs two holders of two versions, cannot happen between them. It
 is what the store is: a dict. Against a database each session builds its own instance, and the
@@ -780,24 +780,31 @@ class MemoryRepository(
         self, aggregate: type, expression: Expression | None
     ) -> Expression | None:
         """The filter with every crossing of a relation reading as the relation reads: the
-        archived records it holds left out, unless the selection named `archived_at` — so a
-        filter never looks at a record a reading would not bring, as SQL's `EXISTS` does.
+        archived records a to-many holds left out, unless the selection named `archived_at` — so
+        a filter never looks at a record a reading would not bring, as SQL's `EXISTS` does. A
+        to-one points at one record by its identity: an archived one is reached.
 
             Through("lines", product = "desk")   ->  Through("lines", product = "desk" and
                                                       archived_at is null)    lines archivable
+            Through("customer", name = "ana")    ->  unchanged, archived or not
         """
         if expression is None:
             return None
         annotations = model_of(aggregate).annotations
 
         def live(node: Through) -> Through:
-            """One crossing, and the crossings inside it, reading the live records only."""
-            related = related_class(annotations.get(node.through, None))[0]
+            """One crossing, and the crossings inside it, reading as the relation reads."""
+            related, many = related_class(annotations.get(node.through, None))
             if related is None:
                 return node
             inner = self._crossing_live(related, node.selection)
-            if issubclass(related, ArchivableMixin) and not any(
-                one.field == "archived_at" for one in (inner.conditions() if inner else [])
+            if (
+                many
+                and issubclass(related, ArchivableMixin)
+                and not any(
+                    one.field == "archived_at"
+                    for one in (inner.conditions() if inner else [])
+                )
             ):
                 inner = Node.combined(
                     inner,
@@ -899,21 +906,23 @@ class MemoryRepository(
         nowait: bool = False,
         detail: Criteria | None = None,
     ) -> T | None:
-        """One record by its identity, or `None`; an archived one answers `None` too.
+        """One record by its identity, or `None` — an archived one too: asked by its identity, a
+        record is never skipped for being archived.
 
         `detail` is checked against the definition exactly as `search` checks a specification.
         The record held here already carries its relations, so nothing more is resolved.
 
             repository.get(Invoice, "F-1")      ->  Invoice(id="F-1", total=500)
             repository.get(Invoice, "gone")     ->  None
-            repository.get(Partner, archived)   ->  None
+            repository.get(Partner, archived)   ->  Partner(id=…, archived_at=…)
             repository.get(Move, 7)             ->  MoveDelivery(id=7, …), as it was saved
 
         1. `detail`, when given, checked against the aggregate's definition.
         2. An event-sourced aggregate is rebuilt from the events stored about it.
         3. The record under that identity, stored as the class or as an extension of it.
-        4. `None` for an archived record, or one `skip_locked` passed over; the claim asked
-           for is taken — or refused outside a unit — even when nothing was found.
+        4. `None` for a record the data filters leave out, or one `skip_locked` passed over;
+           the claim asked for is taken — or refused outside a unit — even when nothing was
+           found.
         Final: the record with its computed fields, handed back through `after_read`.
         """
         aggregate, _holder = model_and_collection(target)
@@ -927,8 +936,6 @@ class MemoryRepository(
         found = next(
             (held[identity] for held in self._held_as(aggregate) if identity in held), None
         )
-        if found is not None and isinstance(found, ArchivableMixin) and found.is_archived:
-            return None
         if found is not None and not self.filters.admits(found):
             return None
         if found is not None and not self._claimed([found], for_update, skip_locked, nowait):
@@ -947,9 +954,9 @@ class MemoryRepository(
         """The records with these ids, in the order the ids were given, the ones not held left
         out.
 
-        What this one does differently: it reads the dict directly — no filter runs, so an
-        archived record is handed back like any other — and `after_read` fires for each
-        record.
+        What this one does differently: it reads the dict directly — only the data filters
+        run; asked by its identity, an archived record is handed back like any other — and
+        `after_read` fires for each record.
 
             repository.browse(Invoice, ["F-5", "F-1", "gone"])
                 ->  EntityCollection([F-5, F-1]), count 2 exact
@@ -1711,7 +1718,8 @@ class MemoryRepository(
         """Stamps when it left and leaves the row in place — one aggregate or several.
 
             repository.archive(partner)          ->  None; partner.archived_at set, still held
-            repository.get(Partner, partner.id)  ->  None, an archived record answers nothing
+            repository.get(Partner, partner.id)  ->  partner, archived: read by its identity
+            repository.search(Partners)          ->  left out, unless the criteria names it
             repository.archive(invoice_line)     ->  ProgrammingError, not `ArchivableMixin`
 
         Each `before_archive` and `archive()`, then one `save` of all — with its hooks and

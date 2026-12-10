@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from sincpro_framework.ddd.criteria import All, Any_, Condition, Expression, Operator
 from sincpro_framework.ddd.entity.entity import utc_now
 
 
@@ -17,10 +18,13 @@ class ArchivableMixin:
         repository.archive(account)         →  archived_at stamped, the row stays
         repository.remove(account)          →  DELETE, when it really has to go
         repository.search(Accounts)         →  the live ones
+        repository.get(Account, account.id) →  the account, archived or not
         Criteria(selection=Condition(field="archived_at", operator=Operator.IS_NULL, value=False))
                                             →  the archived ones, asked for by name
 
-    **A read leaves the archived out unless the criteria names `archived_at`.** What a business
+    **An archived record still exists: only a search leaves it out by default, while its
+    criteria does not name `archived_at`.** A read by identity — `get`, `browse`, the built-in
+    `Get` — always finds it. What a business
     calls deleting is almost always this: the record has to stop appearing and cannot be lost,
     because invoices point at it. Odoo spells it `active`; the column here says when.
 
@@ -45,3 +49,23 @@ class ArchivableMixin:
     def restore(self) -> None:
         """Brings the record back: readings that leave archived records out see it again."""
         self.archived_at = None
+
+
+def archived_too(entity: type, where: Expression | None) -> Expression | None:
+    """`where` read by identity: an archivable entity's archived records found too — a search
+    leaves them out only by default, while nothing names `archived_at`. What `where` asks of
+    `archived_at` itself still narrows it: the caller's explicit filter wins.
+
+        archived_too(Account, id = "1.2")   ->  id = "1.2" and (archived_at is null or not null)
+        archived_too(Account, None)         ->  archived_at is null or not null
+        archived_too(Invoice, id = "F-1")   ->  id = "F-1", not archivable
+    """
+    if not issubclass(entity, ArchivableMixin):
+        return where
+    either = Any_(
+        any=[
+            Condition(field="archived_at", operator=Operator.IS_NULL, value=True),
+            Condition(field="archived_at", operator=Operator.IS_NULL, value=False),
+        ]
+    )
+    return either if where is None else All(all=[where, either])

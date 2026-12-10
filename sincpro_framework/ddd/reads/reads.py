@@ -91,7 +91,7 @@ from sincpro_framework.ddd.entity.entity_meta import (
     records_class,
     related_class,
 )
-from sincpro_framework.ddd.entity.mixins.archivable import ArchivableMixin
+from sincpro_framework.ddd.entity.mixins.archivable import archived_too
 from sincpro_framework.ddd.entity.relations import relation_attribute
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.field_access import UNRESTRICTED, FieldAccess
@@ -486,7 +486,8 @@ class EntityReads[T](Feature):
         self, entity: type, where: Expression, limit: int, asked: Criteria
     ) -> Criteria:
         """The entity's `DEFAULT_READING` with every part `asked` names in its place, filtered
-        by key besides `asked`'s own filter, read as one page.
+        by key besides `asked`'s own filter, read as one page — archived records found too: a
+        record asked by its identity is never skipped for being archived (`archived_too`).
 
         A page and not `repository.get`/`browse`, so the definition and the relations come
         back the same way from every store and the answer is cut by the same specification.
@@ -494,7 +495,7 @@ class EntityReads[T](Feature):
         read = (detail_of(entity) or Criteria()).replaced_by(asked)
         return read.model_copy(
             update={
-                "selection": Node.combined(where, read.expression),
+                "selection": Node.combined(archived_too(entity, where), read.expression),
                 "pagination": Pagination(limit=limit),
                 "count": CountMode.NONE,
             }
@@ -900,15 +901,7 @@ class EntityReads[T](Feature):
             record_within_reach(Account, "1.2.3")   ->  account 1.2.3
             record_within_reach(Invoice, "0192…")   ->  the invoice, read: another tenant's raises
         """
-        by_key: Expression = Condition(field=key_of(entity), value=key)
-        if issubclass(entity, ArchivableMixin):
-            live_or_trashed = Any_(
-                any=[
-                    Condition(field="archived_at", operator=Operator.IS_NULL, value=True),
-                    Condition(field="archived_at", operator=Operator.IS_NULL, value=False),
-                ]
-            )
-            by_key = All(all=[by_key, live_or_trashed])
+        by_key = archived_too(entity, Condition(field=key_of(entity), value=key))
         found = self.reads_from().search(
             entity,
             Criteria(selection=by_key, pagination=Pagination(limit=1), count=CountMode.NONE),

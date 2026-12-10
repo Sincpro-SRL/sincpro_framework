@@ -73,7 +73,7 @@ def test_archiving_puts_it_away(clients):
 
     clients.archive(client)
 
-    assert clients.get(Client, client.id) is None  # out of every ordinary reading
+    assert clients.get(Client, client.id).is_archived  # read by identity, it is found
     with clients.context() as unit:
         row = unit.session.get(Client, client.id)
         assert row is not None and isinstance(row.archived_at, datetime)

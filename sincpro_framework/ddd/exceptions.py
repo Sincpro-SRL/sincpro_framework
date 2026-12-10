@@ -247,8 +247,8 @@ class CurrencyMismatch(ClientError):
 
 
 class AggregateNotFound(ClientError):
-    """A read named one record by its identity and there is none: never stored, archived, or
-    outside the scope the repository was narrowed to.
+    """A read named one record by its identity and there is none: never stored, removed, or
+    outside the scope the repository was narrowed to. An archived record is found.
 
     What `Get` answers instead of an empty record, so every wire says «not found» its own way.
     """

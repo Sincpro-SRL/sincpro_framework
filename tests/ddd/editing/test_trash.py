@@ -19,8 +19,12 @@ from sincpro_framework.ddd import (
     DomainEvents,
     Entity,
     EntityEdits,
+    Get,
+    GetMany,
     Purge,
     ResponsePaginatedQuery,
+    ResponseRecord,
+    ResponseRecords,
     Restore,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
@@ -57,6 +61,22 @@ class CommandDeleteBanner(Delete[Banner]):
 
 
 class CommandTrashNote(Archive[Note]):
+    pass
+
+
+class ResponseBanner(ResponseRecord):
+    banner: Banner
+
+
+class ResponseBanners(ResponseRecords):
+    banners: list[Banner]
+
+
+class QueryGetBanner(Get[Banner, ResponseBanner]):
+    pass
+
+
+class QueryGetManyBanners(GetMany[Banner, ResponseBanners]):
     pass
 
 
@@ -102,6 +122,8 @@ def site() -> Site:
             CommandPurgeBanners,
             CommandDeleteBanner,
             QueryBannerEvents,
+            QueryGetBanner,
+            QueryGetManyBanners,
             CommandTrashNote,
         ]
     )
@@ -124,16 +146,28 @@ def a_banner(site: Site, title: str, archived_days_ago: int | None = None) -> Ba
     return banner
 
 
-def test_a_trashed_record_leaves_every_reading_and_comes_back_when_restored(site: Site):
+def test_a_trashed_record_leaves_the_default_search_and_comes_back_when_restored(site: Site):
     banner = a_banner(site, "summer")
 
     assert site(CommandTrashBanner(id=banner.id)) is None
-    assert site.repository.get(Banner, banner.id) is None
+    assert site.repository.search(Banner, Criteria()).items == ()
     assert site.archived() == ["summer"]
 
     assert site(CommandRestoreBanner(id=banner.id)) is None
-    assert site.repository.get(Banner, banner.id) is not None
+    assert [one.id for one in site.repository.search(Banner, Criteria()).items] == [banner.id]
     assert site.history(banner.id) == ["EntityArchived", "EntityRestored"]
+
+
+def test_a_record_asked_by_its_identity_is_found_archived_too(site: Site):
+    live, trashed = a_banner(site, "summer"), a_banner(site, "old", archived_days_ago=3)
+
+    got = site.bus(QueryGetBanner(id=trashed.id), ResponseBanner)
+    many = site.bus(QueryGetManyBanners(ids=[trashed.id, live.id]), ResponseBanners)
+
+    assert site.repository.get(Banner, trashed.id) is trashed
+    assert [one.id for one in site.repository.browse(Banner, [trashed.id])] == [trashed.id]
+    assert got.banner.id == trashed.id and got.banner.is_archived
+    assert [one.id for one in many.banners] == [trashed.id, live.id] and many.missing == []
 
 
 def test_a_dry_run_of_each_step_says_what_it_would_do_and_does_nothing(site: Site):
