@@ -94,16 +94,18 @@ class MessageContent:
         """Whether there is a text, a file or a card."""
         return bool(self.body.strip() or self.files or self.blocks)
 
-    def checked(self) -> Self:
-        """A copy with its text trimmed, refused when it says nothing or holds more than its
-        class allows.
+    def checked(self, limits: "type[MessageContent] | None" = None) -> Self:
+        """A copy with its text trimmed, refused when it says nothing or holds more than
+        `limits` allows — the message class it becomes; its own class by default.
 
             MessageContent(body="  I paid ").checked()       ->  body "I paid"
             MessageContent(files=[proof]).checked()          ->  as it is: a file says something
             MessageContent().checked()                       ->  InvalidValue at body
             MessageContent(body="x" * 100_001).checked()     ->  InvalidValue at body
+            MessageContent(body="x" * 5001).checked(SalesMessage)   ->  InvalidValue at body,
+                                                                    when it says body_max = 5000
         """
-        cls = type(self)
+        cls = limits or type(self)
         body = self.body.strip()
         if not (body or self.files or self.blocks):
             raise exceptions.InvalidValue(
@@ -125,12 +127,12 @@ class MessageContent:
                 ),
                 field="body",
             )
-        limits = (
+        bounds = (
             ("files", self.files, cls.files_max),
             ("blocks", self.blocks, cls.blocks_max),
             ("mentions", self.mentions, cls.mentions_max),
         )
-        for name, held, most in limits:
+        for name, held, most in bounds:
             if len(held) > most:
                 raise exceptions.InvalidValue(
                     str(

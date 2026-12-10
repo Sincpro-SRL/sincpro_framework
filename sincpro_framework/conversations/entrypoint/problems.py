@@ -8,6 +8,7 @@ each.
 
 from typing import TYPE_CHECKING
 
+from sincpro_framework.conversations.domain.message import MessageEvent
 from sincpro_framework.conversations.entrypoint.entity_conversation import (
     EntityConversation,
     ResponseTimeline,
@@ -21,6 +22,7 @@ from sincpro_framework.conversations.entrypoint.notifications import (
 from sincpro_framework.conversations.entrypoint.summaries import ConversationListing
 from sincpro_framework.ddd import IRepository
 from sincpro_framework.ddd.criteria import CountMode, Criteria, Pagination
+from sincpro_framework.ddd.events import DeliverableEventMixin
 from sincpro_framework.ddd.reads.reads import declared_by
 
 if TYPE_CHECKING:
@@ -56,6 +58,11 @@ def find_problems(bus: "UseFramework") -> list[str]:
       its internal notes.
     - Conversations and no `ConversationEvents`: nobody follows them, nobody is told, nothing
       is summed up, and a screen streaming one is never told it changed.
+    - A message class whose events no `ConversationEvents` hears — its `event_class` left as
+      the framework's `MessageEvent`, or another than the one registered: no conversation is
+      told, nobody notified.
+    - A message event `ConversationEvents` hears that is not `DeliverableEventMixin`:
+      `publish_on_commit` never hands it on, so it is heard only when published by hand.
     - A class the conversations keep that the repository does not read — a table not mapped:
       the first call that needs it fails.
     """
@@ -76,6 +83,27 @@ def find_problems(bus: "UseFramework") -> list[str]:
             f"{bus.name} holds conversations and registers no ConversationEvents: nobody "
             "follows them, nobody is told, and a screen streaming one never hears it changed"
         )
+    heard = {
+        dto
+        for dto, handler in bus.feature_handlers().items()
+        if issubclass(handler, ConversationEvents) and issubclass(dto, MessageEvent)
+    }
+    if heard:
+        for kind in _stored(bus):
+            recorded = getattr(kind, "event_class", None)
+            if isinstance(recorded, type) and recorded not in heard:
+                problems.append(
+                    f"{bus.name} keeps {kind.__name__}, which records {recorded.__name__} and no "
+                    f"ConversationEvents hears it: say event_class = "
+                    f"{' or '.join(sorted(one.__name__ for one in heard))}"
+                )
+        for event in sorted(heard, key=lambda one: one.__name__):
+            if not issubclass(event, DeliverableEventMixin):
+                problems.append(
+                    f"{bus.name} hears {event.__name__}, which is not deliverable: "
+                    "publish_on_commit never hands it on — class "
+                    f"{event.__name__}(DeliverableEventMixin, MessageEvent)"
+                )
     repository = bus.dynamic_dep_registry.get("repository")
     if not isinstance(repository, IRepository):
         return problems
