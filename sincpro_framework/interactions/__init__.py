@@ -9,6 +9,7 @@ write from anywhere that knows its id (`signal`).
     class BuyTicket(Interaction[PurchaseState]):
         transitions = {"new": {"validate"}, "quoted": {"validate", "hold"}}
 
+        @sales.interaction.operation
         def validate(self, dto: ValidatePurchase) -> Quote:
             quote = self.feature_bus(CommandQuote(seats=dto.seats), Quote)
             self.state.seats, self.state.total, self.state.status = dto.seats, quote.total, "quoted"

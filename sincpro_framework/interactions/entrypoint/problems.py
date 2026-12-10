@@ -26,6 +26,8 @@ def find_problems(bus: "UseFramework") -> list[str]:
 
     - `expires` without a `release`: the sweep drops the entry, and whatever the interaction
       holds outside it — seats, stock, a payment — is never given back.
+    - A public method that takes an interaction's call but is not marked
+      `@<bus>.interaction.operation`: no client can call it.
     """
     problems: list[str] = []
     for interaction in registered(bus):
@@ -34,5 +36,11 @@ def find_problems(bus: "UseFramework") -> list[str]:
             problems.append(
                 f"{bus.name}.{interaction.__name__} expires and writes no release: the sweep "
                 "drops it, and what it holds outside the store is never given back"
+            )
+        for member in declaration.unmarked:
+            problems.append(
+                f"{bus.name}.{interaction.__name__}.{member} takes an interaction's call but is "
+                f"no operation: mark it @{bus.name}.interaction.operation, or it is a method "
+                "only the class calls"
             )
     return problems

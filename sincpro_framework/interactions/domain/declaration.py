@@ -4,6 +4,7 @@
         owned_by = Owner.BY_TENANT
         transitions = {"new": {"validate"}, "quoted": {"hold"}}
 
+        @sales.interaction.operation
         def validate(self, dto: ValidatePurchase) -> Quote: ...
 
     ->  InteractionDeclaration(name="BuyTicket", state=PurchaseState, steps={
@@ -34,7 +35,11 @@ from sincpro_framework.interactions.domain.calls import (
     InteractionRead,
     InteractionWrite,
 )
-from sincpro_framework.interactions.domain.method import InteractionMethod, MethodKind
+from sincpro_framework.interactions.domain.method import (
+    InteractionMethod,
+    MethodKind,
+    marked_by,
+)
 from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
 
 RESERVED = {
@@ -142,6 +147,8 @@ class InteractionDeclaration:
     on_expired: OnExpired
     history: int
     """How many writes the interaction remembers for `history` — none by default."""
+    unmarked: tuple[str, ...] = ()
+    """Public methods that take an interaction's call but are not marked as operations."""
 
     def step_of(self, dto: DataTransferObject) -> InteractionMethod:
         """The operation `dto` runs. The bus routes only these DTOs here."""
@@ -190,9 +197,10 @@ def _state_of(cls: type, base: type) -> type[DataTransferObject] | None:
     return None
 
 
-def _methods(cls: type, base: type) -> dict[str, Callable[..., Any]]:
-    """The public methods of the class and of its bases below `base`, a subclass's own last:
-    what the class added, not what every interaction has (`execute`, `save`, …)."""
+def _public(cls: type, base: type) -> dict[str, Callable[..., Any]]:
+    """The public functions of the class and of its bases below `base`, a subclass's own last —
+    not what every interaction has (`execute`, `may_join`, …), but the base's operations a class
+    writes again (`start`, `read`, …)."""
     found: dict[str, Callable[..., Any]] = {}
     for klass in reversed(cls.__mro__):
         if not issubclass(klass, base) or klass is base:
@@ -203,6 +211,36 @@ def _methods(cls: type, base: type) -> dict[str, Callable[..., Any]]:
                 continue
             found[name] = value
     return found
+
+
+def _methods(cls: type, base: type) -> dict[str, Callable[..., Any]]:
+    """The operations the class wrote: each method marked `@<bus>.interaction.operation`, and
+    a base operation it writes again (`start`, `read`, …), marked or not."""
+    return {
+        name: value
+        for name, value in _public(cls, base).items()
+        if name in OPERATIONS or marked_by(value) is not None
+    }
+
+
+def _unmarked(cls: type, base: type) -> tuple[str, ...]:
+    """Public methods that take an interaction's call yet are no operation — most likely a
+    missing `@<bus>.interaction.operation`."""
+    found: list[str] = []
+    for name, value in _public(cls, base).items():
+        if name in OPERATIONS or marked_by(value) is not None:
+            continue
+        try:
+            hints = get_type_hints(value)
+        except Exception:  # noqa: BLE001 - a helper's annotations are its own business
+            continue
+        parameters = list(inspect.signature(value).parameters)[1:]
+        taken = hints.get(parameters[0]) if len(parameters) == 1 else None
+        if isinstance(taken, type) and issubclass(
+            taken, (InteractionCommand, InteractionQuery)
+        ):
+            found.append(name)
+    return tuple(found)
 
 
 def _written(
@@ -332,4 +370,5 @@ def declaration_of(cls: type, base: type) -> InteractionDeclaration | None:
         getattr(cls, "turn_timeout"),
         OnExpired(getattr(cls, "on_expired")),
         int(getattr(cls, "history")),
+        _unmarked(cls, base),
     )

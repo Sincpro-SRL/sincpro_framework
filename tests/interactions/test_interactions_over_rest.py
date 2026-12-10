@@ -43,6 +43,7 @@ def test_a_client_drives_an_interaction_over_rest():
     class BuyTicket(Interaction[CartState]):
         transitions = {"new": {"pick"}, "picked": {"pick"}}
 
+        @sales.interaction.operation
         def pick(self, dto: PickSeats) -> int:
             self.state.seats = list(dto.seats)
             self.state.status = "picked"
@@ -155,6 +156,7 @@ def test_a_screen_streams_an_interaction_and_reads_again_when_told():
 
     @sales.interaction
     class BuyTicket(Interaction[CartState]):
+        @sales.interaction.operation
         def pick(self, dto: PickSeats) -> int:
             self.state.seats = list(dto.seats)
             return len(dto.seats)

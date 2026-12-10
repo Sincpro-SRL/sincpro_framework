@@ -69,13 +69,16 @@ def test_the_answer_says_what_a_client_may_call_next_and_when_the_interaction_ex
         expires = timedelta(hours=1)
         transitions = {"new": {"add"}, "filled": {"pay"}}
 
+        @bus.interaction.operation
         def add(self, dto: AddItem) -> None:
             self.state.items.append(dto.item)
             self.state.status = "filled"
 
+        @bus.interaction.operation
         def pay(self, dto: ConfirmPayment) -> None:
             self.state.status = "paid"
 
+        @bus.interaction.operation
         def release(self, dto: Leave) -> None:
             self.state.released = True
 
@@ -116,9 +119,11 @@ def test_a_named_interaction_that_expired_is_released_and_opened_again():
     class Basket(Interaction[Checkout]):
         expires = timedelta(seconds=-1)
 
+        @bus.interaction.operation
         def add(self, dto: AddItem) -> None:
             self.state.items.append(dto.item)
 
+        @bus.interaction.operation
         def release(self, dto: Leave) -> None:
             released.append(self.state.status)
 
@@ -150,6 +155,7 @@ def test_writes_of_one_interaction_take_turns_and_none_of_them_is_lost():
     class Basket(Interaction[Checkout]):
         concurrency = Concurrency.LATEST
 
+        @bus.interaction.operation
         def add(self, dto: AddItem) -> None:
             items = list(self.state.items)
             threading.Event().wait(0.01)  # a slow write: the next one must wait for it
@@ -184,6 +190,7 @@ def test_a_write_that_waits_past_its_turn_timeout_is_busy():
         concurrency = Concurrency.LATEST
         turn_timeout = timedelta(milliseconds=50)
 
+        @bus.interaction.operation
         def add(self, dto: AddItem) -> None:
             started.set()
             finish.wait(2)
@@ -209,6 +216,7 @@ def test_writes_take_no_turn_when_the_class_runs_them_concurrently():
         concurrency = Concurrency.LATEST
         turns = Turns.CONCURRENT
 
+        @bus.interaction.operation
         def add(self, dto: AddItem) -> None:
             self.state.items.append(dto.item)
 
@@ -224,6 +232,7 @@ def test_a_call_retried_with_its_call_id_runs_once():
     class Basket(Interaction[Checkout]):
         concurrency = Concurrency.LATEST
 
+        @bus.interaction.operation
         def add(self, dto: AddItem) -> int:
             ran.append(dto.item)
             self.state.items.append(dto.item)
@@ -243,6 +252,7 @@ def test_a_signal_writes_as_the_owner_from_a_call_with_no_owner_in_play():
 
     @bus.interaction
     class Basket(Interaction[Checkout]):
+        @bus.interaction.operation
         def pay(self, dto: ConfirmPayment) -> None:
             self.state.status, self.state.paid_with = "paid", dto.reference
 
@@ -261,10 +271,12 @@ def test_a_timer_runs_once_when_the_sweep_finds_it_due():
 
     @bus.interaction
     class Basket(Interaction[Checkout]):
+        @bus.interaction.operation
         def add(self, dto: AddItem) -> None:
             self.state.items.append(dto.item)
             self.schedule(timedelta(minutes=10), Remind())
 
+        @bus.interaction.operation
         def remind(self, dto: Remind) -> None:
             self.state.reminded += 1
 
@@ -290,6 +302,7 @@ def test_an_interaction_schedules_only_its_own_writes():
     class Basket(Interaction[Checkout]):
         concurrency = Concurrency.LATEST
 
+        @bus.interaction.operation
         def add(self, dto: AddItem) -> None:
             self.schedule(timedelta(minutes=1), Elsewhere())
 
@@ -319,12 +332,15 @@ def test_every_stored_write_is_told_to_on_event_once_the_call_answered():
     class Basket(Interaction[Checkout]):
         concurrency = Concurrency.LATEST
 
+        @bus.interaction.operation
         def add(self, dto: AddItem) -> None:
             self.state.items.append(dto.item)
 
+        @bus.interaction.operation
         def pay(self, dto: ConfirmPayment) -> None:
             self.state.paid_with = dto.reference
 
+        @bus.interaction.operation
         def release(self, dto: Leave) -> None:
             self.state.released = True
 
@@ -355,6 +371,7 @@ def test_an_event_handler_that_fails_never_undoes_the_write():
     class Basket(Interaction[Checkout]):
         concurrency = Concurrency.LATEST
 
+        @bus.interaction.operation
         def add(self, dto: AddItem) -> None:
             self.state.items.append(dto.item)
 
@@ -382,6 +399,7 @@ def test_a_class_that_keeps_history_answers_who_wrote_what_and_when():
         concurrency = Concurrency.LATEST
         history = 2
 
+        @bus.interaction.operation
         def add(self, dto: AddItem) -> None:
             self.state.items.append(dto.item)
 
@@ -405,9 +423,11 @@ def test_merge_applies_a_write_over_an_older_version_when_its_fields_were_not_to
         concurrency = Concurrency.MERGE
         owned_by = Owner.BY_TENANT
 
+        @bus.interaction.operation
         def set_name(self, dto: SetName) -> None:
             self.state.name = dto.name
 
+        @bus.interaction.operation
         def set_email(self, dto: SetEmail) -> None:
             self.state.email = dto.email
 
@@ -437,6 +457,7 @@ def test_the_sweep_cron_runs_every_interaction_a_bus_registered_and_problems_are
     class Basket(Interaction[Checkout]):
         expires = timedelta(seconds=-1)
 
+        @bus.interaction.operation
         def release(self, dto: Leave) -> None:
             released.append(self.state.status)
 
@@ -472,9 +493,11 @@ def test_two_replicas_on_one_store_take_turns_and_a_signal_on_one_is_read_on_the
             concurrency = Concurrency.LATEST
             history = 20
 
+            @bus.interaction.operation
             def add(self, dto: AddItem) -> None:
                 self.state.items.append(dto.item)
 
+            @bus.interaction.operation
             def pay(self, dto: ConfirmPayment) -> None:
                 self.state.paid_with = dto.reference
                 self.state.status = "paid"

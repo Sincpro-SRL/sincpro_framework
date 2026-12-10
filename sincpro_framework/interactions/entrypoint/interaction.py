@@ -61,13 +61,14 @@ class Interaction(ApplicationService, Generic[StateT]):
 
         @sales.interaction
         class BuyTicket(Interaction[PurchaseState]):
+            @sales.interaction.operation
             def validate(self, dto: ValidatePurchase) -> Quote:
                 quote = self.feature_bus(CommandQuote(seats=dto.seats), Quote)
                 self.state.seats, self.state.total = dto.seats, quote.total
                 return quote
 
-    Each public method is an operation, `sales.ValidatePurchase` on the bus and
-    `buyTicketInteraction.validate` on a generated client. `self.state` is the shared state:
+    Each method marked `@sales.interaction.operation` is an operation, `sales.ValidatePurchase`
+    on the bus and `validate` on a client's session; an unmarked method is the class's own. `self.state` is the shared state:
     change it, and the base stores it when the method returns. `start`, `read`, `heartbeat`,
     `presence` and `list` are methods of this base, generated when the class does not write
     them (`BuyTicket.Start`, …); `history` too, for a class that keeps one. A `start` that

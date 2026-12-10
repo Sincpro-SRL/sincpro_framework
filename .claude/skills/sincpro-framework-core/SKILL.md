@@ -269,7 +269,9 @@ lists the runs whose worker died. Depth: `docs/core/pipelines.md`, `docs/core/le
 **A state clients build over many calls** (`sincpro_framework.interactions`). When N use cases would
 each read and write a piece of the same process — a purchase on a phone and a desktop, an assistant a
 team fills — write one `class BuyTicket(Interaction[PurchaseState])` registered with `@bus.interaction`: each
-public method taking an `InteractionCommand` (writes) or `InteractionQuery` (reads) is an operation, `self.state`
+method marked `@bus.interaction.operation` taking an `InteractionCommand` (writes) or `InteractionQuery`
+(reads) is an operation — an unmarked public method is the class's own, and `find_problems(bus)` names
+one that takes an interaction's call —, `self.state`
 is stored in the context store when it changed, and `start`, `read`, `heartbeat`, `presence`, `list`
 are methods of the base `Interaction`, answered for a class that does not write them, each with a
 DTO named after it (`BuyTicket.Start()`); a `start` with its own `id` opens or joins it (a shared name like

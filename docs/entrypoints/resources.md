@@ -50,10 +50,12 @@ tickets.store_context_in(InMemoryContexts())
 @tickets.interaction
 @rest.resource("/purchases")
 class BuyTicket(Interaction[CartState]):
+    @tickets.interaction.operation
     def pick(self, dto: PickSeats) -> int:
         self.state.seats = list(dto.seats)
         return len(dto.seats)
 
+    @tickets.interaction.operation
     def quote(self, dto: QuoteSeats) -> int:
         return 10 * len(self.state.seats)
 

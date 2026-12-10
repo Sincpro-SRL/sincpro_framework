@@ -132,10 +132,12 @@ def test_an_interaction_is_a_resource_opened_read_and_moved_by_its_actions():
     @sales.interaction
     @rest.resource("/tickets")
     class BuyTicket(Interaction[CartState]):
+        @sales.interaction.operation
         def pick(self, dto: PickSeats) -> int:
             self.state.seats = list(dto.seats)
             return len(dto.seats)
 
+        @sales.interaction.operation
         def quote(self, dto: QuoteSeats) -> int:
             return 10 * len(self.state.seats)
 
@@ -183,6 +185,7 @@ def test_every_operation_of_an_interaction_is_a_method_of_its_base():
 
     @sales.interaction
     class Checkout(Interaction[CartState]):
+        @sales.interaction.operation
         def start(self, dto: PickSeats) -> int:
             self.state.seats = list(dto.seats)
             return len(dto.seats)

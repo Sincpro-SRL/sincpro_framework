@@ -186,6 +186,7 @@ def _replica(store: KeyValueStore, channel: NoticeChannel) -> UseFramework:
 
     @sales.interaction
     class BuyTicket(Interaction[Seats]):
+        @sales.interaction.operation
         def pick(self, dto: PickSeats) -> int:
             self.state.seats = list(dto.seats)
             return len(dto.seats)

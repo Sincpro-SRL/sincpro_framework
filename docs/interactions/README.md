@@ -51,6 +51,7 @@ class ReleasePurchase(InteractionCommand):
 
 @sales.interaction
 class BuyTicket(Interaction[PurchaseState]):
+    @sales.interaction.operation
     def validate(self, dto: ValidatePurchase) -> Quote:
         quote = self.feature_bus(CommandQuote(seats=dto.seats), Quote)
         self.state.seats = dto.seats
@@ -58,9 +59,11 @@ class BuyTicket(Interaction[PurchaseState]):
         self.state.status = "quoted"
         return quote
 
+    @sales.interaction.operation
     def hold(self, dto: HoldPurchase) -> HeldSeat:
         return self.feature_bus(CommandHoldSeat(seat=dto.seat), HeldSeat)
 
+    @sales.interaction.operation
     def release(self, dto: ReleasePurchase) -> None:
         for seat in self.state.seats:
             self.feature_bus(CommandFreeSeat(seat=seat))
@@ -69,9 +72,12 @@ class BuyTicket(Interaction[PurchaseState]):
 
 That is all of it:
 
-- **Each public method is an operation** — one use case of the bus, named by its DTO
-  (`sales.ValidatePurchase`). A method takes one DTO: an `InteractionCommand` writes, an
-  `InteractionQuery` only reads.
+- **Each method marked `@sales.interaction.operation` is an operation** — one use case of the
+  bus, named by its DTO (`sales.ValidatePurchase`), on every wire the class is published on. It
+  takes one DTO: an `InteractionCommand` writes, an `InteractionQuery` only reads. A public
+  method with no mark is the class's own, called only by it; `find_problems(bus)` names one that
+  takes an interaction's call, most likely a forgotten mark. The mark is written above any
+  other decorator of the method, by the bus the class is registered on.
 - **`self.state` is the shared state.** Change it; when the method returns, the base stores it
   if it changed. A write that changes nothing stores nothing, and the version stays.
 - **`start`, `read`, `heartbeat`, `presence` and `list` are methods of `Interaction`** — open
