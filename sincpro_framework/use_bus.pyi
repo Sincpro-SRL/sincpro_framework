@@ -35,6 +35,7 @@ from .context.entrypoint.bus import FrameworkContext
 from .context.entrypoint.bus_context import BusContextMixin
 from .context.entrypoint.facade import Context
 from .data_layer.caching.entrypoint.facades import CacheFacade, IdempotencyFacade
+from .data_layer.store import NoticeChannel
 from .dependencies import TDeps
 from .error_handler import ErrorHandler
 from .remote_execution.domain.address import HostedAt
@@ -488,12 +489,14 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         store: ContextStore,
         ttl: timedelta = ...,
         every: timedelta = ...,
+        notices: NoticeChannel | None = ...,
     ) -> None:
         """Share this bounded context's context through `store`, and store there what it stores
         beside it — drafts, pipeline runs, leases, `cache`, `idempotency`. Its own level
         (`bus:<name>`) is read by every pod of it; every node of its executions is retained for
         `ttl`; what others wrote is read again at most once per `every`. The process and the
-        global levels stay on the process's store (`store_context_in(...)`).
+        global levels stay on the process's store (`store_context_in(...)`). `notices` is the
+        channel its change notices wake the waiting with (`RedisChannel`, `PostgresChannel`).
 
             billing.store_context_in(KeyValueContexts(RedisKeyValue(billing_redis)))
         """

@@ -136,19 +136,34 @@ live.addEventListener("notice", (event) => {
 });
 ```
 
-## Replicas
+## Real time on your deployment
 
-A notice is saved where the context is saved — `use_context().notices()` on the bus's store —,
-under `SINCPRO_NOTICE:<topic>`, for a day. A stream on one replica hears a write on another the way
-it reads the topic's position: from the store they share.
+Two jobs, two places, both named where the context is saved:
 
-| The context store | A notice reaches a waiting stream | Extra |
-|---|---|---|
-| this process's memory (`InMemoryContexts`) | at once, in this process only | — |
-| `KeyValueContexts(RedisKeyValue(…))` | at once, every replica — one `PUBLISH`, one subscription per process | `[redis]` |
-| `KeyValueContexts(DatabaseKeyValue(…))` on Postgres | at once, every replica — `pg_notify`, one `LISTEN` connection per process | `[sqlalchemy]`, psycopg 3 |
-| any other store (SQLite, Memcached, DynamoDB) | within a second: the positions are read again | — |
+- **Where each topic stands** is saved on the context's store (`use_context().notices()`), under
+  `SINCPRO_NOTICE:<topic>`, for a day. Every replica reads it: this is the safety net.
+- **What wakes the waiting** is a `NoticeChannel` the project names. It only wakes; it holds
+  nothing.
 
-A store that announces only wakes the stream sooner: the positions are always read again every
-second, so a notice is never lost to a replica that missed an announcement. One stream reads its
-topics' positions in one call per second, whatever their number.
+```python
+from sincpro_framework.context import KeyValueContexts
+from sincpro_framework.data_layer.store import InMemoryChannel, InMemoryKeyValue
+
+# store_context_in(KeyValueContexts(RedisKeyValue(redis)), notices=RedisChannel(redis))
+# billing.store_context_in(own_store, notices=PostgresChannel(database))
+channel = InMemoryChannel()
+billing.store_context_in(KeyValueContexts(InMemoryKeyValue()), notices=channel)
+with billing.context({}):
+    assert use_context().notices().channel is channel
+```
+
+| Channel | A notice reaches a waiting stream | Costs | Extra |
+|---|---|---|---|
+| none named: this process's memory | at once in this process; another replica within a second, by reading the positions again (said once in the log) | one read per stream per second | — |
+| `RedisChannel(client)` | at once, every replica | one `PUBLISH` per notice, one subscription per process | `[redis]` |
+| `PostgresChannel(database)` | at once, every replica | one `pg_notify` per notice, one `LISTEN` connection per process | `[sqlalchemy]`, psycopg 3 |
+
+When the channel is down, nothing is lost: the positions are read again every second. A stream
+reads its topics' positions in one call per second, whatever their number. A channel of the
+project's own (NATS, a broker) is a `NoticeChannel` that passes
+`runtime.testing.NoticeChannelContract`.

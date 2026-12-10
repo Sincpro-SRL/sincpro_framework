@@ -34,6 +34,7 @@ from .contracts.exchange_rates import ExchangeRatesContract
 from .contracts.grant_store import GrantStoreContract
 from .contracts.idempotency_records import IdempotencyRecordsContract
 from .contracts.key_value_store import KeyValueStoreContract
+from .contracts.notice_channel import NoticeChannelContract
 from .contracts.object_store import ObjectStoreContract
 from .contracts.refresh_tokens import RefreshTokensContract
 from .contracts.revocations import RevocationsContract
@@ -67,6 +68,7 @@ __all__ = [
     "IdempotencyRecordsContract",
     "ImportCycle",
     "KeyValueStoreContract",
+    "NoticeChannelContract",
     "LayerViolation",
     "ManualClock",
     "ObjectStoreContract",

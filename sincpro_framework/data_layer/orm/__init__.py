@@ -59,6 +59,9 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.mapping import (
     register_local_time_translator,
     register_part_translator,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.notice_channel import (
+    PostgresChannel,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.tenancy_stores import (
     DatabaseMemberships,
@@ -88,6 +91,7 @@ __all__ = [
     "Isolation",
     "JsonText",
     "Orphans",
+    "PostgresChannel",
     "TableRelation",
     "Repository",
     "SqlUseCases",

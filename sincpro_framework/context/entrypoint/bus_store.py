@@ -13,7 +13,10 @@ from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.context.domain.node import Values
 from sincpro_framework.context.domain.store import ContextStore
+from sincpro_framework.context.entrypoint.facade import use_context
 from sincpro_framework.context.entrypoint.resolution import process_store
+from sincpro_framework.data_layer.store import ChangeNotices, NoticeChannel
+from sincpro_framework.data_layer.store.adapters.notice_channels import process_channel
 
 
 class BusStoreMixin:
@@ -33,3 +36,21 @@ class BusStoreMixin:
         else this process's memory."""
         own: Any = self._published.current.get(ContextStore)
         return own if isinstance(own, ContextStore) else process_store()
+
+
+def notices_of(bus: Any) -> ChangeNotices:
+    """Where `bus`'s change notices are saved and what wakes whoever waits on them — its store
+    and channel, else the process's, else this process's memory: what a stream of changes reads
+    outside any execution of the bus.
+
+        notices_of(billing)   ->  ChangeNotices(billing's store, RedisChannel(…))
+    """
+    own: Any = bus._published.current.get(NoticeChannel)
+    process: Any = use_context().root.get(NoticeChannel)
+    saved_on = bus.store().key_value_store()
+    channel = (
+        own
+        if isinstance(own, NoticeChannel)
+        else process if isinstance(process, NoticeChannel) else process_channel(saved_on)
+    )
+    return ChangeNotices(saved_on, channel)

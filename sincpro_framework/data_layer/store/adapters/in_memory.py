@@ -7,7 +7,6 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 
 from sincpro_framework.data_layer.store.domain.key_value import KeyValueStore
-from sincpro_framework.data_layer.store.infrastructure.listeners import Heard, Listeners
 
 SWEEP_EVERY = 1000
 """How many writes go by between two sweeps of what expired and was never read again."""
@@ -40,7 +39,6 @@ class InMemoryKeyValue(KeyValueStore):
         self._values: OrderedDict[str, tuple[bytes, datetime | None]] = OrderedDict()
         self._lock = threading.Lock()
         self._writes = 0
-        self._listeners = Listeners(name="memory-notices")
 
     def _live(self, key: str) -> bytes | None:
         """The value under `key` if it has not expired — an expired one is deleted on the
@@ -179,12 +177,3 @@ class InMemoryKeyValue(KeyValueStore):
     def shared(self) -> bool:
         """Never: what is written here lives in this process only."""
         return False
-
-    def announce(self, topic: str) -> None:
-        """Every listener of this process told `topic`, in the caller's thread: the store is
-        the process's, and so is everyone listening to it."""
-        self._listeners.tell(topic)
-
-    def listen(self, heard: Heard) -> Callable[[], None]:
-        """`heard` called with each topic announced in this process."""
-        return self._listeners.add(heard)

@@ -11,8 +11,8 @@ waits for.
 
 **Why the store.** A client is connected to one replica and the write lands on another: the
 position of each topic is a key every replica reads (`SINCPRO_NOTICE:<topic>`), so a notice is
-never lost to a replica that was not listening — it is read again every `every`. A store that
-`Announces` (Redis, Postgres, the process's memory) wakes the waiting sooner.
+never lost to a replica that was not listening — it is read again every `every`. The channel
+(`NoticeChannel`: Redis, Postgres, this process's memory) wakes the waiting sooner.
 
 **What it is not.** A notice carries no data and no history: a client that hears one reads again,
 through the operation it read with. Two writes between two reads are one notice — the client
@@ -24,30 +24,36 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from datetime import timedelta
 
 from sincpro_framework.data_layer.store.domain.key_value import KeyValueStore
-from sincpro_framework.data_layer.store.domain.notice import Announces, ChangeNotice
+from sincpro_framework.data_layer.store.domain.notice import ChangeNotice, NoticeChannel
+from sincpro_framework.sincpro_logger import logger
 
 
 class ChangeNotices:
-    """The positions of the topics saved on `store`, for `ttl` from their last write."""
+    """Where each topic stands, saved on `store` for `ttl` from its last write, and `channel`,
+    what wakes whoever waits."""
 
     def __init__(
         self,
         store: KeyValueStore,
+        channel: NoticeChannel,
         ttl: timedelta = timedelta(days=1),
         every: timedelta = timedelta(seconds=1),
     ) -> None:
         """`every` is how often a waiting client reads the positions again when nothing woke
-        it — what a store that does not announce relies on."""
+        it — what a replica another channel does not reach relies on."""
         self.store = store
+        self.channel = channel
         self.ttl = ttl
         self.every = every
 
     def notify(self, topic: str, position: str) -> ChangeNotice:
-        """`topic` stands at `position` now: saved for every replica, then announced. A store
-        that cannot announce is read again by whoever waits."""
+        """`topic` stands at `position` now: saved for every replica, then announced. A channel
+        that cannot announce is not an error: whoever waits reads the position again."""
         self.store.set(f"{ChangeNotice.NAMESPACE}:{topic}", position.encode(), self.ttl)
-        if isinstance(self.store, Announces):
-            self.store.announce(topic)
+        try:
+            self.channel.announce(topic)
+        except Exception as error:
+            logger.warning(f"{topic}: its change was saved and not announced: {error}")
         return ChangeNotice(topic=topic, position=position)
 
     def positions(self, topics: Sequence[str]) -> list[ChangeNotice]:
@@ -59,11 +65,8 @@ class ChangeNotices:
         ]
 
     def listen(self, heard: Callable[[str], None]) -> Callable[[], None]:
-        """`heard` called with each topic the store announces — nothing for one that does
-        not."""
-        if isinstance(self.store, Announces):
-            return self.store.listen(heard)
-        return lambda: None
+        """`heard` called with each topic the channel announces."""
+        return self.channel.listen(heard)
 
 
 async def watch_notices(

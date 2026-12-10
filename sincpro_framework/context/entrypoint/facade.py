@@ -43,7 +43,8 @@ from sincpro_framework.context.services.drafts import Drafts
 from sincpro_framework.context.services.executions import current_execution
 from sincpro_framework.context.services.nodes import entered_child, shared
 from sincpro_framework.context.services.sessions import DEFAULT_IDLE_FOR, Sessions
-from sincpro_framework.data_layer.store import ChangeNotices, Leases
+from sincpro_framework.data_layer.store import ChangeNotices, Leases, NoticeChannel
+from sincpro_framework.data_layer.store.adapters.notice_channels import process_channel
 from sincpro_framework.sincpro_logger import logger
 
 
@@ -455,12 +456,18 @@ class Context(dict[Any, Any]):
     def notices(self, store: ContextStore | None = None) -> ChangeNotices:
         """Where each topic stands, saved where the context is saved — what a write tells
         after it stored, and a client waiting for changes reads, on every replica that shares
-        the store.
+        the store — and the channel that wakes whoever waits: the bus's, else the process's
+        (`store_context_in(..., notices=)`), else this process's memory.
 
             use_context().notices().notify("balance:billing:C-1", "10")
             use_context().notices().positions(["balance:billing:C-1"])
         """
-        return ChangeNotices(self.store_in_use(store).key_value_store())
+        channel = self.get(NoticeChannel)
+        saved_on = self.store_in_use(store).key_value_store()
+        return ChangeNotices(
+            saved_on,
+            channel if isinstance(channel, NoticeChannel) else process_channel(saved_on),
+        )
 
     def sessions(
         self,

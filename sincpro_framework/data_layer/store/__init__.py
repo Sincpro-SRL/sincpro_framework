@@ -13,10 +13,10 @@ their ticks — each under a prefix of its own, each built on `KeyValueStore` al
 bounded context uses is the context's to say (`sincpro_framework.context.store_context_in`).
 
     domain/          KeyValueStore (the protocol every engine satisfies), Lease, LeaseState,
-                     ChangeNotice and Announces (a store that wakes who waits), what the store
-                     raises
+                     ChangeNotice and NoticeChannel (what wakes who waits), what the store raises
     adapters/        one engine each: InMemoryKeyValue, RedisKeyValue (Redis, Valkey),
-                     MemcachedKeyValue, DynamoKeyValue
+                     MemcachedKeyValue, DynamoKeyValue; the notice channels InMemoryChannel and
+                     RedisChannel (Postgres': data_layer.orm.PostgresChannel)
     infrastructure/  what the engines that reach a client share, and `Listeners` — the one
                      thread per store that hears what an engine announces
     services/        Leases — a name held by one owner at a time, on any KeyValueStore —,
@@ -30,6 +30,10 @@ installed: `[redis]`, `[memcached]` and `[aws]` are asked for by the project tha
 from sincpro_framework.data_layer.store.adapters.dynamodb import DynamoKeyValue
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.data_layer.store.adapters.memcached import MemcachedKeyValue
+from sincpro_framework.data_layer.store.adapters.notice_channels import (
+    InMemoryChannel,
+    RedisChannel,
+)
 from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.data_layer.store.domain.exceptions import (
     LeaseLost,
@@ -38,18 +42,18 @@ from sincpro_framework.data_layer.store.domain.exceptions import (
 )
 from sincpro_framework.data_layer.store.domain.key_value import KeyValueStore
 from sincpro_framework.data_layer.store.domain.lease import Lease, LeaseState
-from sincpro_framework.data_layer.store.domain.notice import Announces, ChangeNotice
+from sincpro_framework.data_layer.store.domain.notice import ChangeNotice, NoticeChannel
 from sincpro_framework.data_layer.store.infrastructure.listeners import Heard, Listeners
 from sincpro_framework.data_layer.store.services.bypass import StoreBypass
 from sincpro_framework.data_layer.store.services.leases import Leases
 from sincpro_framework.data_layer.store.services.notices import ChangeNotices, watch_notices
 
 __all__ = [
-    "Announces",
     "ChangeNotice",
     "ChangeNotices",
     "DynamoKeyValue",
     "Heard",
+    "InMemoryChannel",
     "InMemoryKeyValue",
     "KeyValueStore",
     "Lease",
@@ -59,6 +63,8 @@ __all__ = [
     "Leases",
     "Listeners",
     "MemcachedKeyValue",
+    "NoticeChannel",
+    "RedisChannel",
     "RedisKeyValue",
     "StoreBypass",
     "StoreUnavailable",

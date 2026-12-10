@@ -1,6 +1,7 @@
 """Where each topic stands, saved where the context is saved, and the changes a client waits for:
-told at once by a store that announces — the process's memory, Redis, Postgres — and read again
-every so often by one that does not; heard by a replica that never wrote it."""
+woken at once by the channel the project names — this process's memory, Redis, Postgres —, read
+again every so often when no channel reaches the replica; heard by a replica that never wrote
+it."""
 
 import asyncio
 import os
@@ -13,16 +14,25 @@ from sqlalchemy import MetaData
 
 from sincpro_framework import DataTransferObject, UseFramework
 from sincpro_framework.context import KeyValueContexts, use_context
-from sincpro_framework.data_layer.orm import Database, DatabaseKeyValue, template_table
+from sincpro_framework.data_layer.orm import (
+    Database,
+    DatabaseKeyValue,
+    PostgresChannel,
+    template_table,
+)
 from sincpro_framework.data_layer.store import (
     ChangeNotice,
     ChangeNotices,
+    InMemoryChannel,
     InMemoryKeyValue,
     KeyValueStore,
+    NoticeChannel,
+    RedisChannel,
     RedisKeyValue,
     watch_notices,
 )
 from sincpro_framework.interactions import Interaction, InteractionCommand
+from sincpro_framework.runtime.testing import NoticeChannelContract
 
 POSTGRES_URL = os.environ.get("SINCPRO_POSTGRES_URL")
 TOPIC = "balance:billing:C-1"
@@ -51,7 +61,7 @@ async def _first_move(
 
 
 def test_a_notice_is_saved_and_read_by_topic():
-    notices = ChangeNotices(InMemoryKeyValue())
+    notices = ChangeNotices(InMemoryKeyValue(), InMemoryChannel())
 
     notices.notify(TOPIC, "1765300000123")
 
@@ -69,45 +79,68 @@ def test_the_context_saves_notices_where_it_saves_everything_else():
     with bus.context({}):
         use_context().notices().notify(TOPIC, "7")
 
-    assert ChangeNotices(store).positions([TOPIC])[0].position == "7"
+    assert ChangeNotices(store, InMemoryChannel()).positions([TOPIC])[0].position == "7"
 
 
-def _redis_replicas() -> tuple[KeyValueStore, KeyValueStore]:
+def test_the_channel_is_named_where_the_context_is_saved():
+    """The bus's channel, else the process's, else this process's memory."""
+    channel = InMemoryChannel()
+    bus = UseFramework("sales", log_after_execution=False)
+    bus.store_context_in(KeyValueContexts(InMemoryKeyValue()), notices=channel)
+
+    with bus.context({}):
+        assert use_context().notices().channel is channel
+
+
+def _redis_channels() -> tuple[NoticeChannel, NoticeChannel]:
     server = fakeredis.FakeServer()
     return (
-        RedisKeyValue(fakeredis.FakeRedis(server=server), prefix="shop:"),
-        RedisKeyValue(fakeredis.FakeRedis(server=server), prefix="shop:"),
+        RedisChannel(fakeredis.FakeRedis(server=server), prefix="shop:"),
+        RedisChannel(fakeredis.FakeRedis(server=server), prefix="shop:"),
     )
 
 
-def _postgres_replicas() -> tuple[KeyValueStore, KeyValueStore]:
+def _postgres_channels() -> tuple[NoticeChannel, NoticeChannel]:
     if not POSTGRES_URL:
         pytest.skip("SINCPRO_POSTGRES_URL is not set")
-    metadata = MetaData()
-    table = template_table.key_value_table("notices_key_value", metadata)
-    first = Database(POSTGRES_URL)
-    metadata.drop_all(first.engine)
-    metadata.create_all(first.engine)
-    return DatabaseKeyValue(first, table), DatabaseKeyValue(Database(POSTGRES_URL), table)
+    return PostgresChannel(Database(POSTGRES_URL)), PostgresChannel(Database(POSTGRES_URL))
+
+
+class TestInMemoryChannel(NoticeChannelContract):
+    def make_channels(self):
+        channel = InMemoryChannel()
+        return channel, channel
+
+
+class TestRedisChannel(NoticeChannelContract):
+    def make_channels(self):
+        return _redis_channels()
+
+
+class TestPostgresChannel(NoticeChannelContract):
+    def make_channels(self):
+        return _postgres_channels()
+
+
+def test_a_postgres_channel_is_refused_on_another_engine(tmp_path):
+    with pytest.raises(Exception, match="needs Postgres"):
+        PostgresChannel(Database(f"sqlite:///{tmp_path / 'x.db'}"))
 
 
 @pytest.mark.parametrize(
-    "replicas",
-    [
-        lambda: (InMemoryKeyValue(),) * 2,
-        _redis_replicas,
-        _postgres_replicas,
-    ],
+    "channels",
+    [lambda: (InMemoryChannel(),) * 2, _redis_channels, _postgres_channels],
     ids=["memory", "redis", "postgres"],
 )
-def test_a_store_that_announces_wakes_the_wait_at_once(replicas):
-    """Read again only every ten seconds, yet heard well under one: the store told it."""
-    listening, writing = replicas()
+def test_a_channel_wakes_the_wait_at_once(channels):
+    """Read again only every ten seconds, yet heard well under one: the channel told it."""
+    listening, writing = channels()
+    store = InMemoryKeyValue()
 
     moved, heard_in = asyncio.run(
         _first_move(
-            ChangeNotices(listening, every=timedelta(seconds=10)),
-            ChangeNotices(writing, every=timedelta(seconds=10)),
+            ChangeNotices(store, listening, every=timedelta(seconds=10)),
+            ChangeNotices(store, writing, every=timedelta(seconds=10)),
             after=0.2,
         )
     )
@@ -116,8 +149,9 @@ def test_a_store_that_announces_wakes_the_wait_at_once(replicas):
     assert heard_in < 2
 
 
-def test_a_store_that_does_not_announce_is_read_again_every_so_often(tmp_path):
-    """SQLite has no `NOTIFY`: the position is read again every `every`, and found."""
+def test_with_no_channel_reaching_it_a_replica_reads_the_positions_again(tmp_path):
+    """Two replicas on one database, each with its own memory channel: the other one is not
+    woken, and finds the change by reading the positions every `every`."""
     metadata = MetaData()
     table = template_table.key_value_table("notices_key_value", metadata)
     database = Database(f"sqlite:///{tmp_path / 'notices.db'}")
@@ -126,8 +160,8 @@ def test_a_store_that_does_not_announce_is_read_again_every_so_often(tmp_path):
 
     moved, heard_in = asyncio.run(
         _first_move(
-            ChangeNotices(store, every=timedelta(milliseconds=50)),
-            ChangeNotices(store),
+            ChangeNotices(store, InMemoryChannel(), every=timedelta(milliseconds=50)),
+            ChangeNotices(store, InMemoryChannel()),
             after=0.1,
         )
     )
@@ -144,10 +178,11 @@ class PickSeats(InteractionCommand):
     seats: list[str]
 
 
-def _replica(store: KeyValueStore) -> UseFramework:
-    """One replica of the sales service: its own process, the store the others share."""
+def _replica(store: KeyValueStore, channel: NoticeChannel) -> UseFramework:
+    """One replica of the sales service: its own process, the store and the channel the others
+    share."""
     sales = UseFramework("sales", log_after_execution=False)
-    sales.store_context_in(KeyValueContexts(store))
+    sales.store_context_in(KeyValueContexts(store), notices=channel)
 
     @sales.interaction
     class BuyTicket(Interaction[Seats]):
@@ -169,8 +204,10 @@ def test_a_screen_on_one_replica_hears_a_write_on_another():
 
     from sincpro_framework.entrypoints import RestGateway
 
-    first_store, second_store = _redis_replicas()
-    first, second = _replica(first_store), _replica(second_store)
+    server = fakeredis.FakeServer()
+    first_channel, second_channel = _redis_channels()
+    first = _replica(RedisKeyValue(fakeredis.FakeRedis(server=server)), first_channel)
+    second = _replica(RedisKeyValue(fakeredis.FakeRedis(server=server)), second_channel)
     ana = {"baggage": "user_id=ana"}
     on_first = TestClient(RestGateway({"sales": first}).app())
     on_second = TestClient(
