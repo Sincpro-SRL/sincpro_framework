@@ -3,12 +3,12 @@ renamed, archived, listed —, and the conversation of each, the same one a reco
 written by its members.
 
     class ResponseChat(ChatAnswer[Chat]): pass
-    class CommandOpenChat(OpenChat[ResponseChat]): pass
-    class CommandOpenDirectChat(OpenDirectChat[ResponseChat]): pass
-    class CommandChangeChatMembers(ChangeChatMembers[ResponseChat]): pass
-    class CommandEditChat(EditChat[ResponseChat]): pass
+    class CommandOpenChat(OpenChat[Chat, ResponseChat]): pass
+    class CommandOpenDirectChat(OpenDirectChat[Chat, ResponseChat]): pass
+    class CommandChangeChatMembers(ChangeChatMembers[Chat, ResponseChat]): pass
+    class CommandEditChat(EditChat[Chat, ResponseChat]): pass
     class ResponseMyChats(ResponseChats[Chat, ConversationSummary]): pass
-    class QueryMyChats(ChatList[ResponseMyChats]): pass
+    class QueryMyChats(ChatList[Chat, ResponseMyChats]): pass
 
     @chat.feature([CommandOpenChat, CommandOpenDirectChat, CommandChangeChatMembers,
                    CommandEditChat, QueryMyChats])
@@ -32,6 +32,7 @@ both the project's to override.
 """
 
 from contextvars import ContextVar
+from enum import StrEnum
 from typing import Any, ClassVar
 
 from pydantic import Field
@@ -49,11 +50,10 @@ from sincpro_framework.conversations.domain.subscription import (
 from sincpro_framework.conversations.domain.summary import ConversationSummary
 from sincpro_framework.conversations.entrypoint.entity_conversation import (
     EntityConversation,
-    generic_arguments,
 )
 from sincpro_framework.conversations.services import chats, telling
 from sincpro_framework.ddd.multi_language import MultiLanguage
-from sincpro_framework.ddd.reads.reads import EntityReads
+from sincpro_framework.ddd.reads.reads import EntityReads, declared_by
 from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
 
 
@@ -86,12 +86,24 @@ class ResponseChats[C, S](DataTransferObject):
     cursor: str | None = None
 
 
-class OpenChat[R: DataTransferObject](DataTransferObject):
+class ChatRole(StrEnum):
+    """What an operation on chats is for the chat entity, in the contract (`x-sincpro-role`)."""
+
+    OPEN_CHAT = "open_chat"
+    OPEN_DIRECT_CHAT = "open_direct_chat"
+    CHANGE_CHAT_MEMBERS = "change_chat_members"
+    EDIT_CHAT = "edit_chat"
+    CHAT_LIST = "chat_list"
+
+
+class OpenChat[C, R: DataTransferObject](DataTransferObject):
     """A group or a channel, opened by the caller with its first members.
 
     CommandOpenChat(name="Cobranzas", members=["luis", "eva"])
     CommandOpenChat(kind=ChatKind.CHANNEL, name="general", topic="Everything else")
     """
+
+    entity_role: ClassVar[ChatRole] = ChatRole.OPEN_CHAT
 
     kind: ChatKind = ChatKind.GROUP
     name: str
@@ -99,24 +111,30 @@ class OpenChat[R: DataTransferObject](DataTransferObject):
     members: list[str] = Field(default_factory=list)
 
 
-class OpenDirectChat[R: DataTransferObject](DataTransferObject):
+class OpenDirectChat[C, R: DataTransferObject](DataTransferObject):
     """The caller's direct chat with `person` — opened the first time, the same one after."""
+
+    entity_role: ClassVar[ChatRole] = ChatRole.OPEN_DIRECT_CHAT
 
     person: str
 
 
-class ChangeChatMembers[R: DataTransferObject](DataTransferObject):
+class ChangeChatMembers[C, R: DataTransferObject](DataTransferObject):
     """People added to the chat, people removed. The caller in `add` joins it; the caller in
     `remove` leaves it."""
+
+    entity_role: ClassVar[ChatRole] = ChatRole.CHANGE_CHAT_MEMBERS
 
     id: str
     add: list[str] = Field(default_factory=list)
     remove: list[str] = Field(default_factory=list)
 
 
-class EditChat[R: DataTransferObject](DataTransferObject):
+class EditChat[C, R: DataTransferObject](DataTransferObject):
     """The chat renamed, its topic changed, archived or brought back — what is left out stays as
     it is."""
+
+    entity_role: ClassVar[ChatRole] = ChatRole.EDIT_CHAT
 
     id: str
     name: str | None = None
@@ -124,20 +142,22 @@ class EditChat[R: DataTransferObject](DataTransferObject):
     archived: bool | None = None
 
 
-class ChatList[R: DataTransferObject](ReadOnly):
+class ChatList[C, R: DataTransferObject](ReadOnly):
     """The chats the caller is a member of — of one `kind` when asked."""
+
+    entity_role: ClassVar[ChatRole] = ChatRole.CHAT_LIST
 
     kind: ChatKind | None = None
     cursor: str | None = None
     limit: int = Field(default=50, ge=1, le=200)
 
 
-ROUTES: dict[type, str] = {
-    OpenChat: "POST ",
-    OpenDirectChat: "POST /direct",
-    ChangeChatMembers: "PATCH /{id}/members",
-    EditChat: "PATCH /{id}",
-    ChatList: "GET ",
+ROUTES: dict[ChatRole, str] = {
+    ChatRole.OPEN_CHAT: "POST ",
+    ChatRole.OPEN_DIRECT_CHAT: "POST /direct",
+    ChatRole.CHANGE_CHAT_MEMBERS: "PATCH /{id}/members",
+    ChatRole.EDIT_CHAT: "PATCH /{id}",
+    ChatRole.CHAT_LIST: "GET ",
 }
 """Where each operation on chats is served under the resource's base (`@rest.resource("/chats")`)."""
 
@@ -163,10 +183,8 @@ class ChatDirectory[C](EntityReads[C]):
     def resource_route(cls, dto: type) -> str | None:
         """Where `dto` is served under the resource's base, when it is an operation on chats
         (`ROUTES`); a read of the chat it extends takes the core's table."""
-        for base, route in ROUTES.items():
-            if issubclass(dto, base):
-                return route
-        return None
+        role = getattr(dto, "entity_role", None)
+        return ROUTES.get(role) if isinstance(role, ChatRole) else None
 
     def viewer(self) -> str:
         """Who is calling: the context's user — refused without one."""
@@ -183,13 +201,11 @@ class ChatDirectory[C](EntityReads[C]):
         return str(user)
 
     def chat_class(self, dto: Any) -> type[Chat]:
-        """The chat class the response of `dto` names."""
-        origin = ResponseChats if isinstance(dto, ChatList) else ChatAnswer
-        named = _answer_of(dto)
-        found = generic_arguments(named, origin)[0]
-        if not (isinstance(found, type) and issubclass(found, Chat)):
+        """The chat class `dto` names in its base (`OpenChat[Chat, ResponseChat]`)."""
+        found, _ = declared_by(type(dto))
+        if not issubclass(found, Chat):
             raise exceptions.ProgrammingError(
-                f"{named.__name__} names {found!r}, not a Chat class"
+                f"{type(dto).__name__} names {found.__name__}, not a Chat class"
             )
         return found
 
@@ -229,7 +245,7 @@ class ChatDirectory[C](EntityReads[C]):
         members = chats.members_of(
             self.reads_from(), type(self).subscription_class, self.subject_of(chat)
         )
-        return _answer_of(dto)(
+        return declared_by(type(dto))[1](
             chat=chat,
             members=[one.subscriber for one in members[: chats.MEMBERS_SHOWN]],
             member_count=len(members),
@@ -374,7 +390,7 @@ class ChatDirectory[C](EntityReads[C]):
             dto.cursor,
             dto.limit,
         )
-        return _answer_of(dto)(
+        return declared_by(type(dto))[1](
             chats=[
                 {
                     "chat": one.chat,
@@ -402,19 +418,6 @@ class ChatDirectory[C](EntityReads[C]):
             case ChatList():
                 return self.chat_list(dto)
         return super().execute(dto)
-
-
-def _answer_of(dto: Any) -> type:
-    """The response a chat DTO named in its base — `ResponseChat` for a
-    `CommandOpenChat(OpenChat[ResponseChat])`."""
-    for klass in type(dto).__mro__:
-        generic = getattr(klass, "__pydantic_generic_metadata__", None) or {}
-        if generic.get("origin") in tuple(ROUTES) and generic.get("args"):
-            return generic["args"][0]
-    raise exceptions.ProgrammingError(
-        f"{type(dto).__name__} names no response: class {type(dto).__name__}"
-        "(OpenChat[ResponseChat])"
-    )
 
 
 _membership: ContextVar[tuple[Chat, Subscription | None] | None] = ContextVar(

@@ -287,19 +287,19 @@ class ResponseChat(ChatAnswer[Chat]):
     pass
 
 
-class CommandOpenChat(OpenChat[ResponseChat]):
+class CommandOpenChat(OpenChat[Chat, ResponseChat]):
     pass
 
 
-class CommandOpenDirectChat(OpenDirectChat[ResponseChat]):
+class CommandOpenDirectChat(OpenDirectChat[Chat, ResponseChat]):
     pass
 
 
-class CommandChangeChatMembers(ChangeChatMembers[ResponseChat]):
+class CommandChangeChatMembers(ChangeChatMembers[Chat, ResponseChat]):
     pass
 
 
-class CommandEditChat(EditChat[ResponseChat]):
+class CommandEditChat(EditChat[Chat, ResponseChat]):
     pass
 
 
@@ -307,7 +307,7 @@ class ResponseMyChats(ResponseChats[Chat, ConversationSummary]):
     pass
 
 
-class QueryMyChats(ChatList[ResponseMyChats]):
+class QueryMyChats(ChatList[Chat, ResponseMyChats]):
     pass
 
 

@@ -243,6 +243,17 @@ def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
         ("PUT", "/chat/chats/{id}/read"),
     ]
 
+    document = api.app().openapi()
+    described = {
+        operation["x-sincpro-dto"]: (operation["x-sincpro-role"], operation["tags"])
+        for item in document["paths"].values()
+        for operation in item.values()
+    }
+    assert described["CommandOpenDirectChat"][0] == "open_direct_chat"
+    assert described["QueryMyChats"][0] == "chat_list"
+    assert described["CommandPostChatMessage"][0] == "post_message"
+    assert "Chat" in described["CommandOpenChat"][1]  # the chat entity owns its operations
+
     http = TestClient(api.app())
     ana, luis = {"baggage": "user_id=ana"}, {"baggage": "user_id=luis"}
     opened = http.post("/chat/chats/direct", json={"person": "luis"}, headers=ana)

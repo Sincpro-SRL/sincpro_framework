@@ -557,12 +557,12 @@ from sincpro_framework.conversations.adapters.tables import chat_table
 map_aggregates(registry, {Chat: chat_table("chats", metadata)})
 
 class ResponseChat(ChatAnswer[Chat]): pass
-class CommandOpenChat(OpenChat[ResponseChat]): pass
-class CommandOpenDirectChat(OpenDirectChat[ResponseChat]): pass
-class CommandChangeChatMembers(ChangeChatMembers[ResponseChat]): pass
-class CommandEditChat(EditChat[ResponseChat]): pass
+class CommandOpenChat(OpenChat[Chat, ResponseChat]): pass
+class CommandOpenDirectChat(OpenDirectChat[Chat, ResponseChat]): pass
+class CommandChangeChatMembers(ChangeChatMembers[Chat, ResponseChat]): pass
+class CommandEditChat(EditChat[Chat, ResponseChat]): pass
 class ResponseMyChats(ResponseChats[Chat, ConversationSummary]): pass
-class QueryMyChats(ChatList[ResponseMyChats]): pass
+class QueryMyChats(ChatList[Chat, ResponseMyChats]): pass
 
 
 @chat.feature([CommandOpenChat, CommandOpenDirectChat, CommandChangeChatMembers,
