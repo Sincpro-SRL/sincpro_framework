@@ -14,7 +14,7 @@ from sincpro_framework.entrypoints import rest
 from sincpro_framework.entrypoints.services.route_table import routes, table
 from sincpro_framework.interactions import Interaction, InteractionCommand, InteractionQuery
 from sincpro_framework.sincpro_abstractions import Feature, ReadOnly
-from tests.conversations.test_conversations_sql import (
+from tests.conversations.shop import (
     CommandChangeOrderMessage,
     CommandEditOrderMessage,
     CommandFollowOrder,

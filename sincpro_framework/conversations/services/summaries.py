@@ -58,7 +58,7 @@ class Listed:
     level: NotificationLevel
 
 
-def _pairs(subjects: list[tuple[str, str]]) -> Expression:
+def exactly(subjects: list[tuple[str, str]]) -> Expression:
     """The rows of exactly these conversations — one `IN` per kind of record, never two lists
     that cross pairs nobody named."""
     by_type: dict[str, list[str]] = {}
@@ -149,7 +149,7 @@ def summarize(
     return None
 
 
-def _notified(
+def unread_notifications(
     repository: IRepository,
     notification_class: type[Notification],
     person: str,
@@ -168,7 +168,7 @@ def _notified(
         rows = repository.group_by(
             notification_class,
             ["subject_type", "subject_id"],
-            Criteria(selection=All(all=[*unread, _pairs(subjects)])),
+            Criteria(selection=All(all=[*unread, exactly(subjects)])),
         )
         return {(row["subject_type"], row["subject_id"]): row["count"] for row in rows}
     counted: dict[tuple[str, str], int] = {}
@@ -221,7 +221,7 @@ def listing(
     following = {(one.subject_type, one.subject_id): one for one in followed}
     if not following:
         return [], None
-    parts: list[Expression] = [_pairs(list(following))]
+    parts: list[Expression] = [exactly(list(following))]
     if awaiting_only:
         parts.append(Condition(field="awaiting_reply", value=True))
     newest = Sort.parse("-last_message_id")
@@ -249,7 +249,7 @@ def listing(
                 selection=All(
                     all=[
                         Condition(field="reader", value=person),
-                        _pairs([(one.subject_type, one.subject_id) for one in page]),
+                        exactly([(one.subject_type, one.subject_id) for one in page]),
                     ]
                 )
             ),
@@ -258,7 +258,7 @@ def listing(
         else []
     )
     read = {(one.subject_type, one.subject_id): one.last_read for one in markers}
-    notified = _notified(repository, notification_class, person, page)
+    notified = unread_notifications(repository, notification_class, person, page)
     listed = [
         Listed(
             summary,

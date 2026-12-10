@@ -892,13 +892,13 @@ class EntityReads[T](Feature):
         asked, _ = readable_criteria(entity, dto.criteria)
         return exported(self.reads_from(), entity, asked, dto.format)
 
-    def identity_within_reach(self, entity: type, key: str) -> str:
-        """The identity of the record `key` finds within the caller's reach — in the trash too —,
-        read: `AggregateNotFound` when the caller reaches none, whatever filter the execution
-        applies (a tenant's, a record rule's) hides it.
+    def record_within_reach(self, entity: type, key: str) -> Any:
+        """The record `key` finds within the caller's reach — in the trash too —, read:
+        `AggregateNotFound` when the caller reaches none, whatever filter the execution applies
+        (a tenant's, a record rule's) hides it.
 
-            identity_within_reach(Account, "1.2.3")   ->  the id of account 1.2.3
-            identity_within_reach(Invoice, "0192…")   ->  "0192…", read: another tenant's raises
+            record_within_reach(Account, "1.2.3")   ->  account 1.2.3
+            record_within_reach(Invoice, "0192…")   ->  the invoice, read: another tenant's raises
         """
         by_key: Expression = Condition(field=key_of(entity), value=key)
         if issubclass(entity, ArchivableMixin):
@@ -915,7 +915,12 @@ class EntityReads[T](Feature):
         )
         if not found.items:
             raise exceptions.AggregateNotFound(f"{entity.__name__} {key} does not exist")
-        return str(getattr(found.items[0], identity_name(entity)))
+        return found.items[0]
+
+    def identity_within_reach(self, entity: type, key: str) -> str:
+        """The identity of the record `key` finds within the caller's reach
+        (`record_within_reach`)."""
+        return str(getattr(self.record_within_reach(entity, key), identity_name(entity)))
 
     def history_identity(self, entity: type, key: str, dto: Any) -> str:
         """The identity a record's events name, for the key a caller sent.

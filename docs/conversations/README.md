@@ -1,8 +1,10 @@
-# Conversations: what people say about a record
+# Conversations: what people say about a record, and chats of their own
 
 People talk about records: a customer asks about an order, the staff leave an internal note on a
-payment, a supplier answers by WhatsApp. `sincpro_framework.conversations` is that conversation,
-opt-in: the core never imports it, and a context that never names it pays nothing.
+payment, a supplier answers by WhatsApp. And people talk with no record at all: a direct message, a
+group, a channel. `sincpro_framework.conversations` is both — one messaging core that feeds a
+record's chatter, an Odoo Discuss and a Slack-like chat —, opt-in: the core never imports it, and a
+context that never names it pays nothing.
 
 ```text
 PostMessage ──> Message (an entity) ──save──> messages table
@@ -462,6 +464,81 @@ notification is one per recipient and event, a summary takes an event once.
 **In the order it was said.** A message event's `partition_key()` is its conversation
 (`sales.Order:0192…`), not the message: Kafka's key (`keyed_by_partition`) and a FIFO SQS
 queue's group keep every message of one record in order, and spread records across partitions.
+
+## 5. Chats: conversations of their own
+
+A conversation needs no record behind it: a direct message between two people, a private group,
+an open channel — Discuss's and Slack's. A `Chat` is a record like any other, so everything above
+works on it unchanged — post, edit, react, pin, redact, revisions, files, the timeline, the live
+topic, deliveries, inbox —; what it adds is who takes part.
+
+| `ChatKind` | Who reads | Who writes | Who joins | A member is told |
+|---|---|---|---|---|
+| `DIRECT` | its two people | its two people | nobody: two people have one | every post |
+| `GROUP` | its members | its members | whom a member adds | every post |
+| `CHANNEL` | everybody who reaches it | its members | anyone | what names them |
+
+```python
+from sincpro_framework.conversations import Chat, ChatConversation, ChatDirectory
+from sincpro_framework.conversations.adapters.tables import chat_table
+
+map_aggregates(registry, {Chat: chat_table("chats", metadata)})
+
+class ResponseChat(ChatAnswer[Chat]): pass
+class CommandOpenChat(OpenChat[ResponseChat]): pass
+class CommandOpenDirectChat(OpenDirectChat[ResponseChat]): pass
+class CommandChangeChatMembers(ChangeChatMembers[ResponseChat]): pass
+class CommandEditChat(EditChat[ResponseChat]): pass
+class ResponseMyChats(ResponseChats[Chat, ConversationSummary]): pass
+class QueryMyChats(ChatList[ResponseMyChats]): pass
+
+
+@chat.feature([CommandOpenChat, CommandOpenDirectChat, CommandChangeChatMembers,
+               CommandEditChat, QueryMyChats])
+@rest.resource("/chats")
+class Chats(ChatDirectory[Chat]): pass
+
+
+class CommandPostChatMessage(PostMessage[Chat, ResponseChatMessage]): pass
+class QueryChatTimeline(Timeline[Chat, ResponseChatTimeline]): pass      # …every conversation DTO
+
+
+@chat.feature([CommandPostChatMessage, QueryChatTimeline, …])
+@rest.resource("/chats")
+class ChatMessages(ChatConversation[Chat]): pass
+```
+
+| Operation | Route | Does |
+|---|---|---|
+| `OpenChat` | `POST /chats` | a group or a channel, opened with its first members |
+| `OpenDirectChat` | `POST /chats/direct` | the caller's direct chat with `person`, opened once — two people have one, whoever opens it |
+| `ChangeChatMembers` | `PATCH /chats/{id}/members` | `add`, `remove`; the caller in `add` joins, in `remove` leaves |
+| `EditChat` | `PATCH /chats/{id}` | `name`, `topic`, `archived` |
+| `ChatList` | `GET /chats` | the caller's chats, newest activity first — `kind=` one kind |
+| the conversation's | `GET /chats/{id}/messages`, `POST /chats/{id}/messages`, … | as a record's |
+
+**Members are followers** (`SubscriptionReason.MEMBER`) at the kind's level — every post in a
+direct or a group chat, what names them in a channel —, each member free to choose another
+(`FollowConversation(level=…)`). In a chat, posting and naming somebody make nobody a follower:
+naming who is not a member never lets them in.
+
+**For anyone else a private chat does not exist.** `ChatConversation` reads the chat within reach
+and the caller's membership once per call: a direct or a group chat they are not in is not found;
+an open channel is read by everybody and written by its members; an archived chat is read and
+never written; a chat holds no internal notes.
+
+**Two permission questions.** `ChatDirectory.may(action: ChatAction, chat, dto)` — what is done to
+a chat: a member adds people, renames and leaves; anyone joins a channel; the one who opened it
+removes people and archives it; a direct chat's people never change. `ChatConversation.may(action,
+message, dto)` — what is said in it. Each answers `viewer_can` for the screen, and each is the
+project's to override.
+
+**The list.** `ChatList` answers the caller's chats, newest activity first — a chat with no message
+yet by when it was opened —, each with its summary, `unread`, `notified` (the badge: every post of
+a direct or group chat, the mentions of a channel) and the caller's `level`. A page is one read of
+the caller's memberships, one of those chats, one of their summaries, one of their read markers
+and one grouped count of their notifications. `ConversationEvents` with `summary_class` keeps the
+summaries; without it, chats are listed by when they were opened.
 
 ## Why it is built this way
 

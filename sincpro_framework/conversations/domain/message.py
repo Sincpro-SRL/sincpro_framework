@@ -76,6 +76,8 @@ class MessageAction(StrEnum):
     PIN = "pin"
     UNPIN = "unpin"
     REACT = "react"
+    RECEIVE = "receive"
+    """Take a message that arrived through a channel — a provider's webhook (`ReceiveMessage`)."""
 
 
 class EventPayload(StrEnum):

@@ -35,6 +35,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 
+from sincpro_framework.conversations.domain.chat import ChatKind
 from sincpro_framework.conversations.domain.message import (
     APP,
     DeliveryStatus,
@@ -47,6 +48,9 @@ from sincpro_framework.conversations.domain.subscription import (
     SubscriptionReason,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.custom_fields import TypedJson
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table.archive import (
+    archive_columns,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table.entity import (
     entity_table,
 )
@@ -315,5 +319,30 @@ def delivery_table(name: str, metadata: MetaData, *columns: Any) -> Table:
         UniqueConstraint("notification_id", "channel", name=f"{name}_one"),
         Index(f"{name}_by_external_id", "channel", "external_id"),
         Index(f"{name}_by_status", "status", "id"),
+        *columns,
+    )
+
+
+def chat_table(name: str, metadata: MetaData, *columns: Any) -> Table:
+    """The chats: one row per direct message, group or channel — its members are rows of the
+    subscriptions, its messages rows of the messages.
+
+    out     the entity's columns + kind · name · topic · created_by · direct_key · archived_at
+            UNIQUE (direct_key) — one direct chat per two people
+    """
+    return entity_table(
+        name,
+        metadata,
+        Column(
+            "kind",
+            Enum(ChatKind, native_enum=False, values_callable=lambda e: [m.value for m in e]),
+            nullable=False,
+        ),
+        Column("name", Text, nullable=False, default=""),
+        Column("topic", Text, nullable=False, default=""),
+        Column("created_by", Text, nullable=False, default=""),
+        Column("direct_key", Text),
+        *archive_columns(),
+        UniqueConstraint("direct_key", name=f"{name}_direct"),
         *columns,
     )

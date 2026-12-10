@@ -47,6 +47,7 @@ from sincpro_framework.conversations.domain.channels import (
     OutboundMessage,
     Receipt,
 )
+from sincpro_framework.conversations.domain.chat import Chat, ChatAction, ChatKind
 from sincpro_framework.conversations.domain.exceptions import MessageNotFound, MessageRefused
 from sincpro_framework.conversations.domain.message import (
     APP,
@@ -67,6 +68,18 @@ from sincpro_framework.conversations.domain.subscription import (
     SubscriptionReason,
 )
 from sincpro_framework.conversations.domain.summary import ConversationSummary
+from sincpro_framework.conversations.entrypoint.chats import (
+    ChangeChatMembers,
+    ChatAnswer,
+    ChatConversation,
+    ChatDirectory,
+    ChatItem,
+    ChatList,
+    EditChat,
+    OpenChat,
+    OpenDirectChat,
+    ResponseChats,
+)
 from sincpro_framework.conversations.entrypoint.deliveries import (
     ChannelDeliveries,
     RecordDelivery,
@@ -110,9 +123,18 @@ from sincpro_framework.conversations.entrypoint.summaries import (
 
 __all__ = [
     "APP",
+    "ChangeChatMembers",
     "ChangeMessage",
     "Channel",
     "ChannelDeliveries",
+    "Chat",
+    "ChatAction",
+    "ChatAnswer",
+    "ChatConversation",
+    "ChatDirectory",
+    "ChatItem",
+    "ChatKind",
+    "ChatList",
     "ConversationEvents",
     "ConversationItem",
     "ConversationList",
@@ -121,6 +143,7 @@ __all__ = [
     "ConversationSummary",
     "Delivery",
     "DeliveryStatus",
+    "EditChat",
     "EditMessage",
     "EntityConversation",
     "EventPayload",
@@ -139,6 +162,8 @@ __all__ = [
     "Notification",
     "NotificationInbox",
     "NotificationLevel",
+    "OpenChat",
+    "OpenDirectChat",
     "OutboundMessage",
     "PostMessage",
     "Quote",
@@ -148,6 +173,7 @@ __all__ = [
     "Receipt",
     "RecordDelivery",
     "ResendDeliveries",
+    "ResponseChats",
     "ResponseConversations",
     "ResponseDeliveries",
     "ResponseDelivery",

@@ -10,13 +10,20 @@ from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework
 from sincpro_framework.conversations import (
+    ChangeChatMembers,
     ChangeMessage,
     Channel,
+    Chat,
+    ChatAnswer,
+    ChatConversation,
+    ChatDirectory,
+    ChatList,
     ConversationEvents,
     ConversationList,
     ConversationListing,
     ConversationSummary,
     Delivery,
+    EditChat,
     EditMessage,
     EntityConversation,
     FollowConversation,
@@ -30,9 +37,12 @@ from sincpro_framework.conversations import (
     MessageRevisions,
     Notification,
     NotificationInbox,
+    OpenChat,
+    OpenDirectChat,
     PostMessage,
     ReactToMessage,
     ReadMarker,
+    ResponseChats,
     ResponseConversations,
     ResponseFollow,
     ResponseInbox,
@@ -45,6 +55,7 @@ from sincpro_framework.conversations import (
 )
 from sincpro_framework.conversations.adapters.in_memory_channel import InMemoryChannel
 from sincpro_framework.conversations.adapters.tables import (
+    chat_table,
     delivery_table,
     message_event_table,
     message_table,
@@ -116,6 +127,7 @@ map_aggregates(
         ReadMarker: read_marker_table("cv_read_markers", metadata),
         ConversationSummary: summary_table("cv_summaries", metadata),
         Delivery: delivery_table("cv_deliveries", metadata),
+        Chat: chat_table("cv_chats", metadata),
     },
 )
 map_events(shop_registry, ShopEvent, template_table.event_table("cv_shop_events", metadata))
@@ -263,3 +275,86 @@ def _delivered(bus: UseFramework, repository: Repository, after: str = "") -> No
 def _call(bus: UseFramework, who: dict[str, Any], dto: Any) -> Any:
     with bus.context(who):
         return bus(dto)
+
+
+class ResponseChat(ChatAnswer[Chat]):
+    pass
+
+
+class CommandOpenChat(OpenChat[ResponseChat]):
+    pass
+
+
+class CommandOpenDirectChat(OpenDirectChat[ResponseChat]):
+    pass
+
+
+class CommandChangeChatMembers(ChangeChatMembers[ResponseChat]):
+    pass
+
+
+class CommandEditChat(EditChat[ResponseChat]):
+    pass
+
+
+class ResponseMyChats(ResponseChats[Chat, ConversationSummary]):
+    pass
+
+
+class QueryMyChats(ChatList[ResponseMyChats]):
+    pass
+
+
+class ResponseChatTimeline(ResponseTimeline[ShopMessage, None]):
+    pass
+
+
+class CommandPostChatMessage(PostMessage[Chat, ResponseShopMessage]):
+    pass
+
+
+class CommandEditChatMessage(EditMessage[Chat, ResponseShopMessage]):
+    pass
+
+
+class QueryChatTimeline(Timeline[Chat, ResponseChatTimeline]):
+    pass
+
+
+class CommandReadChat(MarkConversationRead[Chat, ResponseReadMarker[ReadMarker]]):
+    pass
+
+
+class CommandFollowChat(FollowConversation[Chat, ResponseFollow[Subscription]]):
+    pass
+
+
+def with_chats(bus: UseFramework) -> UseFramework:
+    """The shop's bus with chats: opened, joined, listed — and each chat's conversation, said in
+    the shop's own messages and told by the shop's subscriber."""
+
+    @bus.feature(
+        [
+            CommandOpenChat,
+            CommandOpenDirectChat,
+            CommandChangeChatMembers,
+            CommandEditChat,
+            QueryMyChats,
+        ]
+    )
+    class Chats(ChatDirectory[Chat]):
+        pass
+
+    @bus.feature(
+        [
+            CommandPostChatMessage,
+            CommandEditChatMessage,
+            QueryChatTimeline,
+            CommandReadChat,
+            CommandFollowChat,
+        ]
+    )
+    class ChatMessages(ChatConversation[Chat]):
+        pass
+
+    return bus

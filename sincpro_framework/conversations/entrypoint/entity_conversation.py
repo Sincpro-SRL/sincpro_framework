@@ -66,6 +66,7 @@ from sincpro_framework.conversations.services import (
     telling,
     timeline,
 )
+from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
@@ -451,12 +452,10 @@ class EntityConversation[T](EntityReads[T]):
         added = set(type(dto).model_fields) - set(PostMessage.model_fields)
         return {name: getattr(dto, name) for name in sorted(added & own)}
 
-    def about(self, dto: Any) -> tuple[type, tuple[str, str], tuple[str, str]]:
-        """The entity `dto` names, and the record it is about as a conversation names it
-        (`("sales.Order", "0192…")`) and as its events do (`("Order", "0192…")`) — the record
-        read within the caller's reach, always: who cannot read a record neither reads nor
-        writes what is said about it, whatever filter hides it (a tenant's, a record rule's).
-        """
+    def reached(self, dto: Any) -> tuple[type, Any]:
+        """The entity `dto` names and its record, read within the caller's reach, always: who
+        cannot read a record neither reads nor writes what is said about it, whatever filter
+        hides it (a tenant's, a record rule's)."""
         entity, _ = declared_by(type(dto))
         key = dto.id.strip()
         if not key:
@@ -464,7 +463,14 @@ class EntityConversation[T](EntityReads[T]):
                 f"{type(dto).__name__} needs the {entity.__name__}'s key: a blank one names no "
                 "record"
             )
-        identity = self.identity_within_reach(entity, key)
+        return entity, self.record_within_reach(entity, key)
+
+    def about_record(
+        self, entity: type, record: Any
+    ) -> tuple[type, tuple[str, str], tuple[str, str]]:
+        """`record` as a conversation names it (`("sales.Order", "0192…")`) and as its events do
+        (`("Order", "0192…")`)."""
+        identity = str(getattr(record, identity_name(entity)))
         bus = use_context().bus
         bounded_context = bus.label if bus is not None else ""
         return (
@@ -472,6 +478,12 @@ class EntityConversation[T](EntityReads[T]):
             (f"{bounded_context}.{entity.__name__}", identity),
             (entity.__name__, identity),
         )
+
+    def about(self, dto: Any) -> tuple[type, tuple[str, str], tuple[str, str]]:
+        """The entity `dto` names, and the record it is about as a conversation names it and as
+        its events do — the record read within the caller's reach (`reached`)."""
+        entity, record = self.reached(dto)
+        return self.about_record(entity, record)
 
     def answered(self, dto: Any, message: Message) -> Any:
         """The response `dto` names, holding `message` as the reader sees it."""

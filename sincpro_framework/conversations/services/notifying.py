@@ -222,7 +222,9 @@ def notify(
     """The notifications `event` makes, and the deliveries still to send once they committed.
 
     1. A post makes its author a follower (`AUTHOR`) and the people it names (`mentioned`)
-       followers too (`MENTIONED`), unless they already follow it, whatever their level.
+       followers too (`MENTIONED`), unless they already follow it, whatever their level — in
+       a record's conversation: a chat's followers are its members, and naming somebody who
+       is not one never lets them in.
     2. Who is told: each follower but the one who did it, whose level lets it in
        (`NotificationLevel`) — and, for a reply in a thread, only the thread's `participants`
        and whoever it names —, and whom `receives` lets in.
@@ -242,7 +244,8 @@ def notify(
     following = list(
         repository.fetch_all(subscription_class, Criteria(selection=_about(event)))
     )
-    if event.change == MessageChange.POSTED:
+    a_chat = any(one.reason is SubscriptionReason.MEMBER for one in following)
+    if event.change == MessageChange.POSTED and not a_chat:
         _followed(
             repository,
             subscription_class,
