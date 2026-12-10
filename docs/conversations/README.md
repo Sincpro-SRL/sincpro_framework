@@ -77,6 +77,25 @@ metadata, Column("priority", Text))`), empty for the others.
 contexts' `Order`. A context that runs as its own service, on its own database, keeps its own
 pair — its messages are its own as its records are.
 
+### Moving to one table
+
+A deployment that kept one table per context, or a shared table whose rows were saved before each
+context had a class of its own, moves in one migration step. The rows already stored take their
+context's class; nothing is read into Python, and running it again copies nothing twice:
+
+```python
+from sincpro_framework.conversations.adapters.one_table import fold_messages, type_messages
+
+
+def upgrade() -> None:                                         # a step of the timeline
+    connection = op.get_bind()
+    fold_messages(connection, "sales_messages", "messages", SalesMessage,
+                  "sales_message_events", "message_events")    # a context's own tables
+    type_messages(connection, "messages", {"billing": BillingMessage})   # untyped shared rows
+```
+
+The old tables are left as they were: dropping them is a later step, once the reads are checked.
+
 ## 2. The use cases
 
 The DTO bases, one Feature. Which classes are read is what the responses name — nothing else is
