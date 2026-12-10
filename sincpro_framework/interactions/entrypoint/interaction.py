@@ -298,7 +298,8 @@ class Interaction(ApplicationService, Generic[StateT]):
 
         It runs on `bus` as the owner that opened the interaction, over its latest state — no
         version needed —, in the interaction's turn; a `call_id` makes a redelivered event run once.
-        An id never opened is `InteractionNotFound`.
+        An id never opened is `InteractionNotFound`; one open for several owners (a named id two
+        tenants share) runs as the owner the context in play names, and is refused without one.
         """
         owner = cls._entries(bus).owner_of(dto.id or "")
         if owner is None:
@@ -328,9 +329,8 @@ class Interaction(ApplicationService, Generic[StateT]):
         deadline. `now` is the clock to judge by. Two sweeps at once may both call `release`:
         what it gives back is a Feature's, and a Feature answers a repeat.
 
-        Every owner is every owner that started one since the owners index exists; a sweep of
-        `Sweep.OWNER_IN_PLAY` adds the owner in play to it, so a per-owner cron that ran before
-        brings its owners in.
+        Only what is due is read: each owner's index says when each of its interactions is due
+        — a timer, a deadline —, and every owner is every owner that holds one now.
         """
         release = cls.declaration.step_named("release")
         moment = now or datetime.now(UTC)
@@ -360,7 +360,6 @@ class Interaction(ApplicationService, Generic[StateT]):
 
         entries = cls._entries(bus)
         if scope is Sweep.OWNER_IN_PLAY:
-            entries.register_owner()
             owner = entries.owner_values
             return sweeping.sweep(
                 cls.declaration,

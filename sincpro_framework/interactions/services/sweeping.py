@@ -18,7 +18,8 @@ def sweep(
     fire: Callable[[str, Mapping[str, Any]], None],
     now: datetime,
 ) -> list[str]:
-    """The ids of the open interactions swept. Each interaction of `entries`' owner:
+    """The ids of the open interactions swept. Only what `entries`' owner has due by `now` is
+    read — its index says when each is due —, the earliest first:
 
     1. Not expired: each timer due fired through `fire(id, timer)`, the earliest first — a
        timer that fails is left for the next sweep, the others still fired.
@@ -29,7 +30,7 @@ def sweep(
     """
     swept: list[str] = []
     releases = declaration.step_named("release") is not None
-    for interaction_id, stored in entries.stored():
+    for interaction_id, stored in entries.due_by(now):
         if not stored.expired(now):
             for timer in stored.due(now):
                 try:
@@ -58,7 +59,7 @@ def sweep_every_owner(
     fire_as: Callable[[Mapping[str, Any], str, Mapping[str, Any]], None],
     now: datetime,
 ) -> list[str]:
-    """`sweep` for every owner that started an interaction of the class, each `release` run as
+    """`sweep` for every owner that holds an interaction of the class, each `release` run as
     that owner (`release_as(owner, id, version)`): a cron with no user in play gives back what
     a user who never came back still holds."""
     swept: list[str] = []

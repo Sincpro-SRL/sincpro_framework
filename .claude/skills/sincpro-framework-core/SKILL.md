@@ -284,9 +284,13 @@ a lease on its id; `InteractionBusy` past `turn_timeout`); a `call_id` runs a wr
 `owned_by` (context keys: one user by default, `Owner.BY_TENANT`, `()`) narrowed by `may_join(dto)`.
 `transitions` optional; `release` ends it once; `self.schedule(after, dto)` sets a timer that
 `sweep(bus)` fires; `BuyTicket.signal(bus, dto)` writes by id as the owner from a subscriber or a
-webhook; `sweep(bus)` from a cron releases what `expires` for every owner (`scope=Sweep.OWNER_IN_PLAY`
-for one) — `interaction_sweeps(bus)` (`entrypoints.adapters.cron`) is that cron, one per class;
-`find_problems(bus)` names an interaction that expires with no `release`. `on_event(self, event)`
+webhook (a named id two owners opened: signal it inside the owner's context — refused outside);
+`sweep(bus)` from a cron releases what `expires` for every owner (`scope=Sweep.OWNER_IN_PLAY`
+for one), reading only what each owner's index says is due — `interaction_sweeps(bus)`
+(`entrypoints.adapters.cron`) is that cron, one per class. Stored in the `interactions` section
+(`store_context_in(store, interactions=KeyValueContexts(…, entry_ttl=timedelta(days=90)))`); an entry
+lasts the store's `entry_ttl` after its last write. `find_problems(bus)` names interactions on the
+process memory with no store set, one that expires with no `release`, and a deadline past `entry_ttl`. `on_event(self, event)`
 gets an `InteractionEvent` per stored write (STARTED/CHANGED/SIGNALED/RELEASED, `fields`) after the
 call answered; `history = N` adds a generated `history` operation. Every answer carries its
 `topic`; each version stored is told there as a `ChangeNotice`, and a screen listens on

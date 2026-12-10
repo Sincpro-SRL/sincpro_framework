@@ -66,6 +66,10 @@ class ContextStore(ABC):
     process with `store_context_in(store)`, for one bus with `bus.store_context_in(store)`.
     """
 
+    entry_ttl: timedelta | None = None
+    """How long an entry lasts after its last save — none when the store does not say. What
+    `find_problems` compares an interaction's deadline with."""
+
     @abstractmethod
     def save(self, key: str, values: Mapping[str, Any], ttl: timedelta | None = None) -> None:
         """`values` under `key`, replacing what was there, until `ttl` passes — forever without

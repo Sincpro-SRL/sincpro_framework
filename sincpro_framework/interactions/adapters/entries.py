@@ -2,17 +2,28 @@
 
     SINCPRO_INTERACTION_CONTEXT  : <owner> : sales.BuyTicket : <id>    the state, versioned
     SINCPRO_INTERACTION_PRESENCE : <owner> : sales.BuyTicket : <id>    who is here, merged
-    SINCPRO_INTERACTION_OWNERS   : sales.BuyTicket                     every owner that started one
+    SINCPRO_INTERACTION_INDEX    : <owner> : sales.BuyTicket : <n>     its open ones, each with
+                                                                       the moment it is due
+    SINCPRO_INTERACTION_OWNERS   : sales.BuyTicket : shard : <n>       the owners holding one
+    SINCPRO_INTERACTION_OWNERS   : sales.BuyTicket : <id>              every owner of one id
 
 The owner is `Owner.of` over the keys the class names: empty is everybody's. Presence is a
 document apart, merged by each heartbeat, so a client saying it is here never moves the version
-another client is writing over. The owners document is merged too, before an owner's first
-interaction is stored: a sweep walks it to give back what every owner holds, without a user in
-play.
+another client is writing over.
 
-Presence and owners are the framework's own documents, nested: they are JSON in the store's
-key-value section (`key_value_store()`), merged atomically, never through the context's codec —
-which carries one level of simple values, as a header does.
+**What is open, and what is due.** Each owner keeps an index of its open interactions, each with
+the next moment it is due — its deadline or its earliest timer. A listing reads the index; a
+sweep reads only what is due — no folder is listed, so no count of interactions is ever too large
+to see. An owner is in the owners index while it holds one, spread over `OWNER_SHARDS`
+documents so owners that start at once seldom write the same one; it leaves with its last.
+
+**Every owner of an id.** Two tenants may open the same named id (`dues-2026-12`): the owners of
+an id are kept together, so a `signal` runs as the one owner, or as the owner the context in play
+names — never as whichever opened it last.
+
+Presence, indexes and owners are the framework's own documents, nested: they are JSON in the
+store's key-value section (`key_value_store()`), merged atomically, never through the context's
+codec — which carries one level of simple values, as a header does.
 """
 
 import hashlib
@@ -21,7 +32,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 from sincpro_framework.context import (
     ContextKey,
@@ -33,6 +44,13 @@ from sincpro_framework.data_layer.store import ChangeNotices, KeyValueStore
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions.domain.calls import OWNER_MARK, ClientPresent
 from sincpro_framework.sincpro_logger import logger
+
+OWNER_SHARDS = 64
+"""How many documents the owners holding an interaction of a class are spread over: an owner's
+first interaction rewrites one of them, not one document every owner shares."""
+
+INDEX_SHARDS = 16
+"""How many documents one owner's index of open interactions is spread over."""
 
 
 @dataclass(frozen=True)
@@ -52,6 +70,8 @@ class StoredInteraction:
     """The fields each recent write changed, over the version it read (`Concurrency.MERGE`)."""
     history: list[dict[str, Any]] = field(default_factory=list)
     """The writes the class remembers, the oldest first."""
+    saved_at: datetime | None = None
+    """When it was last written — how a listing orders them."""
 
     def due(self, now: datetime) -> list[dict[str, Any]]:
         """Its timers whose moment came, the earliest first."""
@@ -64,6 +84,19 @@ class StoredInteraction:
         """Whether its deadline has passed. One without a deadline never expires."""
         return self.expires_at is not None and self.expires_at <= now
 
+    def next_due(self) -> datetime | None:
+        """The next moment a sweep has something to do with it — its earliest timer, or its
+        deadline when that comes first —; none when it has neither.
+
+            timers at 10:05 and 10:20, expires at 10:30   ->  10:05
+            no timer, expires at 10:30                    ->  10:30
+            no timer, no deadline                         ->  None, never swept
+        """
+        moments = [datetime.fromisoformat(one["at"]) for one in self.timers]
+        if self.expires_at is not None:
+            moments.append(self.expires_at)
+        return min(moments, default=None)
+
 
 def _merged(
     store: KeyValueStore,
@@ -72,12 +105,12 @@ def _merged(
     ttl: timedelta | None = None,
 ) -> dict[str, Any]:
     """`changing` applied to the JSON document under `key` and written over exactly what was
-    read — every replica races safely.
+    read — every replica races safely. A document `changing` leaves empty is deleted.
 
     1. The document read back — `{}` when there is none.
     2. Unchanged: nothing to write.
-    3. Written with the store's atomic `add` when it was not there, its `replace` otherwise;
-       another writer in between → back to 1.
+    3. Written with the store's atomic `add` when it was not there, its `replace` otherwise
+       — `None`, a delete, when nothing is left; another writer in between → back to 1.
     Final: the changed document. A store that cannot compare before it writes has it written
     as `set` does — best effort.
     """
@@ -85,16 +118,19 @@ def _merged(
         data = store.get(key)
         held = {} if data is None else json.loads(data)
         changed = changing(dict(held))
-        encoded = json.dumps(changed, separators=(",", ":")).encode()
-        if encoded == data:
+        encoded = json.dumps(changed, separators=(",", ":")).encode() if changed else None
+        if encoded == data or (encoded is None and data is None):
             return changed
         if data is None:
-            written = store.add(key, encoded, ttl)
+            written = store.add(key, encoded or b"", ttl)
         else:
             try:
                 written = store.replace(key, data, encoded, ttl)
             except ProgrammingError:
-                store.set(key, encoded, ttl)
+                if encoded is None:
+                    store.delete(key)
+                else:
+                    store.set(key, encoded, ttl)
                 return changed
         if written:
             return changed
@@ -115,6 +151,7 @@ def _stored(entry: Entry) -> StoredInteraction:
         dict(entry.values.get("answered") or {}),
         list(entry.values.get("changes") or []),
         list(entry.values.get("history") or []),
+        entry.saved_at,
     )
 
 
@@ -140,11 +177,11 @@ class InteractionEntries:
         }
         """What the context says of each key of the owner — how a sweep opens a context the
         bus accepted. A key the context did not say stays absent: the owner is the same."""
-        self.owners_key = f"{ContextKey.INTERACTION_OWNERS}:{quote(name, safe='')}"
-        self.folder = f"{ContextKey.INTERACTION_CONTEXT}:{self.owner}:{quote(name, safe='')}"
-        self.presence_folder = (
-            f"{ContextKey.INTERACTION_PRESENCE}:{self.owner}:{quote(name, safe='')}"
-        )
+        named = quote(name, safe="")
+        self.owners_key = f"{ContextKey.INTERACTION_OWNERS}:{named}"
+        self.folder = f"{ContextKey.INTERACTION_CONTEXT}:{self.owner}:{named}"
+        self.presence_folder = f"{ContextKey.INTERACTION_PRESENCE}:{self.owner}:{named}"
+        self.index_key = f"{ContextKey.INTERACTION_INDEX}:{self.owner}:{named}"
         self.notices = notices
 
     def topic(self, interaction_id: str) -> str:
@@ -165,7 +202,7 @@ class InteractionEntries:
             logger.warning(f"{self.name} {interaction_id}: its change was not told: {error}")
 
     def key(self, interaction_id: str) -> str:
-        """The entry of one interaction. Its id is the last segment, so a listing finds it."""
+        """The entry of one interaction."""
         return f"{self.folder}:{quote(interaction_id, safe='')}"
 
     def read(self, interaction_id: str) -> StoredInteraction | None:
@@ -173,27 +210,105 @@ class InteractionEntries:
         entry = self.store.get_entry(self.key(interaction_id))
         return None if entry is None else _stored(entry)
 
-    def register_owner(self, interaction_id: str | None = None) -> None:
-        """This owner in the owners document, before its first interaction is stored: an owner
-        with none yet costs a sweep one empty listing; an interaction no sweep finds would hold
-        what it holds forever. With `interaction_id`, the owner of that id too: what `signal`
-        finds the interaction by, from a caller that is not its owner."""
+    def _shard(self, owner: str) -> str:
+        """The document of the owners index `owner` is kept in."""
+        digest = int(hashlib.sha256(owner.encode()).hexdigest()[:8], 16)
+        return f"{self.owners_key}:shard:{digest % OWNER_SHARDS}"
+
+    def _index_shard(self, interaction_id: str) -> str:
+        """The document of this owner's index `interaction_id` is kept in — an owner with
+        thousands open rewrites a sixteenth of them at a time."""
+        digest = int(hashlib.sha256(interaction_id.encode()).hexdigest()[:8], 16)
+        return f"{self.index_key}:{digest % INDEX_SHARDS}"
+
+    def _owners_of_id(self, interaction_id: str) -> str:
+        """The document of every owner that opened `interaction_id`."""
+        return f"{self.owners_key}:{quote(interaction_id, safe='')}"
+
+    def _due_at(self, interaction_id: str, due: datetime | None) -> None:
+        """`interaction_id` in this owner's index, due at `due` — written only when it moved."""
+        moment = "" if due is None else due.isoformat()
+        _merged(
+            self.store.key_value_store(),
+            self._index_shard(interaction_id),
+            lambda index: {**index, interaction_id: moment},
+        )
+
+    def _opened(self, interaction_id: str, due: datetime | None) -> None:
+        """`interaction_id` opened by this owner: in its index, the owner in the owners index
+        and among the owners of the id. Before the interaction is stored, so none is ever
+        stored that no sweep finds."""
         store = self.store.key_value_store()
-        _merged(store, self.owners_key, lambda held: {**held, self.owner: self.owner_values})
-        if interaction_id is not None:
-            store.set(
-                f"{self.owners_key}:{quote(interaction_id, safe='')}",
-                json.dumps(self.owner_values, separators=(",", ":")).encode(),
-                None,
+        self._due_at(interaction_id, due)
+        _merged(
+            store,
+            self._shard(self.owner),
+            lambda shard: {**shard, self.owner: self.owner_values},
+        )
+        _merged(
+            store,
+            self._owners_of_id(interaction_id),
+            lambda owners: {**owners, self.owner: self.owner_values},
+        )
+
+    def _index(self) -> dict[str, str]:
+        """This owner's open interactions, each with the moment it is due — its shards read at
+        once; empty when none."""
+        shards = self.store.key_value_store().get_many(
+            [f"{self.index_key}:{one}" for one in range(INDEX_SHARDS)]
+        )
+        return {
+            interaction_id: due
+            for shard in shards
+            if shard is not None
+            for interaction_id, due in json.loads(shard).items()
+        }
+
+    def _forgotten(self, interaction_id: str) -> None:
+        """`interaction_id` out of this owner's index and its owners; the owner out of the
+        owners index once it holds none."""
+        store = self.store.key_value_store()
+        _merged(
+            store,
+            self._index_shard(interaction_id),
+            lambda index: {key: due for key, due in index.items() if key != interaction_id},
+        )
+        if not self._index():
+            _merged(
+                store,
+                self._shard(self.owner),
+                lambda shard: {
+                    key: values for key, values in shard.items() if key != self.owner
+                },
             )
+        _merged(
+            store,
+            self._owners_of_id(interaction_id),
+            lambda owners: {
+                key: values for key, values in owners.items() if key != self.owner
+            },
+        )
 
     def owner_of(self, interaction_id: str) -> dict[str, Any] | None:
-        """What the context said of the owner keys when `interaction_id` was opened — none for an id
-        never opened."""
-        data = self.store.key_value_store().get(
-            f"{self.owners_key}:{quote(interaction_id, safe='')}"
+        """What the context said of the owner keys when `interaction_id` was opened — none for an
+        id never opened. Opened by several owners (a named id two tenants share), the owner the
+        context in play names; refused when it names none of them.
+
+            owner_of("T-9")             ->  {"tenant_id": "acme", "user_id": "ana"}
+            owner_of("dues-2026-12")    ->  acme's, inside acme's context; refused outside any
+        """
+        data = self.store.key_value_store().get(self._owners_of_id(interaction_id))
+        owners: dict[str, dict[str, Any]] = {} if data is None else json.loads(data)
+        if not owners:
+            return None
+        if len(owners) == 1:
+            return next(iter(owners.values()))
+        if self.owner in owners:
+            return owners[self.owner]
+        raise ProgrammingError(
+            f"{self.name} {interaction_id} is open for {len(owners)} owners: signal it inside "
+            "the context of the one it is for — with bus.context({...}): ..."
         )
-        return None if data is None else json.loads(data)
 
     def save(
         self,
@@ -202,9 +317,12 @@ class InteractionEntries:
         expected: int,
     ) -> int:
         """Store the interaction over `expected` — `0` creates it — and answer the new version. A
-        version that moved raises `EntryConflict`."""
+        version that moved raises `EntryConflict`. Indexed first, with the moment it is due.
+        """
         if expected == 0:
-            self.register_owner(interaction_id)
+            self._opened(interaction_id, stored.next_due())
+        else:
+            self._due_at(interaction_id, stored.next_due())
         entry = self.store.save_entry(
             self.key(interaction_id),
             {
@@ -224,25 +342,51 @@ class InteractionEntries:
         return entry.version
 
     def delete(self, interaction_id: str) -> None:
-        """The entry is gone, and told so. A second delete is not an error."""
+        """The entry is gone, forgotten by the indexes, and told so. A second delete is not an
+        error."""
         self.store.delete_entry(self.key(interaction_id))
+        self._forgotten(interaction_id)
         self.notify(interaction_id, "")
 
-    def stored(self) -> list[tuple[str, StoredInteraction]]:
-        """Every interaction of this owner, with its id, the most recently written first. One
-        read per entry: the store lists keys, not values."""
+    def _read_indexed(self, ids: Sequence[str]) -> list[tuple[str, StoredInteraction]]:
+        """Each of `ids` read; one the store no longer holds — its entry outlived — forgotten."""
         found: list[tuple[str, StoredInteraction]] = []
-        for key in self.store.list_entries(self.folder):
-            entry = self.store.get_entry(key)
-            if entry is not None:
-                found.append((unquote(key.rsplit(":", 1)[-1]), _stored(entry)))
+        for interaction_id in ids:
+            stored = self.read(interaction_id)
+            if stored is None:
+                self._forgotten(interaction_id)
+                continue
+            found.append((interaction_id, stored))
         return found
 
+    def stored(self) -> list[tuple[str, StoredInteraction]]:
+        """Every open interaction of this owner, with its id, the most recently written first."""
+        found = self._read_indexed(list(self._index()))
+        oldest = datetime.min.replace(tzinfo=UTC)
+        return sorted(found, key=lambda pair: pair[1].saved_at or oldest, reverse=True)
+
+    def due_by(self, now: datetime) -> list[tuple[str, StoredInteraction]]:
+        """This owner's interactions with something due by `now` — a timer, a deadline —, the
+        earliest first. One the index says is due later is never read."""
+        due = sorted(
+            (moment, interaction_id)
+            for interaction_id, moment in self._index().items()
+            if moment and datetime.fromisoformat(moment) <= now
+        )
+        return self._read_indexed([interaction_id for _, interaction_id in due])
+
     def owners(self) -> list[dict[str, Any]]:
-        """What the context said of the owner keys, for every owner that started an
-        interaction of this class."""
-        data = self.store.key_value_store().get(self.owners_key)
-        return [] if data is None else list(json.loads(data).values())
+        """What the context said of the owner keys, for every owner that holds an interaction
+        of this class — the shards read at once."""
+        shards = self.store.key_value_store().get_many(
+            [f"{self.owners_key}:shard:{one}" for one in range(OWNER_SHARDS)]
+        )
+        return [
+            values
+            for shard in shards
+            if shard is not None
+            for values in json.loads(shard).values()
+        ]
 
     def heartbeat(self, interaction_id: str, present: ClientPresent, ttl: timedelta) -> None:
         """Merge one client into who is here, and drop every client quiet for longer than
