@@ -95,7 +95,7 @@ def _held(
        judged step by step (`_refuse_an_unreadable_step`): the refusal.
     2. The selection without the conditions on one (`_selection`).
     3. Each relation the specification names: its own criteria, held to the related aggregate.
-    Final: the criteria with what survived.
+    Final: the criteria with what survived — a part the caller never named still unnamed.
     """
     folded = [
         *(sort.field for sort in criteria.order),
@@ -116,9 +116,12 @@ def _held(
                 else _held(access, related, node, dropped, f"{path}{name}.")
             )
         specification = Specification(nested)
-    return criteria.model_copy(
-        update={"selection": selection, "specification": specification}
-    )
+    # Only the parts the caller sent: a specification it never named stays unnamed, so the
+    # entity's default one (`DEFAULT_READING`) still applies (`Criteria.replaced_by`).
+    held: dict[str, object] = {"selection": selection}
+    if "specification" in criteria.model_fields_set:
+        held["specification"] = specification
+    return criteria.model_copy(update=held)
 
 
 def readable_criteria(entity: type, criteria: Criteria) -> tuple[Criteria, list[Dropped]]:
