@@ -609,7 +609,8 @@ class ChatMessages(ChatConversation[Chat]): pass
 | `OpenDirectChat` | `POST /chats/direct` | the caller's direct chat with `person`, opened once — two people have one, whoever opens it |
 | `ChangeChatMembers` | `PATCH /chats/{id}/members` | `add`, `remove`; the caller in `add` joins, in `remove` leaves |
 | `EditChat` | `PATCH /chats/{id}` | `name`, `topic`, `archived` |
-| `ChatList` | `GET /chats` | the caller's chats, newest activity first — `kind=` one kind |
+| `ChatList` | `GET /chats/mine` | the caller's chats, newest activity first — `kind=` one kind |
+| `Search[Chat, …]`, `Get[Chat, …]` | `GET /chats`, `GET /chats/{id}` | the chat entity's own reads, within what the caller sees: their chats and the channels |
 | the conversation's | `GET /chats/{id}/messages`, `POST /chats/{id}/messages`, … | as a record's |
 
 **Members are followers** (`SubscriptionReason.MEMBER`) at the kind's level — every post in a
@@ -624,8 +625,10 @@ or a group chat they are not in is not found — they never learn it exists, nor
 an open channel is read by everybody and written by its members; an archived chat is read and
 never written; a chat holds no internal notes and takes no received message unless the project
 grants `RECEIVE`. Chats are read through `ChatList` and their conversations, never through a
-`Get` or a `Search` of the entity: `ChatDirectory` refuses them, as they would answer private
-chats to anyone.
+`Get` or a `Search` of the entity unfiltered: `ChatDirectory` answers the entity's reads (`Get`,
+`GetMany`, `Search`, `LiteralSearch`) within what the caller sees — their chats and the channels
+(`VisibleChats`, a data filter applied to those reads) —, so a private chat is not found for
+anyone else through any read, and a client's generated chat entity has the `search` it needs.
 
 **One direct chat per two people** — the pair's key is unique (`direct_key`, each person's id
 encoded). A service whose people's ids repeat in each tenant makes it the tenant's:

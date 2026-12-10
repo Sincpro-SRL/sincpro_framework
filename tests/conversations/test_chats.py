@@ -232,7 +232,7 @@ def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
     api = FastApiGateway([chat])
     served = sorted((method, path) for method, path, *_ in routes(api))
     assert served == [
-        ("GET", "/chat/chats"),
+        ("GET", "/chat/chats/mine"),
         ("GET", "/chat/chats/{id}/messages"),
         ("PATCH", "/chat/chats/{id}"),
         ("PATCH", "/chat/chats/{id}/members"),
@@ -261,7 +261,7 @@ def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
     chat_id = opened.json()["chat"]["id"]
     posted = http.post(f"/chat/chats/{chat_id}/messages", json={"body": "hola"}, headers=luis)
     assert posted.status_code == 200, posted.text
-    listed = http.get("/chat/chats", headers=ana)
+    listed = http.get("/chat/chats/mine", headers=ana)
     assert [one["chat"]["id"] for one in listed.json()["chats"]] == [chat_id]
     outsider = http.get(f"/chat/chats/{chat_id}/messages", headers={"baggage": "user_id=eva"})
     assert outsider.status_code == 404
@@ -307,28 +307,46 @@ def test_a_separator_in_a_person_s_id_never_makes_another_pair_s_key():
     assert sorted(chat.people()) == ["a|b", "c"]
 
 
-def test_a_chat_is_read_through_its_list_never_through_a_read_of_the_entity(repository):
-    from sincpro_framework import UseFramework
+def test_a_read_of_chats_answers_only_what_the_caller_sees(repository):
+    """`Get` and `Search` of the chat entity — what a client's generated chat entity needs — are
+    answered within what the caller sees: their chats and the channels. A private chat is not
+    found for anyone else, through any read."""
     from sincpro_framework.conversations import ChatDirectory
-    from sincpro_framework.ddd.reads.reads import Get, ResponseRecord
-    from sincpro_framework.exceptions import ProgrammingError
+    from sincpro_framework.ddd.criteria import Criteria
+    from sincpro_framework.ddd.exceptions import AggregateNotFound
+    from sincpro_framework.ddd.query import ResponsePaginatedQuery
+    from sincpro_framework.ddd.reads.reads import Get, ResponseRecord, Search
     from tests.conversations.shop import Chat
 
     class ResponseChatRecord(ResponseRecord):
         chat: Chat
 
+    class ResponseChatRecords(ResponsePaginatedQuery):
+        chats: list[Chat]
+
     class QueryGetChat(Get[Chat, ResponseChatRecord]):
         pass
 
-    bus = UseFramework("chat-reads", log_after_execution=False)
-    bus.add_dependency("repository", repository)
-
-    @bus.feature([QueryGetChat])
-    class Chats(ChatDirectory[Chat]):
+    class QuerySearchChats(Search[Chat, ResponseChatRecords]):
         pass
 
-    with pytest.raises(ProgrammingError, match="ChatList"):
-        bus(QueryGetChat(id="anything"))
+    bus = _chats(repository)
+
+    @bus.feature([QueryGetChat, QuerySearchChats])
+    class ChatReads(ChatDirectory[Chat]):
+        pass
+
+    group = _call(bus, ANA, CommandOpenChat(name="Secreto", members=["luis"])).chat
+    channel = _call(bus, ANA, CommandOpenChat(kind=ChatKind.CHANNEL, name="general")).chat
+
+    seen_by_eva = _call(bus, EVA, QuerySearchChats(criteria=Criteria()))
+    seen_by_luis = _call(bus, LUIS, QuerySearchChats(criteria=Criteria()))
+
+    assert [one.id for one in seen_by_eva.chats] == [channel.id]
+    assert sorted(one.id for one in seen_by_luis.chats) == sorted([group.id, channel.id])
+    assert _call(bus, LUIS, QueryGetChat(id=group.id)).chat.id == group.id
+    with pytest.raises(AggregateNotFound):
+        _call(bus, EVA, QueryGetChat(id=group.id))
 
 
 def test_a_chat_everybody_left_still_never_lets_a_named_outsider_in(repository):
