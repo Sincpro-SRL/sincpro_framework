@@ -66,8 +66,12 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     if arguments.command == "routes":
         with contextlib.redirect_stdout(sys.stderr):
-            lines = route_table.routes(_loaded(arguments.gateways))
+            gateways = _loaded(arguments.gateways)
+            lines = route_table.routes(gateways)
+            problems = route_table.problems(gateways)
         print(route_table.table(lines))
+        for problem in problems:
+            print(f"! {problem}")
         return 0
     with contextlib.redirect_stdout(sys.stderr):
         written = export_client_contract(

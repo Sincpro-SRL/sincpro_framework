@@ -219,7 +219,12 @@ GET     /tickets/purchases/{id}             BuyTicketRead    BuyTicket  open    
 …
 ```
 
+`find_problems()` on the gateway names a component served on derived paths — a handler that
+answers several DTOs with `@rest()` instead of `@rest.resource(base)`; `routes` prints it under
+the table, marked `!`.
+
 ```python
+assert api.find_problems() == []
 printed = table(routes(api))
 assert printed.splitlines()[0].split() == ["method", "path", "dto", "handler", "access", "role"]
 ```

@@ -74,5 +74,5 @@ What a newcomer — or an AI asked to change the service — reads, and what eac
 |---|---|
 | Which routes, verbs, DTOs, handlers, access? | `python -m sincpro_framework.entrypoints routes app.http:api` |
 | What would a client generate from? | `python -m sincpro_framework.entrypoints export-client-contract app.http:gateways out/` |
-| What will hurt at runtime? | `conversations.find_problems(bus)`, `interactions.find_problems(bus)`, `Tenancy.of(bus).find_problems()` |
+| What will hurt at runtime? | `conversations.find_problems(bus)`, `interactions.find_problems(bus)`, `Tenancy.of(bus).find_problems()`, `api.find_problems()` (a component on derived paths) |
 | Does the surface hold? | `gateway.verify()` — every reason it would be refused, nothing raised |

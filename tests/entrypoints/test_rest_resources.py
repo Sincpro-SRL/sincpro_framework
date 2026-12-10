@@ -264,3 +264,22 @@ def test_a_resource_speaks_the_project_language():
             "CommandChangeOrderMessage",
         ),
     ]
+
+
+def test_a_component_on_derived_paths_is_named_and_one_on_a_resource_is_not():
+    from sincpro_framework.entrypoints import FastApiGateway
+
+    shop = UseFramework("shop", log_after_execution=False)
+
+    @shop.feature([QueryOrderTimeline, CommandPostOrderMessage])
+    @rest()
+    class Derived(EntityConversation[Order]):
+        pass
+
+    @shop.feature([QueryOrderMessageRevisions, CommandFollowOrder])
+    @rest.resource("/orders")
+    class AtOneBase(EntityConversation[Order]):
+        pass
+
+    (problem,) = FastApiGateway([shop]).find_problems()
+    assert problem.startswith("shop.Derived answers 2 operations on paths derived")
