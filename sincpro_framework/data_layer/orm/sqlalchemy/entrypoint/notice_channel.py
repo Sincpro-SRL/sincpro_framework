@@ -1,7 +1,7 @@
 """`PostgresNoticeChannel`: change notices across every replica on one Postgres — `pg_notify` to
 announce, one `LISTEN` connection per process to hear.
 
-    store_context_in(store, notices=PostgresNoticeChannel(database))
+    store_context_in(store, notice_channel=PostgresNoticeChannel(database))
 
 Context: for a service with no Redis that already shares one Postgres. The listening connection
 is taken out of the pool (`detach`) and closed when the last listener leaves: it is never handed

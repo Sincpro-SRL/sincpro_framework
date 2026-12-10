@@ -59,7 +59,7 @@ from sincpro_framework.context.domain.node import ContextNode
 from sincpro_framework.context.domain.owner import Owner
 from sincpro_framework.context.domain.providers import ContextProvider
 from sincpro_framework.context.domain.sessions import Session
-from sincpro_framework.context.domain.store import ContextStore, Entry
+from sincpro_framework.context.domain.store import ContextStore, Entry, StoreSection
 from sincpro_framework.context.entrypoint.bus import FrameworkContext
 from sincpro_framework.context.entrypoint.executions import context_executions
 from sincpro_framework.context.entrypoint.facade import Context, carrying, use_context
@@ -105,6 +105,7 @@ __all__ = [
     "PlainCodec",
     "Session",
     "Sessions",
+    "StoreSection",
     "TypedCodec",
     "carrying",
     "context_executions",

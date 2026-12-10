@@ -53,10 +53,11 @@ import threading
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any, TypeVar, cast, get_type_hints
 from weakref import WeakKeyDictionary
 
-from sincpro_framework.context import ContextStore, Owner, use_context
+from sincpro_framework.context import ContextStore, Owner, StoreSection, use_context
 from sincpro_framework.context.entrypoint.resolution import key_value_store_of, process_store
 from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
 from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
@@ -365,7 +366,7 @@ class CacheFacade:
         context whose Queries it caches — none for the global one.
 
             CacheFacade("billing", billing.store, billing)   ->  `billing.cache`
-            CacheFacade("global", process_store)             ->  `cache`, no Queries
+            CacheFacade("global", partial(process_store, StoreSection.CACHE))   ->  `cache`
 
         Its `QueryCaching` is built on first use, under the facade's lock."""
         self.name = name
@@ -704,8 +705,8 @@ class IdempotencyFacade:
         return declared
 
 
-cache = CacheFacade(GLOBAL, process_store)
-"""The service's cache: the process's store, else memory."""
+cache = CacheFacade(GLOBAL, partial(process_store, StoreSection.CACHE))
+"""The service's cache: the process's store for the cache, else memory."""
 
-idempotency = IdempotencyFacade(GLOBAL, process_store)
-"""The service's idempotency: the process's store, else memory."""
+idempotency = IdempotencyFacade(GLOBAL, partial(process_store, StoreSection.IDEMPOTENCY))
+"""The service's idempotency: the process's store for idempotency, else memory."""

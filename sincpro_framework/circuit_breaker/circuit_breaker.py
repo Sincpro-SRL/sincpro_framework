@@ -54,6 +54,7 @@ from typing import Any, TypeVar, cast
 
 from sincpro_framework import exceptions
 from sincpro_framework.common.failures import refined_failure_kind
+from sincpro_framework.context import StoreSection
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.store import KeyValueStore, StoreBypass, StoreUnavailable
 from sincpro_framework.sincpro_logger import logger
@@ -210,12 +211,12 @@ class CircuitBreaker:
         return f"{self.prefix}:{self.name}:{part}"
 
     def store(self) -> KeyValueStore:
-        """Where the state is: the store given, else the `KeyValueStore` of the running
-        context — the bus in play, else the process, else memory — read at every call, so a
-        circuit built before any execution follows the bus it runs in."""
+        """Where the state is: the store given, else the `KeyValueStore` the running context
+        saves its circuits on — the bus in play, else the process, else memory — read at every
+        call, so a circuit built before any execution follows the bus it runs in."""
         if self._store is not None:
             return self._store
-        return key_value_store_of(current_store())
+        return key_value_store_of(current_store(StoreSection.CIRCUITS))
 
     def _unanswered(self, error: StoreUnavailable) -> _Admission:
         """The store did not answer: calls go through unguarded for `STORE_BYPASS` — the

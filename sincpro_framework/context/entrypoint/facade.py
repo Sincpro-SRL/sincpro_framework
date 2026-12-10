@@ -13,7 +13,7 @@
     context.feature · context.hook · context.bus · context.at(ContextLevel.ENTRYPOINT)
     context.own · context.origin("tenant_id") · context.lineage() · context.execution
     context.drafts() · context.drafts(by=["session_id"])   saved where the context is saved
-    context.store_in_use()                                   the store drafts, runs and leases use
+    context.store_in_use(section=StoreSection.DRAFTS)        the store drafts are saved on
 
 **Two ways to write, on purpose.** As a mapping — `context[key] = value`, `update`, `del` — a write
 lands on the scope of the call: the `bus.context(...)` block, or the call itself; every execution of
@@ -34,7 +34,7 @@ from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.context.domain.level import ContextLevel, EntrypointKind, Origin
 from sincpro_framework.context.domain.node import REMOVED, ContextNode
 from sincpro_framework.context.domain.owner import Owner
-from sincpro_framework.context.domain.store import ContextStore
+from sincpro_framework.context.domain.store import ContextStore, StoreSection
 from sincpro_framework.context.entrypoint.threads import call_cancelled
 from sincpro_framework.context.infrastructure.shared import SharedValues
 from sincpro_framework.context.infrastructure.travel import travelling
@@ -260,20 +260,37 @@ class Context(dict[Any, Any]):
 
     # --- the tree -------------------------------------------------------------------------------
 
-    def store(self, given: ContextStore | None = None) -> ContextStore | None:
-        """The `ContextStore` this context saves in: the one given, else the nearest set — on
-        a scope, on a bus (`bus.store_context_in`), on the process (`store_context_in`) — else
-        `None`.
+    def store(
+        self, given: ContextStore | None = None, section: StoreSection | None = None
+    ) -> ContextStore | None:
+        """The `ContextStore` this context saves `section` in: the one given, else the nearest
+        level that set one — a scope, a bus (`bus.store_context_in`), the process
+        (`store_context_in`) —, its store for the section when it named one, else its store;
+        `None` when no level set any.
 
         Context: drafts, pipeline runs, leases, caches and idempotency records live where the
-        context lives; each component asks here instead of being configured on its own.
+        context lives; each component asks here, naming its section, instead of being
+        configured on its own. The nearest level decides whole: a bounded context with a store
+        of its own keeps every section there unless it named the section apart.
 
-            use_context().store()                  ->  KeyValueContexts(...)    billing's Redis
-            use_context().store(InMemoryContexts())  ->  that one
+            use_context().store()                             ->  billing's Redis
+            use_context().store(section=StoreSection.CACHE)   ->  the Memcached named for the cache
+            use_context().store(InMemoryContexts())           ->  that one
         """
         if given is not None:
             return given
-        return self.get(ContextStore)
+        for node in self._node.chain():
+            own = node.values.current
+            sections = own.get(StoreSection)
+            named = sections.get(section) if isinstance(sections, Mapping) else None
+            if isinstance(named, ContextStore):
+                return named
+            found = own.get(ContextStore)
+            if found is REMOVED:
+                return None  # a scope that hid what it inherited (`clear`, `replace`)
+            if isinstance(found, ContextStore):
+                return found
+        return None
 
     @contextmanager
     def scoped(
@@ -430,40 +447,41 @@ class Context(dict[Any, Any]):
         super().clear()
         super().update(ROOT.flattened())
 
-    def store_in_use(self, given: ContextStore | None = None) -> ContextStore:
-        """Where what the context owns is saved — drafts, pipeline runs, leases: the store given,
-        else the nearest `ContextStore` — a bus's, the process's — else this process's memory,
-        said once.
+    def store_in_use(
+        self, given: ContextStore | None = None, section: StoreSection | None = None
+    ) -> ContextStore:
+        """Where `section` is saved — drafts, pipeline runs, leases…: the store given, else the
+        nearest level's (`store`), else this process's memory, said once.
 
-            use_context().store_in_use()                    ->  billing's KeyValueContexts
+            use_context().store_in_use(section=StoreSection.DRAFTS)   ->  billing's KeyValueContexts
             use_context().store_in_use()                    ->  this process's memory, with none set
         """
-        found = self.store(given)
+        found = self.store(given, section)
         return found if found is not None else in_memory_contexts()
 
     def drafts(
         self, by: Sequence[str] = Owner.BY_TENANT_AND_USER, store: ContextStore | None = None
     ) -> Drafts:
         """The drafts of whoever this context says — its tenant and its user by default, any keys
-        of it with `by` (`["session_id"]`) — saved where the context is saved."""
-        return Drafts(self.store_in_use(store), self, by)
+        of it with `by` (`["session_id"]`) — saved where the context saves its drafts."""
+        return Drafts(self.store_in_use(store, StoreSection.DRAFTS), self, by)
 
     def leases(self, store: ContextStore | None = None) -> Leases:
-        """The leases saved where the context is saved — a name held by one owner at a time, by
-        every replica that shares the store."""
-        return self.store_in_use(store).leases()
+        """The leases saved where the context saves its leases — a name held by one owner at a
+        time, by every replica that shares the store."""
+        return self.store_in_use(store, StoreSection.LEASES).leases()
 
     def notices(self, store: ContextStore | None = None) -> ChangeNotices:
-        """Where each topic stands, saved where the context is saved — what a write tells
-        after it stored, and a client waiting for changes reads, on every replica that shares
-        the store — and the channel that wakes whoever waits: the bus's, else the process's
-        (`store_context_in(..., notices=)`), else this process's memory.
+        """Where each topic stands, saved where the context saves its notices — what a write
+        tells after it stored, and a client waiting for changes reads, on every replica that
+        shares the store — and the channel that wakes whoever waits: the bus's, else the
+        process's (`store_context_in(..., notice_channel=)`), else this process's memory.
 
             use_context().notices().notify("balance:billing:C-1", "10")
             use_context().notices().positions(["balance:billing:C-1"])
         """
         channel = self.get(NoticeChannel)
-        saved_on = self.store_in_use(store).key_value_store()
+        saved_on = self.store_in_use(store, StoreSection.NOTICES).key_value_store()
         return ChangeNotices(
             saved_on,
             channel if isinstance(channel, NoticeChannel) else process_channel(saved_on),
@@ -485,8 +503,8 @@ class Context(dict[Any, Any]):
 
         `idle_for` is how long one lasts unused, `at_most` however much it is used — see
         `Sessions`."""
-        kept = self.store_in_use(store).key_value_store()
-        return Sessions(kept, idle_for, at_most, namespace)
+        saved_on = self.store_in_use(store, StoreSection.SESSIONS).key_value_store()
+        return Sessions(saved_on, idle_for, at_most, namespace)
 
 
 @overload

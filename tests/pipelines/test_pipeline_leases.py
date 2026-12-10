@@ -142,3 +142,27 @@ def test_a_worker_that_lost_its_lease_stops_before_its_next_step_and_writes_noth
     with use_context().scoped({}) as context:
         kept = PipelineRuns.of(context, store=contexts).read(PIPELINE, "R-3")
     assert kept is not None and kept.state is PipelineState.RUNNING
+
+
+def test_a_run_s_lease_lives_where_its_runs_live_when_pipelines_have_a_store_of_their_own():
+    """The pipelines on a store apart (`pipelines=`): a run is driven under a lease on that
+    store — the one a reclaimer reads its runs and their leases from —, never on the context's.
+    """
+    default, apart = InMemoryContexts(), InMemoryContexts()
+    collecting, release = threading.Event(), threading.Event()
+
+    def slow() -> None:
+        collecting.set()
+        release.wait(5)
+
+    bus, _ = nightly(default, during_collect=slow)
+    bus.store_context_in(default, pipelines=apart)
+    worker = threading.Thread(target=lambda: bus(CommandRunNightly(run_id="R-9")))
+    worker.start()
+    collecting.wait(5)
+    try:
+        assert lease_state(apart, "R-9") is LeaseState.HELD
+        assert lease_state(default, "R-9") is LeaseState.FREE
+    finally:
+        release.set()
+        worker.join()

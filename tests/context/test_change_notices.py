@@ -86,7 +86,7 @@ def test_the_channel_is_named_where_the_context_is_saved():
     """The bus's channel, else the process's, else this process's memory."""
     channel = InMemoryNoticeChannel()
     bus = UseFramework("sales", log_after_execution=False)
-    bus.store_context_in(KeyValueContexts(InMemoryKeyValue()), notices=channel)
+    bus.store_context_in(KeyValueContexts(InMemoryKeyValue()), notice_channel=channel)
 
     with bus.context({}):
         assert use_context().notices().channel is channel
@@ -184,7 +184,7 @@ def _replica(store: KeyValueStore, channel: NoticeChannel) -> UseFramework:
     """One replica of the sales service: its own process, the store and the channel the others
     share."""
     sales = UseFramework("sales", log_after_execution=False)
-    sales.store_context_in(KeyValueContexts(store), notices=channel)
+    sales.store_context_in(KeyValueContexts(store), notice_channel=channel)
 
     @sales.interaction
     class BuyTicket(Interaction[Seats]):

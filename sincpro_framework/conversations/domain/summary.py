@@ -21,8 +21,8 @@ from sincpro_framework.ddd.entity.entity import Entity
 class ConversationSummary(Entity):
     """One record's conversation as it is now. `awaiting_reply` is the project's rule
     (`ConversationEvents.answers`): the last post did not answer, and nothing answered
-    since `awaiting_since`. `last_event_id` is the last event it took: an event delivered
-    again, or late, changes nothing."""
+    since `awaiting_since`. `last_event_id` is the newest event it took, `taken` the last
+    ones: an event delivered again changes nothing; a late one is counted, never the last."""
 
     subject_type: str = field(
         default="", metadata={"label": {"default": "About", "es": "Sobre"}}
@@ -56,3 +56,9 @@ class ConversationSummary(Entity):
     last_event_id: str = field(
         default="", metadata={"label": {"default": "Last event", "es": "Último evento"}}
     )
+    taken: list[str] = field(
+        default_factory=list,
+        metadata={"label": {"default": "Events taken", "es": "Eventos tomados"}},
+    )
+    """The last events it took (`TAKEN_MAX`): one delivered again among them changes nothing,
+    one that arrives late is counted without moving the last message."""

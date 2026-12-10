@@ -294,8 +294,11 @@ class BuyTicket(Interaction[PurchaseState]):
   holds — a user who never came back included: each `release` runs inside its owner's context.
   A class without `release` has its expired entries dropped, and what was released before is
   dropped past its deadline. `scope=Sweep.OWNER_IN_PLAY` sweeps only the owner the context
-  names (a cron per tenant) — and adds that owner to the index every-owner sweeps walk. Two sweeps at once may both call `release`: what it gives back is
-  a Feature's, and a Feature answers a repeat.
+  names (a cron per tenant). A sweep reads only what is due: each owner keeps an index of its
+  open interactions with the moment each is due — its deadline or its earliest timer —, so a
+  thousand open carts with an hour to go cost one read of the index, not a thousand. Two sweeps
+  at once may both call `release`: what it gives back is a Feature's, and a Feature answers a
+  repeat.
 - **`on_expired`** — what a `start` that names an expired id does. `OnExpired.RESTART` releases
   it — its `release` runs once — and opens it again under the same id, so a name clients share
   (`dues-2026-12`) always answers; `OnExpired.REFUSE` keeps the id taken until the sweep.
@@ -314,7 +317,10 @@ class BuyTicket(Interaction[PurchaseState]):
           BuyTicket.signal(self.bus, MarkPaid(id=event.purchase_id, call_id=event.id))
   ```
 
-  The event's id as `call_id` makes a redelivered event run once.
+  The event's id as `call_id` makes a redelivered event run once. A named id two owners opened
+  — two tenants' `dues-2026-12` — is signalled inside the context of the one it is for
+  (`with bus.context({"tenant_id": "acme"}):`); outside any, it is refused rather than run as
+  either.
 - **`history = 20`** — the last writes are remembered: version, method, who, when and the
   fields each changed — answered by a generated `history` operation (`BuyTicket.History`),
   newest first. None are kept by default.
@@ -344,8 +350,22 @@ CronGateway([interaction_sweeps(sales)]).run()
 ```
 
 A `CronRuns` the replicas share runs each tick once. `find_problems(bus)` names what a review
-should look at — an interaction that expires and writes no `release`, so what it holds outside
-the store is never given back.
+should look at:
+
+- interactions saved in this process's memory because no store was set — a restart loses every
+  open one;
+- an interaction that expires and writes no `release`, so what it holds outside the store is
+  never given back;
+- a deadline longer than the store keeps an entry (`entry_ttl`, 7 days by default): the entry is
+  gone first and `release` never runs;
+- a public method that takes a call but carries no operation mark.
+
+**Where they are stored, and for how long.** The interactions are the `interactions` section of
+the context's store: the one store, or one of their own —
+`store_context_in(redis, interactions=KeyValueContexts(DatabaseKeyValue(database, "interactions"),
+entry_ttl=timedelta(days=90)))`. An entry lasts the store's `entry_ttl` after its last write; an
+interaction without `expires` lives that long past its last write and is then gone without
+`release` — give it `expires` and a `release` when it holds something.
 
 Every mistake in the class body — a method without a DTO, a heartbeat whose DTO names no client,
 a graph without `status` — is a `ProgrammingError` when Python reads the class, not on a
@@ -387,9 +407,17 @@ each call does to it, what is allowed when. The Features it calls stay small and
 memory, it lives as long as the process. It is owned the way everything the
 context saves is owned — by the keys of the call, so one person never reads another's.
 
-**Nested documents outside the context's codec.** Presence and the owners index are the
-framework's own JSON, merged atomically in the store's key-value section: a context's codec
-carries one level of simple values, as a header does, and would drop them on Redis.
+**Nested documents outside the context's codec.** Presence, each owner's index and the owners
+index are the framework's own JSON, merged atomically in the store's key-value section: a
+context's codec carries one level of simple values, as a header does, and would drop them on
+Redis.
+
+**An index of what is open, never a listing of a folder.** A key-value store lists nothing: what
+is open, and when each is due, is written beside it — spread over shards, so an owner with
+thousands open rewrites a sixteenth of its index per write and owners that start at once seldom
+touch the same document. A listing reads the index; a sweep reads only what is due; an owner
+leaves the owners index with its last interaction; the owners of each id are kept together, so
+a signal never runs as the wrong one.
 
 **One turn per interaction, and a version.** A write waits for the one running on the same interaction —
 nothing else, never a read —, so two writes never interleave and a `LATEST` write never loses;

@@ -41,7 +41,13 @@ whole application, or one per context. The record is never written when somebody
     entrypoint/   the DTO bases, `EntityConversation`, and the event-driven Features
 """
 
-from sincpro_framework.conversations.domain.channels import Channel, Delivery, OutboundMessage
+from sincpro_framework.conversations.domain.channels import (
+    Channel,
+    Delivery,
+    OutboundMessage,
+    Receipt,
+)
+from sincpro_framework.conversations.domain.chat import Chat, ChatAction, ChatKind
 from sincpro_framework.conversations.domain.exceptions import MessageNotFound, MessageRefused
 from sincpro_framework.conversations.domain.message import (
     APP,
@@ -56,11 +62,32 @@ from sincpro_framework.conversations.domain.message import (
 )
 from sincpro_framework.conversations.domain.subscription import (
     Notification,
+    NotificationLevel,
     ReadMarker,
     Subscription,
     SubscriptionReason,
 )
 from sincpro_framework.conversations.domain.summary import ConversationSummary
+from sincpro_framework.conversations.entrypoint.chats import (
+    ChangeChatMembers,
+    ChatAnswer,
+    ChatConversation,
+    ChatDirectory,
+    ChatItem,
+    ChatList,
+    ChatRole,
+    EditChat,
+    OpenChat,
+    OpenDirectChat,
+    ResponseChats,
+)
+from sincpro_framework.conversations.entrypoint.deliveries import (
+    ChannelDeliveries,
+    RecordDelivery,
+    ResendDeliveries,
+    ResponseDeliveries,
+    ResponseDelivery,
+)
 from sincpro_framework.conversations.entrypoint.entity_conversation import (
     ChangeMessage,
     ConversationRole,
@@ -72,6 +99,7 @@ from sincpro_framework.conversations.entrypoint.entity_conversation import (
     MessageRevisions,
     PostMessage,
     ReactToMessage,
+    ReceiveMessage,
     ResponseFollow,
     ResponseReadMarker,
     ResponseRevisions,
@@ -97,8 +125,19 @@ from sincpro_framework.conversations.entrypoint.summaries import (
 
 __all__ = [
     "APP",
+    "ChangeChatMembers",
     "ChangeMessage",
     "Channel",
+    "ChannelDeliveries",
+    "Chat",
+    "ChatAction",
+    "ChatAnswer",
+    "ChatConversation",
+    "ChatDirectory",
+    "ChatItem",
+    "ChatKind",
+    "ChatList",
+    "ChatRole",
     "ConversationEvents",
     "ConversationItem",
     "ConversationList",
@@ -107,6 +146,7 @@ __all__ = [
     "ConversationSummary",
     "Delivery",
     "DeliveryStatus",
+    "EditChat",
     "EditMessage",
     "EntityConversation",
     "EventPayload",
@@ -124,13 +164,23 @@ __all__ = [
     "MessageRevisions",
     "Notification",
     "NotificationInbox",
+    "NotificationLevel",
+    "OpenChat",
+    "OpenDirectChat",
     "OutboundMessage",
     "PostMessage",
     "Quote",
     "Reaction",
     "ReactToMessage",
     "ReadMarker",
+    "Receipt",
+    "ReceiveMessage",
+    "RecordDelivery",
+    "ResendDeliveries",
+    "ResponseChats",
     "ResponseConversations",
+    "ResponseDeliveries",
+    "ResponseDelivery",
     "ResponseFollow",
     "ResponseInbox",
     "ResponseNotificationsRead",

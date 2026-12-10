@@ -1,0 +1,52 @@
+"""What a conversation does around its writes' commit — tell a topic, hand a delivery to a provider
+once it committed, never before nor after a rollback —, and a write that may collide undone alone.
+
+    once_committed(repository, lambda: notices.notify(topic, position))
+    with apart(repository):
+        repository.save(notification)          a DuplicateAggregate leaves the unit going
+
+Context: inside a unit of work an action waits for its commit and a rollback drops it; outside
+one every save committed on its own, so it runs at once — as `PublishOnCommit` hands on events.
+"""
+
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from typing import Any
+
+from sincpro_framework.ddd import IRepository
+from sincpro_framework.ddd.repositories.capabilities import Transacts
+from sincpro_framework.exceptions import ProgrammingError
+
+
+def once_committed(repository: IRepository, action: Callable[[], None]) -> None:
+    """`action` run once what `repository` wrote committed: after the commit of the unit of
+    work in play, or at once when none is open."""
+    if isinstance(repository, Transacts):
+        try:
+            repository.after_commit(action)
+            return
+        except ProgrammingError:
+            pass  # outside a unit of work: the write committed on its own
+    action()
+
+
+@contextmanager
+def apart(repository: IRepository) -> Generator[None]:
+    """A write that may collide with another's — a unique value two deliveries of one event race
+    for —, undone alone: inside a unit of work, in a savepoint of its own, so the unit goes on
+    once the collision was caught; outside one, as it is — each save commits on its own.
+
+    Context: a failed flush leaves the unit's session waiting for a rollback; without the
+    savepoint, catching `DuplicateAggregate` and going on would fail at the next statement.
+    """
+    savepoint: Any = getattr(repository, "savepoint", None)
+    try:
+        if savepoint is not None:
+            getattr(repository, "session")
+    except ProgrammingError:
+        savepoint = None  # outside a unit of work: no session to protect
+    if savepoint is None:
+        yield
+        return
+    with savepoint():
+        yield

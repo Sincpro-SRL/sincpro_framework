@@ -76,6 +76,8 @@ class MessageAction(StrEnum):
     PIN = "pin"
     UNPIN = "unpin"
     REACT = "react"
+    RECEIVE = "receive"
+    """Take a message that arrived through a channel — a provider's webhook (`ReceiveMessage`)."""
 
 
 class EventPayload(StrEnum):
@@ -143,6 +145,10 @@ class MessageEvent(MessageContent, DomainEvent):
     internal: bool = field(
         default=False, metadata={"label": {"default": "Internal note", "es": "Nota interna"}}
     )
+    thread_id: str = field(
+        default="", metadata={"label": {"default": "Thread", "es": "Hilo"}}
+    )
+    """The thread the message is in — empty for the main timeline: who is told of a reply."""
     emoji: str = field(default="", metadata={"label": {"default": "Emoji", "es": "Emoji"}})
     delivery_status: DeliveryStatus | None = field(
         default=None, metadata={"label": {"default": "Delivery", "es": "Entrega"}}
@@ -172,9 +178,9 @@ class Message(MessageContent, Entity):
     """The event every change of this message records — the context's own class when it stores
     its messages apart."""
     excerpt_max: ClassVar[int] = 140
+    """How much of its text a reply quotes."""
     event_payload: ClassVar[EventPayload] = EventPayload.FULL
     """What its events carry of what it says (`EventPayload`)."""
-    """How much of its text a reply quotes."""
 
     subject_type: str = field(
         default="", metadata={"label": {"default": "About", "es": "Sobre"}}
@@ -193,6 +199,10 @@ class Message(MessageContent, Entity):
     reply_to: Quote | None = field(
         default=None, metadata={"label": {"default": "In reply to", "es": "En respuesta a"}}
     )
+    thread_id: str = field(
+        default="", metadata={"label": {"default": "Thread", "es": "Hilo"}}
+    )
+    """The message it replies under, in a thread — empty for the conversation's main timeline."""
     channel: str = field(
         default=APP, metadata={"label": {"default": "Channel", "es": "Canal"}}
     )
@@ -230,7 +240,7 @@ class Message(MessageContent, Entity):
         )
 
     def changed(self, change: MessageChange, **values: Any) -> MessageEvent:
-        """Record one change of this message, its subject and `internal` on it, and the
+        """Record one change of this message, its subject, its thread and `internal` on it, and the
         content when the change carries one (`values`) and the class's `event_payload` is
         `FULL` — with `REFERENCE`, its mentions alone: who it named is not what it says."""
         if type(self).event_payload is EventPayload.REFERENCE:
@@ -244,6 +254,7 @@ class Message(MessageContent, Entity):
             subject_type=self.subject_type,
             subject_id=self.subject_id,
             internal=self.internal,
+            thread_id=self.thread_id,
             **values,
         )
         return self.record(event)  # type: ignore[return-value]

@@ -63,8 +63,11 @@ class ContextKey(StrEnum):
     """In the store, who is in an interaction, apart from its version: a heartbeat never races
     a write."""
     INTERACTION_OWNERS = "SINCPRO_INTERACTION_OWNERS"
-    """In the store, every owner that started an interaction of a class — what a sweep of every
-    owner walks."""
+    """In the store, the owners that hold an interaction of a class, in shards — what a sweep of
+    every owner walks — and every owner of each id — what a `signal` runs as."""
+    INTERACTION_INDEX = "SINCPRO_INTERACTION_INDEX"
+    """In the store, the open interactions of one owner and class, each with the moment it is
+    due — what a listing and a sweep read."""
     SKIP_CHECKS = "skip_checks"
     """Why the saves of this call skip the entities' `@check` rules — an import, a migration —
     as a sentence that is logged with who asked: `bus.context(skip_checks="legacy import")`.

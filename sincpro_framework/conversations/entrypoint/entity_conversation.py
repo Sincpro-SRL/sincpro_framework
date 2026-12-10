@@ -53,18 +53,26 @@ from pydantic import (
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.conversations.domain import exceptions
 from sincpro_framework.conversations.domain.message import Message, MessageAction
+from sincpro_framework.conversations.domain.subscription import (
+    Notification,
+    NotificationLevel,
+)
 from sincpro_framework.conversations.services import (
     changing,
     notifying,
     posting,
     reading,
+    receiving,
     revisions,
     telling,
+    threads,
     timeline,
 )
+from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
+from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.ddd.reads.reads import EntityReads, declared_by, named_in_type
 from sincpro_framework.ddd.stored_file import StoredFile, answer_context
 from sincpro_framework.messages.blocks import Block
@@ -83,6 +91,7 @@ class ConversationRole(StrEnum):
     MESSAGE_REVISIONS = "message_revisions"
     FOLLOW = "follow"
     MARK_READ = "mark_read"
+    RECEIVE_MESSAGE = "receive_message"
 
 
 ROUTES: dict[ConversationRole, str] = {
@@ -94,6 +103,7 @@ ROUTES: dict[ConversationRole, str] = {
     ConversationRole.MESSAGE_REVISIONS: "GET /{id}/messages/{message_id}/revisions",
     ConversationRole.FOLLOW: "PUT /{id}/following",
     ConversationRole.MARK_READ: "PUT /{id}/read",
+    ConversationRole.RECEIVE_MESSAGE: "POST /{id}/messages/received",
 }
 """Where each operation of a record's conversation is served under its resource's base
 (`@rest.resource("/orders")`): the messages under the record, a message by its own id beneath
@@ -136,6 +146,8 @@ class TimelineEntry[M, E](DataTransferObject):
     message: M | None = None
     event: E | None = None
     viewer_can: list[MessageAction] = Field(default_factory=list)
+    replies: int = 0
+    """How many replies a message of the main timeline has in its thread."""
 
 
 class ResponseTimeline[M, E](LinkedAnswer):
@@ -145,6 +157,8 @@ class ResponseTimeline[M, E](LinkedAnswer):
 
     entries: list[TimelineEntry[M, E]]
     cursor: str | None = None
+    root: M | None = None
+    """The message a thread's page is the replies of — none for the main timeline."""
     topic: str = ""
     """What the conversation's changes are told on (`conversation:sales.Order:<id>`)."""
     position: str = ""
@@ -173,16 +187,18 @@ class ResponseReadMarker[RM](DataTransferObject):
 
 
 class FollowConversation[T, R: DataTransferObject](DataTransferObject):
-    """The caller follows the record's conversation — mutes it with `muted`, or stops following
-    it with `following=False` (the answer's subscription is then none).
+    """The caller follows the conversation, told what `level` says — every post, only what
+    names them, or nothing —, or stops following it with `following=False` (the answer's
+    subscription is then none).
 
     class CommandFollowOrder(FollowConversation[Order, ResponseFollow[Subscription]]): pass
+    CommandFollowOrder(id="0192…", level=NotificationLevel.MENTIONS)
     """
 
     entity_role: ClassVar[ConversationRole] = ConversationRole.FOLLOW
 
     id: str
-    muted: bool = False
+    level: NotificationLevel = NotificationLevel.ALL
     following: bool = True
 
 
@@ -254,6 +270,8 @@ class PostMessage[T, R: DataTransferObject](DataTransferObject):
     internal: bool = False
     reply_to: str = ""
     """The id of the message it answers, empty when it answers none."""
+    thread_id: str = ""
+    """The message it replies under, in a thread — empty for the main timeline."""
 
 
 class EditMessage[T, R: DataTransferObject](DataTransferObject):
@@ -296,6 +314,34 @@ class ReactToMessage[T, R: DataTransferObject](DataTransferObject):
     remove: bool = False
 
 
+class ReceiveMessage[T, R: DataTransferObject](DataTransferObject):
+    """A message that arrived through a channel — a WhatsApp reply, an email —, said in the
+    record's conversation by `author`, the person as the application names them (a contact's
+    id). Taken once per `(channel, external_id)`: a provider that calls its webhook again is
+    answered the message it already brought.
+
+    CommandReceiveOrderMessage(id="0192…", channel="whatsapp", external_id="wamid.1",
+                               author="contact:7", author_display="María", body="¿Ya salió?")
+    """
+
+    entity_role: ClassVar[ConversationRole] = ConversationRole.RECEIVE_MESSAGE
+    model_config = ConfigDict(json_schema_extra=_message_limits)
+
+    id: str
+    """The record's key (`DEFAULT_GET_ID`)."""
+    channel: str
+    external_id: str
+    """The provider's id of the message — what a retried webhook names again."""
+    author: str
+    author_display: str = ""
+    body: str = ""
+    format: BodyFormat = BodyFormat.TEXT
+    files: list[str] = Field(default_factory=list)
+    """What it brought, stored by the project's webhook first and named as its uploads name
+    them — taken by `attachments_of`."""
+    blocks: list[Block] = Field(default_factory=list)
+
+
 class Timeline[T, R: DataTransferObject](ReadOnly):
     """A record's messages — and its own events when the response names their class — in one
     page, newest first; the next page is older.
@@ -304,6 +350,7 @@ class Timeline[T, R: DataTransferObject](ReadOnly):
         QueryOrderTimeline(id="0192…", cursor=answer.cursor)  the fifty before
         QueryOrderTimeline(id="0192…", include_events=False)  the messages alone
         QueryOrderTimeline(id="0192…", after=shown[-1].id)    what is new, oldest first
+        QueryOrderTimeline(id="0192…", thread_id="0193…")    the replies of one message
 
     `after` is what a screen that refreshes sends: the newest id it shows. Its answer's
     `cursor` is there when more new ones are left; otherwise the last entry is the next `after`.
@@ -315,6 +362,9 @@ class Timeline[T, R: DataTransferObject](ReadOnly):
     include_events: bool = True
     cursor: str | None = None
     after: str | None = None
+    thread_id: str = ""
+    """The message whose replies are read — empty for the main timeline, where each message
+    says how many replies it has."""
 
     @classmethod
     def notice_topic(cls, bounded_context: str, key: str) -> str:
@@ -339,6 +389,10 @@ class EntityConversation[T](EntityReads[T]):
     """A record's conversation. Inherit it with the entity, register it with the DTOs it
     answers; every read `EntityReads` answers is answered too."""
 
+    notification_class: ClassVar[type[Notification]] = Notification
+    """The notifications a read marker clears — the context's own class when it keeps them
+    apart."""
+
     def viewer(self) -> str:
         """Who is calling: the context's user."""
         return str(self.context.get(ContextKey.USER_ID) or "")
@@ -356,9 +410,18 @@ class EntityConversation[T](EntityReads[T]):
 
     def may(self, action: MessageAction, message: Message | None, dto: Any) -> bool:
         """Whether this caller may do `action` — on `message`, or on the conversation when it
-        is none (`POST`, `POST_INTERNAL`, `READ_INTERNAL`). Everybody who reads the record may
-        do everything but change what another said: editing, deleting, restoring and redacting
-        are the author's, unless the project says otherwise."""
+        is none (`POST`, `POST_INTERNAL`, `READ_INTERNAL`, `RECEIVE`). Everybody who reads the
+        record may do everything but change what another said: editing, deleting, restoring and
+        redacting are the author's. Nobody brings a message a channel received (`RECEIVE`): it
+        is signed by whoever the call says, so the project grants it to its webhook alone —
+
+            def may(self, action, message, dto) -> bool:
+                if action is MessageAction.RECEIVE:
+                    return self.viewer() == "whatsapp-webhook"
+                return super().may(action, message, dto)
+        """
+        if action is MessageAction.RECEIVE:
+            return False
         if action in (
             MessageAction.EDIT,
             MessageAction.DELETE,
@@ -441,10 +504,10 @@ class EntityConversation[T](EntityReads[T]):
         added = set(type(dto).model_fields) - set(PostMessage.model_fields)
         return {name: getattr(dto, name) for name in sorted(added & own)}
 
-    def about(self, dto: Any) -> tuple[type, tuple[str, str], tuple[str, str]]:
-        """The entity `dto` names, and the record it is about as a conversation names it
-        (`("sales.Order", "0192…")`) and as its events do (`("Order", "0192…")`) — the record
-        read within the caller's reach: who cannot read a record does not talk about it."""
+    def reached(self, dto: Any) -> tuple[type, Any]:
+        """The entity `dto` names and its record, read within the caller's reach, always: who
+        cannot read a record neither reads nor writes what is said about it, whatever filter
+        hides it (a tenant's, a record rule's)."""
         entity, _ = declared_by(type(dto))
         key = dto.id.strip()
         if not key:
@@ -452,7 +515,14 @@ class EntityConversation[T](EntityReads[T]):
                 f"{type(dto).__name__} needs the {entity.__name__}'s key: a blank one names no "
                 "record"
             )
-        identity = self.history_identity(entity, key, dto)
+        return entity, self.record_within_reach(entity, key)
+
+    def about_record(
+        self, entity: type, record: Any
+    ) -> tuple[type, tuple[str, str], tuple[str, str]]:
+        """`record` as a conversation names it (`("sales.Order", "0192…")`) and as its events do
+        (`("Order", "0192…")`)."""
+        identity = str(getattr(record, identity_name(entity)))
         bus = use_context().bus
         bounded_context = bus.label if bus is not None else ""
         return (
@@ -460,6 +530,12 @@ class EntityConversation[T](EntityReads[T]):
             (f"{bounded_context}.{entity.__name__}", identity),
             (entity.__name__, identity),
         )
+
+    def about(self, dto: Any) -> tuple[type, tuple[str, str], tuple[str, str]]:
+        """The entity `dto` names, and the record it is about as a conversation names it and as
+        its events do — the record read within the caller's reach (`reached`)."""
+        entity, record = self.reached(dto)
+        return self.about_record(entity, record)
 
     def answered(self, dto: Any, message: Message) -> Any:
         """The response `dto` names, holding `message` as the reader sees it."""
@@ -505,6 +581,7 @@ class EntityConversation[T](EntityReads[T]):
                 ),
                 dto.internal,
                 dto.reply_to,
+                dto.thread_id,
                 (self.viewer(), self.actor_display(dto)),
                 self.message_fields(dto),
                 lambda action, message: self.may(action, message, dto),
@@ -571,10 +648,24 @@ class EntityConversation[T](EntityReads[T]):
 
     def timeline(self, dto: Any) -> Any:
         """A page of the record's messages — and of its events, when the response names their
-        class and the call wants them —, newest first."""
+        class and the call wants them —, newest first: the main timeline, each message with how
+        many replies it has, or the replies of the thread `thread_id` names, with its root."""
         entity, subject, record = self.about(dto)
         _, response = declared_by(type(dto))
         message_class, events_class = generic_arguments(response, ResponseTimeline)
+        reads_internal = self.may(MessageAction.READ_INTERNAL, None, dto)
+        root = (
+            changing.stored_message(
+                self.reads_from(),
+                message_class,
+                subject[0],
+                subject[1],
+                dto.thread_id,
+                reads_internal,
+            )
+            if dto.thread_id
+            else None
+        )
         events = (
             events_class
             if dto.include_events
@@ -590,26 +681,81 @@ class EntityConversation[T](EntityReads[T]):
             events,
             subject,
             record,
-            self.may(MessageAction.READ_INTERNAL, None, dto),
+            reads_internal,
             dto.cursor,
             dto.limit,
             FieldAccess.current().unreadable(entity),
             model_of(entity).presented.display,
             dto.after,
+            dto.thread_id,
+        )
+        replies = (
+            {}
+            if root is not None
+            else threads.replies(
+                self.reads_from(),
+                message_class,
+                subject,
+                [one.id for one in entries if isinstance(one, Message)],
+                reads_internal,
+            )
         )
         return response(
             entries=[
                 (
-                    {"id": one.id, "message": one, "viewer_can": self.viewer_can(one, dto)}
+                    {
+                        "id": one.id,
+                        "message": one,
+                        "viewer_can": self.viewer_can(one, dto),
+                        "replies": replies.get(one.id, 0),
+                    }
                     if isinstance(one, Message)
                     else {"id": one.id, "event": one}
                 )
                 for one in entries
             ],
             cursor=cursor,
+            root=None if root is None else root.shown(),
             topic=topic,
             position=position,
         )
+
+    def receive_message(self, dto: Any) -> Any:
+        """A message a channel brought, taken once; the files it brought discarded when it was
+        not stored — or, brought before, the ones the stored message does not hold."""
+        _, subject, _ = self.about(dto)
+        if not self.may(MessageAction.RECEIVE, None, dto):
+            raise exceptions.MessageRefused(
+                str(
+                    MultiLanguage(
+                        "You may not bring messages into this conversation.",
+                        es="No puedes traer mensajes a esta conversación.",
+                    )
+                )
+            )
+        files = self.attachments_of(dto)
+        try:
+            message, now = receiving.receive(
+                self.reads_from(),
+                self.message_class(dto),
+                subject,
+                dto.channel,
+                dto.external_id,
+                (dto.author, dto.author_display),
+                MessageContent(
+                    body=dto.body, format=dto.format, files=files, blocks=list(dto.blocks)
+                ),
+                self.message_fields(dto),
+            )
+        except Exception:
+            self.discard_attachments(files, dto)
+            raise
+        if not now:
+            kept = {one.key for one in message.files}
+            self.discard_attachments([one for one in files if one.key not in kept], dto)
+            return self.answered(dto, message)
+        self.told(subject)
+        return self.answered(dto, message)
 
     def message_revisions(self, dto: Any) -> Any:
         """The message and what it said each time."""
@@ -623,7 +769,7 @@ class EntityConversation[T](EntityReads[T]):
         )
 
     def follow(self, dto: Any) -> Any:
-        """The caller follows the conversation, or mutes it."""
+        """The caller follows the conversation at a level, or stops following it."""
         _, subject, _ = self.about(dto)
         _, response = declared_by(type(dto))
         subscription_class = generic_arguments(response, ResponseFollow)[0]
@@ -632,18 +778,24 @@ class EntityConversation[T](EntityReads[T]):
             subscription_class,
             subject,
             self.viewer(),
-            dto.muted,
+            dto.level,
             dto.following,
         )
         return response(subscription=subscription)
 
     def mark_read(self, dto: Any) -> Any:
-        """The caller read the conversation up to `last_read` — a marker never moves back."""
+        """The caller read the conversation up to `last_read` — a marker never moves back —, and
+        their notifications of it up to there."""
         _, subject, _ = self.about(dto)
         _, response = declared_by(type(dto))
         marker_class = generic_arguments(response, ResponseReadMarker)[0]
         marker = reading.mark_read(
-            self.reads_from(), marker_class, subject, self.viewer(), dto.last_read
+            self.reads_from(),
+            marker_class,
+            type(self).notification_class,
+            subject,
+            self.viewer(),
+            dto.last_read,
         )
         return response(marker=marker)
 
@@ -667,4 +819,6 @@ class EntityConversation[T](EntityReads[T]):
                 return self.follow(dto)
             case MarkConversationRead():
                 return self.mark_read(dto)
+            case ReceiveMessage():
+                return self.receive_message(dto)
         return super().execute(dto)

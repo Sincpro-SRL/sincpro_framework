@@ -5,7 +5,7 @@ database it needs.
     InMemoryNoticeChannel()                               this process: what a test and a single
                                                     replica need
     RedisNoticeChannel(redis.Redis.from_url(url))         every replica on one Redis
-    store_context_in(store, notices=RedisNoticeChannel(client))   named where the context is saved
+    store_context_in(store, notice_channel=RedisNoticeChannel(client))   named where the context is saved
 
 Context: one channel per process listens for every topic — a hundred open streams are a hundred
 callbacks, not a hundred connections (`Listeners`). Each library is imported only when its channel
@@ -75,7 +75,7 @@ def process_channel(store: KeyValueStore | None = None) -> InMemoryNoticeChannel
     """This process's memory channel, the one every context with no channel named shares — so a
     write and a stream in one process still hear each other at once. When the positions live on
     `store` and it is shared by replicas, said once: they read the positions again every second
-    instead of being woken — name a channel (`store_context_in(..., notices=)`)."""
+    instead of being woken — name a channel (`store_context_in(..., notice_channel=)`)."""
     global _process
     with _process_lock:
         first = _process is None
@@ -85,6 +85,6 @@ def process_channel(store: KeyValueStore | None = None) -> InMemoryNoticeChannel
         logger.warning(
             "change notices are saved on a store the replicas share and announced in this "
             "process's memory: another replica hears them within a second, by reading again — "
-            "name a channel to wake it at once (store_context_in(..., notices=RedisNoticeChannel(...)))"
+            "name a channel to wake it at once (store_context_in(..., notice_channel=RedisNoticeChannel(...)))"
         )
     return _process

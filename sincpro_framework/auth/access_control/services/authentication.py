@@ -30,7 +30,7 @@ from sincpro_framework.auth.common.infrastructure.security_context import (
     current_access_control,
     current_identity,
 )
-from sincpro_framework.context import ContextStore, use_context
+from sincpro_framework.context import ContextStore, StoreSection, use_context
 
 if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
@@ -143,7 +143,12 @@ def authenticate(
     """
     buses = [bus] if bus is not None else list(guarded)
     store: ContextStore | None = next(
-        (found for one in buses if (found := one.current_context().store()) is not None), None
+        (
+            found
+            for one in buses
+            if (found := one.current_context().store(section=StoreSection.AUTH)) is not None
+        ),
+        None,
     )
     if store is None:
         return _ask_providers(providers, credentials, publisher)
