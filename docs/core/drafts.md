@@ -1,5 +1,8 @@
 # Drafts: what a form stores between requests
 
+For the ownership, versioning and activation contracts, see the
+[drafts specification](../spec/application/drafts.md).
+
 A form that takes more than one request — a long invoice, a wizard, a cart, the same record
 open in two tabs — stores what the user typed somewhere before it is saved. A draft is a context
 stored by whose it is: the context says whose, and stores it where it stores everything else — the

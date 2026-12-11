@@ -1,5 +1,8 @@
 # Features and ApplicationServices: what answers a Command
 
+For dispatch, dependency composition and its lifecycle, see the
+[execution specification](../spec/core/execution.md).
+
 A bus routes each DTO, by its class, to the one handler registered for it. There are two kinds of
 handler, two layers:
 

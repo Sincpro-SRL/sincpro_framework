@@ -1,5 +1,8 @@
 # The context: one component, read from anywhere, scoped, typed, carried, stored when asked
 
+For the current scope, store selection and outage contracts, see the
+[execution context specification](../spec/core/execution-context.md).
+
 The context says **who** a request acts for, **for which tenant**, **in which language**, **in which
 flow** — and anything a project adds. It reaches every Feature, ApplicationService, hook, interceptor
 and adapter without a parameter, crosses threads, buses, services and brokers, and can be persisted in a

@@ -1,5 +1,8 @@
 # Entrypoints: the bus catalog, exposed
 
+For gateway responsibilities and the common call boundary, see the
+[entrypoint specification](../spec/entrypoints/README.md).
+
 A `UseFramework` already knows every DTO it answers and what each one means. The entrypoints
 publish that catalog over a transport without the domain learning about the transport.
 
@@ -30,6 +33,4 @@ They are extras: `[fastapi]`, `[rest]`, `[rpc]`, `[grpc]`, `[mcp]` and `[faststr
 A program that stays up and runs loops lives here too, but it is not a wire:
 [process/](../process/README.md) (`sincpro_framework.entrypoints.entrypoint.workers`).
 
-For the distinction between public Python contracts, transport entrypoints and process composition,
-see [PRD_25](../prd/PRD_25_context-composition-and-durable-delivery.md). This assessment also records
-which exposure facts are inferable today and which delivery policies must remain explicit.
+For delivery and recovery policies, see [events and integration](../spec/application/events.md).

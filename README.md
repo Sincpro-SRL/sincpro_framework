@@ -1360,9 +1360,12 @@ The whole of it, runnable: [docs/runtime_use_cases/](docs/runtime_use_cases/READ
 
 ## 📖 Documentation
 
-This repository's documentation is generated with
-[openwiki](https://github.com/langchain-ai/openwiki) and lives in
-[`openwiki/`](openwiki/) as browsable Markdown.
+Start with the [documentation home](docs/README.md), read the
+[framework handbook](docs/handbook/README.md), or cite a contract from the
+[specification index](docs/spec/README.md).
+
+The [OpenWiki evidence index](openwiki/index.md) is generated from the repository with
+[openwiki](https://github.com/langchain-ai/openwiki).
 
 ```bash
 make docs-init   # first generation (once per repository)
@@ -1389,9 +1392,7 @@ The scope of the wiki is controlled in
 [`openwiki/INSTRUCTIONS.md`](openwiki/INSTRUCTIONS.md), and what the agent is
 not allowed to read, in [`.openwikiignore`](.openwikiignore).
 
-Hand-written documentation stays in [`docs/`](docs/README.md), organised by layer
-(core, persistence, events, entrypoints, observability), and remains authoritative:
-the wiki references it, it does not replace it.
+The generated index links to source, tests and the maintained documentation.
 
 > **Migration note (4.0.0)** — up to 3.x the framework shipped its own
 > documentation generator (`sincpro_framework.generate_documentation`, with
