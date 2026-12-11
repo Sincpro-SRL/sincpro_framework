@@ -139,10 +139,11 @@ class Inbox:
            run wrote and the delivery marked done are one commit. `AFTER_THE_RUN`: nothing
            opened; the mark is a commit of its own once the run ended.
         2. The run raises: nothing is marked, and the error goes on.
-        3. The wire stopped waiting (`abandoned`, past `time_limit`): nothing is marked — the
-           claim is left to expire, so a delivery that came after it is never overwritten.
-           Under `WITH_THE_RUN` the run's own writes are rolled back with it, so the retry
-           makes them once.
+        3. The wire stopped waiting (`abandoned`, past `time_limit`) before the run ended:
+           nothing is marked — the claim is left to expire, so a delivery that came after it
+           is never overwritten. Under `WITH_THE_RUN` the run's own writes are rolled back with
+           it, so the retry makes them once. Abandoned while the mark is being written, the
+           mark and the writes still commit together: the retry is replayed, never run again.
         Final: marked done — in the run's unit of work, or right after it.
         """
         opened = (

@@ -45,7 +45,8 @@ def service_map(targets: Any) -> str:
     """The service's map as text, in three sections.
 
     1. The gateways and the buses among `targets` — one, or a list mixing both — and every bus
-       a gateway was given, whether it exposes anything or not.
+       a gateway was given, whether it exposes anything or not: each bus once, by identity, so
+       two buses of one name both say what they hear.
     2. Operations: what `routes` prints, and where each runs as its bus dispatches it — `here`,
        or the address of the service hosting its bounded context (`is_reference`).
     3. Events heard: every `DomainEvent` a bus handles, by its name — a bus that only listens
@@ -55,17 +56,17 @@ def service_map(targets: Any) -> str:
     """
     listed = list(targets) if isinstance(targets, Sequence) else [targets]
     gateways = [one for one in listed if not isinstance(one, UseFramework)]
-    buses = {one.name: one for one in listed if isinstance(one, UseFramework)}
+    buses = {id(one): one for one in listed if isinstance(one, UseFramework)}
     for gateway in gateways:
         for bus in gateway.buses():
-            buses.setdefault(bus.name, bus)
+            buses.setdefault(id(bus), bus)
     operations = [
         (*line, f"hosted at {bus.hosted_at}" if bus.is_reference else "here")
         for line, bus in route_table.served(gateways)
     ]
     heard = sorted(
-        (dto.name, name, handler.__name__)
-        for name, bus in buses.items()
+        (dto.name, bus.name, handler.__name__)
+        for bus in buses.values()
         for dto, handler in bus.handlers().items()
         if isinstance(dto, type) and issubclass(dto, DomainEvent)
     )

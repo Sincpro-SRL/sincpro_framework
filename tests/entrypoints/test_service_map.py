@@ -74,3 +74,22 @@ def test_a_bus_the_gateway_was_given_is_mapped_even_when_it_exposes_nothing():
     _, heard, _ = service_map(gateway).split("\n\n")
 
     assert "tests.map.v1.paid" in heard and "map-audit" in heard
+
+
+def test_two_buses_of_one_name_both_say_what_they_hear():
+    _, first = _buses()
+
+    @dataclass(kw_only=True)
+    class MapRefunded(DomainEvent):
+        name = "tests.map.v1.refunded"
+
+    second = UseFramework("map-audit", log_after_execution=False)
+
+    @second.feature(MapRefunded)
+    class RecordRefund(Feature):
+        def execute(self, dto: MapRefunded) -> None:
+            return None
+
+    _, heard, _ = service_map([first, second]).split("\n\n")
+
+    assert "tests.map.v1.paid" in heard and "tests.map.v1.refunded" in heard
