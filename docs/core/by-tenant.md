@@ -8,6 +8,19 @@ Two companies can use the same product and assign it different accounting values
 
 Compose the context that resolves the selection. Use explicit tenant access policy for authorization and row isolation. See [tenancy](../application_components/identity/tenancy.md).
 
+## The concept, and why a value type
+
+The industry usually models this as **company-dependent fields**: Odoo's `company_dependent=True`
+stores one value per company for a single product, and ERP systems commonly keep per-company
+accounting properties beside a shared master record. The alternatives are duplicating the record
+per tenant (two owners of its shared attributes) or a side table joined on every read.
+
+`ByTenant[T]` is a value type: every tenant's value of one field in one column, plus the default a
+tenant without its own reads. `of(tenant)` answers the value for a tenant, and reads and writes in
+a use case resolve against the tenant in play. It changes **what a value means** for a tenant; it
+never decides **who may read** the record, which stays with [tenancy](../application_components/identity/tenancy.md)
+and [record rules](persistence/access.md).
+
 ## Executable examples
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.

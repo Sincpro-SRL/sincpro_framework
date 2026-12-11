@@ -436,10 +436,17 @@ the events each context hears and the process-wide listeners.
 | `OpenHost.address`, `OpenHost.pid`, `OpenHost.stop(grace=5.0)` | Where it listens, which process answers, and a draining stop |
 | `open_host(contexts)` | The gRPC Open Host: `.server()` for its own server, `.mount(server)` on one of the project's |
 | `open_host_routes(contexts)` | The HTTP Open Host as Starlette routes on the service's own app (`[rpc]` extra) |
+| `HostTls(certificate_chain, private_key)` | The PEM files a gRPC host serves TLS with (`serve(..., tls=)`, `serve_contexts(..., tls=)`) |
 
-The gRPC server that `serve` and `serve_contexts` start listens in plaintext. For `grpcs://`,
-terminate TLS in front of it (an ingress or a mesh), or mount `open_host` on a server with a
-secure port.
+The gRPC server that `serve` and `serve_contexts` start listens in plaintext unless it is given
+`tls=HostTls(certificate_chain, private_key)` (PEM files by path, so an `Attach.PROCESS` host
+reads them too): then it serves TLS and callers reach it at `grpcs://`. A caller verifies the
+host against the system's trusted roots (`GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` names a private CA).
+Terminating TLS in an ingress or a mesh in front of a plaintext host works the same for callers.
+
+```text
+billing.serve("0.0.0.0:50051", Attach.FOREGROUND, HostTls("certs/billing.pem", "certs/billing.key"))
+```
 
 <a id="remote-failure"></a>
 

@@ -1,48 +1,188 @@
 # Criteria and query semantics
 
-Criteria is the input language for asking a repository to retrieve records. Keep its values
-separate from presentation state such as expanded groups, visible columns and list layout.
-A service can use the same query contract from a script, a Feature or a generated client.
+`Criteria` is the one object a caller sends to ask a repository for records: which ones
+(`selection`), in what order (`order`), how many and from where (`pagination`), what to bring of
+each (`specification`), how to split them (`grouping`), how hard to count (`count`) and whether
+archived rows count (`archived`). It is data, not code: the same JSON comes from a Python script,
+a Feature, a generated TypeScript client or an AI tool call, and every repository reads it.
 
-## Why pass a query as data?
+## The problem: a list screen, four clients, one query language
 
-A browser can express a request for open invoices sorted by due date without importing a Python
-repository or sending SQL. The repository translates the request using its model and adapter.
-The selection belongs to the caller; mandatory tenant and access constraints belong to the
-service. Keeping them separate lets multiple clients share a query language without making
-clients responsible for isolation.
+Billing has an "open invoices due this month" list. The web app wants it sorted by due date, 80
+per page. The mobile app wants the next page while scrolling. An assistant connected over MCP
+wants "open invoices over 500". A finance export wants every row.
 
-| Part | Responsibility |
-|---|---|
-| Selection | Boolean expression determining which records match |
-| Specification | Projections and relation data requested from the model |
-| Order | Sort fields and directions |
-| Pagination | Window, offset or cursor as supported by the reader |
-| Grouping and count | Grouped result and counting behavior |
-| Archive option | Exclude, include or select archived rows where supported |
+Without a shared query language each client gets its own endpoint (`/invoices/open`,
+`/invoices/open-over`, …), or the service accepts raw SQL fragments and every client becomes
+responsible for not leaking another tenant's rows. Paging by `OFFSET` also breaks under writes:
+a row inserted while the user scrolls shifts every later page and one invoice appears twice.
+
+## The engineering concept
+
+- **Query Object** ([Fowler, PoEAA](https://martinfowler.com/eaaCatalog/queryObject.html)): a query
+  represented as an object a mapper translates to SQL, so callers never write SQL.
+- **Specification** (Evans and Fowler, [Specifications](https://martinfowler.com/apsupp/spec.pdf)):
+  a boolean predicate over domain objects, composed with and/or/not, that can be evaluated in
+  memory or translated for a store.
+- **Keyset pagination** (the "seek method", [Use The Index, Luke](https://use-the-index-luke.com/no-offset)):
+  continue after the last row's sort key instead of skipping N rows, so a page costs the same at
+  row 10 or row 10 million and concurrent inserts never duplicate a row.
+
+## How the industry solves it, and the alternatives
+
+| Approach | How | Trade-off |
+|---|---|---|
+| Django `QuerySet`, SQLAlchemy `select()` | A query builder in the server's language | Powerful, but not data: a client cannot send one |
+| Odoo domains (`[("state", "=", "open")]`) | A list-of-triples filter sent over RPC | Data, compact; paging by offset, grouping by a separate call |
+| OData `$filter`, GraphQL arguments | A query language in the URL or schema | Standardized, but a large surface to implement and secure |
+| Endpoint per screen | One handler per list | Simple to start; the number of endpoints grows with every screen |
+
+## How Sincpro does it, and why
+
+- **One object for every read.** `Criteria` is a pydantic model with a published JSON Schema, so
+  every gateway validates it and the TypeScript client builds it with types.
+- **A deliberately small filter language.** Conditions over the aggregate's own fields combined
+  with `all` / `any` / `negate`, plus `through` to ask about related records. No joins, subqueries
+  or computed SQL: what it cannot say is a repository method of its own. The small language is
+  what makes every repository (SQL and in-memory) answer it the same way.
+- **The operator is the symbol** (`">="`, `"like"`, `"is null"`), and the metamodel publishes
+  which operators each field accepts, so a client builds its filter form from the schema.
+- **Keyset paging by default.** A page answers an opaque cursor; the next page sends it back. The
+  order always ends with the identity as a tie-breaker, so the sequence is total and stable.
+  `Offset` exists for "go to page 7"; it is a different strategy, not a different object.
+- **Counting has a price, so the caller chooses it.** `CountMode.CAPPED` (default) counts up to a
+  ceiling and answers `Count(exact=False)` past it (a client shows `10000+`); `EXACT` counts to the
+  end; `NONE` skips it.
+- **The caller's selection is never the security boundary.** Tenant filters and record rules are
+  added by the repository on every read ([access](access.md)); a client cannot remove them by
+  sending a different `Criteria`.
+- **Archived rows are a default, not an absence.** A search excludes them unless
+  `archived=Archived.INCLUDED` or `ONLY`; a lookup by id never skips them.
 
 <a id="selection"></a>
 
-## Expressions and model validation
+## The shape on the wire
 
-Conditions compare field values. Composite expressions combine conditions. Relation traversal,
-including `Through`, asks a question over related records. Dynamic values are resolved at
-execution where the API accepts them. Repository filtering can supply mandatory restrictions
-in addition to the caller's selection. The gateway validates the input shape and the model
-describes what can be selected, ordered or grouped.
+```json
+{
+  "selection": {"all": [
+    {"field": "state", "operator": "=", "value": "open"},
+    {"field": "total", "operator": ">=", "value": 500}
+  ]},
+  "order": [{"field": "due"}],
+  "pagination": {"limit": 5},
+  "count": "exact"
+}
+```
 
-Distinguish an invalid expression from a valid expression that uses unsupported fields.
-Readers can report dropped parts. Consumer code should inspect that metadata where silently
-broadening a search would give a wrong business result. Write permissions and record
-ownership belong to [access policy](access.md).
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant G as Gateway
+    participant R as Repository
+    C->>G: Criteria (JSON)
+    G->>R: search(Invoice, criteria)
+    R->>R: add tenant and record-rule filters
+    R->>R: order + id tie-breaker, limit + 1
+    R-->>C: page, count, cursor
+    C->>G: same Criteria + cursor
+    G->>R: rows after the cursor's sort key
+```
 
-## Read a page safely
+## Executable example
 
-A stable sort needs deterministic tie-breaking. Identify which count the caller requested
-and which level a grouped page applies to. Carry the same scope across continuation calls.
-Check how an archive option affects search separately from a lookup by a known ID. Validate
-relation filters, archive modes, grouped totals and cursor behavior on both the intended
-backend and any local evaluator used by the application.
+Twenty invoices; ask for the open ones of 500 or more, five at a time, ordered by due date.
+
+```python
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.ddd import Criteria, Entity
+from sincpro_framework.ddd.criteria import Cursor, Pagination
+
+
+@dataclass
+class Invoice(Entity):
+    customer: str = ""
+    state: str = "open"
+    due: date = date(2026, 1, 1)
+    total: Decimal = Decimal("0")
+
+
+invoices = MemoryRepository()
+with invoices.context():
+    invoices.save(
+        [
+            Invoice(
+                customer=f"C{n:02}",
+                state="open" if n % 3 else "paid",
+                due=date(2026, 1, 1 + n),
+                total=Decimal(100 * n),
+            )
+            for n in range(1, 21)
+        ]
+    )
+
+criteria = Criteria.model_validate(
+    {
+        "selection": {
+            "all": [
+                {"field": "state", "operator": "=", "value": "open"},
+                {"field": "total", "operator": ">=", "value": 500},
+            ]
+        },
+        "order": [{"field": "due"}],
+        "pagination": {"limit": 5},
+        "count": "exact",
+    }
+)
+first = invoices.search(Invoice, criteria)
+assert [one.customer for one in first] == ["C05", "C07", "C08", "C10", "C11"]
+assert first.count is not None and first.count.value == 11 and first.count.exact
+assert first.cursor
+```
+
+The next page sends the same criteria with the cursor. It continues after the last row's sort key:
+
+```python
+following = invoices.search(
+    Invoice,
+    criteria.model_copy(
+        update={"pagination": Pagination(limit=5, strategy=Cursor(token=first.cursor))}
+    ),
+)
+assert [one.customer for one in following] == ["C13", "C14", "C16", "C17", "C19"]
+```
+
+## Reference
+
+| Part | Type | Default | Meaning |
+|---|---|---|---|
+| `selection` | `Condition` · `All` · `Any` · `Not` · `Through` | everything | `{"field", "operator", "value"}`; `{"all": [...]}`, `{"any": [...]}`, `{"negate": ...}`, `{"through": "lines", "selection": ...}` |
+| `order` | `tuple[Sort, ...]` | the entity's `DEFAULT_ORDER` | `{"field": "due", "descending": false}`; the identity is always appended as tie-breaker |
+| `pagination` | `Pagination(limit, strategy)` | `Cursor()` | `strategy`: `Cursor(token=…)` (keyset) or `Offset(rows=…)` |
+| `specification` | field → how to bring it | the entity's `DEFAULT_READING` | Which fields and relations each record carries |
+| `grouping` | `Grouping(group_by, measures, where_measures)` | none | Levels like `"due:month"`, measures like `["sum", "total"]`; one statement per level |
+| `count` | `CountMode` | `CAPPED` | `NONE`, `CAPPED`, `EXACT` |
+| `archived` | `Archived` | `EXCLUDED` | `EXCLUDED`, `ONLY`, `INCLUDED` |
+
+Operators (`Operator`): `=`, `!=`, `in`, `not in`, `like`, `starts with`, `>`, `>=`, `<`, `<=`,
+`between`, `is null`, `contains`, `not contains`. Which ones a field accepts depends on its type and
+is published per field by the metamodel.
+
+A page (`EntityCollection`) carries `count` (`Count(value, exact)`), `cursor` (the token for the
+next page, `None` at the end) and `dropped` (parts of the criteria a reader could not apply).
+
+## What it does not do
+
+- No joins, subqueries or computed expressions in the filter; write a repository method for them.
+- The caller's selection never widens what the service allows; tenant and access filters are
+  always added.
+- A cursor is opaque and bound to its order; change the order and start from the first page.
+- `CAPPED` counts are lower bounds past the ceiling by design; ask `EXACT` when the number matters.
+- Presentation state (expanded groups, visible columns) is not part of a `Criteria`.
 
 [Criteria source](../../../sincpro_framework/ddd/criteria/) ·
 [Criteria tests](../../../tests/ddd/criteria/) · [Repository examples](guide.md)

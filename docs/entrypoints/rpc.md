@@ -370,7 +370,6 @@ mounted at different paths.
 |---|---|
 | `name` | The whole method name, not prefixed by the namespace |
 | `deprecated` | `True` or a `Deprecation`: `deprecated` and `x-sunset` in the document |
-| `notification` | Recorded on the binding and in the manifest; whether a request is a notification is decided by the request (no `id`) |
 
 ### Error codes
 
@@ -414,7 +413,6 @@ Every `data` carries `kind`, `reason`, `retryable`, `next_step` and `guidance`; 
   its traceback on the server.
 - A DTO with a `bytes` field gets no method: JSON carries no bytes.
 - Batch items run one after another, not in parallel; a slow item delays the ones after it.
-- `@rpc(notification=True)` does not change how a request is answered.
 - MCP is also JSON-RPC: serve the MCP gateway on its own path, never on this gateway's `/rpc`.
 
 [JSON-RPC gateway](../../sincpro_framework/entrypoints/entrypoint/rpc.py) ·

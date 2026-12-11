@@ -76,6 +76,22 @@ A redelivery of a completed message is acked without running; the same source+id
 is dead-lettered `KEY_REUSED`. `@idempotency.once` keys the **business request**; the inbox keys the
 **delivery** — two stages on the same port.
 
+When the mark is written is `QueueOptions(inbox_completion=...)` (`InboxCompletion`, from
+`sincpro_framework.entrypoints.adapters.queue`):
+
+| `InboxCompletion` | The mark | A crash between the handler's commit and the mark |
+|---|---|---|
+| `AFTER_THE_RUN` (default) | after the handler returns, in the records' own store | the redelivery runs the handler again |
+| `WITH_THE_RUN` | inside `records.transaction()`, with the handler's writes | nothing to run again: both committed or neither |
+
+`WITH_THE_RUN` is one commit only over `DatabaseIdempotencyRecords` on the handler's own database;
+over `KeyValueRecords` the transaction opens nothing and it behaves as `AFTER_THE_RUN`. A run the
+wire abandoned past `time_limit` never marks: its claim expires and the retry runs it; under
+`WITH_THE_RUN` its writes roll back with it.
+
+Prove a broker delivers like `SyncQueue` with `QueueContract` (`sincpro_framework.runtime.testing`):
+same event, same correlation, causation = the publisher's execution.
+
 ## CloudEvents and the producer
 
 Binary-mode CloudEvents 1.0: `ce_id`, `ce_source`, `ce_type`, `ce_subject`, `ce_time`,

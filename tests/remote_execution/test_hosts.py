@@ -16,7 +16,7 @@ from types import ModuleType
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.remote_execution import Attach, serve_contexts
+from sincpro_framework.remote_execution import Attach, HostTls, serve_contexts
 from sincpro_framework.remote_execution.domain import exceptions
 
 HOSTED = """
@@ -151,7 +151,7 @@ PARENT = """
 import json
 import time
 
-from sincpro_framework.remote_execution import Attach, serve_contexts
+from sincpro_framework.remote_execution import Attach, HostTls, serve_contexts
 
 host = serve_contexts(["hosts_contexts:billing"], "127.0.0.1:0", Attach.PROCESS)
 print(json.dumps({"child": host.pid}), flush=True)
@@ -186,3 +186,81 @@ def _alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return True
+
+
+def _certificate(folder: Path) -> HostTls:
+    """A self-signed certificate for `localhost` and 127.0.0.1, written as PEM files."""
+    pytest.importorskip("cryptography")
+    import ipaddress
+    from datetime import UTC, datetime, timedelta
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    now = datetime.now(UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
+            ),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    chain, private = folder / "host.pem", folder / "host.key"
+    chain.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
+    private.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    return HostTls(str(chain), str(private))
+
+
+def _speaks_tls(address: str, tls: HostTls) -> bool:
+    """Whether a TLS channel trusting `tls`'s certificate reaches `address`, and a plaintext one
+    does not."""
+    import grpc
+
+    port = address.rpartition(":")[2]
+    trusted = grpc.ssl_channel_credentials(Path(tls.certificate_chain).read_bytes())
+    with grpc.secure_channel(f"localhost:{port}", trusted) as secure:
+        grpc.channel_ready_future(secure).result(timeout=10)
+    with grpc.insecure_channel(f"127.0.0.1:{port}") as plain:
+        try:
+            grpc.channel_ready_future(plain).result(timeout=1)
+        except grpc.FutureTimeoutError:
+            return True
+    return False
+
+
+def test_a_host_given_tls_answers_over_tls_only(tmp_path):
+    tls = _certificate(tmp_path)
+    host = _ping("hosts-tls").serve("127.0.0.1:0", Attach.THREAD, tls)
+    try:
+        assert _speaks_tls(host.address, tls)
+    finally:
+        host.stop(0)
+
+
+def test_a_process_host_given_tls_answers_over_tls_only(hosted_module, tmp_path):
+    tls = _certificate(tmp_path)
+    host = serve_contexts(["hosts_contexts:billing"], "127.0.0.1:0", Attach.PROCESS, tls)
+    try:
+        assert _speaks_tls(host.address, tls)
+    finally:
+        host.stop(1)

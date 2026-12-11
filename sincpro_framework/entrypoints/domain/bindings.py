@@ -75,7 +75,6 @@ class RpcBinding(Binding):
     wire: ClassVar[str] = "rpc"
 
     name: str | None = None
-    notification: bool = False
 
 
 class GrpcBinding(Binding):

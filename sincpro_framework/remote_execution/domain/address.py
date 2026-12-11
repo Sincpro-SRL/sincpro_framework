@@ -68,6 +68,20 @@ WRITE = "write grpc://<host>:<port>, grpcs://<host>:<port>, http://<host>:<port>
 
 
 @dataclass(frozen=True)
+class HostTls:
+    """The certificate a gRPC host serves with: PEM files by path, so a host started in a
+    subprocess reads them too. A caller reaches it at a `grpcs://` address.
+
+        billing.serve("0.0.0.0:50051", tls=HostTls("certs/billing.pem", "certs/billing.key"))
+    """
+
+    certificate_chain: str
+    """The server certificate, followed by any intermediates, in PEM."""
+    private_key: str
+    """The certificate's private key, in PEM."""
+
+
+@dataclass(frozen=True)
 class HostedAt:
     """Where a bounded context is hosted: the scheme, `host:port`, each call's deadline, and —
     when asked for — the circuit breaker that stops calling it while it does not answer."""

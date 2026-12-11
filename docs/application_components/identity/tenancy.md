@@ -5,6 +5,61 @@ select, and how records and dependencies are scoped to that selection. A selecte
 is execution data. The tenancy policy gives that data meaning for authorization and reads
 or writes.
 
+## The problem: one deployment, many companies
+
+A Bolivian ERP serves a group of companies and, later, outside customers. Every invoice belongs
+to one company. A filter written in each endpoint leaks the first time someone adds an endpoint
+and forgets it; an analyst's export across companies needs an explicit, auditable way out; and a
+large customer asks for its own database. The same code has to serve all three placements.
+
+## The engineering concept
+
+Multi-tenancy isolates tenants that share a system. The industry names three placements
+([AWS SaaS Lens, tenant isolation](https://docs.aws.amazon.com/wellarchitected/latest/saas-lens/tenant-isolation.html)):
+
+| Model | Placement | Isolation |
+|---|---|---|
+| **Pool** | Every tenant in the same tables, a discriminator column (`tenant_id`) | Enforced by the application on every query |
+| **Silo** | A database (or service) per tenant | Enforced by infrastructure |
+| **Bridge** | Pool for most data, silo for some tenants or some data | Both, chosen per resource |
+
+## How the industry solves it, and the alternatives
+
+| Approach | How | Trade-off |
+|---|---|---|
+| Odoo multi-company | `company_id` on records + record rules + allowed companies in the session | Mature for one group of companies; one database |
+| django-tenants | A PostgreSQL schema per tenant, chosen per request | Strong isolation; one schema per tenant to migrate |
+| PostgreSQL row-level security | Policies in the database read a session setting | Isolation below the application; one engine, identity passed as a setting |
+| Filter in each query | The developer adds `WHERE tenant_id = …` | Leaks on the first forgotten query |
+
+## How Sincpro does it, and why
+
+- **Opt-in and decoupled.** `Tenancy()` is a component. Any entity with a tenant field works:
+  `tenancy.discriminator(Invoice)` says which field partitions it; `TenantOwnedMixin` is only a
+  recipe that declares `tenant_id`.
+- **Isolated by default.** `tenancy.on(bus)` applies a data filter to every execution: reads are
+  narrowed to the call's tenants, new records are stamped, writes outside them are not found. A use
+  case that declares nothing runs with `WhenUndeclared.ISOLATE` (the default); `WARN` and `IGNORE`
+  exist for a service adopting tenancy step by step. What a use case declares, or a block it opens,
+  always wins.
+- **Each placement is configuration.** Pool uses discriminators; silo and bridge use
+  `tenancy.per_tenant(build)`, a resource per tenant (its database, its Odoo, its client) routed by
+  the tenant in play. Features do not change.
+- **Who may select a tenant is a port.** `Memberships` answers the tenants a subject may select;
+  `IdentityMemberships` reads them from the verified token. Sending a tenant id never authorizes
+  by itself.
+- **Inspectable.** `tenancy.describe()` lists each bus, use case and partitioned aggregate, and
+  `tenancy.find_problems()` names what is left undecided.
+
+```mermaid
+flowchart LR
+    Call["call: identity + tenant"] --> Resolve["TenantIdentifier<br/>header · host · subdomain · deployment"]
+    Resolve --> Members["Memberships: may this subject select it?"]
+    Members --> Filter["TenantFilter on the execution"]
+    Filter --> Pool["pool: WHERE tenant_id IN (...)"]
+    Filter --> Silo["silo / bridge: per_tenant resource"]
+```
+
 <a id="tenant-access"></a>
 
 ## Compose the boundary
@@ -29,10 +84,6 @@ state such as drafts and interactions for the same scope.
 
 [Tenancy implementation](../../../sincpro_framework/tenancy/) ·
 [Tenancy tests](../../../tests/tenancy/) · [Repository data policy](../../core/persistence/access.md)
-
-## Proposed work
-
-The current isolation checks above exercise the application and repository policies. The proposal would add a PostgreSQL row-level policy underneath those checks for deployments that use shared tables. [Issue #345](https://github.com/Sincpro-SRL/sincpro_framework/issues/345)
 
 ## Tenant resolution
 

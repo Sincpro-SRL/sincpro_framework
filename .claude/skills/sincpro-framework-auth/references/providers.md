@@ -58,7 +58,7 @@ permissions)`, `Identity.system(reason)`, `Identity.anonymous()`. Never `None`.
 |---|---|---|
 | `StaticProvider({token: identity})` | `Authorization: Bearer` | the mapped identity; unknown token → `Unauthenticated`. Tests, local, fixed-token scripts |
 | `ApiKeyProvider(store, header="x-api-key", query=None)` | `x-api-key`, `Authorization: ApiKey <k>`, optional query param | a SERVICE identity of the stored `ApiKey`; unknown/revoked → `Unauthenticated` |
-| `ServiceTokenProvider(issuer, keys={kid: secret}, audience="sincpro", ttl_seconds=60)` | `x-sp-service-token` | HS256 JWT between Sincpro services: `sub`, `kind`, `tenant`, `permissions`, `act`; newest key signs, every key verifies (rotation) |
+| `ServiceTokenProvider(issuer, keys={kid: secret}, audience="sincpro", ttl_seconds=60, system=SystemCalls.STAY)` | `x-sp-service-token` | HS256 JWT between Sincpro services: `sub`, `kind`, `tenant`, `permissions`, `act`; newest key signs, every key verifies (rotation). `system=SystemCalls.CROSS` carries an `as_system(reason)` call to the peer as the system with its `reason`; the default `STAY` sends none and warns once |
 | `RolePermissions(roles, implies)` | — | `.resolve(identity)` adds what its roles (and implied roles) grant |
 
 `ApiKeyStore` is the port for a project's own key table (`find`, `save`); `issue(ApiKey(...))`
