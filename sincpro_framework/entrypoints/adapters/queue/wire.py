@@ -16,6 +16,7 @@ the producer's trace, authenticated in that same thread (identity is a `ContextV
 import asyncio
 import json
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 
@@ -453,6 +454,7 @@ class QueueWire(Wire[QueueBinding]):
         headers: dict[str, str],
         envelope: Envelope,
         body: bytes | None,
+        completing: AbstractContextManager[None],
     ) -> None:
         """Run one context's bus on the DTO, off the event loop, as the producer's execution
         goes on.
@@ -462,8 +464,10 @@ class QueueWire(Wire[QueueBinding]):
         2. The context the message carried (`queue_context`) — a caller's word, or the
            producer's when `trust_context` says the queue is this system's own and nobody
            signed the message.
-        3. On one of the bus's async threads: authenticated and inside that context, the
-           bus runs the DTO — identity is a `ContextVar`, so it is set in the thread that runs.
+        3. On one of the bus's async threads: inside `completing` — the inbox marking the
+           delivery done as the run ends, in one unit of work with it where its records can —
+           authenticated and inside that context, the bus runs the DTO — identity is a
+           `ContextVar`, so it is set in the thread that runs.
         4. Final: inside the producer's trace; past `time_limit` it raises `TimeoutError`, the
            call left to finish on its own, its `self.context.cancelled` set.
         """
@@ -482,7 +486,7 @@ class QueueWire(Wire[QueueBinding]):
             opened by the entrance as a caller's word; or, on a trusted queue and for a message
             nobody signed, inside it as the producer's (a scope under the entrance is what code
             says). A message an identity signed is judged by that identity, trusted or not."""
-            with security.authenticated_as(bus, credentials) as identity:
+            with completing, security.authenticated_as(bus, credentials) as identity:
                 if not (self.options.trust_context and identity.is_anonymous):
                     with bus.context(carried, kind=EntrypointKind.QUEUE):
                         return bus(dto)
@@ -513,8 +517,9 @@ class QueueWire(Wire[QueueBinding]):
         1. The inbox claims `inbox:{binding}:{source}:{id}` — per context, so a retry re-runs
            only the context that failed: a completed redelivery is replayed without running;
            one running elsewhere is retried; another body under the same id is dead-lettered.
-        2. The bus runs: success completes the claim; a failure releases it (past the time
-           limit it stays held) and is classified.
+        2. The bus runs, completing the claim as it ends — in the records' unit of work, which
+           the use case's own joins when the records sit on its database (`Inbox.completing`);
+           a failure releases it (past the time limit it stays held) and is classified.
         Final: this context's verdict.
         """
         name = registered_name(resolved.operation.command, resolved.operation.bus.name)
@@ -528,6 +533,11 @@ class QueueWire(Wire[QueueBinding]):
                 return refused(exceptions.FailureKind.IN_PROGRESS, "IN_PROGRESS")
             if claimed == Claimed.KEY_REUSED:
                 return refused(exceptions.FailureKind.KEY_REUSED, "KEY_REUSED")
+        completing = (
+            self.inbox.completing(key, message.body, owner)
+            if self.inbox is not None and owner is not None
+            else nullcontext()
+        )
         try:
             await self._run(
                 resolved,
@@ -535,6 +545,7 @@ class QueueWire(Wire[QueueBinding]):
                 Envelope.text_headers(message.headers),
                 envelope,
                 message.body if isinstance(message.body, bytes) else None,
+                completing,
             )
         except TimeoutError:
             return refused(exceptions.FailureKind.UNAVAILABLE, "TIME_LIMIT")
@@ -545,8 +556,6 @@ class QueueWire(Wire[QueueBinding]):
             return refused(kind, failure_reason(error, kind)).model_copy(
                 update={"retry_after": declared_retry_after(error)}
             )
-        if self.inbox is not None and owner is not None:
-            await self.inbox.complete(key, message.body, owner)
         return Verdict(settlement=Settlement.ACK, attempts=attempts, command=name)
 
     def _copy_headers(

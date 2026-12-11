@@ -13,7 +13,9 @@ ROOT = Path(__file__).resolve().parents[2] / "sincpro_framework"
 
 
 def _imports_of(package: str) -> list[tuple[str, str]]:
-    """Every `(file, imported module)` under `package`, at any depth of the file."""
+    """Every `(file, imported module)` under `package`, at any depth of the file — a package that
+    is not there fails, so a moved one never leaves its rule checking nothing."""
+    assert (ROOT / package / "__init__.py").is_file(), f"{package} is not a package any more"
     found: list[tuple[str, str]] = []
     for path in sorted((ROOT / package).rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -30,8 +32,8 @@ def _imports_of(package: str) -> list[tuple[str, str]]:
     [
         ("entrypoints", "sincpro_framework.remote_execution"),
         ("remote_execution", "sincpro_framework.entrypoints"),
-        ("transport", "sincpro_framework.entrypoints"),
-        ("transport", "sincpro_framework.remote_execution"),
+        ("common/transport", "sincpro_framework.entrypoints"),
+        ("common/transport", "sincpro_framework.remote_execution"),
     ],
 )
 def test_a_door_never_imports_the_other(package, forbidden):

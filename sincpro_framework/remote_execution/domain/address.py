@@ -54,14 +54,17 @@ SWITCHES = {"on": True, "true": True, "1": True, "off": False, "false": False, "
 
 
 class Scheme(StrEnum):
-    """How a context is reached — the scheme of its address: grpc, http or https."""
+    """How a context is reached — the scheme of its address: grpc, grpcs, http or https."""
 
     GRPC = "grpc"
+    GRPCS = "grpcs"
+    """gRPC over TLS, the host's certificate verified against the system's roots — or the file
+    `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` names, which gRPC reads itself."""
     HTTP = "http"
     HTTPS = "https"
 
 
-WRITE = "write grpc://<host>:<port>, http://<host>:<port> or https://<host>:<port>[?timeout=<seconds>&circuit_breaker=on]"
+WRITE = "write grpc://<host>:<port>, grpcs://<host>:<port>, http://<host>:<port> or https://<host>:<port>[?timeout=<seconds>&circuit_breaker=on]"
 
 
 @dataclass(frozen=True)
@@ -91,7 +94,8 @@ class HostedAt:
             object.__setattr__(self, "scheme", Scheme(self.scheme))
         except ValueError:
             raise exceptions.InvalidAddress(
-                f"{self.scheme!r} is not a scheme a context is reached by — grpc, http or https"
+                f"{self.scheme!r} is not a scheme a context is reached by — grpc, grpcs, http "
+                "or https"
             ) from None
         host, separator, port = self.address.rpartition(":")
         if not separator or not host or not port.isdigit():
@@ -148,7 +152,7 @@ class HostedAt:
         if "://" not in written:
             raise exceptions.InvalidAddress(
                 f"{written!r} names no scheme — write grpc://{written or '<host>:<port>'} "
-                "(or http://, https://)"
+                "(or grpcs://, http://, https://)"
             )
         parts = urlsplit(written)
         if parts.scheme not in tuple(Scheme):

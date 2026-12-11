@@ -21,8 +21,11 @@ from pydantic import ValidationError
 from sincpro_log.logger import LoggerProxy
 
 from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen
+from sincpro_framework.common.naming import registered_name
 from sincpro_framework.common.serialization import rebuilt
+from sincpro_framework.common.units import in_a_unit_of_work
 from sincpro_framework.context import context_executions, context_scopes
+from sincpro_framework.observability.api import Observability
 from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.domain.address import HostedAt
 from sincpro_framework.remote_execution.domain.payload import Payload
@@ -43,6 +46,7 @@ class HostedContextMixin:
 
     _registrations: list[Callable[[Any], Any]]
     handler_of: Callable[[type], "type | None"]
+    observability: Observability
 
     if TYPE_CHECKING:
 
@@ -74,6 +78,8 @@ class HostedContextMixin:
         self._circuit_breaker: CircuitBreaker | bool | None = None
         """What `hosted_by(circuit_breaker=...)` said: a circuit breaker of the project's, the address's own one
         (`True`), none (`False`) — or nothing (`None`): the address decides."""
+        self._warned_outside_unit: set[type] = set()
+        """The DTOs already warned about, sent from inside a unit of work — each one once."""
         configured = configured_host(bundled_context_name)
         if configured is not None:
             self._reach_at(configured)
@@ -136,14 +142,40 @@ class HostedContextMixin:
 
         Context: it is handed the flow of the execution calling it (`context_scopes.flow`) —
         caused by that execution and in its flow (`handed_on`). The process, the global and a
-        bounded context's level stay: the hosting service reads its own."""
+        bounded context's level stay: the hosting service reads its own.
+
+        The call is a span of its own here (`sincpro.layer="remote"`, where it went, its
+        outcome), the parent of the host's: a trace shows the wait, and what the host never
+        answered, on the caller's side too. The failure is reported where it happened — the
+        host — so here it is only judged on the span.
+
+        Sent from inside a unit of work, it is warned about once per DTO: in this process the
+        same call would join that unit and commit or roll back with it; on another service it
+        commits on its own, whatever the unit does after.
+        """
         hosted_at = self._hosted_at
         if hosted_at is None:
             raise exceptions.SincproFrameworkNotBuilt(
                 f"'{self.name}' is not hosted by another service"
             )
+        if in_a_unit_of_work() and type(dto) not in self._warned_outside_unit:
+            self._warned_outside_unit.add(type(dto))
+            self.logger.warning(
+                f"{type(dto).__name__} is sent to {self.name} at {hosted_at.address} from inside "
+                "a unit of work: it does not join it — what it writes there commits on its own, "
+                "and a rollback here does not undo it. Send it after the commit, or as an event "
+                "stored with the change (publish_on_commit)"
+            )
         context = context_executions.handed_on(context_scopes.flow())
-        answer = self._forwarded(hosted_at, dto, context)
+        with self.observability.span(
+            type(dto).__name__, "remote", registered_name(type(dto), self.name)
+        ) as span:
+            self.observability.annotate(span, {"sincpro.hosted_at": str(hosted_at)})
+            try:
+                answer = self._forwarded(hosted_at, dto, context)
+            except Exception as error:
+                self.observability.annotate(span, self.observability.judged(error))
+                raise
         response = (
             return_type
             if return_type is not None

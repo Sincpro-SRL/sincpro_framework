@@ -39,6 +39,7 @@ from sincpro_framework.ddd.criteria import (
     All,
     Condition,
     Criteria,
+    Cursor,
     Operator,
     Pagination,
     Sort,
@@ -101,8 +102,9 @@ class PublishOnCommit:
         """The events of a write that go out, in the order they were recorded.
 
         1. An event saved as a record of its own goes out when it was never tried: a
-           deliverable one with no attempt yet — its stamp, saved later, has one — any other
-           when the write inserted it.
+           deliverable one with no attempt yet and never handed on — its stamp, saved later, has
+           one, and `redeliver` notes `handed_at` before it hands it — any other when the write
+           inserted it.
         2. An aggregate's events are pulled; what does not go out is recorded back on it.
 
         Context: an event's table has no version, so a stored event read back looks new; what
@@ -112,7 +114,7 @@ class PublishOnCommit:
         for one, is_new in zip(records, newness):
             if isinstance(one, DomainEvent):
                 untried = (
-                    one.delivery_attempts == 0
+                    one.delivery_attempts == 0 and "handed_at" not in one.delivery
                     if isinstance(one, DeliverableEventMixin)
                     else is_new
                 )
@@ -225,41 +227,82 @@ class PublishOnCommit:
         event_class: type,
         older_than: timedelta = timedelta(minutes=1),
         limit: int = 100,
+        max_attempts: int | None = None,
     ) -> int:
         """Hand on again the stored events of `event_class` never delivered — the process fell
         between the commit and the hand-off, or the publisher failed — and answer how many.
 
-            PublishOnCommit(rabbit).redeliver(repository, SalesEvent)      from a cron
+            PublishOnCommit(rabbit).redeliver(repository, SalesEvent)                 from a cron
+            PublishOnCommit(rabbit).redeliver(repository, SalesEvent, max_attempts=10)
 
-        1. The rows with no `delivered_at`, created more than `older_than` ago — younger ones
-           are still on their way —, oldest first, at most `limit`.
-        2. Each one `publishes` admits handed to its publisher and stamped, as on a commit:
-           delivered, or one more failed attempt.
+        1. In a unit of work of its own, where the store has them: the rows with no
+           `delivered_at`, created more than `older_than` ago, oldest first, page by page —
+           claimed as they are read (`for_update`, `skip_locked`), so replicas running it at the
+           same moment never hand on the same row.
+        2. Passed over, without ending the walk:
+           2.1 one this hand-off already sent less than `older_than` ago (`handed_at`) — its
+               delivery may still be on its way, or it just failed and waits its turn;
+           2.2 one tried `max_attempts` times or more — parked, counted and warned about.
+        3. Each one admitted: noted as handed (`handed_at`), handed to its publisher and stamped,
+           as on a commit — delivered, or one more failed attempt — until `limit` went out.
         Final: how many were handed on. A subscriber hears an event twice when the first
         hand-off went out and its stamp did not: one that must not repeat checks the event's id.
         """
-        found: Any = repository.fetch_all(
-            event_class,
-            Criteria(
-                selection=All(
-                    all=[
-                        Condition(
-                            field="delivered_at", operator=Operator.IS_NULL, value=True
-                        ),
-                        Condition(
-                            field="created_at",
-                            operator=Operator.LT,
-                            value=utc_now() - older_than,
-                        ),
-                    ]
-                ),
-                order=Sort.parse("id"),
-                pagination=Pagination(limit=limit),
-            ),
+        claims = isinstance(repository, Transacts)
+        opened = repository.context() if claims else nullcontext(repository)
+        now = utc_now()
+        undelivered = All(
+            all=[
+                Condition(field="delivered_at", operator=Operator.IS_NULL, value=True),
+                Condition(field="created_at", operator=Operator.LT, value=now - older_than),
+            ]
         )
         handed = 0
-        for event in found:
-            if self.publishes(event):
-                self._handed(repository, event)
-                handed += 1
+        parked = 0
+        with opened as store:
+            page: Any = store.search(
+                event_class,
+                Criteria(
+                    selection=undelivered,
+                    order=Sort.parse("id"),
+                    pagination=Pagination(limit=limit),
+                ),
+                for_update=claims,
+                skip_locked=claims,
+            )
+            while True:
+                for event in page.items:
+                    if handed == limit:
+                        break
+                    if not self.publishes(event):
+                        continue
+                    if max_attempts is not None and event.delivery_attempts >= max_attempts:
+                        parked += 1
+                        continue
+                    last_handed = event.delivery.get("handed_at")
+                    if last_handed and datetime.fromisoformat(last_handed) > now - older_than:
+                        continue
+                    event.delivery = {**event.delivery, "handed_at": now.isoformat()}
+                    store.save(event)
+                    self._handed(repository, event)
+                    handed += 1
+                if handed == limit or page.cursor is None:
+                    break
+                page = store.search(
+                    event_class,
+                    Criteria(
+                        selection=undelivered,
+                        order=Sort.parse("id"),
+                        pagination=Pagination(
+                            limit=limit, strategy=Cursor(token=page.cursor)
+                        ),
+                    ),
+                    for_update=claims,
+                    skip_locked=claims,
+                )
+        if parked:
+            logger.warning(
+                f"{parked} {event_class.__name__} never delivered after {max_attempts} attempts "
+                "are passed over: fix what refuses them and lift max_attempts, or stamp them"
+            )
         return handed

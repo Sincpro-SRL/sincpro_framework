@@ -20,6 +20,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
+from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.auth import (
@@ -39,6 +40,7 @@ from sincpro_framework.auth.server import (
     InMemoryApiKeys,
     ServiceTokenProvider,
     StaticProvider,
+    SystemCalls,
 )
 from sincpro_framework.auth.server.adapters.resource_server.service_tokens import HEADER
 from sincpro_framework.common.serialization import rebuilt
@@ -400,6 +402,43 @@ def test_the_identity_crosses_to_another_service_signed_and_nothing_else_does() 
         hosted({})
     with security.as_system("cron"):
         assert security.identity_headers("hosted-billing") == {}
+
+
+def test_a_call_made_as_the_system_crosses_when_the_tokens_say_so() -> None:
+    """`SystemCalls.STAY` (the default) sends nothing and warns once — the peer refuses what
+    this process admits; `SystemCalls.CROSS` signs the system and its reason, and the peer acts
+    as the system too."""
+    keys = {"2026-09": "a-secret-both-services-share"}
+    host, host_auth = _guarded("hosted-billing")
+    host_auth.providers = (*host_auth.providers, ServiceTokenProvider("billing", keys))
+
+    def hosted(headers: Mapping[str, str]) -> Issued:
+        credentials = Credentials(transport="service", headers=headers)
+        body = Payload.of("hosted-billing.CommandIssue", CommandIssue()).as_json()
+        answer = execute_hosted({host.name: host}, host.name, body, {}, credentials)
+        return rebuilt(Payload.from_json(answer).data, Issued)
+
+    def sent_as_system(tokens: ServiceTokenProvider) -> Mapping[str, str]:
+        caller = UseFramework("orders", log_after_execution=False)
+        AccessControl[Perm](providers=[tokens]).on(caller)
+        with security.as_system("nightly close"):
+            return security.identity_headers("hosted-billing")
+
+    staying = ServiceTokenProvider("orders", keys)
+    with capture_logs() as logs:
+        assert sent_as_system(staying) == {}
+        assert sent_as_system(staying) == {}
+    warned = [one for one in logs if "leaves orders" in one["event"]]
+    assert len(warned) == 1 and warned[0]["log_level"] == "warning"
+
+    crossing = sent_as_system(ServiceTokenProvider("orders", keys, system=SystemCalls.CROSS))
+    assert set(crossing) == {HEADER}
+    assert hosted(crossing).by == "system"
+    vouched = ServiceTokenProvider("billing", keys).authenticate(
+        Credentials(transport="service", headers=crossing)
+    )
+    assert vouched is not None
+    assert (vouched.kind, vouched.reason) == (IdentityKind.SYSTEM, "nightly close")
 
 
 # The providers shipped

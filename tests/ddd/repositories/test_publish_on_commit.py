@@ -1,10 +1,13 @@
 """Publishing on commit: what an aggregate recorded goes to a publisher once the write committed —
 never before, never after a rollback, once — and the stored event says whether it went out."""
 
+import threading
 from concurrent.futures import Future
 from dataclasses import dataclass
+from datetime import timedelta
 
 import pytest
+from structlog.testing import capture_logs
 
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import DeliverableEventMixin, DomainEvent, Entity
@@ -193,3 +196,129 @@ def test_a_subclass_picks_a_publisher_per_event_and_what_goes_out():
 
     assert [type(one) for one in rabbit.sent] == [OrderShipped]
     assert [type(one) for one in audit.sent] == [StockCounted]
+
+
+# Handed again: redeliver
+
+
+class Forwarded:
+    """What a forwarding reports once it delivered."""
+
+    attempts = 1
+
+    def __init__(self) -> None:
+        self.delivered_at = utc_now()
+        self.last_error = None
+
+
+class Refusing(Broker):
+    """A broker that refuses some events for good — a poison message."""
+
+    def __init__(self, refused: set[str]) -> None:
+        super().__init__()
+        self.refused = refused
+
+    def publish(self, event: DomainEvent) -> None:
+        if event.entity_id in self.refused:
+            raise ValueError(f"{event.entity_id} is refused by every consumer")
+        self.sent.append(event)
+
+
+def _stored_long_ago(repository: MemoryRepository, *entities: str) -> None:
+    """Rows a process left undelivered two hours ago, never tried."""
+    long_ago = utc_now() - timedelta(hours=2)
+    repository.add(
+        *(OrderShipped(entity_id=entity, created_at=long_ago) for entity in entities)
+    )
+
+
+def test_redeliver_waits_older_than_before_handing_the_same_row_again():
+    broker = Broker()
+    broker.down = True
+    publishing = PublishOnCommit(broker)
+    repository = MemoryRepository(publish_on_commit=publishing)
+    _stored_long_ago(repository, "o-1")
+
+    assert publishing.redeliver(repository, OrderShipped, older_than=timedelta(hours=1)) == 1
+    assert publishing.redeliver(repository, OrderShipped, older_than=timedelta(hours=1)) == 0
+
+    broker.down = False
+    assert publishing.redeliver(repository, OrderShipped, older_than=timedelta(0)) == 1
+    [stored] = repository.fetch_all(OrderShipped).items
+    assert stored.delivered_at is not None and stored.delivery_attempts == 2
+    assert [one.entity_id for one in broker.sent] == ["o-1"]
+
+
+def test_redeliver_never_hands_on_again_a_row_whose_forwarding_is_still_on_its_way():
+    pending: list[Future] = []
+
+    class LaterBroker:
+        def publish(self, event: DomainEvent) -> Future:
+            later: Future = Future()
+            pending.append(later)
+            return later
+
+    publishing = PublishOnCommit(LaterBroker())
+    repository = MemoryRepository(publish_on_commit=publishing)
+    _stored_long_ago(repository, "o-1")
+
+    assert publishing.redeliver(repository, OrderShipped, older_than=timedelta(hours=1)) == 1
+    assert publishing.redeliver(repository, OrderShipped, older_than=timedelta(hours=1)) == 0
+    pending[0].set_result(Forwarded())
+
+    [stored] = repository.fetch_all(OrderShipped).items
+    assert stored.delivered_at is not None and len(pending) == 1
+
+
+def test_a_row_tried_max_attempts_times_is_parked_and_never_holds_back_the_rest():
+    broker = Refusing({"o-1"})
+    publishing = PublishOnCommit(broker)
+    repository = MemoryRepository(publish_on_commit=publishing)
+    _stored_long_ago(repository, "o-1", "o-2", "o-3")
+
+    with capture_logs() as logs:
+        for _ in range(3):
+            publishing.redeliver(
+                repository, OrderShipped, older_than=timedelta(0), limit=1, max_attempts=1
+            )
+
+    assert [one.entity_id for one in broker.sent] == ["o-2", "o-3"]
+    assert any("passed over" in one["event"] for one in logs)
+
+
+def test_without_max_attempts_a_refused_row_is_tried_on_every_walk():
+    broker = Refusing({"o-1"})
+    publishing = PublishOnCommit(broker)
+    repository = MemoryRepository(publish_on_commit=publishing)
+    _stored_long_ago(repository, "o-1")
+
+    for _ in range(3):
+        publishing.redeliver(repository, OrderShipped, older_than=timedelta(0))
+
+    [stored] = repository.fetch_all(OrderShipped).items
+    assert stored.delivered_at is None and stored.delivery_attempts == 3
+
+
+def test_a_row_another_replica_claimed_is_passed_over():
+    """Two replicas walking at once: the rows one holds, the other never hands on."""
+    broker = Broker()
+    publishing = PublishOnCommit(broker)
+    repository = MemoryRepository(publish_on_commit=publishing)
+    _stored_long_ago(repository, "o-1")
+    claimed, walked = threading.Event(), threading.Event()
+    handed: list[int] = []
+
+    def other_replica() -> None:
+        claimed.wait()
+        handed.append(publishing.redeliver(repository, OrderShipped, older_than=timedelta(0)))
+        walked.set()
+
+    replica = threading.Thread(target=other_replica)
+    replica.start()
+    with repository.context() as unit:
+        unit.search(OrderShipped, for_update=True)
+        claimed.set()
+        walked.wait()
+    replica.join()
+
+    assert handed == [0] and broker.sent == []

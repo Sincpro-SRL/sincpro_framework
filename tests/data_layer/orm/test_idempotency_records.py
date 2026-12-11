@@ -19,6 +19,7 @@ from sincpro_framework.data_layer.orm import (
     Repository,
     template_table,
 )
+from sincpro_framework.entrypoints.adapters.queue.inbox import Inbox, fingerprint_of
 from sincpro_framework.runtime.testing import IdempotencyRecordsContract, ManualClock
 
 from .engines import fresh
@@ -172,3 +173,53 @@ def test_a_claim_past_its_hold_is_taken_over_and_an_answer_past_its_life_is_gone
 def _keys(records: DatabaseIdempotencyRecords) -> list[str]:
     with records.database.session() as session:
         return [row.key for row in session.execute(records.table.select())]
+
+
+# The queue's inbox on the same records: the delivery marked done in the write's own commit
+
+
+class FailingCompletion(DatabaseIdempotencyRecords):
+    """Records whose completion fails — the store fell after the write."""
+
+    def complete(self, key: str, record: IdempotencyRecord, keep_for: timedelta) -> None:
+        raise ConnectionError("the completion could not be written")
+
+
+def _claimed(records: DatabaseIdempotencyRecords, key: str, body: bytes) -> str:
+    """A claim on `key` for `body`, as the inbox makes it — and its owner."""
+    owner = "replica-1"
+    claim = IdempotencyRecord(
+        state=RecordState.IN_PROGRESS, fingerprint=fingerprint_of(body), owner=owner
+    )
+    assert records.claim(key, claim, timedelta(minutes=1))
+    return owner
+
+
+def test_the_inbox_marks_a_delivery_done_in_the_commit_of_what_it_wrote(ledger, records):
+    inbox = Inbox(records, timedelta(minutes=1), timedelta(hours=1))
+    owner = _claimed(records, "inbox:open:m-1", b"{}")
+
+    with inbox.completing("inbox:open:m-1", b"{}", owner):
+        with ledger.context() as unit:
+            unit.save(Owner(name="once"))
+
+    done = records.read("inbox:open:m-1")
+    assert done is not None and done.state == RecordState.COMPLETED
+    assert ledger.pluck(Owner, "name") == ["once"]
+
+
+def test_a_delivery_whose_mark_fails_leaves_nothing_written(ledger):
+    if ledger.database.engine.dialect.name == "sqlite":
+        pytest.skip("an in-memory SQLite has one connection: the claim needs its own")
+    records = FailingCompletion(ledger.database, records_table)
+    inbox = Inbox(records, timedelta(minutes=1), timedelta(hours=1))
+    owner = _claimed(records, "inbox:open:m-2", b"{}")
+
+    with pytest.raises(ConnectionError):
+        with inbox.completing("inbox:open:m-2", b"{}", owner):
+            with ledger.context() as unit:
+                unit.save(Owner(name="undone"))
+
+    assert ledger.pluck(Owner, "name") == []
+    held = records.read("inbox:open:m-2")
+    assert held is not None and held.state == RecordState.IN_PROGRESS

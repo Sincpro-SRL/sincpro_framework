@@ -5,13 +5,17 @@ completed is acknowledged without running again (PRD_15 §5.2).
 
 Context: the same port `@idempotency.once` stands on (`IdempotencyRecords`), at another stage and
 keyed by something else — the inbox keys the *delivery* in the wire, `once` keys the *business
-request* in the bus. Over `KeyValueRecords` a replica that dies after the use case and before
-`complete` runs the message again once the claim expires (best effort); records that commit in
-the use case's own transaction make it exactly once within that database.
+request* in the bus. The delivery is marked done on the thread that runs the bus, inside the
+records' unit of work: `DatabaseIdempotencyRecords` on the use case's own database make the write
+and the mark one commit — exactly once within that database. Over `KeyValueRecords` a replica
+that dies after the use case and before the mark runs the message again once the claim expires
+(best effort).
 """
 
 import asyncio
 import hashlib
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import timedelta
 from enum import StrEnum
 from uuid import uuid4
@@ -53,11 +57,12 @@ def fingerprint_of(body: bytes) -> str:
 
 
 class Inbox:
-    """The wire's inbox over an `IdempotencyRecords` — claim before the bus, complete after
-    it, release on failure.
+    """The wire's inbox over an `IdempotencyRecords` — claim before the bus, complete with it,
+    release on failure.
 
         claimed, owner = await inbox.claim(key, body)     ->  (Claimed.WON, "3f2a…")
-        await inbox.complete(key, body, owner)            # a redelivery is now COMPLETED
+        with inbox.completing(key, body, owner):          # on the thread that runs the bus
+            bus(dto)                                      # a redelivery is now COMPLETED
     """
 
     def __init__(
@@ -96,13 +101,28 @@ class Inbox:
         claimed = await asyncio.to_thread(self._claim, key, fingerprint_of(body), owner)
         return claimed, owner
 
-    async def complete(self, key: str, body: bytes, owner: str) -> None:
-        """Mark the delivery done, stored for `retain_for` — every redelivery of it until then is
-        replayed: acked without running."""
-        record = IdempotencyRecord(
-            state=RecordState.COMPLETED, fingerprint=fingerprint_of(body), owner=owner
-        )
-        await asyncio.to_thread(self.records.complete, key, record, self.retain_for)
+    @contextmanager
+    def completing(self, key: str, body: bytes, owner: str) -> Generator[None]:
+        """The run inside, and the delivery marked done as it ends — stored for `retain_for`,
+        every redelivery of it until then replayed: acked without running.
+
+            with inbox.completing(key, body, owner):
+                bus(dto)                     its unit of work joins the records' one
+
+        1. The records' unit of work (`records.transaction()`): records on the write's own
+           database open the one every repository there joins, so what the run wrote and the
+           delivery marked done are one commit — a replica that dies before it leaves both
+           undone, and the retry runs what it never made. Records on another store open
+           nothing: two commits, best effort.
+        2. The run raises: nothing is marked, and the error goes on.
+        Final: marked done, inside that unit of work.
+        """
+        with self.records.transaction():
+            yield
+            record = IdempotencyRecord(
+                state=RecordState.COMPLETED, fingerprint=fingerprint_of(body), owner=owner
+            )
+            self.records.complete(key, record, self.retain_for)
 
     async def release(self, key: str, owner: str) -> None:
         """Drop `owner`'s claim after a failure, so the retry runs at once — never a claim

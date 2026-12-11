@@ -15,6 +15,7 @@ where calls fail.
 
 import time
 from collections.abc import Callable, Mapping
+from enum import StrEnum
 from typing import Any
 
 from sincpro_framework.auth.common.domain import exceptions
@@ -22,9 +23,26 @@ from sincpro_framework.auth.common.domain.identity import Credentials, Identity,
 from sincpro_framework.auth.common.domain.provider import AuthProvider
 from sincpro_framework.auth.common.infrastructure import jws
 from sincpro_framework.auth.common.infrastructure.digests import random_token
+from sincpro_framework.sincpro_logger import logger
 
 HEADER = "x-sp-service-token"
 """Its own header, so a user's `Authorization` travels untouched beside it."""
+
+
+class SystemCalls(StrEnum):
+    """What a call made as the system (`as_system`) carries to a peer — both are valid, the
+    project chooses.
+
+        ServiceTokenProvider("billing", keys)                                  STAY
+        ServiceTokenProvider("billing", keys, system=SystemCalls.CROSS)        CROSS
+    """
+
+    STAY = "stay"
+    """No token: the peer sees the call as nobody's — a guarded context there refuses it, where
+    the same call in this process is admitted. Warned about once."""
+    CROSS = "cross"
+    """A token for the system, its reason with it: the peer acts as the system, as this
+    process would — every requirement admits it, as the issuer's key already vouches."""
 
 
 class ServiceTokenProvider(AuthProvider):
@@ -44,6 +62,7 @@ class ServiceTokenProvider(AuthProvider):
         name: str = "service-tokens",
         clock: Callable[[], float] = time.time,
         leeway_seconds: int = 5,
+        system: SystemCalls = SystemCalls.STAY,
     ) -> None:
         """A provider issuing as `issuer` for `audience`, with tokens alive `ttl_seconds`;
         `leeway_seconds` is the clock difference between replicas a token's `iat` and `exp`
@@ -53,6 +72,7 @@ class ServiceTokenProvider(AuthProvider):
         verifies; rotating is adding a key at the end and dropping the oldest once no token
         signed with it can still be alive. A key is text or a pydantic `Secret`. No key at all
         is a `ValueError`, at construction. `clock` answers seconds since the epoch — a test's.
+        `system` says whether a call made as the system crosses to the peer (`SystemCalls`).
 
             ServiceTokenProvider("billing", keys={"2026-08": old, "2026-09": new})
                 ->  signing_key == "2026-09"; both keys verify
@@ -70,6 +90,8 @@ class ServiceTokenProvider(AuthProvider):
         self.ttl_seconds = ttl_seconds
         self.name = name
         self.clock = clock
+        self.system = system
+        self._warned_system_stays = False
         self._rules = jws.ClaimRules(
             audiences=frozenset({audience}),
             leeway=leeway_seconds,
@@ -86,7 +108,7 @@ class ServiceTokenProvider(AuthProvider):
         1. The header names HS256 and the signing key's id (`kid`).
         2. The claims: issuer, audience, issued-at, expiry `now + ttl_seconds`, a token id
            (`jti`), the identity's subject, kind, tenant and sorted permissions, and `act`
-           naming this service.
+           naming this service — the system's reason too, when it acts as the system.
         Final: header and claims as compact JSON, base64url, signed with the newest key.
         """
         now = int(self.clock())
@@ -104,6 +126,8 @@ class ServiceTokenProvider(AuthProvider):
             "permissions": sorted(identity.permissions),
             "act": {"sub": f"service:{self.issuer}"},
         }
+        if identity.reason is not None:
+            claims["reason"] = identity.reason
         return jws.encode(header, claims, key.sign)
 
     def _claims(self, token: str) -> Mapping[str, Any]:
@@ -151,6 +175,7 @@ class ServiceTokenProvider(AuthProvider):
             permissions=frozenset(claims.get("permissions", ())),
             provider=self.name,
             actor=Identity.service(claims["iss"]),
+            reason=claims.get("reason"),
             token_id=claims.get("jti"),
             expires_at=jws.claim_datetime(claims, "exp"),
         )
@@ -167,9 +192,19 @@ class ServiceTokenProvider(AuthProvider):
     def credentials_for(self, identity: Identity) -> Credentials | None:
         """The header carrying a fresh token for `identity`, for the call to a peer.
 
-        Context: nobody and the system are not vouched for — `None`, the peer sees the call as
-        the service's own; a token every call, so it never outlives `ttl_seconds`.
+        Context: nobody is not vouched for — `None`; the system only when `system` says it
+        crosses (`SystemCalls.CROSS`), else `None` and warned about once, since the peer refuses
+        what this process admits. A token every call, so it never outlives `ttl_seconds`.
         """
-        if identity.is_anonymous or identity.kind == IdentityKind.SYSTEM:
+        if identity.is_anonymous:
+            return None
+        if identity.kind == IdentityKind.SYSTEM and self.system == SystemCalls.STAY:
+            if not self._warned_system_stays:
+                self._warned_system_stays = True
+                logger.warning(
+                    f"a call made as the system ({identity.reason}) leaves {self.issuer} with no "
+                    "service token: the peer sees it as nobody's, and refuses it where it is "
+                    "guarded. ServiceTokenProvider(..., system=SystemCalls.CROSS) carries it"
+                )
             return None
         return Credentials(transport="service", headers={HEADER: self.token_for(identity)})

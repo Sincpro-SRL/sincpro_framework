@@ -2,6 +2,7 @@
 person, a build or a CI step:
 
     python -m sincpro_framework.entrypoints routes app.http:api
+    python -m sincpro_framework.entrypoints map app.http:everything
 
     python -m sincpro_framework.entrypoints export-client-contract app.http:gateways web/contracts
     python -m sincpro_framework.entrypoints export-client-contract app.http:gateways web/contracts --events
@@ -24,6 +25,7 @@ from typing import Any
 
 from sincpro_framework.entrypoints.services import route_table
 from sincpro_framework.entrypoints.services.client_contract import export_client_contract
+from sincpro_framework.entrypoints.services.service_map import service_map
 
 
 def _loaded(target: str) -> Any:
@@ -39,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
     """Run the command `argv` names, and say what it wrote.
 
     1. `routes <module:gateways>`: every operation served, as aligned columns.
+       1.1 `map <module:targets>`: the operations and where each runs, the events heard, the
+           process's listeners (`service_map`).
     2. `export-client-contract <module:gateways> <out_dir> [--events]`: each context's contract
        written — with its domain events, when asked.
     Final: one line per file written, `<context>: <path>` — the command's own output on
@@ -63,7 +67,20 @@ def main(argv: list[str] | None = None) -> int:
         help="print every operation the gateways serve: method, path, DTO, handler, access, role",
     )
     served.add_argument("gateways", help="module:name of a gateway, or of a list of gateways")
+    mapped = commands.add_parser(
+        "map",
+        help="print what the service serves and where it runs, the events each context hears "
+        "and who hears every execution of the process",
+    )
+    mapped.add_argument(
+        "targets", help="module:name of gateways and buses, alone or in a list"
+    )
     arguments = parser.parse_args(argv)
+    if arguments.command == "map":
+        with contextlib.redirect_stdout(sys.stderr):
+            text = service_map(_loaded(arguments.targets))
+        print(text)
+        return 0
     if arguments.command == "routes":
         with contextlib.redirect_stdout(sys.stderr):
             gateways = _loaded(arguments.gateways)

@@ -431,7 +431,9 @@ def test_a_delivery_running_elsewhere_is_retried_not_run():
     assert delivery.settled == [AckStatus.NACKED]
 
 
-def test_the_time_limit_retries_and_keeps_the_claim():
+def test_the_time_limit_retries_and_a_run_that_finishes_late_marks_the_delivery_done():
+    """Past the time limit the message is retried while its run goes on, holding the claim; once
+    that run ends it marks the delivery done, so the retry is replayed — never run twice."""
     records = KeyValueRecords(InMemoryKeyValue())
     release = threading.Event()
 
@@ -450,12 +452,16 @@ def test_the_time_limit_retries_and_keeps_the_claim():
     options = QueueOptions(inbox=records, time_limit=timedelta(milliseconds=50))
     delivery = Delivery(RabbitBroker, TestRabbitBroker, options, buses=slow)
     delivery.run(issue(1))
+    key = inbox_key("billing.CommandIssueInvoice", SALES, "msg-7-1")
+    running = records.read(key)
     release.set()
     time.sleep(0.1)
 
     assert delivery.settled == [AckStatus.NACKED]
-    held = records.read(inbox_key("billing.CommandIssueInvoice", SALES, "msg-7-1"))
-    assert held is not None and held.state == RecordState.IN_PROGRESS
+    assert running is not None and running.state == RecordState.IN_PROGRESS
+    done = records.read(key)
+    assert done is not None and done.state == RecordState.COMPLETED
+    assert delivery.ran == ["late"]
 
 
 # --- events ----------------------------------------------------------------------------------

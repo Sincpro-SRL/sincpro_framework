@@ -236,3 +236,31 @@ def test_a_background_queue_whose_worker_died_refuses_what_is_published(backgrou
 
     with pytest.raises(exceptions.ProgrammingError, match="no longer running"):
         Publisher(background_queue).publish(TicketClosed(reason="lost"))
+
+
+def test_an_event_published_under_its_class_name_is_warned_about_once():
+    from dataclasses import dataclass
+
+    from structlog.testing import capture_logs
+
+    from sincpro_framework.ddd.events import DomainEvent
+
+    @dataclass(kw_only=True)
+    class Closed(DomainEvent):
+        pass
+
+    @dataclass(kw_only=True)
+    class Reopened(DomainEvent):
+        name = "support.ticket.reopened"
+
+    publisher = Publisher(SyncQueue(Subscriber()))
+
+    with capture_logs() as logs:
+        publisher.publish(Closed())
+        publisher.publish(Closed())
+        publisher.publish(Reopened())
+
+    warned = [one["event"] for one in logs if one["log_level"] == "warning"]
+    assert len(warned) == 1 and warned[0].startswith(
+        "Closed is published under its class name"
+    )
