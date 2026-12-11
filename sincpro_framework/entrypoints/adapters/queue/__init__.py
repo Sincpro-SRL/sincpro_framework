@@ -15,7 +15,7 @@ process listens. The envelope itself is the event-driven module's (`event_driven
 
 from sincpro_framework.entrypoints.adapters.queue.channels import by_name, event_names
 from sincpro_framework.entrypoints.adapters.queue.flavours import DeadLetterBy, RetryBy
-from sincpro_framework.entrypoints.adapters.queue.inbox import inbox_key
+from sincpro_framework.entrypoints.adapters.queue.inbox import InboxCompletion, inbox_key
 from sincpro_framework.entrypoints.adapters.queue.sqs import SqsBroker, queue_name
 from sincpro_framework.entrypoints.adapters.queue.verdicts import Settlement, Verdict
 from sincpro_framework.entrypoints.adapters.queue.wire import (
@@ -34,6 +34,7 @@ __all__ = [
     "DEAD_LETTER_KIND",
     "DEAD_LETTER_REASON",
     "DeadLetterBy",
+    "InboxCompletion",
     "QueueOptions",
     "QueueWire",
     "RetryBy",

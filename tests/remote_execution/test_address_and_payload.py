@@ -82,6 +82,9 @@ def test_an_address_is_read_into_its_wire_its_host_and_its_deadline():
         Scheme.HTTPS, "catalog.example:443", 30.0
     )
     assert str(HostedAt(Scheme.HTTP, "c:8000", 2)) == "http://c:8000?timeout=2"
+    assert HostedAt.parse("grpcs://billing.example:443") == HostedAt(
+        Scheme.GRPCS, "billing.example:443", 30.0
+    )
 
 
 def test_the_environment_names_each_context_and_its_address():

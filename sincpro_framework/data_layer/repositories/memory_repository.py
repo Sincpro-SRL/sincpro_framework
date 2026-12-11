@@ -47,6 +47,7 @@ from functools import partial
 from typing import Any, Self, overload
 
 from sincpro_framework.common.reads import note_read
+from sincpro_framework.common.units import units_in_play
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.repositories.memory_unit import (
     Key,
@@ -568,7 +569,7 @@ class MemoryRepository(
             repository.get(Invoice, "F-1").total   ->  900, put back and named in the log
 
         1. A unit already in play in this context: the block joins it, nothing more.
-        2. A new unit, set as the one in play.
+        2. A new unit, set as the one in play — here and for any store (`units_in_play`).
         3. The block raises — or what it wrote points at something out of reach of its data
            filters, judged now as a deferred foreign key is —: every record it touched put back
            as it was, its row locks released, the unit let go of, its `after_rollback`
@@ -581,6 +582,7 @@ class MemoryRepository(
             return
         unit = MemoryUnit()
         token = self._units.set(unit)
+        in_any_store = units_in_play.set((*units_in_play.get(), unit))
         try:
             yield self
             DataFilters.refuse_out_of_reach(unit.references, self._found)
@@ -591,6 +593,7 @@ class MemoryRepository(
                     restored(self._stored, key, before)
                     self._last_write[key] = unit.last_write[key]
             self._row_locks.release(unit)
+            units_in_play.reset(in_any_store)
             self._units.reset(token)
             ran(unit.after_rollback, "after_rollback")
             raise
@@ -608,6 +611,7 @@ class MemoryRepository(
                 + ", ".join(f"{kind.__name__} {identity}" for kind, identity in unsaved)
             )
         self._row_locks.release(unit)
+        units_in_play.reset(in_any_store)
         self._units.reset(token)
         ran(unit.after_commit, "after_commit")
 

@@ -60,6 +60,7 @@ from sincpro_framework.auth.server.adapters.resource_server.policy.engines impor
 )
 from sincpro_framework.auth.server.adapters.resource_server.service_tokens import (
     ServiceTokenProvider,
+    SystemCalls,
 )
 from sincpro_framework.auth.server.adapters.resource_server.static_tokens import (
     StaticProvider,
@@ -153,6 +154,7 @@ __all__ = [
     "ServiceTokenProvider",
     "SignatureProvider",
     "StaticProvider",
+    "SystemCalls",
     "TokenRevocation",
 ]
 """Every name loaded with the package; the `[jwt]` extra's are in `_LAZY`, imported on first use."""

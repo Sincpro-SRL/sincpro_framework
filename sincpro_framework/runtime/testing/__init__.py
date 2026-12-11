@@ -32,10 +32,12 @@ from .contracts.auth_provider import AuthProviderContract
 from .contracts.caching_strategies import CodecContract, EvictionContract, FreshnessContract
 from .contracts.exchange_rates import ExchangeRatesContract
 from .contracts.grant_store import GrantStoreContract
+from .contracts.hosted_context import HostedContextContract
 from .contracts.idempotency_records import IdempotencyRecordsContract
 from .contracts.key_value_store import KeyValueStoreContract
 from .contracts.notice_channel import NoticeChannelContract
 from .contracts.object_store import ObjectStoreContract
+from .contracts.queue import QueueContract
 from .contracts.refresh_tokens import RefreshTokensContract
 from .contracts.revocations import RevocationsContract
 from .contracts.session_attributes import SessionAttributesContract
@@ -61,6 +63,7 @@ __all__ = [
     "EvictionContract",
     "ExchangeRatesContract",
     "GrantStoreContract",
+    "HostedContextContract",
     "MembershipsContract",
     "TenantCatalogContract",
     "TenantIsolationContract",
@@ -72,6 +75,7 @@ __all__ = [
     "LayerViolation",
     "ManualClock",
     "ObjectStoreContract",
+    "QueueContract",
     "RecordingProvider",
     "RecordingQueue",
     "RevocationsContract",

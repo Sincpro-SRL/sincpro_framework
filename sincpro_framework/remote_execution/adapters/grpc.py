@@ -7,7 +7,7 @@ Context: one generic method rather than one per DTO, because both ends run the s
 context's name rides as metadata, the message (`sincpro_framework.remote_execution.domain.payload`: the DTO's identity,
 its values, the request context) as a stream of 1 MiB chunks each way, so no gRPC message comes
 near its per-message limit. This module imports gRPC — it is imported only when an address names
-`grpc://`.
+`grpc://` or `grpcs://`.
 """
 
 from collections.abc import Iterator, Mapping
@@ -18,7 +18,7 @@ from sincpro_framework.common.naming import registered_name
 from sincpro_framework.common.transport.grpc import grpc
 from sincpro_framework.observability.tracing.propagation import trace_carrier
 from sincpro_framework.remote_execution.domain import exceptions
-from sincpro_framework.remote_execution.domain.address import HostedAt
+from sincpro_framework.remote_execution.domain.address import HostedAt, Scheme
 from sincpro_framework.remote_execution.domain.failure_codec import FailureCodec
 from sincpro_framework.remote_execution.domain.payload import Payload
 
@@ -82,9 +82,14 @@ class GrpcTransport:
 
     def __init__(self, hosted_at: HostedAt) -> None:
         """The channel opened lazily by gRPC — nothing connects until the first call, so an
-        address that is down fails that call, not the build. Plaintext: TLS is not offered."""
+        address that is down fails that call, not the build. Plaintext for `grpc://`; over TLS
+        for `grpcs://`, the host's certificate verified against the system's roots."""
         self.hosted_at = hosted_at
-        self._channel = grpc.insecure_channel(hosted_at.address)
+        self._channel = (
+            grpc.secure_channel(hosted_at.address, grpc.ssl_channel_credentials())
+            if hosted_at.scheme is Scheme.GRPCS
+            else grpc.insecure_channel(hosted_at.address)
+        )
         self._call = self._channel.stream_stream(PATH)
 
     def execute(self, context: str, dto: Any, request: Mapping[str, Any]) -> Payload:

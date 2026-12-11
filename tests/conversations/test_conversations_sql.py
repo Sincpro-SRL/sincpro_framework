@@ -914,3 +914,40 @@ def test_messages_of_a_context_table_fold_into_the_shared_one_typed_as_their_con
     assert [m.body for m in store.fetch_all(BillingTalk, Criteria()).items] == ["untyped"]
     with database.engine.connect() as connection:
         assert connection.execute(sql("select count(*) from fold_messages")).scalar() == 2
+
+
+def test_redeliver_never_hands_on_a_row_another_replica_holds(repository):
+    """Two replicas walking at once: the rows one claimed (`FOR UPDATE SKIP LOCKED`), the other
+    passes over."""
+    import threading
+    from datetime import timedelta
+
+    if repository.database.engine.dialect.name == "sqlite":
+        pytest.skip("SQLite has no row to hold: its first write locks the whole database")
+    sent: list[str] = []
+
+    class Rabbit:
+        def publish(self, event: Any) -> None:
+            sent.append(event.id)
+
+    lost = Shipped(entity_type="Order", entity_id="o1")
+    repository.save(lost)
+    publishing = PublishOnCommit(Rabbit())
+    claimed, walked = threading.Event(), threading.Event()
+    handed: list[int] = []
+
+    def other_replica() -> None:
+        claimed.wait()
+        handed.append(publishing.redeliver(repository, ShopEvent, older_than=timedelta(0)))
+        walked.set()
+
+    replica = threading.Thread(target=other_replica)
+    replica.start()
+    with repository.context() as unit:
+        unit.search(ShopEvent, for_update=True)
+        claimed.set()
+        walked.wait(5)
+    replica.join()
+
+    assert handed == [0] and sent == []
+    assert publishing.redeliver(repository, ShopEvent, older_than=timedelta(0)) == 1

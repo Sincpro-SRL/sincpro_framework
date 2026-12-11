@@ -27,9 +27,10 @@ from typing import Any
 
 from sincpro_framework import exceptions
 from sincpro_framework.context import context_executions
-from sincpro_framework.ddd.events import DomainEvent
+from sincpro_framework.ddd.events import DeliverableEventMixin, DomainEvent
 from sincpro_framework.event_driven.domain.queue import Queue
 from sincpro_framework.event_driven.services.forwarding import Forwarding
+from sincpro_framework.sincpro_logger import logger
 
 
 class EventPublication:
@@ -41,6 +42,8 @@ class EventPublication:
         each message to a forwarding bound to it: the defaults for `True`, the one given."""
         self.queue = queue
         self.forwarding: Forwarding | None = None
+        self._warned_named_after_class: set[type] = set()
+        """The event classes already warned about, named after their class — each one once."""
         if forwarding is True:
             self.forwarding = Forwarding().bound_to(queue)
         elif isinstance(forwarding, Forwarding):
@@ -48,13 +51,28 @@ class EventPublication:
 
     def _chained(self, message: Any) -> Any:
         """The message as it goes out: a `DomainEvent` as a copy caused by the execution in play
-        and in its flow; anything else as it is.
+        and in its flow; anything else as it is. An event published under its class name is
+        warned about once per class — the mark (`DeliverableEventMixin`) already warns at its
+        definition.
 
             publication._chained(InvoicePaid(…))      ->  InvoicePaid(…, causation_id="<run>")
             publication._chained({"ticket": "T-1"})   ->  {"ticket": "T-1"}
         """
         if not isinstance(message, DomainEvent):
             return message
+        event_class = type(message)
+        if (
+            event_class.name == event_class.__name__
+            and not isinstance(message, DeliverableEventMixin)
+            and event_class not in self._warned_named_after_class
+        ):
+            self._warned_named_after_class.add(event_class)
+            logger.warning(
+                f"{event_class.__name__} is published under its class name: every listener "
+                "that knows an event by that name hears it — another context's event of the "
+                "same class name included, and a rename stops it reaching them. Declare its "
+                'own name (name = "billing.invoice.paid")'
+            )
         return dataclasses.replace(message, **context_executions.chain_for(message))
 
     def _one_answer(self, message: Any, answers: Any) -> Any:
