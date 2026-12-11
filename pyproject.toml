@@ -15,7 +15,11 @@ priority = "supplemental"
 [tool.poetry.dependencies]
 python = "^3.12"
 dependency-injector = "^4.49.1"
-pydantic = "^2.13.5"
+# <2.14: from 2.14 (pydantic#13614) a parametrized generic dataclass skips its own
+# `__get_pydantic_core_schema__`, so `EntityCollection[X]` in a DTO or an entity fails
+# («define `Meta`»). Lifted when pydantic honours the hook again — see
+# tests/ddd/entity/test_entity_collection_in_a_response.py.
+pydantic = ">=2.13.5,<2.14"
 pyyaml = ">=6.0.1"
 sincpro-log = "^1.2.2"
 opentelemetry-api = {version = ">=1.45.1", optional = true}
