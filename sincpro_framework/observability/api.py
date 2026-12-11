@@ -251,9 +251,10 @@ class Observability:
         declares — `answered(response)` and `failed(error)` on what it yields."""
         return metrics.measured(self._bus, dto, handler, layer, who=self)
 
-    def _judged(self, error: BaseException) -> dict[str, str]:
+    def judged(self, error: BaseException) -> dict[str, str]:
         """`sincpro.outcome` — the failure's kind — and `sincpro.fault`, as the metrics carry
-        them, so the span, the log line and GlitchTip say the same."""
+        them, so the span, the log line and GlitchTip say the same — and a span of the caller's
+        own, which records nothing else (a call another service answered)."""
         try:
             judged = metrics.outcome_of(error, self.faulted(error))
             return {OUTCOME: judged[OUTCOME], FAULT: judged[FAULT]}
@@ -269,7 +270,7 @@ class Observability:
         kind: ErrorKind = "instance",
     ) -> None:
         """Report a failure everywhere it belongs: on the span and in GlitchTip."""
-        judged = self._judged(error)
+        judged = self.judged(error)
         span_attributes(span, judged)
         span_error(span, error, None)
         record_error(
@@ -305,13 +306,13 @@ class Observability:
                 "dto": repr(dto),
                 "error_type": type(error).__name__,
                 "sincpro_use_case": registered_name(type(dto), self._bus),
-                "sincpro_outcome": self._judged(error)[OUTCOME],
-                "sincpro_fault": self._judged(error)[FAULT],
+                "sincpro_outcome": self.judged(error)[OUTCOME],
+                "sincpro_fault": self.judged(error)[FAULT],
             }
             return f"{type(dto).__name__} failed: {type(error).__name__}: {error}", fields
         fields = recorded.fields()
-        fields["sincpro_outcome"] = self._judged(error)[OUTCOME]
-        fields["sincpro_fault"] = self._judged(error)[FAULT]
+        fields["sincpro_outcome"] = self.judged(error)[OUTCOME]
+        fields["sincpro_fault"] = self.judged(error)[FAULT]
         if error is not recorded.error:
             fields["raised_as"] = type(error).__name__
         return recorded.summary, fields
@@ -351,7 +352,7 @@ class Observability:
         Context: the handler that raised describes the failure, puts it on its span and
         sends it to GlitchTip. An outer handler the same error crosses adds nothing but its
         span's outcome — every span it crosses takes one, as every run's metric does."""
-        judged = self._judged(error)
+        judged = self.judged(error)
         span_attributes(span, judged)
         self.describe(span, handler, None)
         recorded = failure.remember(

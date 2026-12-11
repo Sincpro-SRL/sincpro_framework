@@ -13,16 +13,27 @@ not cross to another service: that is `AuthProvider.credentials_for`'s job.
 from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Protocol
 
 from sincpro_framework.auth.common.domain.identity import ANONYMOUS, Credentials, Identity
+from sincpro_framework.auth.common.domain.provider import AuthProvider
 from sincpro_framework.context import use_context
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.sincpro_logger import logger
 
 _current: ContextVar[Identity] = ContextVar("sincpro_identity", default=ANONYMOUS)
 
-_access_control: ContextVar[Any] = ContextVar("sincpro_access_control", default=None)
+
+class Guarding(Protocol):
+    """What an outgoing call reads of the `AccessControl` in play: the providers it asks for the
+    credentials it carries — said here, where the access control's own module is not seen."""
+
+    providers: tuple[AuthProvider, ...]
+
+
+_access_control: ContextVar[Guarding | None] = ContextVar(
+    "sincpro_access_control", default=None
+)
 """The `AccessControl` guarding the use case in progress — what an outgoing call asks first for
 the credentials it carries, before any other of the process."""
 
@@ -46,13 +57,13 @@ def acting_tenant(identity: Identity, context: Any = None) -> str | None:
     return values.get(ContextKey.TENANT_ID) or None
 
 
-def current_access_control() -> Any:
+def current_access_control() -> Guarding | None:
     """The `AccessControl` guarding the use case in progress — `None` outside a guarded one."""
     return _access_control.get()
 
 
 @contextmanager
-def as_access_control(access: Any) -> Generator[None, None, None]:
+def as_access_control(access: Guarding) -> Generator[None, None, None]:
     """`access` guards the execution inside the block — what the guard opens around the use case
     it let run, restored on leaving."""
     token = _access_control.set(access)

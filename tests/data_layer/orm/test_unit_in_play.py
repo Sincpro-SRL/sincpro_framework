@@ -4,6 +4,8 @@ several flows validated together, committed together — or none of them."""
 import pytest
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
+from sincpro_framework.common.units import in_a_unit_of_work
+from sincpro_framework.context import ContextThread
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.ddd import exceptions
 
@@ -166,3 +168,22 @@ def test_a_separate_unit_of_work_outlives_the_rollback_around_it(ledger):
             raise RuntimeError("undo")
 
     assert ledger.pluck(Owner, "name") == ["audit"]
+
+
+def test_its_unit_is_in_play_for_what_leaves_the_process_and_only_inside_its_block(ledger):
+    """What sends work to another service asks `in_a_unit_of_work()`: true inside the block,
+    false after it — `after_commit` included — and on a thread handed the context."""
+    seen: dict[str, bool] = {}
+
+    def on_another_thread() -> None:
+        seen["thread"] = in_a_unit_of_work()
+
+    with ledger.context() as unit:
+        seen["block"] = in_a_unit_of_work()
+        unit.after_commit(lambda: seen.setdefault("after_commit", in_a_unit_of_work()))
+        handed = ContextThread(target=on_another_thread)
+        handed.start()
+        handed.join()
+
+    assert seen == {"block": True, "thread": False, "after_commit": False}
+    assert not in_a_unit_of_work()

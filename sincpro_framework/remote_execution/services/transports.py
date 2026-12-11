@@ -52,10 +52,11 @@ def transport_for(hosted_at: HostedAt) -> Transport:
     HTTP one brings auth — a bus that reaches no other service loads neither.
 
         transport_for(HostedAt(Scheme.GRPC, "billing:50051"))       ->  GrpcTransport
+        transport_for(HostedAt(Scheme.GRPCS, "billing:443"))        ->  GrpcTransport, over TLS
         transport_for(HostedAt(Scheme.HTTPS, "billing.internal:443")) ->  HttpTransport
     """
     match hosted_at.scheme:
-        case Scheme.GRPC:
+        case Scheme.GRPC | Scheme.GRPCS:
             from sincpro_framework.remote_execution.adapters.grpc import (
                 GrpcTransport,
             )
