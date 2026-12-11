@@ -102,3 +102,7 @@ from starlette.routing import Mount
 app = Starlette(routes=[Mount("/public", routes=rest.routes(docs_path=None))])
 assert TestClient(app).get("/public/openapi.json").status_code == 200
 ```
+
+## Proposed work
+
+The proposal would align the shape of problem responses between RestGateway and FastApiGateway. When supporting both adapters, verify the response body through each deployed adapter before sharing error parsing code. [Issue #369](https://github.com/Sincpro-SRL/sincpro_framework/issues/369)

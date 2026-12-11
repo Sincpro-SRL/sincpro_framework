@@ -19,6 +19,17 @@ The [context store selection](../core/context.md#store-selection) applies. A ded
 process cannot read the draft. Shared storage lets requests on different replicas resolve the
 same draft when they use the same owner, subject and configuration.
 
+### Two editors update one draft
+
+Suppose two browser tabs read the same draft version. Both submit their changes with that
+version. One write wins. The other caller receives a conflict carrying the current draft.
+The client can show the competing values and ask which edit to keep. Retrying the old
+version cannot apply the losing edit. Expiry matters too: a tab holding a version from
+before expiry cannot overwrite a newly created draft at the same subject key.
+
+Exercise these cases with the [draft concurrency and expiry tests](../../tests/context/test_drafts.py).
+For an edit that also saves an invoice, verify concurrency on the business record separately.
+
 <a id="versioning"></a>
 
 ## Public operations

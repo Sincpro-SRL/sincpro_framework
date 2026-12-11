@@ -35,6 +35,24 @@ Link to focused tests or implementation when describing concurrency, permissions
 transactionality or recovery. Name the adapter and the configuration that establish the
 guarantee.
 
+## Record intent and proposed work
+
+Open each capability with the problem its caller needs to solve. Describe who owns the
+decision, what the caller can observe today and which conditions establish that behavior.
+A reader choosing between drafts and interactions, for example, needs to know whether they
+are saving editable values or participating in a named workflow with several operations.
+
+When a tracked proposal would change that choice, add a short **Proposed work** section
+to the owning page. Name the user-visible change and link to the issue or accepted design.
+Keep schedules, implementation tasks and discussion in the tracker. On delivery, replace
+the proposal with the shipped behavior, its conditions and its verification. If a proposal
+closes without delivery, remove the pointer. A capability with no tracked change can
+express its direction entirely through its current purpose.
+
+Use the installed revision when answering a compatibility question. A service pinned to an
+older release can read that tag's specification at the same path. The current page should
+answer what an engineer building against this revision can rely on.
+
 ## Review and publish
 
 1. Open the chapter at the revision the reader uses. Obtain public names from imports and tests,

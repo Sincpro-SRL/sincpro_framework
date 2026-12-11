@@ -55,3 +55,11 @@ effect.
 [Publication and recovery implementation](../../sincpro_framework/ddd/repositories/publication.py) ·
 [Queue settlement tests](../../tests/entrypoints/adapters/queue/test_queue_settlement.py) ·
 [Brokers](brokers.md) · [Queue surface](../entrypoints/queue.md)
+
+## Recover a missed publication
+
+An operator investigating a backlog can call `PublishOnCommit.redeliver(repository, event_class, older_than=..., limit=...)`. It selects unstamped events older than the cutoff and returns the number handed to the publisher. The count describes publication, not downstream processing. See the [implementation](../../sincpro_framework/ddd/repositories/publication.py) and [publication tests](../../tests/ddd/repositories/test_publish_on_commit.py).
+
+## Proposed work
+
+The proposal would expose inspection and resubmission of stuck publications through the bus. [Issue #211](https://github.com/Sincpro-SRL/sincpro_framework/issues/211)

@@ -147,3 +147,7 @@ assert "cash.viewer@bo" not in grants.catalog("pe").roles
 assert [one.key for one in grants.defined()] == ["billing.reviewer"]   # every tenant's
 assert [one.key for one in grants.defined("bo")] == ["cash.viewer"]   # bo's own
 ```
+
+## Proposed work
+
+The proposal would allow administrators to edit access rules and explain decisions without deploying application code. Use the configuration and checks described above when integrating the current release. [Issue #451](https://github.com/Sincpro-SRL/sincpro_framework/issues/451)

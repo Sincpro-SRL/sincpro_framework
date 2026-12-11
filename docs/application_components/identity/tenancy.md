@@ -29,3 +29,7 @@ state such as drafts and interactions for the same scope.
 
 [Tenancy implementation](../../../sincpro_framework/tenancy/) ·
 [Tenancy tests](../../../tests/tenancy/) · [Repository data policy](../../core/persistence/access.md)
+
+## Proposed work
+
+The current isolation checks above exercise the application and repository policies. The proposal would add a PostgreSQL row-level policy underneath those checks for deployments that use shared tables. [Issue #345](https://github.com/Sincpro-SRL/sincpro_framework/issues/345)

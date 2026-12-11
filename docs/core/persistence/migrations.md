@@ -233,3 +233,7 @@ tenant_migrations.upgrade(tenants=["newco"], status=TenantStatus.PROVISIONING)  
 if __name__ == "__main__":
     raise SystemExit(command_line(migrations, tenants=tenant_migrations))
 ```
+
+## Proposed work
+
+The issue tracks gaps in schema drift detection and generated migration review, including CHECK constraints, defaults and enum changes. When upgrading a populated database, compare the resulting schema and stored values against the expectations of the new release. [Issue #396](https://github.com/Sincpro-SRL/sincpro_framework/issues/396)

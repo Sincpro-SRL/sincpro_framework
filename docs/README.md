@@ -18,16 +18,16 @@ implementations selected at composition time. A built-in application component c
 family of operations. The gateway can then expose the operations the service has chosen to
 publish. Each decision belongs to a different owner.
 
-## Choose a starting point
+## Start from the work you own
 
-| I need to… | Read |
-|---|---|
-| Implement and expose my first operation | [Build a service from one use case](entrypoints/first-service.md) |
-| Understand what the bus does with a call | [Execution lifecycle](core/execution.md) |
-| Store and query business records | [Build a billing repository](core/persistence/guide.md) |
-| Keep working state across requests and replicas | [Invoice draft walkthrough](application_components/drafts.md#request-to-activation) |
-| Diagnose a service behind HTTP, MCP or a broker | [Entrypoints](entrypoints/README.md) and [integration checks](application_components/operate.md) |
-| Change a framework capability and update its documentation | [Maintain an engineering specification](core/documentation.md) |
+| Reader | First task | What you should be able to verify |
+|---|---|---|
+| New framework user | [Build your first service](entrypoints/first-service.md) | Run one price lookup through Python and HTTP, then find its route in OpenAPI. |
+| Domain engineer | [Implement the billing repository](core/persistence/guide.md) and trace [execution](core/execution.md) | Identify the operation that owns a business decision and the transaction that saves it. |
+| Client or agent integrator | [Export the deployed contract](entrypoints/contracts.md#export) or [publish MCP tools](entrypoints/mcp.md) | Find the operation identity, input and binding that the chosen gateway actually exposes. |
+| Service designer | [Choose a stateful component](application_components/README.md#choose-how-work-continues) and [select its store](core/context.md#store-selection) | Explain who owns the state, how long it lives and what a second replica can read. |
+| Deployment engineer | [Check the composed service](application_components/operate.md) and [probe readiness](entrypoints/readiness.md) | Identify which configured dependency a failing check exercises. |
+| Framework maintainer | [Maintain the owning specification](core/documentation.md) | Trace the changed promise to a test, its public entrypoint and the readers affected. |
 
 ## How the layers connect
 
