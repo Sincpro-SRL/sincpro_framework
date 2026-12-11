@@ -1,22 +1,65 @@
 # Application components
 
-Application components package recurring behavior around the core. A component can answer a
-family of DTOs, expose a context-backed facility, or connect a repository or execution process
-to an external provider. Its composition decides what the service enables.
+Application components package behavior that many services need and that no single use case
+should rebuild: record operations, drafts, client-driven workflows, server-run pipelines, events
+and their delivery, identity, coordination across replicas and observability. A component
+answers a family of DTOs, exposes a context-backed facility such as `self.context.drafts()`, or
+connects a repository or a process to an external provider. The composition root decides which
+components a service enables and which store backs each one.
+
+## Where to start
+
+| If you came to... | Read |
+|---|---|
+| Give a model its list, detail, edit and import operations | [Record operations](records.md) |
+| Keep a user's unfinished form between requests | [Drafts](drafts.md) |
+| Let a caller preview a command before it commits | [Preview a command](dry-run.md) |
+| Let several clients drive one shared state across calls | [Interactions](interactions.md) |
+| Run an ordered, resumable sequence of steps on the server | [Pipelines](pipelines.md) |
+| Tell other contexts and systems that something happened | [Domain events and delivery](events.md), then [brokers](brokers.md) |
+| Attach a timeline of messages to a record | [Record conversations](conversations.md) |
+| Decide who is calling and what they may do | [Authentication and authorization](identity/README.md) |
+| Keep one effect when a caller retries | [Cache and idempotency](reliability/cache-idempotency.md) |
+| Stop calling a dependency that keeps failing | [Circuit breakers](reliability/circuit-breaker.md) |
+| Follow a request in traces, logs, errors and metrics | [Observability](observability.md) |
+| Prove a composition before release | [Verify a composed service](operate.md) |
+
+## How components relate to the core
+
+A component never replaces the bus. It registers ordinary operations on a context, reads the
+execution context and stores its state behind a port. The question that decides each choice is
+the same one: who owns the state, how long it lives, and what a second replica reads.
+
+```mermaid
+flowchart LR
+    Caller --> Bus["Bounded context bus"]
+    Bus --> Own["Project's Features"]
+    Bus --> Comp["Component operations: Get, Search, Edit, Interaction methods"]
+    Own --> Facility["Context facilities: drafts, cache, leases, sessions"]
+    Comp --> Facility
+    Facility --> Store["Store chosen by the composition: memory, Redis, SQL, DynamoDB"]
+    Own --> Events["Domain events"]
+    Events --> Delivery["Publisher, queue, broker"]
+```
+
+Choose the consistency and failure behavior before the provider. A local store is a valid choice
+for one process. A component that coordinates replicas shares the backend, partition keys and
+configuration across those replicas. See [store selection](../core/context.md#store-selection)
+and the specific component's guarantees.
+
+## Components by area
 
 | Area | Components and their responsibility |
 |---|---|
-| **Records** | [Record operations](records.md) turns model metadata and repository operations into read, edit and import use cases. [Drafts](drafts.md) stores unfinished form state. [Dry-run commands](dry-run.md) let callers inspect proposed effects. |
+| **Records** | [Record operations](records.md) turns model metadata and repository operations into read, edit and import use cases. [Drafts](drafts.md) stores unfinished form state. [Preview a command](dry-run.md) lets callers inspect proposed effects. |
 | **Long-running work** | [Interactions](interactions.md) lets clients drive scoped, versioned state across calls. [Pipelines](pipelines.md) records ordered server-run steps. |
-| **Identity** | [Authentication and authorization](identity/README.md), [OAuth clients](identity/oauth-client.md), [identity providers](identity/authentication.md), [grants](identity/grants.md), [accounts](identity/accounts.md), [sessions](identity/sessions.md) and [tenancy](identity/tenancy.md). |
+| **Identity** | [Authentication and authorization](identity/README.md), [inbound authentication](identity/authentication.md), [OAuth clients](identity/oauth-client.md), [grants](identity/grants.md), [accounts](identity/accounts.md), [sessions](identity/sessions.md) and [tenancy](identity/tenancy.md). |
 | **Messaging** | [Events](events.md) separates domain facts from delivery. [Brokers](brokers.md) connect publishers and subscribers. [Conversations](conversations.md) composes record activity and messaging. |
 | **Coordination** | [Cache and idempotency](reliability/cache-idempotency.md), [leases](reliability/leases.md), [circuit breakers](reliability/circuit-breaker.md), [rate limits](reliability/rate-limits.md). |
-| **Operational extensions** | [Analytics](analytics.md), [object storage](object-storage.md), [AWS](aws.md), [observability](observability.md), [runtime use cases](runtime-use-cases.md) and [registry](registry.md). |
+| **Observability** | [Observability](observability.md), [execution metrics](metrics.md), [span attributes](span-attributes.md). |
+| **Operational extensions** | [Analytics](analytics.md), [object storage](object-storage.md), [AWS](aws.md), [runtime use cases](runtime-use-cases.md), [registry](registry.md) and [verification](operate.md). |
 
-Choose the consistency and failure behavior before the provider. A local store can be a valid
-choice for one process. A component that coordinates replicas must share the appropriate
-backend, partition keys and configuration across those replicas. See
-[store selection](../core/context.md#store-selection) and the specific component's guarantees.
+<a id="choose-how-work-continues"></a>
 
 ## Choose how work continues
 
@@ -28,4 +71,37 @@ backend, partition keys and configuration across those replicas. See
 | Run a server-owned sequence that can be resumed | [Pipelines](pipelines.md) | Run identity, step state and effects that can be repeated |
 | Tell another system about a committed change | [Events and delivery](events.md) | Persisted fact, publication and duplicate handling |
 
-Use the [integration checks](operate.md) to verify a deployment across the boundaries it composes.
+## Every page in Application components
+
+| Page | Read it when |
+|---|---|
+| [Record operations](records.md) | A model needs standard reads, edits or imports. |
+| [Drafts](drafts.md) | Working values must survive between calls without touching the business record. |
+| [Preview a command](dry-run.md) | A caller must see effects before committing. |
+| [Interactions](interactions.md) | Clients drive a shared state through several operations. |
+| [Pipelines](pipelines.md) | The server owns step order, retries and waiting. |
+| [Domain events and delivery](events.md) | A committed fact must reach other contexts or systems. |
+| [Deliver events over a broker](brokers.md) | Events cross a process through Kafka, RabbitMQ or another broker. |
+| [Record conversations](conversations.md) | A record carries messages, followers and an activity timeline. |
+| [Authentication and authorization](identity/README.md) | Any operation needs an identity or a permission. |
+| [Inbound authentication](identity/authentication.md) | The service accepts JWTs, API keys or service tokens. |
+| [OAuth and outbound credentials](identity/oauth-client.md) | The service calls an API that needs a token. |
+| [Grants, roles and permissions](identity/grants.md) | Permissions are granted through roles. |
+| [Accounts owned by the service](identity/accounts.md) | The service keeps its own users and credentials. |
+| [Sessions](identity/sessions.md) | A client presents an opaque session on later calls. |
+| [Tenancy](identity/tenancy.md) | Records and calls are scoped to a tenant. |
+| [Cache and idempotency](reliability/cache-idempotency.md) | A result is reused or a write must not repeat. |
+| [Circuit breakers](reliability/circuit-breaker.md) | A dependency fails repeatedly. |
+| [Rate limiting](reliability/rate-limits.md) | Callers or a provider quota must be bounded. |
+| [Leases](reliability/leases.md) | Exactly one replica must own a job for a while. |
+| [Observability](observability.md) | You need traces, logs, errors and metrics that correlate. |
+| [Execution metrics](metrics.md) | You choose which aggregates and labels to record. |
+| [Attributes on execution spans](span-attributes.md) | You add values to an execution's span. |
+| [Read models for analysis](analytics.md) | A query is analyzed as frames or exported. |
+| [Object storage](object-storage.md) | File bytes are stored and shared for limited access. |
+| [AWS adapters](aws.md) | The deployment runs on AWS services. |
+| [Load use cases at runtime](runtime-use-cases.md) | Use cases are stored as source and loaded without a redeploy. |
+| [Bounded-context registry](registry.md) | A composition root collects and discovers its contexts. |
+| [Verify a composed service](operate.md) | A composition must be proven before release. |
+
+[Core](../core/README.md) · [Entrypoints](../entrypoints/README.md) · [Documentation home](../README.md)

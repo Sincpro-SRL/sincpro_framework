@@ -78,7 +78,7 @@ from fastapi.testclient import TestClient
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.auth import AccessControl, Identity, Permission
 from sincpro_framework.auth.server import StaticProvider
-from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework import exceptions
 from sincpro_framework.ddd.query import Query
 from sincpro_framework.entrypoints.entrypoint.decorators import rest
@@ -122,7 +122,7 @@ class CommandRemoveInvoice(DataTransferObject):
     invoice_id: str
 
 
-class InvoiceNotFound(ddd_exceptions.DomainError):
+class InvoiceNotFound(DomainError):
     failure_kind = exceptions.FailureKind.NOT_FOUND
 
 
@@ -270,7 +270,7 @@ class Measured(DataTransferObject):
     size_bytes: int
 
 
-class DocumentUnreadable(ddd_exceptions.DomainError):
+class DocumentUnreadable(DomainError):
     failure_kind = exceptions.FailureKind.INVALID
 
 

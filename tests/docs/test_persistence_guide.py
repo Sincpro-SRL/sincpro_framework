@@ -125,6 +125,19 @@ def _failing_line(error: Exception, path: Path) -> int:
         FIRST_SERVICE,
         ROOT / "docs" / "entrypoints" / "mcp.md",
         ROOT / "docs" / "entrypoints" / "grpc.md",
+        ROOT / "docs" / "entrypoints" / "rpc.md",
+        ROOT / "docs" / "entrypoints" / "queue.md",
+        ROOT / "docs" / "entrypoints" / "workers.md",
+        ROOT / "docs" / "entrypoints" / "deployment.md",
+        ROOT / "docs" / "application_components" / "events.md",
+        ROOT / "docs" / "application_components" / "operate.md",
+        ROOT / "docs" / "application_components" / "conversations.md",
+        ROOT / "docs" / "application_components" / "interactions.md",
+        ROOT / "docs" / "application_components" / "records.md",
+        ROOT / "docs" / "entrypoints" / "remote-contexts.md",
+        ROOT / "docs" / "core" / "execution.md",
+        ROOT / "docs" / "core" / "signals.md",
+        ROOT / "docs" / "application_components" / "observability.md",
         CHANGES,
         RESOURCES,
         READINESS,
@@ -136,6 +149,13 @@ def _failing_line(error: Exception, path: Path) -> int:
 def test_every_block_of_a_runnable_page_runs(page, tmp_path, monkeypatch):
     if page == ROOT / "docs" / "entrypoints" / "mcp.md":
         pytest.importorskip("fastmcp")
+    if page in (
+        ROOT / "docs" / "application_components" / "operate.md",
+        ROOT / "docs" / "entrypoints" / "remote-contexts.md",
+    ):
+        pytest.importorskip("grpc")
+    if page == ROOT / "docs" / "entrypoints" / "queue.md":
+        pytest.importorskip("faststream")
     monkeypatch.chdir(tmp_path)
     blocks = PYTHON_BLOCK.findall(page.read_text())
     assert blocks, f"{page.name} has no python blocks"

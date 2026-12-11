@@ -1,6 +1,6 @@
 # Attributes on execution spans
 
-Span attributes describe the work of one execution and help trace a request across nested use cases. Select the values that explain the operation and avoid adding sensitive payload fields.
+Span attributes describe the work of one execution and help trace a request across nested use cases. Each attribute names a value that explains the operation.
 
 ## Which question belongs on a span?
 
