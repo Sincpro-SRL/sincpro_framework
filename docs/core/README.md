@@ -5,6 +5,8 @@ where business decisions belong. The bus delivers typed work to the appropriate 
 handler. Context supplies scoped execution facts. Persistence defines how domain state is
 mapped, queried and committed.
 
+Start with [application architecture](application-architecture.md) to place business rules, adapters, contexts and databases.
+
 ## Read the architecture through one business decision
 
 Imagine a billing service that accepts a request to post an invoice. This is a design

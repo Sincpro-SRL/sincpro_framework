@@ -4,6 +4,8 @@ Sincpro Framework runs typed application operations inside bounded contexts. Bui
 operation locally, then compose it with persistence, authorization, a delivery mechanism and an
 entrypoint as the service needs them.
 
+Start with [application architecture](core/application-architecture.md) to place business rules, adapters, contexts and databases.
+
 ## Read the architecture
 
 | Area | Its question | Start here |
