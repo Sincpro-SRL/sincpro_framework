@@ -521,13 +521,14 @@ def test_invoices_are_filtered_by_a_field_the_other_context_owns_by_asking_it_fo
 
 
 def test_the_module_the_specification_shows_runs_exactly_as_it_is_written(make):
-    """The code of «A module today» is taken from the page and executed, so the page cannot say
-    something the framework does not do."""
+    """Install the documented fiscal module and read its relation through the core model."""
     import re
     from pathlib import Path
 
-    page = (Path(__file__).parents[3] / "docs" / "spec" / "extensibility.md").read_text()
-    section = page.split("## 10. A module today", 1)[1]
+    page = (
+        Path(__file__).parents[3] / "docs" / "core" / "persistence" / "fiscal-extension.md"
+    ).read_text()
+    section = page.split('<a id="installation"></a>', 1)[1]
     code = re.search(r"```python\n(.*?)```", section, re.S)
     assert code is not None
     shown: dict[str, Any] = {}

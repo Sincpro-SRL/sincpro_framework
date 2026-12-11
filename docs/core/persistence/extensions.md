@@ -4,6 +4,9 @@ An extension adds behavior or stored fields to an entity owned elsewhere. Define
 
 Track how installed extensions influence returned types, queryable fields and generated schema. Test a core-only installation, the extended installation and combinations supported by the product. Compatibility belongs to both the core and the consuming module.
 
+See the [fiscal module installation](fiscal-extension.md#installation) for an extension
+that maps a dependent table and registers a relation on the core model.
+
 ## Executable examples
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.
