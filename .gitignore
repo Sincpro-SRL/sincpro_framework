@@ -166,3 +166,4 @@ openwiki/.run.json
 # openwiki regenerates this workflow on every run. Documentation is generated
 # manually with `make docs`, never on CI, so it must never be committed.
 .github/workflows/openwiki-update.yml
+.latest-pydantic/

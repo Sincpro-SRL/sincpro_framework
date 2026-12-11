@@ -25,7 +25,17 @@ import os
 import re
 from collections.abc import Callable
 from types import UnionType
-from typing import Annotated, ClassVar, Literal, TypeVar, Union, get_args, get_origin
+from typing import (
+    Annotated,
+    Any,
+    ClassVar,
+    Literal,
+    TypeVar,
+    Union,
+    cast,
+    get_args,
+    get_origin,
+)
 
 from pydantic import (
     BaseModel,
@@ -89,7 +99,7 @@ class SincproConfig(BaseModel):
         if field_info.metadata:
             annotation = Annotated[tuple([annotation, *field_info.metadata])]
         try:
-            TypeAdapter(annotation).validate_python(value)
+            TypeAdapter(cast(Any, annotation)).validate_python(value)
             return True
         except Exception:
             return False

@@ -414,6 +414,16 @@ repository.save(invoice)
   the cursor a list throws away.
 - A response declares either: `invoices: EntityCollection[Invoice]` holds the page with its
   count and cursor, `invoices: list[Invoice]` its records. On the wire both travel the same.
+- **Why it is not a dataclass.** From pydantic 2.14 (pydantic#13614) a parametrized generic
+  dataclass is built field by field and its own `__get_pydantic_core_schema__` is never asked, so
+  `EntityCollection[X]` in a DTO or an entity was refused («define `Meta`»). As a plain class
+  with the very behaviour of the frozen dataclass it was (constructor, equality, hash, pickling,
+  `copy.replace`), pydantic asks it for its schema on every version.
+  `tests/ddd/entity/test_entity_collection_in_a_response.py` guards it.
+- **Declare it `EntityCollection[X]`.** `list[X]` still reads and saves the same, but a read holds
+  an `EntityCollection` whatever the annotation says, so every answer then warns
+  (`PydanticSerializationUnexpectedValue`) and is written by pydantic's fallback — about 70% slower
+  for a page of records with their lines.
 
 **A part or a reference** is the relation's declaration, not its type: a to-many is a part of its
 root — saved whole with it, its orphans settled — unless declared `owned=False`, a reference to

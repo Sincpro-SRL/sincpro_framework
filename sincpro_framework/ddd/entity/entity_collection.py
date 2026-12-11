@@ -6,13 +6,13 @@ itself. See `docs/persistence/reference.md`.
 """
 
 from collections.abc import Callable, Hashable, Iterable, Iterator
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import FrozenInstanceError, dataclass, fields, is_dataclass
 from functools import partial
 from types import GenericAlias
 from typing import TYPE_CHECKING, Any, get_args, get_origin
 
 from pydantic import GetCoreSchemaHandler
-from pydantic_core import CoreSchema, core_schema
+from pydantic_core import CoreSchema, SchemaSerializer, core_schema
 
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import Evaluation
@@ -180,33 +180,94 @@ class Changes[T]:
         return bool(self.added or self.removed or self.changed)
 
 
-@dataclass(frozen=True, slots=True, repr=False)
+_FIELDS = ("items", "cursor", "count", "dropped", "meta")
+
+
 class EntityCollection[T]:
     """A page of records plus the metadata of where they came from.
 
-    **A dataclass and not a `DataTransferObject`, which is the exception to the house rule and
-    the reason is concrete:** a collection is a sequence — it iterates its records — and
-    pydantic's `BaseModel` already defines `__iter__` to walk its own fields. Overriding it
-    breaks `dict(model)` and every pydantic internal that relies on it.
+    **Neither a `DataTransferObject` nor a `dataclass`, and the reasons are concrete:**
 
-    `Cursor` and `Count` beside it are DTOs, because neither is a sequence.
+    - a collection is a sequence — it iterates its records — and pydantic's `BaseModel` already
+      defines `__iter__` to walk its own fields; overriding it breaks `dict(model)` and every
+      pydantic internal that relies on it;
+    - from pydantic 2.14 (pydantic#13614) a parametrized generic **dataclass** is built field by
+      field and its own `__get_pydantic_core_schema__` is never asked, so `EntityCollection[X]`
+      in a DTO or an entity was refused. A plain class keeps the one schema it declares — read
+      from a list, a collection or a page, written as its page — on every pydantic.
+
+    It behaves as the frozen, slotted dataclass it was: the same constructor, equality, hash,
+    `__match_args__`, `copy.replace` and pickling; assigning a field raises
+    `dataclasses.FrozenInstanceError`. `Cursor` and `Count` beside it are DTOs, because neither
+    is a sequence. It is never stored as such: a read builds it in memory from the rows it
+    found, and a save walks its records.
     """
 
-    items: tuple[T, ...] = ()
-    cursor: str | None = None
+    __slots__ = _FIELDS
+    __match_args__ = _FIELDS
+
+    items: tuple[T, ...]
+    cursor: str | None
     """Where the next page starts. `None` means no next one, or that this is not a page."""
 
-    count: Count | None = None
+    count: Count | None
     """How many exist in total, capped unless somebody asked otherwise. `None` means nobody
     asked, never that there are none."""
 
-    dropped: tuple[Dropped, ...] = ()
+    dropped: tuple[Dropped, ...]
     """Conditions that were asked for and could not be honoured; see `Dropped`."""
 
-    meta: "Meta | None" = None
+    meta: "Meta | None"
     """What the model these records came from looks like — its fields, their types, what may
     be filtered and ordered. The engine read it to answer, so it travels with the answer and
     nobody describes a model twice. `None` on a collection built by hand."""
+
+    def __init__(
+        self,
+        items: "tuple[T, ...] | Iterable[T]" = (),
+        cursor: str | None = None,
+        count: Count | None = None,
+        dropped: tuple[Dropped, ...] = (),
+        meta: "Meta | None" = None,
+    ) -> None:
+        """What the dataclass made: each field kept as it was given."""
+        for name, value in zip(_FIELDS, (items, cursor, count, dropped, meta), strict=True):
+            object.__setattr__(self, name, value)
+
+    def _fields(self) -> tuple[Any, ...]:
+        return tuple(getattr(self, name) for name in _FIELDS)
+
+    def __eq__(self, other: object) -> bool:
+        """Equal to a collection of the very same class holding the same fields — a dataclass's
+        rule: an `EntityCollection` is never equal to a subclass of it, nor to a list."""
+        if other.__class__ is not self.__class__:
+            return NotImplemented
+        return self._fields() == other._fields()  # type: ignore[attr-defined]
+
+    def __hash__(self) -> int:
+        return hash(self._fields())
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise FrozenInstanceError(f"cannot assign to field {name!r}")
+
+    def __delattr__(self, name: str) -> None:
+        raise FrozenInstanceError(f"cannot delete field {name!r}")
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Pickled and copied by its constructor — frozen, it is never filled field by field."""
+        return (type(self), self._fields())
+
+    def with_items(self, items: "Iterable[T]") -> "EntityCollection[T]":
+        """The same page — its cursor, count, dropped conditions and model — holding `items`:
+        what `dataclasses.replace(collection, items=...)` answered when it was a dataclass.
+
+            page.with_items(told(one) for one in page.items)   ->  the page, each record told
+        """
+        return type(self)(tuple(items), self.cursor, self.count, self.dropped, self.meta)
+
+    def __replace__(self, **changes: Any) -> "EntityCollection[T]":
+        """`copy.replace(collection, cursor=None)`: the same collection with those fields."""
+        return type(self)(**{**dict(zip(_FIELDS, self._fields(), strict=True)), **changes})
 
     def __repr__(self) -> str:
         """Context: a summary and never the records — a collection travels as a Feature's
@@ -668,7 +729,7 @@ class EntityCollection[T]:
             draft, a record built in memory) written as the whole collection it is."""
             if not isinstance(value, EntityCollection):
                 value = kind.whole(value or ())
-            return {"items": list(value.items), "count": value.count, "cursor": value.cursor}
+            return page_of(value)
 
         page = core_schema.typed_dict_schema(
             {
@@ -771,3 +832,27 @@ class EntityCollection[T]:
         """
         self._fold("max_by", selector)
         return max(self.items, key=selector) if self.items else None
+
+
+def page_of(collection: EntityCollection[Any]) -> dict[str, Any]:
+    """A collection as the wire writes it: its records, its count and its cursor — what
+    `EntityCollection<T>` holds in @sincpro/client-framework."""
+    return {
+        "items": list(collection.items),
+        "count": collection.count,
+        "cursor": collection.cursor,
+    }
+
+
+EntityCollection.__pydantic_serializer__ = SchemaSerializer(  # type: ignore[attr-defined]
+    core_schema.any_schema(
+        serialization=core_schema.plain_serializer_function_ser_schema(
+            page_of, return_schema=core_schema.any_schema()
+        )
+    )
+)
+"""How pydantic writes a collection held where its type was not declared — a to-many annotated
+`list[X]`, which a read fills with an `EntityCollection` anyway, or a value of type `Any`. Without
+it pydantic refuses an unknown type; as a dataclass it was written field by field, `dropped` and
+`meta` included. Its page now, as a declared `EntityCollection[X]` is (pydantic still warns that
+the annotation said a list)."""

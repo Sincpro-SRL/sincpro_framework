@@ -21,7 +21,7 @@ asks for by serializing with `STORED` in the context.
 
 from collections.abc import Mapping
 from types import UnionType
-from typing import Any, Union, get_args, get_origin
+from typing import Any, Union, cast, get_args, get_origin
 
 from pydantic import (
     GetCoreSchemaHandler,
@@ -131,8 +131,9 @@ class ByTenant[T]:
         stored form for a store. Its JSON schema is one value's: what a client sends and reads.
         """
         held = get_args(source)[0] if get_args(source) else Any
-        one: TypeAdapter[Any] = TypeAdapter(held | None)
-        stored: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, held | None])
+        # A type built at runtime from the declared parameter: no type checker can see it.
+        one: TypeAdapter[Any] = TypeAdapter(cast(Any, held | None))
+        stored: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, cast(Any, held | None)])
 
         def validated(sent: Any, info: ValidationInfo) -> "ByTenant[Any]":
             if isinstance(sent, cls):

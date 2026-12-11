@@ -974,9 +974,7 @@ class EntityReads[T](Feature):
         unreadable = FieldAccess.current().unreadable(entity)
         if unreadable:
             display = model_of(entity).presented.display
-            page = dataclasses.replace(
-                page, items=tuple(told(one, unreadable, display) for one in page.items)
-            )
+            page = page.with_items(told(one, unreadable, display) for one in page.items)
         return response.of(page, criteria)
 
     def preview(self, dto: Any) -> Any:
