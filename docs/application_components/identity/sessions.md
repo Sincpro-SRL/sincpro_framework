@@ -1,8 +1,35 @@
 # Sessions
 
-A session keeps state across calls under a session identifier and namespace. The application establishes what opening and closing a session means. Configure the idle renewal and absolute limit for the caller and security policy.
+Use a session when a client needs to present the same opaque identifier on later calls.
+The application decides which values to keep and checks what the caller may do with them.
+The session facility owns storage, renewal, expiry and removal.
 
-Back the facility with storage shared by every replica that should read the same session. Choose a distinct namespace and lifetime for one-use codes or short-lived coordination, and verify the provider's semantics under retries.
+## What a caller can observe
+
+| Operation | Result and consequence |
+|---|---|
+| `open(values)` | Creates a session with JSON-compatible values and returns its identifier. |
+| `get(id)` | Returns a live session and renews its idle window. Returns `None` for a missing or expired session. A status poll that uses this method counts as activity. |
+| `save(id, values)` | Replaces all values while preserving the identifier and opening time. Returns `None` if the stored value disappeared or changed before replacement. |
+| `take(id)` | Consumes a live session in one operation. Concurrent callers compete for one result. Use this for a one-use code. |
+| `close(id)` | Removes the stored session. Replicas using the same store and namespace observe the removal on subsequent reads. |
+
+By default, a session expires after 30 days of inactivity. To require sign-in again even
+for an active client, configure `at_most`. That limit is measured from opening.
+With an eight-hour idle window and a seven-day absolute limit, a read one hour before
+the seven-day deadline can extend the session only to that deadline.
+
+## Choose the storage boundary
+
+A session key combines the namespace and a hash of the identifier. The key itself
+contains no tenant identifier. When enforcing tenant access, apply the service's
+[tenancy policy](tenancy.md#tenant-access). Use the same shared backing and namespace
+on replicas that serve the same sessions. An unavailable store raises `StoreUnavailable`;
+a missing session on a reachable store returns `None`.
+
+[Session implementation](../../../sincpro_framework/context/services/sessions.py) ·
+[Lifecycle tests](../../../tests/context/test_sessions.py) ·
+[Context store selection](../../core/context.md#store-selection)
 
 ## Executable examples
 
