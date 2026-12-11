@@ -64,3 +64,26 @@ For calls made as the system, `ServiceTokenProvider` defaults to `SystemCalls.ST
 The peer receives no system token. With `SystemCalls.CROSS` the issuer vouches for system
 authority and carries the reason to the peer. Make that choice at the service trust boundary.
 [Hosted-context contract](../../tests/remote_execution/test_hosted_context_contract.py)
+
+## Move Billing out of a modular monolith
+
+Place the remote owner in the caller's framework configuration:
+
+```yaml
+context_map:
+  - context: billing
+    at: grpc://billing-service:50051?timeout=5
+```
+
+In the Billing process, call `billing.serve("0.0.0.0:50051")` at the blocking host
+entrypoint. The plain gRPC address in this example is for a controlled local network.
+On the calling side, invoke the same registered command and response types through
+`billing(command, ResponseType)`. A reference reads the registrations for the contract
+without resolving the remote owner's runtime dependencies locally.
+
+Before switching traffic, subclass `HostedContextContract` and supply `make_context`,
+successful `calls` and expected `refusals`. Run the framework example with
+`pytest -q tests/remote_execution/test_hosted_context_contract.py`. It checks that a
+Billing call returns the same typed result across the boundary, including bytes, and
+that errors survive the trip. An unreachable host introduces a transport failure even
+when the same command succeeds locally.

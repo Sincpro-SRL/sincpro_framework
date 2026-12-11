@@ -21,7 +21,7 @@ timeline. See [events](events.md) and [change notices](../entrypoints/changes.md
 [Conversations implementation](../../sincpro_framework/conversations/) ·
 [Shared message vocabulary](../../sincpro_framework/messages/)
 
-## 2. The use cases
+## Register timeline and message operations
 
 The DTO bases, one Feature. Which classes are read is what the responses name — nothing else is
 declared:
@@ -192,7 +192,7 @@ the root's author, whoever replied, whoever it names — instead of every follow
 `NOTHING` stays told nothing), and the record's summary moves only with the main timeline. A
 reply is never itself a root.
 
-## 4. Event-driven: followers, notifications, channels
+## Deliver updates to followers and channels
 
 Telling people is the subscriber of the messages' events — after the commit (`publish_on_commit`),
 in the same process or a worker —, never part of the write: posting is never slower nor refused

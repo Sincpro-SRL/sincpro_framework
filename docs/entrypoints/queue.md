@@ -49,3 +49,18 @@ Select `InboxCompletion.WITH_THE_RUN` with database idempotency records on the u
 database to commit the joined write and its completion together. A unit requesting
 incompatible options is refused. An external HTTP effect still needs its own retry identity.
 [Queue contract tests](../../tests/event_driven/test_queue_contract.py)
+
+## Bind the consumer
+
+At the service composition root, construct `QueueGateway(broker, [billing])` and call
+`build()` before starting the broker application. On a command handler use
+`@queue.consumes("billing.invoices.issue", producers=("urn:svc:sales",), max_attempts=5)`
+under the bus registration decorator. This binds the channel to one command handler.
+A context registering a handler for a domain event declares that it hears the fact;
+separate consumer groups let several contexts react to the same event.
+
+For a reproducible exercise, run
+`pytest -q tests/entrypoints/adapters/queue/test_queue_settlement.py -k "inbox or redelivered"`.
+Compare a repeated delivery with an inbox to the same scenario without one. Then run
+`pytest -q tests/event_driven/test_queue_contract.py` to compare flow and execution
+identity through an in-process queue and a RabbitMQ test broker.

@@ -29,3 +29,13 @@ really changes and what it should reread on a failure or concurrent update.
 [Exporter implementation](../../sincpro_framework/entrypoints/services/client_contract.py) ·
 [Contract tests](../../tests/entrypoints/test_client_contract.py) ·
 [Domain metamodel](../core/domain.md#metamodel)
+
+## Preserve message identity across a refactor
+
+A class identifies an operation to the Python dispatcher. A deployed client or stored
+delivery sees the published name, binding and schema. An event ID identifies one occurrence;
+an event type names the kind of fact it records. Changing a class, route or event name can
+therefore affect different consumers. Export the contract of the actual gateway and check
+the names used by existing callers, stored messages and subscriptions before deploying a
+rename. For broker delivery, preserve the occurrence ID across attempts.
+[Queue envelope and settlement](queue.md#identify-and-complete-a-delivery)
