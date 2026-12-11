@@ -41,3 +41,26 @@ failures. It does not recover the outcome of an accepted call.
 
 [Hosting and forwarding implementation](../../sincpro_framework/remote_execution/) ·
 [Cross-boundary scope tests](../../tests/context/test_across_boundaries.py)
+
+## Trace and authorize a call to another host
+
+```mermaid
+sequenceDiagram
+    participant C as Calling Feature
+    participant R as Remote bus
+    participant H as Owning host
+    C->>R: Typed operation and context
+    R->>H: Forward request to configured address
+    H-->>R: Response or remote failure
+    R-->>C: Return or raise
+```
+
+Use `grpcs://` for a TLS gRPC address. The forwarding call emits its own span with
+`sincpro.layer="remote"` and `sincpro.hosted_at`. To inspect placement from the composition
+root run `python -m sincpro_framework.entrypoints map my_service.http:everything`, replacing
+the target with your module and exported composition.
+
+For calls made as the system, `ServiceTokenProvider` defaults to `SystemCalls.STAY`.
+The peer receives no system token. With `SystemCalls.CROSS` the issuer vouches for system
+authority and carries the reason to the peer. Make that choice at the service trust boundary.
+[Hosted-context contract](../../tests/remote_execution/test_hosted_context_contract.py)

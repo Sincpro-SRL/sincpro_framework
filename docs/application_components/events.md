@@ -60,6 +60,28 @@ effect.
 
 An operator investigating a backlog can call `PublishOnCommit.redeliver(repository, event_class, older_than=..., limit=...)`. It selects unstamped events older than the cutoff and returns the number handed to the publisher. The count describes publication, not downstream processing. See the [implementation](../../sincpro_framework/ddd/repositories/publication.py) and [publication tests](../../tests/ddd/repositories/test_publish_on_commit.py).
 
+## Coordinate multiple recovery workers
+
+```mermaid
+sequenceDiagram
+    participant DB as Repository
+    participant W as Publication worker
+    participant B as Broker
+    DB->>W: Committed event eligible for handoff
+    W->>B: Publish with stable event identity
+    B-->>W: Accepted
+    W->>DB: Stamp delivery outcome
+```
+
+A failure after acceptance but before the success stamp leaves a duplicate-delivery
+window. The transactional outbox pattern keeps a durable publishing obligation with the
+business write when both use the same transaction. The relay and broker still finish
+separately. On transactional repositories, redelivery requests row locks with skip-locked
+selection; concurrent workers can claim different rows. The worker records `handed_at`
+and skips recent handoffs inside the age window. Set `max_attempts` to park exhausted
+events for investigation. Preserve the event ID when resubmitting.
+[Recovery tests](../../tests/ddd/repositories/test_publish_on_commit.py)
+
 ## Proposed work
 
 The proposal would expose inspection and resubmission of stuck publications through the bus. [Issue #211](https://github.com/Sincpro-SRL/sincpro_framework/issues/211)

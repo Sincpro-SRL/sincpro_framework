@@ -123,6 +123,8 @@ def _failing_line(error: Exception, path: Path) -> int:
         REST,
         FASTAPI,
         FIRST_SERVICE,
+        ROOT / "docs" / "entrypoints" / "mcp.md",
+        ROOT / "docs" / "entrypoints" / "grpc.md",
         CHANGES,
         RESOURCES,
         READINESS,

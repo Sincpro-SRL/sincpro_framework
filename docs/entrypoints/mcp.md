@@ -28,3 +28,55 @@ set of operations with clear results and actionable refusal responses.
 
 [MCP adapter](../../sincpro_framework/entrypoints/adapters/mcp/) ·
 [MCP protocol tests](../../tests/entrypoints/adapters/mcp/) · [Public contracts](contracts.md)
+
+## Publish and invoke one tool
+
+Install the framework's `mcp` extra. Save the following as `invoice_mcp.py`.
+The client connects directly to the same FastMCP server that a stdio host serves.
+
+```python
+import asyncio
+from fastmcp import Client
+from sincpro_framework.entrypoints import McpGateway
+from sincpro_framework.entrypoints.entrypoint.decorators import mcp
+
+from sincpro_framework import DataTransferObject, Feature, UseFramework
+
+billing = UseFramework("billing", log_after_execution=False)
+
+
+class LookupInvoice(DataTransferObject):
+    number: str
+
+
+class InvoiceAnswer(DataTransferObject):
+    number: str
+
+
+@billing.feature(LookupInvoice)
+@mcp()
+class Lookup(Feature):
+    """Read the invoice number supplied by the caller."""
+    def execute(self, dto: LookupInvoice) -> InvoiceAnswer:
+        return InvoiceAnswer(number=dto.number)
+
+
+server = McpGateway([billing]).server()
+
+
+async def verify():
+    async with Client(server) as client:
+        [tool] = await client.list_tools()
+        answer = await client.call_tool(tool.name, {"number": "INV-14"})
+        assert answer.structured_content == {"number": "INV-14"}
+        refused = await client.call_tool(tool.name, {}, raise_on_error=False)
+        assert refused.is_error
+
+
+asyncio.run(verify())
+```
+
+Run `python invoice_mcp.py` to exercise discovery, invocation and invalid input. To serve
+that module over stdio, replace the final verification call with `server.run()` and configure
+the MCP client to launch it with the same interpreter. Declared exposure makes registration
+and publication distinct: another Feature can use this bus without appearing in the tool list.

@@ -14,7 +14,7 @@ when explaining a composition.
 | A context field, scope or propagation rule changes | The context specification, affected composition examples and a test at the scope or process boundary |
 | A facility changes its store or failure policy | The owning facility contract, provider conditions and a failure or recovery example |
 | A Feature changes its public DTO or wire binding | The owning operation documentation, published contract snapshot and an invocation through the affected adapter |
-| A migration changes consumer requirements | The specification at the new revision and the upgrade steps, with affected versions and a way to verify the transition |
+| A migration changes consumer requirements | The supported schema and data assumptions at this revision, with a test that verifies them |
 
 For example, when a draft's storage choice changes, explain **which store is selected**
 under [context store selection](context.md#store-selection). Explain **what happens to the
@@ -61,7 +61,7 @@ answer what an engineer building against this revision can rely on.
    configuration as such. Use a realistic full request or command for portable examples.
 3. Check links and anchors from the documentation home, including links from other capabilities.
    Run `pytest tests/docs` for local links, import paths and executable examples.
-4. Keep upgrade instructions for supported transitions. Git tags retain the older specifications.
+4. Keep one specification of the supported behavior. Git tags retain the older specifications.
 
 The `docs/` tree is maintained with source changes. [OpenWiki](../../openwiki/INSTRUCTIONS.md)
 is an evidence index generated separately with `make docs`. Use it to locate source and tests.

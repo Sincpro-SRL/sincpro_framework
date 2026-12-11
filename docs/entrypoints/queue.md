@@ -26,3 +26,26 @@ contract.
 [Gateway implementation](../../sincpro_framework/entrypoints/entrypoint/queue.py) ·
 [Settlement and inbox tests](../../tests/entrypoints/adapters/queue/test_queue_settlement.py) ·
 [Events and publisher contracts](../application_components/events.md)
+
+## Identify and complete a delivery
+
+CloudEvents binary mode carries event attributes in headers and application data in the
+body. The inbox key includes the binding, producer source and event ID. Reuse the same
+identity for redelivery. An identifier supplied by a producer only has meaning within
+the configured trust boundary. [CloudEvents specification](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md)
+
+```mermaid
+flowchart LR
+    Receive --> Claim
+    Claim -->|completed| Ack
+    Claim -->|busy| Retry
+    Claim -->|won| Run
+    Run --> Complete --> Ack
+```
+
+With `InboxCompletion.AFTER_THE_RUN` (default), completing the inbox entry uses a separate
+commit. If the worker stops after the business commit, a later delivery can run again.
+Select `InboxCompletion.WITH_THE_RUN` with database idempotency records on the use case's
+database to commit the joined write and its completion together. A unit requesting
+incompatible options is refused. An external HTTP effect still needs its own retry identity.
+[Queue contract tests](../../tests/event_driven/test_queue_contract.py)

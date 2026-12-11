@@ -37,3 +37,25 @@ execution observation is a different signal from a persisted domain event.
 [Bus implementation](../../sincpro_framework/bus.py) ·
 [Execution identity tests](../../tests/context/test_executions.py) ·
 [Failure specification](failures.md) · [Entrypoint boundary](../entrypoints/README.md)
+
+## Trace a command through commit
+
+```mermaid
+sequenceDiagram
+    participant G as Gateway
+    participant B as Bus
+    participant F as Feature
+    participant U as Repository unit
+    G->>B: Validated DTO and caller context
+    B->>F: Dispatch in a child execution
+    F->>U: Load, apply the domain decision, save
+    U-->>F: Outermost unit commits or rolls back
+    F-->>B: Return or raise
+    B-->>G: Application outcome
+```
+
+This sequence assumes the Feature opens the outermost unit. If an ApplicationService
+opens it first, the child can return before that unit commits. Use the execution ID to
+identify the child, causation to find its parent and correlation to follow the whole
+request. A retry may keep the same logical business identity while creating a new
+execution. Counting executions alone can overstate completed business operations.
