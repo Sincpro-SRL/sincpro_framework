@@ -10,7 +10,7 @@ answer = billing(CommandIssueInvoice(total=50, pdf=b"%PDF-1.7..."), ResponseIssu
 When the **context map** says `billing` is hosted by another service, that call does not run here:
 the Command goes to that service, runs on its own `billing` bus, and the answer (or the error it
 raised) comes back synchronously. **The caller's code does not change — only configuration.**
-Full depth: `docs/entrypoints/bounded-contexts-across-services.md`.
+Full depth: `docs/entrypoints/remote-contexts.md`.
 
 ```yaml
 # the conf file
@@ -62,7 +62,7 @@ or the same classes rebuilt from it — is its answer, arrives as itself (a `ret
 timedelta` comes back a `timedelta`) and never counts. A project's `CircuitBreaker` counts by its own
 `counts=` (default: every `UNAVAILABLE`, host answers included) —
 `counts=lambda error: getattr(error, "unreached", False)` for the address's rule. Seconds must be finite (`inf`/`nan` → `InvalidAddress`). Its state is stored where the calling context
-stores its leases. Depth: `docs/core/circuit-breaker.md`.
+stores its leases. Depth: `docs/application_components/reliability/circuit-breaker.md`.
 
 On the caller `billing` is a **reference** (`billing.is_reference`): a client with the face of the
 bus — never built, no Feature instantiated, no dependency resolved, nothing emitted (the real bus

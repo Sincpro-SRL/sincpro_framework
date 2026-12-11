@@ -6,7 +6,7 @@
 Walking the tree for every record asks the same questions of the same nodes again and again: which
 kind of node, which field, which operator. A program asks them once, when it is built, and answers
 each record with closures that only read and compare. Measured over 200,000 records: 1.45 µs a
-record walking the tree, 0.54 µs compiled (docs/spec/model.md §8).
+record walking the tree, 0.54 µs compiled (docs/core/domain.md §8).
 
 Context: a program answers exactly as `holds` does — the same `compare`, the same `FromField`, the
 same crossing of a relation — so the parity suite holds both. It never reads a dynamic value: a

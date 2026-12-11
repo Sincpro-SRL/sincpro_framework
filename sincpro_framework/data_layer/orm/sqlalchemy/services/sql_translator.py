@@ -1,7 +1,7 @@
 """Translates a filter and an ordering into SQLAlchemy constructs.
 
 Nothing here plans a query or builds a join — SQLAlchemy does that. Rewriting this one file is
-what a different backend would cost. See `docs/persistence/reference.md`.
+what a different backend would cost. See `docs/core/persistence/README.md`.
 """
 
 from collections.abc import Callable, Sequence

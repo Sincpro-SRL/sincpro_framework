@@ -1,7 +1,7 @@
 # Traces, errors and logs
 
-The long form, in the framework repo: `docs/observability/README.md`,
-`docs/observability/span-attributes.md`, `docs/core/interceptors.md` (error handlers), PRD_03.
+The long form, in the framework repo: `docs/application_components/observability.md`,
+`docs/application_components/span-attributes.md`, `docs/core/interceptors.md` (error handlers), PRD_03.
 
 ## What runs with no extra
 

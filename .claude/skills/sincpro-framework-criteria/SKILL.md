@@ -10,7 +10,7 @@ another bounded context receives one when a relation is resolved through its bus
 hands it to the repository. It is JSON, it is typed (a pydantic DTO), and every part of it is
 optional.
 
-This skill stands alone. The framework repo goes deeper in `docs/persistence/criteria.md`,
+This skill stands alone. The framework repo goes deeper in `docs/core/persistence/criteria.md`,
 `specification.md` and `relations.md` (in the framework repo; not shipped with the package).
 
 ## Context

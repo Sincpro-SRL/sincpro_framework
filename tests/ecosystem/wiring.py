@@ -1,7 +1,7 @@
 """The composition root: the only module that knows all four contexts.
 
 **The same four contexts, wired three ways.** Nothing under `shop/` knows which of these it is
-running under — that is the claim `docs/shapes.md` makes, and this is where it is measured.
+running under — that is the claim `docs/core/persistence/README.md` makes, and this is where it is measured.
 
     monolith()      one database. Every table in it, foreign keys available anywhere.
     paired()        two databases. orders+inventory share one, billing+notifications the other.

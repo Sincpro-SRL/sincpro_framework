@@ -22,7 +22,7 @@ deep docs it names live in the framework repository, not in the package.
   `sincpro_framework.entrypoints.entrypoint.workers`: an entrypoint, not a wire. A loop is `run` and `stop`.
   `CronGateway` is one. `Poll` calls a function every interval; the function is the
   project's (the Commands that claim a row, say). There is no job-queue table. A
-  broker stays `faststream run`. A server stays its gateway. `docs/process/README.md`.
+  broker stays `faststream run`. A server stays its gateway. `docs/entrypoints/workers.md`.
 - **Migrations** answer "in what order do the schema changes of every context and store run, where
   does the whole system stand, and how do I put it back". It runs with the system down, as one
   command. It is not for data backfills (those are Commands on the bus, run as a job), and a
@@ -191,7 +191,7 @@ Run beside a service: `crons = CronProcess(build_crons).start()` at startup, `cr
 shutdown. As a deployment of its own: `CronGateway([cron_payments], runs=...).run()` blocks. The
 cron's name is `<registry>.<Class>` (`cron-payments.ReconcileTransactions`). A cron declaring a
 dependency the registry lacks fails when the gateway is built, not at 02:00. Full detail:
-[references/crons.md](references/crons.md); deep doc in the framework repo: `docs/cron/README.md`,
+[references/crons.md](references/crons.md); deep doc in the framework repo: `docs/entrypoints/cron.md`,
 PRD_08.
 
 ## Migrations — how
@@ -221,7 +221,7 @@ a fresh store, then `check`. A database per tenant: `tenancy.migrations(migratio
 `migrations_of(tenant)` answers that tenant's `Migrations` — and
 `command_line(migrations, tenants=...)` takes `upgrade --every-tenant [--concurrency N]` and
 `status --tenant acme`; a tenant that stops is its own answer, never stops the others. Full detail: [references/migrations.md](references/migrations.md);
-deep doc in the framework repo: `docs/migrations/README.md`, PRD_05.
+deep doc in the framework repo: `docs/core/persistence/migrations.md`, PRD_05.
 
 ## References
 

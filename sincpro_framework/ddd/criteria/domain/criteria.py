@@ -1,7 +1,7 @@
 """What a caller sends: the filter, the ordering, the page.
 
 One object and everything that goes inside it. A filter *is* a criteria — what the interface
-calls a saved reading merges into this. See `docs/persistence/reference.md` and `specification.md`.
+calls a saved reading merges into this. See `docs/core/persistence/criteria.md`.
 
 The filter language is deliberately small: conditions over one aggregate's own fields, combined
 with and/or/not. No joins, no subqueries, no computed expressions — what this cannot say is

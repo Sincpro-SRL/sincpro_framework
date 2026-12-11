@@ -2,7 +2,7 @@
 
 The collection *is* the page: it carries its records plus the cursor and the count. Two rules
 make that safe — a derived collection carries no metadata, and a partial one refuses to fold
-itself. See `docs/persistence/reference.md`.
+itself. See `docs/core/persistence/README.md`.
 """
 
 from collections.abc import Callable, Hashable, Iterable, Iterator

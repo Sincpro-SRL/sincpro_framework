@@ -9,7 +9,7 @@ it, with which partitions/retries/acknowledgements, is the broker's configuratio
 pip install sincpro-framework[faststream] "faststream[kafka]"     # or [rabbit], [redis], [nats]
 ```
 
-Deeper, in the framework repo: `docs/events/brokers.md` and `docs/entrypoints/queue.md`.
+Deeper, in the framework repo: `docs/application_components/brokers.md` and `docs/entrypoints/queue.md`.
 
 ```python
 from faststream.kafka import KafkaBroker              # or RabbitBroker, RedisBroker, NatsBroker

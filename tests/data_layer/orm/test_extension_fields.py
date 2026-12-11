@@ -2,7 +2,7 @@
 written out, shaped as a client asks, created and edited — through the commands of the entity
 that was written before any extension existed.
 
-`docs/spec/extensibility.md` §5. Runs on SQLite and, with `SINCPRO_POSTGRES_URL`, on PostgreSQL.
+`docs/core/persistence/extensions.md` §5. Runs on SQLite and, with `SINCPRO_POSTGRES_URL`, on PostgreSQL.
 """
 
 from dataclasses import dataclass

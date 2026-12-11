@@ -6,7 +6,7 @@ fields, so an impossible page — a cursor AND an offset — cannot be written d
 `Cursor` is the one this engine is built for: a token names the last row seen instead of a
 position, so a row inserted mid-walk changes nothing. `Offset` is what everybody else does,
 retained because somebody eventually integrates against this and counts pages; it costs what
-it costs, and the cost grows with the offset. See `docs/persistence/reference.md`.
+it costs, and the cost grows with the offset. See `docs/core/persistence/README.md`.
 
 **Nothing here knows SQL.** A cursor mints its token and reads it back; what «past that row»
 becomes in a `WHERE` is the adapter's business, and it asks `Pagination.keys_for` for the keys.

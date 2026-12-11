@@ -2,7 +2,7 @@
 
 The core migrates `move(number, total)`. A module migrates `move_delivery` and the column
 `move.zone`. Without a rule, the module's autogenerate would drop the core's columns (it declares
-only its own) and the core's next step would drop `zone`. `docs/spec/extensibility.md` §8.
+only its own) and the core's next step would drop `zone`. `docs/core/persistence/extensions.md` §8.
 """
 
 from pathlib import Path

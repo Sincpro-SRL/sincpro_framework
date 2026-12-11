@@ -137,7 +137,7 @@ class UseFramework(
         - `async_threads` gives the bus threads of its own for the calls its async doors hand
           over — REST, JSON-RPC, MCP, a queue, `get_async_bus()` —, so a slow context waits on
           its own threads and never on the others'. Unset, it shares the process's
-          (`SINCPRO_FRAMEWORK_ASYNC_THREADS`, `docs/core/async-threads.md`). Fewer than one
+          (`SINCPRO_FRAMEWORK_ASYNC_THREADS`, `docs/core/async.md`). Fewer than one
           thread can run nothing: refused with `ProgrammingError`.
 
         1. The settings stored as given, so `fresh()` builds a bus with the same ones.

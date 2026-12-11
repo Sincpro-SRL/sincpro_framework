@@ -228,9 +228,7 @@ with siat.context({"nit_id": nit.id}):                # the caller says which te
 - [references/drafts.md](references/drafts.md) — what a form stores between requests, by user or session, where the context is stored; conflicts; activating with `refuse_stale`
 - [references/stores-and-propagation.md](references/stores-and-propagation.md) — `ContextStore`, codecs, the context shared across services (`bus.store_context_in`, `ContextLevel.GLOBAL`), `root.share`, `inject`/`extract`, the frontend
 
-Deep docs in the framework repo: `docs/core/context-manager.md` (runs as a test),
-`docs/prd/PRD_22_context-component.md`, `docs/prd/PRD_24_shared-context.md`,
-`docs/prd/PRD_21_execution-identity.md`.
+Framework specification and executable examples: `docs/core/context.md`.
 
 ## Related
 

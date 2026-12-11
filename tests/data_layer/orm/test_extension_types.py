@@ -1,6 +1,6 @@
 """What a row is, once other modules have extended its entity: the extension type.
 
-`docs/spec/extensibility.md` §4 says it. Reading an entity answers *downstream*: each row comes back
+`docs/core/persistence/extensions.md` §4 says it. Reading an entity answers *downstream*: each row comes back
 as the most derived extension it has, with that extension's fields, and nobody stores which. These
 tests hold it on SQLite and, with `SINCPRO_POSTGRES_URL`, on PostgreSQL.
 

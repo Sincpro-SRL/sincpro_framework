@@ -1,6 +1,6 @@
 """The slot an extensible entity reserves: light fields with no table and no migration of their own.
 
-`docs/spec/extensibility.md` §3. The core reserves `properties` from its first release; a module
+`docs/core/persistence/extensions.md` §3. The core reserves `properties` from its first release; a module
 maps a key of it as a field, and the field is filtered, grouped and written out like a column.
 """
 

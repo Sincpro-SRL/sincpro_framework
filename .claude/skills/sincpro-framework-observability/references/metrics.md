@@ -1,6 +1,6 @@
 # Metrics
 
-The long form, in the framework repo: `docs/observability/metrics.md`.
+The long form, in the framework repo: `docs/application_components/metrics.md`.
 
 ## By itself
 

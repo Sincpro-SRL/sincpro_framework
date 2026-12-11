@@ -1,6 +1,6 @@
 # Migrations
 
-Deep doc in the framework repo: `docs/migrations/README.md`, PRD_05 (every block there runs as a
+Deep doc in the framework repo: `docs/core/persistence/migrations.md`, PRD_05 (every block there runs as a
 test). This page stands alone.
 
 `sincpro_framework.data_layer.migrations` orchestrates the chains of every context and store into one timeline.

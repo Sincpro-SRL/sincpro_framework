@@ -1,6 +1,6 @@
 # Crons
 
-Deep doc in the framework repo: `docs/cron/README.md`, PRD_08 (every block there runs as a test).
+Deep doc in the framework repo: `docs/entrypoints/cron.md`, PRD_08 (every block there runs as a test).
 This page stands alone.
 
 A cron is a **caller** of use cases, not a use case: a class in a registry of its own per bounded
@@ -87,7 +87,7 @@ CronGateway([cron_payments, cron_billing], runs=shared_runs).run()   # blocks on
 ```
 
 The same gateway is a loop. A deployment that also polls a table hosts it in
-`Process` (`sincpro_framework.entrypoints.entrypoint.workers`, `docs/process/README.md`):
+`Process` (`sincpro_framework.entrypoints.entrypoint.workers`, `docs/entrypoints/workers.md`):
 
 ```python
 from sincpro_framework.entrypoints.entrypoint.workers import Poll, Process

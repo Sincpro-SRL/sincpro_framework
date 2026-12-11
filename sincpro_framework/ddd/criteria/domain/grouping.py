@@ -434,7 +434,7 @@ class Grouping(Strict):
         **This is what keeps two currencies out of one sum.** A `Money` is an amount with its
         currency, held as one value; its type folds nothing, so `sum` over it is refused instead
         of adding bolivianos to dollars. A total in money is summed over a column that holds the
-        amount of one currency (docs/ddd/money-storage.md).
+        amount of one currency (docs/core/money.md).
         """
         for measure in self.measures.values():
             if measure.field not in folds:

@@ -1,7 +1,7 @@
 """One flat record of several entities: `Consolidated(Move, MoveDelivery, MoveFiscal)`.
 
 Two extensions of the same entity are siblings: they cannot be one class by inheritance, and a
-module that knows both can still read and write them as one. `docs/spec/extensibility.md` §5.
+module that knows both can still read and write them as one. `docs/core/persistence/extensions.md` §5.
 """
 
 from dataclasses import dataclass

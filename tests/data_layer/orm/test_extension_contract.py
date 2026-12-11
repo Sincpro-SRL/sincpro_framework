@@ -1,6 +1,6 @@
 """What a module says it needs from the core, checked where the module is mapped.
 
-`docs/spec/extensibility.md` §8: the core publishes a contract version on an entity, a module
+`docs/core/persistence/extensions.md` §8: the core publishes a contract version on an entity, a module
 declares the one it was written against and the fields it reads, and the application does not
 start when they no longer hold. A relation an extension installs also says its own cardinality.
 """

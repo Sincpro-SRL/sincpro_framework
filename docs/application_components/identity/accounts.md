@@ -1,0 +1,198 @@
+# Accounts owned by the service
+
+Choose this surface when the application keeps its own account records and issues or manages its own credentials. The host composes the required stores and providers and exposes the lifecycle operations it owns.
+
+Account enablement, credential expiry, refresh, session termination and revocation are separate state transitions. Verify persistence and revocation behavior across replicas before depending on a local example for a deployment.
+
+## Executable examples
+
+Run these blocks in order in one Python module. The documentation tests execute this sequence.
+
+### Passwords
+
+```python
+from sincpro_framework.auth.accounts import HashScheme, PasswordHasher, ScryptCost
+
+hasher = PasswordHasher(scheme=HashScheme.SCRYPT, scrypt=ScryptCost(ln=12))   # ln=15 in production
+stored = hasher.hash("correct horse battery")
+assert stored.startswith("$scrypt$ln=12,r=8,p=1$")
+assert hasher.verify(stored, "correct horse battery")
+assert not hasher.verify(None, "correct horse battery")    # a username nobody holds: as slow, False
+assert PasswordHasher(scheme=HashScheme.SCRYPT).needs_rehash(stored)      # the cost rose: rehash on login
+```
+
+### Locking guessed accounts
+
+```python
+from datetime import timedelta
+
+from sincpro_framework.auth import Unauthenticated
+from sincpro_framework.auth.accounts import LoginAttempts
+from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.rate_limiter import RateLimited
+
+attempts = LoginAttempts(InMemoryKeyValue(), max_failures=3, lock_ttl=timedelta(minutes=15))
+for _ in range(3):
+    try:
+        with attempts.attempt("ana@colegio.bo"):            # its turn: one attempt at a time
+            raise Unauthenticated("wrong username or password")
+    except Unauthenticated:
+        pass
+try:
+    with attempts.attempt("ana@colegio.bo"):
+        pass                                                # never runs: the account is locked
+except RateLimited as locked:
+    assert locked.retry_after <= timedelta(minutes=15)      # 429 with Retry-After, on every wire
+assert attempts.locked_for("ana@colegio.bo") is not None    # what a screen shows
+assert attempts.unlock("ana@colegio.bo")                    # an admin lifts it: AccountUnlocked
+assert attempts.locked_for("ana@colegio.bo") is None        # and the count starts over
+assert not attempts.unlock("ana@colegio.bo")                # nothing locked, nothing published
+```
+
+### A login use case
+
+```python
+from dataclasses import dataclass
+
+from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework.auth import AccessControl, Identity, Permission, Unauthenticated
+
+
+@dataclass
+class Account:                      # the project's own entity, in its own table
+    username: str
+    password_hash: str
+    active: bool = True
+
+
+class MembersPermission(Permission):
+    PAY_DUES = "members.dues.pay"
+
+
+accounts = {"MFAQ0123": Account("MFAQ0123", hasher.hash("clave segura 123"))}
+members_auth = AccessControl[MembersPermission]()
+members = UseFramework("members-login", log_after_execution=False)
+
+
+class CommandSignIn(DataTransferObject):
+    username: str
+    password: str
+
+
+class SignedIn(DataTransferObject):
+    subject: str
+
+
+@members.feature(CommandSignIn)
+class SignIn(Feature):                                              # declares nothing: open
+    def execute(self, dto: CommandSignIn) -> SignedIn:
+        with attempts.attempt(dto.username):                        # locked: refused, no hash
+            account = accounts.get(dto.username)
+            good = hasher.verify(account.password_hash if account else None, dto.password)
+            if not good or account is None or not account.active:
+                raise Unauthenticated("wrong username or password")  # one answer, whatever failed
+        if hasher.needs_rehash(account.password_hash):
+            account.password_hash = hasher.hash(dto.password)
+        return SignedIn(subject=f"user:{account.username}")
+
+
+members_auth.on(members)
+assert members(CommandSignIn(username="MFAQ0123", password="clave segura 123"), SignedIn).subject == "user:MFAQ0123"
+```
+
+### Issuing tokens
+
+```python
+from sincpro_framework.auth import AccessControl, Assurance, Credentials, InMemoryRevocations
+from sincpro_framework.auth.accounts import InMemoryRefreshTokens, SigningKeys, TokenIssuer
+from sincpro_framework.auth.server import JwtProvider
+
+sessions = TokenIssuer(
+    "https://colegio.bo",
+    audience="colegio",
+    keys=SigningKeys.hmac({"2026-09": "a token secret of thirty-two bytes!"}),   # a Secret
+    refresh_tokens=InMemoryRefreshTokens(),   # KeyValueRefreshTokens() / DatabaseRefreshTokens
+    revocations=InMemoryRevocations(),        # KeyValueRevocations()
+)
+tokens = sessions.issue(Identity.user("user:MFAQ0123", tenant="cauor"),
+                        assurance=Assurance(methods=frozenset({"pwd"})))
+answer = tokens.answer()                      # what the sign-in use case returns
+assert set(answer) == {"access_token", "token_type", "expires_in", "refresh_token"}
+
+session_auth = AccessControl[MembersPermission](providers=[JwtProvider.for_token_issuer(sessions)])
+caller = Credentials(transport="http", headers={"authorization": f"Bearer {answer['access_token']}"})
+assert session_auth.authenticate(caller).subject == "user:MFAQ0123"
+
+renewed = sessions.refresh(answer["refresh_token"])          # the old refresh token is spent
+sessions.revoke(renewed.access_token.get_secret_value())      # a logout: at once
+try:
+    session_auth.authenticate(Credentials(transport="http", headers={
+        "authorization": f"Bearer {renewed.access_token.get_secret_value()}"}))
+except Unauthenticated as refused:
+    assert refused.reason == "session revoked"
+```
+
+### Links that work once, and a second factor
+
+```python
+from sincpro_framework.auth.accounts import OneTimeTokens, Totp
+
+links = OneTimeTokens(InMemoryKeyValue())                  # the context's store in production
+reset = links.issue("password-reset", "user:MFAQ0123", ttl=timedelta(minutes=30))
+# … emailed as https://colegio.bo/restablecer?token=<reset> …
+assert links.redeem("password-reset", reset).subject == "user:MFAQ0123"
+
+totp = Totp(issuer="CAUOR", store=InMemoryKeyValue())     # the context's store in production
+secret = totp.new_secret()                                 # stored encrypted with the account
+uri = totp.provisioning_uri(secret, "MFAQ0123")            # the QR code the app scans
+assert totp.verify(secret, totp.current_code(secret), "user:MFAQ0123")
+assert not totp.verify(secret, totp.current_code(secret), "user:MFAQ0123")   # once only
+```
+
+### HTTP Basic: service accounts
+
+```python
+import base64
+
+from sincpro_framework.auth import Credentials
+from sincpro_framework.auth.accounts import BasicProvider, HashedCredentials
+
+service_accounts = HashedCredentials(
+    {"reports": (hasher.hash("reports secret"), Identity.service("reports"))}, hasher
+)
+basic = BasicProvider(service_accounts, attempts=LoginAttempts(InMemoryKeyValue()))
+pair = base64.b64encode(b"reports:reports secret").decode()
+assert basic.authenticate(
+    Credentials(transport="http", headers={"authorization": f"Basic {pair}"})
+).subject == "service:reports"
+```
+
+### On the project's database
+
+```python
+from sqlalchemy import MetaData
+
+from sincpro_framework.auth import KeyValueRevocations
+from sincpro_framework.data_layer.orm import (
+    Database,
+    DatabaseKeyValue,
+    DatabaseRefreshTokens,
+    template_table,
+)
+
+auth_metadata = MetaData()
+key_values = template_table.key_value_table("auth_key_value", auth_metadata)
+refresh_table = template_table.refresh_token_table("refresh_token", auth_metadata)
+database = Database("sqlite://")
+auth_metadata.create_all(database.engine)          # a real project runs its migrations
+
+on_database = TokenIssuer(
+    "https://colegio.bo",
+    audience="colegio",
+    keys=SigningKeys.hmac({"2026-09": "a token secret of thirty-two bytes!"}),
+    refresh_tokens=DatabaseRefreshTokens(database, refresh_table),
+    revocations=KeyValueRevocations(DatabaseKeyValue(database, key_values)),
+)
+assert on_database.issue(Identity.user("user:MFAQ0123")).refresh_token is not None
+assert DatabaseKeyValue(database, key_values).sweep_expired() == 0   # what a cron runs
+```

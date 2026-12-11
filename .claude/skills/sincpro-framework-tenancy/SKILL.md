@@ -80,7 +80,7 @@ they read `security.credentials` (every wire). A tenant's configuration:
 down the hierarchy. Every tenant at once: `@tenancy.each_tenant(concurrency=8)` — each tenant
 commits on its own, so never inside a unit of work that holds the rows they write.
 
-Recipes (`docs/tenancy/README.md#recipes`): a cron per company (`@tenancy.each_tenant` on the use
+Recipes (`docs/application_components/identity/tenancy.md#recipes`): a cron per company (`@tenancy.each_tenant` on the use
 case the cron calls once); an event with its company (`tenant_id` on the event; a queue of the
 system's own services: `QueueOptions(trust_context=True)` for messages nobody signed, else a
 message with no user is refused — a signed one is always judged by its identity); numbers per company (`DatabaseNumbering(..., owned_by=[ContextKey.TENANT_ID])`); files
@@ -157,4 +157,4 @@ with `tenants=` and `--every-tenant`) — one tenant that stops never stops the 
 
 ## Read
 
-`docs/tenancy/README.md` (the component), `docs/persistence/data-filters.md` (the mechanism).
+`docs/application_components/identity/tenancy.md` (the component), `docs/core/persistence/access.md` (the mechanism).

@@ -4,7 +4,7 @@ An aggregate reaches another by naming it in a `Criteria` `specification`. Resol
 **one call per relation per page**, never per row — and a relation you did not ask for raises rather
 than lazily loading.
 
-In the framework repo, `docs/persistence/relations.md` and `tests/data_layer/orm/every_kind_models.py` (every
+In the framework repo, `docs/core/persistence/guide.md` and `tests/data_layer/orm/every_kind_models.py` (every
 kind at once) go deeper; this page is enough to use them.
 
 ## The kinds

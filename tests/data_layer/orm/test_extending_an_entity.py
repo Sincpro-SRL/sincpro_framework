@@ -1,6 +1,6 @@
 """Extending an entity you do not own, and what happens when its owner releases a new version.
 
-`docs/spec/extensibility.md` says what an extension may do and what a release of the core may not
+`docs/core/persistence/extensions.md` says what an extension may do and what a release of the core may not
 break. Every claim there that is marked as working is held here, on SQLite and, when
 `SINCPRO_POSTGRES_URL` is set, on PostgreSQL.
 
