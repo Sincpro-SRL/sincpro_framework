@@ -4,6 +4,27 @@ A cache reuses data within a freshness policy. Idempotency prevents an operation
 
 Scope keys by the operation and the business identity or caller needed to avoid collisions. Choose TTL and invalidation deliberately. For writes that must remember their result atomically, examine the transaction-backed records option and the actual repository unit of work.
 
+## What happens when the response disappears after commit?
+
+Consider a payment request whose database transaction succeeds just before the connection
+closes. The client sees a timeout. It cannot tell whether sending the request again will
+create a second payment. A cache of successful responses leaves a vulnerable interval if
+the payment commits before the response is cached.
+
+For a database-backed write, the transaction-backed records implementation lets the write
+and its replayable answer commit together. A retry with the same identity can recover the
+answer. If completing the answer fails inside the unit, the write rolls back. A duplicate
+arriving while the first attempt still holds the claim can be refused. Pick a retention
+period that covers the client's retry window: once the answer expires, the caller cannot
+rely on replay. An external payment processor has its own commit boundary; transmitting
+the same logical payment requires the recovery contract of that processor as well.
+
+Contrast a cached exchange rate. Losing that entry costs another lookup. Losing the only
+record of whether a payment ran changes what the caller can safely do next. That difference
+determines which mechanism belongs in the use case.
+
+[Transaction-backed idempotency tests](../../../tests/data_layer/orm/test_idempotency_records.py)
+
 ## Executable examples
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.

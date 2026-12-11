@@ -27,6 +27,37 @@ test for operations such as allocating a receipt or closing a posting period.
 [SQLAlchemy unit of work](../../../sincpro_framework/data_layer/orm/sqlalchemy/services/workflows/unit_of_work.py) ·
 [Transaction tests](../../../tests/data_layer/orm/)
 
+## Why editing one invoice line can conflict with editing another
+
+Suppose an invoice has a limit of 100 and its lines currently total 80. Two callers load
+the same invoice. Each adds 15 to a different line. Each computes a valid total of 95.
+If the database checked only the two edited rows, both writes could succeed and the total
+would become 110. The invariant belongs to the invoice as a whole.
+
+In the SQLAlchemy adapter, saving a root with changed owned parts also checks and advances
+the root version. The second writer can receive `StaleAggregate` even when the two callers
+touched different lines. Reload the root and evaluate the business decision again. Saving
+a child directly checks that child's write; operations that enforce an invoice-wide rule
+must go through the invoice. A larger aggregate therefore has a real operational cost:
+more edits can contend for the same version.
+
+## What removing a child from a collection means
+
+Removing an invoice line from an edited invoice expresses a decision about that line.
+An invoice line absent from a filtered read conveys much less: the query may simply have
+excluded it. Treating every missing row as a deletion would let editing a partial view
+destroy data the editor never saw.
+
+For owned relations the adapter tracks what was read and plans the cascade before flushing.
+The default orphan policy refuses a removal that needs an explicit decision.
+Declare `Orphans.DELETE` for a part that should cease to exist or `Orphans.DETACH`
+when the child can survive without the parent and the mapping allows that. A reference
+to an independently managed aggregate can declare `owned=False`. Check both replacement
+of the collection and removal of the root when choosing a policy.
+
+[Cascade implementation](../../../sincpro_framework/data_layer/orm/sqlalchemy/services/cascade.py) ·
+[Cascade and aggregate version tests](../../../tests/data_layer/orm/test_cascade.py)
+
 ## Executable examples
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.
