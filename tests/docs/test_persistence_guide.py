@@ -134,6 +134,8 @@ def _failing_line(error: Exception, path: Path) -> int:
     ids=lambda page: page.parent.name + "/" + page.name,
 )
 def test_every_block_of_a_runnable_page_runs(page, tmp_path, monkeypatch):
+    if page == ROOT / "docs" / "entrypoints" / "mcp.md":
+        pytest.importorskip("fastmcp")
     monkeypatch.chdir(tmp_path)
     blocks = PYTHON_BLOCK.findall(page.read_text())
     assert blocks, f"{page.name} has no python blocks"
