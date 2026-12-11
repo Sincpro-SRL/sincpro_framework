@@ -108,10 +108,21 @@ and `host.stop()` after.
    filters nothing; what goes in the context is the project's call. The caller's process, global
    and bounded context's level stay: the host reads its own.
 9. **Bounded in time** — each call has a deadline (address's `timeout`, default 30 s).
+10. **Traced on both sides** — the caller opens its own span (layer `remote`, attribute
+    `sincpro.hosted_at`), parent of the host's, judged by the outcome: a domain error is not a fault.
+11. **Said when it cannot join** — a remote call made inside a local unit of work logs once per DTO
+    that its write is not part of the local transaction.
+12. **System calls stay home unless the project says so** — `as_system(reason)` reaches the host only
+    with `ServiceTokenProvider(..., system=SystemCalls.CROSS)` (`sincpro_framework.auth.server`);
+    the default `SystemCalls.STAY` warns once.
+
+Prove the context answers the same locally and remotely with `HostedContextContract`
+(`sincpro_framework.runtime.testing`); see where each operation runs with
+`python -m sincpro_framework.entrypoints map module:targets` (`runs`: `here` or `hosted at …`).
 
 ## Transports
 
-| | gRPC `grpc://` | HTTP `http://`, `https://` |
+| | gRPC `grpc://`, `grpcs://` (TLS on the caller's channel) | HTTP `http://`, `https://` |
 |---|---|---|
 | host | `serve(...)` — own port | `open_host_routes(...)` on the ASGI app |
 | wire | `/sincpro.Contexts/Execute`, streaming 1 MiB chunks | `POST /sincpro/contexts/execute` |
@@ -141,4 +152,5 @@ again or undoing it.
   and what goes in the context are the project's.
 
 Python on both ends; another language uses the gateway's `Struct` methods and `.proto` export.
-Values only — anything outside the allow-list raises `CannotTravel`.
+Values only: a DTO field JSON cannot write fails the call with pydantic's serialization error;
+a context value JSON cannot write (a lock, a connection) stays in the caller and is logged.

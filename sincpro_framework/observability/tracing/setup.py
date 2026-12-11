@@ -1,8 +1,8 @@
 """Bring OpenTelemetry up for one bus. Never raises. Never replaces the host's provider.
 
-Each bus gets its own TracerProvider so its spans carry its own ``service.name``
-(``artifact:version:bus``) even when the host application — Odoo, FastAPI, Celery —
-already registered a global provider of its own.
+Each bus gets its own TracerProvider so its spans carry its own ``service.name`` (the
+artifact, stable across releases; the bus only when no artifact resolves) even when the host
+application — Odoo, FastAPI, Celery — already registered a global provider of its own.
 """
 
 from typing import Any

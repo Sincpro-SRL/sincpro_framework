@@ -358,20 +358,16 @@ rest = _Rest()
 route its DTO declares wins over its handler's."""
 
 
-def rpc[T: type](
-    name: str | None = None, notification: bool = False, deprecated: Deprecated = None
-) -> Callable[[T], T]:
+def rpc[T: type](name: str | None = None, deprecated: Deprecated = None) -> Callable[[T], T]:
     """A JSON-RPC method — `name` derived (`billing.issue_invoice`) when not given.
 
         @rpc()                                    # billing.issue_invoice
         @rpc("billing.invoices.issue")
-        @rpc(notification=True)                   # answers nothing to the caller
 
-    A name starting with `rpc.` is refused — the specification reserves it.
+    A name starting with `rpc.` is refused — the specification reserves it. Whether a call is
+    answered is the caller's: a request without `id` is a notification (JSON-RPC 2.0 §4.1).
     """
-    binding = _declared_only(
-        RpcBinding, name=name, notification=notification, deprecated=_deprecation(deprecated)
-    )
+    binding = _declared_only(RpcBinding, name=name, deprecated=_deprecation(deprecated))
 
     return _declaring(binding)
 

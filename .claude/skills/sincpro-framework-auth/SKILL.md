@@ -42,7 +42,8 @@ names its door: `auth.server` verifies what arrives, `auth.client` presents what
 | `AuthProvider` | the one contract: `authenticate` (+ optional `has_permission`, `scope`, …) | port | same |
 | `StaticProvider` | fixed bearer tokens → identities (tests, local) | adapter | `sincpro_framework.auth.server` |
 | `ApiKeyProvider` / `ApiKeyStore` / `InMemoryApiKeys` / `ApiKey` | keys stored by SHA-256; store is the port | adapter / port / adapter / DTO | `sincpro_framework.auth.server` |
-| `ServiceTokenProvider` | service-to-service HS256 JWT, stdlib only, header `x-sp-service-token` | adapter | `sincpro_framework.auth.server` |
+| `ServiceTokenProvider` | service-to-service HS256 JWT, stdlib only, header `x-sp-service-token`; `system=SystemCalls.CROSS` lets `as_system` cross to the peer | adapter | `sincpro_framework.auth.server` |
+| `SystemCalls` | `STAY` (default: a system call never leaves the process, warned once) or `CROSS` | StrEnum | `sincpro_framework.auth.server` |
 | `RolePermissions` | roles → permissions, with implied roles | adapter (helper) | `sincpro_framework.auth.grants` |
 | `AccessControl[P]` | holds providers + declarations, decides, `on(bus)` wires the guard; `AccessControl.of(bus)` the one guarding a bus | registry | same |
 | `@auth.requires(...)` / `@auth.authenticated` | restrict a Feature, ApplicationService or Hook — undeclared is open | decorator | methods of `AccessControl` |

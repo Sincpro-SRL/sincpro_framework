@@ -13,6 +13,23 @@ operations form one unit of work.
 | Extensibility | [External entity extensions](extensions.md) and [a working extension](extension-example.md) |
 | Production change | [Migrations](migrations.md), [event publication](../../application_components/events.md) |
 
+## The patterns, and why these
+
+Persistence follows three patterns from Fowler's
+[Patterns of Enterprise Application Architecture](https://martinfowler.com/eaaCatalog/):
+
+| Pattern | In the framework | Why |
+|---|---|---|
+| [Repository](https://martinfowler.com/eaaCatalog/repository.html) | `IRepository`, `MemoryRepository`, the SQLAlchemy `Repository` | A Feature asks for aggregates by `Criteria`; it never writes SQL, and the same Feature runs on memory in tests |
+| [Data Mapper](https://martinfowler.com/eaaCatalog/dataMapper.html) | `map_aggregates(registry, {Invoice: invoice_table})` | Entities stay plain dataclasses with no database import; mapping lives beside the tables |
+| [Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html) | `with repository.context():` | One commit per business operation; nested use cases on the same database join it |
+
+The common alternative is **Active Record** (Django models, Rails, Odoo's ORM), where the
+entity saves itself. It is quicker to start with, but it ties every domain rule to a database
+session and to one ORM. The framework chooses Data Mapper so that a domain rule is tested without
+a database, an aggregate is persisted to SQL or to memory by the same contract, and an entity
+another module extends stays one class with one table ([extensions](extensions.md)).
+
 Memory repositories are useful for rules and selected persistence tests. Validate SQL
 translation, version conflicts, constraints and lock behavior against the deployed database
 engine. A test against a memory adapter cannot establish a SQL execution plan or guarantee

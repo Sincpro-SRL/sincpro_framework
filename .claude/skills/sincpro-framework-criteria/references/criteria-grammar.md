@@ -63,7 +63,7 @@ It is a Python helper: the JSON `order` is always the list form. `Condition.valu
 | `bool` | `=` |
 | `uuid.UUID` | `=` `!=` `in` `not in` |
 | `list[str]` | `contains` `not contains` `=` `!=` |
-| `Translated` (`TranslatedText` column) | `like` (across every language) |
+| `MultiLanguage` (`TranslatedText` column) | `like` (across every language) |
 | any `… \| None` field | `is null` as well |
 | embedded, many2one, one2many, many2many | none: filter by the key (`author_id`), a scalar |
 
