@@ -5,17 +5,18 @@ completed is acknowledged without running again (PRD_15 §5.2).
 
 Context: the same port `@idempotency.once` stands on (`IdempotencyRecords`), at another stage and
 keyed by something else — the inbox keys the *delivery* in the wire, `once` keys the *business
-request* in the bus. The delivery is marked done on the thread that runs the bus, inside the
-records' unit of work: `DatabaseIdempotencyRecords` on the use case's own database make the write
-and the mark one commit — exactly once within that database. Over `KeyValueRecords` a replica
-that dies after the use case and before the mark runs the message again once the claim expires
-(best effort).
+request* in the bus. The delivery is marked done on the thread that runs the bus, after the run
+(`InboxCompletion.AFTER_THE_RUN`) — a replica that dies between the two runs the message again
+once the claim expires, best effort — or inside the records' unit of work
+(`InboxCompletion.WITH_THE_RUN`): `DatabaseIdempotencyRecords` on the use case's own database
+make the write and the mark one commit, exactly once within that database.
 """
 
 import asyncio
 import hashlib
+import threading
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import timedelta
 from enum import StrEnum
 from uuid import uuid4
@@ -25,6 +26,23 @@ from sincpro_framework.data_layer.caching import (
     IdempotencyRecords,
     RecordState,
 )
+
+
+class InboxCompletion(StrEnum):
+    """When the inbox marks a delivery done — both are valid, the project chooses.
+
+    QueueOptions(inbox=records)                                              AFTER_THE_RUN
+    QueueOptions(inbox=database_records, inbox_completion=InboxCompletion.WITH_THE_RUN)
+    """
+
+    AFTER_THE_RUN = "after_the_run"
+    """A commit of its own once the run ended: the run opens its units of work as it says — any
+    isolation, any database. A replica that dies between the two runs the message again once
+    the claim expires."""
+    WITH_THE_RUN = "with_the_run"
+    """In the records' unit of work, the run's joining it: with `DatabaseIdempotencyRecords` on
+    the use case's database, the write and the mark are one commit — exactly once there. A use
+    case that asks its unit of work for other options (an isolation) is refused: it joins."""
 
 
 class Claimed(StrEnum):
@@ -61,18 +79,23 @@ class Inbox:
     release on failure.
 
         claimed, owner = await inbox.claim(key, body)     ->  (Claimed.WON, "3f2a…")
-        with inbox.completing(key, body, owner):          # on the thread that runs the bus
+        with inbox.completing(key, body, owner, abandoned):   # on the thread of the bus
             bus(dto)                                      # a redelivery is now COMPLETED
     """
 
     def __init__(
-        self, records: IdempotencyRecords, in_progress_for: timedelta, retain_for: timedelta
+        self,
+        records: IdempotencyRecords,
+        in_progress_for: timedelta,
+        retain_for: timedelta,
+        completion: InboxCompletion = InboxCompletion.AFTER_THE_RUN,
     ) -> None:
         """`in_progress_for` is how long a claim holds a run; `retain_for` how long a completed
-        delivery is remembered."""
+        delivery is remembered; `completion` whether the mark commits with the run."""
         self.records = records
         self.in_progress_for = in_progress_for
         self.retain_for = retain_for
+        self.completion = completion
 
     def _claim(self, key: str, fingerprint: str, owner: str) -> Claimed:
         """1. Claim the key, held `in_progress_for`.
@@ -102,23 +125,39 @@ class Inbox:
         return claimed, owner
 
     @contextmanager
-    def completing(self, key: str, body: bytes, owner: str) -> Generator[None]:
+    def completing(
+        self, key: str, body: bytes, owner: str, abandoned: threading.Event
+    ) -> Generator[None]:
         """The run inside, and the delivery marked done as it ends — stored for `retain_for`,
         every redelivery of it until then replayed: acked without running.
 
-            with inbox.completing(key, body, owner):
-                bus(dto)                     its unit of work joins the records' one
+            with inbox.completing(key, body, owner, abandoned):
+                bus(dto)                     on the thread that runs the bus
 
-        1. The records' unit of work (`records.transaction()`): records on the write's own
-           database open the one every repository there joins, so what the run wrote and the
-           delivery marked done are one commit — a replica that dies before it leaves both
-           undone, and the retry runs what it never made. Records on another store open
-           nothing: two commits, best effort.
+        1. `WITH_THE_RUN`: inside the records' unit of work (`records.transaction()`) — records
+           on the write's own database open the one every repository there joins, so what the
+           run wrote and the delivery marked done are one commit. `AFTER_THE_RUN`: nothing
+           opened; the mark is a commit of its own once the run ended.
         2. The run raises: nothing is marked, and the error goes on.
-        Final: marked done, inside that unit of work.
+        3. The wire stopped waiting (`abandoned`, past `time_limit`): nothing is marked — the
+           claim is left to expire, so a delivery that came after it is never overwritten.
+           Under `WITH_THE_RUN` the run's own writes are rolled back with it, so the retry
+           makes them once.
+        Final: marked done — in the run's unit of work, or right after it.
         """
-        with self.records.transaction():
+        opened = (
+            self.records.transaction()
+            if self.completion == InboxCompletion.WITH_THE_RUN
+            else nullcontext()
+        )
+        with opened:
             yield
+            if abandoned.is_set():
+                if self.completion == InboxCompletion.WITH_THE_RUN:
+                    raise TimeoutError(
+                        f"{key} finished past the time limit: rolled back, its retry runs it"
+                    )
+                return
             record = IdempotencyRecord(
                 state=RecordState.COMPLETED, fingerprint=fingerprint_of(body), owner=owner
             )

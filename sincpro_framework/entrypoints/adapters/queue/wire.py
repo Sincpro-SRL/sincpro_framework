@@ -15,6 +15,7 @@ the producer's trace, authenticated in that same thread (identity is a `ContextV
 
 import asyncio
 import json
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
@@ -47,7 +48,12 @@ from sincpro_framework.entrypoints.adapters.queue.flavours import (
     republish_options,
     subscription_options,
 )
-from sincpro_framework.entrypoints.adapters.queue.inbox import Claimed, Inbox, inbox_key
+from sincpro_framework.entrypoints.adapters.queue.inbox import (
+    Claimed,
+    Inbox,
+    InboxCompletion,
+    inbox_key,
+)
 from sincpro_framework.entrypoints.adapters.queue.verdicts import (
     SECURITY_KINDS,
     Settlement,
@@ -133,6 +139,10 @@ class QueueOptions(DataTransferObject):
     inbox: IdempotencyRecords | None = Field(default_factory=_default_records)
     """Where deliveries are claimed — in memory by default (one replica); a shared store
     (`KeyValueRecords(RedisKeyValue(...))`) across replicas; `None` turns the inbox off."""
+    inbox_completion: InboxCompletion = InboxCompletion.AFTER_THE_RUN
+    """When the inbox marks a delivery done: after the run, a commit of its own — or with it,
+    in the records' unit of work (`WITH_THE_RUN`: exactly once with `DatabaseIdempotencyRecords`
+    on the use case's database)."""
     max_attempts: int = 5
     """What a binding that declares none is tried at most before it is dead-lettered."""
     retry_by: RetryBy | None = None
@@ -320,7 +330,10 @@ class QueueWire(Wire[QueueBinding]):
             None
             if self.options.inbox is None
             else Inbox(
-                self.options.inbox, self.options.in_progress_for, self.options.keep_for
+                self.options.inbox,
+                self.options.in_progress_for,
+                self.options.keep_for,
+                self.options.inbox_completion,
             )
         )
         self.subscriptions: list[Subscription] | None = None
@@ -455,6 +468,7 @@ class QueueWire(Wire[QueueBinding]):
         envelope: Envelope,
         body: bytes | None,
         completing: AbstractContextManager[None],
+        abandoned: threading.Event,
     ) -> None:
         """Run one context's bus on the DTO, off the event loop, as the producer's execution
         goes on.
@@ -464,12 +478,13 @@ class QueueWire(Wire[QueueBinding]):
         2. The context the message carried (`queue_context`) — a caller's word, or the
            producer's when `trust_context` says the queue is this system's own and nobody
            signed the message.
-        3. On one of the bus's async threads: inside `completing` — the inbox marking the
-           delivery done as the run ends, in one unit of work with it where its records can —
-           authenticated and inside that context, the bus runs the DTO — identity is a
-           `ContextVar`, so it is set in the thread that runs.
+        3. On one of the bus's async threads: authenticated and inside that context, the bus
+           runs the DTO inside `completing` — the inbox marking the delivery done as the run
+           ends, so it commits with the queue's context and identity still in play — identity
+           is a `ContextVar`, so it is set in the thread that runs.
         4. Final: inside the producer's trace; past `time_limit` it raises `TimeoutError`, the
-           call left to finish on its own, its `self.context.cancelled` set.
+           call left to finish on its own, its `self.context.cancelled` set and `abandoned`
+           set, so it never marks the delivery done.
         """
         bus = resolved.operation.bus
         access = AccessControl.of(bus)
@@ -486,11 +501,15 @@ class QueueWire(Wire[QueueBinding]):
             opened by the entrance as a caller's word; or, on a trusted queue and for a message
             nobody signed, inside it as the producer's (a scope under the entrance is what code
             says). A message an identity signed is judged by that identity, trusted or not."""
-            with completing, security.authenticated_as(bus, credentials) as identity:
+            with security.authenticated_as(bus, credentials) as identity:
                 if not (self.options.trust_context and identity.is_anonymous):
-                    with bus.context(carried, kind=EntrypointKind.QUEUE):
+                    with bus.context(carried, kind=EntrypointKind.QUEUE), completing:
                         return bus(dto)
-                with bus.context({}, kind=EntrypointKind.QUEUE), bus.context(carried):
+                with (
+                    bus.context({}, kind=EntrypointKind.QUEUE),
+                    bus.context(carried),
+                    completing,
+                ):
                     return bus(dto)
 
         with within_trace(envelope.carrier()):
@@ -498,8 +517,12 @@ class QueueWire(Wire[QueueBinding]):
             limit = self.options.time_limit
             if limit is None:
                 await running
-            else:
+                return
+            try:
                 await asyncio.wait_for(running, limit.total_seconds())
+            except TimeoutError:
+                abandoned.set()
+                raise
 
     async def _handled(
         self,
@@ -517,9 +540,9 @@ class QueueWire(Wire[QueueBinding]):
         1. The inbox claims `inbox:{binding}:{source}:{id}` — per context, so a retry re-runs
            only the context that failed: a completed redelivery is replayed without running;
            one running elsewhere is retried; another body under the same id is dead-lettered.
-        2. The bus runs, completing the claim as it ends — in the records' unit of work, which
-           the use case's own joins when the records sit on its database (`Inbox.completing`);
-           a failure releases it (past the time limit it stays held) and is classified.
+        2. The bus runs, completing the claim as it ends — after the run, or in the records'
+           unit of work with it (`inbox_completion`); a failure releases it (past the time
+           limit it stays held, never completed) and is classified.
         Final: this context's verdict.
         """
         name = registered_name(resolved.operation.command, resolved.operation.bus.name)
@@ -533,8 +556,9 @@ class QueueWire(Wire[QueueBinding]):
                 return refused(exceptions.FailureKind.IN_PROGRESS, "IN_PROGRESS")
             if claimed == Claimed.KEY_REUSED:
                 return refused(exceptions.FailureKind.KEY_REUSED, "KEY_REUSED")
+        abandoned = threading.Event()
         completing = (
-            self.inbox.completing(key, message.body, owner)
+            self.inbox.completing(key, message.body, owner, abandoned)
             if self.inbox is not None and owner is not None
             else nullcontext()
         )
@@ -546,6 +570,7 @@ class QueueWire(Wire[QueueBinding]):
                 envelope,
                 message.body if isinstance(message.body, bytes) else None,
                 completing,
+                abandoned,
             )
         except TimeoutError:
             return refused(exceptions.FailureKind.UNAVAILABLE, "TIME_LIMIT")

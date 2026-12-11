@@ -65,3 +65,12 @@ def test_a_process_nobody_listens_to_says_none(capsys, monkeypatch):
 
     assert main(["map", "map_targets:everything"]) == 0
     assert capsys.readouterr().out.rstrip().endswith("process listeners\nnone")
+
+
+def test_a_bus_the_gateway_was_given_is_mapped_even_when_it_exposes_nothing():
+    billing, audit = _buses()
+    gateway = RpcGateway({"pay": billing, "audit": audit}, exposure=Exposure.CATALOG)
+
+    _, heard, _ = service_map(gateway).split("\n\n")
+
+    assert "tests.map.v1.paid" in heard and "map-audit" in heard

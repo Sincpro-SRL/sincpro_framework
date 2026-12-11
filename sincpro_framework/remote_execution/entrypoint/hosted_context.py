@@ -5,6 +5,7 @@ Context: the context map (`hosted_by` in the settings) is read when the bus is c
 process serves (`run_here`) runs here whatever the map says.
 """
 
+import threading
 from dataclasses import replace
 from typing import (
     TYPE_CHECKING,
@@ -80,6 +81,10 @@ class HostedContextMixin:
         (`True`), none (`False`) — or nothing (`None`): the address decides."""
         self._warned_outside_unit: set[type] = set()
         """The DTOs already warned about, sent from inside a unit of work — each one once."""
+        self._observing = False
+        """Whether this bus's observability is up — a reference is never built, so its first
+        call brings it up instead."""
+        self._observing_lock = threading.Lock()
         configured = configured_host(bundled_context_name)
         if configured is not None:
             self._reach_at(configured)
@@ -145,7 +150,8 @@ class HostedContextMixin:
         bounded context's level stay: the hosting service reads its own.
 
         The call is a span of its own here (`sincpro.layer="remote"`, where it went, its
-        outcome), the parent of the host's: a trace shows the wait, and what the host never
+        outcome — an answer that does not fit included), the parent of the host's; the first
+        call brings this bus's observability up, since a reference is never built: a trace shows the wait, and what the host never
         answered, on the caller's side too. The failure is reported where it happened — the
         host — so here it is only judged on the span.
 
@@ -166,6 +172,11 @@ class HostedContextMixin:
                 "and a rollback here does not undo it. Send it after the commit, or as an event "
                 "stored with the change (publish_on_commit)"
             )
+        if not self._observing:
+            with self._observing_lock:
+                if not self._observing:
+                    self.observability.start(self.logger)
+                    self._observing = True
         context = context_executions.handed_on(context_scopes.flow())
         with self.observability.span(
             type(dto).__name__, "remote", registered_name(type(dto), self.name)
@@ -173,20 +184,21 @@ class HostedContextMixin:
             self.observability.annotate(span, {"sincpro.hosted_at": str(hosted_at)})
             try:
                 answer = self._forwarded(hosted_at, dto, context)
+                response = (
+                    return_type
+                    if return_type is not None
+                    else self._declared_response(type(dto))
+                    or self.dto_registry.get(answer.type)
+                )
+                try:
+                    return rebuilt(answer.data, response)
+                except ValidationError as error:
+                    raise exceptions.DTODoesNotFit(
+                        f"the answer of {self.name} at {hosted_at.address}", error
+                    ) from None
             except Exception as error:
                 self.observability.annotate(span, self.observability.judged(error))
                 raise
-        response = (
-            return_type
-            if return_type is not None
-            else self._declared_response(type(dto)) or self.dto_registry.get(answer.type)
-        )
-        try:
-            return rebuilt(answer.data, response)
-        except ValidationError as error:
-            raise exceptions.DTODoesNotFit(
-                f"the answer of {self.name} at {hosted_at.address}", error
-            ) from None
 
     @property
     def hosted_at(self) -> HostedAt | None:

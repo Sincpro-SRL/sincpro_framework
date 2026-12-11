@@ -309,16 +309,20 @@ def test_a_row_another_replica_claimed_is_passed_over():
     handed: list[int] = []
 
     def other_replica() -> None:
-        claimed.wait()
-        handed.append(publishing.redeliver(repository, OrderShipped, older_than=timedelta(0)))
-        walked.set()
+        try:
+            assert claimed.wait(5)
+            handed.append(
+                publishing.redeliver(repository, OrderShipped, older_than=timedelta(0))
+            )
+        finally:
+            walked.set()
 
     replica = threading.Thread(target=other_replica)
     replica.start()
     with repository.context() as unit:
         unit.search(OrderShipped, for_update=True)
         claimed.set()
-        walked.wait()
-    replica.join()
+        assert walked.wait(5)
+    replica.join(5)
 
     assert handed == [0] and broker.sent == []

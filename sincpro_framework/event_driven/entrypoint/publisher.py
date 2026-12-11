@@ -108,5 +108,8 @@ class Publisher[Answer]:
         return self._publication.put(event, return_type)
 
     def get_async_publisher(self) -> "AsyncPublisher[Any]":
-        """The same publisher for an `async def` caller — through the same forwarding."""
-        return AsyncPublisher(self.queue, self.forwarding or False)
+        """The same publisher for an `async def` caller — through the same publication: the same
+        forwarding, and the events already warned about stay warned about."""
+        asynchronous: AsyncPublisher[Any] = AsyncPublisher(self.queue)
+        asynchronous._publication = self._publication
+        return asynchronous

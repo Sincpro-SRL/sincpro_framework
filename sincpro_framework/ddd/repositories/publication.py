@@ -38,6 +38,7 @@ from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import (
     All,
     Condition,
+    CountMode,
     Criteria,
     Cursor,
     Operator,
@@ -142,8 +143,10 @@ class PublishOnCommit:
         """The stored copy of `event` marked delivered at `delivered_at`, or failed with
         `error` — in a unit of work of its own, where the store has them.
 
-        Context: an event that is not marked, or whose kind this store does not hold — an event
-        class with no table — has nothing to stamp. A stamp that fails is logged and nothing
+        Context: the stored row is read claimed (`for_update`), so a stamp waits for a
+        `redeliver` holding it and builds on what it wrote (`handed_at`). An event that is not
+        marked, or whose kind this store does not hold — an event class with no table — has
+        nothing to stamp. A stamp that fails is logged and nothing
         more: the delivery already happened.
         """
         if not isinstance(event, DeliverableEventMixin) or not repository._keeps(type(event)):
@@ -155,7 +158,7 @@ class PublishOnCommit:
         )
         try:
             with opened as store:
-                stored = store.get(type(event), event.id)
+                stored = store.get(type(event), event.id, for_update=True)
                 if stored is None:
                     return
                 if delivered_at is not None:
@@ -243,8 +246,9 @@ class PublishOnCommit:
            2.1 one this hand-off already sent less than `older_than` ago (`handed_at`) — its
                delivery may still be on its way, or it just failed and waits its turn;
            2.2 one tried `max_attempts` times or more — parked, counted and warned about.
-        3. Each one admitted: noted as handed (`handed_at`), handed to its publisher and stamped,
-           as on a commit — delivered, or one more failed attempt — until `limit` went out.
+        3. Each one admitted: noted as handed at that moment (`handed_at`), handed to its
+           publisher and stamped, as on a commit — delivered, or one more failed attempt —
+           until `limit` went out. Pages count nothing.
         Final: how many were handed on. A subscriber hears an event twice when the first
         hand-off went out and its stamp did not: one that must not repeat checks the event's id.
         """
@@ -266,6 +270,7 @@ class PublishOnCommit:
                     selection=undelivered,
                     order=Sort.parse("id"),
                     pagination=Pagination(limit=limit),
+                    count=CountMode.NONE,
                 ),
                 for_update=claims,
                 skip_locked=claims,
@@ -282,7 +287,7 @@ class PublishOnCommit:
                     last_handed = event.delivery.get("handed_at")
                     if last_handed and datetime.fromisoformat(last_handed) > now - older_than:
                         continue
-                    event.delivery = {**event.delivery, "handed_at": now.isoformat()}
+                    event.delivery = {**event.delivery, "handed_at": utc_now().isoformat()}
                     store.save(event)
                     self._handed(repository, event)
                     handed += 1
@@ -296,6 +301,7 @@ class PublishOnCommit:
                         pagination=Pagination(
                             limit=limit, strategy=Cursor(token=page.cursor)
                         ),
+                        count=CountMode.NONE,
                     ),
                     for_update=claims,
                     skip_locked=claims,

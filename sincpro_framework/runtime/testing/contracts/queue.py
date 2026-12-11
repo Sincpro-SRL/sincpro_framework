@@ -87,7 +87,12 @@ class QueueContract:
                 event = ContractInvoicePaid(number=dto.number, amount=1050, lines=["a", "b"])
                 Publisher(queue).publish(event)
                 execution = self.context.execution
-                sent.append({"execution_id": execution.execution_id if execution else None})
+                sent.append(
+                    {
+                        "execution_id": execution.execution_id if execution else None,
+                        "correlation_id": execution.correlation_id if execution else None,
+                    }
+                )
 
         return bus
 
@@ -114,8 +119,8 @@ class QueueContract:
 
     def test_the_flow_and_the_execution_chain_arrive_with_the_event(self) -> None:
         """Published inside an execution: the listener reads the publisher's flow, its
-        execution is caused by the event, in the event's flow, and the event by the publisher's
-        execution."""
+        execution is caused by the event and in the publisher's flow — the event's too — and the
+        event is caused by the publisher's execution."""
         heard: list[dict[str, Any]] = []
         sent: list[dict[str, Any]] = []
         subscriber = Subscriber(self._listening("contract-listener", heard))
@@ -133,7 +138,11 @@ class QueueContract:
             raise AssertionError(f"the flow arrived as tenant {arrived['tenant_id']!r}")
         if arrived["causation_id"] != arrived["event"].id:
             raise AssertionError("the listener's execution is not caused by the event")
-        if arrived["correlation_id"] != arrived["event"].correlation_id:
-            raise AssertionError("the listener's execution is not in the event's flow")
+        if arrived["event"].correlation_id != published["correlation_id"]:
+            raise AssertionError(
+                "the event arrived in another flow than the one it was sent in"
+            )
+        if arrived["correlation_id"] != published["correlation_id"]:
+            raise AssertionError("the listener's execution is not in the publisher's flow")
         if arrived["event"].causation_id != published["execution_id"]:
             raise AssertionError("the event is not caused by the execution that published it")

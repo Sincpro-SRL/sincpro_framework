@@ -44,26 +44,25 @@ def _aligned(header: tuple[str, ...], lines: Sequence[tuple[str, ...]]) -> str:
 def service_map(targets: Any) -> str:
     """The service's map as text, in three sections.
 
-    1. The gateways and the buses among `targets` — one, or a list mixing both.
-    2. Operations: what `routes` prints, and where each runs — `here`, or the address of the
-       service hosting its bounded context.
-    3. Events heard: every `DomainEvent` a bus handles, by its name — the buses of the gateways
-       and the ones named, a bus that only listens included.
+    1. The gateways and the buses among `targets` — one, or a list mixing both — and every bus
+       a gateway was given, whether it exposes anything or not.
+    2. Operations: what `routes` prints, and where each runs as its bus dispatches it — `here`,
+       or the address of the service hosting its bounded context (`is_reference`).
+    3. Events heard: every `DomainEvent` a bus handles, by its name — a bus that only listens
+       included.
     4. Final — process listeners: who hears every start, completion and failure of every bus of
        the process, registered where no bus shows them; `none` when nobody does.
     """
     listed = list(targets) if isinstance(targets, Sequence) else [targets]
     gateways = [one for one in listed if not isinstance(one, UseFramework)]
     buses = {one.name: one for one in listed if isinstance(one, UseFramework)}
-    runs: dict[str, str] = {}
     for gateway in gateways:
-        for resolved in gateway.surface():
-            bus = resolved.operation.bus
+        for bus in gateway.buses():
             buses.setdefault(bus.name, bus)
-            runs[resolved.operation.command.__name__] = (
-                f"hosted at {bus.hosted_at}" if bus.hosted_at is not None else "here"
-            )
-    operations = [(*line, runs.get(line[2], "here")) for line in route_table.routes(gateways)]
+    operations = [
+        (*line, f"hosted at {bus.hosted_at}" if bus.is_reference else "here")
+        for line, bus in route_table.served(gateways)
+    ]
     heard = sorted(
         (dto.name, name, handler.__name__)
         for name, bus in buses.items()

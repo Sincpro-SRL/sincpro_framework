@@ -18,28 +18,33 @@ COLUMNS = ("method", "path", "dto", "handler", "access", "role")
 """What each line says, in order."""
 
 
-def routes(gateways: Any) -> list[tuple[str, ...]]:
-    """Every operation the gateways serve, sorted by path then method: where a client reaches
-    it (`addresses`), the DTO and the handler that answers it, who may call it and what it is
-    for its entity. A wire with no path says the name it is called by, in `path`."""
+def served(gateways: Any) -> list[tuple[tuple[str, ...], Any]]:
+    """Every operation the gateways serve as its line (`COLUMNS`) and the bus that answers it,
+    sorted by path then method — what `routes` prints and `service_map` reads."""
     listed: Iterable[Any] = gateways if isinstance(gateways, Sequence) else (gateways,)
-    lines: list[tuple[str, ...]] = []
+    found: list[tuple[tuple[str, ...], Any]] = []
     for gateway in listed:
         addresses = gateway.addresses()
         for resolved in gateway.surface():
             operation = resolved.operation
             reached = addresses[registered_name(operation.command, operation.bus.name)]
-            lines.append(
-                (
-                    str(reached.get("method", "")),
-                    str(reached.get("path", reached.get("name", ""))),
-                    operation.command.__name__,
-                    operation.handler.__name__,
-                    operation.access,
-                    str(role_of(operation.command)),
-                )
+            line = (
+                str(reached.get("method", "")),
+                str(reached.get("path", reached.get("name", ""))),
+                operation.command.__name__,
+                operation.handler.__name__,
+                operation.access,
+                str(role_of(operation.command)),
             )
-    return sorted(lines, key=lambda line: (line[1], line[0]))
+            found.append((line, operation.bus))
+    return sorted(found, key=lambda one: (one[0][1], one[0][0]))
+
+
+def routes(gateways: Any) -> list[tuple[str, ...]]:
+    """Every operation the gateways serve, sorted by path then method: where a client reaches
+    it (`addresses`), the DTO and the handler that answers it, who may call it and what it is
+    for its entity. A wire with no path says the name it is called by, in `path`."""
+    return [line for line, _ in served(gateways)]
 
 
 def table(lines: Sequence[tuple[str, ...]]) -> str:

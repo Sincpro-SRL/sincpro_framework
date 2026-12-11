@@ -92,6 +92,22 @@ KNOWN_CYCLIC = {
 """`(importer, imported)` — the imports between packages that close a cycle today."""
 
 
+def _imported(path: Path, node: ast.AST) -> list[str]:
+    """The absolute modules `node` of the file at `path` imports — `from sincpro_framework
+    import auth` as `sincpro_framework.auth`, `from .. import auth` resolved from the file's
+    place."""
+    if isinstance(node, ast.Import):
+        return [one.name for one in node.names]
+    if not isinstance(node, ast.ImportFrom):
+        return []
+    base = node.module or ""
+    if node.level:
+        here = path.relative_to(ROOT.parent).with_suffix("").parts
+        anchor = here[: len(here) - node.level]
+        base = ".".join((*anchor, *([base] if base else [])))
+    return [base, *(f"{base}.{one.name}" for one in node.names)]
+
+
 def _package_imports() -> set[tuple[str, str]]:
     """Every `(package, other package)` one of its files imports, at any depth of the file."""
     packages = {one.name for one in ROOT.iterdir() if (one / "__init__.py").is_file()}
@@ -99,13 +115,7 @@ def _package_imports() -> set[tuple[str, str]]:
     for package in packages:
         for path in (ROOT / package).rglob("*.py"):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                    modules = [node.module]
-                elif isinstance(node, ast.Import):
-                    modules = [one.name for one in node.names]
-                else:
-                    continue
-                for module in modules:
+                for module in _imported(path, node):
                     parts = module.split(".")
                     if parts[0] == "sincpro_framework" and len(parts) > 1:
                         if parts[1] in packages and parts[1] != package:

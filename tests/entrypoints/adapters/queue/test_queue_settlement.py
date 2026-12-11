@@ -431,11 +431,13 @@ def test_a_delivery_running_elsewhere_is_retried_not_run():
     assert delivery.settled == [AckStatus.NACKED]
 
 
-def test_the_time_limit_retries_and_a_run_that_finishes_late_marks_the_delivery_done():
-    """Past the time limit the message is retried while its run goes on, holding the claim; once
-    that run ends it marks the delivery done, so the retry is replayed — never run twice."""
+def test_the_time_limit_retries_and_keeps_the_claim():
+    """Past the time limit the message is retried while its run goes on, holding the claim; the
+    run that finishes late never marks the delivery done — the claim is left to expire, so a
+    delivery that came after it is never overwritten."""
     records = KeyValueRecords(InMemoryKeyValue())
     release = threading.Event()
+    finished = threading.Event()
 
     def slow(ran: list[str]) -> list[UseFramework]:
         bus = UseFramework("billing", log_after_execution=False)
@@ -446,22 +448,21 @@ def test_the_time_limit_retries_and_a_run_that_finishes_late_marks_the_delivery_
             def execute(self, dto: CommandIssueInvoice) -> None:
                 release.wait(5)
                 ran.append("late")
+                finished.set()
 
         return [bus]
 
     options = QueueOptions(inbox=records, time_limit=timedelta(milliseconds=50))
     delivery = Delivery(RabbitBroker, TestRabbitBroker, options, buses=slow)
     delivery.run(issue(1))
-    key = inbox_key("billing.CommandIssueInvoice", SALES, "msg-7-1")
-    running = records.read(key)
     release.set()
+    assert finished.wait(5)
     time.sleep(0.1)
 
     assert delivery.settled == [AckStatus.NACKED]
-    assert running is not None and running.state == RecordState.IN_PROGRESS
-    done = records.read(key)
-    assert done is not None and done.state == RecordState.COMPLETED
     assert delivery.ran == ["late"]
+    held = records.read(inbox_key("billing.CommandIssueInvoice", SALES, "msg-7-1"))
+    assert held is not None and held.state == RecordState.IN_PROGRESS
 
 
 # --- events ----------------------------------------------------------------------------------

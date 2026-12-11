@@ -264,3 +264,28 @@ def test_an_event_published_under_its_class_name_is_warned_about_once():
     assert len(warned) == 1 and warned[0].startswith(
         "Closed is published under its class name"
     )
+
+
+def test_the_async_publisher_shares_what_was_already_warned_about():
+    import asyncio
+    from dataclasses import dataclass
+
+    from structlog.testing import capture_logs
+
+    from sincpro_framework.ddd.events import DomainEvent
+
+    @dataclass(kw_only=True)
+    class Reopened(DomainEvent):
+        pass
+
+    publisher = Publisher(SyncQueue(Subscriber()))
+
+    async def twice() -> None:
+        await publisher.get_async_publisher().publish(Reopened())
+        await publisher.get_async_publisher().publish(Reopened())
+
+    with capture_logs() as logs:
+        asyncio.run(twice())
+        publisher.publish(Reopened())
+
+    assert len([one for one in logs if one["log_level"] == "warning"]) == 1
