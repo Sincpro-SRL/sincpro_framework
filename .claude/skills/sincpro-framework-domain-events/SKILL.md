@@ -267,8 +267,8 @@ __all__ = ["IssueOpened", "IssueClosed", "PUBLISHED"]   # explicit: readable as 
 - [references/publishing.md](references/publishing.md) — `Publisher`, `Forwarding`, `publish_on_commit` / `PublishOnCommit`, delivery stamps, who guarantees what
 - [references/brokers.md](references/brokers.md) — FastStream: channels, keys, delivery guarantees
 
-Deep docs in the framework repo (not shipped with the package): `docs/events/README.md`,
-`docs/events/change-tracking.md`, `docs/events/brokers.md`, `docs/shapes.md`.
+Deep docs in the framework repo (not shipped with the package): `docs/application_components/events.md`,
+`docs/application_components/events.md`, `docs/application_components/brokers.md`, `docs/core/persistence/README.md`.
 
 ## Related
 

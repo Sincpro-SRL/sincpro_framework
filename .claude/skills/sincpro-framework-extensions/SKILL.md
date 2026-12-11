@@ -104,8 +104,8 @@ class TestDeliveryExtension(ExtensionContract):
 
 ## References
 
-- `docs/persistence/extensions.md` — the guide, every block run by the tests
-- `docs/spec/extensibility.md` — the requirements, the rule and its reasons, what a release does,
+- `docs/core/persistence/extensions.md` — the guide, every block run by the tests
+- `docs/core/persistence/extensions.md` — the requirements, the rule and its reasons, what a release does,
   the measurements, what is not built and why
 
 ## Related

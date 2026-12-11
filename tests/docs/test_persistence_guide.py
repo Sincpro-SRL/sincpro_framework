@@ -1,6 +1,6 @@
 """The examples people copy from run, exactly as written.
 
-docs/persistence/guide.md and docs/core/interceptors.md each run block after block as one
+docs/core/persistence/guide.md and docs/core/interceptors.md each run block after block as one
 program, and the two README examples
 run on their own. Each is written to a real module and imported: a `DataTransferObject` reads
 its field docstrings from the source, so code with no file behind it would not even define.
@@ -15,47 +15,51 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[2]
-GUIDE = ROOT / "docs" / "persistence" / "guide.md"
-HOOKS = ROOT / "docs" / "persistence" / "hooks.md"
-RULES = ROOT / "docs" / "persistence" / "rules.md"
-TRANSACTIONS = ROOT / "docs" / "persistence" / "transactions.md"
+GUIDE = ROOT / "docs" / "core" / "persistence" / "guide.md"
+HOOKS = ROOT / "docs" / "core" / "persistence" / "hooks.md"
+RULES = ROOT / "docs" / "core" / "persistence" / "rules.md"
+TRANSACTIONS = ROOT / "docs" / "core" / "persistence" / "transactions.md"
 INTERCEPTORS = ROOT / "docs" / "core" / "interceptors.md"
-EXTENDING = ROOT / "docs" / "core" / "extending.md"
+EXTENDING = ROOT / "docs" / "core" / "composition.md"
 FEATURES = ROOT / "docs" / "core" / "features.md"
-ERROR_HANDLERS = ROOT / "docs" / "core" / "error-handlers.md"
-CONTEXT = ROOT / "docs" / "core" / "context-manager.md"
+ERROR_HANDLERS = ROOT / "docs" / "core" / "failures.md"
+CONTEXT = ROOT / "docs" / "core" / "context.md"
 OUTCOMES = ROOT / "docs" / "core" / "outcomes.md"
 INCOMES = ROOT / "docs" / "core" / "incomes.md"
-PIPELINES = ROOT / "docs" / "core" / "pipelines.md"
-LEASES = ROOT / "docs" / "core" / "leases.md"
-SESSIONS = ROOT / "docs" / "core" / "sessions.md"
-DRY_RUN = ROOT / "docs" / "core" / "dry-run.md"
-CIRCUIT_BREAKER = ROOT / "docs" / "core" / "circuit-breaker.md"
-RATE_LIMIT = ROOT / "docs" / "core" / "rate-limit.md"
-ASYNC_THREADS = ROOT / "docs" / "core" / "async-threads.md"
-CRON = ROOT / "docs" / "cron" / "README.md"
-MIGRATIONS = ROOT / "docs" / "migrations" / "README.md"
-EXTENSIONS = ROOT / "docs" / "persistence" / "extensions.md"
-EXTENSIONS_EXAMPLE = ROOT / "docs" / "persistence" / "extensions-example.md"
-DATA_ANALYSIS = ROOT / "docs" / "data_analysis" / "README.md"
-RUNTIME_USE_CASES = ROOT / "docs" / "runtime_use_cases" / "README.md"
-BROKERS = ROOT / "docs" / "events" / "brokers.md"
-CACHING = ROOT / "docs" / "caching" / "README.md"
-OBJECT_STORAGE = ROOT / "docs" / "object_storage" / "README.md"
-MONEY = ROOT / "docs" / "ddd" / "money.md"
-BY_TENANT = ROOT / "docs" / "ddd" / "by-tenant.md"
-AUTH = ROOT / "docs" / "auth" / "README.md"
-AUTH_SERVER = ROOT / "docs" / "auth" / "server.md"
-AUTH_GRANTS = ROOT / "docs" / "auth" / "grants.md"
-AUTH_CLIENT = ROOT / "docs" / "auth" / "client.md"
-AUTH_ACCOUNTS = ROOT / "docs" / "auth" / "accounts.md"
+PIPELINES = ROOT / "docs" / "application_components" / "pipelines.md"
+LEASES = ROOT / "docs" / "application_components" / "reliability" / "leases.md"
+DRAFTS = ROOT / "docs" / "application_components" / "drafts.md"
+SESSIONS = ROOT / "docs" / "application_components" / "identity" / "sessions.md"
+DRY_RUN = ROOT / "docs" / "application_components" / "dry-run.md"
+CIRCUIT_BREAKER = (
+    ROOT / "docs" / "application_components" / "reliability" / "circuit-breaker.md"
+)
+RATE_LIMIT = ROOT / "docs" / "application_components" / "reliability" / "rate-limits.md"
+ASYNC_THREADS = ROOT / "docs" / "core" / "async.md"
+CRON = ROOT / "docs" / "entrypoints" / "cron.md"
+MIGRATIONS = ROOT / "docs" / "core" / "persistence" / "migrations.md"
+EXTENSIONS = ROOT / "docs" / "core" / "persistence" / "extensions.md"
+EXTENSIONS_EXAMPLE = ROOT / "docs" / "core" / "persistence" / "extension-example.md"
+DATA_ANALYSIS = ROOT / "docs" / "application_components" / "analytics.md"
+RUNTIME_USE_CASES = ROOT / "docs" / "application_components" / "runtime-use-cases.md"
+BROKERS = ROOT / "docs" / "application_components" / "brokers.md"
+CACHING = ROOT / "docs" / "application_components" / "reliability" / "cache-idempotency.md"
+OBJECT_STORAGE = ROOT / "docs" / "application_components" / "object-storage.md"
+MONEY = ROOT / "docs" / "core" / "money.md"
+BY_TENANT = ROOT / "docs" / "core" / "by-tenant.md"
+AUTH = ROOT / "docs" / "application_components" / "identity" / "README.md"
+AUTH_SERVER = ROOT / "docs" / "application_components" / "identity" / "authentication.md"
+AUTH_GRANTS = ROOT / "docs" / "application_components" / "identity" / "grants.md"
+AUTH_CLIENT = ROOT / "docs" / "application_components" / "identity" / "oauth-client.md"
+AUTH_ACCOUNTS = ROOT / "docs" / "application_components" / "identity" / "accounts.md"
 REST = ROOT / "docs" / "entrypoints" / "rest.md"
 FASTAPI = ROOT / "docs" / "entrypoints" / "fastapi.md"
+FIRST_SERVICE = ROOT / "docs" / "entrypoints" / "first-service.md"
 CHANGES = ROOT / "docs" / "entrypoints" / "changes.md"
 RESOURCES = ROOT / "docs" / "entrypoints" / "resources.md"
 READINESS = ROOT / "docs" / "entrypoints" / "readiness.md"
-METRICS = ROOT / "docs" / "observability" / "metrics.md"
-SPAN_ATTRIBUTES = ROOT / "docs" / "observability" / "span-attributes.md"
+METRICS = ROOT / "docs" / "application_components" / "metrics.md"
+SPAN_ATTRIBUTES = ROOT / "docs" / "application_components" / "span-attributes.md"
 README = ROOT / "README.md"
 PYTHON_BLOCK = re.compile(r"```python\n(.*?)```", re.S)
 
@@ -94,6 +98,7 @@ def _failing_line(error: Exception, path: Path) -> int:
         INCOMES,
         PIPELINES,
         LEASES,
+        DRAFTS,
         SESSIONS,
         DRY_RUN,
         CIRCUIT_BREAKER,
@@ -117,6 +122,22 @@ def _failing_line(error: Exception, path: Path) -> int:
         AUTH_ACCOUNTS,
         REST,
         FASTAPI,
+        FIRST_SERVICE,
+        ROOT / "docs" / "entrypoints" / "mcp.md",
+        ROOT / "docs" / "entrypoints" / "grpc.md",
+        ROOT / "docs" / "entrypoints" / "rpc.md",
+        ROOT / "docs" / "entrypoints" / "queue.md",
+        ROOT / "docs" / "entrypoints" / "workers.md",
+        ROOT / "docs" / "entrypoints" / "deployment.md",
+        ROOT / "docs" / "application_components" / "events.md",
+        ROOT / "docs" / "application_components" / "operate.md",
+        ROOT / "docs" / "application_components" / "conversations.md",
+        ROOT / "docs" / "application_components" / "interactions.md",
+        ROOT / "docs" / "application_components" / "records.md",
+        ROOT / "docs" / "entrypoints" / "remote-contexts.md",
+        ROOT / "docs" / "core" / "execution.md",
+        ROOT / "docs" / "core" / "signals.md",
+        ROOT / "docs" / "application_components" / "observability.md",
         CHANGES,
         RESOURCES,
         READINESS,
@@ -126,6 +147,15 @@ def _failing_line(error: Exception, path: Path) -> int:
     ids=lambda page: page.parent.name + "/" + page.name,
 )
 def test_every_block_of_a_runnable_page_runs(page, tmp_path, monkeypatch):
+    if page == ROOT / "docs" / "entrypoints" / "mcp.md":
+        pytest.importorskip("fastmcp")
+    if page in (
+        ROOT / "docs" / "application_components" / "operate.md",
+        ROOT / "docs" / "entrypoints" / "remote-contexts.md",
+    ):
+        pytest.importorskip("grpc")
+    if page == ROOT / "docs" / "entrypoints" / "queue.md":
+        pytest.importorskip("faststream")
     monkeypatch.chdir(tmp_path)
     blocks = PYTHON_BLOCK.findall(page.read_text())
     assert blocks, f"{page.name} has no python blocks"
@@ -135,7 +165,8 @@ def test_every_block_of_a_runnable_page_runs(page, tmp_path, monkeypatch):
         starts.append(source.count("\n") + 1)
         source += block + "\n"
 
-    module = f"docs_{page.stem}"  # fastapi.md must not become the module `fastapi`
+    # Stored use cases import their example module, so its name must be a Python identifier.
+    module = f"docs_{page.stem.replace('-', '_')}"
     try:
         _import_as_module(module, source, tmp_path)
     except Exception as error:

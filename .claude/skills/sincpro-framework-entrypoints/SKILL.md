@@ -59,7 +59,7 @@ wire's port. Each wire (`fastapi/`, `rpc/`, `grpc/`, `mcp/`, `queue/`) is an opt
 that translates the surface into its library's objects. The core never imports a web library.
 The queue wire runs on any `Broker`: a FastStream one (`[faststream]`) or `SqsBroker` (`[aws]`);
 `sincpro_framework.entrypoints.sqs_handler([bus])` is a Lambda fed by SQS on
-the same wire (`docs/aws/README.md`).
+the same wire (`docs/application_components/aws.md`).
 
 **Inside a service:**
 
@@ -168,7 +168,7 @@ its path is sent with no body.
   discovery document already carries each exposed entity's contract (JSON Schema with
   `x-sincpro`; MCP: the resource `metamodel://<context>`), and a read answers only
   `model_version`. A client reads the document once (`metaFromContract` in `@sincpro/criteria`,
-  `restTransport` in the web framework) — docs/ddd/metamodel.md.
+  `restTransport` in the web framework) — docs/core/domain.md.
 - **Creating the gateway before `auth.on(bus)` / interceptors.** The gateway reads the bus's
   access when it is built, and a wiring error of what comes later waits for the next execution.
 - **Turning off `health_path` / `metrics_path` and rewriting `/health` or a readiness route.**
@@ -222,9 +222,9 @@ presigned URL (`storage.direct(key, Access.WRITE)`), and the claiming use case t
 `storage.validate(key, types, max_bytes)` — and the Command carries the key or the id. Never base64
 in JSON. A file anybody may read (a logo, a public picture) lives under the storage's
 `public_prefix`: its `url` is stable — the CDN's (`public_base_url`) or `/media/{key}`
-(`docs/object_storage/README.md`, "Public files" and "What an upload may be").
+(`docs/application_components/object-storage.md`, "Public files" and "What an upload may be").
 
-A file that should not sit in memory goes through `ObjectStorage` (`docs/object_storage/README.md`,
+A file that should not sit in memory goes through `ObjectStorage` (`docs/application_components/object-storage.md`,
 "Whole, or by parts" and "The entrypoint's side"): the route puts the upload's file
 (`storage.put(key, upload.file, ...)`, read to its end by the store), the Command carries the key or
 the publication id, and the Feature reads `storage.get(key)` when it needs the bytes whole or
@@ -277,7 +277,7 @@ Every wire draws the same `Problem` (`from sincpro_framework import problem_of, 
 a tool error with structured content on MCP. An error changes it by declaring `next_step` /
 `guidance`, or anything else with `refine_problem(self, problem) -> Problem`. A route of the
 project's own answers `problem_of(error)` (`.status`, `.model_dump(mode="json")`) — never a
-mapping table of its own. Docs: `docs/core/exceptions.md` "One problem, on every wire".
+mapping table of its own. Docs: `docs/core/failures.md` "One problem, on every wire".
 
 ## Every wire, one base
 

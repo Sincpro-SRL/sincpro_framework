@@ -4,7 +4,7 @@ A hook runs **inside the write**, on one aggregate: it validates, computes or re
 Feature of its bus has — other repositories, `self.bus`, `self.context` — but a write back through
 the repository that fired it is refused rather than left to recurse.
 
-In the framework repo, `docs/persistence/hooks.md` and `docs/persistence/lifecycle.md` go deeper;
+In the framework repo, `docs/core/persistence/hooks.md` and `docs/core/persistence/transactions.md` go deeper;
 this page is enough to use them.
 
 A hook is for **one deployment's rule about one aggregate** (an invariant, a value stamped on save, a

@@ -116,4 +116,4 @@ instance — an aggregate belongs to no bus. Thread the chain where both ends ar
   subscriber registered for `EntityUpdated` hears every aggregate. Give each aggregate its own
   `change_event` when consumers care which one changed.
 
-Deeper, in the framework repo: `docs/events/change-tracking.md`.
+Deeper, in the framework repo: `docs/application_components/events.md`.

@@ -9,7 +9,7 @@ The lambda is typed by the entity, so a type checker refuses a misspelled field 
 wrong type; it is never run to answer a record. Its syntax tree is read once — the shape C#'s LINQ
 gives with expression trees, and Pony ORM and SQLAlchemy's `lambda_stmt` read in Python — and what
 answers a record is the compiled program of the expression, so Python, SQL and the browser share
-one semantics (docs/spec/model.md §15).
+one semantics (docs/core/domain.md §15).
 
 What the language says is a subset of Python, refused loudly outside it, naming the line:
 

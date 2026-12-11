@@ -6,7 +6,7 @@ part from — persistence, previews and saves, the description a client gets.
     description_of(Sale)          what a client and a criteria are checked against
     contract_of(Sale)             what a client is published: JSON Schema with `x-sincpro`
 
-The specification is `docs/spec/model.md`.
+The specification is `docs/core/domain.md`.
 """
 
 from sincpro_framework.ddd.metamodel.domain.declaration import Declaration

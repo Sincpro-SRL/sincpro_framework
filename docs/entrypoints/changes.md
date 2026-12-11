@@ -1,42 +1,18 @@
-# A stream of changes: the application tells, the wire carries, the client reads again
+# Stream changes to clients
 
-A screen shows a snapshot it read over REST — an interaction's envelope, a record's timeline, the
-bell's inbox. When it changes, the screen reads again, through the same operation. A stream only
-tells it **when**: one `ChangeNotice` per change, a topic and a position, never the data.
+A change notice tells an authorized client that a previously read view may be stale. The client uses the topic from its read, listens for notices and refetches via the normal operation. Authorization applies both when opening the topic and when reading again.
 
-```
-the application                          the wire                         the client
-──────────────────────────────           ─────────────────────────        ─────────────────────
-a write stored                           GET /changes?topic=…&topic=…     reads: envelope / page
-  → use_context().notices()                each topic opened by its         holds its position
-      .notify(topic, position)               read, as the caller          hears a notice
-  saved where the context is saved       then each notice, as SSE         position ≠ held → reads
-  (memory · Redis · a SQL table)         for five minutes; reconnects       again, as always
-```
+## Why ask the client to reread?
 
-Every write stays where it was; nothing about the data travels on the stream. Who may hear a topic
-is who may read it: the wire opens a topic by calling the read that answers it, with the caller's
-credentials and context, and a read that answers another topic — or refuses — closes the door.
+Two changes can arrive while a client is disconnected. Replaying UI edits from partial notifications could leave the screen inconsistent with the server. A change notice can prompt an authorized read of the current view, letting the repository and access policy compute what the client may see now.
 
-Every block on this page runs, in order, in `tests/docs/test_persistence_guide.py`.
+Configure a shared notice store and the appropriate wake-up channel for a replicated host. A notice is a refresh signal. A client recovering after disconnection still needs the current read model.
 
-## What tells, out of the box
+## Executable examples
 
-| The read | Its topic | Told when | Position |
-|---|---|---|---|
-| an interaction's `read` (and every answer of it) | `interaction:<context>.<Class>:<owner mark>:<id>` — the mark a digest of the owner, so two tenants sharing an id never hear each other | each version stored, and when it is dropped | the version (`""` once dropped) |
-| a record's `Timeline` | `conversation:<context>.<Entity>:<id>` | each message write, once committed — by the conversation itself | a new id |
-| the caller's `Inbox` | `inbox:<context>:<user>` | each notification `ConversationEvents` makes | the notification's id |
+Run these blocks in order in one Python module. The documentation tests execute this sequence.
 
-Each answer says its topic — the envelope's `topic`, `ResponseTimeline.topic` and `.position`,
-`ResponseInbox.topic` and `.position` —, so a client never builds one. The client contract
-publishes, per operation, the topic it answers (`notice_topic`), and OpenAPI lists them under
-`x-sincpro-topics` on `GET /changes`.
-
-## A read of your own
-
-Any read DTO opens a topic when it says which (`notice_topic`), and answers it; the write tells it
-once stored:
+### A read of your own
 
 ```python
 from fastapi.testclient import TestClient
@@ -86,15 +62,7 @@ class Charge(Feature):
         use_context().notices().notify(topic, str(BALANCES[dto.id]))
 ```
 
-The position is read before the data, so a change that lands in between is told again. A write in
-a unit of work tells once it committed (`repository.after_commit`); a store's write — an
-interaction's — tells right after it stored.
-
-## The stream
-
-`FastApiGateway.app()` and `RestGateway` serve it at `/changes` (`changes_path=`, `None` to serve
-none) — on a product's host, `/api/changes` beside the other doors ([hosting.md](hosting.md)) —,
-as soon as one published read answers a topic:
+### The stream
 
 ```python
 from datetime import timedelta
@@ -114,36 +82,7 @@ assert told == ['data: {"topic": "balance:billing:C-1", "position": "10"}']
 assert http.get("/changes", params={"topic": "balance:nowhere:1"}).status_code == 404
 ```
 
-| What | How |
-|---|---|
-| a topic | `?topic=…`, repeated — fifty at most: one screen and its panels on one line |
-| opening it | the read whose `notice_topic` starts it, called as the caller: its `id` is the topic's last part — an `Inbox` has none and is the caller's own |
-| a refusal | the read's status (401, 403, 404…) before any stream — `EventSource` does not reconnect to it |
-| a topic no read answers, or one the caller's read does not | 404 |
-| each event | `event: notice`, `data: {"topic", "position"}` — each topic's position first, then each change |
-| quiet | a comment every 15 seconds, so a proxy keeps the line |
-| how long | `changes_lasting` (five minutes); then `EventSource` reconnects and every topic is opened again — a caller who lost the right to read stops hearing |
-
-On the client: hold the position the read answered; on a notice whose position is another, read
-again — the interaction's `read`, the timeline `after` the newest entry shown, the inbox's first
-page. On a reconnect, each topic's position is told again: the same position, nothing to do.
-
-```ts
-const live = new EventSource(`/changes?topic=${encodeURIComponent(envelope.topic)}`);
-live.addEventListener("notice", (event) => {
-  const { position } = JSON.parse(event.data);
-  if (position !== String(envelope.version)) refresh();   // the same read, as always
-});
-```
-
-## Real time on your deployment
-
-Two jobs, two places, both named where the context is saved:
-
-- **Where each topic stands** is saved on the context's store (`use_context().notices()`), under
-  `SINCPRO_NOTICE:<topic>`, for a day. Every replica reads it: this is the safety net.
-- **What wakes the waiting** is a `NoticeChannel` the project names. It only wakes; it holds
-  nothing.
+### Real time on your deployment
 
 ```python
 from sincpro_framework.context import KeyValueContexts
@@ -156,18 +95,3 @@ billing.store_context_in(KeyValueContexts(InMemoryKeyValue()), notice_channel=ch
 with billing.context({}):
     assert use_context().notices().channel is channel
 ```
-
-Name it once for the deployment with the process's `store_context_in(store, notice_channel=…)`; a bounded
-context that keeps its context in a store of its own names its own beside it
-(`billing.store_context_in(own_store, notice_channel=…)`). A context's own wins over the process's.
-
-| Channel | A notice reaches a waiting stream | Costs | Extra |
-|---|---|---|---|
-| none named: this process's memory | at once in this process; another replica within a second, by reading the positions again (said once in the log) | one read per stream per second | — |
-| `RedisNoticeChannel(client)` | at once, every replica | one `PUBLISH` per notice, one subscription per process | `[redis]` |
-| `PostgresNoticeChannel(database)` | at once, every replica | one `pg_notify` per notice, one `LISTEN` connection per process | `[sqlalchemy]`, psycopg 3 |
-
-When the channel is down, nothing is lost: the positions are read again every second. A stream
-reads its topics' positions in one call per second, whatever their number. A channel of the
-project's own (NATS, a broker) is a `NoticeChannel` that passes
-`runtime.testing.NoticeChannelContract`.

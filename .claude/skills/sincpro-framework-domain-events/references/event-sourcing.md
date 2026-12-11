@@ -98,6 +98,6 @@ rows unless their completeness and ordering have been established.
 - A persisted event is not automatically published. `DeliverableEventMixin` marks the events
     `publish_on_commit` sends by default; see [publishing.md](publishing.md).
 
-Framework evidence: `docs/persistence/guide.md` sections 10-12,
+Framework evidence: `docs/core/persistence/guide.md` sections 10-12,
 `tests/data_layer/orm/test_events_table.py`, `tests/ddd/repositories/test_publish_on_commit.py`,
 `tests/event_driven/test_forwarding.py`.

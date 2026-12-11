@@ -36,7 +36,7 @@ covers those three: `bus.context(...)`, `@bus.interceptor(...)` / `replaces=`, a
 | `use_context()` | The same context from anywhere, no bus in hand (`sincpro-framework-context`) | function | `from sincpro_framework.context import use_context` |
 | `EntityRef` / `EntityRefs` / `Resolve` | A record of any bounded context as one text (`billing.Invoice:0192…`) for a payload that comes back later; resolved only through that record's own `Get`, its guards deciding anew; `Resolve` publishes it on every wire — docs/core/references.md | value / service / DTO | `from sincpro_framework.references import EntityRef, EntityRefs, Resolve, EntityRefResolution` |
 | `bus.thread_context()` | The bus bound to the caller's context (`in_context`), for one `ThreadPoolExecutor` task — hand its `.execute` to the pool (prefer `ContextExecutor`) | function | method of every `Bus` |
-| `AsyncBus` | `bus.get_async_bus()`: stateless `async` door of a bus for `async def` code of the project's; each call on the bus's async threads — the same ones every async gateway (REST, JSON-RPC, MCP, queues) runs it on, automatically — docs/core/async-threads.md | adapter | `from sincpro_framework.aio import AsyncBus` |
+| `AsyncBus` | `bus.get_async_bus()`: stateless `async` door of a bus for `async def` code of the project's; each call on the bus's async threads — the same ones every async gateway (REST, JSON-RPC, MCP, queues) runs it on, automatically — docs/core/async.md | adapter | `from sincpro_framework.aio import AsyncBus` |
 | `async_threads=` / `SINCPRO_FRAMEWORK_ASYNC_THREADS` | How many calls coming through async doors run at once: the process's pool (40) shared by every bus, or `UseFramework("sandbox", async_threads=8)` — a bus's own, so a slow context never takes the others' threads. Sync callers (`billing(dto)`, crons, gRPC) never use them | setting | `UseFramework(..., async_threads=)` / environment |
 | `self.context.cancelled` | `True` once whoever awaited the call stopped waiting (an MCP tool call cancelled, a queue's `time_limit`, a task cancelled); nothing is stopped for it — a use case that works in steps reads it and stops itself | value | property of `self.context` / `use_context()` |
 | `@bus.interceptor(*Commands)` | Registers a function `(dto, call_next) -> response` around those Commands (all when none) | decorator | method of `UseFramework` |
@@ -47,11 +47,11 @@ covers those three: `bus.context(...)`, `@bus.interceptor(...)` / `replaces=`, a
 | `add_global_error_handler` / `add_feature_error_handler` / `add_app_service_error_handler` | Append a handler to one of three chains | registry | methods of `UseFramework` |
 | `ignore_sentry_exceptions(*types)` | Marks error types as answers, not faults: not sent to Sentry, an `info` line, `sincpro.fault="false"` | setting | method of `UseFramework` |
 | `ProgrammingError` | Raised when an interceptor changes the Command's or response's class | DTO | `from sincpro_framework import exceptions` → `exceptions.ProgrammingError` |
-| `extend(module.attach)` | Install a module: a function (or an object's `attach`) that registers on the bus; before or after the build — after, it answers from the next execution | method | method of `UseFramework`; guide `docs/core/extending.md` |
+| `extend(module.attach)` | Install a module: a function (or an object's `attach`) that registers on the bus; before or after the build — after, it answers from the next execution | method | method of `UseFramework`; guide `docs/core/composition.md` |
 | `add_dependency(name, dep, replaces=old)` | Put another adapter in the place of a registered one; without `replaces`, a taken name raises `DependencyAlreadyRegistered` | method | method of `UseFramework` |
 | `describe` / `features` | What answers a Command and which interceptors wrap it | function | `from sincpro_framework.introspection import describe, features` |
-| `CircuitBreaker(name, failures=5, open_for=30s)` | Stops calling a dependency that fails repeatedly: `with circuit:`, `@circuit` (functions, methods, coroutines, generators — guarded while iterated), `circuit.call(fn, ...)`, or handed to an adapter's constructor; open → `CircuitOpen` (`UNAVAILABLE` + `retry_after`, ≥ 1 s) without calling; `probe_for=` (default `open_for`) longer than the slowest call; state where the context stores its leases | component | `from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen`; guide `docs/core/circuit-breaker.md` |
-| `RateLimiter(name, limit, per, by=None, wait=0, enforce=True)` | At most `limit` calls every `per` (GCRA: a burst of `limit`, then one every `per/limit`): `with limiter:`, `@limiter` (functions, methods, coroutines), `limiter.call(fn, ...)`; in front of a use case inside an interceptor (`by="user_id"`: a count per caller), around a dependency's quota in its adapter (`wait=`: paced, not failed); past it → `RateLimited` (`EXHAUSTED` + `retry_after`, ≥ 1 s, 429 over REST) without calling; `enforce=False` only watches (`sincpro.rate_limiter.refusals`); state where the context stores its leases; a store that does not answer lets calls through | component | `from sincpro_framework.rate_limiter import RateLimiter, RateLimited`; guide `docs/core/rate-limit.md` |
+| `CircuitBreaker(name, failures=5, open_for=30s)` | Stops calling a dependency that fails repeatedly: `with circuit:`, `@circuit` (functions, methods, coroutines, generators — guarded while iterated), `circuit.call(fn, ...)`, or handed to an adapter's constructor; open → `CircuitOpen` (`UNAVAILABLE` + `retry_after`, ≥ 1 s) without calling; `probe_for=` (default `open_for`) longer than the slowest call; state where the context stores its leases | component | `from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen`; guide `docs/application_components/reliability/circuit-breaker.md` |
+| `RateLimiter(name, limit, per, by=None, wait=0, enforce=True)` | At most `limit` calls every `per` (GCRA: a burst of `limit`, then one every `per/limit`): `with limiter:`, `@limiter` (functions, methods, coroutines), `limiter.call(fn, ...)`; in front of a use case inside an interceptor (`by="user_id"`: a count per caller), around a dependency's quota in its adapter (`wait=`: paced, not failed); past it → `RateLimited` (`EXHAUSTED` + `retry_after`, ≥ 1 s, 429 over REST) without calling; `enforce=False` only watches (`sincpro.rate_limiter.refusals`); state where the context stores its leases; a store that does not answer lets calls through | component | `from sincpro_framework.rate_limiter import RateLimiter, RateLimited`; guide `docs/application_components/reliability/rate-limits.md` |
 
 Look-alikes: `bus.context(...)` **opens** a context; `self.context` **reads** it inside a handler;
 `bus.current_context()` **reads** it from anywhere else. `replaces=` on a Feature swaps the handler;
@@ -246,7 +246,7 @@ a dry run (a handler with no `preview` gets it in `execute`, and decides). Every
 the Command — a CLI flag, a REST body, an MCP argument. An ApplicationService previews by running
 its Features dry (`self.feature_bus(cmd.model_copy(update={"dry_run": True}), Preview)`). Writes
 previewed by default: `dry_run: bool = True` on the project's own base. Never a hand-made
-`confirmed` flag raising an exception. Depth: `docs/core/dry-run.md`.
+`confirmed` flag raising an exception. Depth: `docs/application_components/dry-run.md`.
 
 **Running a job of steps** (`sincpro_framework.pipelines`). A `Pipeline` is an ApplicationService that is
 the order of its steps, declared as data — `class RunNightly(Pipeline, ApplicationService): steps =
@@ -264,7 +264,7 @@ refusal), each wait the error's `retry_after` as it is plus the step's own (1 s,
 `run_id` is run with the input's `approval` filled; `GetRun[Command]` / `FindRuns[Command]` answered
 by a `PipelineReads` Feature read the runs on any wire; `lease = timedelta(minutes=2)` makes it one run
 of a `run_id` at a time across replicas, renewed while it runs, and `PipelineRuns.of().abandoned(…)`
-lists the runs whose worker died. Depth: `docs/core/pipelines.md`, `docs/core/leases.md`.
+lists the runs whose worker died. Depth: `docs/application_components/pipelines.md`, `docs/application_components/reliability/leases.md`.
 
 **A state clients build over many calls** (`sincpro_framework.interactions`). When N use cases would
 each read and write a piece of the same process — a purchase on a phone and a desktop, an assistant a
@@ -300,7 +300,7 @@ resource: `@rest.resource("/purchases")` → `POST /purchases` (start), `GET /pu
 `PUT`/`GET …/{id}/presence`. A client calls members (`session.validate({...})`), never a member
 name as a string (`interactionSession`, `@sincpro/client-framework`). The atomic work stays in Features through `self.feature_bus`; another use case reads it with
 `BuyTicket.state_of(id)`. Not a `Pipeline` (no plan) and not drafts (no record). Depth:
-`docs/interactions/README.md`.
+`docs/application_components/interactions.md`.
 
 **Guarding a call out of the process** (`sincpro_framework.circuit_breaker`). An adapter that reaches
 SIAT, a gateway or another API takes a `CircuitBreaker("siat")` in its constructor (registered once in
@@ -317,7 +317,7 @@ A Feature never holds a circuit, and retrying is the orchestrator's (pipeline `R
 one layer only. A bus hosted elsewhere has one only when asked: `?circuit_breaker=on` on its address, or
 `hosted_by(address, circuit_breaker=True | CircuitBreaker(...) | False)` in code, which wins; it counts only what
 the caller's transport raised (`error.unreached`), never what the host answered — not even the host's
-own `CircuitOpen`. Depth: `docs/core/circuit-breaker.md`.
+own `CircuitOpen`. Depth: `docs/application_components/reliability/circuit-breaker.md`.
 
 **Limiting how often** (`sincpro_framework.rate_limiter`). Wired where a circuit is, never inside a
 use case. A dependency's quota: the adapter takes a `RateLimiter("siat", 10, per=1s, wait=5s)` in
@@ -326,11 +326,11 @@ its constructor beside its circuit, built in `infrastructure/dependencies.py`, a
 (`EXHAUSTED`) open the circuit; its calls take their turns in order and are paced, not failed. Each caller: an interceptor that opens `with limiter:` (`by="user_id"`), registered in the
 context's `__init__.py` after `from . import services`, beside `auth.on(...)`. A per-IP or
 whole-service ceiling belongs at the edge (Kong); "at most 4 per buyer" is a rule of the write, not
-a rate. Depth: `docs/core/rate-limit.md`.
+a rate. Depth: `docs/application_components/reliability/rate-limits.md`.
 
 An income and its outcome name the same `execution_id`. What a listener must not do: hold state a
 process depends on (it may not run) or change the answer. The whole path, step by step:
-`docs/core/execution-path.md`.
+`docs/core/execution.md`.
 
 
 ## References
@@ -339,8 +339,8 @@ process depends on (it may not run) or change the answer. The whole path, step b
 - [references/interceptors.md](references/interceptors.md): contract, recipes, ordering, `replaces=`
 - [references/errors.md](references/errors.md): scopes, chaining, the swallow trap
 
-The framework repository holds the long-form guides (`docs/core/context-manager.md`,
-`docs/core/interceptors.md`, the README "Error Handling" section, PRD_04); this skill does not depend
+The framework repository holds the long-form guides (`docs/core/context.md`,
+`docs/core/interceptors.md`, `docs/core/failures.md`); this skill does not depend
 on them.
 
 ## Related

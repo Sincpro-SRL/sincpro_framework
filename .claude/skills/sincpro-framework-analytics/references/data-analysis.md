@@ -1,6 +1,6 @@
 # Data analysis
 
-Deep doc in the framework repo: `docs/data_analysis/README.md`, PRD_09 (every block there runs as
+Deep doc in the framework repo: `docs/application_components/analytics.md` (every block there runs as
 a test). This page stands alone. `pip install sincpro-framework[data-analysis]` (pyarrow) for
 Arrow/Parquet; the core needs nothing. polars, pandas and DuckDB are the project's own
 dependencies.
@@ -99,5 +99,5 @@ To a client, a frame travels as Parquet or as an Arrow IPC stream
 | `invalidate_on_commit(database, cache, *aggregates)` | `sincpro_framework.data_layer.orm` |
 | `repository.fingerprint(target, criteria)` | the key of a read |
 
-`QueryCaching` (`docs/caching/README.md`) is a different thing: it caches a **bus Query's answer**
+`QueryCaching` (`docs/application_components/reliability/cache-idempotency.md`) is a different thing: it caches a **bus Query's answer**
 across replicas.

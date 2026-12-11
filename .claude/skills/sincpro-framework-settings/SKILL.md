@@ -256,8 +256,7 @@ with override_dependencies(qr_bus, settings=settings.qr.model_copy(update={"time
 
 Scope is guidance, not a wall: the check is for a team that wants the rule.
 
-The framework repository holds the long-form guide (`docs/core/settings.md`) and the design
-(PRD_10); this skill does not depend on them.
+The maintained settings specification is `docs/core/settings.md`.
 
 ## Related
 

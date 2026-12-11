@@ -14,8 +14,7 @@ This skill stands alone: it explains what the framework is, its vocabulary and t
 service, then routes to the layer skill. The framework repo also carries deep docs (`docs/…` in the
 framework repo); they are not shipped with the package, and nothing here depends on them.
 
-> Verified against **v3.15.0** (main at 07fc0ce). Production stays on 3.x; 4.0.0 is an
-> exploration (`docs/version-4.md`).
+> Verified against **v3.15.0** (main at 07fc0ce). Check [framework documentation](../../../docs/README.md) at the matching revision.
 > A version string alone does not establish these APIs: verify the installed artifact and
 > lockfile before upgrading a consumer. Skills from main can be newer than its dependency.
 
@@ -29,7 +28,7 @@ domain                  Entity, value objects, DomainEvent, the repository's por
 ```
 
 A component is built in, answers many DTOs, and is configured — not rewritten. Each decorator
-registers something and derives something; the framework repo's `docs/core/layers.md` has the
+registers something and derives something; the framework repo's `docs/core/README.md` has the
 table. Reading a project: its bounded contexts → a bus's dependencies → its components and use
 cases (their decorators) → what it serves (`python -m sincpro_framework.entrypoints routes
 app.http:api`) → what it tells (events, change notices, `store_context_in(..., notice_channel=)`).

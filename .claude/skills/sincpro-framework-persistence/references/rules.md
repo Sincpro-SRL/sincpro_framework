@@ -2,7 +2,7 @@
 
 Use it when an aggregate holds a rule over its own fields (a confirmed order needs a delivery
 date, a product appears once on a sale) or computes / proposes a value from others (a total, the
-payment term of the customer picked). Full page: `docs/persistence/rules.md`.
+payment term of the customer picked). Full page: `docs/core/persistence/rules.md`.
 
 ## Where each rule goes
 

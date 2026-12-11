@@ -165,4 +165,4 @@ Delivery to a consumer is at least once: a handler of an event is idempotent (th
 
 Framework evidence: `tests/ddd/repositories/test_publish_on_commit.py`,
 `tests/event_driven/test_forwarding.py`, `tests/data_layer/orm/test_events_table.py`,
-`docs/persistence/guide.md` section 12, `docs/events/README.md`.
+`docs/core/persistence/guide.md` section 12, `docs/application_components/events.md`.

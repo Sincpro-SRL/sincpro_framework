@@ -71,7 +71,7 @@ class FastApiGateway(Gateway):
         port: FastApiWire | None = None,
     ) -> None:
         """`Profile.RPC` publishes the catalog unless `exposure` says otherwise. Every route
-        runs on its bus's async threads (`docs/core/async-threads.md`).
+        runs on its bus's async threads (`docs/core/async.md`).
 
             FastApiGateway([billing], port=MyWire(Profile.RESOURCE))   ->  over that wire
 

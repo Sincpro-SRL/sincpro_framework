@@ -1,7 +1,7 @@
 # The shared gateway
 
 Every wire extends `entrypoints.Gateway`, so exposing buses is learned once. Full depth:
-`docs/entrypoints/integration.md`.
+`docs/entrypoints/contracts.md`.
 
 ## Automatic vs narrowed
 

@@ -255,7 +255,7 @@ value = tenants.get_or_compute(("catalog", "acme"), lambda: registry.resolve("ac
 - [references/cache-and-idempotency.md](references/cache-and-idempotency.md) — `Cache` strategies and `Idempotency`
 - [references/providers.md](references/providers.md) — `KeyValueStore`, providers, contracts, `KeyValueRuns`
 
-Deep doc in the framework repo (not shipped with the package): `docs/caching/README.md`, `docs/prd/PRD_13_caching-primitives-and-idempotency.md`.
+Deep doc in the framework repo (not shipped with the package): `docs/application_components/reliability/cache-idempotency.md`.
 
 ## Related
 

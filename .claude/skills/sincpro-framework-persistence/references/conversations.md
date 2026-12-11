@@ -1,7 +1,7 @@
 # Conversations on a record — recipe
 
 `sincpro_framework.conversations` is opt-in: the core never imports it. Depth:
-`docs/conversations/README.md`.
+`docs/application_components/conversations.md`.
 
 ## 1. Classes and tables
 

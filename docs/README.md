@@ -1,80 +1,256 @@
-# sincpro_framework documentation
+# Sincpro Framework documentation
 
-Documentation is organised by layer. Each folder is one layer of the framework: what it is for,
-how it is designed, how to use it, and why it is the way it is. The root [README](../README.md) is
-the tutorial; these pages are the reference and the reasoning behind it.
+This folder holds two things. A short **handbook**, this page and the three section READMEs,
+explains what the framework is, the architectural stance behind it and where each concern lives.
+The **component pages** are the reference: each one explains a component's problem, the industry
+concept behind it, how Sincpro implements it and why, an example that runs, and its exact public
+API.
 
-**Reading a project, or this framework, for the first time:** [core/layers.md](core/layers.md) —
-the four layers, the built-in components, every decorator in one table, and the commands that ask
-a running service what it serves.
+On a first day, read this page, then [application architecture](core/application-architecture.md),
+then [build your first service](entrypoints/first-service.md).
 
-Upgrading a consumer after the persistence and event refactors? Start with
-[events/upgrading.md](events/upgrading.md), including the Forge and MCP Odoo migration checks.
+## Where to start
 
-For the Forge-driven assessment of context composition, public contracts, entrypoint discovery
-and durable delivery, see [PRD_25](prd/PRD_25_context-composition-and-durable-delivery.md).
-It separates existing capabilities from proposed corrections and unverified acceptance criteria.
+| If you came to... | Read |
+|---|---|
+| **Understand what the framework is** (first day, any role) | [What the framework is](#what-the-framework-is), then [application architecture](core/application-architecture.md) |
+| **Run something now** | [Build a service from one use case](entrypoints/first-service.md) |
+| Model a business domain: entities, aggregates, value objects, money | [Domain model](core/domain.md), [money](core/money.md), [language](core/language.md) |
+| Write a use case and understand what happens when it runs | [Features and ApplicationServices](core/features.md), [execution lifecycle](core/execution.md) |
+| Persist aggregates and query them | [Persistence](core/persistence/README.md), then the [billing repository guide](core/persistence/guide.md) |
+| Decide what commits together, and handle concurrency | [Transactions, concurrency and recovery](core/persistence/transactions.md) |
+| Carry tenant, user and correlation through a call | [Why execution context exists](core/context-model.md), then [execution context](core/context.md) |
+| Classify and answer failures | [Failures and error handlers](core/failures.md) |
+| Publish operations over HTTP | [FastAPI](entrypoints/fastapi.md), [REST resources](entrypoints/resources.md) |
+| Give an AI agent tools over the business | [MCP](entrypoints/mcp.md) |
+| Serve JSON-RPC or gRPC clients | [JSON-RPC](entrypoints/rpc.md), [gRPC](entrypoints/grpc.md) |
+| Tell other contexts and systems that something happened | [Domain events and delivery](application_components/events.md), [brokers](application_components/brokers.md), [queue entrypoint](entrypoints/queue.md) |
+| Run scheduled or background work | [Cron](entrypoints/cron.md), [workers](entrypoints/workers.md), [pipelines](application_components/pipelines.md) |
+| Keep unfinished form values, or drive a workflow across calls | [Drafts](application_components/drafts.md), [interactions](application_components/interactions.md) |
+| Attach messages and activity to a record | [Record conversations](application_components/conversations.md), [record operations](application_components/records.md) |
+| Authenticate callers, authorize operations, isolate tenants | [Authentication and authorization](application_components/identity/README.md), [tenancy](application_components/identity/tenancy.md) |
+| Survive retries, duplicates and failing dependencies | [Cache and idempotency](application_components/reliability/cache-idempotency.md), [circuit breakers](application_components/reliability/circuit-breaker.md), [rate limits](application_components/reliability/rate-limits.md), [leases](application_components/reliability/leases.md) |
+| See what a service does in production | [Observability](application_components/observability.md), [metrics](application_components/metrics.md), [execution signals](core/signals.md) |
+| Move a bounded context to its own service | [Remote bounded contexts](entrypoints/remote-contexts.md), [deploy a service](entrypoints/deployment.md) |
+| Deploy, probe and verify a service | [Deploy a service](entrypoints/deployment.md), [readiness](entrypoints/readiness.md), [verify a composed service](application_components/operate.md) |
+| Generate a typed client from the deployed surface | [Public catalogs and generated clients](entrypoints/contracts.md) |
+| Change the framework or its documentation | [Maintain the documentation](core/documentation.md) |
+| Find the book, pattern or specification behind a component | [Industry sources](core/references.md#bibliography) |
 
-How an entity answers how it is read — its key, what a record brings, the order, the display
-and the literal search, as `DEFAULT_*` class methods a caller's criteria overrides — and why
-that left `presentation`: [PRD_27](prd/PRD_27_entity-default-reads.md).
+<a id="what-the-framework-is"></a>
 
-## By problem
+## What the framework is
 
-What the framework already has for the problems every service meets once it runs for real — none
-needs a library of its own, each keeps its state where the context is kept (memory, or the store
-every replica shares), and each says its failures in the one classification every wire answers
-with:
+Sincpro Framework is a Python library for building business services: invoicing, payments,
+inventory, ticketing, ERP extensions. It gives every service the same shape, so an engineer who
+has read one Sincpro service can read the next.
 
-| The problem | The piece | How it is used | Page |
-|---|---|---|---|
-| A dependency — SIAT, a payment gateway, another service — is down or slow, and every call waits out its timeout | `CircuitBreaker` | `with circuit:`, `@circuit`, `circuit.call(...)`, or handed to the adapter; a bus hosted elsewhere when asked: `?circuit_breaker=on` or `hosted_by(..., circuit_breaker=True)` | [core/circuit-breaker.md](core/circuit-breaker.md) |
-| Callers ask more often than they should — a sale's first second, a bot — or a dependency accepts only so many calls a second | `RateLimiter` | in an interceptor in front of a use case, `by="user_id"` for a count per caller; in an adapter with `wait=` to pace calls out; `enforce=False` to watch first | [core/rate-limit.md](core/rate-limit.md) |
-| A job of several steps that must say how far it got, wait for a decision, or be tried again | `Pipeline` | `steps`, `always`, `retry = Retry()`, `Await(...)`, `lease =` | [core/pipelines.md](core/pipelines.md) |
-| A state clients build over many calls, in any order, alone or together — one class instead of N use cases, one write at a time, with timers and signals | `Interaction` | `@bus.interaction`, `self.state`, `owned_by`, `concurrency`, `turns`, `transitions`, `release`, `may_join`, `schedule`, `signal`, `call_id`, `on_event`, `history`, a `ChangeNotice` per version on `/changes` | [interactions/](interactions/README.md) |
-| Work that must not run twice at once, on any replica | `Leases` | `with use_context().leases().held("name"):` | [core/leases.md](core/leases.md) |
-| A write that a retry, a double click or a redelivered message must not repeat | `bus.idempotency`, `Idempotency` | `@billing.idempotency` on the use case — kept where the context is kept, nothing built; `.exactly_once(records)` for the answer in the write's transaction (`DatabaseIdempotencyRecords`); `Idempotency(store).once(...)` on a store of its own; `.run(key, ...)` by hand | [caching/README.md](caching/README.md#the-simple-way-buscache-and-busidempotency-nothing-to-build) |
-| Something slow to compute or to fetch, with a fallback when its source fails | `bus.cache`, `Cache`, `QueryCaching` | `@billing.cache` on the function — kept where the context is kept; `.ttl`, `.sliding`, `.versioned`, `fail_safe=`; handed to an adapter; `billing.cache.queries(Query)` for a Query's answer; `Cache(store)` built with every strategy | [caching/README.md](caching/README.md#the-simple-way-buscache-and-busidempotency-nothing-to-build) |
-| What a form keeps between requests, per user | Drafts | `self.context.drafts()` | [core/drafts.md](core/drafts.md) |
-| A payment, a webhook or a job that comes back later must say which record — of any bounded context — it is about | `EntityRef`, `EntityRefs`, `Resolve` | `EntityRef.of(record)` → `"billing.Invoice:0192…"`; `refs.resolve(ref)` through the record's own `Get`, under its guards | [core/references.md](core/references.md) |
-| See what a write would do before it happens | Dry run | `class CommandX(DryRunnable)`, `def preview`, `dry_run=True` | [core/dry-run.md](core/dry-run.md) |
-| Store an object and publish it by an id — for a time, for a number of uses, to read or to upload | Object storage | `ObjectStorage(S3CompatibleObjectStore(...))`, `open`, `take`, `publish`, `check`, `redeem` | [object_storage/](object_storage/README.md) |
-| A sign-in that lasts while it is used; a code used once | Sessions | `use_context().sessions().open({...})` | [core/sessions.md](core/sessions.md) |
-| Whether a failure is the caller's, the business's or the service's — answer it, retry it, report it | `failure_kind` | declared once on the error; every wire, `Retry`, the queue and the observability read it | [core/exceptions.md](core/exceptions.md) |
-| A screen holds a snapshot it read over REST and must know when it changed — on any replica, without polling every read | `ChangeNotice` + `GET /changes` | the write tells `use_context().notices().notify(topic, position)` once stored; the read answers its `topic`; the client listens on `/changes?topic=…` and reads again, as the caller | [entrypoints/changes.md](entrypoints/changes.md) |
-| Where a service's REST, MCP and files live on a host, beside its web, so every product is reached the same way | One host, `/api/<door>` | `group(prefix="/api/rest/v1/…")`, `files_path="/api/files"`, `http_app(path="/api/mcp")`; the web at `/` | [entrypoints/hosting.md](entrypoints/hosting.md) |
+**One typed operation.** Every piece of business work is an operation: an input DTO, a handler
+that runs it (a `Feature`, or an `ApplicationService` that coordinates Features) and a typed
+response. The DTO is the operation's identity and contract. A test, a REST route, an MCP tool, a
+queue message and a cron tick all end in the same call: `billing(CommandPostInvoice(...))`.
 
-## By layer
+**One bus per bounded context.** A `UseFramework` instance is a bounded context in the sense of
+Domain-Driven Design: it owns its vocabulary, its rules and its data. The bus registers the
+context's operations, builds their dependencies and runs every call through the same path:
+context, access checks, interceptors, handler, error handlers and observation.
 
-| Layer | Package | Start here | What is in it |
-|---|---|---|---|
-| **Version 4.0.0** | — | [version-4.md](version-4.md) | Exploration of ORM, Criteria, Entrypoints, Entity and events: production stays on 3.x until the architect is convinced; the spec is the essence, the style may change |
-| **Specifications** | — | [spec/](spec/README.md) | What the framework covers and how far it has got, kept up to date in place, each capability with its status and the test that holds it: [persistence](spec/persistence.md) (the entity model, reading, analysis, writing, stores) [extensibility](spec/extensibility.md) (the requirements, how a module in another repository adds to an entity, and how releases are survived; the how-to is [persistence/extensions.md](persistence/extensions.md)) and [integration](spec/integration.md) (execution events and who hears them, the queue wire on any broker, the AWS adapters, settings sources, pipelines). A PRD is history; the specification is what is true today |
-| **Start here** | — | [shapes.md](shapes.md) | What shape is your system — one database, a database per context, or the facts *are* the state — and what to wire for each |
-| **Architecture** | the whole | [architecture/ARCHITECTURE.md](architecture/ARCHITECTURE.md) | The hexagonal layout, every component with its layer and dependencies, the flow of a request |
-| **Core: the bus** | `sincpro_framework` | [core/](core/README.md) | [The execution path](core/execution-path.md) — what a call goes through and who owns each step; [pipelines](core/pipelines.md) — a job of steps and how far each run got; `UseFramework`, Features and ApplicationServices, dependencies, interceptors, error handling; the context — `use_context()` from anywhere, a tree from the process to each execution, threads, providers, stores, carried on every transport ([context-manager.md](core/context-manager.md)) |
-| **Metamodel** | `ddd.metamodel`, `introspection` | [ddd/metamodel.md](ddd/metamodel.md) | Each entity described once and published as one contract — JSON Schema with `x-sincpro` — in every wire's discovery document; reads answer the model's version; how a UI, a TypeScript client and an agent consume it |
-| **Persistence** | `ddd`, `data_layer.orm` | [persistence/](persistence/README.md) | Aggregates, `Criteria` and `Specification`, relations, the SQLAlchemy adapter, the ledger that proves it, the decisions |
-| **Event-driven** | `event_driven`, `event_driven.adapters.faststream` | [events/](events/README.md) | `DomainEvent`, `Publisher`, `Subscriber` made of buses, `SyncQueue` and `BackgroundQueue`; Kafka, RabbitMQ, Redis and NATS through FastStream (`[faststream]`), sync and async — [brokers.md](events/brokers.md) |
-| **Crons** | `entrypoints.adapters.cron` | [cron/](cron/README.md) | `Crons` registry per bounded context, `Cron` classes with their buses injected, `CronProcess` in the background, one run per tick across replicas |
-| **Process** | `entrypoints` (`Process`, `Poll`) | [process/](process/README.md) | The program that stays up and runs loops (`run` / `stop`): `CronGateway`, `Poll`, anything with those two methods. Not a wire under `entrypoints/` |
-| **Migrations** | `data_layer.migrations`, `data_layer.orm` (`AlembicEngine`) | [migrations/](migrations/README.md) | Every context and store on one timeline: `ContextMigrations`, `Migrations`, `status` / `upgrade` / `downgrade --to`, `MigrationEngine` for any store, Alembic for SQL |
-| **Data analysis** | `data_layer.data_analysis` | [data_analysis/](data_analysis/README.md) | A query read once: `QueryCache` holds each read by the repository's fingerprint, continues it page by page and narrows a complete `DataFrame` with no read; Parquet, Arrow and the hand-off to pandas, polars, DuckDB |
-| **Runtime use cases** | `runtime.runtime_use_cases` | [runtime_use_cases/](runtime_use_cases/README.md) | Commands, Responses and a Feature or ApplicationService stored as source, loaded onto a new generation of the bus, checked and swapped in whole; `SqlUseCases` for a table the replicas share |
-| **Caching** | `data_layer.store`, `data_layer.caching` | [caching/](caching/README.md) | `KeyValueStore` — six operations any provider has, and `replace`, which compares before it writes — with the store in memory and Redis/Valkey, Memcached and DynamoDB adapters (`[redis]`, `[memcached]`, `[aws]`); `Leases` on it ([core/leases.md](core/leases.md)); `bus.cache` / `bus.idempotency` (and the global `cache` / `idempotency`): kept where the context is kept, nothing built; `QueryCaching`: a Query's answer kept by the composition, tagged by what it read, let go of on commit or by domain events; `DatabaseIdempotencyRecords`: exactly once; `KeyValueRuns` for crons across replicas |
-| **Auth** | `auth`, `auth.server`, `auth.client`, `auth.grants`, `auth.accounts` | [auth/](auth/README.md) | One door per job. `auth` is the contract: open unless a use case or hook says otherwise — `@auth.requires` (a permission, `role`, `rule`, `any_of`, `by_field`, `assurance`), `@auth.authenticated`, `when_denied=SKIP`, `every_call` checks on every call, the same asked by hand with `self.auth`; `AuthProvider`, the one contract a JWT issuer, an API key table or Odoo implements; `security`; every wire (REST, FastAPI, JSON-RPC, gRPC, MCP, queues, an ASGI middleware, calls between services) authenticates by itself. `auth.server` verifies what arrives (JWT of Keycloak, Entra, Google; introspection, API keys, service tokens, webhook signatures, mTLS, DPoP) — [server](auth/server.md); `auth.client` presents what goes out (client credentials, per tenant, token exchange, refresh, device code) — [client](auth/client.md); `auth.grants` roles the Odoo 20 way — [grants](auth/grants.md); `auth.accounts` the service's own accounts — [accounts](auth/accounts.md) |
-| **Conversations** | `conversations` | [conversations/](conversations/README.md) | Opt-in conversations about a record — a `Message` is an entity with its own `MessageEvent`s (posted, edited, deleted, redacted, pinned, reacted to, delivered) in tables of its own, shared or per context; `EntityConversation` with `PostMessage`/`EditMessage`/`ChangeMessage`/`ReactToMessage`/`Timeline`/`MessageRevisions`, one `may` that is also `viewer_can`; followers (authors, mentions), notifications, inbox, read markers, «Por responder» summaries and the caller's list of conversations, and the `Channel` port (email, WhatsApp, prompts) through `ConversationEvents`, the subscriber of the messages' events; a `ChangeNotice` per change on `/changes`; `find_problems`; `sincpro_framework.messages` is what any message says |
-| **Interactions** | `interactions` | [interactions/](interactions/README.md) | One class a client drives: its state shared by the owner's clients in the context store, each method an operation (`sales.BuyTicket.validate` on a generated client), typed answers with `allowed`, one write at a time per interaction (`Turns`), versioned or latest writes, `call_id` retries, sharing by context keys and `may_join`, presence apart from the version, timers (`schedule`), `signal` by id from subscribers and webhooks, `release`, `sweep` and `OnExpired`, `Concurrency.MERGE`, events, history, `interaction_sweeps` and a stream of changes |
-| **Tenancy** | `tenancy` | [tenancy/](tenancy/README.md) | Opt-in multi-tenancy: the tenant context of every execution (active `tenant_id`, selected `tenant_ids`, allowed by `Memberships`), declared tenant discriminators, isolation decided by each use case (`@tenancy.isolated`, `with self.tenancy.isolated()`, `self.tenancy.repository`, `self.tenancy.criteria`, `WhenMissing`), `@tenancy.required`, `@tenancy.without_tenant`, `@tenancy.each_tenant`, `with_tenant`, `allows`, `cross_tenant`, `TenantCatalog` and its lifecycle, built-in use cases, SQL recipes; [data filters](persistence/data-filters.md) are the generic mechanism under it |
-| **Entrypoints** | `entrypoints` | [entrypoints/](entrypoints/README.md) | The bus catalog on every wire through one `Gateway` — REST with OpenAPI 3.1, JSON-RPC 2.0, gRPC, MCP — N buses automatically, `internal` and `include`/`exclude` to narrow, the app or server handed back |
-| **Amazon Web Services** | `[aws]` adapters of every port | [aws/](aws/README.md) | DynamoDB as the store of everything shared, SNS / SQS / EventBridge to send events, `SqsBroker` and a Lambda to consume them through the queue wire, Parameter Store and Secrets Manager as settings sources — the simple way first, each option after |
-| **Observability** | `observability` | [observability/](observability/README.md) | Traces, errors, logs and metrics: what works with no extra, what OpenTelemetry, Sentry and Prometheus add, the [metrics guide](observability/metrics.md) |
-| **PRDs** | history | [prd/](prd/) | Why each layer was built the way it was at the time. Not edited to stay true: the [specifications](spec/README.md) are |
+**Domain at the center, adapters at the edge.** The architecture is hexagonal. Entities,
+aggregates and value objects hold the business rules; Features use them through repository and
+service ports; adapters (SQLAlchemy, Redis, S3, a broker, a partner API) sit behind those ports
+and are chosen in the composition root. The domain never imports an adapter.
+
+**One operation, many wires.** Gateways publish the operations a deployment chooses over REST
+with OpenAPI 3.1, JSON-RPC 2.0, gRPC, MCP and message queues, each derived from the same
+registration. Adding a wire never changes the use case, and every wire answers failures with the
+same classification.
+
+**Local equals remote.** A bounded context runs in the process that composes it or on another
+host, and the caller writes the same call in both cases. The answer is the declared DTO and a
+domain error arrives as its own class. A service starts as a modular monolith and moves a context
+out through configuration once the boundary is proven.
+
+**Facts are data.** Domain events are recorded by the aggregate, stored with it in the same
+transaction and published after commit, so a committed fact is never lost and a consumer
+deduplicates by event id.
+
+**Optional integrations.** The core runs with in-memory stores and `SyncQueue`. SQLAlchemy,
+FastAPI, gRPC, MCP, brokers, OpenTelemetry and cloud adapters are extras a project installs when
+it composes them.
+
+```mermaid
+flowchart LR
+    subgraph Wires["Entrypoints"]
+        REST["REST · OpenAPI"]
+        RPC["JSON-RPC"]
+        GRPC["gRPC"]
+        MCP["MCP tools"]
+        Q["Queue"]
+        Cron["Cron · workers"]
+    end
+    subgraph Context["Bounded context · UseFramework"]
+        Bus["Bus: context, access, interceptors"] --> Case["Feature or ApplicationService"]
+        Case --> Model["Domain model"]
+        Case --> Repo["Repository port"]
+        Case --> Comp["Application components"]
+    end
+    Wires --> Bus
+    Repo --> DB["Database adapter"]
+    Comp --> Providers["Stores, brokers, providers"]
+    Case -- "same call" --> Remote["Another context, here or on another host"]
+```
+
+Read the arrows as runtime calls, not as package imports. The composition root supplies every
+adapter and chooses which operations each entrypoint publishes.
+
+### The architectural stance
+
+| Decision | What it means in a service | Industry anchor |
+|---|---|---|
+| A bounded context is a bus | Each context registers its own operations, dependencies and stores | [Bounded Context](https://martinfowler.com/bliki/BoundedContext.html) (Evans) |
+| Hexagonal layers | Domain and use cases never import adapters; the composition root wires them | [Hexagonal Architecture](https://alistair.cockburn.us/hexagonal-architecture/) (Cockburn) |
+| The use case owns the transaction | A Feature's repository unit of work decides what commits together | [Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html), [Service Layer](https://martinfowler.com/eaaCatalog/serviceLayer.html) (Fowler) |
+| Events stored with the aggregate | The fact commits with the change and is published after commit | [Transactional Outbox](https://microservices.io/patterns/data/transactional-outbox.html) |
+| One operation, many wires | A wire is a gateway over the catalog, never a second implementation | [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0), [JSON-RPC 2.0](https://www.jsonrpc.org/specification), [MCP](https://modelcontextprotocol.io/specification) |
+| Local equals remote | Where a context runs is configuration; the call does not change | [MonolithFirst](https://martinfowler.com/bliki/MonolithFirst.html) (Fowler) |
+| Context travels with the call | Tenant, user and correlation follow nested calls, threads, queues and hosts | [W3C Trace Context](https://www.w3.org/TR/trace-context/), [OpenTelemetry propagation](https://opentelemetry.io/docs/concepts/context-propagation/) |
+
+The [bibliography](core/references.md#bibliography) lists every source the documentation cites.
+
+## The three sections
+
+| Section | Its question | Start here |
+|---|---|---|
+| **Core** | Who owns a rule, and what happens when a typed operation executes? | [Core](core/README.md) |
+| **Application components** | What stateful or reusable behavior can a service compose? | [Application components](application_components/README.md) |
+| **Entrypoints** | How does an operation become an HTTP call, a tool, a message or scheduled work, and where does it run? | [Entrypoints](entrypoints/README.md) |
+
+Persistence lives under Core because repository contracts, the domain model and Criteria are the
+common vocabulary every application component uses. SQLAlchemy and external stores are
+implementations selected at composition time.
+
+## Start from the work you own
+
+| Reader | First task | What you can verify afterwards |
+|---|---|---|
+| New framework user | [Build your first service](entrypoints/first-service.md) | One price lookup runs through Python and HTTP, and its route appears in OpenAPI. |
+| Domain engineer | [Implement the billing repository](core/persistence/guide.md) and trace [execution](core/execution.md) | The operation that owns a business decision and the transaction that saves it. |
+| Client or agent integrator | [Export the deployed contract](entrypoints/contracts.md#export) or [publish MCP tools](entrypoints/mcp.md) | The operation identity, input and binding the chosen gateway exposes. |
+| Service designer | [Choose how work continues](application_components/README.md#choose-how-work-continues) and [select its store](core/context.md#store-selection) | Who owns the state, how long it lives and what a second replica reads. |
+| Deployment engineer | [Deploy a service](entrypoints/deployment.md) and [verify the composition](application_components/operate.md) | Where each operation runs, which release is live, and which dependency a failing probe exercises. |
+| Framework maintainer | [Maintain the documentation](core/documentation.md) | The changed promise, its owning page, its test and the readers affected. |
+
+## Read a service from its composition root
+
+1. Find the `UseFramework` instances and their dependency registrations. The composition names
+   the repositories, adapters and optional application components in use.
+2. Find the input DTO and its registered Feature or ApplicationService. The domain operation
+   holds the invariant; the use case holds its transaction and access checks.
+3. Run `python -m sincpro_framework.entrypoints map module:targets` against the exported gateways.
+   It prints every published operation and where it runs, the events each context hears and the
+   process listeners ([read the composed service](entrypoints/deployment.md#map-the-service)).
+4. For a stateful operation, locate its store and its failure contract. Business rows, context
+   state, draft versions and broker deliveries live in different systems.
+
+<a id="every-page"></a>
+
+## Every page and the question it answers
+
+### Core
+
+| Page | The question it answers |
+|---|---|
+| [Core](core/README.md) | Where does each part of one business decision belong? |
+| [Application architecture](core/application-architecture.md) | Where do rules, adapters, contexts, processes and databases go in a service? |
+| [Domain model](core/domain.md) | Which rules belong to entities, aggregates and value objects? |
+| [Language and messages](core/language.md) | How do locale, translated text and language-dependent values stay separate? |
+| [Money and currency](core/money.md) | Where do rounding, splitting and conversion happen? |
+| [Tenant-dependent domain values](core/by-tenant.md) | How does one record hold a value that differs per tenant? |
+| [References](core/references.md) | How is a record of another context named, and which industry sources do the docs rely on? |
+| [Features and ApplicationServices](core/features.md) | How is a use case declared, registered and given its dependencies? |
+| [Execution lifecycle](core/execution.md) | What happens, step by step, when a DTO is dispatched? |
+| [Async callers](core/async.md) | How does an async host call synchronous handlers without blocking its loop? |
+| [Why execution context exists](core/context-model.md) | Why do tenant, actor and trace identity live in a context and not on objects? |
+| [Execution context](core/context.md) | How is the context opened, read, stored and propagated? |
+| [Composition and extension](core/composition.md) | How are dependencies bound, replaced and extended? |
+| [Interceptors](core/interceptors.md) | How does a policy run around many handlers, and in what order? |
+| [Execution signals](core/signals.md) | How does the framework announce that an execution started, completed or failed? |
+| [Execution start observations](core/incomes.md) | What does a listener see when an execution begins? |
+| [Execution outcome observations](core/outcomes.md) | What does a listener see when an execution ends? |
+| [Failures and error handlers](core/failures.md) | How is a failure classified, handled and answered on every wire? |
+| [Settings](core/settings.md) | How is configuration declared, sourced and resolved into typed shapes? |
+| [Maintain the documentation](core/documentation.md) | Where does a specification live and what must a component page contain? |
+| [Persistence](core/persistence/README.md) | How does domain state map to storage and typed queries? |
+| [Build a billing repository](core/persistence/guide.md) | What does a complete repository look like, end to end? |
+| [Criteria and query semantics](core/persistence/criteria.md) | How does a caller ask a repository for records? |
+| [Transactions, concurrency and recovery](core/persistence/transactions.md) | What commits together, and how are stale writes and contention handled? |
+| [Row scope, fields and archive lifecycle](core/persistence/access.md) | Which rows and fields may an identity read and write? |
+| [Repository hooks](core/persistence/hooks.md) | How does a policy run around persistence operations? |
+| [Repository rules](core/persistence/rules.md) | How does a context constrain or transform writes at its data boundary? |
+| [Migrate persistent stores](core/persistence/migrations.md) | How are schema changes declared per context and run in order? |
+| [Extend an entity across modules](core/persistence/extensions.md) | How does another module add fields to an entity it does not own? |
+| [Work through a mapped entity extension](core/persistence/extension-example.md) | What does an installed extension look like at query time? |
+| [Install a fiscal invoice extension](core/persistence/fiscal-extension.md) | How does a fiscal module attach its own entity to an invoice? |
+
+### Application components
+
+| Page | The question it answers |
+|---|---|
+| [Application components](application_components/README.md) | Which reusable behavior fits the work, and how does it continue across calls? |
+| [Record operations](application_components/records.md) | How does a model get read, edit and import operations without writing each one? |
+| [Drafts](application_components/drafts.md) | Where do unfinished form values live between calls? |
+| [Preview a command](application_components/dry-run.md) | How does a caller see a command's effects before committing it? |
+| [Interactions](application_components/interactions.md) | How do clients drive shared, versioned state across several calls? |
+| [Pipelines](application_components/pipelines.md) | How does the server run, resume and retry an ordered sequence of steps? |
+| [Domain events and delivery](application_components/events.md) | How is a committed fact recorded and delivered exactly as often as needed? |
+| [Deliver events over a broker](application_components/brokers.md) | How do publishers and subscribers meet over a broker such as Kafka or RabbitMQ? |
+| [Record conversations](application_components/conversations.md) | How are messages and activity attached to a business record? |
+| [Authentication and authorization](application_components/identity/README.md) | Who is calling, and may they run this operation? |
+| [Inbound authentication](application_components/identity/authentication.md) | Which credentials does the service accept, and how do they become an actor? |
+| [OAuth and outbound credentials](application_components/identity/oauth-client.md) | Which credentials does the service present when it calls out? |
+| [Grants, roles and permissions](application_components/identity/grants.md) | How do roles resolve to the permissions operations declare? |
+| [Accounts owned by the service](application_components/identity/accounts.md) | How does a service keep its own accounts and credentials? |
+| [Sessions](application_components/identity/sessions.md) | How does a client present the same opaque session on later calls? |
+| [Tenancy](application_components/identity/tenancy.md) | Which tenant operates in a call, and how are records scoped to it? |
+| [Cache and idempotency](application_components/reliability/cache-idempotency.md) | How is a result reused, and how does a retried write keep one effect? |
+| [Circuit breakers](application_components/reliability/circuit-breaker.md) | When does the service stop calling a failing dependency? |
+| [Rate limiting](application_components/reliability/rate-limits.md) | How are inbound requests bounded and outbound calls paced? |
+| [Leases](application_components/reliability/leases.md) | How does one owner hold a key across replicas for a bounded time? |
+| [Observability](application_components/observability.md) | How is work found and followed across traces, logs, errors and metrics? |
+| [Execution metrics](application_components/metrics.md) | Which aggregates are recorded, and with which labels? |
+| [Attributes on execution spans](application_components/span-attributes.md) | Which values describe one execution on its span? |
+| [Read models for analysis](application_components/analytics.md) | How is a query read once and analyzed as frames? |
+| [Object storage](application_components/object-storage.md) | How are file bytes stored and published for limited access? |
+| [AWS adapters](application_components/aws.md) | Which AWS services back which framework ports? |
+| [Load use cases at runtime](application_components/runtime-use-cases.md) | How are use cases stored as source and swapped in as a new generation? |
+| [Bounded-context registry](application_components/registry.md) | How does a composition root collect and discover its contexts? |
+| [Verify a composed service](application_components/operate.md) | How is a composition proven before release? |
+
+### Entrypoints
+
+| Page | The question it answers |
+|---|---|
+| [Entrypoints](entrypoints/README.md) | Which wire fits the caller, and what does a gateway own? |
+| [Build a service from one use case](entrypoints/first-service.md) | What is the smallest runnable service over HTTP? |
+| [FastAPI](entrypoints/fastapi.md) | How are operations published as REST routes with OpenAPI? |
+| [REST resources](entrypoints/resources.md) | How does a family of operations bind to one REST resource? |
+| [Starlette REST](entrypoints/rest.md) | How does the minimal Starlette integration publish routes? |
+| [JSON-RPC](entrypoints/rpc.md) | How are operations published as JSON-RPC methods with OpenRPC? |
+| [gRPC](entrypoints/grpc.md) | How are operations published as gRPC methods with reflection and health? |
+| [MCP](entrypoints/mcp.md) | How are operations published as tools an AI agent discovers and calls? |
+| [Queue entrypoint](entrypoints/queue.md) | How does a broker message become an execution, and how is it settled? |
+| [Cron](entrypoints/cron.md) | How does a schedule invoke an operation, and which replica runs a tick? |
+| [Workers](entrypoints/workers.md) | How are long-lived loops started and stopped? |
+| [Public catalogs and generated clients](entrypoints/contracts.md) | What contract does a deployment publish, and how is a client generated from it? |
+| [Live changes](entrypoints/changes.md) | How does a client learn that a view it read is stale? |
+| [Remote bounded contexts](entrypoints/remote-contexts.md) | How does a context run on another host with the same call? |
+| [Liveness and readiness](entrypoints/readiness.md) | Should the orchestrator restart the process or withdraw traffic? |
+| [Deploy a service](entrypoints/deployment.md) | Where does each context run, how is the release named, and how is the surface laid out? |
 
 ## Conventions
 
-- Every page is in English; the code, docstrings and tests are too.
-- A design page says *what*; a decisions page says *why* and what was rejected. Change the
-  decision page when you change the design.
-- `make docs` builds the generated wiki under `openwiki/` from the code. It references these
-  pages; it does not replace them.
+Every page is in English and describes the framework at this revision; the specification for an
+installed release is the page at that release's tag. The documentation tests execute the `python`
+blocks of every registered page. Changes to a capability update its owning page in the same pull
+request; [maintain the documentation](core/documentation.md) defines the page template, stable
+anchors and review steps.

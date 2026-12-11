@@ -11,7 +11,7 @@ nothing installed. `sincpro_framework.data_layer.orm` is the SQLAlchemy adapter:
 and never learns which database is behind it.
 
 This skill stands alone. The framework repo also has a longer, test-backed walkthrough
-(`docs/persistence/guide.md` in the framework repo); it is not shipped with the package.
+(`docs/core/persistence/guide.md` in the framework repo); it is not shipped with the package.
 
 ## Context
 
@@ -36,7 +36,7 @@ This skill stands alone. The framework repo also has a longer, test-backed walkt
 | aggregate | Your `@dataclass` subclass of `Entity`; the unit `save` takes | dataclass (yours) | your `domain/` package |
 | `EntityCollection[T]` | A page of records: `items`, `count`, `cursor`, `dropped`, `meta` | dataclass (frozen) | `from sincpro_framework.ddd import EntityCollection` |
 | `ValueObject(base, validate_fn, name, holds)` | Factory for a validated primitive (`Email`, `Money`); `holds=lambda v: 0 <= v <= 30` is what the value holds, checked on construction and published for clients | function | `from sincpro_framework.ddd import ValueObject` |
-| `model_of` / `contract_of` | The entity compiled once (`affects`, `judged_by`, `formulas`, `fingerprint`) and what a client is published of it: JSON Schema with `x-sincpro`, in every wire's discovery document; reads answer `model_version` — see docs/ddd/metamodel.md | functions | `from sincpro_framework.ddd.metamodel import model_of, contract_of` |
+| `model_of` / `contract_of` | The entity compiled once (`affects`, `judged_by`, `formulas`, `fingerprint`) and what a client is published of it: JSON Schema with `x-sincpro`, in every wire's discovery document; reads answer `model_version` — see docs/core/domain.md | functions | `from sincpro_framework.ddd.metamodel import model_of, contract_of` |
 | `IRepository` | Aggregate reads and writes, with hooks; optional capabilities are separate | port | `from sincpro_framework.ddd import IRepository` |
 | `ReadsAggregates` / `WritesAggregates` / `Analyzes` / `WritesInBulk` / `Transacts` | Declare the operations a consumer actually requires; `StoreCapabilities` describes backend support | capability ports | `sincpro_framework.ddd` |
 | `AggregateRepository[T]` / `DatabaseAggregateRepository[T]` | Typed view bound to one aggregate; the database view additionally exposes SQL capabilities | adapter views | `sincpro_framework.ddd` / `sincpro_framework.data_layer.orm` |
@@ -45,7 +45,7 @@ This skill stands alone. The framework repo also has a longer, test-backed walkt
 | `Database` | One engine + session factory; stamps `updated_at`/`created_by`, logs and traces every statement | adapter | `from sincpro_framework.data_layer.orm import Database` |
 | `entity_table` | `Table` with the four `Entity` columns prepended | function | `from sincpro_framework.data_layer.orm import template_table` → `template_table.entity_table` |
 | `TypedJson(Shape)` | Column type for a value with a shape — a model, a dataclass, `list[Line]`: validated on write, read back as the type, `jsonb` on Postgres, `None` as NULL; a migration writes the store's JSON type | column type | `from sincpro_framework.data_layer.orm import TypedJson` |
-| `ByTenant[T]` | A value per tenant (Odoo's company-dependent: a cost, an account per company): `cost: ByTenant[Decimal] = field(default_factory=ByTenant[Decimal])` + `Column("cost", TypedJson(ByTenant[Decimal]))`; `.current` is the tenant in play's (the default where it has none), `.set(v)` writes it alone; answers and forms carry the tenant in play's value only; criteria filter, order and page by it (memory, SQLite, Postgres, DuckDB); never grouped — `docs/ddd/by-tenant.md` | value type | `from sincpro_framework.ddd import ByTenant` |
+| `ByTenant[T]` | A value per tenant (Odoo's company-dependent: a cost, an account per company): `cost: ByTenant[Decimal] = field(default_factory=ByTenant[Decimal])` + `Column("cost", TypedJson(ByTenant[Decimal]))`; `.current` is the tenant in play's (the default where it has none), `.set(v)` writes it alone; answers and forms carry the tenant in play's value only; criteria filter, order and page by it (memory, SQLite, Postgres, DuckDB); never grouped — `docs/core/by-tenant.md` | value type | `from sincpro_framework.ddd import ByTenant` |
 | `archive_columns` / `audit_columns` | The columns `ArchivableMixin` / `AuditedMixin` need | function | `from sincpro_framework.data_layer.orm import template_table` → `template_table.archive_columns` / `template_table.audit_columns` |
 | `map_aggregates` | Imperative mapping class → table; switches on the version check; infers relations from FKs; idempotent | function | `from sincpro_framework.data_layer.orm import map_aggregates` |
 | `Relation` (orm) | Declares what the tables cannot say: `many_to_many`, `id_list`, `foreign_key`, `bus`, `resolved_by` | registry (declared into `map_aggregates(relations=…)`) | `from sincpro_framework.data_layer.orm import Relation` |

@@ -9,7 +9,7 @@ A use case or a hook declares the permission it requires; a provider says who is
 they hold it; the guard applies the declaration **however** the use case is reached — an entrypoint,
 a cron, another bus, an ApplicationService. A refusal is one of two errors every entrypoint already
 tells the caller: `Unauthenticated` or `PermissionDenied`. This skill stands alone; the long form is
-`docs/auth/README.md`, PRD_11, PRD_34 and PRD_35 in the framework repo.
+`docs/application_components/identity/README.md` in the framework repo.
 
 ## Context
 
@@ -23,7 +23,7 @@ tells the caller: `Unauthenticated` or `PermissionDenied`. This skill stands alo
   TOTP, `TokenIssuer`) and verifies what an IdP issues (`JwtProvider`).
 - **Two roles, one vocabulary.** *Server*: providers verify what arrives. *Client*: a `TokenSource`
   says what an outgoing request presents — injected in the adapter that calls the API, never in a
-  use case. Long form: `docs/auth/{server,grants,client,accounts}.md`, PRD_34.
+  use case. Long form: `docs/application_components/identity/README.md`.
 - **Do not use it** for business validation ("amount above limit" is a domain rule, unless it is a
   permission decision the provider owns), nor duplicate it with checks in FastAPI routes.
 
@@ -382,8 +382,8 @@ the framework's conditions (a key, a rule) read every field. The system passes b
 cached by `QueryCaching` is partitioned by the caller the rules were computed for (a digest of the
 verified identity and its acting tenant): nothing to declare, no `vary_by="user_id"`.
 `describe()` lists them; `verify()` names a rule over a missing field, a `*_when` hint over a
-more restricted field and a hidden `DEFAULT_GET_ID` / `DEFAULT_ORDER` / `DEFAULT_DISPLAY`. Long form: `docs/auth/README.md` (record rules and field rules), the column half under it:
-`docs/persistence/field-access.md`.
+more restricted field and a hidden `DEFAULT_GET_ID` / `DEFAULT_ORDER` / `DEFAULT_DISPLAY`. Long form: `docs/application_components/identity/README.md` (record rules and field rules), the column half under it:
+`docs/core/persistence/access.md`.
 
 **A requirement the Command chooses, and asking without running.** `@auth.requires(auth.by_field("direction",
 {Direction.INBOUND: P.RECEIVE, Direction.OUTBOUND: P.PAY}))` — never a check inside the Feature

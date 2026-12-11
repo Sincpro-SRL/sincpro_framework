@@ -290,7 +290,7 @@ class FrameworkSettings(SincproConfig):
     """`$ENV:SINCPRO_FRAMEWORK_LOG_FILE_PATH` — The file path for the framework's log file."""
 
     metrics_backend: Literal["auto", "prometheus", "otel", "off"] = "auto"
-    """`$ENV:SINCPRO_METRICS_BACKEND` — where the metrics go (`docs/observability/metrics.md`).
+    """`$ENV:SINCPRO_METRICS_BACKEND` — where the metrics go (`docs/application_components/metrics.md`).
     The framework's own name for `OTEL_METRICS_EXPORTER`: set to anything but `auto`, it wins."""
     sentry_dsn: str | None = None
     """`$ENV:SENTRY_PYTHON_DSN` — Sentry DSN for error tracking."""
@@ -308,7 +308,7 @@ class FrameworkSettings(SincproConfig):
     """`$ENV:OTEL_SERVICE_NAME` — OpenTelemetry service name for the framework."""
     otel_metrics_exporter: str | None = None
     """`$ENV:OTEL_METRICS_EXPORTER` — where the metrics go: `otlp`, `prometheus`, `none`
-    (`docs/observability/metrics.md`)."""
+    (`docs/application_components/metrics.md`)."""
     otel_traces_exporter: str | None = None
     """`$ENV:OTEL_TRACES_EXPORTER` — `otlp` or `none`; `none` builds no provider of the framework's."""
     otel_sdk_disabled: bool = False
@@ -320,7 +320,7 @@ class FrameworkSettings(SincproConfig):
     async_threads: Annotated[int, Field(ge=1)] = 40
     """`$ENV:SINCPRO_FRAMEWORK_ASYNC_THREADS` — the threads every async door runs the buses on:
     REST, JSON-RPC, MCP, a queue, a hosted context and `get_async_bus()` share them, as many calls
-    at once as there are threads; the next ones wait their turn (`docs/core/async-threads.md`)."""
+    at once as there are threads; the next ones wait their turn (`docs/core/async.md`)."""
 
     context_map: list[HostedContext] = []
     """Where bounded contexts are hosted by another service — `[{context: billing, at: grpc://…}]`,

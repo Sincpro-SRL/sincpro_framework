@@ -6,7 +6,7 @@ wire serves, so a filter form can be built without anybody maintaining a schema.
 
 The rules about what may be asked live here rather than in whoever is asking: a field knows
 which operators it takes and how to read a value written as text, and the model knows which of
-its fields can be ordered or grouped by. See `docs/persistence/reference.md`.
+its fields can be ordered or grouped by. See `docs/core/persistence/README.md`.
 
 **Nothing here inspects a mapper.** This module says what a definition *is* and what it
 accepts; reading one off a mapped class is the adapter's job, because that is the half that

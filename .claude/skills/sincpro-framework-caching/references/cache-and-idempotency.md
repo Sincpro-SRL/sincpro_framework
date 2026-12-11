@@ -1,6 +1,6 @@
 # `Cache` and `Idempotency`
 
-Deeper, in the framework repo: `docs/caching/README.md` §"The simple way", §"Any value" and §"A write
+Deeper, in the framework repo: `docs/application_components/reliability/cache-idempotency.md` §"The simple way", §"Any value" and §"A write
 that runs once".
 
 ## The facades first: `bus.cache`, `bus.idempotency`

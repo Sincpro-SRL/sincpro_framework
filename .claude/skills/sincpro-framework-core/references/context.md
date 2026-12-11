@@ -4,7 +4,7 @@ The context is one tree of nodes per process — ROOT → BUS → ENTRYPOINT →
 HOOK, and SCOPE anywhere — read from anywhere; the nearest node wins. This page is the short version;
 the component itself (levels, providers, schemas, stores, propagation) is the
 `sincpro-framework-context` skill. Long-form guide in the framework repository:
-`docs/core/context-manager.md`.
+`docs/core/context.md`.
 
 ```python
 from sincpro_framework.context import use_context

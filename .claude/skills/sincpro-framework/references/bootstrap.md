@@ -109,7 +109,7 @@ A process with several contexts registers each bus once the instance exists
 imports the context packages and reads `registry.all()`. Creating a `UseFramework` does not add
 it, and `fresh()` is not the registered bus until the project adds that generation. The registry
 is this process, in add order; it does not build or sort the contexts. Another replica builds
-its own (`docs/registry/README.md`).
+its own (`docs/application_components/registry.md`).
 
 ## What the bus offers outside a Feature
 

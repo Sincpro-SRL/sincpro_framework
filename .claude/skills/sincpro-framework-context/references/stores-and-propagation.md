@@ -30,7 +30,7 @@ use_context().at(ContextLevel.GLOBAL).set("maintenance", True)   # every service
 - Others' nodes, the bounded context's level, the process and the global are read again at most
   once per `every` (default 1 s).
 - Plain JSON codec by default — projects need no classes in common; `TypedCodec` to get types back.
-- Full design: `docs/prd/PRD_24_shared-context.md`.
+- Full design: `docs/core/context.md#store-selection`.
 
 ## Where the context is stored
 

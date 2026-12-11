@@ -3,7 +3,7 @@
 Use it when a service must load many records of one entity from CSV, JSON, JSON Lines or an Excel
 sheet — a migration from Odoo, a spreadsheet a person fills in, a nightly mirror — with references
 to other records (`partner.country_id`) and children (`invoice.lines`). Each record is saved as a
-save saves it: hooks, `@check`, children with their root. Full page: `docs/persistence/importing.md`.
+save saves it: hooks, `@check`, children with their root. Full page: `docs/application_components/records.md`.
 
 ## 1. Declare the DTO and one Feature
 

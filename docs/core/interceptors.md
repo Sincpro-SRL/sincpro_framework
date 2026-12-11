@@ -1,31 +1,18 @@
-# Interceptors and replacements: change a use case from outside it
+# Interceptors
 
-An interceptor is a function that runs **around** the execution of a Command. It sees the
-Command and the response; it can veto, adjust either, or answer by itself — and it never changes
-what class either of them is.
+Interceptors run around a handler. Their order matters when one derives context or changes the result another sees. Use them for execution policy that applies to several operations. Keep business invariants close to the affected model, where direct and wrapped calls can share the same rule.
 
-```
-framework(CommandCreateInvoice)          outer interceptor ─┐
-self.feature_bus.execute(...)     ──▶      inner interceptor ─┤──▶  CreateInvoice.execute
-a workflow step, a scheduled tick                             │
-                                   ◀──  response adjusted ◀───┘
-```
+## Why order changes observable behavior
 
-Every block on this page runs, in order, in `tests/docs/test_persistence_guide.py` — an example
-that stops working fails the build.
+Suppose one interceptor checks access and another can answer a cached read. If the cache can return before the access check runs, a hit follows a different path from a miss. Choose the ordering and key scope together, then exercise both paths with two callers. The same principle applies whenever one wrapper can answer without invoking the next.
 
-## Which tool, for which rule
+An interceptor can invoke the continuation, decline it or produce a response. Select the operations it applies to and verify the path where an inner operation fails. Use [execution signals](signals.md) for observations that should not determine the result.
 
-| The rule is about… | Use | Example |
-|---|---|---|
-| the shape of the input | the DTO (pydantic), automatically | `amount: int` |
-| **this request**: who asks, with what, and what they get back | **an interceptor** | a credit check, an audit trail, a cached query |
-| **the aggregate**, whoever writes it | a repository hook | "an invoice has to balance" |
-| an error turned into an answer | an error handler | a SOAP fault → the SDK's exception |
-| something **after**, in another context | an event | "when posted, email the customer" |
-| **another handler answering instead** | `replaces=` ([below](#replacing-a-use-case-replaces)) | the Bolivian tax rules |
+## Executable examples
 
-## The contract
+Run these blocks in order in one Python module. The documentation tests execute this sequence.
+
+### The contract
 
 ```python
 from sincpro_framework import CallNext, DataTransferObject, Feature, UseFramework
@@ -69,24 +56,6 @@ def thirty_days_by_default(
 answer = billing(CommandCreateInvoice(customer_id="acme", total=100), ResponseCreateInvoice)
 assert answer.due_days == 30
 ```
-
-- `@bus.interceptor(CommandA, CommandB)` wraps those Commands; `@bus.interceptor()` wraps every
-  Command of the bus.
-- They run in the order they were registered, outermost first, **however the Command is
-  executed**: `framework(dto)`, `self.feature_bus.execute(dto)` inside an ApplicationService, a
-  workflow step, a scheduled tick.
-- What reaches `call_next` must be the same Command class — change values with `model_copy`. What
-  comes back must be the response class the handler answered. Anything else raises
-  `ProgrammingError`, naming the interceptor.
-- An exception in an interceptor is reported like one in the handler, with `error_at` on the
-  interceptor's line.
-- An interceptor registered after the bus was built wraps from the next execution — a module
-  can add one at any time ([Extending a bus](extending.md)). Naming a Command nobody answers
-  raises when the bus is built.
-
-## Recipes
-
-Each one is a pattern to copy and adapt, not a piece of the framework.
 
 ### Veto: a credit check
 
@@ -141,9 +110,6 @@ assert audit_trail[0]["user"] == "ana"
 ```
 
 ### Idempotency: the same request twice runs once
-
-A client that retries, a webhook delivered twice. The key travels in the context, so the Command
-needs no extra field.
 
 ```python
 billing = new_billing()
@@ -294,14 +260,7 @@ billing(CommandCreateInvoice(customer_id="acme", total=100))
 assert "CommandCreateInvoice" in durations
 ```
 
-The framework already puts a span on every Command when OpenTelemetry is on; this is for a number
-you want to act on inside the process.
-
-## Replacing a use case: `replaces=`
-
-An interceptor wraps the core's handler. When another handler must answer **instead** — the core
-is closed to modification, and the addon changes the use case for good — register it naming the
-one it replaces:
+### Replacing a use case: `replaces=`
 
 ```python
 class CommandComputeTax(DataTransferObject):
@@ -330,23 +289,7 @@ class ComputeTaxBolivia(Feature):
 assert tax(CommandComputeTax(amount=100), ResponseComputeTax).tax == 16
 ```
 
-- The core handler **does not run**. Interceptors still wrap whichever handler answers.
-- `replaces=` must name the handler registered **now**: naming another class, replacing before the
-  core registered its own, or replacing what another addon already replaced is refused, naming
-  both. A replacement of a replacement names the one it replaces (`replaces=ComputeTaxBolivia`).
-- **The contract stays** (Liskov): when both declare their response, the replacement answers that
-  class or a narrower one.
-- It shows: building the bus logs `CommandComputeTax is handled by ComputeTaxBolivia (replaces
-  ComputeTax)`, the span carries `sincpro.replaces`, and introspection says it (below).
-- The same parameter on `@bus.app_service(...)`.
-
-## Order, replacing, switching off
-
-Several interceptors on one Command run outermost first, in the order every extension point of
-the framework uses (`sincpro_framework.common.ordering`): `before=` / `after=` by reference, then
-`sequence=` (lower first, 10 when not said), then the order they were registered. A
-replacement runs in the place of the one it names and wraps the same Commands; one switched off
-wraps nothing. Error handlers take the same `replaces=`, `before=`, `after=` and `sequence=`.
+### Order, replacing, switching off
 
 ```python
 order: list[str] = []
@@ -383,11 +326,7 @@ assert extended(CommandCreateInvoice(customer_id="acme", total=5), ResponseCreat
 assert order == ["trace", "limits by segment"]
 ```
 
-## A class, its dependencies injected
-
-An interceptor that needs an adapter is written as a class: its dependencies are injected as a
-Feature's are — `self.<name>`, typed by the bounded context's own base — and one is made for
-each generation of the bus, so a dependency replaced in a `fresh()` bus reaches it.
+### A class, its dependencies injected
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, Interceptor, UseFramework
@@ -430,13 +369,7 @@ class CheckBlocklist(Interceptor):          # a context's own base: class Interc
 assert shipping(CommandShip(customer="acme")) == "shipped to acme"
 ```
 
-`replaces=` and `without_interceptor` name the class; a function `(dto, call_next)` stays as it
-was.
-
-## Every subclass of a base
-
-A Command named is wrapped as it is, never its subclasses. `subclasses=True` wraps every
-subclass too — a base no handler answers standing for all of them:
+### Every subclass of a base
 
 ```python
 class WriteCommand(DataTransferObject):
@@ -467,7 +400,7 @@ crm(CommandCreateLead(name="Juan"))
 assert writes == ["CommandCreateLead"]
 ```
 
-## What runs, answered
+### What runs, answered
 
 ```python
 from sincpro_framework.introspection import features
@@ -483,9 +416,6 @@ assert [name.rsplit(".", 1)[-1] for name in features(billing)["CommandCreateInvo
 ]
 ```
 
-`describe(bus, Command)` answers one Command — the handler that runs, what it replaced, the
-interceptors around it:
-
 ```python
 from sincpro_framework.introspection import describe
 
@@ -494,11 +424,7 @@ assert handling.type is ComputeTaxBolivia
 assert [name.rsplit(".", 1)[-1] for name in handling.replaces] == ["ComputeTax"]
 ```
 
-## Migration note: middleware (removed)
-
-`add_middleware(fn)` and `sincpro_framework.Middleware` are gone. A middleware was a function
-`dto -> dto` run once at `framework(dto)`; the same function as an interceptor wraps the handler
-instead, runs however the Command is executed, and sees the response:
+### Migration note: middleware (removed)
 
 ```python
 def validate(dto: Any, call_next: CallNext[Any]) -> Any:     # was: def validate(dto): ...; return dto
@@ -511,6 +437,3 @@ migrated = new_billing()
 migrated.interceptor()(validate)                              # was: migrated.add_middleware(validate)
 assert migrated(CommandCreateInvoice(customer_id="acme", total=5), ResponseCreateInvoice)
 ```
-
-A middleware that answered with a *different* DTO class has no equivalent: the bus routes by class,
-and an interceptor must preserve it.

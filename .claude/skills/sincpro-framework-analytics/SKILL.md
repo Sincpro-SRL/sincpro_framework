@@ -128,7 +128,7 @@ by_journal = polars.DataFrame(sales).group_by("journal").agg(polars.col("amount"
 
 `pip install sincpro-framework[data-analysis]` for Arrow/Parquet. Full detail:
 [references/data-analysis.md](references/data-analysis.md); deep doc in the framework repo:
-`docs/data_analysis/README.md`, PRD_09.
+`docs/application_components/analytics.md`.
 
 ## Runtime use cases — how
 
@@ -145,7 +145,7 @@ registry.execute("billing.CommandQuote", {"amount": 100})
 CI (a refactor of the code can break a stored source that nothing reloads). Saving is running
 code: put it behind the review a deploy has. Full detail:
 [references/runtime-use-cases.md](references/runtime-use-cases.md); deep doc in the framework
-repo: `docs/runtime_use_cases/README.md`, PRD_06 and PRD_07.
+repo: `docs/application_components/runtime-use-cases.md`.
 
 ## References
 

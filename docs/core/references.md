@@ -1,114 +1,126 @@
-# References: a record of any bounded context, named by one text
+# References
 
-A payment, a webhook, a job, a notification: something leaves now and comes back later, maybe in
-another process or another service. It needs to say *which record* it is about, in a way that
-survives being stored outside the code, and whoever receives it needs to read that record without
-knowing which bus or which route answers it.
+This page has two parts. [References to records](#references-to-records) specifies `EntityRef`,
+the framework's way to name a record of any bounded context. [Industry sources](#bibliography)
+is the bibliography the documentation relies on: the books, patterns and specifications each
+component builds on, with the component that relates to each.
 
-```python
-from sincpro_framework.references import EntityRef, EntityRefs
+## References to records
 
-ref = EntityRef.of(invoice)                       # in a use case of billing
-str(ref)                                          # "billing.Invoice:0192…"
+An entity reference identifies a record by bounded context, model and record identity. Use a
+reference when a payment, conversation or integration needs to name a record without holding
+an in-process object or importing the owning context's persistence implementation.
 
-provider.charge(amount, metadata={"subject": str(ref)})      # it travels as text
-```
+### What survives a process boundary?
 
-```python
-class CommandPaymentConfirmed(DataTransferObject):
-    subject: EntityRef                            # a text on the wire, checked on the way in
+A Python object points to memory in the current process. An invoice reference gives a second
+process enough identity to ask Billing about the invoice later. The answer can change between
+creation and resolution of the reference. Store a snapshot as well when the historical value
+itself is part of a business fact.
 
+Construct a reference with `EntityRef.of(record)` when that record's model is known to the
+resolver. Resolve it through `EntityRefs` and the target's registered read operation. The
+target context preserves ownership of visibility, authorization and its response shape. A
+reference held in another context is an identifier. It does not grant read access to its
+target.
 
-@payments.feature(CommandPaymentConfirmed)
-class ConfirmPayment(Feature):
-    def execute(self, dto: CommandPaymentConfirmed) -> None:
-        invoice = self.refs.resolve(dto.subject)  # billing's own Get, under its guards
-        ...
-```
+Before publishing a reference in an event or contract, check whether the recipient knows that
+model identity and can represent an unresolved or inaccessible target. Keep identity stable
+when changing an internal table or adapter.
 
-## The ref
+[Reference implementation](../../sincpro_framework/references/) ·
+[Domain model](domain.md) · [Cross-context calls](../entrypoints/remote-contexts.md)
 
-`bounded_context.Entity:key` — the bounded context and the entity as a `Reference` names a
-relation (`auth.Tenant`), and the key `Get` finds the record by (`DEFAULT_GET_ID`, its identity by
-default).
+<a id="bibliography"></a>
 
-| | |
+## Industry sources
+
+Each component page names the engineering concept it implements and links its canonical source.
+This list collects those sources in one place. The right column says where the idea appears in
+Sincpro; the component page explains where Sincpro follows the source and where it departs from
+it.
+
+### Domain-Driven Design and architecture
+
+| Source | Where it shows in Sincpro |
 |---|---|
-| `EntityRef.of(record)` | the ref of a record, in the bounded context that runs now; `EntityRef.of(record, bounded_context="billing")` outside any bus |
-| `EntityRef.parse(text)` | the ref a text writes; a text that is not one is a `ValueError` — on a DTO field, a `422` |
-| `str(ref)` | its text; on the wire a ref is always its text, published as `{"type": "string", "format": "entity-ref"}` |
+| Eric Evans, [*Domain-Driven Design*](https://www.domainlanguage.com/ddd/) (2003), and the [DDD Reference](https://www.domainlanguage.com/ddd/reference/) | One `UseFramework` bus per bounded context; entities, aggregates, value objects and repositories in the [domain model](domain.md); the context map behind [remote bounded contexts](../entrypoints/remote-contexts.md). |
+| Vaughn Vernon, [*Implementing Domain-Driven Design*](https://www.informit.com/store/implementing-domain-driven-design-9780321834577) (2013) | Aggregates as consistency boundaries saved in one [transaction](persistence/transactions.md); domain events recorded by the aggregate ([events](../application_components/events.md)). |
+| Martin Fowler, [Bounded Context](https://martinfowler.com/bliki/BoundedContext.html), [DDD Aggregate](https://martinfowler.com/bliki/DDD_Aggregate.html), [Value Object](https://martinfowler.com/bliki/ValueObject.html) | The vocabulary of the [Core](README.md) and the [application architecture](application-architecture.md). |
+| Alistair Cockburn, [Hexagonal Architecture](https://alistair.cockburn.us/hexagonal-architecture/) | Domain and use cases at the center; [entrypoints](../entrypoints/README.md) drive them and adapters behind ports are driven by them ([composition](composition.md)). |
+| Martin Fowler, [MonolithFirst](https://martinfowler.com/bliki/MonolithFirst.html) | Every context starts in one process and moves to its own host through configuration ([deploy a service](../entrypoints/deployment.md)). |
+| Martin Fowler, [Tolerant Reader](https://martinfowler.com/bliki/TolerantReader.html) | A DTO from another release is fitted, not version-compared: unknown fields are ignored and only what does not fit fails ([remote bounded contexts](../entrypoints/remote-contexts.md)). |
 
-A ref names the entity by its class's name, as the contract does: renaming the class renames its
-refs, its contract and its relations alike.
+### Enterprise application patterns
 
-## Resolving: always the record's own `Get`
+| Source | Where it shows in Sincpro |
+|---|---|
+| Martin Fowler, [*Patterns of Enterprise Application Architecture*](https://martinfowler.com/eaaCatalog/) (2002) | The catalog the persistence layer follows. |
+| [Service Layer](https://martinfowler.com/eaaCatalog/serviceLayer.html) | `Feature` and `ApplicationService` as the application boundary ([use cases](features.md)). |
+| [Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html) | The transaction a use case opens and the writes that commit together ([transactions](persistence/transactions.md)). |
+| [Repository](https://martinfowler.com/eaaCatalog/repository.html), [Data Mapper](https://martinfowler.com/eaaCatalog/dataMapper.html) | Repository contracts over entities mapped by the SQLAlchemy adapter ([persistence](persistence/README.md)). |
+| [Query Object](https://martinfowler.com/eaaCatalog/queryObject.html) | `Criteria` as the typed question a repository answers ([criteria](persistence/criteria.md)). |
+| [Optimistic Offline Lock](https://martinfowler.com/eaaCatalog/optimisticOfflineLock.html) | Aggregate versions and draft versions that detect a stale write ([transactions](persistence/transactions.md), [drafts](../application_components/drafts.md)). |
+| [Money](https://martinfowler.com/eaaCatalog/money.html) | Amount and currency as one value with explicit rounding ([money](money.md)). |
+| [Domain Event](https://martinfowler.com/eaaDev/DomainEvent.html), [Event Sourcing](https://martinfowler.com/eaaDev/EventSourcing.html) | `DomainEvent` stored per bounded context and `EventSourcedMixin` ([events](../application_components/events.md)). |
+| [SQLAlchemy Session](https://docs.sqlalchemy.org/en/20/orm/session_basics.html), [Alembic](https://alembic.sqlalchemy.org/) | The SQL adapter's unit of work and the migration engine for SQL stores ([migrations](persistence/migrations.md)). |
 
-```python
-refs = EntityRefs([billing, members])             # the bounded contexts it may read
-payments.add_dependency("refs", refs)
+### Messaging and integration
 
-refs.resolve(ref)                                 # the record, or AggregateNotFound
-refs.resolve_many([one, other, gone])             # [Invoice(…), Member(…), None], in order
-```
+| Source | Where it shows in Sincpro |
+|---|---|
+| Gregor Hohpe and Bobby Woolf, [*Enterprise Integration Patterns*](https://www.enterpriseintegrationpatterns.com/) (2003) | The vocabulary of [events](../application_components/events.md), [brokers](../application_components/brokers.md) and the [queue entrypoint](../entrypoints/queue.md). |
+| [Event Message](https://www.enterpriseintegrationpatterns.com/patterns/messaging/EventMessage.html), [Command Message](https://www.enterpriseintegrationpatterns.com/patterns/messaging/CommandMessage.html) | A published `DomainEvent` versus a DTO bound to a queue channel. |
+| [Publish-Subscribe Channel](https://www.enterpriseintegrationpatterns.com/patterns/messaging/PublishSubscribeChannel.html) | `Publisher` and `Subscriber`: every context that registers an event's name hears it. |
+| [Idempotent Receiver](https://www.enterpriseintegrationpatterns.com/patterns/messaging/IdempotentReceiver.html) | The queue inbox that marks a delivery once ([queue](../entrypoints/queue.md)). |
+| [Dead Letter Channel](https://www.enterpriseintegrationpatterns.com/patterns/messaging/DeadLetterChannel.html) | Settlement of a delivery that keeps failing ([queue](../entrypoints/queue.md)). |
+| [Correlation Identifier](https://www.enterpriseintegrationpatterns.com/patterns/messaging/CorrelationIdentifier.html) | `correlation_id` and `causation_id` of the [execution identity](execution.md). |
+| [Process Manager](https://www.enterpriseintegrationpatterns.com/patterns/messaging/ProcessManager.html) | Server-run step sequences in [pipelines](../application_components/pipelines.md). |
+| Chris Richardson, [Transactional Outbox](https://microservices.io/patterns/data/transactional-outbox.html), [Polling Publisher](https://microservices.io/patterns/data/polling-publisher.html) | Events stored with the aggregate, published on commit and redelivered by `PublishOnCommit.redeliver` ([events](../application_components/events.md)). |
+| Chris Richardson, [Idempotent Consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html) | Consumers deduplicate by event id; the inbox and [idempotency](../application_components/reliability/cache-idempotency.md). |
+| [CloudEvents](https://cloudevents.io/) ([specification](https://github.com/cloudevents/spec/blob/main/cloudevents/spec.md)) | The binary-mode envelope the queue wire reads and writes in message headers. |
+| [AsyncAPI](https://www.asyncapi.com/docs/reference/specification/latest) | The AsyncAPI 3.0 document `QueueGateway.asyncapi()` answers for its subscriptions. |
+| PostgreSQL, [locking clause `FOR UPDATE ... SKIP LOCKED`](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE) | Replicas running redelivery never claim the same stored event. |
 
-- **Never past the record's read.** A ref is answered by the `Get` its bounded context registered
-  for the entity — its interceptors, its answer — and **its guards decide anew** for whoever is
-  calling, as for a request from outside. A use case that resolves never lends its own permission:
-  a `Get` that requires `billing.invoice.read` refuses a caller that lacks it, and a `Get` that
-  declares nothing is open — as it would be from outside.
-- **A background caller has an identity too.** A webhook or a job resolves as the identity it runs
-  under — `security.as_system("payment webhook")`, or a service token — and is refused like anyone
-  else when the record's reads do not admit it.
-- **Many at once read each entity once**: its `GetMany` when the bounded context registered one,
-  else its `Get` per ref. A record that is not there is `None`; a refusal is raised.
-- **What cannot be resolved says why**: a bounded context it was not given, or an entity its bus
-  reads by no `Get` — `AggregateNotFound`, naming what is missing.
+### Wires and contracts
 
-## Published: `Resolve`
+| Source | Where it shows in Sincpro |
+|---|---|
+| [OpenAPI 3.1.0](https://spec.openapis.org/oas/v3.1.0) | The document the REST gateways publish ([FastAPI](../entrypoints/fastapi.md), [contracts](../entrypoints/contracts.md)). |
+| [JSON-RPC 2.0](https://www.jsonrpc.org/specification), [OpenRPC](https://spec.open-rpc.org/) | The [JSON-RPC gateway](../entrypoints/rpc.md) and its discovery document. |
+| [gRPC](https://grpc.io/docs/), [error model](https://grpc.io/docs/guides/error/), [health checking](https://grpc.io/docs/guides/health-checking/), [reflection](https://grpc.io/docs/guides/reflection/) | The [gRPC gateway](../entrypoints/grpc.md), its `google.rpc.Status` errors and `grpc.health.v1.Health`; the transport of [remote contexts](../entrypoints/remote-contexts.md). |
+| [Model Context Protocol specification](https://modelcontextprotocol.io/specification) | Tools, resources and structured results of the [MCP gateway](../entrypoints/mcp.md). |
+| [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457), Problem Details for HTTP APIs | The `application/problem+json` body every HTTP failure answers with ([failures](failures.md)). |
+| [Server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) (WHATWG HTML) | The `/changes` stream of change notices ([live changes](../entrypoints/changes.md)). |
+| [The Idempotency-Key HTTP header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) (IETF draft) | The request key REST hands to [idempotency](../application_components/reliability/cache-idempotency.md). |
+| [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), UUID version 7 | Time-ordered entity and event identifiers ([domain model](domain.md)). |
+| Martin Fowler, [Contract Test](https://martinfowler.com/bliki/ContractTest.html) and [Consumer-Driven Contracts](https://martinfowler.com/articles/consumerDrivenContracts.html) | `HostedContextContract`, `QueueContract` and the adapter contracts ([verify a composed service](../application_components/operate.md)). |
 
-The same read as a use case every wire publishes — for a screen that shows what an event points
-at, or an agent that follows a ref:
+### Identity
 
-```python
-from sincpro_framework.references import EntityRefResolution, Resolve
+| Source | Where it shows in Sincpro |
+|---|---|
+| [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749) OAuth 2.0 and the [OAuth 2.1 draft](https://datatracker.ietf.org/doc/draft-ietf-oauth-v2-1/) | The authorization server and token flows ([identity](../application_components/identity/README.md)). |
+| [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636) PKCE, [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591) dynamic registration, [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009) revocation, [RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) server metadata, [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) resource indicators | The `AuthorizationServer` capabilities ([authentication](../application_components/identity/authentication.md)). |
+| [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728), OAuth 2.0 Protected Resource Metadata | The metadata a protected service publishes, and names in a 401, for clients to discover its authorization server ([authentication](../application_components/identity/authentication.md)). |
 
+### Reliability and operations
 
-class QueryResolve(Resolve):
-    pass
+| Source | Where it shows in Sincpro |
+|---|---|
+| Michael Nygard, [*Release It!* 2nd ed.](https://pragprog.com/titles/mnee2/release-it-second-edition/) (2018) | Integration points, timeouts and circuit breakers behind the [reliability components](../application_components/README.md). |
+| Martin Fowler, [Circuit Breaker](https://martinfowler.com/bliki/CircuitBreaker.html); Chris Richardson, [Circuit Breaker](https://microservices.io/patterns/reliability/circuit-breaker.html) | `CircuitBreaker` and `hosted_by(..., circuit_breaker=...)` ([circuit breakers](../application_components/reliability/circuit-breaker.md)). |
+| Cary Gray and David Cheriton, [Leases: an efficient fault-tolerant mechanism for distributed file cache consistency](https://doi.org/10.1145/74851.74870) (SOSP 1989) | Time-bounded ownership of a key ([leases](../application_components/reliability/leases.md)). |
+| [The Twelve-Factor App](https://12factor.net/) | Configuration in the environment, `APP_RELEASE` as the release identity, disposable processes ([settings](settings.md), [deploy a service](../entrypoints/deployment.md)). |
+| Kubernetes, [liveness, readiness and startup probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/); Chris Richardson, [Health Check API](https://microservices.io/patterns/observability/health-check-api.html) | `/healthz` and `/readyz` ([readiness](../entrypoints/readiness.md)). |
 
+### Observability and context
 
-@platform.feature(QueryResolve)
-@rest.get("/refs")
-@mcp()
-@auth.authenticated
-class Resolution(EntityRefResolution):            # reads the dependency named `refs`
-    pass
-```
-
-```
-GET /platform/refs?refs=["billing.Invoice:0192…","members.Member:0193…"]
-->  {"records": [{"ref": "billing.Invoice:0192…", "display": "F-0042", "record": {…}},
-                 {"ref": "members.Member:0193…", "display": "Ana Pérez", "record": {…}}]}
-```
-
-A `Query` like any other, registered on the bus the project chooses and guarded as it declares;
-every record behind it still goes through its own `Get`, so publishing it opens nothing a caller
-could not read already. `display` is the record as a person names it (`DEFAULT_DISPLAY`): what a
-link shows. At most 500 refs per request.
-
-## Extending
-
-- `EntityRefResolution.resolver()` — the `EntityRefs` it reads with; override it when the
-  dependency is named otherwise.
-- `EntityRefs.reads(ref)` — which bus, `Get` and `GetMany` answer a ref; override it to read an
-  entity by another read of the same context.
-
-## Why this shape
-
-- **One text, not a class per entity.** What travels outside the code can only be a text; the
-  same form the contract already names relations with means nothing new to learn.
-- **Reads, never writes.** A ref says *which record*; doing something to it is a Command of the
-  context that owns it.
-- **The record's own `Get`, never the repository.** A resolver that read stores directly would be
-  a second door to every record, with none of the guards the context declared. Going through the
-  bus keeps one door per record, whoever knocks.
+| Source | Where it shows in Sincpro |
+|---|---|
+| [OpenTelemetry](https://opentelemetry.io/docs/), [context propagation](https://opentelemetry.io/docs/concepts/context-propagation/), [service resource attributes](https://opentelemetry.io/docs/specs/semconv/resource/#service) | Spans, metrics and logs per execution; `service.name` and `service.version` derived from `APP_RELEASE` ([observability](../application_components/observability.md)). |
+| W3C [Trace Context](https://www.w3.org/TR/trace-context/) and [Baggage](https://www.w3.org/TR/baggage/) | `traceparent` and `baggage` carried with the `sincpro-context` header across processes and brokers ([execution context](context.md#propagation)). |
+| Chris Richardson, [Distributed Tracing](https://microservices.io/patterns/observability/distributed-tracing.html) | One trace across nested use cases, queues and remote contexts ([execution signals](signals.md)). |
+| Prometheus, [metric and label naming](https://prometheus.io/docs/practices/naming/) | Bounded label sets on execution metrics ([metrics](../application_components/metrics.md)). |
+| Sentry, [releases](https://docs.sentry.io/product/releases/) | The GlitchTip/Sentry release taken verbatim from `APP_RELEASE`. |
+| Python, [`contextvars`](https://docs.python.org/3/library/contextvars.html) | The binding of the current execution context ([context model](context-model.md)). |

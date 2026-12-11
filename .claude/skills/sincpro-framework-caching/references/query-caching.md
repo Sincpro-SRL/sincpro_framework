@@ -1,6 +1,6 @@
 # QueryCaching
 
-Deeper, in the framework repo: `docs/caching/README.md`.
+Deeper, in the framework repo: `docs/application_components/reliability/cache-idempotency.md`.
 
 ```python
 from datetime import timedelta

@@ -34,7 +34,7 @@ class ArchivableMixin:
     **An archived record still exists: a list leaves it out by default.** A criteria brings it
     with `archived` (`only`, `included`) or a selection naming `archived_at`; a read by identity
     — `get`, `browse`, the built-in `Get`, a to-one relation — always finds it
-    (`docs/persistence/archiving.md`). What a business calls deleting is almost always this: the
+    (`docs/core/persistence/access.md`). What a business calls deleting is almost always this: the
     record has to stop appearing and cannot be lost, because invoices point at it. Odoo spells
     it `active`; the column here says when.
 

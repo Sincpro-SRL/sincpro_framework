@@ -1,6 +1,6 @@
 # Providers, contracts and shared runs
 
-Deeper, in the framework repo: `docs/caching/README.md` §"Providers".
+Deeper, in the framework repo: `docs/application_components/reliability/cache-idempotency.md` §"Providers".
 
 ## `KeyValueStore` — the six operations, and `replace`
 

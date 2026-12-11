@@ -113,7 +113,7 @@ its implementations by) is the adapter's, in its folder. Detail: [context-bounda
 `config_*_framework(...)`. The bus is built by its first execution or by the first gateway it is
 added to, and a wiring error surfaces there. A registration after that still answers — from the
 next execution, on a new generation of the bus — so a module can be installed at any time
-(`docs/core/extending.md`); registering first and building gateways last keeps wiring errors at
+(`docs/core/composition.md`); registering first and building gateways last keeps wiring errors at
 startup. See [bootstrap.md](bootstrap.md).
 
 ## 6. `self` holds dependencies, not request data

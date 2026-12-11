@@ -237,7 +237,7 @@ class HostedContextMixin:
         `False` none, a `CircuitBreaker` that one; left out, the address decides — none by default. An
         address no wire reaches is refused here (`InvalidAddress`), saying what to write.
 
-        See `docs/entrypoints/bounded-contexts-across-services.md`, `docs/core/circuit-breaker.md`.
+        See `docs/entrypoints/remote-contexts.md`, `docs/application_components/reliability/circuit-breaker.md`.
         """
         self._reach_at(HostedAt.of(address))
         self._circuit_breaker = circuit_breaker
