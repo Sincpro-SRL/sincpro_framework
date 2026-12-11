@@ -467,15 +467,9 @@ A page costs four reads, the first page or the thousandth: the record within the
 its messages by their index; its events by theirs, each resumed past the cursor as a keyset and
 merged by id; and one grouped count of the replies of the page's messages. Message and event ids
 are UUID v7 in both tables, so ordering by id is ordering by time and one cursor is one point in
-both. Measured on Postgres with one record holding 100,000 messages (and 50,000 of another
-record in the same table) and 5,000 events, pages of 50 walked by their cursor:
-
-| Page | Time |
-|---|---|
-| 2nd | 13 ms |
-| 100th | 10 ms |
-| 1000th | 8 ms |
-| `after=` (a refresh) | 8 ms |
+both. Because every read resumes past the cursor through an index, the cost of a page does not
+grow with how deep the reader has scrolled; `test_each_page_is_four_reads_and_its_cursor_reaches_the_next`
+holds the four reads.
 
 A thread's page holds its replies and answers its `root`. A reply tells the thread's
 participants (the root's author, whoever replied, whoever it names) instead of every follower; a

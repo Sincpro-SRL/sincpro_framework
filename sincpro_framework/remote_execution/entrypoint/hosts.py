@@ -27,7 +27,10 @@ import threading
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, overload
+
+from sincpro_framework.remote_execution.domain.address import HostTls
 
 if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
@@ -123,6 +126,23 @@ def _bound(address: str, port: int) -> str:
     return f"{host}:{port}"
 
 
+def _listening(server: Any, address: str, tls: "HostTls | None") -> str:
+    """Bind `server` at `address`, plaintext with no `tls` and TLS with it, and answer where it
+    listens.
+
+        _listening(server, "127.0.0.1:0", None)                            ->  "127.0.0.1:50731"
+        _listening(server, "0.0.0.0:50051", HostTls("b.pem", "b.key"))   ->  "0.0.0.0:50051", TLS
+    """
+    if tls is None:
+        return _bound(address, server.add_insecure_port(address))
+    import grpc
+
+    credentials = grpc.ssl_server_credentials(
+        [(Path(tls.private_key).read_bytes(), Path(tls.certificate_chain).read_bytes())]
+    )
+    return _bound(address, server.add_secure_port(address, credentials))
+
+
 def _import_path(context: "UseFramework") -> str:
     """Where `context` can be imported from — `module:attribute` of the first loaded module that
     holds it, so a fresh process can import it."""
@@ -157,7 +177,7 @@ def _forwarded(lines: Iterator[str], ready: "queue.Queue[str]") -> None:
             sys.stdout.write(line)
 
 
-def _started(paths: Sequence[str], address: str) -> OpenHost:
+def _started(paths: Sequence[str], address: str, tls: HostTls | None = None) -> OpenHost:
     """A hosting process for `paths`, answered once it listens.
 
     1. Launch `host_process` with this process's import path, so it imports what this one can.
@@ -173,6 +193,7 @@ def _started(paths: Sequence[str], address: str) -> OpenHost:
             sys.executable,
             "-m",
             "sincpro_framework.remote_execution.entrypoint.host_process",
+            *([] if tls is None else ["--tls", tls.certificate_chain, tls.private_key]),
             address,
             *paths,
         ],
@@ -200,14 +221,11 @@ def _started(paths: Sequence[str], address: str) -> OpenHost:
 
 
 @overload
-def serve_contexts(contexts: "Sequence[UseFramework | str]", address: str) -> None: ...
-
-
-@overload
 def serve_contexts(
     contexts: "Sequence[UseFramework | str]",
     address: str,
-    attach: Literal[Attach.FOREGROUND],
+    attach: Literal[Attach.FOREGROUND] = Attach.FOREGROUND,
+    tls: HostTls | None = None,
 ) -> None: ...
 
 
@@ -216,6 +234,7 @@ def serve_contexts(
     contexts: "Sequence[UseFramework | str]",
     address: str,
     attach: Literal[Attach.THREAD, Attach.PROCESS],
+    tls: HostTls | None = None,
 ) -> OpenHost: ...
 
 
@@ -223,14 +242,18 @@ def serve_contexts(
     contexts: "Sequence[UseFramework | str]",
     address: str,
     attach: Attach = Attach.FOREGROUND,
+    tls: HostTls | None = None,
 ) -> OpenHost | None:
-    """Host `contexts` for calling services at `address` — `host:port`, `:0` for any free port.
+    """Host `contexts` for calling services at `address` — `host:port`, `:0` for any free port —
+    in plaintext, or over TLS with `tls` (callers reach it at `grpcs://`).
 
         serve_contexts([billing], "0.0.0.0:50061")         ->  None, once SIGTERM drained it
         serve_contexts([billing], "127.0.0.1:0", Attach.THREAD)
         ->  OpenHost listening at "127.0.0.1:50731"
         serve_contexts(["billing.framework:billing"], "127.0.0.1:0", Attach.PROCESS)
         ->  OpenHost of a subprocess, once it says it listens
+        serve_contexts([billing], "0.0.0.0:50061", Attach.FOREGROUND, HostTls("b.pem", "b.key"))
+        ->  None, served over TLS until SIGTERM
 
     1. `FOREGROUND`: this process serves until SIGTERM/SIGINT, draining the calls in progress.
     2. `THREAD`: started on this process's gRPC threads; the host answers at once.
@@ -239,17 +262,19 @@ def serve_contexts(
     """
     if attach == Attach.PROCESS:
         return _started(
-            [one if isinstance(one, str) else _import_path(one) for one in contexts], address
+            [one if isinstance(one, str) else _import_path(one) for one in contexts],
+            address,
+            tls,
         )
     served = [_imported(one) if isinstance(one, str) else one for one in contexts]
     if attach == Attach.FOREGROUND:
         from sincpro_framework.common.transport.grpc import serve_until_terminated
 
         server = _internal_server(served)
-        server.add_insecure_port(address)
+        _listening(server, address, tls)
         serve_until_terminated(server, ", ".join(one.name for one in served))
         return None
     server = _internal_server(served)
-    bound = _bound(address, server.add_insecure_port(address))
+    bound = _listening(server, address, tls)
     server.start()
     return _ServerHost(server, bound)

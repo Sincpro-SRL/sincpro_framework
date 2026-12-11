@@ -4,6 +4,31 @@ Use a session when a client needs to present the same opaque identifier on later
 The application decides which values to keep and checks what the caller may do with them.
 The session facility owns storage, renewal, expiry and removal.
 
+## The problem, and the concept
+
+A cashier signs in on a tablet, works an eight-hour shift and signs out; the tablet is then lost.
+With a self-contained token (a JWT valid for 30 days) signing out deletes nothing on the server,
+and the lost tablet keeps working until the token expires. With a session the server holds the
+state and the client holds only an opaque identifier: closing it ends access on every replica at
+once.
+
+This is **Server Session State** ([Fowler, PoEAA](https://martinfowler.com/eaaCatalog/serverSessionState.html)),
+as opposed to Client Session State, where the client carries the state (a signed token). The
+session lifecycle terms (idle timeout, absolute timeout, renewal) are the ones the
+[OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+uses.
+
+| Approach | Where state lives | Trade-off |
+|---|---|---|
+| Stateless JWT | In the token | No store to read; cannot be revoked before it expires |
+| Framework sessions (Django, Express) | A server store keyed by a cookie | Revocable; tied to the web framework's request cycle |
+| Sincpro `Sessions` | The context store (memory, Redis, Memcached, database) | Revocable, shared by replicas, usable from any wire and from use cases |
+
+Sessions live in the [execution context's store](../../core/context.md#store-selection), so the
+same backing that shares context across replicas shares sessions, with no extra infrastructure.
+The identifier is stored hashed, `take` consumes a one-use code atomically, and the idle window and
+`at_most` absolute limit are both enforced on read.
+
 ## What a caller can observe
 
 | Operation | Result and consequence |

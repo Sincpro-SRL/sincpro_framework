@@ -28,7 +28,7 @@ from sincpro_framework.common.units import in_a_unit_of_work
 from sincpro_framework.context import context_executions, context_scopes
 from sincpro_framework.observability.api import Observability
 from sincpro_framework.remote_execution.domain import exceptions
-from sincpro_framework.remote_execution.domain.address import HostedAt
+from sincpro_framework.remote_execution.domain.address import HostedAt, HostTls
 from sincpro_framework.remote_execution.domain.payload import Payload
 from sincpro_framework.remote_execution.entrypoint.hosts import (
     Attach,
@@ -244,33 +244,39 @@ class HostedContextMixin:
         self._registrations.append(lambda bus: bus.hosted_by(address, circuit_breaker))
 
     @overload
-    def serve(self, address: str) -> None: ...
-
-    @overload
-    def serve(self, address: str, attach: Literal[Attach.FOREGROUND]) -> None: ...
+    def serve(
+        self,
+        address: str,
+        attach: Literal[Attach.FOREGROUND] = Attach.FOREGROUND,
+        tls: HostTls | None = None,
+    ) -> None: ...
 
     @overload
     def serve(
         self,
         address: str,
         attach: Literal[Attach.THREAD, Attach.PROCESS],
+        tls: HostTls | None = None,
     ) -> OpenHost: ...
 
-    def serve(self, address: str, attach: Attach = Attach.FOREGROUND) -> OpenHost | None:
+    def serve(
+        self, address: str, attach: Attach = Attach.FOREGROUND, tls: HostTls | None = None
+    ) -> OpenHost | None:
         """Host this bounded context for other services at `address` — `host:port`, `:0` for a
         free port — over gRPC.
 
             billing.serve("0.0.0.0:50051")                           its own deployment: blocks
             host = billing.serve("0.0.0.0:50051", Attach.THREAD)     beside a REST API
             host = billing.serve("0.0.0.0:50051", Attach.PROCESS)    a subprocess of its own
+            billing.serve("0.0.0.0:50051", tls=HostTls("b.pem", "b.key"))  over TLS: grpcs://
             host.stop()
 
         Several at once: `serve_contexts([billing, catalog], address, attach)`.
         """
         hosted = [cast(Any, self)]
         if attach == Attach.FOREGROUND:
-            serve_contexts(hosted, address, Attach.FOREGROUND)
+            serve_contexts(hosted, address, Attach.FOREGROUND, tls)
             return None
         if attach == Attach.THREAD:
-            return serve_contexts(hosted, address, Attach.THREAD)
-        return serve_contexts(hosted, address, Attach.PROCESS)
+            return serve_contexts(hosted, address, Attach.THREAD, tls)
+        return serve_contexts(hosted, address, Attach.PROCESS, tls)

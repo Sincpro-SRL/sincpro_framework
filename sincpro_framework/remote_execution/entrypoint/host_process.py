@@ -10,11 +10,12 @@ import json
 import sys
 from collections.abc import Sequence
 
+from sincpro_framework.remote_execution.domain.address import HostTls
 from sincpro_framework.remote_execution.entrypoint.hosts import (
     READY,
-    _bound,
     _imported,
     _internal_server,
+    _listening,
 )
 
 DEFAULT_GRACE = 5.0
@@ -28,14 +29,19 @@ def main(argv: Sequence[str]) -> int:
         main(["127.0.0.1:0", "billing.nope:billing"])
         ->  stdout 'sincpro-host-ready {"failed": "ModuleNotFoundError: ..."}'; 1
 
-    1. Import the contexts, bind the port; say where it listens, or why it could not.
+        main(["--tls", "b.pem", "b.key", "0.0.0.0:50051", "billing.bus:billing"])
+        ->  the same, served over TLS
+
+    1. Import the contexts, bind the port (TLS with `--tls <chain> <key>`); say where it
+       listens, or why it could not.
     2. Wait for the parent: a grace on stdin, or stdin closing with it.
     Final: drain the calls in progress, then exit.
     """
-    address, paths = argv[0], argv[1:]
+    tls = HostTls(argv[1], argv[2]) if argv[:1] == ["--tls"] else None
+    address, paths = (argv[3], argv[4:]) if tls else (argv[0], argv[1:])
     try:
         server = _internal_server([_imported(one) for one in paths])
-        bound = _bound(address, server.add_insecure_port(address))
+        bound = _listening(server, address, tls)
         server.start()
     except Exception as error:
         print(READY + json.dumps({"failed": f"{type(error).__name__}: {error}"}), flush=True)

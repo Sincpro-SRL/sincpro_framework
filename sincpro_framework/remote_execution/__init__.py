@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from sincpro_framework.remote_execution.domain.address import (
     HostedAt,
     HostedContext,
+    HostTls,
     Scheme,
 )
 from sincpro_framework.remote_execution.domain.exceptions import (
@@ -43,6 +44,7 @@ __all__ = [
     "DTODoesNotFit",
     "HostedAt",
     "HostedContext",
+    "HostTls",
     "InvalidAddress",
     "OpenHost",
     "Scheme",

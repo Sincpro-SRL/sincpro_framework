@@ -40,7 +40,7 @@ from .data_layer.store import KeyValueStore, NoticeChannel
 from .dependencies import TDeps
 from .error_handler import ErrorHandler
 from .interactions.mixins.bus_interactions import InteractionRegistration
-from .remote_execution.domain.address import HostedAt
+from .remote_execution.domain.address import HostedAt, HostTls
 from .remote_execution.entrypoint.hosts import Attach, OpenHost
 from .sincpro_abstractions import DataTransferObject, TypeDTO, TypeDTOResponse
 
@@ -252,13 +252,14 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         ...
 
     @overload
-    def serve(self, address: str) -> None:
-        """Host this bounded context at `address`, over gRPC — blocking until it stops."""
-        ...
-
-    @overload
-    def serve(self, address: str, attach: Literal[Attach.FOREGROUND]) -> None:
-        """The same, said explicitly: blocking until it stops."""
+    def serve(
+        self,
+        address: str,
+        attach: Literal[Attach.FOREGROUND] = Attach.FOREGROUND,
+        tls: HostTls | None = None,
+    ) -> None:
+        """Host this bounded context at `address`, over gRPC — blocking until it stops; over
+        TLS with `tls`."""
         ...
 
     @overload
@@ -266,9 +267,10 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         self,
         address: str,
         attach: Literal[Attach.THREAD, Attach.PROCESS],
+        tls: HostTls | None = None,
     ) -> OpenHost:
         """Host this bounded context for other services at `address`, over gRPC — blocking, on
-        this process's threads, or in a subprocess of its own."""
+        this process's threads, or in a subprocess of its own; over TLS with `tls`."""
         ...
 
     @property

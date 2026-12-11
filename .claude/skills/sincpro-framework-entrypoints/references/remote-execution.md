@@ -122,7 +122,7 @@ Prove the context answers the same locally and remotely with `HostedContextContr
 
 ## Transports
 
-| | gRPC `grpc://`, `grpcs://` (TLS on the caller's channel) | HTTP `http://`, `https://` |
+| | gRPC `grpc://`, `grpcs://` (host served with `tls=HostTls(chain, key)`) | HTTP `http://`, `https://` |
 |---|---|---|
 | host | `serve(...)` — own port | `open_host_routes(...)` on the ASGI app |
 | wire | `/sincpro.Contexts/Execute`, streaming 1 MiB chunks | `POST /sincpro/contexts/execute` |
