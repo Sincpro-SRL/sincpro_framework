@@ -6,6 +6,9 @@ gets this view through `self.context`. Code that participates in the flow can re
 `use_context()`. Repositories, provider clients and other composed dependencies use dependency
 registration. Their connection objects do not belong in propagated request data.
 
+For the conceptual model and its relationship to Python and distributed tracing, read
+[Why execution context exists](context-model.md).
+
 <a id="scope"></a>
 
 ## Scope and lifetime

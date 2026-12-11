@@ -42,7 +42,7 @@ for the subscriber.
 |---|---|---|
 | Domain | Entities, aggregates, value objects, events and model metadata | [Domain model](domain.md), [references](references.md), [language](language.md) |
 | Application execution | DTO registration, Feature dispatch and ApplicationService orchestration | [Use cases](features.md), [execution](execution.md) |
-| Execution scope | Context propagation, providers, concurrency context and store selection | [Context](context.md), [async callers](async.md) |
+| Execution scope | Context propagation, providers, concurrency context and store selection | [Context model](context-model.md), [execution context specification](context.md), [async callers](async.md) |
 | Extension points | Dependency injection, interceptors, replacement and execution observations | [Composition](composition.md), [interceptors](interceptors.md), [execution signals](signals.md) |
 | Failure | Failure taxonomy, translation and handler scope | [Failures](failures.md) |
 | Settings | Typed configuration, sources, cascade and secret values | [Settings](settings.md) |
