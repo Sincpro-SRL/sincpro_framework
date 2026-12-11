@@ -1,6 +1,6 @@
 # Data analysis
 
-Deep doc in the framework repo: `docs/application_components/analytics.md`, PRD_09 (every block there runs as
+Deep doc in the framework repo: `docs/application_components/analytics.md` (every block there runs as
 a test). This page stands alone. `pip install sincpro-framework[data-analysis]` (pyarrow) for
 Arrow/Parquet; the core needs nothing. polars, pandas and DuckDB are the project's own
 dependencies.

@@ -16,7 +16,7 @@ implements (`AuthProvider`, `IdentityResolver`, `HttpClient`, `ClientAuthenticat
 error, `IdentityMiddleware` for an ASGI app of the project's, and what the doors share —
 revocations, OIDC discovery, JOSE keys, HMAC signature styles.
 
-The doors, one per job — each a docs page under `docs/auth/`:
+The auth modules are documented under `docs/application_components/identity/`:
 
     sincpro_framework.auth.server     verify what arrives: JWT, introspection, API keys, service
                                       tokens, webhook signatures, mTLS, DPoP proofs, policy engines

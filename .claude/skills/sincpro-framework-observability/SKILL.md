@@ -6,8 +6,7 @@ description: Instrument a sincpro_framework service — traces (OTLP), errors (S
 # sincpro-framework-observability
 
 The bus instruments itself. Extras and environment variables only decide **where** the data goes.
-This skill stands alone; the long form is `docs/observability/` (README, metrics, correlation,
-span-attributes) and PRD_03 in the framework repo.
+The maintained specification is `docs/application_components/observability.md`.
 
 | Signal | Recorded | Extra | Destination |
 |---|---|---|---|

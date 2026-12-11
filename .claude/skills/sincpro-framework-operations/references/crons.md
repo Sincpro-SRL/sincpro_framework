@@ -1,6 +1,6 @@
 # Crons
 
-Deep doc in the framework repo: `docs/entrypoints/cron.md`, PRD_08 (every block there runs as a test).
+Deep doc in the framework repo: `docs/entrypoints/cron.md` (every block there runs as a test).
 This page stands alone.
 
 A cron is a **caller** of use cases, not a use case: a class in a registry of its own per bounded

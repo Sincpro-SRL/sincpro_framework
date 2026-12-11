@@ -1,6 +1,6 @@
 # Runtime use cases
 
-Deep doc in the framework repo: `docs/application_components/runtime-use-cases.md`, PRD_06 and PRD_07 (every
+Deep doc in the framework repo: `docs/application_components/runtime-use-cases.md` (every
 block there runs as a test). This page stands alone.
 
 `sincpro_framework.runtime.runtime_use_cases` stores Commands, Responses and the Feature or ApplicationService

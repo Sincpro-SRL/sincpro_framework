@@ -191,8 +191,7 @@ Run beside a service: `crons = CronProcess(build_crons).start()` at startup, `cr
 shutdown. As a deployment of its own: `CronGateway([cron_payments], runs=...).run()` blocks. The
 cron's name is `<registry>.<Class>` (`cron-payments.ReconcileTransactions`). A cron declaring a
 dependency the registry lacks fails when the gateway is built, not at 02:00. Full detail:
-[references/crons.md](references/crons.md); deep doc in the framework repo: `docs/entrypoints/cron.md`,
-PRD_08.
+[references/crons.md](references/crons.md); deep doc in the framework repo: `docs/entrypoints/cron.md`.
 
 ## Migrations — how
 
@@ -221,7 +220,7 @@ a fresh store, then `check`. A database per tenant: `tenancy.migrations(migratio
 `migrations_of(tenant)` answers that tenant's `Migrations` — and
 `command_line(migrations, tenants=...)` takes `upgrade --every-tenant [--concurrency N]` and
 `status --tenant acme`; a tenant that stops is its own answer, never stops the others. Full detail: [references/migrations.md](references/migrations.md);
-deep doc in the framework repo: `docs/core/persistence/migrations.md`, PRD_05.
+deep doc in the framework repo: `docs/core/persistence/migrations.md`.
 
 ## References
 

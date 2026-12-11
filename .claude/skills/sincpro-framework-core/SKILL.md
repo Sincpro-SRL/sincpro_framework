@@ -340,7 +340,7 @@ process depends on (it may not run) or change the answer. The whole path, step b
 - [references/errors.md](references/errors.md): scopes, chaining, the swallow trap
 
 The framework repository holds the long-form guides (`docs/core/context.md`,
-`docs/core/interceptors.md`, the README "Error Handling" section, PRD_04); this skill does not depend
+`docs/core/interceptors.md`, `docs/core/failures.md`); this skill does not depend
 on them.
 
 ## Related
