@@ -8,7 +8,9 @@ Declare dependencies at composition time. Type them at their use site and replac
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.
 
-### Registering one
+### Register a Feature and call it from an ApplicationService
+
+The service calculates a total after reserving items through the Feature bus. The nested call remains a use case with an execution identity and can be exercised directly.
 
 ```python
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
@@ -69,7 +71,9 @@ assert shop(CommandCheckout(sku="A-1", quantity=3), ResponseCheckout) == Respons
 )
 ```
 
-### One instance per generation: state stays in locals
+### Keep request state in the execution
+
+The handler instance can serve concurrent calls in a bus generation. Store transient values in local variables or pass them to a dependency designed for scoped state.
 
 ```python
 def execute(self, dto):
@@ -77,7 +81,9 @@ def execute(self, dto):
     self.order = order                               # ❌ shared with every concurrent request
 ```
 
-### Replacing one: `replaces=`
+### Replace a registered handler explicitly
+
+Keep the public operation identity when replacing an implementation. Check the input, response and exposed bindings for callers that still use it.
 
 ```python
 shop = new_shop()
@@ -95,7 +101,9 @@ assert shop(CommandCheckout(sku="A-1", quantity=3), ResponseCheckout).reserved =
 assert shop.replaced_for(CommandReserve) == (f"{generic.__module__}.{generic.__qualname__}",)
 ```
 
-### Registered after the bus was built
+### Check a registration after the first build
+
+This example demonstrates a registration made when there is already a generation. A subsequent call exercises the updated registration.
 
 ```python
 class CommandRestock(DataTransferObject):
@@ -115,7 +123,9 @@ class Restock(Feature):
 assert shop(CommandRestock(sku="A-1"), ResponseReserve) == ResponseReserve(reserved=0)
 ```
 
-### Dependencies: one name, one adapter
+### Bind an adapter by its dependency name
+
+Define the interface expected by the handler and configure the implementation at composition time. Exercise the wiring through the normal dispatch path.
 
 ```python
 class RemotePrices:
@@ -129,7 +139,9 @@ shop.add_dependency("prices", RemotePrices(), replaces=shop.deps.prices)
 assert shop(CommandCheckout(sku="A-1", quantity=1), ResponseCheckout).total == 12
 ```
 
-### Every bounded context wraps the bases
+### Give a bounded context typed local bases
+
+Local handler bases let several use cases share a typed dependency vocabulary while they retain the framework’s execution path.
 
 ```python
 from sincpro_framework import ApplicationService as _ApplicationService

@@ -18,9 +18,16 @@ implementations selected at composition time. A built-in application component c
 family of operations. The gateway can then expose the operations the service has chosen to
 publish. Each decision belongs to a different owner.
 
-Start with a [working operation](core/features.md), follow the [execution lifecycle](core/execution.md)
-and publish it through [FastAPI](entrypoints/fastapi.md). For a multi-request workflow, follow
-[an invoice draft across replicas](application_components/drafts.md#request-to-activation).
+## Choose a starting point
+
+| I need to… | Read |
+|---|---|
+| Implement and expose my first operation | [Build a service from one use case](entrypoints/first-service.md) |
+| Understand what the bus does with a call | [Execution lifecycle](core/execution.md) |
+| Store and query business records | [Build a billing repository](core/persistence/guide.md) |
+| Keep working state across requests and replicas | [Invoice draft walkthrough](application_components/drafts.md#request-to-activation) |
+| Diagnose a service behind HTTP, MCP or a broker | [Entrypoints](entrypoints/README.md) and [integration checks](application_components/operate.md) |
+| Change a framework capability and update its documentation | [Maintain an engineering specification](core/documentation.md) |
 
 ## How the layers connect
 
@@ -53,15 +60,8 @@ chooses which operations the entrypoint publishes.
 4. For a stateful operation, locate its store and check its failure contract. Business rows,
    context state, draft versions and broker deliveries can live in different systems.
 
-## Maintain the specification
+## Read the matching revision
 
-Read these pages at the tag or commit corresponding to the installed package. Each capability
-has a canonical page. Its stable section anchors are addresses for the contract, not
-identifiers for proposals. Change the specification in the same PR as the behavior. If an
-upgrade requires action, record the supported versions and the migration steps. Use Git
-history to inspect previous designs.
-
-Describe the responsibility, lifecycle, composition, failure modes and evidence. Name the
-provider and configuration required for any guarantee that varies by deployment. Examples
-explain how to use the API. Source and tests establish what the implementation does at this
-revision. The OpenWiki index is generated separately from repository evidence.
+Read the specification at the tag or commit corresponding to your installed package. Changes to a
+capability update its page in the same PR. See [maintaining a specification](core/documentation.md)
+for page ownership, stable anchors and review steps.

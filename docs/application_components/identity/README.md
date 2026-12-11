@@ -4,6 +4,24 @@ Authentication resolves who made a call. Authorization determines whether that i
 
 Use [inbound authentication](authentication.md) for credentials a service accepts, [OAuth clients](oauth-client.md) for credentials it presents, [grants](grants.md) to resolve role-backed permissions, [accounts](accounts.md) for identities owned by the service, and [tenancy](tenancy.md) for company scope.
 
+<a id="authorizing-an-operation"></a>
+
+## Compose the three decisions
+
+| Decision | Wiring | How to test |
+|---|---|---|
+| Which identity a credential represents | Configure a provider on `AccessControl` and attach it to the bounded context. | Call the entrypoint with an invalid credential and an accepted one. |
+| Whether the identity can invoke the operation | Declare `authenticated` or the required permission and applicable rules. The default declaration model treats an undeclared operation as open. | Test an authenticated identity without permission separately from an unauthenticated request. |
+| Which record or transition is allowed | Apply repository scope and business policy within the authorized operation. | Call an allowed operation with an out-of-scope record ID and then a record the caller is allowed to change. |
+
+Review exposure and authorization independently. A gateway's published catalog determines what
+a caller can discover and address. Authorization runs when the caller attempts the operation.
+Use [tenancy](tenancy.md) for company and membership decisions and
+[repository access](../../core/persistence/access.md) for constraints on the data.
+
+[Access control implementation](../../../sincpro_framework/auth/access_control/entrypoint/access_control.py) ·
+[HTTP authentication and permission tests](../../../tests/entrypoints/adapters/fastapi/test_fastapi_call_path.py)
+
 ## Executable examples
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.

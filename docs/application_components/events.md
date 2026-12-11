@@ -39,6 +39,19 @@ Publish the event types other services are intended to depend on. Preserve their
 and treat payload changes as contract changes. Verify process loss before publication, loss of
 acknowledgement after an accepted message, duplicate handling and broker recovery separately.
 
+## Recover a missed or repeated handoff
+
+Trace one event using the persisted fact ID and the consumer's delivery identity. Check the
+repository transaction first. If the transaction rolled back, establish whether the event row
+was persisted before looking at the broker. If it committed, determine whether the publication
+is outstanding, accepted by the broker, or accepted without the local success stamp.
+
+When replaying a persisted fact, keep its event identity stable. At the consumer, distinguish
+an already applied event from an outstanding attempt. Verify that an inbox or idempotency
+record shares the durability and recovery guarantees required by the business effect. A
+deduplicated invocation by itself does not prove a second external system applied only one
+effect.
+
 [Publication and recovery implementation](../../sincpro_framework/ddd/repositories/publication.py) ·
 [Queue settlement tests](../../tests/entrypoints/adapters/queue/test_queue_settlement.py) ·
 [Brokers](brokers.md) · [Queue surface](../entrypoints/queue.md)

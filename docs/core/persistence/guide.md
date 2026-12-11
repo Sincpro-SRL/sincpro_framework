@@ -2,13 +2,30 @@
 
 The sequence builds customers and invoices, maps relations, exercises repository writes and reads, records facts and checks aggregate extension. Run the Python blocks in order. The same billing model continues throughout the sequence.
 
-Choose SQLAlchemy for a mapped production store and choose the memory adapter when it supports the behavior under test. Read the [transaction specification](transactions.md) before moving any part of a write to another service or provider.
+Install `sincpro-framework[sqlalchemy]` to run the mapped examples. The guide creates a
+local SQLite file. Run it in a scratch directory. Use a supported database and verify its
+constraints and isolation for production, and read [transactions](transactions.md) before
+moving any effect to another service or provider.
+
+| Task | Entry point in the guide |
+|---|---|
+| Create a model and persist a record | [Mapping](#map-the-aggregates-and-open-a-repository) |
+| Call a repository from an operation | [Feature composition](#inject-persistence-into-a-feature) |
+| Save related work atomically | [Unit of work](#commit-related-writes-as-a-unit) |
+| Support a paginated read | [Criteria and pagination](#filter-order-count-and-continue-a-query) |
+| Separate event recording and delivery | [Recording](#record-what-an-invoice-did), [publication](#hand-off-facts-after-a-successful-commit) |
+| Add storage owned by a separate module | [Extension](#install-a-separately-owned-extension) |
+
+The headings are convenient entry points when looking up an operation. To run the sample
+as a single program, execute the blocks in order so the shared model and data are available.
 
 ## Executable examples
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.
 
-### The aggregate
+### Model customers and invoices
+
+Keep invoice posting on the invoice. A customer can expose related invoices for reading without owning their writes. The relationship ownership is made explicit in the next step.
 
 ```python
 from dataclasses import dataclass, field
@@ -31,7 +48,7 @@ class Invoice(Entity):
     state: str = "draft"
     customer: Customer | None = None                           # many2one, same FK
 
-    def post(self) -> None:                # the rule lives on the aggregate it changes (§9)
+    def post(self) -> None:
         self.state = "posted"
         self.record(InvoicePosted(invoice_id=self.id, total=self.total))
 
@@ -42,7 +59,9 @@ class Customers(EntityCollection[Customer]): ...
 class Invoices(EntityCollection[Invoice]): ...
 ```
 
-### Tables and the repository
+### Map the aggregates and open a repository
+
+The SQL mapping adds a unique invoice number and a foreign key to the customer. The relation is marked `owned=False` because each invoice is its own aggregate. The local SQLite file makes the examples runnable. A deployment creates and evolves its schema using [migrations](migrations.md).
 
 ```python
 from sqlalchemy import Column, ForeignKey, Integer, Text
@@ -128,7 +147,9 @@ assert again is not None and again.address == Address(city="Sucre")
 assert again.parcels[1].weight == Decimal("1")                # the type, never a dict
 ```
 
-### Inside a Feature
+### Inject persistence into a Feature
+
+Composition registers the repository. The Feature chooses which aggregate operation to perform, while the DTO remains independent of SQLAlchemy. This registration is also the place to exchange the adapter for tests.
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, UseFramework
@@ -163,7 +184,9 @@ ana = repository.get(Customer, registered.customer_id)
 assert ana.name == "Ana"
 ```
 
-### Writing
+### Create, update and remove records
+
+Use the repository methods according to the intended lifecycle. A record that must remain addressable for references can be archived. Verify [archive selection](access.md#archive-selection) before making archived records visible in a list.
 
 ```python
 luis = Customer(name="Luis", email="luis@acme.bo")
@@ -215,7 +238,9 @@ archived = Criteria(
 assert [customer.name for customer in repository.search(Customers, archived).items] == ["Luis"]
 ```
 
-### A unit of work
+### Commit related writes as a unit
+
+Operations inside the repository context participate in its transaction. A save can flush work before the surrounding unit commits. Use the [transaction contract](transactions.md#join-and-commit) when the unit includes several calls through the bus.
 
 ```python
 with repository.context() as unit:
@@ -233,7 +258,9 @@ except RuntimeError:
 assert repository.get_by(Invoice, number="F-005") is None     # rolled back
 ```
 
-### Reading
+### Filter, order, count and continue a query
+
+Build the question with [Criteria](criteria.md). When continuing a page, preserve the query, caller scope and ordering, and use the returned cursor. Check which count a read requests when it is also paginated.
 
 ```python
 assert repository.exists(Invoice, Criteria(selection=Condition(field="number", value="F-001")))
@@ -317,7 +344,9 @@ with book.context() as unit:                  # the same class, bound to one tra
     assert [invoice.number for invoice in unit.drafts_of(ana).items] == ["F-004"]
 ```
 
-### Relations
+### Load the related state the caller needs
+
+Specify the relation paths needed for this read. A loaded relation is evidence of what was requested, while the ownership configured in the mapping determines how repository writes can affect that relation.
 
 ```python
 with_customer = Criteria.model_validate({
@@ -337,7 +366,9 @@ customers_with_invoices = Criteria.model_validate({
 assert [invoice.number for invoice in customer.invoices] == ["F-001", "F-002"]
 ```
 
-### Hooks
+### Apply write policies through repository hooks
+
+The hook participates in the repository path. Exercise all operations that should run the policy and keep record invariants on the model when they apply outside that path.
 
 ```python
 from sincpro_framework.ddd import exceptions
@@ -387,14 +418,16 @@ except exceptions.DomainError:
     pass
 ```
 
-### Domain events
+### Record what an invoice did
+
+Record business facts where the domain decides they occurred. The repository configuration determines how those facts are written and published. Recording a fact and notifying a downstream system are separate steps.
 
 ```python
 from sincpro_framework.ddd import DomainEvent
 
 
 @dataclass(kw_only=True)
-class BillingEvent(DomainEvent):            # every event of this bounded context (§10)
+class BillingEvent(DomainEvent):
     name = "billing.v1.event"
 
 
@@ -429,7 +462,9 @@ for event in draft.pull_events():          # pulling hands them back and forgets
 assert sent == [draft.id]
 ```
 
-### Change tracking, and the context's event table
+### Trace changes beside current records
+
+This example keeps current state in mapped records and records changes as separate facts. Reads of current state can still come from the repository. Use the [event specification](../../application_components/events.md) to choose how to deliver these changes.
 
 ```python
 from typing import ClassVar
@@ -512,7 +547,9 @@ assert [type(one) for one in repository.fetch_all(BillingEvent, about_the_paymen
 ]
 ```
 
-### Event sourcing
+### Reconstruct an aggregate from facts
+
+This example changes the persistence model: the event stream supplies the facts used to reconstruct state. Plan the lifetime of event schemas and the recovery of any derived state before using this approach in production.
 
 ```python
 from sincpro_framework.ddd import EventSourcedMixin
@@ -577,7 +614,9 @@ except exceptions.StaleAggregate:
     pass
 ```
 
-### Delivering events
+### Hand off facts after a successful commit
+
+Publish only after the repository accepts the transaction. Define how a persisted event is found again after a process interruption and how a consumer handles a repeated delivery.
 
 ```python
 from sincpro_framework.ddd import DeliverableEventMixin
@@ -641,7 +680,9 @@ class InvoiceEvents(PublishOnCommit):
 measured = Repository(database, publish_on_commit=InvoiceEvents(to_shipping))
 ```
 
-### Testing
+### Test the use case through its repository port
+
+The memory adapter makes a focused test easy to run. Use an engine-specific test for mapping, transaction isolation, constraints and query behavior.
 
 ```python
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -662,7 +703,9 @@ def test_registering_a_customer_stores_it():
 test_registering_a_customer_stores_it()
 ```
 
-### Extending an aggregate
+### Install a separately owned extension
+
+The extending module receives the core mapping and registers the fields it owns. Check the published model when modules can be installed independently.
 
 ```python
 from sqlalchemy import Table
@@ -702,7 +745,9 @@ stored = repository.get(CreditNote, note.id)
 assert (stored.number, stored.total, stored.reason) == ("NC-1", 50, "returned goods")
 ```
 
-### A form's whole life: save a draft, save, find again
+### Keep a working draft and activate it
+
+The saved working values have a draft revision. The business record has its own version. A caller that submits an old draft must still pass the current data scope and aggregate invariants.
 
 ```python
 from decimal import Decimal

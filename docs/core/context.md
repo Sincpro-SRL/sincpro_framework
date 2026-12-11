@@ -88,11 +88,28 @@ from the availability of the core bus and from the availability of the domain da
 | Sections and bounded contexts select their intended backend | [Store selection tests](../../tests/context/test_store_sections.py) |
 | Outage behavior differs by operation | [Outage tests](../../tests/context/test_store_outage.py) |
 
+## Diagnose a scope or store mismatch
+
+- **The Feature lacks a caller or tenant.** Inspect the ingress identity and the current
+  scope before checking the store. Confirm that the provider runs and that the required
+  context is established in the flow that actually invokes the operation.
+- **The same draft is missing on another replica.** Compare the bounded context, subject,
+  owner keys and the configured draft section. Verify the provider destination instead of
+  inferring shared storage from matching configuration names.
+- **Two services disagree about a value.** Check whether the receiver had a shared-store
+  node or only the carried snapshot, and which provider supplies values absent from the
+  incoming flow. Check transport-specific propagation before changing the Feature.
+- **The provider is unavailable.** Identify whether the operation only reads scoped data
+  or writes a coordination facility. Use [the outage contract and tests](#outage) to set the
+  appropriate availability expectation.
+
 ## Executable examples
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.
 
-### The syntax you already have
+### Open a scope and call a Feature
+
+Use this example to locate caller-supplied values, context-owned values and the Feature that reads them. Values scoped to one call should enter through its flow.
 
 ```python
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
@@ -132,7 +149,9 @@ assert check["tenant_id"] == "acme" and check.get("tz", "America/La_Paz") == "Am
 assert isinstance(check, dict)                         # json.dumps, **context, as always
 ```
 
-### A tree of nodes, never one context overwritten
+### Inspect an inherited scope
+
+Open a nested scope to override the effective view for the duration of a block. Exiting restores the previous scope.
 
 ```python
 assert [one.level for one in check.lineage()] == [
@@ -147,7 +166,9 @@ assert check.application is not None and check.application.label == "CommandConf
 assert check.origin("tenant_id").level is ContextLevel.ENTRYPOINT
 ```
 
-### Writing — two ways, on purpose
+### Write into the intended scope
+
+Choose the API by the scope you need to modify. Before writing identity, tenant or language, decide which operation or caller owns that value and how long it should be visible.
 
 ```python
 class CommandStamp(DataTransferObject):
@@ -217,7 +238,9 @@ with sales.context({"tenant_id": "acme"}):
     assert use_context()[SiatSettings].url == "https://siat.example"
 ```
 
-### Threads and pools — the same on every Python build
+### Hand context to a worker thread
+
+Choose an explicit framework handoff when a worker needs the submitted flow. Keep thread and provider lifetimes separate from the request object.
 
 ```python
 from sincpro_framework.context import ContextExecutor, ContextThread, in_context
@@ -232,7 +255,9 @@ with sales.context({"tenant_id": "acme"}):
 assert tenants == ["acme"] * 5
 ```
 
-### Providers, schemas, requirements, secrets
+### Configure derived and required values
+
+A schema checks the declared input shape. A provider can derive a missing value, and a requirement can refuse to execute without it. Test explicit input and missing input separately.
 
 ```python
 from enum import IntEnum
@@ -288,7 +313,9 @@ except exceptions.ContextRequired as refused:
     assert refused.missing == ["TOKEN", "SIAT_ENV"]
 ```
 
-### A Redis of its own per bounded context
+### Give a bounded context its own store
+
+The executable sequence uses memory providers to demonstrate the composition. A replicated deployment substitutes shared providers with the same destination and identity on every replica.
 
 ```python
 from sincpro_framework.settings import SincproConfig
@@ -321,7 +348,9 @@ invoicing.store_context_in(
 )
 ```
 
-### Where the context is stored
+### Select the backing store at composition time
+
+The process store supplies the default. Set the bus-level store when the application needs an isolated context boundary.
 
 ```python
 from datetime import timedelta
@@ -334,7 +363,9 @@ assert use_context().root.get(ContextStore) is contexts             # the proces
 sales.store_context_in(contexts)                                    # or one bus: its own store
 ```
 
-### A section on a store of its own
+### Route one facility to a named store section
+
+This is the finer-grained option. Keep an independent cache or draft backing without moving the context store. Verify the selected section inside the operation, as the [draft example](../application_components/drafts.md) does.
 
 ```python
 from sincpro_framework.context import InMemoryContexts, StoreSection, store_context_in
@@ -368,14 +399,18 @@ with fresh_context() as kept:                                 # a new memory, it
 assert use_context().root.get(ContextStore) is not kept     # the process as it was
 ```
 
-### When the store is down
+### Apply a provider timeout and plan for an outage
+
+Refer to the [outage contract](#outage) to decide whether an operation can continue with its local view or must fail when its backing facility loses coordination.
 
 ```python
 # redis.Redis.from_url(url, socket_connect_timeout=0.5, socket_timeout=0.5,
 #                      retry=Retry(NoBackoff(), 0))  — fail fast, the context falls back by itself
 ```
 
-### Transports
+### Carry execution context across a transport
+
+Check which fields and identifiers the selected protocol carries, and what remains available if the receiver cannot read the sender’s store.
 
 ```python
 from sincpro_framework.context import context_propagation

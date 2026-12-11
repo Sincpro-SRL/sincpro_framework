@@ -8,7 +8,9 @@ Scope keys by the operation and the business identity or caller needed to avoid 
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.
 
-### The simple way: `bus.cache` and `bus.idempotency`, nothing to build
+### Start with the bus-level facades
+
+Use this sequence to see the effect of cache ownership, a stable idempotency key and the context’s inherited backing store. The in-memory and simulated Redis examples verify composition.
 
 ```python
 from datetime import date, timedelta
@@ -105,7 +107,9 @@ own.store_context_in(KeyValueContexts(billing_redis))          # a bounded conte
 assert own.store().key_value_store() is billing_redis
 ```
 
-### When it has to do more
+### Vary cached values by input, owner or version
+
+Decide whether two callers are entitled to the same cached value. A shared cache entry needs a shared semantic scope. The sequence also shows preview and write attempts sharing a command vocabulary without claiming the same write outcome during preview.
 
 ```python
 from datetime import UTC, datetime
@@ -190,7 +194,9 @@ with refunds.context({"tenant_id": "acme", "user_id": "ana"}):
 assert refunded == [5]
 ```
 
-### A use case that knows nothing
+### Keep cache policy outside the query implementation
+
+The query computes the balance using repositories. The surrounding composition decides whether this answer is worth caching.
 
 ```python
 from dataclasses import dataclass
@@ -241,7 +247,9 @@ class Balance(ApplicationService):
         return ResponseBalance(customer=customer.name, balance=sum(one.total for one in invoices))
 ```
 
-### Where the context is composed: which Queries cache their answers
+### Register query caching at composition time
+
+A repeated call in the same tenant can reuse the answer. Query identity and caller-sensitive dimensions determine the reuse boundary.
 
 ```python
 from sincpro_framework.data_layer.caching import QueryCachePolicy, QueryCaching
@@ -259,18 +267,22 @@ assert computed == ["c1"]
 assert caching.depends_on(QueryBalance(customer_id="c1")) == set()  # partitioned by tenant: asked outside it
 ```
 
-### What an answer depends on: what it read
+### Invalidate an answer after its dependencies change
+
+The example explicitly invalidates the invoice dependency. When wiring automatic invalidation, verify that it runs after the relevant write commits and uses the same namespace.
 
 ```python
 with billing.context({"tenant_id": "acme"}):
     repository.save(Invoice(id="i2", customer_id="c1", total=50))
-    caching.invalidate(Invoice)                # what a commit does for you: see below
+    caching.invalidate(Invoice)  # Explicit invalidation for this example.
     assert billing(QueryBalance(customer_id="c1"), ResponseBalance).balance == 150
 
 assert computed == ["c1", "c1"]
 ```
 
-### How long, and what happens near the end
+### Choose the freshness and refresh policy
+
+TTL bounds ordinary reuse. A stale window or early refresh changes what callers can observe during recomputation. Set these values according to the query’s freshness budget.
 
 ```python
 policy = QueryCachePolicy(
@@ -282,7 +294,9 @@ policy = QueryCachePolicy(
 )
 ```
 
-### Several contexts, one store — and turning it off
+### Partition a shared store and bypass caching when needed
+
+Separate namespaces keep invalidation within the intended boundary. Bypassing is useful when comparing cached behavior with the underlying query.
 
 ```python
 shared = InMemoryKeyValue()
@@ -294,7 +308,9 @@ billing_cache.enabled = False  # every billing query runs its use case, nothing 
 assert [name.rsplit(".", 1)[-1] for name in caching.policies()] == ["QueryBalance"]
 ```
 
-### Any value, not only a Query: `Cache`
+### Cache an adapter value without a bus query
+
+This is appropriate when the reused item belongs to a provider adapter or a computation rather than an application query. Choose the serialization and ownership for that value.
 
 ```python
 from sincpro_framework.data_layer.caching import Cache, ExternalVersion, JsonCodec, CachePolicy
@@ -354,7 +370,9 @@ shared = catalogs.get_or_compute(
 catalogs.forget(("catalog", "acme"), JsonCodec(Tenant))      # here and on every replica
 ```
 
-### How long: `TimeToLive` or `Sliding`
+### Select fixed or sliding expiry
+
+Decide whether recent reads should extend the value’s lifetime. An often-read stale value is a different failure mode from frequent recomputation.
 
 ```python
 from datetime import UTC, datetime
@@ -384,7 +402,9 @@ for _ in range(6):                    # a hit every 5 minutes: never sent to the
 assert opened == ["tok"]
 ```
 
-### When the source fails: `FailSafe`
+### Choose an explicit stale fallback
+
+Use fallback data only for operations that can tolerate the chosen age. A current balance used to authorize a write can have a different policy from an informational display.
 
 ```python
 class DownRegistry(Registry):
@@ -410,7 +430,9 @@ assert during == before
 assert observed.of(CacheOutcome.FALLBACK, "tenants") == 1
 ```
 
-### When the shared store fails, and how big the process tier gets
+### Treat cache availability and memory limits as policy
+
+Check bypass and the process-local tier separately. A cache outage changes load and latency even when the query can still reach its source.
 
 ```python
 from sincpro_framework.data_layer.caching import Lru
@@ -422,7 +444,9 @@ for customer in ("c1", "c2", "c3"):
 assert len(bounded._process._cached) == 2           # c1, the least recently used, went
 ```
 
-### A write that runs once: `Idempotency`
+### Replay a completed command outcome
+
+The caller must carry a stable operation key across attempts. A retry with different business input is a conflict in that identity and should be diagnosed explicitly.
 
 ```python
 from sincpro_framework import Feature, UseFramework
@@ -471,7 +495,9 @@ with receipts.context({"tenant_id": "acme"}):
 assert first == retry and issued == [10]
 ```
 
-### Exactly once: the answer in the write's transaction
+### Commit the result and business rows in one database unit
+
+The repository and `DatabaseIdempotencyRecords` below use the same database. The assertions check that a retry replays the answer and the receipt table contains one row. An external HTTP call or broker side effect would need its own recovery contract.
 
 ```python
 from sqlalchemy import Column, Integer
@@ -519,7 +545,9 @@ replayed = ledger(CommandIssueReceipt(request_id="r-9", total=10), ResponseIssue
 assert written == replayed and Repository(database).count(Receipt).value == 1
 ```
 
-### Providers
+### Verify a key–value adapter against the contract
+
+Run the contract for the adapter your application installs. An in-memory example can demonstrate an API and a key scheme, while a distributed deployment needs its own conflict and outage tests.
 
 ```python
 from sincpro_framework.runtime.testing import KeyValueStoreContract

@@ -18,4 +18,14 @@ choice for one process. A component that coordinates replicas must share the app
 backend, partition keys and configuration across those replicas. See
 [store selection](../core/context.md#store-selection) and the specific component's guarantees.
 
+## Choose how work continues
+
+| User or system need | Start with | Boundary to verify |
+|---|---|---|
+| Keep unfinished values while an editor is closed | [Drafts](drafts.md) | Owner, lifetime and version |
+| Run one business operation with fully supplied inputs | [A Feature](../core/features.md) | Access decision and unit of work |
+| Coordinate several client calls over versioned state | [Interactions](interactions.md) | Owner, join policy and competition between callers |
+| Run a server-owned sequence that can be resumed | [Pipelines](pipelines.md) | Run identity, step state and effects that can be repeated |
+| Tell another system about a committed change | [Events and delivery](events.md) | Persisted fact, publication and duplicate handling |
+
 Use the [integration checks](operate.md) to verify a deployment across the boundaries it composes.

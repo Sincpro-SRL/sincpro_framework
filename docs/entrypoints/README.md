@@ -7,6 +7,9 @@ operations they govern.
 
 <a id="exposure"></a>
 
+Start with [one runnable HTTP operation](first-service.md) to see what the gateway owns
+and what stays in the Feature.
+
 ## Choose a surface
 
 | Entrypoint | Responsibility | Specification |

@@ -4,6 +4,34 @@ A use case may fail because of invalid data, an access decision, a violated inva
 
 Register handlers at Feature, ApplicationService or framework scope. A handler may supply a response or leave the failure to the outer boundary. Verify both the handled response and the propagated error. Retry a write only when the effect has a recovery or idempotency contract.
 
+<a id="failure-classification"></a>
+
+## Translate failures at the right boundary
+
+An exception can declare a `failure_kind`. The framework also classifies DTO validation
+errors as invalid input and unexpected exceptions as internal failures. Choose a failure
+kind based on what the caller can do with the outcome.
+
+| Failure | What the caller can do |
+|---|---|
+| Invalid input or an unmet domain rule | Correct the input or meet the business precondition before retrying. |
+| Authentication or permission refusal | Establish a valid identity or resolve the permission policy. |
+| Conflict with current state | Read the current state and decide whether to reconcile or abandon the edit. |
+| Idempotency key reused with a different payload | Investigate the intent represented by the key. A key already used for one operation cannot safely identify a different one. |
+| Work in progress, resource exhaustion or unavailability | Respect the retry policy and any retry timing the boundary supplies. |
+| Unknown write outcome | Recover the outcome using an idempotency record or an authorized lookup before repeating the effect. |
+| Unexpected failure | Include the operation and correlation identity in diagnostics. Return a sanitized problem to the caller. |
+
+A Feature error handler can turn a failure into a normal response before the outer application
+scope sees it. Use this where a response is part of that operation's contract. If the exception
+must travel to the boundary, leave it unhandled at that scope. Then the entrypoint maps its
+classification to the protocol. HTTP, RPC and queue settlement have different representations.
+
+[Classification implementation](../../sincpro_framework/common/failures/classification.py) ·
+[Cross-wire tests](../../tests/entrypoints/test_failures_across_wires.py) ·
+[Queue settlement](../entrypoints/queue.md#settlement) ·
+[Diagnose HTTP requests](../entrypoints/fastapi.md#diagnose-http)
+
 ## Executable examples
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.

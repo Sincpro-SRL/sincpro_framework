@@ -1,14 +1,42 @@
 # Publish REST operations with FastAPI
 
-Register the Feature once on the context and add its REST binding. Compose the gateway in the HTTP entrypoint. With the resource profile, publish declared resource bindings. Select the RPC profile deliberately if the host exposes the catalog as procedures over HTTP.
+Register the Feature on its bounded context, declare the REST binding, and compose
+`FastApiGateway` in the HTTP entrypoint. For a complete file you can run, start with
+[one catalog operation](first-service.md).
 
-The gateway owns request parsing, validation, HTTP response rendering and OpenAPI. The identity provider and operation policy determine what the caller may invoke. A hand-written endpoint can use the same application call path when the wire body needs custom conversion.
+## Choose how the operation is published
+
+| Need | Boundary |
+|---|---|
+| Publish individual HTTP resources | Use the default resource profile and declare the REST bindings. |
+| Expose selected application operations as procedures over HTTP | Select the RPC profile and review its composed surface. |
+| Adapt a request that differs from the DTO | Write the HTTP translation and use the normal application call path. |
+| Allow access to particular identities | Configure authentication and declare the operation's policy. Verify the call through the gateway. |
+
+The gateway owns parsing, HTTP responses and OpenAPI. The [execution lifecycle](../core/execution.md)
+owns invocation. The [identity specification](../application_components/identity/README.md)
+describes how the host and operation work together to authorize requests.
+
+<a id="diagnose-http"></a>
+
+## Diagnose a request
+
+| Observation | Inspect |
+|---|---|
+| A method or route is missing | Check the gateway profile, context prefix, exposure and mounted OpenAPI document. Try the same DTO through the bus to check composition independently. |
+| The response is 401 or 403 | Check what credential the provider received and which access policy the operation declared. A successful login does not grant every permission. |
+| A 422 points at a request field | Compare the submitted payload with the published schema and check where the binding expects that value. |
+| An application problem reports a 409 | Identify the failure kind and code. Read the current record or recover the already accepted operation as appropriate before retrying. |
+
+[Request-path and problem response tests](../../tests/entrypoints/adapters/fastapi/test_fastapi_call_path.py)
 
 ## Executable examples
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.
 
-### Two profiles
+### Publish a resource and inspect its discovery document
+
+The first block publishes a declared read at its resource path. The next block adds guarded commands and manual routes over a shared call path. Use the catalog profile only when consumers are intended to call the selected operations as procedures.
 
 ```python
 from fastapi.testclient import TestClient
@@ -167,7 +195,9 @@ removed = client.delete("/v1/billing/invoices/F-10", headers=token)
 assert (removed.status_code, removed.content) == (204, b"")
 ```
 
-### Failures are problems
+### Check the error response as a caller sees it
+
+Inspect the structured problem rather than matching the error message. The failure classification, application error and gateway status help distinguish authorization, invalid input and state conflicts.
 
 ```python
 missing = client.get("/v1/billing/invoices/F-404")
@@ -183,7 +213,9 @@ invalid = client.post("/v1/billing/invoices", json={"total": "ten"}, headers=tok
 assert invalid.json()["errors"][0]["pointer"] == "#/total"
 ```
 
-### Full control
+### Mount the generated routes in an existing application
+
+Attach the gateway where the host owns middleware and topology. Keep route construction and dependency configuration at the boundary.
 
 ```python
 app = FastAPI(separate_input_output_schemas=False)
@@ -221,7 +253,9 @@ assert document["components"]["securitySchemes"] == {
 print(json.dumps(issue_doc["responses"]["401"]))
 ```
 
-### A DTO that cannot travel as JSON
+### Translate a custom request to a typed operation
+
+A manually written route can translate the body into a DTO and use the same invocation and error path. This keeps the transport representation out of the domain model.
 
 ```python
 import base64
@@ -286,7 +320,9 @@ assert unreadable.status_code == 422
 assert unreadable.json()["detail"] == "content_base64 is not valid base64"
 ```
 
-### Paging: one cursor, sent back as it came
+### Continue a read using its returned cursor
+
+A caller supplies the returned cursor unchanged and repeats the same query. Reapply the same permissions and tenant scope on the next call.
 
 ```python
 from sincpro_framework.ddd import Criteria, ResponsePaginatedQuery
