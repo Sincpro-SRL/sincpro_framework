@@ -2,6 +2,10 @@
 
 A rate limiter bounds requests or paces outbound calls under a key and policy. Choose a key that represents the resource, identity or provider quota being protected.
 
+## What quantity does the limit protect?
+
+A partner grants one quota to a service running on four replicas. Four independent process counters can each admit the full quota. Select the counter scope to match the partner account. For a per-customer limit, include the customer identity so one busy customer does not spend everyone else’s allowance.
+
 When evaluating a limit applied across replicas, verify that all replicas share the intended counter and that bursts and retries consume the budget as configured.
 
 ## Executable examples

@@ -2,6 +2,10 @@
 
 Liveness answers whether the process can respond. Readiness answers whether the host is ready to receive its work with the configured dependencies. Register checks for resources the service actually needs and bound their execution time.
 
+## Should the host restart or stop receiving traffic?
+
+A service can answer probes while its required database is unavailable. Restarting every healthy process may add load without restoring the database. A readiness check lets the deployment withdraw traffic during the outage. A liveness check answers whether the host process itself can still respond.
+
 Test a dependency becoming unavailable and recovering. Use the distinction to configure traffic routing and deployment monitoring.
 
 ## Executable examples

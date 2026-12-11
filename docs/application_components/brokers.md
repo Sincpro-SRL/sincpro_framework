@@ -2,6 +2,10 @@
 
 A transport adapter connects Sincpro application messages to a broker. FastStream adapters supply broker-specific integration for the configured transport. Sender and receiver must agree on subjects, message identity and routing.
 
+## Where does delivery end?
+
+A publisher can hand a message to a broker while its consumer is offline. This permits the two services to run independently, but introduces a gap between accepting a message and applying its business effect. Trace publication, receipt and acknowledgement separately when diagnosing a delayed update.
+
 Keep business delivery requirements independent of a particular broker. Decide when a message becomes durable, when it may be acknowledged and what a duplicate delivery means for the consuming handler. See [event publication](events.md) and [queue entrypoints](../entrypoints/queue.md).
 
 ## Executable examples

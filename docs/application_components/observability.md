@@ -4,6 +4,13 @@ Use the operation and bounded-context identity to find work. Use execution ID an
 causation to follow nested calls and correlation to follow the larger flow. The framework
 can attach these values to the relevant operational signals.
 
+## From a symptom to an execution
+
+A rising latency metric tells an operator when the service slowed down. A trace can identify
+which nested operation consumed the time. A structured log can explain what that operation
+observed. Preserve correlation across boundaries so the operator can move between those three
+views for the same incident.
+
 | Signal | Best question |
 |---|---|
 | Log | What happened at a particular boundary? |

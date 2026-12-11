@@ -4,6 +4,13 @@ A record component registers a family of operations for a model. The project sup
 entity, repository, policies and business overrides. The component supplies typed DTOs and
 reuses the query, edit or import machinery across entities.
 
+## Where does a generic edit stop?
+
+Metadata can tell an editor which fields an invoice exposes. It cannot tell Billing whether an
+invoice may be posted after the accounting period closes. Use record operations for the edits
+their declared policies cover. Give a transition such as posting an explicit use case that
+checks the business invariant.
+
 | Component | What it composes | What the project still decides |
 |---|---|---|
 | `EntityReads[T]` | Get, search, history, preview and other read roles from model and repository | Visibility, defaults, response fields and supported reads |

@@ -2,6 +2,10 @@
 
 A cron registers a trigger for work owned by one or more bounded contexts. The scheduler invokes the operation and records the run according to its configured mechanism. Timing and persistence belong to the trigger, while the Feature still owns its domain behavior.
 
+## A clock tick is a trigger
+
+If two replicas both observe midnight, both can decide that a job is due. The schedule defines when work is eligible. Shared run coordination and the operation’s retry behavior determine what happens when multiple attempts target the same logical run. Include the scheduled period when identifying a business effect that may be retried.
+
 When several replicas can schedule the same tick, verify which shared run store arbitrates it. Define replay behavior and recoverable effects if the process stops after it claimed a tick.
 
 ## Executable examples

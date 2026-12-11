@@ -2,6 +2,10 @@
 
 A circuit breaker stops repeatedly calling a dependency during qualifying failures and permits a recovery probe according to its policy. Put it near the adapter so it classifies dependency availability, not whether a business decision succeeded.
 
+## Which failures should open a circuit?
+
+Repeated timeouts can consume worker capacity on calls unlikely to succeed. Temporarily refusing those calls gives the dependency time to recover. A valid refusal such as an invoice exceeding its limit says nothing about dependency health. Classifying it as an outage would penalize unrelated callers.
+
 Configure failure classification and timeout policy for that dependency. Decide whether replicas should coordinate the circuit and what the caller sees when it opens.
 
 ## Executable examples

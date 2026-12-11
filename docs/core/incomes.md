@@ -2,6 +2,10 @@
 
 An income listener observes a use case as execution begins. It is an integration point for operational observation. It should tolerate loss and avoid owning side effects that determine whether the operation is valid.
 
+## What a start observation proves
+
+A request can reach the bus and then be refused by an interceptor. Counting starts therefore answers how much work arrived. Pair starts with [outcomes](outcomes.md) to investigate completions. Counting starts alone as posted invoices would include requests that never reached the handler.
+
 Use the [execution lifecycle](execution.md) to locate the signal relative to providers, interceptors and the handler. Use [events](../application_components/events.md) when the business needs a durable fact.
 
 ## Executable examples

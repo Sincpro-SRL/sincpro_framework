@@ -5,6 +5,13 @@ project keeps the domain-facing operation identity. The remote service publishes
 execution endpoint, hosts its registered handlers and owns its state. Configure forwarding
 only for the context the remote host owns.
 
+## What changes when the owner moves?
+
+A local exception arrives on the same call stack. A remote call can time out after the other
+service has already committed. Keeping the operation identity stable helps the caller address
+the same capability, but the move changes how it can learn the outcome. Decide what a caller
+may retry before switching to forwarding.
+
 <a id="remote-failure"></a>
 
 ## Crossing the boundary

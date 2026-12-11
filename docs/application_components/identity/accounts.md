@@ -2,6 +2,10 @@
 
 Choose this surface when the application keeps its own account records and issues or manages its own credentials. The host composes the required stores and providers and exposes the lifecycle operations it owns.
 
+## Who owns the account lifecycle?
+
+Account provisioning, credential verification and permission checks answer different questions. A host that keeps accounts locally takes responsibility for their lifecycle. In a deployment that delegates sign-in, the external identity still needs a mapping to the local actor and its permissions. Choose the ownership model before composing providers.
+
 Account enablement, credential expiry, refresh, session termination and revocation are separate state transitions. Verify persistence and revocation behavior across replicas before depending on a local example for a deployment.
 
 ## Executable examples

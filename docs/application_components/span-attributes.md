@@ -2,6 +2,10 @@
 
 Span attributes describe the work of one execution and help trace a request across nested use cases. Select the values that explain the operation and avoid adding sensitive payload fields.
 
+## Which question belongs on a span?
+
+A span describes one execution. Recording the bounded context and operation helps an engineer locate a slow nested call. Copying every DTO field into attributes increases the data exposed by instrumentation. Select fields for a diagnostic question and keep the operation identity consistent across transports.
+
 Attributes can be declared from inputs or outputs and added while executing. Use [observability](observability.md) to correlate these spans with events and errors.
 
 ## Executable examples

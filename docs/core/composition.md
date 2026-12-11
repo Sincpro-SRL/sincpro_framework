@@ -2,6 +2,10 @@
 
 Register handlers and adapters on the context that owns them. A handler replacement changes the implementation of an existing operation. A dependency replacement changes what that implementation calls. A fresh bus lets composition and tests control the registrations they inherit. These mechanisms have different effects on identity, scope and public exposure.
 
+## Why bind a provider outside the handler?
+
+Consider the same price lookup in a unit test and a deployed service. The business question and DTO stay the same. Only the source of prices changes. Registration at the bounded context gives the host a single place to make that choice. Replace the handler when the application decision changes and the dependency when its implementation changes.
+
 Prefer dependency injection for a provider exchange. Use an interceptor when several operations need the same execution policy. Use a handler replacement only when ownership of the registered operation and its replacement is explicit. Read [execution](execution.md) before modifying registrations after the first call.
 
 ## Executable examples

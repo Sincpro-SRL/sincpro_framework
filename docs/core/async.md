@@ -2,6 +2,10 @@
 
 The handlers are synchronous. An async host can use the bus's async interface to run them on its configured workers and keep the event loop responsive. Size the worker budget alongside database and HTTP connection pools. Waiting for a worker, waiting on a dependency and waiting for a reply have different time budgets.
 
+## What happens while a handler waits?
+
+A slow synchronous repository call occupies the thread that runs it. On an event loop that would also delay unrelated requests. Moving execution to a worker lets the loop accept other work, but the worker remains occupied. Size the worker pool against the database connection pool and carry the [execution context](context.md) when handing work to another thread.
+
 Crossing a thread requires handing off the scope used by the execution. A caller that stops waiting does not necessarily stop work already running on a worker. For a write, define how to identify or recover the result after cancellation or timeout.
 
 ## Executable examples

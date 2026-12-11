@@ -4,6 +4,14 @@ Criteria is the input language for asking a repository to retrieve records. Keep
 separate from presentation state such as expanded groups, visible columns and list layout.
 A service can use the same query contract from a script, a Feature or a generated client.
 
+## Why pass a query as data?
+
+A browser can express a request for open invoices sorted by due date without importing a Python
+repository or sending SQL. The repository translates the request using its model and adapter.
+The selection belongs to the caller; mandatory tenant and access constraints belong to the
+service. Keeping them separate lets multiple clients share a query language without making
+clients responsible for isolation.
+
 | Part | Responsibility |
 |---|---|
 | Selection | Boolean expression determining which records match |

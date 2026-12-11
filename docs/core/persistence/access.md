@@ -4,6 +4,13 @@ The application decides which inputs and records an identity may access. The rep
 apply data restrictions to reads and writes. A UI control, a client filter or a gateway's
 catalog alone cannot enforce record access.
 
+## Why a list filter alone is insufficient
+
+A list can correctly show only one company’s invoices while a detail lookup still returns any
+invoice whose ID is known. Apply the effective scope to every read path, including counts and
+grouped totals that disclose information without returning individual rows. Exercise the same
+identity through each supported operation.
+
 | Concern | Where to enforce |
 |---|---|
 | Permission to invoke an operation | The handler's authorization contract |

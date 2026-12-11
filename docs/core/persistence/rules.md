@@ -2,6 +2,10 @@
 
 Rules on persistence operations let a context define constraints or transformations at its data boundary. Give the rule the context needed to make its decision and verify what happens when a batch contains an item it cannot accept.
 
+## Which writers must obey this rule?
+
+An import and an interactive edit can reach the same repository by different Features. A rule at their shared write boundary can protect both. A separate SQL client bypasses that boundary. If it must also obey a uniqueness invariant, enforce the invariant in the database and translate the resulting failure for callers.
+
 Keep rule diagnostics actionable. A repository-local rule applies to the writes routed through that repository. It is a separate mechanism from a database constraint that protects all writers.
 
 ## Executable examples

@@ -4,6 +4,10 @@ A settings shape declares a service's configuration. A source supplies values an
 framework resolves the configured cascade and converts values to that shape. Treat
 configuration as a dependency. Pass secrets through the configured secret sources.
 
+## Configuration follows deployment ownership
+
+The same package may connect to different databases in development and production. A typed settings shape expresses what the service needs. Sources and their precedence express who supplies it in this deployment. To diagnose a surprising value, trace its source and override order before changing the code that consumes it.
+
 The process can have shared defaults while a bounded context selects its own domain
 database, context store or provider. Keep context and storage topology in the composition
 root so a Feature can continue addressing its dependencies by role as deployment changes.

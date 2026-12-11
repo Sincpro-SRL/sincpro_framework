@@ -2,6 +2,10 @@
 
 The object storage facility reads or writes file bytes through a provider. Published tokens can authorize a narrowly scoped object operation under a configured time or use limit. A domain record normally stores a reference and access metadata separately from the bytes.
 
+## When does an upload become an attachment?
+
+Uploading bytes and committing a business record can finish at different times. If the record write fails, the object may exist without an invoice pointing to it. Give the object a recoverable identity and decide who cleans up abandoned uploads. A temporary access token controls an operation on the object; Billing still owns attachment policy.
+
 Coordinate an uploaded object with the business record that refers to it. Define how an abandoned upload is cleaned up and how a client retries after object creation but before the record commits.
 
 ## Executable examples

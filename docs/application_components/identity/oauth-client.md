@@ -2,6 +2,10 @@
 
 An OAuth client obtains credentials for calls the service makes outward. The adapter chooses the configured token source, attaches credentials and handles refresh according to its grant. Select the source and scopes for the identity and provider involved.
 
+## Identify the direction of trust
+
+When Billing calls a partner API, the partner decides which credentials it accepts. The outbound client must acquire a credential suitable for that call. The identity that initiated the Billing operation answers a different question. Make delegation explicit when the partner must act on behalf of that person.
+
 Store credentials behind the appropriate secret or token store. Partition tokens by the grant's identity and tenant where required. Keep refresh, revocation and a failed provider distinguishable from a business rejection.
 
 ## Executable examples

@@ -2,6 +2,10 @@
 
 Represent monetary values with a currency and explicit rounding. Choose where to split, round or convert amounts according to the accounting operation. Rate providers and effective dates are inputs of the use case.
 
+## Where does a rounding difference come from?
+
+Three lines can each yield a fraction of the smallest currency unit. Rounding each line before summing can produce a different invoice total from rounding the sum once. The value type carries the currency and amount. Billing must choose the rounding boundary and use it consistently for display, posting and reversal.
+
 A numeric amount in a response does not establish a currency or conversion policy. Preserve the currency in serialization and in the persistence mapping. Test arithmetic, split remainders and reports across currencies at their appropriate boundaries.
 
 ## Executable examples

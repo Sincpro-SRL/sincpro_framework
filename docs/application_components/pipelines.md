@@ -2,6 +2,13 @@
 
 A pipeline is an ApplicationService with named steps and run state. Use it when a server owns step ordering, retries and waiting conditions. Register the Features the steps invoke and choose the run storage needed to resume.
 
+## What must survive a restart?
+
+A nightly settlement can collect invoices, wait for approval and then post results. A call
+stack disappears when the process stops. A run identifier and recorded steps give the next
+process a place to resume. If an external transfer succeeded before its step was recorded, the
+resumed step must recover the transfer outcome before attempting another.
+
 For each step define what it commits, what it can safely repeat and how it knows whether a previous attempt completed. A run record coordinates the pipeline, while each external side effect still depends on its own provider contract.
 
 ## Executable examples

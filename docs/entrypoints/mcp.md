@@ -5,6 +5,13 @@ operation identity explain what an agent can call. Model resources supply schema
 where relevant. The gateway maps invocation to the same typed use cases that the Python
 service composes.
 
+## A tool is a client contract
+
+An agent chooses an operation from its advertised name, description and input schema. A vague
+description makes it difficult to distinguish previewing a change from committing it. Describe
+that distinction at publication and enforce it in the handler. Test discovery and invocation
+with an identity representative of the intended agent.
+
 Choose the published surface for the application and verify it with `tools/list`. Expose
 operation descriptions that state side effects, permission requirements and relevant
 preconditions. A tool description aids agent decisions. Runtime authorization guards

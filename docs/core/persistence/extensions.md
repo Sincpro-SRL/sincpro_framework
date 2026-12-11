@@ -2,6 +2,10 @@
 
 An extension adds behavior or stored fields to an entity owned elsewhere. Define the core model first, then let the extension declare its overlay and mapping. Preserve identity and the shared rules of the core when an extension is present.
 
+## Why attach an extension?
+
+A fiscal module may require an invoice attribute that installations in other jurisdictions never use. Putting it on every invoice makes every deployment depend on the fiscal vocabulary. An extension moves that dependency into module composition. Consumers that require the added field must check the contract of the installed composition.
+
 Track how installed extensions influence returned types, queryable fields and generated schema. Test a core-only installation, the extended installation and combinations supported by the product. Compatibility belongs to both the core and the consuming module.
 
 See the [fiscal module installation](fiscal-extension.md#installation) for an extension

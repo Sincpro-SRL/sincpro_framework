@@ -2,6 +2,10 @@
 
 A change notice tells an authorized client that a previously read view may be stale. The client uses the topic from its read, listens for notices and refetches via the normal operation. Authorization applies both when opening the topic and when reading again.
 
+## Why ask the client to reread?
+
+Two changes can arrive while a client is disconnected. Replaying UI edits from partial notifications could leave the screen inconsistent with the server. A change notice can prompt an authorized read of the current view, letting the repository and access policy compute what the client may see now.
+
 Configure a shared notice store and the appropriate wake-up channel for a replicated host. A notice is a refresh signal. A client recovering after disconnection still needs the current read model.
 
 ## Executable examples

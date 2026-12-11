@@ -2,6 +2,10 @@
 
 Outcome listeners observe completion and unhandled failure at the documented scope. A handled failure can become an application response. Follow the [failure contract](failures.md) when deciding what the consumer of an outcome should interpret.
 
+## Whose outcome did the listener observe?
+
+A nested lookup can succeed before its enclosing command fails. Choose the operation whose completion matters to your metric. To count invoices actually posted, use a committed business fact with the required durability. To measure handler completions, observe the outcome at that handler.
+
 Treat these signals as observations of running code. An outcome alone does not establish that a downstream service applied a fact or that a failed call made no changes.
 
 ## Executable examples

@@ -2,6 +2,10 @@
 
 Repository hooks implement a policy around persistence operations. Their ordering, resolution and scope are part of the write path. Put invariants in the model when they must apply before persistence and when they are meaningful outside the repository.
 
+## Choose the point at which a policy observes a write
+
+A hook can see a repository operation while its enclosing transaction is still open. Sending an irreversible notification there could announce a change that later rolls back. Use a hook for behavior tied to the write path and follow [publication after commit](../../application_components/events.md#record-and-publish) for external delivery.
+
 Use the examples to see how the hook receives work, enters the operation and interacts with transaction ownership. Use [transactions](transactions.md) for commit and rollback semantics.
 
 ## Executable examples

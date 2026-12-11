@@ -2,6 +2,10 @@
 
 An analysis derives from a repository query and the declared model. A cached query can retain fetched pages, complete a result and derive a narrower result where supported. Exports hand the materialized data to external tools.
 
+## What does a partial result establish?
+
+A client that has fetched one page knows something about those rows. It cannot infer a total over all matching rows from that page alone. Before deriving a narrower analysis locally, determine which rows the cached query actually covers. Reuse is sound only when the retained data can answer the new question.
+
 Preserve the source query's caller scope and invalidation requirements when reusing a cached result. A cached or exported analytical dataset has its own freshness and access contract.
 
 ## Executable examples

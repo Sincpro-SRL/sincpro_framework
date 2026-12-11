@@ -2,6 +2,10 @@
 
 Metrics record aggregate activity such as latency, counts, values and outcomes. Use a bounded set of labels. Request identifiers and user-specific context belong in traces or logs when the application's data policy permits them.
 
+## Why a request ID makes a poor metric dimension
+
+A counter grouped by operation can accumulate many requests into a small number of series. Grouping by a unique request ID creates a new series for almost every request and defeats aggregation. Keep individual execution identities in traces and choose bounded dimensions for comparisons over time.
+
 Choose the provider, test what is emitted in the real deployment and keep the metric's meaning stable across use-case changes.
 
 ## Executable examples

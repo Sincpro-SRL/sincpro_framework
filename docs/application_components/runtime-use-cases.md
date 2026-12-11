@@ -2,6 +2,10 @@
 
 A runtime definition supplies source for use cases that the deployment loads into the bus. The framework builds a replacement generation before it becomes the target of new executions. Existing clients still depend on the published operation identity and schema.
 
+## Why replace a generation as a unit?
+
+Operations can depend on one another. Replacing them one registration at a time could expose a mixture of old and new definitions to incoming calls. Building the replacement before activating it gives the bus a coherent dispatch surface. The host still owns compatibility for clients using the previous public contract.
+
 Treat source supplied to this subsystem as executable code. Define who can write or activate it, how changes are reviewed and how deployments recover a prior generation. Validate the published contract and the handling of invalid definitions before activation.
 
 ## Executable examples

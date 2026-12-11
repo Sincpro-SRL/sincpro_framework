@@ -2,6 +2,10 @@
 
 A lease coordinates temporary ownership of a key, for example a scheduled computation or a job that should have one active owner. All contenders must share the provider and namespace.
 
+## What if an owner pauses past expiry?
+
+Worker A acquires a lease, pauses, and resumes after worker B has acquired the expired key. Both processes can now reach the business operation. Expiring ownership lets B make progress. Where a stale effect would be harmful, the destination needs a version check or another way to refuse it.
+
 Expiry constrains how long the lease protects work. Long-running effects need a strategy for renewal, stopping or rejecting stale holders. A lease and an idempotency key solve different parts of a retry protocol.
 
 ## Executable examples

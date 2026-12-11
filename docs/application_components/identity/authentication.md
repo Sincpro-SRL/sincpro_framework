@@ -2,6 +2,10 @@
 
 Compose the provider that verifies a credential and produces the caller identity. The transport hands the credential to that provider. The application chooses which claims, credentials and issuers are trusted and which operation policy uses the resulting identity.
 
+## From evidence to an actor
+
+A request arrives with a credential. The provider verifies it under the configured trust policy and supplies an identity for application checks. A successfully identified caller can still lack permission to edit a particular invoice. Exercise invalid credentials and denied operations separately so each failure leads to the right owner.
+
 Test missing credentials, invalid credentials, valid identity without permission and valid identity with narrowly scoped permission. Each case should exercise the deployed entrypoint.
 
 ## Executable examples

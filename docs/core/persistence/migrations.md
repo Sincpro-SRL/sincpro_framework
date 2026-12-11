@@ -2,6 +2,13 @@
 
 A bounded context declares the migrations that belong to its store. The deployment composes the registered chains and runs them in dependency order. Keep an operation compatible with the database versions that can be active during a rolling deployment.
 
+## Why an empty database is a weak upgrade test
+
+Creating a table from scratch proves that the final schema can exist. An upgrade must also
+transform rows written by the old application. A new required column can succeed in an empty
+test and fail against existing invoices. Use representative prior-release data and check its
+meaning after the migration.
+
 Test upgrades from a populated prior release. Treat downgrade support and data restorability as separate decisions. An engine can reverse a structural change without recovering data that was deleted. Read the actual migration and recovery procedure before relying on reversal.
 
 ## Executable examples

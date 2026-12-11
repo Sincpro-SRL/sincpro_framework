@@ -2,6 +2,10 @@
 
 A tenant-dependent value holds data whose resolution depends on the selected tenant. This serves attributes that vary with tenant, rather than changing who is authorized to access the entity.
 
+## Model one record with several effective values
+
+Two companies can use the same product and assign it different accounting values. Duplicating the entire product would give its shared attributes two owners. A tenant-dependent attribute preserves the shared identity while making the selected company part of value resolution. The caller still needs permission to access that product.
+
 Compose the context that resolves the selection. Use explicit tenant access policy for authorization and row isolation. See [tenancy](../application_components/identity/tenancy.md).
 
 ## Executable examples

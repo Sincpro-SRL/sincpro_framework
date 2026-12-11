@@ -2,6 +2,10 @@
 
 A resource binding assigns one base path to the supported operations of an application component. The operation role contributes to deriving the method and path, and explicit bindings can select a different route.
 
+## Why bind a family of operations together?
+
+An editor can expose reads and commands concerning the same resource. A shared resource binding keeps their public paths related while each operation retains its own DTO, handler and access decision. Verify the derived bindings when adding a new role to the component.
+
 Review the discovered surface after binding a component. A registration may answer several DTOs and exposing the component can add several routes at once.
 
 ## Executable examples

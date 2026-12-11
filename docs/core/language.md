@@ -3,6 +3,13 @@
 Language can affect the data represented by a value object, the text returned to a caller and
 the execution context that selects a locale. Keep these three concerns explicit.
 
+## Whose language does a value describe?
+
+A product can have names in two languages while a single request has one preferred locale.
+Changing the request locale should select a representation without overwriting either stored
+name. A translated error message adds another concern: clients still need a stable way to
+classify the failure when its displayed text changes.
+
 | Concern | Where it belongs |
 |---|---|
 | Several translations of a stored value | A domain value such as `MultiLanguage`, with a mapping appropriate to the repository |

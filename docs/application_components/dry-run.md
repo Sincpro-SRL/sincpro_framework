@@ -2,6 +2,10 @@
 
 A dry run lets a caller inspect the proposed effects of an operation before committing it. The application supplies the preview behavior. Use the same access policy and relevant state checks as the actual command.
 
+## What can change after a preview?
+
+A preview can show that a command would succeed using the prices, permissions and versions visible now. A second caller may change the record before confirmation. The committing operation must evaluate the relevant checks on the state it will write. A useful preview therefore explains assumptions the caller may need to revisit.
+
 A later execution can observe different state. Treat the preview as a snapshot and revalidate when executing. Define which effects are suppressed and ensure dry-run calls do not claim the identity of a real write.
 
 ## Executable examples

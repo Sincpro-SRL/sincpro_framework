@@ -2,6 +2,10 @@
 
 Interceptors run around a handler. Their order matters when one derives context or changes the result another sees. Use them for execution policy that applies to several operations. Keep business invariants close to the affected model, where direct and wrapped calls can share the same rule.
 
+## Why order changes observable behavior
+
+Suppose one interceptor checks access and another can answer a cached read. If the cache can return before the access check runs, a hit follows a different path from a miss. Choose the ordering and key scope together, then exercise both paths with two callers. The same principle applies whenever one wrapper can answer without invoking the next.
+
 An interceptor can invoke the continuation, decline it or produce a response. Select the operations it applies to and verify the path where an inner operation fails. Use [execution signals](signals.md) for observations that should not determine the result.
 
 ## Executable examples
