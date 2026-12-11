@@ -12,7 +12,7 @@ from types import GenericAlias
 from typing import TYPE_CHECKING, Any, get_args, get_origin
 
 from pydantic import GetCoreSchemaHandler
-from pydantic_core import CoreSchema, core_schema
+from pydantic_core import CoreSchema, SchemaSerializer, core_schema
 
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import Evaluation
@@ -729,7 +729,7 @@ class EntityCollection[T]:
             draft, a record built in memory) written as the whole collection it is."""
             if not isinstance(value, EntityCollection):
                 value = kind.whole(value or ())
-            return {"items": list(value.items), "count": value.count, "cursor": value.cursor}
+            return page_of(value)
 
         page = core_schema.typed_dict_schema(
             {
@@ -832,3 +832,27 @@ class EntityCollection[T]:
         """
         self._fold("max_by", selector)
         return max(self.items, key=selector) if self.items else None
+
+
+def page_of(collection: EntityCollection[Any]) -> dict[str, Any]:
+    """A collection as the wire writes it: its records, its count and its cursor — what
+    `EntityCollection<T>` holds in @sincpro/client-framework."""
+    return {
+        "items": list(collection.items),
+        "count": collection.count,
+        "cursor": collection.cursor,
+    }
+
+
+EntityCollection.__pydantic_serializer__ = SchemaSerializer(  # type: ignore[attr-defined]
+    core_schema.any_schema(
+        serialization=core_schema.plain_serializer_function_ser_schema(
+            page_of, return_schema=core_schema.any_schema()
+        )
+    )
+)
+"""How pydantic writes a collection held where its type was not declared — a to-many annotated
+`list[X]`, which a read fills with an `EntityCollection` anyway, or a value of type `Any`. Without
+it pydantic refuses an unknown type; as a dataclass it was written field by field, `dropped` and
+`meta` included. Its page now, as a declared `EntityCollection[X]` is (pydantic still warns that
+the annotation said a list)."""

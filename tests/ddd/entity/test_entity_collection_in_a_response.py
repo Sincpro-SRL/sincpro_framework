@@ -11,6 +11,8 @@ again.
 
 from dataclasses import dataclass, field
 
+import pytest
+
 from sincpro_framework import DataTransferObject
 from sincpro_framework.ddd import Entity, EntityCollection
 
@@ -25,12 +27,23 @@ class Invoice(Entity):
     lines: EntityCollection[Line] = field(default_factory=EntityCollection)
 
 
+@dataclass
+class ListedInvoice(Entity):
+    """A to-many still annotated `list[Line]`: the framework keeps reading and writing it."""
+
+    lines: list["Line"] = field(default_factory=list)
+
+
 class ResponseLines(DataTransferObject):
     lines: EntityCollection[Line]
 
 
 class ResponseInvoice(DataTransferObject):
     invoice: Invoice
+
+
+class ResponseListedInvoice(DataTransferObject):
+    invoice: ListedInvoice
 
 
 def test_a_collection_field_of_a_response_travels_as_its_page():
@@ -50,3 +63,27 @@ def test_an_entity_with_a_collection_travels_inside_a_response():
 
     assert set(dumped) == {"items", "count", "cursor"}
     assert [one["text"] for one in dumped["items"]] == ["a"]
+
+
+def test_a_list_annotated_to_many_holding_a_collection_is_written_as_its_page():
+    """What a read leaves in a `list[Line]` field is an `EntityCollection`: written as its page —
+    the same three keys a declared one writes —, never refused as an unknown type."""
+    invoice = ListedInvoice(lines=EntityCollection.whole([Line(text="a")]))  # type: ignore[arg-type]
+
+    with pytest.warns(UserWarning):
+        dumped = ResponseListedInvoice(invoice=invoice).model_dump(mode="json")["invoice"][
+            "lines"
+        ]
+
+    assert set(dumped) == {"items", "count", "cursor"}
+    assert [one["text"] for one in dumped["items"]] == ["a"]
+
+
+def test_a_list_annotated_to_many_holding_a_list_is_written_as_a_list():
+    invoice = ListedInvoice(lines=[Line(text="a")])
+
+    dumped = ResponseListedInvoice(invoice=invoice).model_dump(mode="json")["invoice"][
+        "lines"
+    ]
+
+    assert [one["text"] for one in dumped] == ["a"]
