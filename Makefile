@@ -174,6 +174,16 @@ criteria-contract:
 
 test:
 	poetry run pytest tests -m "not realworld" $(COVERAGE_ARGS) --cov-report=term-missing --cov-report=xml --durations=20
+	@if [ -n "$$CI" ]; then $(MAKE) --no-print-directory test-latest-pydantic; fi
+
+# The suite once more on the newest pydantic 2, installed apart over the lock (`--upgrade` replaces
+# what an earlier run left there): a pydantic release that breaks the framework fails here before
+# the lock moves to it. pydantic 2.14 broke EntityCollection[X] for months while the lock still
+# said 2.13 and the CI never saw it (#452). Run in CI by `make test`; locally, on demand.
+test-latest-pydantic:
+	@poetry run python -m pip install --quiet --disable-pip-version-check --target .latest-pydantic --upgrade "pydantic>=2,<3"
+	@echo "🧪 Suite on pydantic $$(PYTHONPATH=.latest-pydantic poetry run python -c 'import pydantic; print(pydantic.VERSION)')"
+	PYTHONPATH=.latest-pydantic poetry run pytest tests -m "not realworld" -q -p no:cacheprovider
 
 test-realworld:
 	poetry run pytest tests/realworld -m "realworld and not stress" -p no:cacheprovider

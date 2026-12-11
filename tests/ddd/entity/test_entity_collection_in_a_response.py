@@ -1,11 +1,12 @@
 """A to-many declared `EntityCollection[X]` — the type the framework recommends — inside a
 response, as a field of its own or of an entity the response holds.
 
-Context: pydantic 2.14 (pydantic#13614) builds a parametrized generic dataclass field by field
-and never asks its `__get_pydantic_core_schema__`; `EntityCollection` is one, and its `meta`
-names a type it imports only for type checkers, so the response cannot be built («define
-`Meta`»). The project pins pydantic below 2.14 until it honours the hook again: this test is
-what fails the day the pin is lifted too soon.
+Context: from pydantic 2.14 (pydantic#13614) a parametrized generic **dataclass** is built field
+by field and its own `__get_pydantic_core_schema__` is never asked. `EntityCollection` was one,
+and its `meta` names a type imported only for type checkers, so such a response was refused
+(«define `Meta`»). It is a plain class now, which pydantic asks for its schema on every version:
+this test is what fails if it ever turns back into a dataclass, or pydantic changes the rule
+again.
 """
 
 from dataclasses import dataclass, field

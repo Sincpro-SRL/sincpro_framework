@@ -18,7 +18,6 @@ brings all of it; past `WHOLE_WARNING` the log says so.
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import column, func, literal_column, select, true, values
@@ -513,7 +512,13 @@ def _held_whole(
                 "(repository.search / count / stream with the relation's key) asks for less"
             )
     return {
-        key: replace(found, cursor=None, count=Count(value=len(found.items), exact=True))
+        key: type(found)(
+            items=found.items,
+            cursor=None,
+            count=Count(value=len(found.items), exact=True),
+            dropped=found.dropped,
+            meta=found.meta,
+        )
         for key, found in groups.items()
     }
 

@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import TypeAdapter
 
@@ -427,8 +427,9 @@ def operate(
     with turn(declaration, entries, str(getattr(dto, "id", "") or "")):
         call = _joined(declaration, entries, step, dto, may_join)
         if call_id and call_id in call.answered:
+            # The declared answer's annotation, read off its model at runtime.
             result = TypeAdapter(
-                step.answer.model_fields["result"].annotation
+                cast(Any, step.answer.model_fields["result"].annotation)
             ).validate_python(call.answered[call_id])
             return answer(declaration, entries, step, call, result)
         _checked(declaration, entries, call, dto, latest)

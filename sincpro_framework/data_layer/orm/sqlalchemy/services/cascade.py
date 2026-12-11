@@ -27,7 +27,7 @@ every ORM that diffs a collection has shipped once.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 import sqlalchemy
@@ -431,9 +431,7 @@ def _stored_copies_merged(session: Session, relations: Any, name: str, how: Any)
         merged = [
             _merged(session, child) if _stored_copy(child) else child for child in children
         ]
-    value = (
-        replace(held, items=tuple(merged)) if isinstance(held, EntityCollection) else merged
-    )
+    value = held.with_items(merged) if isinstance(held, EntityCollection) else merged
     relations.hold(name, value, how, relations.read_before(name))
 
 

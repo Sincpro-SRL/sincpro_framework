@@ -11,10 +11,13 @@ import dataclasses
 import json
 from collections.abc import Mapping
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from pydantic import BaseModel, Secret, SecretBytes, SecretStr, TypeAdapter
 from pydantic_core import to_jsonable_python
+
+if TYPE_CHECKING:
+    from sincpro_framework.ddd.entity.entity_collection import EntityCollection
 
 BYTES = "$bytes"
 
@@ -24,6 +27,14 @@ def _adapter(of: Any) -> TypeAdapter[Any]:
     """The pydantic `TypeAdapter` of a type, cached for the 512 most recent — building one is
     the expensive part of writing or reading a message."""
     return TypeAdapter(of)
+
+
+def _is_collection(value: Any) -> "TypeGuard[EntityCollection[Any]]":
+    """An `EntityCollection` — written as its page and rebuilt by its constructor, as when it
+    was a dataclass. Imported here: `ddd` already builds on this module."""
+    from sincpro_framework.ddd.entity.entity_collection import EntityCollection
+
+    return isinstance(value, EntityCollection)
 
 
 def values_of(value: Any) -> Any:
@@ -49,8 +60,10 @@ def values_of(value: Any) -> Any:
         return {BYTES: base64.b64encode(bytes(value)).decode("ascii")}
     if isinstance(value, Secret | SecretStr | SecretBytes):
         return values_of(value.get_secret_value())
-    if isinstance(value, BaseModel) or (
-        dataclasses.is_dataclass(value) and not isinstance(value, type)
+    if (
+        isinstance(value, BaseModel)
+        or _is_collection(value)
+        or (dataclasses.is_dataclass(value) and not isinstance(value, type))
     ):
         return values_of(_adapter(type(value)).dump_python(value, mode="python"))
     if isinstance(value, Mapping):
@@ -120,6 +133,8 @@ def _constructed(value: Any) -> Any:
             if not one.init and one.name in held:
                 object.__setattr__(built, one.name, _constructed(held[one.name]))
         return built
+    if _is_collection(value):
+        return type(value)(*(_constructed(one) for one in value._fields()))
     if isinstance(value, BaseModel):
         for name in type(value).model_fields:
             if name in value.__dict__:
