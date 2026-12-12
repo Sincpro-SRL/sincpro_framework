@@ -32,18 +32,18 @@ def ledger(request, engine_url, monkeypatch):
 
 def test_repository_assigned_to_a_mixin_is_the_same_on_classes_and_instances(ledger):
     bus = UseFramework("ledger", log_after_execution=False)
-    bus.add_dependency("repository", ledger)
-    bus.configure_active_record_model(BankModel)
-    bus.configure_active_record_model(BankModel)
+    bus.add_dependency("ledger_repository", ledger)
+    bus.configure_active_record_model(BankModel, ledger)
+    bus.configure_active_record_model(BankModel, ledger)
     account = Account(owner_id="ana", balance=20)
     account.save()
 
     @bus.feature(ReadBalance)
     class Read(Feature):
-        repository: Repository | MemoryRepository
+        ledger_repository: Repository | MemoryRepository
 
         def execute(self, dto: ReadBalance) -> Balance:
-            assert Account.repository is self.repository
+            assert Account.repository is self.ledger_repository
             found = Account.get(dto.identity)
             assert found is not None
             return Balance(amount=found.balance)
@@ -61,8 +61,7 @@ def test_repository_assigned_to_a_mixin_is_the_same_on_classes_and_instances(led
 
 def test_nested_model_contexts_share_the_repository_transaction(ledger):
     bus = UseFramework("ledger", log_after_execution=False)
-    bus.add_dependency("repository", ledger)
-    bus.configure_active_record_model(BankModel)
+    bus.configure_active_record_model(BankModel, ledger)
     account = Account(owner_id="ana", balance=20)
 
     with pytest.raises(ValueError, match="rollback"):
@@ -75,20 +74,15 @@ def test_nested_model_contexts_share_the_repository_transaction(ledger):
     assert Account.get(account.id) is None
 
 
-def test_model_binding_requires_a_repository_and_rejects_reassignment():
+def test_model_binding_rejects_reassignment():
     class PaymentsModel(ActiveRecordMixin):
         pass
 
     payments = UseFramework("payments")
-    with pytest.raises(ProgrammingError, match="register an IRepository"):
-        payments.configure_active_record_model(PaymentsModel)
-
     repository = MemoryRepository()
-    payments.add_dependency("repository", repository)
-    payments.configure_active_record_model(PaymentsModel)
+    payments.configure_active_record_model(PaymentsModel, repository)
 
     other = UseFramework("other")
-    other.add_dependency("repository", MemoryRepository())
     with pytest.raises(ProgrammingError, match="already has a repository"):
-        other.configure_active_record_model(PaymentsModel)
+        other.configure_active_record_model(PaymentsModel, MemoryRepository())
     assert PaymentsModel.repository is repository

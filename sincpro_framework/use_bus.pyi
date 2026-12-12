@@ -38,6 +38,7 @@ from .context.entrypoint.facade import Context
 from .data_layer.caching.entrypoint.facades import CacheFacade, IdempotencyFacade
 from .data_layer.store import KeyValueStore, NoticeChannel
 from .ddd.repositories.active_record import ActiveRecordMixin
+from .ddd.repositories.repository import IRepository
 from .dependencies import TDeps
 from .error_handler import ErrorHandler
 from .interactions.mixins.bus_interactions import InteractionRegistration
@@ -142,7 +143,9 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         """
         ...
 
-    def configure_active_record_model(self, model: type[ActiveRecordMixin]) -> None: ...
+    def configure_active_record_model(
+        self, model: type[ActiveRecordMixin], repository: IRepository
+    ) -> None: ...
     @property
     def deps(self) -> TDeps:
         """Read-only locator of dependencies registered with ``add_dependency``.

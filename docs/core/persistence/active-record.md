@@ -18,17 +18,18 @@ class ActiveRecordMixin(FrameworkActiveRecordMixin):
     """Use the repository configured by the reservations context."""
 ```
 
-In `dependencies.py`, register the common repository and provision the mixin once.
-This assigns the repository to the mixin class. Its subclasses and instances inherit the same repository.
+In `dependencies.py`, pass the repository instance to `configure_active_record_model()`.
+The mixin and its subclasses inherit that instance. Register the same instance under any
+dependency name when Features also need direct access.
 
 ```python
 # reservations/infrastructure/dependencies.py
 from .orm_active_record import ActiveRecordMixin
 
 
-def register_dependencies(bus, repository):
-    bus.add_dependency("repository", repository)
-    bus.configure_active_record_model(ActiveRecordMixin)
+def register_dependencies(bus, reservations_repository):
+    bus.add_dependency("reservations_repository", reservations_repository)
+    bus.configure_active_record_model(ActiveRecordMixin, reservations_repository)
 ```
 
 Projects that enforce layer imports can allow their domain models to import this single

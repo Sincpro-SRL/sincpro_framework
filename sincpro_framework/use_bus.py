@@ -63,6 +63,7 @@ from .sincpro_abstractions import TypeDTO, TypeDTOResponse
 
 if TYPE_CHECKING:
     from .ddd.repositories.active_record import ActiveRecordMixin
+    from .ddd.repositories.repository import IRepository
 
 
 class _ReplacesNothing(Enum):
@@ -568,14 +569,11 @@ class UseFramework(
                 lambda bus: bus.add_dependency(name, dep, replaces), f"dependency {name}"
             )
 
-    def configure_active_record_model(self, model: "type[ActiveRecordMixin]") -> None:
-        """Assign the context's repository to its Active Record mixin."""
+    def configure_active_record_model(
+        self, model: "type[ActiveRecordMixin]", repository: "IRepository"
+    ) -> None:
+        """Assign the supplied repository to the Active Record mixin."""
         with self._build_lock:
-            repository = self.dynamic_dep_registry.get("repository")
-            if repository is None:
-                raise exceptions.ProgrammingError(
-                    f"{self.name} must register an IRepository under 'repository' first"
-                )
             model._bind_repository(repository)
 
     @property
