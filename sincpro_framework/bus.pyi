@@ -6,7 +6,6 @@ from .bus_pipeline.incomes.incomes import Incomes
 from .bus_pipeline.interceptors.interceptor import InterceptorCall
 from .bus_pipeline.outcomes.outcomes import Outcomes
 from .context.domain.providers import ContextProvider
-from .ddd.repositories.repository import IRepository
 from .observability import Observability
 from .sincpro_abstractions import (
     ApplicationService,
@@ -48,8 +47,6 @@ class FeatureBus(Bus):
         context_providers: list[ContextProvider] | None = ...,
         new_execution_id: Callable[[], str] | None = ...,
         log_after_execution: bool = ...,
-        repository: IRepository | None = ...,
-        active_record_model: type | None = ...,
     ) -> None: ...
     def register_feature(self, dto: Type[DataTransferObject], feature: Feature) -> bool:
         """Register a feature handler for a specific DTO type."""
@@ -106,8 +103,6 @@ class ApplicationServiceBus(Bus):
         context_providers: list[ContextProvider] | None = ...,
         new_execution_id: Callable[[], str] | None = ...,
         log_after_execution: bool = ...,
-        repository: IRepository | None = ...,
-        active_record_model: type | None = ...,
     ) -> None: ...
     def register_app_service(
         self, dto: Type[DataTransferObject], app_service: ApplicationService

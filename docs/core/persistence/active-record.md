@@ -19,7 +19,7 @@ class ActiveRecordMixin(FrameworkActiveRecordMixin):
 ```
 
 In `dependencies.py`, register the common repository and provision the mixin once.
-The framework uses inheritance to recognize the models that belong to this binding.
+This assigns the repository to the mixin class. Its subclasses and instances inherit the same repository.
 
 ```python
 # reservations/infrastructure/dependencies.py
@@ -65,8 +65,7 @@ class Reservation(ActiveRecordMixin, Entity):
 
 In SQLAlchemy, the existing `tables.py` maps concrete entities to their tables. For example,
 it calls `map_aggregates(mapper_registry, {Reservation: reservation_table})`. The mapping
-gives the SQL adapter the table for `Reservation`. Provisioning gives subclasses of the
-mixin their common repository during execution. Domain rules such as `confirm()` also
+gives the SQL adapter the table for `Reservation`. Provisioning assigns the common repository to the mixin at configuration time. Domain rules such as `confirm()` also
 run on an ordinary in-memory instance.
 
 ## Call the model
@@ -79,9 +78,19 @@ class ConfirmReservation(Feature):
         return ConfirmReservationResponse(reservation_id=reservation.id)
 ```
 
-The bus resolves the model's repository during the Feature call. Use the existing
-`self.repository.context()` when the operation needs a transaction. The repository
-applies its ordinary transaction rules to model calls and explicit repository calls.
+The model uses the configured repository directly. The repository manages sessions for
+individual calls. Use `Reservation.context()` to group operations in the same transaction.
+The mixin delegates to the repository's context manager when the repository implements
+`Transacts`. Nested contexts follow the repository's existing transaction rules.
+
+```python
+with Reservation.context():
+    reservation = Reservation.confirm_by_id(reservation_id)
+    reservation.save()
+```
+
+Use one mixin class per bounded context. A configured class and all its subclasses share
+that repository, including when accessed outside a Feature.
 
 `Model.repository` returns the common repository itself. Use it for operations outside the
 model's convenience methods. For example, `Reservation.group_by(["confirmed"])` and
@@ -99,11 +108,11 @@ without that capability raises a configuration error on a model analytics call.
 | `Model.count(criteria)` | Counts the matching records with the repository's usual count metadata. |
 | `Model.measures(...)`, `Model.distinct(...)` | Compute named measures or distinct field values in the store. |
 | `Model.group_by(...)`, `Model.group_by_levels(...)`, `Model.count_groups(...)` | Return flat groups, grouped buckets with measures and drill-down criteria, or the number of first-level groups. |
-| `Model.repository` | Returns the repository injected into the bus. It includes all the methods the adapter offers. |
+| `Model.repository` | Returns the repository assigned to the mixin during configuration. |
 | `instance.save()` | Delegates to the same `save` as the Feature. Use a unit of work to commit multiple writes together. |
 
 For a query that requires an explicitly narrowed repository, call through that repository.
-A handler in another bounded context uses the repository configured for that context.
+Models in another bounded context inherit that context’s mixin.
 
 A model can use another aggregate of the same bounded context when its rule needs it.
 Changes across multiple roots need a unit that can enforce their consistency requirement.

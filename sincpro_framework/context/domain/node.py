@@ -137,8 +137,6 @@ class ContextNode:
         "owner",
         "kind",
         "execution",
-        "repository",
-        "active_record_model",
         "values",
         "key",
         "transparent",
@@ -179,8 +177,6 @@ class ContextNode:
         beside the buses."""
         self.kind = kind
         self.execution = execution
-        self.repository: object | None = None
-        self.active_record_model: type | None = None
         self.values = values if isinstance(values, Values) else Values(values)
         self.key: str | None = None
         """Where a store saves this node — `None` when it lives in this process only."""

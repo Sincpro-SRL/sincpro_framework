@@ -201,7 +201,6 @@ class UseFramework(
         # Registry for dynamic dep injection
         self.dynamic_dep_registry: Dict[str, Any] = dict()
         self._deps_locator = DependencyLocator(self.dynamic_dep_registry)
-        self._active_record_model: type | None = None
 
         self._init_error_handlers()
         self._init_interceptors()
@@ -434,22 +433,10 @@ class UseFramework(
         execution. A bus is never handed these afterwards.
 
         Context: the buses are created when `framework_bus()` is first called, after this."""
-        repository = None
-        if self._active_record_model is not None:
-            from sincpro_framework.ddd.repositories.repository import IRepository
-
-            repository = self.dynamic_dep_registry.get("repository")
-            if not isinstance(repository, IRepository):
-                raise exceptions.ProgrammingError(
-                    f"{self.name} must register an IRepository under "
-                    "'repository' to configure Active Record"
-                )
         context = {
             "context_owner": self,
             "context_providers": self._context_providers,
             "new_execution_id": self._execution_ids,
-            "repository": repository,
-            "active_record_model": self._active_record_model,
         }
         self._sp_container.feature_bus.add_kwargs(
             log_after_execution=self.log_after_execution and self.log_features, **context
@@ -578,19 +565,26 @@ class UseFramework(
             )
 
     def configure_active_record_model(self, model: type) -> None:
-        """Use the context's repository for this model and its subclasses."""
+        """Assign the context's repository to its Active Record mixin."""
         from sincpro_framework.ddd.repositories.active_record import ActiveRecordMixin
+        from sincpro_framework.ddd.repositories.repository import IRepository
 
         if not issubclass(model, ActiveRecordMixin):
             raise exceptions.ProgrammingError(
                 f"{model.__name__} must inherit ActiveRecordMixin"
             )
         with self._build_lock:
-            self._active_record_model = model
-            self._registered(
-                lambda bus: bus.configure_active_record_model(model),
-                "Active Record model",
-            )
+            repository = self.dynamic_dep_registry.get("repository")
+            if not isinstance(repository, IRepository):
+                raise exceptions.ProgrammingError(
+                    f"{self.name} must register an IRepository under 'repository' first"
+                )
+            configured = vars(model).get("repository")
+            if configured is not None and configured is not repository:
+                raise exceptions.ProgrammingError(
+                    f"{model.__name__} already has a repository; use a mixin per bounded context"
+                )
+            model.repository = repository
 
     @property
     def deps(self) -> TDeps:

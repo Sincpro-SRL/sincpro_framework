@@ -1,37 +1,27 @@
-"""Optional model methods backed by the common repository of the current operation."""
+"""Optional model methods backed by the bounded context’s repository."""
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Self
+from contextlib import AbstractContextManager, nullcontext
+from typing import Any, ClassVar, Self
 
-from sincpro_framework.context import context_executions
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import Bucket, Criteria
 from sincpro_framework.ddd.entity.entity_collection import Count, EntityCollection
-from sincpro_framework.ddd.repositories.capabilities import Analyzes
+from sincpro_framework.ddd.repositories.capabilities import Analyzes, Transacts
 from sincpro_framework.ddd.repositories.repository import IRepository
 
 
-class _RepositoryDescriptor:
-    def __get__(self, instance: object, owner: type) -> IRepository:
-        execution = context_executions.current_node()
-        if execution is not None:
-            repository = execution.repository
-            model = execution.active_record_model
-            if (
-                isinstance(repository, IRepository)
-                and model is not None
-                and issubclass(owner, model)
-            ):
-                return repository
-        raise exceptions.ProgrammingError(
-            f"{owner.__name__}.repository requires an execution configured for that model"
-        )
-
-
 class ActiveRecordMixin:
-    """Read and write through the repository configured for the current execution."""
+    """Use the repository assigned to the bounded context's Active Record mixin."""
 
-    repository = _RepositoryDescriptor()
+    repository: ClassVar[IRepository]
+
+    @classmethod
+    def context(cls) -> AbstractContextManager[IRepository]:
+        repository = cls.repository
+        if isinstance(repository, Transacts):
+            return repository.context()
+        return nullcontext(repository)
 
     @classmethod
     def get(
