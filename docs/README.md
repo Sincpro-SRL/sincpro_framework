@@ -6,8 +6,9 @@ The **component pages** are the reference: each one explains a component's probl
 concept behind it, how Sincpro implements it and why, an example that runs, and its exact public
 API.
 
-On a first day, read this page, then [application architecture](core/application-architecture.md),
-then [build your first service](entrypoints/first-service.md).
+Start with the [project README](../README.md) for the architectural rationale, a worked payment
+example and a tour of the framework. For a runnable HTTP walkthrough, see
+[build your first service](entrypoints/first-service.md).
 
 ## Where to start
 
@@ -182,6 +183,7 @@ implementations selected at composition time.
 | [Maintain the documentation](core/documentation.md) | Where does a specification live and what must a component page contain? |
 | [Persistence](core/persistence/README.md) | How does domain state map to storage and typed queries? |
 | [Build a billing repository](core/persistence/guide.md) | What does a complete repository look like, end to end? |
+| [Active Record](core/persistence/active-record.md) | How can an aggregate name and reuse a query through its context's repository? |
 | [Criteria and query semantics](core/persistence/criteria.md) | How does a caller ask a repository for records? |
 | [Transactions, concurrency and recovery](core/persistence/transactions.md) | What commits together, and how are stale writes and contention handled? |
 | [Row scope, fields and archive lifecycle](core/persistence/access.md) | Which rows and fields may an identity read and write? |
