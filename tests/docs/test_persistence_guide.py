@@ -22,6 +22,7 @@ TRANSACTIONS = ROOT / "docs" / "core" / "persistence" / "transactions.md"
 INTERCEPTORS = ROOT / "docs" / "core" / "interceptors.md"
 EXTENDING = ROOT / "docs" / "core" / "composition.md"
 FEATURES = ROOT / "docs" / "core" / "features.md"
+ARCHITECTURE = ROOT / "docs" / "core" / "application-architecture.md"
 ERROR_HANDLERS = ROOT / "docs" / "core" / "failures.md"
 CONTEXT = ROOT / "docs" / "core" / "context.md"
 OUTCOMES = ROOT / "docs" / "core" / "outcomes.md"
@@ -92,6 +93,7 @@ def _failing_line(error: Exception, path: Path) -> int:
         INTERCEPTORS,
         EXTENDING,
         FEATURES,
+        ARCHITECTURE,
         ERROR_HANDLERS,
         CONTEXT,
         OUTCOMES,
@@ -192,7 +194,7 @@ def test_the_readme_quick_start_runs(tmp_path, monkeypatch, capsys):
 
     _import_as_module("readme_quick_start", quick_start, tmp_path)
 
-    assert "Hello, Alice!" in capsys.readouterr().out
+    assert "txn-tok_visa-120.50" in capsys.readouterr().out
 
 
 def test_the_readme_persistence_example_runs(tmp_path, monkeypatch, capsys):

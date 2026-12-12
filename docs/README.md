@@ -162,7 +162,7 @@ implementations selected at composition time.
 | Page | The question it answers |
 |---|---|
 | [Core](core/README.md) | Where does each part of one business decision belong? |
-| [Application architecture](core/application-architecture.md) | Where do rules, adapters, contexts, processes and databases go in a service? |
+| [Application architecture](core/application-architecture.md) | DDD and hexagonal the Sincpro way: which layer holds what, which way dependencies point, where a new file goes, what may cross a bounded context, and where processes and databases go |
 | [Domain model](core/domain.md) | Which rules belong to entities, aggregates and value objects? |
 | [Language and messages](core/language.md) | How do locale, translated text and language-dependent values stay separate? |
 | [Money and currency](core/money.md) | Where do rounding, splitting and conversion happen? |

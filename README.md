@@ -25,7 +25,7 @@ without rewriting them.
 | **Data that scales** | A typed ORM over SQLAlchemy with one query language (`Criteria`), cursor pagination, aggregation, pivots, exports, optimistic locking and an opt-in Active Record |
 | **Production from day one** | OpenTelemetry traces, Sentry/GlitchTip errors and Prometheus metrics with nothing to call; idempotency, rate limits, circuit breakers and leases across replicas |
 | **Growth without rewrites** | Bounded contexts that move to another service without changing their callers, entity extensions across modules, use cases loaded at runtime, migrations on one timeline |
-| **Teams and AI that build it right** | One architecture and vocabulary for every service, typed end to end, and skills that teach coding agents the framework |
+| **Teams and AI that build it right** | [One architecture](#-architecture-ddd-and-hexagonal-the-sincpro-way) and vocabulary for every service, typed end to end, [living specifications](#-documentation-living-specifications) whose examples run in CI, and skills that teach coding agents the framework |
 
 **Built for** ERPs and back offices, multi-tenant SaaS, billing and fiscal systems, payment and
 integration platforms — services where correctness, traceability and evolution matter more than
@@ -41,51 +41,59 @@ pip install sincpro-framework
 
 ### 🏁 Quick Example
 
+A payments service charges a card. This is its whole application layer, in one file:
+
 ```python
+from decimal import Decimal
+
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 
-# 1. The bus of one bounded context
-framework = UseFramework("greetings")
+# 1. The bus of the "payments" bounded context: its only door
+payments = UseFramework("payments")
 
 
-# 2. A dependency: every Feature reads it as self.greeter
-class Greeter:
-    def greet(self, name: str) -> str:
-        return f"Hello, {name}!"
+# 2. An adapter: how a card gets charged. A real one calls CyberSource, Stripe or a bank.
+class CardProcessor:
+    def charge(self, card_token: str, amount: Decimal) -> str:
+        return f"txn-{card_token}-{amount}"
 
 
-framework.add_dependency("greeter", Greeter())
+payments.add_dependency("processor", CardProcessor())  # every Feature reads it as self.processor
 
 
-# 3. A use case: its command, its response, and the Feature that answers it
-class CommandGreet(DataTransferObject):
-    name: str
+# 3. A use case: what is asked, what is answered, and the Feature that answers it
+class CommandChargeCard(DataTransferObject):
+    card_token: str
+    amount: Decimal
 
 
-class ResponseGreet(DataTransferObject):
-    message: str
+class ResponseChargeCard(DataTransferObject):
+    transaction_id: str
 
 
-@framework.feature(CommandGreet)
-class Greet(Feature):
-    def execute(self, dto: CommandGreet) -> ResponseGreet:
-        return ResponseGreet(message=self.greeter.greet(dto.name))
+@payments.feature(CommandChargeCard)
+class ChargeCard(Feature):
+    def execute(self, dto: CommandChargeCard) -> ResponseChargeCard:
+        transaction_id = self.processor.charge(dto.card_token, dto.amount)
+        return ResponseChargeCard(transaction_id=transaction_id)
 
 
-# 4. Execute it through the bus
-result = framework(CommandGreet(name="Alice"), ResponseGreet)
-print(result.message)  # Hello, Alice!
+# 4. Any caller — a script, a test, a REST route, an AI agent — executes the same command
+result = payments(CommandChargeCard(card_token="tok_visa", amount=Decimal("120.50")), ResponseChargeCard)
+print(result.transaction_id)  # txn-tok_visa-120.50
 ```
 
-That is the whole framework: a use case, its DTO, and a bus that executes it. Observability
-comes with it: log correlation is built in. Optional exporters send spans, errors and metrics
-to the backends configured by the service.
+What came with it, without writing it:
 
-When the same catalog has to be reachable from outside the process, an
-[entrypoint](docs/entrypoints/README.md) publishes it over a protocol without touching
-the use case. That is transport, and it comes later.
+- **Validation** — `CommandChargeCard(amount="abc")` is refused before the Feature runs.
+- **Injection** — the Feature never builds its processor; a test swaps it in one line.
+- **Telemetry** — the call is logged with its `trace_id`, and becomes a span and an error report
+  as soon as an exporter is configured.
+- **One door** — the same command can be published as REST, JSON-RPC, gRPC, an MCP tool or a
+  queue consumer by an [entrypoint](docs/entrypoints/README.md), without touching `ChargeCard`.
 
-Now you are ready to explore more complex use cases! 🚀
+In a real service each numbered step is its own file. [A service, file by file](#-a-service-file-by-file)
+shows the same payments context laid out the way every Sincpro service is.
 
 ## 🧰 Everything in the box
 
@@ -94,6 +102,7 @@ an entrypoint when the service needs one.
 
 | Area | What you get | Specification |
 |---|---|---|
+| **Architecture** | DDD and hexagonal as one layering every service shares: layers, dependency direction, bounded-context boundaries, checked in a test | [Application architecture](docs/core/application-architecture.md) · [Domain model](docs/core/domain.md) |
 | **Use cases** | `Feature` (one use case) and `ApplicationService` (orchestration) on a typed bus; Pydantic DTOs; dependency injection; sync handlers with async callers and free-threading | [Features and ApplicationServices](docs/core/features.md) · [Async callers](docs/core/async.md) |
 | **Execution context** | Correlation, tenant, user and language propagated to every handler, thread and remote call | [Execution context](docs/core/context.md) |
 | **Interceptors** | Code around one or every use case — audit, credit checks, feature flags, retries — and explicit replacement of a core handler | [Interceptors](docs/core/interceptors.md) · [Composition and extension](docs/core/composition.md) |
@@ -179,8 +188,8 @@ reference for the matching release to review changes to persistence, event histo
 
 [Why Sincpro Framework](#-why-sincpro-framework) · [Everything in the box](#-everything-in-the-box) · [Compared with wiring it yourself](#compared-with-wiring-it-yourself)
 
-1. [Overview of Hexagonal Architecture](#-overview-of-hexagonal-architecture)
-    - [Key Layers of Hexagonal Architecture](#-key-layers-of-hexagonal-architecture)
+1. [Architecture: DDD and hexagonal, the Sincpro way](#-architecture-ddd-and-hexagonal-the-sincpro-way)
+    - [The layers of a bounded context](#-the-layers-of-a-bounded-context)
     - [Why Use a Unified Bus Pattern?](#-why-use-a-unified-bus-pattern)
 2. [Key Features of the Sincpro Framework](#-key-features-of-the-sincpro-framework)
     - [DTO Validation with Pydantic](#-dto-validation-with-pydantic)
@@ -208,34 +217,31 @@ reference for the matching release to review changes to persistence, event histo
     - [Runtime use cases](#runtime-use-cases)
     - [Persistence and the ORM](#persistence-and-the-orm)
 3. [Features vs. Application Service](#-features-vs-application-service)
-4. [Example Usage for a Payment Gateway](#-example-usage-for-a-payment-gateway)
-    - [Configuring the Framework](#-configuring-the-framework)
-    - [Best Practices for Imports](#-best-practices-for-imports)
-    - [Sample Configuration in `__init__.py`](#-sample-configuration-in-__init__py)
-5. [Recommended Infrastructure Structure](#-recommended-infrastructure-structure)
-    - [dependencies.py — Adapter Registration](#dependenciespy--adapter-registration)
-    - [framework.py — Wiring with DependencyContextType](#frameworkpy--wiring-with-dependencycontexttype)
+4. [A service, file by file](#-a-service-file-by-file)
+    - [adapters/cybersource.py](#adapterscybersourcepy--how-things-get-done)
+    - [domain/charge.py](#domainchargepy--the-rule-on-the-type-it-constrains)
+    - [infrastructure/dependencies.py](#infrastructuredependenciespy--adapter-registration)
+    - [infrastructure/framework.py](#infrastructureframeworkpy--the-typed-bases-of-the-context)
     - [\_\_init\_\_.py — Bootstrap the Bounded Context](#__init__py--bootstrap-the-bounded-context)
+    - [services/tokenize_card.py — a Feature](#servicestokenize_cardpy--a-feature-one-use-case-one-file)
+    - [services/pay_with_card.py — an ApplicationService](#servicespay_with_cardpy--an-applicationservice-use-cases-that-succeed-together)
+    - [Executing a use case](#executing-a-use-case--the-same-call-from-every-caller)
     - [Testing Dependency Consistency](#testing-dependency-consistency)
     - [Handler Lifetime — one instance serves every execution](#handler-lifetime--one-instance-serves-every-execution)
     - [Swapping a Dependency in a Test](#swapping-a-dependency-in-a-test)
     - [Asserting What a Use Case Published](#asserting-what-a-use-case-published)
     - [Checking Imports and Layers](#checking-imports-and-layers)
-6. [Creating a Feature](#-creating-a-feature)
-7. [Creating an Application Service](#-creating-an-application-service)
-8. [Executing a Use Case](#-executing-a-use-case)
-9. [Summary](#-summary)
-10. [Error Handling](#-error-handling)
-11. [Persistence (ORM)](#persistence-orm) — aggregates, repository, queries, hooks, events
+5. [Error Handling](#-error-handling)
+6. [Persistence (ORM)](#persistence-orm) — aggregates, repository, queries, hooks, events
     - [What it covers](#what-it-covers)
     - [How to, by topic](#how-to-by-topic)
     - [Active Record](#active-record)
-12. [Crons](#crons-1) — a registry per bounded context, a background process, one run per tick
-13. [Migrations](#migrations-1) — every context and store on one timeline, one command
-14. [Data analysis](#data-analysis-1) — a query read once, merged page by page, handed to pandas, polars or DuckDB
-15. [Runtime use cases](#runtime-use-cases-1) — use cases stored as source, loaded onto the bus without a deploy
-16. [Documentation](#-documentation)
-17. [Entrypoints](#entrypoints)
+7. [Crons](#crons-1) — a registry per bounded context, a background process, one run per tick
+8. [Migrations](#migrations-1) — every context and store on one timeline, one command
+9. [Data analysis](#data-analysis-1) — a query read once, merged page by page, handed to pandas, polars or DuckDB
+10. [Runtime use cases](#runtime-use-cases-1) — use cases stored as source, loaded onto the bus without a deploy
+11. [Documentation: living specifications](#-documentation-living-specifications)
+12. [Entrypoints](#entrypoints)
     - [FastAPI](docs/entrypoints/fastapi.md) and [Starlette REST](docs/entrypoints/rest.md)
     - [Public contracts and generated clients](docs/entrypoints/contracts.md)
     - [Queue entrypoint](docs/entrypoints/queue.md)
@@ -243,27 +249,73 @@ reference for the matching release to review changes to persistence, event histo
     - [JSON-RPC](docs/entrypoints/rpc.md)
     - [gRPC](docs/entrypoints/grpc.md)
     - [Bounded contexts across services](#bounded-contexts-across-services)
-18. [Observability](#observability) — tracing (OTLP) + errors (Sentry/GlitchTip)
-19. [Configuration or settings](#configuration-or-settings)
-20. [Variables](#-variables)
-21. [Tests & coverage](#-tests--coverage)
-22. [Python 3.14 & Free-Threading Notes](#-python-314--free-threading-notes)
+13. [Observability](#observability) — tracing (OTLP) + errors (Sentry/GlitchTip)
+14. [Configuration or settings](#configuration-or-settings)
+15. [Variables](#-variables)
+16. [Tests & coverage](#-tests--coverage)
+17. [Python 3.14 & Free-Threading Notes](#-python-314--free-threading-notes)
 
-## 🔍 Overview of Hexagonal Architecture
+## 🧭 Architecture: DDD and hexagonal, the Sincpro way
 
-Hexagonal Architecture, also known as **Ports and Adapters**, is an architectural approach that aims to decouple core
-business logic from external dependencies. It organizes the system into distinct layers: domain, application, and
-infrastructure, enhancing maintainability, scalability, and adaptability.
+Sincpro Framework is the **application layer** of a service built with Domain-Driven Design and
+hexagonal architecture ([Ports and Adapters](https://alistair.cockburn.us/hexagonal-architecture/)).
+It is not textbook DDD: it is a pragmatic naming and layering system in which **folder names
+express intent**, so anyone — a developer or an AI agent — opens any Sincpro service and knows
+where things live and why. Three principles decide every case:
 
-### 🏗️ Key Layers of Hexagonal Architecture
+1. **Semantics over convention.** `domain/` says more than `models/`; `charge_card.py` says more
+   than `service.py`.
+2. **Grow by evidence, not by anticipation.** No folder, interface or abstraction until there is
+   a concrete reason: several files, several implementations, several consumers.
+3. **Separate by vocabulary.** Business logic versus software-engineering concerns is the first
+   split, not internal versus external.
 
-- **Core Domain**: This layer encapsulates essential entities, value objects, and domain services representing the core
-  business rules and behaviors. It is kept strictly independent from infrastructure concerns, preserving business logic
-  integrity.
-- **Application Layer**: Orchestrates user requests, processes domain responses, and mediates interactions between
-  domain and external systems to ensure effective workflow execution.
-- **Infrastructure Layer**: Contains adapters for interacting with databases, APIs, messaging systems, and other
-  services. It handles data transformation to ensure compatibility with the domain and application layers.
+### 🏗️ The layers of a bounded context
+
+| Layer | Holds | Depends on |
+|---|---|---|
+| `domain/` | **What things are**: aggregates, value objects, rules on the type they constrain, ports the use cases call | Nothing outside the domain |
+| `services/` | **The application layer**: one file per use case — its Command, its Response, its `Feature` or `ApplicationService` | `domain/`, the context's bus, other services' DTOs only |
+| `adapters/` | **How things get done**: one module per external system or replaceable mechanism, one facade each | `domain/`; never another adapter |
+| `infrastructure/` | **Wiring**: the bus, `dependencies.py` — the only file that chooses adapters — tables, logger | Everything inside the context |
+| `entrypoints/` | **Transport**: gateways that publish the buses over REST, RPC, gRPC, MCP, queues | The buses and their DTOs; nothing imports it |
+
+```text
+ HTTP · MCP · RPC · gRPC · queue · cron · test · another context
+                          │  Command DTO
+                          ▼
+   entrypoints/  ──►  the bus of the context  ──►  services/  (Feature · ApplicationService)
+                                                     │                │
+                                                     ▼                ▼
+                                                 domain/    ◄──   adapters/  ──►  database · processor · other services
+                                       (rules, ports)      implement the ports
+```
+
+**Where a file goes** — ask in order, stop at the first yes:
+
+1. Pure vocabulary or a rule, no I/O? → `domain/`, as a method of the type it constrains.
+2. I/O, or a mechanism whose replacement changes results? → an adapter, registered in `dependencies.py`.
+3. One atomic operation? → a `Feature`.
+4. Several use cases that succeed or fail together? → an `ApplicationService` over `self.feature_bus`.
+5. A new vocabulary with its own lifecycle? → a new bounded context, with its own bus.
+6. A new way to reach existing use cases? → an exposure decorator and a gateway, never a new use case.
+
+**Boundaries that hold as the service grows:**
+
+- **Ports only when they earn it** — two implementations, or a test double that is a real
+  consumer — and they live with whoever calls them.
+- **Contexts form a layered, acyclic graph.** A context reaches a lower one's use cases through
+  its bus, injected as a dependency, never by importing its services or adapters.
+- **The extraction test:** could this context be lifted into its own service, taking only the
+  layers below it? If not, the boundary is decoration.
+- **`common/` is for the genuinely universal** — used by two contexts, meaning the same thing,
+  changing together. Two customers with overlapping fields and different rules are two models:
+  duplicating them is correct, not debt.
+
+`layer_violations("my_service")` checks these import rules in a test. The full specification —
+the replaceability test, facades, the three repository layouts, the bootstrap order and a
+runnable two-context example — is [Application architecture](docs/core/application-architecture.md);
+aggregates, value objects and rules are the [Domain model](docs/core/domain.md).
 
 ### 🤔 Why Use a Unified Bus Pattern?
 
@@ -615,155 +667,99 @@ The registration binds a DTO to its handler, so an ApplicationService can invoke
 through `self.feature_bus` and the Feature keeps the same validation, context and policies.
 [Features and ApplicationServices](docs/core/features.md) · [Execution lifecycle](docs/core/execution.md)
 
-## 💳 Example Usage for a Payment Gateway
+## 🗂️ A service, file by file
 
-The following example shows how to configure the Sincpro Framework for a payment gateway integration, such as
-CyberSource. Name the framework instance for the bounded context it serves. The adapter methods
-in this example (`create_token` and `charge`) belong to the example SDK. The first returns a
-token, and the second charges the token and returns the transaction ID.
-
-### 🔧 Configuring the Framework
-
-Put the payment use cases in the application layer. The context's composition root wires the
-CyberSource adapter and registers the handler modules. The `use_cases/` folder below holds the
-payment example's application layer. The [infrastructure layout](#-recommended-infrastructure-structure)
-shows the same split with `services/` and dedicated wiring files.
+The quick-start payments context, laid out as every Sincpro service is. The context owns a
+bus; `infrastructure/` wires it; `services/` holds one use case per file; `domain/` and
+`adapters/` exist only when something goes in them.
 
 ```plaintext
-sincpro_payments_sdk/
-├── pyproject.toml
-├── README.md
-├── apps/
-│   ├── cybersource/
-│   │   ├── adapters/
-│   │   │   ├── cybersource_rest_api_adapter.py
-│   │   │   └── __init__.py
-│   │   ├── domain/
-│   │   │   ├── card.py
-│   │   │   ├── customer.py
-│   │   │   └── __init__.py
-│   │   ├── infrastructure/
-│   │   │   ├── logger.py
-│   │   │   ├── aws_services.py
-│   │   │   ├── orm.py
-│   │   │   └── __init__.py
-│   │   └── use_cases/
-│   │       ├── tokenization/
-│   │       │   ├── new_tokenization_feature.py
-│   │       │   └── __init__.py
-│   │       ├── payments/
-│   │       │   ├── token_and_payment_service.py
-│   │       │   └── __init__.py
-│   │       └── __init__.py
-│   ├── qr/
-│   ├── sms_payment/
-│   ├── bank_api/
-│   ├── online_payment_gateway/
-│   └── paypal_integration/
-└── tests
+my_service/
+├── conf/my_service.yml                 # the one settings document
+├── domains/
+│   ├── common/                         # foundational context, shared by the others
+│   └── payments/
+│       ├── __init__.py                 # 1. creates the bus  2. imports services
+│       ├── settings.py                 # PaymentsSettings
+│       ├── adapters/
+│       │   └── cybersource.py          # how a card gets charged
+│       ├── domain/
+│       │   └── charge.py               # the rules of a charge
+│       ├── infrastructure/
+│       │   ├── dependencies.py         # the only file that chooses adapters
+│       │   └── framework.py            # typed Feature / ApplicationService bases
+│       └── services/
+│           ├── __init__.py             # imports every use case
+│           ├── tokenize_card.py        # a Feature
+│           └── pay_with_card.py        # an ApplicationService
+└── entrypoints/
+    └── http/app.py                     # optional: publishes the buses over HTTP
 ```
 
-### 📋 Best Practices for Imports
+A library imported in-process (an SDK) uses `apps/<context>/` instead of `domains/<context>/`
+and has no `entrypoints/`; a service with truly one context puts the layers at the package root.
+[The three layouts](docs/core/application-architecture.md#the-shape-of-a-service)
 
-Each use case should import both the **DTO for input parameters** and the **DTO for responses** to maintain clarity and
-consistency.
-
-### 📝 Sample Configuration in `__init__.py`
+### `adapters/cybersource.py` — how things get done
 
 ```python
-from typing import Type
-
-from sincpro_framework import DataTransferObject, Feature as _Feature
-from sincpro_framework import UseFramework as _UseFramework
-from sincpro_framework import ApplicationService as _ApplicationService
-
-from sincpro_payments_sdk.apps.cybersource.adapters.cybersource_rest_api_adapter import (
-    ESupportedCardType,
-    TokenizationAdapter,
-)
-from .infrastructure.orm import with_transaction as db_session
-from .infrastructure.aws_services import AwsService as aws_service
-
-# Create an instance of the framework
-cybersource = _UseFramework("cybersource")
-
-# Register dependencies
-cybersource.add_dependency("token_adapter", TokenizationAdapter())
-cybersource.add_dependency("ECardType", ESupportedCardType)
-cybersource.add_dependency("db_session", db_session)
-cybersource.add_dependency("aws_service", aws_service)
+from decimal import Decimal
 
 
-# Define a custom Feature class to access the dependencies
-class Feature(_Feature):
-    token_adapter: TokenizationAdapter
-    ECardType: Type[ESupportedCardType]
-    db_session: ...
-    aws_service: ...
-    logger: ...
+class CyberSourceProcessor:
+    """The one facade of this adapter module: what dependencies.py registers."""
 
+    def tokenize(self, card_number: str, expiration: str) -> str: ...
 
-# Define a custom Application Service class to access dependencies
-class ApplicationService(_ApplicationService):
-    token_adapter: TokenizationAdapter
-    ECardType: Type[ESupportedCardType]
-    db_session: ...
-    aws_service: ...
-    logger: ...
-    feature_bus: ...
-
-
-# Add use cases (Application Services and Features)
-from .use_cases.tokenization import new_tokenization_feature
-from .use_cases.payments import token_and_payment_service
+    def charge(self, token: str, amount: Decimal) -> str: ...
 ```
 
-## 🏗️ Recommended Infrastructure Structure
-
-When bootstrapping a bounded context with `UseFramework`, the recommended practice is to split
-framework wiring into three dedicated files under `apps/<domain>/infrastructure/`:
-
-```plaintext
-apps/
-└── my_domain/
-    ├── infrastructure/
-    │   ├── dependencies.py   # registers adapters; declares DependencyContextType
-    │   ├── framework.py      # defines local Feature/ApplicationService + config_framework()
-    │   └── error_handler.py  # (optional) registers error handlers
-    ├── services/
-    │   ├── feature_a.py
-    │   └── feature_b.py
-    └── __init__.py           # creates the framework instance and imports services
-```
-
-### `dependencies.py` — Adapter Registration
-
-Declare all external adapters in one place and expose a `DependencyContextType` typing helper.
-This class is **not** instantiated — it is used only as a mixin to give `Feature` and
-`ApplicationService` subclasses IDE autocomplete for injected attributes.
+### `domain/charge.py` — the rule on the type it constrains
 
 ```python
-# apps/my_domain/infrastructure/dependencies.py
+from dataclasses import dataclass
+from decimal import Decimal
+
+from sincpro_framework.ddd import DomainError
+
+
+class CreditLimitExceeded(DomainError):
+    """An expected refusal: every wire answers it as such, and it is not reported as a bug."""
+
+
+@dataclass(frozen=True)
+class Charge:
+    amount: Decimal
+    credit_limit: Decimal
+
+    def check_limit(self) -> None:
+        if self.amount > self.credit_limit:
+            raise CreditLimitExceeded(f"{self.amount} exceeds the credit limit {self.credit_limit}")
+```
+
+### `infrastructure/dependencies.py` — Adapter Registration
+
+Declare every adapter in one place and expose a `DependencyContextType`. That class is **never
+instantiated**: it is mixed into the context's bases so every Feature sees its dependencies typed.
+
+```python
 from sincpro_framework import UseFramework
 
-from my_sdk.adapters import PaymentAdapter, TokenizationAdapter
+from my_service.domains.common import common
+from my_service.domains.payments.adapters.cybersource import CyberSourceProcessor
 
 
-class DependencyContextType:
-    """Typing helper — gives Features/AppServices IDE autocomplete for injected deps."""
-
-    token_adapter: TokenizationAdapter
-    payment_adapter: PaymentAdapter
+class PaymentsDependencyContextType:
+    processor: CyberSourceProcessor
+    common: UseFramework  # a lower context, reached through its bus
 
 
-def register_dependencies(framework: UseFramework[DependencyContextType]) -> UseFramework[DependencyContextType]:
-    """Register all adapters with the framework instance."""
-    framework.add_dependency("token_adapter", TokenizationAdapter())
-    framework.add_dependency("payment_adapter", PaymentAdapter())
-    return framework
+def register_dependencies(framework: UseFramework[PaymentsDependencyContextType]) -> None:
+    framework.add_dependency("processor", CyberSourceProcessor())
+    framework.add_dependency("common", common)
 ```
 
-### `framework.py` — Wiring with DependencyContextType
+### `infrastructure/framework.py` — the typed bases of the context
 
 **A rule for every bounded context:** combine the framework base classes with
 `DependencyContextType` using multiple inheritance, and let every Feature, ApplicationService and
@@ -772,37 +768,29 @@ one inherits the typed attributes. Each also takes the request's context type as
 `Feature[Command, Response, MyContext]`, `Hook[MyContext]` — for a typed `self.context`.
 
 ```python
-# apps/my_domain/infrastructure/framework.py
 from sincpro_framework import ApplicationService as _ApplicationService
-from sincpro_framework import DataTransferObject  # re-exported for convenience
+from sincpro_framework import DataTransferObject  # re-exported for the services
 from sincpro_framework import Feature as _Feature
 from sincpro_framework import UseFramework
 from sincpro_framework.ddd import Hook as _Hook
 
-from .dependencies import DependencyContextType, register_dependencies
+from .dependencies import PaymentsDependencyContextType, register_dependencies
 
 
-class Feature(_Feature, DependencyContextType):
-    """Base Feature for this bounded context — typed deps included."""
-
+class Feature(_Feature, PaymentsDependencyContextType):
     pass
 
 
-class ApplicationService(_ApplicationService, DependencyContextType):
-    """Base ApplicationService for this bounded context — typed deps included."""
-
+class ApplicationService(_ApplicationService, PaymentsDependencyContextType):
     pass
 
 
-class Hook(_Hook, DependencyContextType):
-    """Base repository hook for this bounded context — typed deps, `self.context`, `self.bus`."""
-
-    pass
+class Hook(_Hook, PaymentsDependencyContextType):
+    """Base repository hook of this context: typed deps, `self.context`, `self.bus`."""
 
 
-def config_framework(name: str) -> UseFramework[DependencyContextType]:
-    """Create and configure the framework instance."""
-    instance = UseFramework[DependencyContextType](name)
+def config_payments_framework(name: str) -> UseFramework[PaymentsDependencyContextType]:
+    instance = UseFramework[PaymentsDependencyContextType](name)
     register_dependencies(instance)
     return instance
 ```
@@ -812,36 +800,115 @@ not when it is built — so it is registered in `dependencies.py` like any other
 hook imports its base from the context, as a Feature does:
 
 ```text
-services/hooks/__init__.py      billing_hooks = Hooks()
-services/hooks/invoices.py      from my_domain import Hook
-                                @billing_hooks.on(Invoice) class NumbersInvoices(Hook): ...
-infrastructure/dependencies.py  billing_hooks.inject(framework)
-                                framework.add_dependency("repository", Repository(database, billing_hooks))
+services/hooks/__init__.py      payments_hooks = Hooks()
+services/hooks/charges.py       from my_service.domains.payments import Hook
+                                @payments_hooks.on(Payment) class NumbersReceipts(Hook): ...
+infrastructure/dependencies.py  payments_hooks.inject(framework)
+                                framework.add_dependency("repository", Repository(database, payments_hooks))
 ```
-
-The same names Features receive as `self.token_adapter` are available on the root as
-`my_framework.deps.token_adapter`. Use `self.<name>` inside a Feature / ApplicationService;
-use `.deps` from SDK callers, tests, and entrypoints.
 
 ### `__init__.py` — Bootstrap the Bounded Context
 
-Create the framework instance first, then import the service modules so that the `@framework.feature`
-and `@framework.app_service` decorators register against the already-created instance.
+The order is load-bearing: create the bus first, then import the services so each
+`@payments.feature` decorator registers against that instance. What needs the handlers — access
+rules, interceptors, error handlers — comes next; gateways last. A built bus refuses a later
+registration with `BusAlreadyBuilt`.
 
 ```python
-# apps/my_domain/__init__.py
 from .infrastructure.framework import (
     ApplicationService,
     DataTransferObject,
     Feature,
-    config_framework,
+    config_payments_framework,
 )
 
-my_framework = config_framework("my-domain")
+payments = config_payments_framework("payments")
 
-# Import services AFTER creating the instance so decorators register against it
-from .services import feature_a, feature_b  # noqa: E402, F401
+from . import services  # noqa: E402, F401 — after the bus exists
 ```
+
+### `services/tokenize_card.py` — a Feature: one use case, one file
+
+The Command, the Response and the handler live together. Another service may import the DTOs,
+never the handler: it executes the Command on the bus.
+
+```python
+from my_service.domains.payments import DataTransferObject, Feature, payments
+
+
+class CommandTokenizeCard(DataTransferObject):
+    card_number: str
+    expiration: str
+
+
+class ResponseTokenizeCard(DataTransferObject):
+    token: str
+
+
+@payments.feature(CommandTokenizeCard)
+class TokenizeCard(Feature):
+    def execute(self, dto: CommandTokenizeCard) -> ResponseTokenizeCard:
+        token = self.processor.tokenize(dto.card_number, dto.expiration)
+        return ResponseTokenizeCard(token=token)
+```
+
+### `services/pay_with_card.py` — an ApplicationService: use cases that succeed together
+
+It asks the `common` context through its bus, checks the rule on the domain type, and composes a
+Feature of its own bus through `self.feature_bus`, which keeps that Feature's validation,
+context and policies.
+
+```python
+from decimal import Decimal
+
+from my_service.domains.common.services.customers import CommandGetCustomer, ResponseGetCustomer
+from my_service.domains.payments import ApplicationService, DataTransferObject, payments
+from my_service.domains.payments.domain.charge import Charge
+from my_service.domains.payments.services.tokenize_card import CommandTokenizeCard, ResponseTokenizeCard
+
+
+class CommandPayWithCard(DataTransferObject):
+    customer_id: str
+    card_number: str
+    expiration: str
+    amount: Decimal
+
+
+class ResponsePayWithCard(DataTransferObject):
+    transaction_id: str
+
+
+@payments.app_service(CommandPayWithCard)
+class PayWithCard(ApplicationService):
+    def execute(self, dto: CommandPayWithCard) -> ResponsePayWithCard:
+        customer = self.common(CommandGetCustomer(customer_id=dto.customer_id), ResponseGetCustomer)
+        Charge(amount=dto.amount, credit_limit=customer.credit_limit).check_limit()
+
+        card = self.feature_bus(
+            CommandTokenizeCard(card_number=dto.card_number, expiration=dto.expiration),
+            ResponseTokenizeCard,
+        )
+        return ResponsePayWithCard(transaction_id=self.processor.charge(card.token, dto.amount))
+```
+
+### Executing a use case — the same call from every caller
+
+```python
+from decimal import Decimal
+
+from my_service.domains.payments import payments
+from my_service.domains.payments.services.pay_with_card import CommandPayWithCard, ResponsePayWithCard
+
+paid = payments(
+    CommandPayWithCard(customer_id="C-1", card_number="4111111111111111", expiration="12/29", amount=Decimal("120")),
+    ResponsePayWithCard,
+)
+```
+
+A script, a test, a cron, a queue consumer and another context write exactly this line. A REST
+route or an MCP tool is the same handler with an exposure decorator, published by a gateway in
+`entrypoints/` ([Entrypoints](#entrypoints)). This exact layout runs as a test in
+[Application architecture](docs/core/application-architecture.md#executable-example).
 
 ### Testing Dependency Consistency
 
@@ -850,14 +917,14 @@ Every name a Feature or ApplicationService declares — on itself or on the
 fails the first time it runs. One assertion checks the whole bus, every handler at once:
 
 ```python
-# tests/my_domain/test_framework_setup.py
+# tests/payments/test_framework_setup.py
 from sincpro_framework.runtime.testing import unregistered_dependencies
 
-from my_sdk.apps.my_domain import my_framework
+from my_service.domains.payments import payments
 
 
 def test_every_declared_dependency_is_registered():
-    assert unregistered_dependencies(my_framework) == {}
+    assert unregistered_dependencies(payments) == {}
 ```
 
 A failure names each handler with the dependencies it declares and nobody registered. The
@@ -895,17 +962,33 @@ talking to the outside world.
 ```python
 from sincpro_framework.runtime.testing import override_dependencies
 
-from my_sdk.apps.payments import payments
+from my_service.domains.payments import payments
+from my_service.domains.payments.services.pay_with_card import CommandPayWithCard, ResponsePayWithCard
 
 
-def test_declined_card_is_not_retried():
-    gateway = FakeGateway(declines=True)
+class FakeProcessor:
+    def __init__(self):
+        self.charged = []
 
-    with override_dependencies(payments, gateway=gateway):
-        result = payments(CommandCharge(amount=10), ResponseCharge)
+    def tokenize(self, card_number, expiration):
+        return "tok-test"
 
-    assert result.status == "declined"
-    assert gateway.calls == 1
+    def charge(self, token, amount):
+        self.charged.append(amount)
+        return "txn-test"
+
+
+def test_a_payment_charges_the_tokenized_card_once():
+    processor = FakeProcessor()
+
+    with override_dependencies(payments, processor=processor):
+        paid = payments(
+            CommandPayWithCard(customer_id="C-1", card_number="4111111111111111", expiration="12/29", amount=10),
+            ResponsePayWithCard,
+        )
+
+    assert paid.transaction_id == "txn-test"
+    assert processor.charged == [10]
 ```
 
 It patches the instances the bus holds, so it is meant for tests, not for live traffic.
@@ -940,15 +1023,15 @@ from sincpro_framework.runtime.testing import import_cycles, layer_violations
 
 
 def test_no_import_cycles():
-    assert import_cycles("my_sdk") == []
+    assert import_cycles("my_service") == []
 
 
 def test_layers():
-    assert layer_violations("my_sdk") == []
+    assert layer_violations("my_service") == []
 ```
 
 `import_cycles` reports modules that import each other while loading, e.g.
-`my_sdk.domain.codes → my_sdk → my_sdk.domain.codes`. Imports inside a function or under
+`my_service.domain.codes → my_service → my_service.domain.codes`. Imports inside a function or under
 `if TYPE_CHECKING:` are not counted — they are how a cycle is deliberately broken. The
 bootstrap this framework asks for (the context `__init__` creates the bus, then imports
 `services`, which take the bus back) is not a cycle while the bus is bound before that import.
@@ -969,7 +1052,7 @@ context named by the path before it:
 They are conventions, not a cage: pass the ones a project does not follow in `ignore`.
 
 ```python
-assert layer_violations("my_sdk", ignore=["adapters-are-independent"]) == []
+assert layer_violations("my_service", ignore=["adapters-are-independent"]) == []
 ```
 
 **Fixing a cycle.** Break it where the dependency points the wrong way, not with a local
@@ -986,156 +1069,6 @@ import:
   import each other, and that folder exposes one facade.
 
 ---
-
-## 🛠️ Creating a Feature
-
-To create a new **Feature** in the payment example:
-
-1. **Create a Module for the Feature**: Add a new Python file in the appropriate folder under `use_cases`.
-2. **Import the Framework and Required Classes**: Import the configured framework instance and `DataTransferObject`.
-3. **Define the Parameter and Response DTOs**: Use `DataTransferObject` to create classes for input parameters and
-   responses.
-4. **Create the Feature Class**: Define the `Feature` class by inheriting from the custom `Feature` class.
-
-### 🖋️ Example of Creating a Feature
-
-```python
-from sincpro_payments_sdk.apps.cybersource import cybersource, DataTransferObject, Feature
-
-
-# Define parameter DTO
-class TokenizationParams(DataTransferObject):
-    card_number: str
-    expiration_date: str
-    cardholder_name: str
-
-
-# Define response DTO
-class TokenizationResponse(DataTransferObject):
-    token: str
-    status: str
-
-
-# Create the Feature class
-@cybersource.feature(TokenizationParams)
-class NewTokenizationFeature(Feature):
-    def execute(self, dto: TokenizationParams) -> TokenizationResponse:
-        # Example usage of dependencies
-        self.logger.info("Starting tokenization process")
-        token = self.token_adapter.create_token(
-            card_number=dto.card_number,
-            expiration_date=dto.expiration_date,
-            cardholder_name=dto.cardholder_name
-        )
-        return TokenizationResponse(token=token, status="success")
-```
-
-## 🔄 Creating an Application Service
-
-**ApplicationService** is used to coordinate multiple features while maintaining reusability and consistency. It
-orchestrates features into cohesive workflows.
-
-### 💡 Example of Creating an Application Service
-
-```python
-from decimal import Decimal
-
-from sincpro_payments_sdk.apps.cybersource import cybersource, DataTransferObject, ApplicationService
-from sincpro_payments_sdk.apps.cybersource.use_cases.tokenization.new_tokenization_feature import (
-    TokenizationParams,
-    TokenizationResponse,
-)
-
-
-# Define parameter DTO
-class PaymentServiceParams(DataTransferObject):
-    card_number: str
-    expiration_date: str
-    cardholder_name: str
-    amount: Decimal
-
-
-# Define response DTO
-class PaymentServiceResponse(DataTransferObject):
-    status: str
-    transaction_id: str
-
-
-# Create the Application Service class
-@cybersource.app_service(PaymentServiceParams)
-class PaymentOrchestrationService(ApplicationService):
-    def execute(self, dto: PaymentServiceParams) -> PaymentServiceResponse:
-        # Create the command DTO for tokenization
-        tokenization_command = TokenizationParams(
-            card_number=dto.card_number,
-            expiration_date=dto.expiration_date,
-            cardholder_name=dto.cardholder_name
-        )
-        tokenization_result = self.feature_bus.execute(tokenization_command, TokenizationResponse)
-
-        self.logger.info("Proceeding with payment after tokenization")
-        transaction_id = self.token_adapter.charge(
-            token=tokenization_result.token,
-            amount=dto.amount,
-        )
-        return PaymentServiceResponse(status="success", transaction_id=transaction_id)
-```
-
-## ⚙️ Executing a Use Case
-
-Once a **Feature** or **ApplicationService** is defined, it can be executed by passing the appropriate **DTO** instance.
-
-### 📌 Example of Executing a Use Case
-
-```python
-from decimal import Decimal
-
-from sincpro_payments_sdk.apps.cybersource import cybersource
-from sincpro_payments_sdk.apps.cybersource.use_cases.tokenization.new_tokenization_feature import (
-    TokenizationParams,
-    TokenizationResponse,
-)
-from sincpro_payments_sdk.apps.cybersource.use_cases.payments.token_and_payment_service import (
-    PaymentServiceParams,
-    PaymentServiceResponse,
-)
-
-# Example of executing a Feature
-feature_dto = TokenizationParams(
-    card_number="4111111111111111",
-    expiration_date="12/25",
-    cardholder_name="John Doe"
-)
-
-# Execute the feature
-feature_result = cybersource(feature_dto, TokenizationResponse)
-print(f"Tokenization Result: {feature_result.token}, Status: {feature_result.status}")
-
-# Example of executing an Application Service
-service_dto = PaymentServiceParams(
-    card_number="4111111111111111",
-    expiration_date="12/25",
-    cardholder_name="John Doe",
-    amount=Decimal("100.00")
-)
-
-# Execute the application service
-service_result = cybersource(service_dto, PaymentServiceResponse)
-print(f"Payment Status: {service_result.status}, Transaction ID: {service_result.transaction_id}")
-```
-
-## 📚 Summary
-
-The Sincpro Framework provides a robust solution for managing the application layer within a hexagonal architecture. By
-focusing on decoupling business logic from external dependencies, the framework promotes modularity, scalability, and
-maintainability.
-
-- **Features**: Handle specific, self-contained business actions.
-- **ApplicationServices**: Orchestrate multiple features for cohesive workflows.
-- **Entrypoints** publish those typed use cases over REST, MCP, JSON-RPC, gRPC or a broker.
-  [Entrypoints](#entrypoints)
-
-This structured approach ensures high-quality, maintainable software that can adapt to evolving business needs. 🚀
 
 ## ⚠️ Error Handling
 
@@ -1451,14 +1384,37 @@ registry.execute("sincpro_runtime.billing.quote.CommandQuote", {"amount": 100})
 
 The whole of it, runnable: [Load use cases at runtime](docs/application_components/runtime-use-cases.md).
 
-## 📖 Documentation
+## 📖 Documentation: living specifications
 
-The [documentation home](docs/README.md) follows an operation end to end and indexes the
-detailed reference by topic:
+The documentation is the **specification** of the framework, not a manual written after it. Each
+component has **one owning page** that says what is true at this revision, and a change to a
+promise updates that page in place in the same pull request — no annex, no second document, no
+"what changed" notes. The history lives in git, and a service pinned to an older release reads the
+specification at that tag.
 
-- [Core](docs/core/README.md) covers the domain model, execution, context, failures and persistence.
-- [Application components](docs/application_components/README.md) covers the capabilities a service composes.
-- [Entrypoints](docs/entrypoints/README.md) covers protocol bindings, scheduled work, workers and deployment.
+Every component page answers two readers in the same order — the one learning the component and
+the one using it every day:
+
+| # | Section | What it gives you |
+|---|---|---|
+| 1 | **The problem** | A concrete business scenario — an invoice, a payment, a ticket sale — and what goes wrong without the component |
+| 2 | **The engineering concept** | The industry name, with its canonical source (Evans, Fowler, Vernon, Hohpe, an RFC) |
+| 3 | **How the industry solves it** | Two to four known approaches (Django, Spring, Celery, Temporal, Odoo…) and their trade-offs |
+| 4 | **How Sincpro does it, and why** | The decisions and the reason behind each, verified against the code |
+| 5 | **A flow diagram** | For any non-trivial flow |
+| 6 | **An executable example** | Python that runs, top to bottom, in the test suite: an example that drifts from the code fails CI |
+| 7 | **Reference** | Every public name, option, error and guarantee |
+| 8 | **What it does not do** | The honest limits |
+
+Links and imports in every page are checked by the test suite too. How a page is written and
+maintained: [Maintain the documentation](docs/core/documentation.md).
+
+The [documentation home](docs/README.md) follows an operation end to end and indexes every
+specification by topic:
+
+- [Core](docs/core/README.md) — the architecture, the domain model, execution, context, failures and persistence.
+- [Application components](docs/application_components/README.md) — the capabilities a service composes.
+- [Entrypoints](docs/entrypoints/README.md) — protocol bindings, scheduled work, workers and deployment.
 
 The [OpenWiki index](openwiki/index.md) is generated from repository evidence. The `Makefile`
 runs a pinned OpenWiki CLI through `npx` (Node 22 or newer). Its scope is set in
