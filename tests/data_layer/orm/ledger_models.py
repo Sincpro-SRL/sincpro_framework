@@ -18,11 +18,11 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
     entity_table,
 )
 from sincpro_framework.ddd.entity import ArchivableMixin, Entity
-from sincpro_framework.ddd.repositories import RepositoryWritable
+from sincpro_framework.ddd.repositories import RepositoryReadable, RepositoryWritable
 
 
 @dataclass
-class Owner(ArchivableMixin, Entity):
+class Owner(RepositoryReadable, ArchivableMixin, Entity):
     name: str = ""
 
 

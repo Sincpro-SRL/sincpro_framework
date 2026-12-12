@@ -8,7 +8,6 @@ from sincpro_framework.ddd import (
     Condition,
     CountMode,
     Criteria,
-    ModelRepositories,
     Operator,
     Pagination,
     Specification,
@@ -53,7 +52,6 @@ def test_posting_by_id_can_use_whole_lazy_relations_or_batched_prefetch(ledger, 
     )
     ids = [entry.id for entry in drafts]
     total = len(draft.lines) + 41
-    models = ModelRepositories().register(Entry)
     detail = Criteria(specification=Specification({"lines": Criteria()}))
 
     cut = ledger.get(Entry, draft.id, detail=detail)
@@ -63,9 +61,7 @@ def test_posting_by_id_can_use_whole_lazy_relations_or_batched_prefetch(ledger, 
     with pytest.raises(RelationNotResolved):
         _ = unloaded.lines
 
-    with ledger.context(read_only=True) as unit, models.activate(unit), selects(
-        ledger
-    ) as lazy:
+    with ledger.context(read_only=True), selects(ledger) as lazy:
         posted = [Entry.post_by_id(identity) for identity in ids]
         assert len(posted[0].lines) == total
         expected_events = [accounts_in(entry.recorded_events()[0]) for entry in posted]
@@ -78,9 +74,7 @@ def test_posting_by_id_can_use_whole_lazy_relations_or_batched_prefetch(ledger, 
             {"lines": Criteria(pagination=Pagination(limit=total + 1), count=CountMode.NONE)}
         ),
     )
-    with ledger.context(read_only=True) as unit, models.activate(unit), selects(
-        ledger
-    ) as eager:
+    with ledger.context(read_only=True), selects(ledger) as eager:
         prefetched = {entry.id: entry for entry in Entry.search(detail)}
         assert len(prefetched[draft.id].lines) == total
         for identity, accounts in zip(ids, expected_events, strict=True):
@@ -98,7 +92,7 @@ def test_lazy_navigation_uses_the_same_scope_as_the_model_search(ledger, new_dra
             selection=Condition(field="id", operator=Operator.IN, value=[draft.id, line.id])
         )
     )
-    with scoped.context() as unit, ModelRepositories().register(Entry).activate(unit):
+    with scoped.context():
         found = Entry.get(draft.id)
         assert found is not None
         assert [item.id for item in found.lines] == [line.id]

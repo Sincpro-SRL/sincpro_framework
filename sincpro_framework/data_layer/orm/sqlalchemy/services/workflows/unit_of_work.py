@@ -38,6 +38,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.workflows.repository_s
 from sincpro_framework.ddd.criteria import (
     Criteria,
 )
+from sincpro_framework.ddd.repositories.model_access import model_repository_scope
 from sincpro_framework.sincpro_logger import logger
 
 
@@ -268,7 +269,8 @@ class UnitOfWork(RepositoryState):
                     "this unit of work already began with other options; a nested context() "
                     "joins the transaction in play and cannot configure it again"
                 )
-            yield self
+            with model_repository_scope(self):
+                yield self
             return
         with self.database.session() as session:
             if asked.writes is Writes.SAVED:
@@ -285,7 +287,8 @@ class UnitOfWork(RepositoryState):
             # A relation touched inside the block resolves itself through this repository.
             session.info[REPOSITORY] = bound
             with playing(self.database, session, asked):
-                yield bound
+                with model_repository_scope(bound):
+                    yield bound
                 if asked.read_only:
                     # Nothing the block changed in memory reaches the commit; what it read
                     # stays usable after it, and the commit still runs what waited for it.

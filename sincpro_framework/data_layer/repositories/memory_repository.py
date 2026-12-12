@@ -124,6 +124,7 @@ from sincpro_framework.ddd.repositories.hooks import Hooks
 from sincpro_framework.ddd.repositories.mixins.change_tracking import (
     ChangeTrackingRepositoryMixin,
 )
+from sincpro_framework.ddd.repositories.model_access import model_repository_scope
 from sincpro_framework.ddd.repositories.publication import Publishes, PublishOnCommit
 from sincpro_framework.ddd.repositories.repository import (
     IRepository,
@@ -584,13 +585,15 @@ class MemoryRepository(
         Final: its row locks released, the unit let go of, its `after_commit` callbacks run.
         """
         if self._unit_in_play() is not None:
-            yield self
+            with model_repository_scope(self):
+                yield self
             return
         unit = MemoryUnit()
         token = self._units.set(unit)
         in_any_store = units_in_play.set((*units_in_play.get(), unit))
         try:
-            yield self
+            with model_repository_scope(self):
+                yield self
             DataFilters.refuse_out_of_reach(unit.references, self._found)
         except BaseException:
             unit.ended = True

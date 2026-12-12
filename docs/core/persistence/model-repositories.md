@@ -1,16 +1,16 @@
-# Active Record support
+# Model repository access
 
-An aggregate can own a rule and, when selection is part of that rule, look up records in the
-repository of its bounded context. Model access is optional and delegates to the existing
-repository, Data Mapper and Unit of Work.
+A model can look up records or save an instance through the common repository of its bounded
+context. Declare `RepositoryReadable` for class lookups or `RepositoryWritable` for class lookups
+and instance saves. Model construction, mapping and repository injection use the existing paths.
 
-## Read and save through a model
+## Define the model
 
 ```python
 from dataclasses import dataclass
 from typing import Self
 
-from sincpro_framework.ddd import Entity, ModelRepositories, RepositoryWritable
+from sincpro_framework.ddd import Entity, RepositoryWritable
 from sincpro_framework.ddd.exceptions import AggregateNotFound
 
 
@@ -28,92 +28,85 @@ class Reservation(RepositoryWritable, Entity):
             raise AggregateNotFound(f"Reservation {identity} was not found")
         reservation.confirm()
         return reservation
-
-
-# At bounded-context construction.
-models = ModelRepositories().register(Reservation)
-
-# In a use case, using the repository authorized for the request.
-with repository.context() as unit, models.activate(unit):
-    reservation = Reservation.confirm_by_id(identity)
-    reservation.save()
 ```
+
+Both entry points use the same rule. Use `confirm()` directly when the caller already has the
+reservation, for example after a batched read or while testing the rule in memory.
+
+## Inject the common repository
+
+At composition time, inject the bounded context's existing repository under the
+`repository` dependency. A project using Dependency Injector can pass the repository its
+container already builds.
+
+```python
+bus.add_dependency("repository", container.repository())
+```
+
+A Feature uses the same `self.repository` dependency and transaction it already uses. The
+SQL and memory repositories make themselves available to opted-in models for the duration of
+`context()`. Each entity opts in through its mixin.
+
+```python
+from sincpro_framework.ddd import Transacts
+
+
+class ConfirmReservation(Feature):
+    repository: Transacts
+
+    def execute(self, command: ConfirmReservationCommand) -> ConfirmReservationResponse:
+        with self.repository.context():
+            reservation = Reservation.confirm_by_id(command.reservation_id)
+            reservation.save()
+        return ConfirmReservationResponse(reservation_id=reservation.id)
+```
+
+Use the concrete repository type when the Feature also needs its adapter-specific options.
+`Model.repository` returns an
+`AggregateRepository[Model]` bound to the common unit. For a custom repository adapter,
+`model_repository_scope(repository)` in `sincpro_framework.ddd.repositories.model_access`
+binds the same repository contract around the adapter's operation. The adapter defines its own
+authorization and transaction guarantees.
+
+## Contract
 
 | API | Behavior |
 |---|---|
-| `Model.get(id, detail=...)` | Returns the aggregate or `None`. Supports the same detail and locking options as the underlying reader. |
-| `Model.browse(ids)` | Reads existing visible records in the order requested. Check completeness when the rule requires every identity. |
-| `Model.search(criteria)` | Returns one `EntityCollection` page and its metadata. Use an explicit full read or batching when the rule needs every match. |
-| `Model.repository` | Returns the repository composed for the model in this operation. Use it for named queries and other repository methods. |
-| `instance.save()` | With `RepositoryWritable`, delegates to the active repository. Use a business method to change the instance first. SQL and memory follow their existing save, hook, version and transaction contracts. |
+| `Model.get(id, detail=...)` | Returns the aggregate or `None`. Forwards detail and locking options to the common repository. |
+| `Model.browse(ids)` | Reads existing visible records in the requested order. Check completeness when the rule requires every identity. |
+| `Model.search(criteria)` | Returns one `EntityCollection` page with its metadata. Use `Model.repository.fetch_all()` or `stream()` when the rule needs every match. |
+| `Model.repository` | Provides every model-scoped method on `AggregateRepository`, including `count()`, `exists()` and `get_by()`. Access requires an active repository context. |
+| `instance.save()` | Delegates to the active repository. SQL and memory use their existing hooks, version checks and transaction rules. |
 
-`RepositoryReadable` adds the lookup methods and exposes the `ModelReader` contract.
-`RepositoryWritable` adds `save()` and defaults to the full `AggregateRepository` interface.
-Either mixin can take the repository type as its type argument for typed access to named methods.
-Entity construction and a rule such as `reservation.confirm()` work with an ordinary in-memory
-instance.
+Open the unit on the repository authorized for the operation. In SQL, model queries and lazy
+relationships use the same policy and identity map. A change of access policy needs its own
+unit. Nested operations restore the outer repository when they exit. An asyncio task or thread
+opens a unit of its own. Keep a borrowed repository view and any deferred relationships
+inside the operation.
 
-## Compose a named repository
+A model can use another aggregate of the same bounded context when its rule needs it.
+Changes across multiple roots need a unit that can enforce their consistency requirement.
+When another bounded context owns the data or effect, call its service through an explicit
+contract. Use `use_context()` for execution metadata and pass inputs such as the valuation
+date in the method or policy. Record business events with `Entity.record()`. The application
+owns bus dispatch, subscribers and response DTOs. Configured `PublishOnCommit` follows the same
+path for instance and repository saves.
 
-```python
-from dependency_injector import containers, providers
+Use `AggregateRepository[T]` for named queries that are shared across multiple rules. A
+concrete repository expressed through `Criteria` and `IRepository` can live in the domain.
+SQL statements, HTTP calls and external mappings belong in their adapters.
 
-from sincpro_framework.ddd import (
-    AggregateRepository, Condition, Criteria, EntityCollection, ModelRepositories,
-)
+## Adoption criteria
 
+Use model-level access when selecting the records is part of a business rule that callers
+would otherwise repeat. Keep the core rule callable on records that are already loaded.
+Measure query count for operations that traverse multiple roots and verify that the rule
+receives complete collections. A relation included in a detail request may contain just
+one page.
 
-class Reservations(AggregateRepository[Reservation]):
-    def pending(self) -> EntityCollection[Reservation]:
-        return self.search(Criteria(selection=Condition(field="confirmed", value=False)))
+The ledger pilot compares `Entry.post_by_id()` using lazy relationships with batched
+prefetch followed by `Entry.post()`. Both produce the same posting events. For two
+entries, with more than 40 lines on one of them, the test observes four SQL queries with
+lazy loading and two with prefetch.
 
-
-class Container(containers.DeclarativeContainer):
-    store = providers.Dependency()
-    reservations = providers.Factory(Reservations, repository=store)
-
-
-container = Container(store=repository)
-models = ModelRepositories().register(Reservation, container.reservations)
-
-with repository.context() as unit, models.activate(unit):
-    pending = Reservation.repository.pending()
-```
-
-For static typing in this example, declare `Reservation(RepositoryWritable["Reservations"], Entity)`.
-The scope resolves the factory once per model on first access. It rebinds any
-`AggregateRepository` the factory returns to the exact unit supplied by the use case, preserving
-its concrete type and named methods. Associate each model class once per bounded context. Install
-the registry through the application's composition root, for example as a Feature dependency.
-A concrete repository that implements domain queries through `Criteria` and `IRepository` can
-live in the domain. Implement SQL statements, HTTP calls and external mappings in adapters.
-
-A standalone adapter that implements the per-model `ModelReader[Model]` contract can be used with
-`models.activate()` and its own authorization. It can map HTTP responses into local aggregates
-and may expose additional typed domain operations. It must honor the Criteria and locking
-options it accepts or raise a clear error. An absent record and a transport failure are distinct
-results. A remote write follows the guarantees of its remote service.
-
-## Scope, relationships and events
-
-- Activate SQL and memory model repositories inside the authorized `repository.context()`.
-  Use a narrowed SQL repository to open the unit itself, so lazy relations and model queries
-  share the same access policy. A different access policy needs its own unit and identity map.
-- Keep a borrowed `Model.repository` and deferred relations within that operation. Moving work
-  to another thread or asyncio task requires a new scope and unit there. A nested model scope
-  replaces the bindings for its duration and restores the outer scope on exit.
-- Choose detail or prefetch when returning aggregates with data that callers need outside the
-  operation. A lazy traversal over many roots can issue a query per root. A detail page can
-  contain only part of a collection. For an invariant over the whole collection, explicitly
-  obtain the whole relation within the unit.
-- Inside one bounded context, a model can name another aggregate it needs for its rule. Coordinate
-  changes to multiple roots in a domain operation with an explicit consistency requirement and a
-  unit owned by the caller. When another bounded context owns the data or effect, use its service
-  contract through a domain port if the rule requires it.
-- Read execution metadata through `use_context()`. Express business inputs such as the valuation
-  date in the method or policy. Record business events with `Entity.record()`. Keep bus dispatch,
-  subscribers and application responses at the application boundary. Configured
-  `PublishOnCommit` uses the same path for `instance.save()` and repository saves.
-
-See [transactions](transactions.md), [access policy](access.md) and the
-[design and pilot](plan-acceso-desde-el-dominio.md).
+See [repository access policies](access.md) and [transactions](transactions.md).

@@ -22,7 +22,6 @@ from sincpro_framework import (
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import All, Condition, Criteria, Pagination
-from sincpro_framework.ddd.repositories import ModelRepositories
 from sincpro_framework.event_driven import (
     Publisher,
 )
@@ -87,20 +86,18 @@ def ledger_bus(
     bus = UseFramework(name, log_after_execution=False)
     bus.add_dependency("repository", repository)
     bus.add_dependency("publisher", publisher)
-    bus.add_dependency("models", ModelRepositories().register(Entry))
 
     @bus.feature(CommandPostEntry)
     class PostEntry(Feature):
         repository: Repository
         publisher: Publisher
-        models: ModelRepositories
 
         def execute(self, dto: CommandPostEntry) -> ResponsePostEntry:
             """1. In one unit of work: load the entry, post it; its lines resolve on first
                touch, whole, through the relation declared beside the tables.
             2. Save entry and lines; pull what it recorded once the unit of work committed.
             3. Final: publish each event, stamped with the command's correlation."""
-            with self.repository.context() as ledger, self.models.activate(ledger):
+            with self.repository.context() as ledger:
                 entry = Entry.post_by_id(dto.entry_id)
                 entry.save()
                 for line in entry.lines:
