@@ -21,13 +21,13 @@ from sincpro_framework.data_layer.orm import (
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.ddd import (
+    ActiveRecordMixin,
     Condition,
     Criteria,
     DeliverableEventMixin,
     DomainEvent,
     Entity,
     EventSourcedMixin,
-    RepositoryWritable,
     exceptions,
 )
 from sincpro_framework.ddd.criteria import (
@@ -67,7 +67,7 @@ class Deposited(LedgerEvent):
 
 
 @dataclass
-class Bill(RepositoryWritable, Entity):
+class Bill(ActiveRecordMixin, Entity):
     total: int = 0
 
     def pay(self, amount: int) -> None:

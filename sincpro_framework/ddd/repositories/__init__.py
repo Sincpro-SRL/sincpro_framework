@@ -4,7 +4,7 @@
     Analyzes · WritesInBulk         what a store adds when it can honour it
     Transacts · StoreCapabilities   …and what its engine honours, read at run time
     AggregateRepository[T]          one aggregate's view over a repository, for named questions
-    RepositoryReadable, RepositoryWritable    opt-in model access to the current repository
+    RepositoryReadable, ActiveRecordMixin    opt-in model access to the current repository
     INumbering                         gapless numbers per series and scope — a correlative
     ChangeTrackingRepositoryMixin   change tracking for a store with no flush to ask
     Hook / Hooks                    what a project puts around its own aggregates
@@ -35,8 +35,8 @@ from sincpro_framework.ddd.repositories.mixins.change_tracking import (
     ChangeTrackingRepositoryMixin,
 )
 from sincpro_framework.ddd.repositories.model_access import (
+    ActiveRecordMixin,
     RepositoryReadable,
-    RepositoryWritable,
 )
 from sincpro_framework.ddd.repositories.numbering import INumbering
 from sincpro_framework.ddd.repositories.publication import PublishOnCommit
@@ -54,7 +54,7 @@ __all__ = [
     "ReadsAggregates",
     "IRepository",
     "RepositoryReadable",
-    "RepositoryWritable",
+    "ActiveRecordMixin",
     "StoreCapabilities",
     "Transacts",
     "Upserted",

@@ -96,7 +96,7 @@ class RepositoryReadable:
         return cls._analytics().distinct(cls, field, criteria)
 
 
-class RepositoryWritable(RepositoryReadable):
+class ActiveRecordMixin(RepositoryReadable):
     """Persist a root through the same repository used for its reads."""
 
     def save(self) -> None:

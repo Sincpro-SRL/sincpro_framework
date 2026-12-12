@@ -25,7 +25,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.entity.entity_collection import EntityCollection
 from sincpro_framework.ddd.events import DomainEvent
-from sincpro_framework.ddd.repositories import RepositoryWritable
+from sincpro_framework.ddd.repositories import ActiveRecordMixin
 
 ZERO = Decimal("0.00")
 
@@ -90,7 +90,7 @@ class Line(Entity):
 
 
 @dataclass
-class Entry(RepositoryWritable, Entity):
+class Entry(ActiveRecordMixin, Entity):
     journal_id: str
     reference: str
     posted_at: datetime

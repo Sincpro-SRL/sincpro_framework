@@ -1,7 +1,7 @@
 # Model repository access
 
 A model can look up records or save an instance through the common repository of its bounded
-context. Declare `RepositoryReadable` for class lookups or `RepositoryWritable` for class lookups
+context. Declare `RepositoryReadable` for class lookups or `ActiveRecordMixin` for class lookups
 and instance saves. Model construction, mapping and repository injection use the existing paths.
 
 ## Define the model
@@ -10,12 +10,12 @@ and instance saves. Model construction, mapping and repository injection use the
 from dataclasses import dataclass
 from typing import Self
 
-from sincpro_framework.ddd import Entity, RepositoryWritable
+from sincpro_framework.ddd import Entity, ActiveRecordMixin
 from sincpro_framework.ddd.exceptions import AggregateNotFound
 
 
 @dataclass
-class Reservation(RepositoryWritable, Entity):
+class Reservation(ActiveRecordMixin, Entity):
     confirmed: bool = False
 
     def confirm(self) -> None:
@@ -45,7 +45,7 @@ bus.configure_model_repository(Reservation)
 ```
 
 Pass the bounded context's model classes or a context-specific mixin in this one setup call.
-For example, declare `class ReservationsModel(RepositoryWritable): ...`, pass
+For example, declare `class ReservationsModel(ActiveRecordMixin): ...`, pass
 `ReservationsModel` to `configure_model_repository()`, and inherit it from each writable model
 owned by that context. Use `RepositoryReadable` for a context mixin that exposes only the
 class methods. A SQL context can also pass the classes from its mapper registry after mapping.
@@ -55,6 +55,14 @@ The getter resolves it when called. A bus lookup such as `Reservation.get(identi
 behaves like the same lookup through `self.repository`. Use the existing
 `self.repository.context()` for work that needs a shared transaction or lazy relationships.
 The SQL and memory adapters bind their unit for the duration of that block.
+
+To put this setup alongside the context's persistence, define the context-specific mixin
+in `infrastructure/orm_active_record.py`. Its base comes from the framework's domain API.
+Keep project imports out of that module so it can be loaded independently of the bus, mappings
+and dependency configuration. In `infrastructure/dependencies.py`, register the common
+repository and pass the context-specific mixin to `configure_model_repository()`.
+Projects that enforce layer imports can allow their domain models to import this single module
+of their own context.
 
 ```python
 from sincpro_framework.ddd import Transacts
