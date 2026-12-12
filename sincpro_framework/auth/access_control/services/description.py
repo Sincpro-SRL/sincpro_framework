@@ -146,17 +146,19 @@ def find_problems(
 
     1. Disabled: said first — at runtime nothing is checked; the rest is still listed.
     2. A record rule written out naming a field its aggregate does not have — no record would
-       answer it.
+       answer it —, or `within` a use case no guarded bus runs — it would never apply.
     3. A form hint whose condition reads a field more restricted than the one it covers.
     4. A field rule over a field the entity is found, ordered or named by by default.
     Final: a class declared that no guarded bus or collection runs — its declaration never
     holds.
     """
     running: set[type] = set()
+    commands: set[type] = set()
     replaced: set[str] = set()
     for bus in buses:
         for command, handler in bus.handlers().items():
             running.add(handler)
+            commands.add(command)
             replaced.update(bus.replaced_for(command))
     for collection in hooks:
         running.update(collection.registered())
@@ -182,8 +184,16 @@ def find_problems(
             *_defaults_over_restricted(aggregate, rules),
         ]
     ]
+    outside = [
+        f"the record rule {rule.name or 'of ' + aggregate.__name__} is within "
+        f"{command_name(one)}, which runs on no bus this AccessControl guards: it never applies"
+        for aggregate, rules in record_rules.items()
+        for rule in rules
+        for one in rule.within
+        if one not in running and one not in commands
+    ]
     disabled = [] if enabled else ["access control is disabled"]
-    return disabled + unknown + hinted + sorted(orphans)
+    return disabled + unknown + outside + hinted + sorted(orphans)
 
 
 def describe(
@@ -229,6 +239,11 @@ def describe(
                     "every caller"
                     if rule.granted_by is None
                     else f"granted by {rule.granted_by}"
+                )
+                + (
+                    " — within " + ", ".join(command_name(one) for one in rule.within)
+                    if rule.within
+                    else ""
                 )
                 for rule in rules
             ]

@@ -5,6 +5,7 @@ field access.
 
     RecordRule(Order, lambda me: Condition(field="seller_id", value=me.subject),
                granted_by=SalesPermission.SELL, name="own orders")
+    RecordRule(Member, paying, granted_by=PAY, within=(GenerateDues,), name="who pays")
     FieldRule(Invoice, read={"margin": FinancePermission.READ_MARGIN})
 """
 
@@ -35,6 +36,18 @@ class RecordRule:
     every caller is held to."""
     name: str = ""
     """What `describe()` calls it."""
+    within: tuple[type, ...] = ()
+    """The use cases — each by its Command or its handler — the rule applies inside, nested
+    ones included; empty for every call. Outside them the rule does not exist."""
+
+    def applies_inside(self, running: frozenset[type]) -> bool:
+        """Whether the rule holds while `running` — the Commands and handlers of the use cases
+        in play, the outermost to the nearest — run.
+
+            within=()                 ->  True, always
+            within=(GenerateDues,)    ->  True only while GenerateDues runs, or one it calls
+        """
+        return not self.within or not running.isdisjoint(self.within)
 
     def expression_for(self, identity: Identity) -> Expression | None:
         """The records it names for `identity` — `None` for every record.

@@ -55,7 +55,7 @@ names its door: `auth.server` verifies what arrives, `auth.client` presents what
 | `DeclarationKind.AUTHENTICATED` / `.REQUIRES` | what an `AccessDeclaration` says it declared (`requirements_of(...).kind`) | DTO (enum) | same |
 | `enabled=` | `False` checks nothing | setting | `AccessControl(...)` |
 | `self.auth.allows` / `check` / `has_role` / `identity` / `permitted` / `scope_of` | in-handler decisions — `allows`/`check` take any requirement (permission, role, rule, `any_of`); `scope_of` answers what every read of a guarded call applies, for a `text()` read by hand | function | injected `auth` |
-| `auth.record_rule(Agg, condition, granted_by=P, name=…)` / `auth.field_rule(Agg, read=…, write=…)` | which records of an aggregate a caller reads and writes (grants add up, a rule with no `granted_by` restricts everyone) and which fields it reads and changes — applied by the guard to every read of every guarded call, a provider's `scope()` beside them | function | `AccessControl` |
+| `auth.record_rule(Agg, condition, granted_by=P, name=…, within=(UseCase,))` / `auth.field_rule(Agg, read=…, write=…)` | which records of an aggregate a caller reads and writes (grants add up, a rule with no `granted_by` restricts everyone) and which fields it reads and changes — applied by the guard to every read of every guarded call, a provider's `scope()` beside them | function | `AccessControl` |
 | `security.identity` / `security.as_identity` / `security.as_system` | who the execution acts as (a `ContextVar`) | facade | `security` |
 | `AuthError` → `Unauthenticated` (401) / `PermissionDenied` (403) | the two refusals, `ClientError`s; `.http_status`, `.refusal_body()` (`anonymous: true` when nothing was presented); `Unauthenticated.from_error_body(body)` rebuilds one from an answer | DTO (exception) | same |
 | `IdentityMiddleware` | ASGI middleware for a project's own app | adapter | same |
@@ -379,7 +379,10 @@ holds for everyone; none met reads none. A record out of reach answers as missin
 P.SET_PRICE})` — left out of every answer (history, drafts and `Resolve` too); in what the
 caller sends, a filter on it dropped (`not_readable`), an order or a fold refused, a form sending
 an unreadable field or changing an unwritable one `PermissionDenied`. The code's own reads and
-the framework's conditions (a key, a rule) read every field. The system passes both. A Query
+the framework's conditions (a key, a rule) read every field. The system passes both. A use case
+that reads beyond its caller: `record_rule(Member, cond, granted_by=P.PAYMENTS,
+within=(CommandGenerateDues,))` — the rule exists only while that use case (Command or handler)
+or one it calls runs; never `as_system` around the read for that. A Query
 cached by `QueryCaching` is partitioned by the caller the rules were computed for (a digest of the
 verified identity and its acting tenant): nothing to declare, no `vary_by="user_id"`.
 `describe()` lists them; `verify()` names a rule over a missing field, a `*_when` hint over a
