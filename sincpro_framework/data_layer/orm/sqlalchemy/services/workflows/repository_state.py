@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from sincpro_framework.data_layer import exceptions
+from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import REPOSITORY
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Transaction
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import in_play
@@ -76,6 +77,19 @@ class RepositoryState(IRepository):
     def _keeps(self, kind: type) -> bool:
         """An event is held only when its class has an event table; every other kind is."""
         return not issubclass(kind, DomainEvent) or is_mapped_event(kind)
+
+    def _check_model_scope(self) -> None:
+        active = in_play(self.database)
+        if active is None or self._bound is not active.session:
+            raise exceptions.ProgrammingError(
+                "model repository access needs a live SQL unit of work in this execution"
+            )
+        relations = active.session.info[REPOSITORY]
+        if self._scope != relations._scope or self._guard is not relations._guard:
+            raise exceptions.ProgrammingError(
+                "model repository access and lazy relations must use the same SQL scope; "
+                "open context() on the scoped repository before activating model access"
+            )
 
     @property
     def _bound(self) -> Session | None:

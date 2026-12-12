@@ -349,10 +349,8 @@ class Entity:
             note.record(NoteArchived(reason="stale"))
             →  the event carries this entity's type and id
 
-        Publishing is somebody else's job: the Feature that saved the change pulls what was
-        recorded and hands it to an event bus, explicitly. These live in memory and die with
-        the object — nothing here stores them. An entity that published directly would
-        announce facts a rollback then undoes.
+        The Feature can pull these events for publication, or the repository can persist
+        and publish them on commit when configured. This method records the event in memory.
 
         Recorded inside an execution, the event is caused by it and joins its flow
         (`causation_id`, `correlation_id`) unless it already says otherwise. It says who the

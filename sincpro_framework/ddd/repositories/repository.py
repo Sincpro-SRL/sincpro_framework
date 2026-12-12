@@ -181,6 +181,9 @@ class IRepository(ReadsAggregates, WritesAggregates):
     """What every store answers, whatever is underneath: the baseline of reading and writing,
     and the hooks around both."""
 
+    def _check_model_scope(self) -> None:
+        """A transactional adapter can require a live unit for model repository access."""
+
     @property
     def capabilities(self) -> StoreCapabilities:
         """What this store's engine honours beyond the baseline — nothing, unless the store

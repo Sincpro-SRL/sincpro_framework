@@ -48,6 +48,7 @@ from typing import Any, Self, overload
 
 from sincpro_framework.common.reads import note_read
 from sincpro_framework.common.units import units_in_play
+from sincpro_framework.common.units.in_play import execution_owner
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.repositories.memory_unit import (
     Key,
@@ -490,12 +491,17 @@ class MemoryRepository(
         return self
 
     def _unit_in_play(self) -> MemoryUnit | None:
-        """The block this thread opened and that has not ended — a thread handed the context
-        runs outside it, in a block of its own, as a thread on the engine does."""
+        """The block this execution opened and that has not ended."""
         unit = self._units.get()
-        if unit is None or unit.ended or unit.thread != threading.get_ident():
+        if unit is None or unit.ended or unit.owner != execution_owner():
             return None
         return unit
+
+    def _check_model_scope(self) -> None:
+        if self._unit_in_play() is None:
+            raise exceptions.ProgrammingError(
+                "model repository access needs a live memory unit of work in this execution"
+            )
 
     def _touching(self, kind: type, identity: Any) -> Key:
         """A write is about to reach this record: the block in play remembers it as it was and

@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
+from typing import Self
 
 from sqlalchemy import Column, DateTime, ForeignKey, Index, Numeric, Text
 from sqlalchemy.orm import registry
@@ -24,6 +25,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.entity.entity_collection import EntityCollection
 from sincpro_framework.ddd.events import DomainEvent
+from sincpro_framework.ddd.repositories import RepositoryWritable
 
 ZERO = Decimal("0.00")
 
@@ -88,7 +90,7 @@ class Line(Entity):
 
 
 @dataclass
-class Entry(Entity):
+class Entry(RepositoryWritable, Entity):
     journal_id: str
     reference: str
     posted_at: datetime
@@ -102,6 +104,15 @@ class Entry(Entity):
         return sum((line.debit for line in self.lines), ZERO) == sum(
             (line.credit for line in self.lines), ZERO
         )
+
+    @classmethod
+    def post_by_id(cls, entry_id: str) -> Self:
+        """Selects the entry and applies the same rule as posting an already loaded entry."""
+        entry = cls.get(entry_id)
+        if entry is None:
+            raise exceptions.ProgrammingError(f"no entry {entry_id}")
+        entry.post()
+        return entry
 
     def post(self) -> None:
         """The rule the whole suite hangs on: once, balanced, and said aloud.

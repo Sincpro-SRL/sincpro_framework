@@ -18,6 +18,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
     entity_table,
 )
 from sincpro_framework.ddd.entity import ArchivableMixin, Entity
+from sincpro_framework.ddd.repositories import RepositoryWritable
 
 
 @dataclass
@@ -26,7 +27,7 @@ class Owner(ArchivableMixin, Entity):
 
 
 @dataclass
-class Account(Entity):
+class Account(RepositoryWritable, Entity):
     owner_id: str = ""
     balance: int = 0
     reference: str | None = None

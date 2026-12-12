@@ -1,21 +1,31 @@
 """Which units of work are in play, whatever store opened them: a `ContextVar` each store's
 `context()` adds its unit to for the block, and `in_a_unit_of_work()` that asks it.
 
-Context: a unit belongs to the thread that opened it and ends with its block. A thread handed a
-copy of the context (`ContextExecutor`, `ContextThread`, `in_context`) is outside it, and so is a
-task that runs after the block ended — the same two rules every store follows to join a unit.
+A unit belongs to the thread and asyncio task that opened it, and ends with its block.
+A copy of the context can carry the unit without giving its new execution ownership.
 """
 
-import threading
+from asyncio import Task, current_task
 from contextvars import ContextVar
-from typing import Protocol
+from threading import Thread, current_thread
+from typing import Any, Protocol
+
+type ExecutionOwner = tuple[Thread, Task[Any] | None]
+
+
+def execution_owner() -> ExecutionOwner:
+    try:
+        task = current_task()
+    except RuntimeError:  # synchronous execution with no running event loop
+        task = None
+    return current_thread(), task
 
 
 class UnitInPlay(Protocol):
-    """What a store's unit of work says of itself: the thread that opened it and whether its
+    """What a store's unit of work says of itself: the execution that opened it and whether its
     block ended."""
 
-    thread: int
+    owner: ExecutionOwner
     ended: bool
 
 
@@ -26,10 +36,13 @@ units_in_play: ContextVar[tuple[UnitInPlay, ...]] = ContextVar(
 
 
 def in_a_unit_of_work() -> bool:
-    """Whether this thread runs inside a unit of work of any store whose block has not ended.
+    """Whether this execution runs inside a unit of work whose block has not ended.
 
     in_a_unit_of_work()                                   ->  False
     with repository.context(): in_a_unit_of_work()        ->  True
     """
-    thread = threading.get_ident()
-    return any(unit.thread == thread and not unit.ended for unit in units_in_play.get())
+    units = units_in_play.get()
+    if not units:
+        return False
+    owner = execution_owner()
+    return any(unit.owner == owner and not unit.ended for unit in units)

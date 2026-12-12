@@ -27,6 +27,8 @@ from sincpro_framework.ddd import (
     DomainEvent,
     Entity,
     EventSourcedMixin,
+    ModelRepositories,
+    RepositoryWritable,
     exceptions,
 )
 from sincpro_framework.ddd.criteria import (
@@ -66,7 +68,7 @@ class Deposited(LedgerEvent):
 
 
 @dataclass
-class Bill(Entity):
+class Bill(RepositoryWritable, Entity):
     total: int = 0
 
     def pay(self, amount: int) -> None:
@@ -249,6 +251,32 @@ def test_what_a_write_recorded_goes_out_after_the_commit_and_its_row_says_when(e
     assert [getattr(one, "amount") for one in broker.sent] == [30]
     [paid] = repository.fetch_all(Paid).items
     assert paid.delivered_at is not None and paid.delivery_attempts == 1
+
+
+def test_model_save_publishes_after_commit_and_drops_rolled_back_events(engine_url):
+    broker = Broker()
+    repository = Repository(fresh(engine_url, kept.metadata), publish_on_commit=broker)
+    models = ModelRepositories().register(Bill)
+
+    rolled_back = Bill(total=100)
+    with pytest.raises(ValueError, match="undo"):
+        with repository.context() as unit, models.activate(unit):
+            rolled_back.pay(30)
+            rolled_back.save()
+            assert broker.sent == []
+            raise ValueError("undo")
+    assert broker.sent == []
+    assert repository.get(Bill, rolled_back.id) is None
+    assert repository.count(Paid).value == 0
+
+    with repository.context() as unit, models.activate(unit):
+        bill = Bill(total=100)
+        bill.pay(25)
+        bill.save()
+        assert broker.sent == []
+    [sent] = broker.sent
+    assert isinstance(sent, Paid) and sent.amount == 25
+    assert repository.count(Paid).value == 1
 
 
 def test_a_row_says_why_its_event_did_not_go_out(engine_url):
