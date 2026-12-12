@@ -29,11 +29,14 @@ import threading
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from sincpro_framework.common.units.in_play import ExecutionOwner, execution_owner
+from sincpro_framework.common.units.unit_of_work import ExecutionOwner, execution_owner
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.sincpro_logger import logger
+
+if TYPE_CHECKING:
+    from sincpro_framework.ddd.repositories.repository import IRepository
 
 ABSENT = object()
 """What a record was before the block when the block added it."""
@@ -45,10 +48,11 @@ type Key = tuple[type, Any]
 
 
 @dataclass
-class MemoryUnit:
+class MemoryUnitOfWork:
     """One block of `context()`: the records as they were before it, the ones it saved, the rows it
     holds and what waits for its end."""
 
+    repository: "IRepository"
     owner: ExecutionOwner = field(default_factory=execution_owner)
     ended: bool = False
     """Whether the block ended — a copy of the context may still carry it."""
@@ -119,10 +123,12 @@ class RowLocks:
 
     def __init__(self) -> None:
         """No row held; one condition wakes every waiter when any row is let go of."""
-        self._held: dict[Key, MemoryUnit] = {}
+        self._held: dict[Key, MemoryUnitOfWork] = {}
         self._changed = threading.Condition()
 
-    def claim(self, unit: MemoryUnit, key: Key, skip_locked: bool, nowait: bool) -> bool:
+    def claim(
+        self, unit: MemoryUnitOfWork, key: Key, skip_locked: bool, nowait: bool
+    ) -> bool:
         """Whether `unit` holds the row now: it waits for another block's, unless told to pass
         over it (`False`) or to refuse at once.
 
@@ -153,7 +159,7 @@ class RowLocks:
             unit.claimed.add(key)
             return True
 
-    def release(self, unit: MemoryUnit) -> None:
+    def release(self, unit: MemoryUnitOfWork) -> None:
         """Every row `unit` holds let go, and every block waiting on one woken to try again —
         what the end of a transaction does to its row locks, commit or rollback alike.
 

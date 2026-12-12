@@ -32,7 +32,9 @@ from sqlalchemy.orm import Session
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import in_play
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_context import (
+    current_sqlalchemy_unit_of_work,
+)
 from sincpro_framework.ddd.repositories.numbering import INumbering, refuse_no_count
 from sincpro_framework.ddd.repositories.repository import refuse_writing_in_preview
 from sincpro_framework.sincpro_logger import logger
@@ -61,7 +63,7 @@ class DatabaseNumbering(INumbering):
     def _session(self) -> Generator[Session]:
         """The unit of work in play — the numbers commit with what carries them — or, outside
         one, a transaction of their own, said in the log: a failure after it leaves a gap."""
-        unit = in_play(self.database)
+        unit = current_sqlalchemy_unit_of_work(self.database)
         if unit is not None:
             if unit.transaction.read_only:
                 raise exceptions.ProgrammingError(

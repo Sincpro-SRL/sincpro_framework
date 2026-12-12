@@ -445,15 +445,15 @@ WRITERS: dict[str, Callable[..., Iterator[bytes]]] = {
 }
 
 
-def _unit_in_play(database: Any) -> bool:
+def _database_has_active_unit_of_work(database: Any) -> bool:
     """Whether a unit of work is already open on `database` in this context."""
     if database is None:
         return False
-    from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import (
-        in_play,
+    from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_context import (
+        current_sqlalchemy_unit_of_work,
     )
 
-    return in_play(database) is not None
+    return current_sqlalchemy_unit_of_work(database) is not None
 
 
 def _snapshot(repository: Any) -> AbstractContextManager[Any]:
@@ -465,7 +465,11 @@ def _snapshot(repository: Any) -> AbstractContextManager[Any]:
         return nullcontext(repository)
     accepted = inspect.signature(context).parameters
     database = getattr(repository, "database", None)
-    if "isolation" in accepted and "read_only" in accepted and not _unit_in_play(database):
+    if (
+        "isolation" in accepted
+        and "read_only" in accepted
+        and not _database_has_active_unit_of_work(database)
+    ):
         from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Isolation
 
         return context(isolation=Isolation.REPEATABLE_READ, read_only=True)

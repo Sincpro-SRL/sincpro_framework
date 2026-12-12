@@ -24,7 +24,7 @@ from sincpro_framework.bus_pipeline.interceptors.interceptor import (
 from sincpro_framework.bus_pipeline.outcomes.outcomes import Outcomes
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.common.naming import registered_name
-from sincpro_framework.common.units.model_repository import model_repository_scope
+from sincpro_framework.common.units.model_repository import bind_model_repository
 from sincpro_framework.context import ContextLevel, ContextProvider, context_executions
 from sincpro_framework.observability import Observability
 from sincpro_framework.sincpro_abstractions import (
@@ -72,7 +72,7 @@ class FeatureBus(Bus):
         new_execution_id: Optional[Callable[[], str]] = None,
         log_after_execution: bool = True,
         repository: "IRepository | None" = None,
-        repository_models: frozenset[type] = frozenset(),
+        active_record_model: type | None = None,
     ):
         """Every collaborator optional, so a test builds one bare; the container hands in the
         ones the whole `UseFramework` shares — its observability, incomes, outcomes, context
@@ -109,7 +109,7 @@ class FeatureBus(Bus):
         )
         self.log_after_execution = log_after_execution
         self.repository = repository
-        self.repository_models = repository_models
+        self.active_record_model = active_record_model
 
     def register_feature(self, dto: Type[DataTransferObject], feature: Feature) -> bool:
         """Register the feature that answers `dto` — one per DTO type; a second is
@@ -159,7 +159,7 @@ class FeatureBus(Bus):
         if feature is None:
             raise exceptions.UnknownDTOToExecute(f"{dto_name} is not registered as a feature")
         with (
-            model_repository_scope(self.repository, models=self.repository_models),
+            bind_model_repository(self.repository, self.active_record_model),
             context_executions.opened(
                 dto,
                 self.observability.bus_name,
@@ -235,7 +235,7 @@ class ApplicationServiceBus(Bus):
         new_execution_id: Optional[Callable[[], str]] = None,
         log_after_execution: bool = True,
         repository: "IRepository | None" = None,
-        repository_models: frozenset[type] = frozenset(),
+        active_record_model: type | None = None,
     ):
         """As `FeatureBus.__init__` — the same shared collaborators, so a feature and the
         application service that runs it report to the same places.
@@ -270,7 +270,7 @@ class ApplicationServiceBus(Bus):
         )
         self.log_after_execution = log_after_execution
         self.repository = repository
-        self.repository_models = repository_models
+        self.active_record_model = active_record_model
 
     def register_app_service(
         self, dto: Type[DataTransferObject], app_service: ApplicationService
@@ -319,7 +319,7 @@ class ApplicationServiceBus(Bus):
                 f"{dto_name} is not registered as an application service"
             )
         with (
-            model_repository_scope(self.repository, models=self.repository_models),
+            bind_model_repository(self.repository, self.active_record_model),
             context_executions.opened(
                 dto,
                 self.observability.bus_name,

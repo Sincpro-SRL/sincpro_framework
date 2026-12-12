@@ -1,9 +1,9 @@
 """Optional model methods backed by the common repository of the current operation."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Self
 
-from sincpro_framework.common.units.model_repository import active_model_repository
+from sincpro_framework.common.units.model_repository import repository_for_model
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import Bucket, Criteria
 from sincpro_framework.ddd.entity.entity_collection import Count, EntityCollection
@@ -15,13 +15,13 @@ if TYPE_CHECKING:
 
 class _RepositoryDescriptor:
     def __get__(self, instance: object, owner: type) -> "IRepository":
-        repository = active_model_repository(owner)
+        repository = repository_for_model(owner)
         if repository is None:
             raise exceptions.ProgrammingError(
                 f"{owner.__name__}.repository needs an active repository context "
                 "that provisions this model"
             )
-        repository._check_model_scope()
+        repository._validate_model_repository()
         return repository
 
 
@@ -74,7 +74,9 @@ class RepositoryReadable:
         return repository
 
     @classmethod
-    def measures(cls, criteria: Criteria | None = None, **measures: Any) -> dict[str, Any]:
+    def measures(
+        cls, measures: Mapping[str, Any], criteria: Criteria | None = None
+    ) -> dict[str, Any]:
         return cls._analytics().measures(cls, criteria, **measures)
 
     @classmethod

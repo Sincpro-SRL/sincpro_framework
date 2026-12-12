@@ -25,7 +25,7 @@ To exercise that race against this double, hold copies:
     repository.save(first)        # version moves
     repository.save(second)       # StaleAggregate, the same as the engine
 
-It has the database's unit of work (`memory_unit.py`): `context()` commits or puts everything
+It has the database's unit-of-work contract: `context()` commits or puts everything
 back, a change never saved is put back, `for_update` holds a row until the block ends, and
 `after_commit` waits for it — so a Feature that writes in a unit of work is tested here as it runs
 there. Outside `context()` every call stands on its own, as it does on the engine.
@@ -39,7 +39,6 @@ import itertools
 import threading
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from contextvars import ContextVar
 from copy import copy
 from datetime import tzinfo
 from decimal import Decimal
@@ -47,13 +46,11 @@ from functools import partial
 from typing import Any, Self, overload
 
 from sincpro_framework.common.reads import note_read
-from sincpro_framework.common.units import units_in_play
-from sincpro_framework.common.units.in_play import execution_owner
-from sincpro_framework.common.units.model_repository import model_repository_scope
+from sincpro_framework.common.units import current_units_of_work, track_unit_of_work
 from sincpro_framework.data_layer import exceptions
-from sincpro_framework.data_layer.repositories.memory_unit import (
+from sincpro_framework.data_layer.repositories.memory_unit_of_work import (
     Key,
-    MemoryUnit,
+    MemoryUnitOfWork,
     RowLocks,
     ran,
     restored,
@@ -476,9 +473,6 @@ class MemoryRepository(
         """The sequence number of each record's last write — how a block that only read a record
         knows another wrote it since."""
         self._writes = itertools.count(1)
-        self._units: ContextVar[MemoryUnit | None] = ContextVar(
-            f"memory_unit_{id(self)}", default=None
-        )
         self._row_locks = RowLocks()
         # A write by criteria matches and changes under it — one statement, atomic as the
         # engine's UPDATE: two threads taking stock never both see the last unit.
@@ -491,19 +485,19 @@ class MemoryRepository(
             self._stored.setdefault(type(record), {})[identity_of(record)] = record
         return self
 
-    def _unit_in_play(self) -> MemoryUnit | None:
+    def _current_unit_of_work(self) -> MemoryUnitOfWork | None:
         """The block this execution opened and that has not ended."""
-        unit = self._units.get()
-        if unit is None or unit.ended or unit.owner != execution_owner():
-            return None
-        return unit
+        for unit_of_work in current_units_of_work():
+            if isinstance(unit_of_work, MemoryUnitOfWork) and unit_of_work.repository is self:
+                return unit_of_work
+        return None
 
     def _touching(self, kind: type, identity: Any) -> Key:
         """A write is about to reach this record: the block in play remembers it as it was and
         marks it saved. Answers its key — once written, the write sets the key's next sequence
         number in `_last_write`."""
         key = (kind, identity)
-        unit = self._unit_in_play()
+        unit = self._current_unit_of_work()
         if unit is not None:
             last_write = self._last_write.get(key, 0)
             unit.remember(key, self._stored.get(kind, {}).get(identity), last_write)
@@ -513,7 +507,7 @@ class MemoryRepository(
     def _read(self, record: Any) -> Any:
         """A record handed to the block in play is remembered as it was first, so what the block
         changes on it can be put back."""
-        unit = self._unit_in_play()
+        unit = self._current_unit_of_work()
         if unit is not None and record is not None and not isinstance(record, DomainEvent):
             key = (type(record), identity_of(record))
             last_write = self._last_write.get(key, 0)
@@ -528,7 +522,7 @@ class MemoryRepository(
         `skip_locked`. Outside a unit of work a claim is refused: nothing would hold it."""
         if not (for_update or skip_locked or nowait):
             return records
-        unit = self._unit_in_play()
+        unit = self._current_unit_of_work()
         if unit is None:
             refuse_locking(True)
             return records
@@ -569,8 +563,8 @@ class MemoryRepository(
                 unit.get(Invoice, "F-1").total = 1                     never saved
             repository.get(Invoice, "F-1").total   ->  900, put back and named in the log
 
-        1. A unit already in play in this context: the block joins it, nothing more.
-        2. A new unit, set as the one in play — here and for any store (`units_in_play`).
+        1. Join the repository's current unit of work if one is open.
+        2. Otherwise, track a new unit of work for this repository and model access.
         3. The block raises — or what it wrote points at something out of reach of its data
            filters, judged now as a deferred foreign key is —: every record it touched put back
            as it was, its row locks released, the unit let go of, its `after_rollback`
@@ -578,29 +572,22 @@ class MemoryRepository(
         4. The block ends: each record read but never saved put back, and logged.
         Final: its row locks released, the unit let go of, its `after_commit` callbacks run.
         """
-        if self._unit_in_play() is not None:
-            with model_repository_scope(self, unit=True):
-                yield self
+        if self._current_unit_of_work() is not None:
+            yield self
             return
-        unit = MemoryUnit()
-        token = self._units.set(unit)
-        in_any_store = units_in_play.set((*units_in_play.get(), unit))
+        unit = MemoryUnitOfWork(self)
         try:
-            with model_repository_scope(self, unit=True):
+            with track_unit_of_work(unit):
                 yield self
-            DataFilters.refuse_out_of_reach(unit.references, self._found)
+                DataFilters.refuse_out_of_reach(unit.references, self._found)
         except BaseException:
-            unit.ended = True
             for key, before in unit.before.items():
                 if key in unit.saved or not unit.moved_on(key, self._last_write):
                     restored(self._stored, key, before)
                     self._last_write[key] = unit.last_write[key]
             self._row_locks.release(unit)
-            units_in_play.reset(in_any_store)
-            self._units.reset(token)
             ran(unit.after_rollback, "after_rollback")
             raise
-        unit.ended = True
         unsaved = [
             key
             for key in unit.before
@@ -614,8 +601,6 @@ class MemoryRepository(
                 + ", ".join(f"{kind.__name__} {identity}" for kind, identity in unsaved)
             )
         self._row_locks.release(unit)
-        units_in_play.reset(in_any_store)
-        self._units.reset(token)
         ran(unit.after_commit, "after_commit")
 
     def _registered(self, moment: str) -> list[Callable[[], Any]]:
@@ -626,7 +611,7 @@ class MemoryRepository(
         mistake in the caller, refused as a `ProgrammingError` rather than run at once
         silently.
         """
-        unit = self._unit_in_play()
+        unit = self._current_unit_of_work()
         if unit is None:
             raise exceptions.ProgrammingError(
                 f"{moment} belongs to a unit of work; outside context() every call commits on "
@@ -1502,7 +1487,7 @@ class MemoryRepository(
             return batch | self._found(aggregate, criteria, ids)
 
         pending = self.filters.references_of([(one, changed(one)) for one in records])
-        unit = self._unit_in_play()
+        unit = self._current_unit_of_work()
         if unit is not None:
             unit.references.extend(pending)
         elif pending:

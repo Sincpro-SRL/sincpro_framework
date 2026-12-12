@@ -49,7 +49,7 @@ class FeatureBus(Bus):
         new_execution_id: Callable[[], str] | None = ...,
         log_after_execution: bool = ...,
         repository: IRepository | None = ...,
-        repository_models: frozenset[type] = ...,
+        active_record_model: type | None = ...,
     ) -> None: ...
     def register_feature(self, dto: Type[DataTransferObject], feature: Feature) -> bool:
         """Register a feature handler for a specific DTO type."""
@@ -107,7 +107,7 @@ class ApplicationServiceBus(Bus):
         new_execution_id: Callable[[], str] | None = ...,
         log_after_execution: bool = ...,
         repository: IRepository | None = ...,
-        repository_models: frozenset[type] = ...,
+        active_record_model: type | None = ...,
     ) -> None: ...
     def register_app_service(
         self, dto: Type[DataTransferObject], app_service: ApplicationService

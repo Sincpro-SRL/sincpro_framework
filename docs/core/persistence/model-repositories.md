@@ -29,7 +29,7 @@ from .orm_active_record import ActiveRecordMixin
 
 def register_dependencies(bus, repository):
     bus.add_dependency("repository", repository)
-    bus.configure_model_repository(ActiveRecordMixin)
+    bus.configure_active_record_model(ActiveRecordMixin)
 ```
 
 Projects that enforce layer imports can allow their domain models to import this single
@@ -86,12 +86,12 @@ work with the authorized repository. The model then uses that unit.
 
 `Model.repository` returns the common repository itself. Use it for operations outside the
 model's convenience methods. For example, `Reservation.group_by(["confirmed"])` and
-`Reservation.measures(total=("count", "id"))` use the same aggregation implementation as
+`Reservation.measures({"total": ("count", "id")})` use the same aggregation implementation as
 the corresponding repository calls. Stores opt in to analytics through `Analyzes`. A store
 without that capability raises a configuration error on a model analytics call.
 
 For a custom repository adapter,
-`model_repository_scope(repository)` in `sincpro_framework.common.units.model_repository`
+`bind_model_repository(repository, ActiveRecordMixin)` in `sincpro_framework.common.units.model_repository`
 binds the same repository contract around the adapter's operation. The adapter defines its own
 authorization and transaction guarantees.
 
@@ -112,8 +112,7 @@ Open the unit on the repository authorized for the operation. In SQL, model quer
 relationships use the same policy and identity map. A change of access policy needs its own
 unit. A nested handler using the same common repository keeps the authorized unit. A handler
 of another bus uses its own repository and restores the outer binding when it returns.
-An asyncio task or thread
-opens a unit of its own. Keep a borrowed repository view and any deferred relationships
+An asyncio task or thread opens a unit of its own. Keep a borrowed repository view and any deferred relationships
 inside the operation.
 
 A model can use another aggregate of the same bounded context when its rule needs it.
@@ -124,9 +123,7 @@ date in the method or policy. Record business events with `Entity.record()`. The
 owns bus dispatch, subscribers and response DTOs. Configured `PublishOnCommit` follows the same
 path for instance and repository saves.
 
-Use `AggregateRepository[T]` for named queries that are shared across multiple rules. A
-concrete repository expressed through `Criteria` and `IRepository` can live in the domain.
-SQL statements, HTTP calls and external mappings belong in their adapters.
+Keep SQL statements, HTTP calls and external mappings in their adapters.
 
 ## Adoption criteria
 

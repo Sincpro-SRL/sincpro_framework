@@ -201,8 +201,7 @@ class UseFramework(
         # Registry for dynamic dep injection
         self.dynamic_dep_registry: Dict[str, Any] = dict()
         self._deps_locator = DependencyLocator(self.dynamic_dep_registry)
-        self._repository_models: frozenset[type] = frozenset()
-        self._model_repository_dependency = "repository"
+        self._active_record_model: type | None = None
 
         self._init_error_handlers()
         self._init_interceptors()
@@ -436,21 +435,21 @@ class UseFramework(
 
         Context: the buses are created when `framework_bus()` is first called, after this."""
         repository = None
-        if self._repository_models:
+        if self._active_record_model is not None:
             from sincpro_framework.ddd.repositories.repository import IRepository
 
-            repository = self.dynamic_dep_registry.get(self._model_repository_dependency)
+            repository = self.dynamic_dep_registry.get("repository")
             if not isinstance(repository, IRepository):
                 raise exceptions.ProgrammingError(
                     f"{self.name} must register an IRepository under "
-                    f"{self._model_repository_dependency!r} to provision its models"
+                    "'repository' to configure Active Record"
                 )
         context = {
             "context_owner": self,
             "context_providers": self._context_providers,
             "new_execution_id": self._execution_ids,
             "repository": repository,
-            "repository_models": self._repository_models,
+            "active_record_model": self._active_record_model,
         }
         self._sp_container.feature_bus.add_kwargs(
             log_after_execution=self.log_after_execution and self.log_features, **context
@@ -578,20 +577,19 @@ class UseFramework(
                 lambda bus: bus.add_dependency(name, dep, replaces), f"dependency {name}"
             )
 
-    def configure_model_repository(
-        self, *models: type, dependency: str = "repository"
-    ) -> None:
-        """Provision repository-enabled models and their subclasses from one dependency."""
+    def configure_active_record_model(self, model: type) -> None:
+        """Use the context's repository for this model and its subclasses."""
         from sincpro_framework.ddd.repositories.model_access import RepositoryReadable
 
-        with self._build_lock:
-            self._repository_models = frozenset(
-                model for model in models if issubclass(model, RepositoryReadable)
+        if not issubclass(model, RepositoryReadable):
+            raise exceptions.ProgrammingError(
+                f"{model.__name__} must inherit a repository mixin to use Active Record"
             )
-            self._model_repository_dependency = dependency
+        with self._build_lock:
+            self._active_record_model = model
             self._registered(
-                lambda bus: bus.configure_model_repository(*models, dependency=dependency),
-                "model repository",
+                lambda bus: bus.configure_active_record_model(model),
+                "Active Record model",
             )
 
     @property

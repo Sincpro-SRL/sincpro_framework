@@ -7,7 +7,7 @@ import pytest
 from dependency_injector import containers, providers
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.common.units.model_repository import model_repository_scope
+from sincpro_framework.common.units.model_repository import bind_model_repository
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -180,16 +180,16 @@ class Balances(DataTransferObject):
     total: int
 
 
-def balances_bus(name, repository=None, models=(Account,)):
+def balances_bus(name, repository=None, model: type = Account):
     framework = UseFramework(name, log_after_execution=False)
     if repository is not None:
         framework.add_dependency("repository", repository)
-        framework.configure_model_repository(*models)
+        framework.configure_active_record_model(model)
 
     @framework.feature(ReadBalances)
     class Read(Feature):
         def execute(self, dto: ReadBalances) -> Balances:
-            return Balances(total=Account.measures(total=("sum", "balance"))["total"])
+            return Balances(total=Account.measures({"total": ("sum", "balance")})["total"])
 
     return framework
 
@@ -199,10 +199,10 @@ def test_bus_uses_its_injected_repository_and_keeps_the_authorized_unit(engine_u
     store = Repository(fresh(engine_url, bank.metadata))
     store.save([Owner(id="ana", name="Ana"), Owner(id="bea", name="Bea")])
     store.save([Account(owner_id="ana", balance=10), Account(owner_id="bea", balance=30)])
-    bus = balances_bus("bank_balances", store, models=(BankModel,))
+    bus = balances_bus("bank_balances", store, model=BankModel)
     other = balances_bus("other_balances", MemoryRepository(Account(balance=7)))
     without_repository = balances_bus("no_repository")
-    without_account = balances_bus("owner_repository", store, models=(Owner,))
+    without_account = balances_bus("owner_repository", store, model=Owner)
     assert bus(ReadBalances(), Balances).total == 40
 
     scoped = store.narrowed(Criteria(selection=Condition(field="owner_id", value="ana")))
@@ -223,14 +223,14 @@ def test_bus_uses_its_injected_repository_and_keeps_the_authorized_unit(engine_u
 
 def test_configured_models_require_an_injected_repository_at_build():
     bus = UseFramework("missing_store", log_after_execution=False)
-    bus.configure_model_repository(Account)
+    bus.configure_active_record_model(Account)
     with pytest.raises(ProgrammingError, match="register an IRepository"):
         bus.build_root_bus()
 
 
 def test_model_analytics_requires_the_stores_optional_capability():
     repository = Mock(spec=IRepository)
-    with model_repository_scope(repository):
+    with bind_model_repository(repository, Account):
         with pytest.raises(ProgrammingError, match="does not support analytics"):
             Account.group_by(["owner_id"])
         repository.search.assert_not_called()
