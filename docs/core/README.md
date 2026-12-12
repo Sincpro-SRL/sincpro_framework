@@ -84,7 +84,7 @@ flowchart LR
 
 | Page | Read it when |
 |---|---|
-| [Application architecture](application-architecture.md) | You design a service and need to place rules, adapters, processes and databases. |
+| [Application architecture](application-architecture.md) | You design or review a service: its layers, dependency direction, bounded-context boundaries, file layout, processes and databases. |
 | [Domain model](domain.md) | A rule must hold however the operation is invoked. |
 | [Language and messages](language.md) | Text, locale or a language-dependent value is involved. |
 | [Money and currency](money.md) | An amount is split, rounded or converted. |
