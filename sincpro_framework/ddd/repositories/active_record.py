@@ -1,4 +1,5 @@
-"""Optional model methods backed by the bounded context’s repository."""
+"""An aggregate that finds its own records through its bounded context's repository — opt-in,
+over the same Data Mapper and Unit of Work (docs/core/persistence/active-record.md)."""
 
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
@@ -11,26 +12,65 @@ from sincpro_framework.ddd.repositories.capabilities import Analyzes, Transacts
 from sincpro_framework.ddd.repositories.repository import IRepository
 
 
-class ActiveRecordMixin:
-    """Use the repository assigned to the bounded context's Active Record mixin."""
+class _BoundRepository:
+    """`Model.repository`: the repository the model's mixin was bound to, or a refusal that says
+    how to bind it — never an `AttributeError` far from the cause."""
 
-    repository: ClassVar[IRepository]
+    def __get__(self, instance: object, owner: type) -> IRepository:
+        bound: IRepository | None = getattr(owner, "_bound_repository", None)
+        if bound is None:
+            raise exceptions.ProgrammingError(
+                f"{owner.__name__} has no repository: its bounded context binds its mixin with "
+                "bus.configure_active_record_model(Mixin, repository) where it registers its "
+                "dependencies"
+            )
+        return bound
+
+
+class ActiveRecordMixin:
+    """The models of one bounded context, finding and saving their records through the repository
+    its Features use. A context subclasses it once and binds it
+    (`bus.configure_active_record_model`); its models inherit that subclass.
+
+        Due.pending_of(member)   ->  Due.fetch_all(...)  ->  repository.fetch_all(Due, ...)
+
+    Context: a selection that is part of an aggregate's language was written again in every
+    Feature that needed it, and the aggregate thinned out. Calling the context's own repository
+    keeps mapping, sessions, hooks and the call's access rules where they are.
+    """
+
+    repository = _BoundRepository()
+    _bound_repository: ClassVar[IRepository | None] = None
 
     @classmethod
     def _bind_repository(cls, repository: IRepository) -> None:
+        """Binds this mixin, and every model that inherits it, to `repository` — once: another
+        repository for the same mixin is refused, because a model reads one context's records.
+        """
         if not isinstance(repository, IRepository):
             raise exceptions.ProgrammingError(
                 f"{cls.__name__} requires a repository that implements IRepository"
             )
-        configured = vars(cls).get("repository")
-        if configured is not None and configured is not repository:
+        bound = vars(cls).get("_bound_repository")
+        if bound is not None and bound is not repository:
             raise exceptions.ProgrammingError(
                 f"{cls.__name__} already has a repository; use a mixin per bounded context"
             )
-        cls.repository = repository
+        cls._bound_repository = repository
 
     @classmethod
-    def context(cls) -> AbstractContextManager[IRepository]:
+    def repository_session(cls) -> AbstractContextManager[IRepository]:
+        """The repository's unit of work, for a model method that groups its own writes; it
+        joins the one in play.
+
+            with Due.repository_session():
+                ...                     several saves: all or none
+
+        Context: a model call opens and closes its own session, so reading one needs nothing
+        around it; composing several operations is the application's
+        (`self.repository.context()` in a Feature). Named for what it opens — a session of the
+        repository — where `context` said nothing.
+        """
         repository = cls.repository
         if isinstance(repository, Transacts):
             return repository.context()

@@ -20,7 +20,7 @@ class Balance(DataTransferObject):
 
 @pytest.fixture(params=["memory", "sql"])
 def ledger(request, engine_url, monkeypatch):
-    monkeypatch.setattr(BankModel, "repository", None, raising=False)
+    monkeypatch.setattr(BankModel, "_bound_repository", None, raising=False)
     if request.param == "memory":
         repository = MemoryRepository()
     else:
@@ -65,8 +65,8 @@ def test_nested_model_contexts_share_the_repository_transaction(ledger):
     account = Account(owner_id="ana", balance=20)
 
     with pytest.raises(ValueError, match="rollback"):
-        with Account.context():
-            with Owner.context():
+        with Account.repository_session():
+            with Owner.repository_session():
                 account.save()
             assert Account.get(account.id) is not None
             raise ValueError("rollback")
@@ -86,3 +86,16 @@ def test_model_binding_rejects_reassignment():
     with pytest.raises(ProgrammingError, match="already has a repository"):
         other.configure_active_record_model(PaymentsModel, MemoryRepository())
     assert PaymentsModel.repository is repository
+
+
+def test_an_unbound_model_says_how_to_bind_it():
+    class LooseModel(ActiveRecordMixin):
+        pass
+
+    class Orphan(LooseModel):
+        pass
+
+    with pytest.raises(ProgrammingError, match="configure_active_record_model"):
+        Orphan.get("x")
+    with pytest.raises(ProgrammingError, match="Orphan has no repository"):
+        _ = Orphan.repository

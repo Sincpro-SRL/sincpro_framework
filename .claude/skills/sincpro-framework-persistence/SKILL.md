@@ -18,7 +18,9 @@ This skill stands alone. The framework repo also has a longer, test-backed walkt
 - **Problem it solves:** one way to persist an aggregate — a plain dataclass with its rules — in a
   database, with a version check against lost updates, a unit of work for atomic writes, batched
   relations (no hidden N+1) and per-aggregate rules (hooks) that run on every write path.
-- **It is not** an Active Record (the class never knows its table), not a generic CRUD layer
+- **It is not** an Active Record by default (the class never knows its table) — a context may opt
+  in to `ActiveRecordMixin` so an aggregate selects its own records through the same repository
+  (`docs/core/persistence/active-record.md`) —, not a generic CRUD layer
   (writes take the aggregate; the bulk doors `update_all`/`remove_all` are named for what they
   skip), and not a query language for complex reporting — joins and windows go through
   `repository.session` inside `context()`.
