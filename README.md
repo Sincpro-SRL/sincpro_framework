@@ -1,12 +1,45 @@
-# Sincpro Framework
+# 🚀 Sincpro Framework
 
-A Python framework for typed use cases, bounded contexts and composable application services.
+**The application layer for enterprise Python services.** Write a use case once — typed,
+validated, secured, traced and transactional — and serve it to Python, REST, JSON-RPC, gRPC,
+AI agents, queues and schedules without touching it again.
 
-## Quick start
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
+![Version 3.53](https://img.shields.io/badge/version-3.53-informational)
+![License MIT](https://img.shields.io/badge/license-MIT-green)
+![Architecture](https://img.shields.io/badge/architecture-hexagonal%20%C2%B7%20DDD-purple)
 
-Install the package with `pip install sincpro-framework`. A bounded context accepts an input
-DTO and dispatches it to its registered Feature. The same operation can be tested directly or
-published through a gateway.
+Sincpro Framework wraps the application layer of each bounded context behind a single bus. A
+developer sends it a typed `DataTransferObject` (DTO); the bus runs the use case with its
+dependencies, its permissions, its transaction and its telemetry. The same call works from a
+test, from another context in the same process, or from another service across the network —
+the domain keeps its business rules free of infrastructure, and the infrastructure can change
+without rewriting them.
+
+## 💼 Why Sincpro Framework
+
+| You need… | Sincpro gives you… |
+|---|---|
+| **One codebase, every channel** | A use case is published as REST + OpenAPI, JSON-RPC, gRPC, MCP tools for AI agents, a queue consumer or a cron — from the same declaration |
+| **Security an auditor signs off** | Permissions per use case, row and field rules on every read and write, OAuth/JWT/API keys/mTLS, and multi-tenancy (pool, silo or bridge) enforced as a data filter |
+| **Data that scales** | A typed ORM over SQLAlchemy with one query language (`Criteria`), cursor pagination, aggregation, pivots, exports, optimistic locking and an opt-in Active Record |
+| **Production from day one** | OpenTelemetry traces, Sentry/GlitchTip errors and Prometheus metrics with nothing to call; idempotency, rate limits, circuit breakers and leases across replicas |
+| **Growth without rewrites** | Bounded contexts that move to another service without changing their callers, entity extensions across modules, use cases loaded at runtime, migrations on one timeline |
+| **Teams and AI that build it right** | One architecture and vocabulary for every service, typed end to end, and skills that teach coding agents the framework |
+
+**Built for** ERPs and back offices, multi-tenant SaaS, billing and fiscal systems, payment and
+integration platforms — services where correctness, traceability and evolution matter more than
+the first demo.
+
+## ⚡ Quick Start
+
+Install the base package to run the example:
+
+```bash
+pip install sincpro-framework
+```
+
+### 🏁 Quick Example
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, UseFramework
@@ -44,19 +77,1179 @@ result = framework(CommandGreet(name="Alice"), ResponseGreet)
 print(result.message)  # Hello, Alice!
 ```
 
-## Documentation
+That is the whole framework: a use case, its DTO, and a bus that executes it. Observability
+comes with it: log correlation is built in. Optional exporters send spans, errors and metrics
+to the backends configured by the service.
 
-- [Core](docs/core/README.md) covers the domain model, execution, context, errors and persistence.
-- [Application components](docs/application_components/README.md) covers the capabilities a service composes.
-- [Entrypoints](docs/entrypoints/README.md) covers protocol bindings, scheduled work and workers.
+When the same catalog has to be reachable from outside the process, an
+[entrypoint](docs/entrypoints/README.md) publishes it over a protocol without touching
+the use case. That is transport, and it comes later.
 
-See the [documentation home](docs/README.md) to follow an operation through the framework or
-to maintain a specification.
+Now you are ready to explore more complex use cases! 🚀
+
+## 🧰 Everything in the box
+
+Each capability is optional and composes with the rest: adopt the bus today, the ORM tomorrow,
+an entrypoint when the service needs one.
+
+| Area | What you get | Specification |
+|---|---|---|
+| **Use cases** | `Feature` (one use case) and `ApplicationService` (orchestration) on a typed bus; Pydantic DTOs; dependency injection; sync handlers with async callers and free-threading | [Features and ApplicationServices](docs/core/features.md) · [Async callers](docs/core/async.md) |
+| **Execution context** | Correlation, tenant, user and language propagated to every handler, thread and remote call | [Execution context](docs/core/context.md) |
+| **Interceptors** | Code around one or every use case — audit, credit checks, feature flags, retries — and explicit replacement of a core handler | [Interceptors](docs/core/interceptors.md) · [Composition and extension](docs/core/composition.md) |
+| **Failures** | Error handlers per feature, application service and bus; domain, client and programming errors named for who must act | [Failures and error handlers](docs/core/failures.md) |
+| **Domain model** | Entities, value objects, relations, money and currency, tenant-dependent values, a compiled metamodel | [Domain model](docs/core/domain.md) · [Money](docs/core/money.md) |
+| **Persistence** | Repositories over SQLAlchemy or memory, `Criteria`, units of work, locks, hooks, rules, extensions, event sourcing, Active Record | [Persistence](docs/core/persistence/README.md) · [Active Record](docs/core/persistence/active-record.md) |
+| **Records out of the box** | `Get`, `Search`, `LiteralSearch`, `Export`, forms with drafts, command previews, imports — from the model alone | [Record operations](docs/application_components/records.md) · [Drafts](docs/application_components/drafts.md) · [Previews](docs/application_components/dry-run.md) |
+| **Identity and access** | Inbound authentication, an OAuth server, outbound credentials, roles and grants, record and field rules, rules scoped to a use case | [Authentication and authorization](docs/application_components/identity/README.md) · [Row and field rules](docs/core/persistence/access.md) |
+| **Multi-tenancy** | Tenant resolution, memberships, isolation on every read and write, per-tenant settings, numbering, migrations and crons | [Tenancy](docs/application_components/identity/tenancy.md) |
+| **Events** | Domain events recorded with the change, published on commit, delivered in order over Kafka, RabbitMQ, Redis or NATS | [Domain events](docs/application_components/events.md) · [Brokers](docs/application_components/brokers.md) |
+| **Long-running work** | Pipelines of steps with retries and approvals, interactions with versioned state, record conversations, live changes | [Pipelines](docs/application_components/pipelines.md) · [Interactions](docs/application_components/interactions.md) · [Conversations](docs/application_components/conversations.md) |
+| **Reliability** | Query caching with invalidation on commit, idempotency, rate limits, circuit breakers, leases — on memory, Redis/Valkey, Memcached or DynamoDB | [Cache and idempotency](docs/application_components/reliability/cache-idempotency.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md) |
+| **Entrypoints** | FastAPI/Starlette REST, JSON-RPC, gRPC, MCP, queues, crons, workers; published contracts and generated clients | [Entrypoints](docs/entrypoints/README.md) · [Contracts](docs/entrypoints/contracts.md) |
+| **Distribution** | Bounded contexts hosted by other services and called as if local, over gRPC or HTTP | [Remote bounded contexts](docs/entrypoints/remote-contexts.md) |
+| **Operations** | Migrations across contexts and stores, readiness, deployment, verification of a composed service | [Migrations](docs/core/persistence/migrations.md) · [Deploy a service](docs/entrypoints/deployment.md) · [Verify a service](docs/application_components/operate.md) |
+| **Data and files** | Analysis with pandas, polars or DuckDB over Arrow; object storage; AWS adapters | [Read models for analysis](docs/application_components/analytics.md) · [Object storage](docs/application_components/object-storage.md) |
+| **Observability** | Traces, errors and metrics per use case, by default | [Observability](docs/application_components/observability.md) · [Metrics](docs/application_components/metrics.md) |
+| **Settings** | Typed settings per bounded context from YAML and the environment | [Settings](docs/core/settings.md) |
+
+### Compared with wiring it yourself
+
+| Concern | By hand in each service | With Sincpro Framework |
+|---|---|---|
+| A new channel (REST, gRPC, MCP, queue) | A controller per operation, validation and errors again | A gateway publishes the bus; the use case does not change |
+| Permissions and tenant isolation | A check in every handler, a `WHERE` in every query | Declared once; applied to every read, write, export and cache entry |
+| Traces, errors and metrics | Instrumentation per endpoint | Every use case, by default |
+| Moving a module to its own service | Rewrite its callers as HTTP clients | Change the context map; callers keep calling the bus |
+| Onboarding a developer or an AI agent | Each service has its own conventions | One architecture, one vocabulary, published skills |
+
+## 🤖 Skills for AI coding agents
+
+This repository is a Claude Code plugin marketplace. The `sincpro-framework` plugin carries a
+router skill — the framework's vocabulary, architecture and the mistakes to avoid — and one skill
+per component: core, context, persistence, criteria, domain events, caching, auth, tenancy,
+extensions, observability, settings, entrypoints, operations and analytics. An agent working in
+any service that uses the framework reads them before writing code.
+
+Install once per machine (needs read access to this repository through your git credentials):
+
+```bash
+claude plugin marketplace add Sincpro-SRL/sincpro_framework
+claude plugin install sincpro-framework@sincpro
+```
+
+Pull the skills of the latest commit:
+
+```bash
+claude plugin marketplace update sincpro
+claude plugin update sincpro-framework@sincpro
+```
+
+From a clone of this repository, use `make skills-install` and `make skills-update`.
+The `make skills-validate` target checks the local marketplace. Inside a Claude Code session the equivalents are
+`/plugin marketplace add Sincpro-SRL/sincpro_framework` and
+`/plugin install sincpro-framework@sincpro`.
+
+To give every collaborator of a service the skills with no command, commit this to that
+service's `.claude/settings.json`; Claude Code offers to install it when the folder is trusted:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "sincpro": {
+      "source": { "source": "github", "repo": "Sincpro-SRL/sincpro_framework" }
+    }
+  },
+  "enabledPlugins": { "sincpro-framework@sincpro": true }
+}
+```
+
+The plugin has no `version`: each commit is a version, so an update always brings the skills
+that match the code on `main`. Agents other than Claude Code reach the same guidance through
+Sincpro's knowledge MCP server.
+
+### Updating existing services
+
+The skills and the Python package are installed separately. When updating a consumer such as
+Forge or MCP Odoo, check its installed framework version and update the skills as well. Use the
+reference for the matching release to review changes to persistence, event history and delivery.
+[Persistence](docs/core/persistence/README.md) · [Domain events and delivery](docs/application_components/events.md)
+
+## 📑 Table of Contents
+
+[Why Sincpro Framework](#-why-sincpro-framework) · [Everything in the box](#-everything-in-the-box) · [Compared with wiring it yourself](#compared-with-wiring-it-yourself)
+
+1. [Overview of Hexagonal Architecture](#-overview-of-hexagonal-architecture)
+    - [Key Layers of Hexagonal Architecture](#-key-layers-of-hexagonal-architecture)
+    - [Why Use a Unified Bus Pattern?](#-why-use-a-unified-bus-pattern)
+2. [Key Features of the Sincpro Framework](#-key-features-of-the-sincpro-framework)
+    - [DTO Validation with Pydantic](#-dto-validation-with-pydantic)
+    - [Dependency Injection](#-dependency-injection)
+    - [Inversion of Control (IoC)](#-inversion-of-control-ioc)
+    - [Context Manager for Metadata Propagation](#-context-manager-for-metadata-propagation)
+    - [Interceptors](#interceptors)
+    - [Error Handling at Different Levels](#-error-handling-at-different-levels)
+    - [Bus Pattern for Component Communication](#-bus-pattern-for-component-communication)
+    - [Decoupled Logic Execution](#-decoupled-logic-execution)
+    - [Application Service Orchestration](#-application-service-orchestration)
+    - [Jobs of steps, one at a time across replicas](#jobs-of-steps-one-at-a-time-across-replicas)
+    - [Reads and forms of one aggregate, built in](#-reads-and-forms-of-one-aggregate-built-in)
+    - [Interactions, conversations and live changes](#interactions-conversations-and-live-changes)
+    - [Reliability and object storage](#reliability-and-object-storage)
+    - [IDE Support with Typing](#-ide-support-with-typing)
+    - [Caching](#caching)
+    - [Authorization](#authorization)
+    - [Multi-tenancy](#multi-tenancy)
+    - [Crons](#crons)
+    - [Registry of one process](#registry-of-one-process)
+    - [One process, the loops it runs](#one-process-the-loops-it-runs)
+    - [Migrations](#migrations)
+    - [Data analysis](#data-analysis)
+    - [Runtime use cases](#runtime-use-cases)
+    - [Persistence and the ORM](#persistence-and-the-orm)
+3. [Features vs. Application Service](#-features-vs-application-service)
+4. [Example Usage for a Payment Gateway](#-example-usage-for-a-payment-gateway)
+    - [Configuring the Framework](#-configuring-the-framework)
+    - [Best Practices for Imports](#-best-practices-for-imports)
+    - [Sample Configuration in `__init__.py`](#-sample-configuration-in-__init__py)
+5. [Recommended Infrastructure Structure](#-recommended-infrastructure-structure)
+    - [dependencies.py — Adapter Registration](#dependenciespy--adapter-registration)
+    - [framework.py — Wiring with DependencyContextType](#frameworkpy--wiring-with-dependencycontexttype)
+    - [\_\_init\_\_.py — Bootstrap the Bounded Context](#__init__py--bootstrap-the-bounded-context)
+    - [Testing Dependency Consistency](#testing-dependency-consistency)
+    - [Handler Lifetime — one instance serves every execution](#handler-lifetime--one-instance-serves-every-execution)
+    - [Swapping a Dependency in a Test](#swapping-a-dependency-in-a-test)
+    - [Asserting What a Use Case Published](#asserting-what-a-use-case-published)
+    - [Checking Imports and Layers](#checking-imports-and-layers)
+6. [Creating a Feature](#-creating-a-feature)
+7. [Creating an Application Service](#-creating-an-application-service)
+8. [Executing a Use Case](#-executing-a-use-case)
+9. [Summary](#-summary)
+10. [Error Handling](#-error-handling)
+11. [Persistence (ORM)](#persistence-orm) — aggregates, repository, queries, hooks, events
+    - [What it covers](#what-it-covers)
+    - [How to, by topic](#how-to-by-topic)
+    - [Active Record](#active-record)
+12. [Crons](#crons-1) — a registry per bounded context, a background process, one run per tick
+13. [Migrations](#migrations-1) — every context and store on one timeline, one command
+14. [Data analysis](#data-analysis-1) — a query read once, merged page by page, handed to pandas, polars or DuckDB
+15. [Runtime use cases](#runtime-use-cases-1) — use cases stored as source, loaded onto the bus without a deploy
+16. [Documentation](#-documentation)
+17. [Entrypoints](#entrypoints)
+    - [FastAPI](docs/entrypoints/fastapi.md) and [Starlette REST](docs/entrypoints/rest.md)
+    - [Public contracts and generated clients](docs/entrypoints/contracts.md)
+    - [Queue entrypoint](docs/entrypoints/queue.md)
+    - [MCP tools](docs/entrypoints/mcp.md)
+    - [JSON-RPC](docs/entrypoints/rpc.md)
+    - [gRPC](docs/entrypoints/grpc.md)
+    - [Bounded contexts across services](#bounded-contexts-across-services)
+18. [Observability](#observability) — tracing (OTLP) + errors (Sentry/GlitchTip)
+19. [Configuration or settings](#configuration-or-settings)
+20. [Variables](#-variables)
+21. [Tests & coverage](#-tests--coverage)
+22. [Python 3.14 & Free-Threading Notes](#-python-314--free-threading-notes)
+
+## 🔍 Overview of Hexagonal Architecture
+
+Hexagonal Architecture, also known as **Ports and Adapters**, is an architectural approach that aims to decouple core
+business logic from external dependencies. It organizes the system into distinct layers: domain, application, and
+infrastructure, enhancing maintainability, scalability, and adaptability.
+
+### 🏗️ Key Layers of Hexagonal Architecture
+
+- **Core Domain**: This layer encapsulates essential entities, value objects, and domain services representing the core
+  business rules and behaviors. It is kept strictly independent from infrastructure concerns, preserving business logic
+  integrity.
+- **Application Layer**: Orchestrates user requests, processes domain responses, and mediates interactions between
+  domain and external systems to ensure effective workflow execution.
+- **Infrastructure Layer**: Contains adapters for interacting with databases, APIs, messaging systems, and other
+  services. It handles data transformation to ensure compatibility with the domain and application layers.
+
+### 🤔 Why Use a Unified Bus Pattern?
+
+The Sincpro Framework adopts a **unified bus pattern** as a single point of entry for managing use cases, dependencies,
+and services within a bounded context. This simplifies the architecture by encapsulating all requirements of a given
+context, ensuring a clear and consistent structure.
+
+Using a unified bus lets developers use the dependencies registered for a context without
+initializing adapters in each handler. A caller depends on the context's bus and DTO contract.
+The same call can execute in the current process or reach a context hosted by another service,
+so the composition can change as the application grows. [Application architecture](docs/core/application-architecture.md)
+
+## 🔑 Key Features of the Sincpro Framework
+
+The Sincpro Framework follows hexagonal architecture principles, promoting modularity, scalability, and development
+efficiency. Here are its core features:
+
+### ✅ DTO Validation with Pydantic
+
+- Utilizes **Pydantic** to validate Data Transfer Objects (DTOs).
+- Ensures only well-structured data is allowed into core business logic, reducing errors and maintaining data integrity.
+
+### 🧩 Dependency Injection
+
+- Facilitates integration of user-defined dependencies, promoting modular design.
+- Enhances unit testing by allowing easy mocking or replacement of dependencies.
+
+### 🔄 Inversion of Control (IoC)
+
+- Automates the instantiation and configuration of components, reducing boilerplate code.
+- Encourages loose coupling, making systems more adaptable and maintainable.
+
+### Interceptors
+
+See [docs/core/interceptors.md](docs/core/interceptors.md) for the contract and runnable recipes.
+
+- `@bus.interceptor(CommandX)` runs a function **around** one use case — `@bus.interceptor()`
+  around all of them — however it is executed: at the entry, from an ApplicationService, a workflow
+  step or a scheduled tick.
+- It can veto, adjust the Command (`model_copy`), adjust the response, or answer by itself; it
+  never changes their class.
+- Recipes: credit check, audit trail, idempotency, cache, retry on a stale write, feature flags,
+  timing.
+- `@bus.feature(CommandX, replaces=CoreFeature)` has another handler answer **instead** of the
+  core's — explicitly: the build log, the span and `introspection.describe()` say who replaced it.
+
+### 📡 Context Manager for Metadata Propagation
+
+- Provides automatic metadata propagation across Features and ApplicationServices without manual parameter passing.
+- Uses Python's `contextvars` for thread-safe context storage and isolation.
+- Supports nested contexts with override capabilities for complex workflows.
+- Enriches exceptions with context information for better debugging and observability.
+
+```python
+# Simple context usage
+with app.context({"correlation_id": "123", "user_id": "admin"}) as app_with_context:
+    result = app_with_context(some_dto)  # Context automatically available in handlers
+
+# Nested contexts with overrides
+with app.context({"env": "prod", "user": "admin"}) as outer_app:
+    with outer_app.context({"env": "staging"}) as inner_app:  # Override env, inherit user
+        inner_app(dto)  # env="staging", user="admin"
+
+# Access context in Features and ApplicationServices
+class PaymentFeature(Feature):
+    def execute(self, dto: PaymentDTO) -> PaymentResponse:
+        correlation_id = self.context.get("correlation_id")
+        user_id = self.context.get("user_id")
+        # Use context in business logic...
+```
+
+#### Propagating context into a `ThreadPoolExecutor`
+
+- The node in play lives in a `ContextVar`, which is isolated **per OS thread**. A plain
+  `executor.submit(bus.execute, dto)` runs `execute` in a *new* thread that never saw it —
+  every Feature's `self.context` there is empty. `ContextExecutor` (from
+  `sincpro_framework.context`) hands each task the submitter's context on its own.
+- For a pool the project owns, `bus.thread_context()` on a built bus (`framework.bus` or
+  `self.feature_bus`, not `UseFramework` itself) answers the bus bound to the calling thread's
+  context (`in_context`) — pass its `.execute` (not the raw bus) to the executor instead.
+- Call `thread_context()` **once per task you submit**, not once for a whole batch: a captured
+  `contextvars.Context` can only be entered by one thread at a time, so sharing a single one
+  across concurrent workers raises `RuntimeError`.
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+class SyncManyFeature(ApplicationService):
+    def execute(self, dto: SyncManyDTO) -> SyncManyResponse:
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            futures = [
+                # captured here, in this thread, once per task
+                executor.submit(self.feature_bus.thread_context().execute, item_dto)
+                for item_dto in dto.items
+            ]
+            results = [f.result() for f in futures]
+        return SyncManyResponse(results=results)
+```
+
+#### Async fan-out with `get_async_bus()`
+
+- `thread_context()` is for **sync** code managing a `ThreadPoolExecutor` of its own. A caller
+  that is already `async def` (an async host handler, a script) fans out with
+  `framework.get_async_bus()`: get it **once** and await it from as many tasks as wanted — each
+  call takes its own copy of the caller's context.
+- Each call runs on one of the bus's async threads — the pool REST, JSON-RPC, MCP, a queue and a
+  hosted context run on too: the process's, `SINCPRO_FRAMEWORK_ASYNC_THREADS` of them (40 by
+  default), or the bus's own with `UseFramework("sandbox", async_threads=8)`.
+  `Feature`/`ApplicationService` stay 100% sync: no "async Feature" variant to maintain.
+
+```python
+import asyncio
+
+async def handle_request(framework, dto_a, dto_b, dto_c):
+    async_bus = framework.get_async_bus()
+    async with asyncio.TaskGroup() as group:
+        tasks = [group.create_task(async_bus(dto)) for dto in (dto_a, dto_b, dto_c)]
+    return [task.result() for task in tasks]
+```
+
+**Cancellation and fan-out reliability**
+
+- Cancelling the awaiting coroutine (an `asyncio.timeout`, a failed `TaskGroup` sibling) drops a
+  call still waiting its turn; one already running runs to its end — Python cannot stop a
+  thread — with `self.context.cancelled` set, so a use case that works in steps may stop itself.
+  Design for that: idempotency, and no assumption that a timeout aborted the work.
+- Prefer `asyncio.TaskGroup` (3.11+) over `asyncio.gather`: it cancels its siblings on the first
+  failure and raises an `ExceptionGroup`, where `gather` leaves them running.
+- The whole picture: [docs/core/async.md](docs/core/async.md).
+
+### ⚠️ Error Handling at Different Levels
+
+- Provides centralized error handling at three independent levels: **global**, **app service**, and **feature**.
+- First registered handler executes first. On re-raise, the framework delegates to the next handler in the chain.
+- Handlers can be registered **at any point** — before or after the first execution; after, they answer from the next execution. See [docs/core/failures.md](docs/core/failures.md).
+- Ensures consistent error management, improving overall reliability.
+
+### 🚌 Bus Pattern for Component Communication
+
+- Implements a bus mechanism to facilitate communication between **Feature** and **ApplicationService** components.
+- Decouples component interactions, resulting in more flexible and scalable business logic.
+
+### 🧩 Decoupled Logic Execution
+
+- Supports independent execution of use cases through the **Feature** component, promoting separation of concerns.
+- For example, a user registration workflow can be broken down into steps like input validation, profile creation, and
+  email notification.
+
+### 🎻 Application Service Orchestration
+
+- Uses a **feature bus** to orchestrate multiple features into complex business workflows (e.g., customer onboarding).
+- Integrates smaller use cases into cohesive flows to manage entire business processes effectively.
+
+### Jobs of steps, one at a time across replicas
+
+See [docs/application_components/pipelines.md](docs/application_components/pipelines.md) and [docs/application_components/reliability/leases.md](docs/application_components/reliability/leases.md).
+
+- A `Pipeline` is an ApplicationService that is the order of its steps, declared as data —
+  `steps = [CommandCollect, CommandBill]` — with how far each run got kept in the context.
+- One line more when it needs it: `retry = Retry()` runs a step again when its failure is worth
+  it, `Await("approval")` makes the run wait for a decision, `lease = timedelta(minutes=2)` makes
+  it one run of a `run_id` at a time across replicas, and finds the runs whose worker died.
+- `Leases` hold a name for one owner at a time on any `KeyValueStore` — renewed in the
+  background, `EXPIRED` and not free when its holder stopped renewing, a fence per take.
+
+### 📝 Reads and forms of one aggregate, built in
+
+- `EntityReads` supplies typed operations such as `Get`, `GetMany`, `LiteralSearch`, `Search`,
+  `PreviewEntity`, `DomainEvents` and `Export` from the model and the repository.
+- `EntityEdits` answers `Edit` throughout a form's life. The caller can keep a draft, reopen it with
+  `Get(draft=True)` or list drafts with `Search(drafts=True)`, then save or discard it. Draft
+  versions detect edits made from another tab and record versions protect saved data.
+- `EntityImports` loads records from files and can match them by a declared identity. A caller
+  can also run a command as a preview before committing it.
+- The metamodel compiles a model's fields and relationships for discovery. Operations refer to
+  that model, so a generated client can use the same field definitions for reads, filters and forms.
+  [Record operations](docs/application_components/records.md) · [Drafts](docs/application_components/drafts.md) · [Command previews](docs/application_components/dry-run.md) · [Domain metamodel](docs/core/domain.md#metamodel)
+
+### Interactions, conversations and live changes
+
+An interaction holds scoped, versioned state across a series of client calls. A pipeline is a
+sequence the server runs and resumes. For example, clients can join and update a checkout
+interaction, while the server runs an approved settlement pipeline independently.
+[Interactions](docs/application_components/interactions.md) · [Pipelines](docs/application_components/pipelines.md)
+
+A conversation gives a record or chat a timeline of messages and activity. The application
+records changes, and a live stream can tell authorized clients which views to refresh.
+[Conversations](docs/application_components/conversations.md) · [Live changes](docs/entrypoints/changes.md)
+
+### Reliability and object storage
+
+Retries of a write can reuse the first answer through idempotency. A rate limiter bounds
+incoming traffic or paces calls out, and a circuit breaker pauses calls to a failing dependency.
+The composition chooses the stores used to share coordination between replicas.
+[Cache and idempotency](docs/application_components/reliability/cache-idempotency.md) · [Rate limiting](docs/application_components/reliability/rate-limits.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md)
+
+Object storage keeps file bytes behind a port. The application can create uploads, publish
+a URL for object access and clean up expired objects. AWS adapters implement ports for services
+such as S3, DynamoDB and SQS. [Object storage](docs/application_components/object-storage.md) · [AWS adapters](docs/application_components/aws.md)
+
+### 💻 IDE Support with Typing
+
+- Uses type hints to enhance code quality and support features like autocompletion and type checking.
+- Parameterize the bus as `UseFramework[DependencyContextType]`. Features get `self.token_adapter`; callers outside a Feature get the same instance as `framework.deps.token_adapter`.
+
+### Events over brokers
+
+See [docs/application_components/brokers.md](docs/application_components/brokers.md).
+
+- The domain keeps `publish(event)` and registering an event on a bus; Kafka, RabbitMQ, Redis
+  or NATS carry it through FastStream, behind the `[faststream]` extra.
+- `FastStreamQueue(broker).start()` for synchronous code, `aput` for async; `subscribe(broker,
+  Subscriber(...))` subscribes every event the buses registered.
+- `Publisher(queue, forwarding=True)` returns at once and sends in order on a thread of its own,
+  waiting a broker that is down out; `Repository(..., publish_on_commit=publisher)` publishes what
+  a write recorded once it committed — [docs/application_components/events.md](docs/application_components/events.md).
+
+### Caching
+
+See [Cache and idempotency](docs/application_components/reliability/cache-idempotency.md).
+
+- Infrastructure the use case never sees: the composition says which Queries cache their answers —
+  `bus.cache.queries(Query)`, or `QueryCaching(store).on(bus, Query, QueryCachePolicy(ttl=…))`.
+- An answer is partitioned by tenant unless its policy says `owned_by=()` (reference data), and by
+  caller under auth's record or field rules: no caller is served an answer computed for another.
+- An answer is tagged by the aggregates the repository noted it read, and invalidated when a commit
+  writes one of them; `KeyValueStore` is the provider contract — memory in the core, Redis/Valkey,
+  Memcached and DynamoDB as extras — and what contexts, drafts, pipeline runs, cron ticks,
+  idempotency and leases share across replicas.
+
+### Authorization
+
+See [Authentication and authorization](docs/application_components/identity/README.md).
+
+- Open by default, decided in the application layer: a use case declares what it requires —
+  `@auth.requires(Permission.X)`, `@auth.authenticated` — and the guard, the outermost interceptor
+  of the bus, decides before any cache, retry or handler runs.
+- Row- and column-level security: `auth.record_rule(Aggregate, condition, granted_by=)` narrows
+  every read and write to the records a caller may touch; `auth.field_rule(Aggregate, read=,
+  write=)` filters protected fields from answers and refuses unauthorized changes. Use
+  `record_rule(..., within=(CommandGenerateDues,))` when a rule applies only during one use case.
+  For example, a dues run can read the rows it needs under a rule scoped to that command. Field
+  permissions still apply. [Row scope and field rules](docs/core/persistence/access.md)
+- One door per job: `auth.server` verifies inbound credentials (JWT from Keycloak, Entra ID or
+  Google, introspection, API keys, webhook signatures, mTLS, DPoP) and serves an OAuth
+  authorization server; `auth.client` presents outbound ones (client credentials per tenant, token
+  exchange); `auth.grants` administers roles at runtime; `auth.accounts` the service's own accounts.
+
+### Multi-tenancy
+
+See [Tenancy](docs/application_components/identity/tenancy.md).
+
+- Opt-in: `tenancy.on(bus)`. The tenant is resolved from the verified token, a header, the
+  subdomain or the deployment (`TenantIdentifier`); `Memberships` decides which tenants a caller may
+  act in, and a tenant named by a caller who is no member is refused.
+- Isolation is a data filter — a global query filter, as EF Core and ABP call it — applied to every
+  read and checked on every write, in memory and on SQL: a use case declares it
+  (`@tenancy.isolated`), opens it by hand (`self.tenancy.isolated()`), or runs isolated by default
+  (`WhenUndeclared.ISOLATE`). The tenant of a stored record is immutable, and a reference to
+  another tenant's record is refused at commit.
+- Every deployment model: pool (shared tables, a discriminator column), silo (`per_tenant`: a
+  database, schema, Odoo instance or bucket per tenant), bridge (pooled and siloed tenants in one
+  service), one deployment per customer, and hierarchies (a company and its branches).
+- Per tenant: settings, values (`ByTenant[T]`), gapless numbering, migrations, cron runs, cached
+  answers and files; lifecycle events (`TenantAdded`, `TenantStatusChanged`); audited support access
+  with a reason and an expiry; `describe()` / `find_problems()`; `TenantIsolationContract` tests a
+  project's isolation.
+
+### Registry of one process
+
+See [docs/application_components/registry.md](docs/application_components/registry.md).
+
+- `registry.add(billing)` in the context, once the instance exists. An entrypoint imports the
+  context packages and then reads `registry.all()` — a gateway, a `Subscriber`, `serve()`.
+- The registry is this process's memory, in the order the contexts were added. It does not
+  build them and it does not sort them. Another replica builds its own. A context another
+  service hosts stays on the context map.
+
+### One process, the loops it runs
+
+See [docs/entrypoints/workers.md](docs/entrypoints/workers.md).
+
+- `Process` stays up and runs each loop (`run` / `stop`) on its own thread until SIGINT,
+  SIGTERM, or `stop`. `CronGateway` is a loop. `Poll` calls a function every interval.
+- The function is the project's: the Commands that claim a row, a check, a sync. There is no
+  job type. A broker stays `faststream run`. A server stays its gateway.
+
+### Crons
+
+See [Crons](#crons-1) for the full section.
+
+- A registry per bounded context (`cron_payments = Crons("cron-payments")`), one `Cron` class per
+  cron, the buses it calls injected by their own names — a component beside the buses, not on one.
+- By default in a background process: an in-memory orchestrator looks every 5 seconds and gives
+  each run a thread of its own; one run per tick across replicas, explicit policies for
+  overlapping and missed ticks.
+
+### Migrations
+
+See [Migrations](#migrations-1) for the full section.
+
+- Every context and every store on one timeline: `status` says where the whole system stands,
+  `upgrade` and `downgrade --to` move it as one, from a Makefile.
+- The core needs no database: `MigrationEngine` is one abstract class for any store; Alembic is
+  the engine shipped for SQL, behind the `[migrations]` extra.
+
+### Data analysis
+
+See [Data analysis](#data-analysis-1) for the full section.
+
+- What a `Criteria` answered, held as a `DataFrame` under the repository's fingerprint of the
+  read: the next page continues it, asking again reads nothing, a narrower filter is answered
+  from a complete read.
+- Handed on as Parquet or Arrow to a client, or through the Arrow PyCapsule interface to pandas,
+  polars and DuckDB — pyarrow behind the `[data-analysis]` extra.
+
+### Runtime use cases
+
+See [Runtime use cases](#runtime-use-cases-1) for the full section.
+
+- Commands, Responses and a Feature or ApplicationService stored as Python source, loaded onto
+  the bus while the service runs; a stored handler may `replaces=` one in code.
+- A new generation of the bus is built, checked and swapped in whole; a refused one leaves the
+  bus as it was.
+
+### Persistence and the ORM
+
+See [Persistence (ORM)](#persistence-orm) for the full section.
+
+- An aggregate is a plain dataclass; a Feature reads and writes it through `self.repository`.
+- One way to ask — `Criteria` — and one shape back — a page with its cursor, count and definition.
+- Hooks, domain events, change tracking, event sourcing and publishing on commit on the same repository.
+
+### Observability (tracing + errors)
+
+- **Tracing** (optional): OpenTelemetry spans on every DTO, export via OTLP (`sincpro-framework[opentelemetry]` + `OTEL_EXPORTER_OTLP_ENDPOINT`).
+- **Errors** (optional): Sentry/GlitchTip capture on bus exceptions (`sincpro-framework[sentry]` + `SENTRY_PYTHON_DSN` in conf). Isolated client — does not call `sentry_sdk.init()`, does not reuse Odoo's client.
+- **Metrics** (optional): every use case timed by bounded context and outcome, with nothing to declare; `@metrics.counts` / `sums` / `measures` on a use case by field reference (`field_path(Command).field`); Prometheus `/metrics` (`sincpro-framework[prometheus]`) or OTLP (`[opentelemetry]`), picked by `OTEL_METRICS_EXPORTER` — [guide](docs/application_components/metrics.md).
+- Independent: you can enable traces, errors, both, or neither.
+
+## ⚙️ Features vs. Application Service
+
+- **Feature**: Represents a discrete, self-contained use case focused on specific functionality, easy to develop and
+  maintain.
+- **ApplicationService**: Orchestrates multiple features for broader business objectives, providing reusable components
+  and workflows.
+
+The registration binds a DTO to its handler, so an ApplicationService can invoke a Feature
+through `self.feature_bus` and the Feature keeps the same validation, context and policies.
+[Features and ApplicationServices](docs/core/features.md) · [Execution lifecycle](docs/core/execution.md)
+
+## 💳 Example Usage for a Payment Gateway
+
+The following example shows how to configure the Sincpro Framework for a payment gateway integration, such as
+CyberSource. Name the framework instance for the bounded context it serves. The adapter methods
+in this example (`create_token` and `charge`) belong to the example SDK. The first returns a
+token, and the second charges the token and returns the transaction ID.
+
+### 🔧 Configuring the Framework
+
+Put the payment use cases in the application layer. The context's composition root wires the
+CyberSource adapter and registers the handler modules. The `use_cases/` folder below holds the
+payment example's application layer. The [infrastructure layout](#-recommended-infrastructure-structure)
+shows the same split with `services/` and dedicated wiring files.
+
+```plaintext
+sincpro_payments_sdk/
+├── pyproject.toml
+├── README.md
+├── apps/
+│   ├── cybersource/
+│   │   ├── adapters/
+│   │   │   ├── cybersource_rest_api_adapter.py
+│   │   │   └── __init__.py
+│   │   ├── domain/
+│   │   │   ├── card.py
+│   │   │   ├── customer.py
+│   │   │   └── __init__.py
+│   │   ├── infrastructure/
+│   │   │   ├── logger.py
+│   │   │   ├── aws_services.py
+│   │   │   ├── orm.py
+│   │   │   └── __init__.py
+│   │   └── use_cases/
+│   │       ├── tokenization/
+│   │       │   ├── new_tokenization_feature.py
+│   │       │   └── __init__.py
+│   │       ├── payments/
+│   │       │   ├── token_and_payment_service.py
+│   │       │   └── __init__.py
+│   │       └── __init__.py
+│   ├── qr/
+│   ├── sms_payment/
+│   ├── bank_api/
+│   ├── online_payment_gateway/
+│   └── paypal_integration/
+└── tests
+```
+
+### 📋 Best Practices for Imports
+
+Each use case should import both the **DTO for input parameters** and the **DTO for responses** to maintain clarity and
+consistency.
+
+### 📝 Sample Configuration in `__init__.py`
+
+```python
+from typing import Type
+
+from sincpro_framework import DataTransferObject, Feature as _Feature
+from sincpro_framework import UseFramework as _UseFramework
+from sincpro_framework import ApplicationService as _ApplicationService
+
+from sincpro_payments_sdk.apps.cybersource.adapters.cybersource_rest_api_adapter import (
+    ESupportedCardType,
+    TokenizationAdapter,
+)
+from .infrastructure.orm import with_transaction as db_session
+from .infrastructure.aws_services import AwsService as aws_service
+
+# Create an instance of the framework
+cybersource = _UseFramework("cybersource")
+
+# Register dependencies
+cybersource.add_dependency("token_adapter", TokenizationAdapter())
+cybersource.add_dependency("ECardType", ESupportedCardType)
+cybersource.add_dependency("db_session", db_session)
+cybersource.add_dependency("aws_service", aws_service)
+
+
+# Define a custom Feature class to access the dependencies
+class Feature(_Feature):
+    token_adapter: TokenizationAdapter
+    ECardType: Type[ESupportedCardType]
+    db_session: ...
+    aws_service: ...
+    logger: ...
+
+
+# Define a custom Application Service class to access dependencies
+class ApplicationService(_ApplicationService):
+    token_adapter: TokenizationAdapter
+    ECardType: Type[ESupportedCardType]
+    db_session: ...
+    aws_service: ...
+    logger: ...
+    feature_bus: ...
+
+
+# Add use cases (Application Services and Features)
+from .use_cases.tokenization import new_tokenization_feature
+from .use_cases.payments import token_and_payment_service
+```
+
+## 🏗️ Recommended Infrastructure Structure
+
+When bootstrapping a bounded context with `UseFramework`, the recommended practice is to split
+framework wiring into three dedicated files under `apps/<domain>/infrastructure/`:
+
+```plaintext
+apps/
+└── my_domain/
+    ├── infrastructure/
+    │   ├── dependencies.py   # registers adapters; declares DependencyContextType
+    │   ├── framework.py      # defines local Feature/ApplicationService + config_framework()
+    │   └── error_handler.py  # (optional) registers error handlers
+    ├── services/
+    │   ├── feature_a.py
+    │   └── feature_b.py
+    └── __init__.py           # creates the framework instance and imports services
+```
+
+### `dependencies.py` — Adapter Registration
+
+Declare all external adapters in one place and expose a `DependencyContextType` typing helper.
+This class is **not** instantiated — it is used only as a mixin to give `Feature` and
+`ApplicationService` subclasses IDE autocomplete for injected attributes.
+
+```python
+# apps/my_domain/infrastructure/dependencies.py
+from sincpro_framework import UseFramework
+
+from my_sdk.adapters import PaymentAdapter, TokenizationAdapter
+
+
+class DependencyContextType:
+    """Typing helper — gives Features/AppServices IDE autocomplete for injected deps."""
+
+    token_adapter: TokenizationAdapter
+    payment_adapter: PaymentAdapter
+
+
+def register_dependencies(framework: UseFramework[DependencyContextType]) -> UseFramework[DependencyContextType]:
+    """Register all adapters with the framework instance."""
+    framework.add_dependency("token_adapter", TokenizationAdapter())
+    framework.add_dependency("payment_adapter", PaymentAdapter())
+    return framework
+```
+
+### `framework.py` — Wiring with DependencyContextType
+
+**A rule for every bounded context:** combine the framework base classes with
+`DependencyContextType` using multiple inheritance, and let every Feature, ApplicationService and
+repository hook of the context inherit these bases — never `sincpro_framework`'s directly — so each
+one inherits the typed attributes. Each also takes the request's context type as a parameter —
+`Feature[Command, Response, MyContext]`, `Hook[MyContext]` — for a typed `self.context`.
+
+```python
+# apps/my_domain/infrastructure/framework.py
+from sincpro_framework import ApplicationService as _ApplicationService
+from sincpro_framework import DataTransferObject  # re-exported for convenience
+from sincpro_framework import Feature as _Feature
+from sincpro_framework import UseFramework
+from sincpro_framework.ddd import Hook as _Hook
+
+from .dependencies import DependencyContextType, register_dependencies
+
+
+class Feature(_Feature, DependencyContextType):
+    """Base Feature for this bounded context — typed deps included."""
+
+    pass
+
+
+class ApplicationService(_ApplicationService, DependencyContextType):
+    """Base ApplicationService for this bounded context — typed deps included."""
+
+    pass
+
+
+class Hook(_Hook, DependencyContextType):
+    """Base repository hook for this bounded context — typed deps, `self.context`, `self.bus`."""
+
+    pass
+
+
+def config_framework(name: str) -> UseFramework[DependencyContextType]:
+    """Create and configure the framework instance."""
+    instance = UseFramework[DependencyContextType](name)
+    register_dependencies(instance)
+    return instance
+```
+
+**Hooks are lazy, like the bus.** A repository reads its hooks the first time it saves or reads,
+not when it is built — so it is registered in `dependencies.py` like any other dependency, and a
+hook imports its base from the context, as a Feature does:
+
+```text
+services/hooks/__init__.py      billing_hooks = Hooks()
+services/hooks/invoices.py      from my_domain import Hook
+                                @billing_hooks.on(Invoice) class NumbersInvoices(Hook): ...
+infrastructure/dependencies.py  billing_hooks.inject(framework)
+                                framework.add_dependency("repository", Repository(database, billing_hooks))
+```
+
+The same names Features receive as `self.token_adapter` are available on the root as
+`my_framework.deps.token_adapter`. Use `self.<name>` inside a Feature / ApplicationService;
+use `.deps` from SDK callers, tests, and entrypoints.
+
+### `__init__.py` — Bootstrap the Bounded Context
+
+Create the framework instance first, then import the service modules so that the `@framework.feature`
+and `@framework.app_service` decorators register against the already-created instance.
+
+```python
+# apps/my_domain/__init__.py
+from .infrastructure.framework import (
+    ApplicationService,
+    DataTransferObject,
+    Feature,
+    config_framework,
+)
+
+my_framework = config_framework("my-domain")
+
+# Import services AFTER creating the instance so decorators register against it
+from .services import feature_a, feature_b  # noqa: E402, F401
+```
+
+### Testing Dependency Consistency
+
+Every name a Feature or ApplicationService declares — on itself or on the
+`DependencyContextType` it inherits — has to be registered with `add_dependency`, or the handler
+fails the first time it runs. One assertion checks the whole bus, every handler at once:
+
+```python
+# tests/my_domain/test_framework_setup.py
+from sincpro_framework.runtime.testing import unregistered_dependencies
+
+from my_sdk.apps.my_domain import my_framework
+
+
+def test_every_declared_dependency_is_registered():
+    assert unregistered_dependencies(my_framework) == {}
+```
+
+A failure names each handler with the dependencies it declares and nobody registered. The
+framework's own attributes (`feature_bus`, `context`, the logger) are never reported.
+
+### Handler Lifetime — one instance serves every execution
+
+A `Feature` or `ApplicationService` is built **once** per generation of its `UseFramework` and
+reused by every execution, on every thread — a registration after the bus was built makes a new
+generation, with new instances. Anything written to `self` inside `execute` is therefore shared:
+two concurrent calls overwrite each other's value, and the next call sees the last one.
+
+```python
+# ❌ request data on self — concurrent executions read each other's value
+def execute(self, dto):
+    self.order = self.repository.get(Order, dto.order_id)
+    return self._total()
+
+# ✅ request data in locals — self holds only the injected dependencies
+def execute(self, dto):
+    order = self.repository.get(Order, dto.order_id)
+    return self._total(order)
+```
+
+`self.context` is safe: it is isolated per execution.
+
+### Swapping a Dependency in a Test
+
+`override_dependencies` keeps the production wiring and replaces only the adapters the test
+names, for the length of the block. Every Feature and ApplicationService of that bus sees the
+double, and so does `framework.deps`; the real adapter is back afterwards, even if the test
+fails. A name that was never registered is refused, so a typo cannot leave the real adapter
+talking to the outside world.
+
+```python
+from sincpro_framework.runtime.testing import override_dependencies
+
+from my_sdk.apps.payments import payments
+
+
+def test_declined_card_is_not_retried():
+    gateway = FakeGateway(declines=True)
+
+    with override_dependencies(payments, gateway=gateway):
+        result = payments(CommandCharge(amount=10), ResponseCharge)
+
+    assert result.status == "declined"
+    assert gateway.calls == 1
+```
+
+It patches the instances the bus holds, so it is meant for tests, not for live traffic.
+
+### Asserting What a Use Case Published
+
+`RecordingQueue` is a queue like any other: put it behind the `Publisher` the bus already
+takes, and it keeps every event in order — handing each one on to the queue it wraps, when
+given one, so the subscribers still hear it.
+
+```python
+from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.runtime.testing import RecordingQueue
+
+
+def test_issuing_publishes_invoice_issued():
+    published = RecordingQueue(SyncQueue(Subscriber(accounting)))
+    billing = build_billing(publisher=Publisher(published))
+
+    billing(CommandIssue(invoice_id="F-1"))
+
+    assert [one.invoice_id for one in published.of(InvoiceIssued)] == ["F-1"]
+```
+
+### Checking Imports and Layers
+
+Two checks read the package's source — without importing it, so an SDK that opens a network
+connection on import is safe to check — and return what they find:
+
+```python
+from sincpro_framework.runtime.testing import import_cycles, layer_violations
+
+
+def test_no_import_cycles():
+    assert import_cycles("my_sdk") == []
+
+
+def test_layers():
+    assert layer_violations("my_sdk") == []
+```
+
+`import_cycles` reports modules that import each other while loading, e.g.
+`my_sdk.domain.codes → my_sdk → my_sdk.domain.codes`. Imports inside a function or under
+`if TYPE_CHECKING:` are not counted — they are how a cycle is deliberately broken. The
+bootstrap this framework asks for (the context `__init__` creates the bus, then imports
+`services`, which take the bus back) is not a cycle while the bus is bound before that import.
+
+`layer_violations` applies the layering conventions. A module belongs to the first
+`domain` / `adapters` / `services` / `infrastructure` / `entrypoints` in its path, and to the
+context named by the path before it:
+
+| Rule | Meaning |
+|---|---|
+| `domain-is-vocabulary` | `domain/` imports only `domain/` of its own context |
+| `adapters-are-independent` | files inside one folder under `adapters/` may import each other, and that folder exposes one facade. A different adapter module is not imported |
+| `services-reused-through-bus` | a registered Feature/ApplicationService class, or a function, is never imported from a service module — its DTO goes on the bus. DTO names are free (`Command…`, `Query…`, anything) |
+| `entrypoints-are-outermost` | only entrypoints import entrypoints |
+| `contexts-are-acyclic` | two contexts never depend on each other |
+| `common-imports-no-context` | a context named `common` imports no sibling context |
+
+They are conventions, not a cage: pass the ones a project does not follow in `ignore`.
+
+```python
+assert layer_violations("my_sdk", ignore=["adapters-are-independent"]) == []
+```
+
+**Fixing a cycle.** Break it where the dependency points the wrong way, not with a local
+import:
+
+- **Two modules share a type** → move the type down, into the `domain/` both already import.
+- **A module takes a name from its package `__init__`** → bind that name before the
+  `__init__` imports anything that leads back to the module (the bus goes first), or import
+  it from the module that defines it.
+- **Two contexts need each other** → the more foundational one stops reaching up: move the
+  shared piece into it, or pass the value in the Command.
+- **An adapter module needs a different adapter module** → a Feature composes both; the
+  record they exchange goes to `domain/`. Files inside one folder under `adapters/` may
+  import each other, and that folder exposes one facade.
+
+---
+
+## 🛠️ Creating a Feature
+
+To create a new **Feature** in the payment example:
+
+1. **Create a Module for the Feature**: Add a new Python file in the appropriate folder under `use_cases`.
+2. **Import the Framework and Required Classes**: Import the configured framework instance and `DataTransferObject`.
+3. **Define the Parameter and Response DTOs**: Use `DataTransferObject` to create classes for input parameters and
+   responses.
+4. **Create the Feature Class**: Define the `Feature` class by inheriting from the custom `Feature` class.
+
+### 🖋️ Example of Creating a Feature
+
+```python
+from sincpro_payments_sdk.apps.cybersource import cybersource, DataTransferObject, Feature
+
+
+# Define parameter DTO
+class TokenizationParams(DataTransferObject):
+    card_number: str
+    expiration_date: str
+    cardholder_name: str
+
+
+# Define response DTO
+class TokenizationResponse(DataTransferObject):
+    token: str
+    status: str
+
+
+# Create the Feature class
+@cybersource.feature(TokenizationParams)
+class NewTokenizationFeature(Feature):
+    def execute(self, dto: TokenizationParams) -> TokenizationResponse:
+        # Example usage of dependencies
+        self.logger.info("Starting tokenization process")
+        token = self.token_adapter.create_token(
+            card_number=dto.card_number,
+            expiration_date=dto.expiration_date,
+            cardholder_name=dto.cardholder_name
+        )
+        return TokenizationResponse(token=token, status="success")
+```
+
+## 🔄 Creating an Application Service
+
+**ApplicationService** is used to coordinate multiple features while maintaining reusability and consistency. It
+orchestrates features into cohesive workflows.
+
+### 💡 Example of Creating an Application Service
+
+```python
+from decimal import Decimal
+
+from sincpro_payments_sdk.apps.cybersource import cybersource, DataTransferObject, ApplicationService
+from sincpro_payments_sdk.apps.cybersource.use_cases.tokenization.new_tokenization_feature import (
+    TokenizationParams,
+    TokenizationResponse,
+)
+
+
+# Define parameter DTO
+class PaymentServiceParams(DataTransferObject):
+    card_number: str
+    expiration_date: str
+    cardholder_name: str
+    amount: Decimal
+
+
+# Define response DTO
+class PaymentServiceResponse(DataTransferObject):
+    status: str
+    transaction_id: str
+
+
+# Create the Application Service class
+@cybersource.app_service(PaymentServiceParams)
+class PaymentOrchestrationService(ApplicationService):
+    def execute(self, dto: PaymentServiceParams) -> PaymentServiceResponse:
+        # Create the command DTO for tokenization
+        tokenization_command = TokenizationParams(
+            card_number=dto.card_number,
+            expiration_date=dto.expiration_date,
+            cardholder_name=dto.cardholder_name
+        )
+        tokenization_result = self.feature_bus.execute(tokenization_command, TokenizationResponse)
+
+        self.logger.info("Proceeding with payment after tokenization")
+        transaction_id = self.token_adapter.charge(
+            token=tokenization_result.token,
+            amount=dto.amount,
+        )
+        return PaymentServiceResponse(status="success", transaction_id=transaction_id)
+```
+
+## ⚙️ Executing a Use Case
+
+Once a **Feature** or **ApplicationService** is defined, it can be executed by passing the appropriate **DTO** instance.
+
+### 📌 Example of Executing a Use Case
+
+```python
+from decimal import Decimal
+
+from sincpro_payments_sdk.apps.cybersource import cybersource
+from sincpro_payments_sdk.apps.cybersource.use_cases.tokenization.new_tokenization_feature import (
+    TokenizationParams,
+    TokenizationResponse,
+)
+from sincpro_payments_sdk.apps.cybersource.use_cases.payments.token_and_payment_service import (
+    PaymentServiceParams,
+    PaymentServiceResponse,
+)
+
+# Example of executing a Feature
+feature_dto = TokenizationParams(
+    card_number="4111111111111111",
+    expiration_date="12/25",
+    cardholder_name="John Doe"
+)
+
+# Execute the feature
+feature_result = cybersource(feature_dto, TokenizationResponse)
+print(f"Tokenization Result: {feature_result.token}, Status: {feature_result.status}")
+
+# Example of executing an Application Service
+service_dto = PaymentServiceParams(
+    card_number="4111111111111111",
+    expiration_date="12/25",
+    cardholder_name="John Doe",
+    amount=Decimal("100.00")
+)
+
+# Execute the application service
+service_result = cybersource(service_dto, PaymentServiceResponse)
+print(f"Payment Status: {service_result.status}, Transaction ID: {service_result.transaction_id}")
+```
+
+## 📚 Summary
+
+The Sincpro Framework provides a robust solution for managing the application layer within a hexagonal architecture. By
+focusing on decoupling business logic from external dependencies, the framework promotes modularity, scalability, and
+maintainability.
+
+- **Features**: Handle specific, self-contained business actions.
+- **ApplicationServices**: Orchestrate multiple features for cohesive workflows.
+- **Entrypoints** publish those typed use cases over REST, MCP, JSON-RPC, gRPC or a broker.
+  [Entrypoints](#entrypoints)
+
+This structured approach ensures high-quality, maintainable software that can adapt to evolving business needs. 🚀
+
+## ⚠️ Error Handling
+
+The framework provides three independent error handler scopes: **global** (framework bus), **feature**, and **app service**. Register a handler with the corresponding method — handlers can be added before or after the first execution; after, they answer from the next execution. The whole component: [docs/core/failures.md](docs/core/failures.md).
+
+### Basic usage
+
+An error handler receives the exception. Return a value to suppress it:
+
+```python
+from sincpro_framework import UseFramework
+
+framework = UseFramework("my_app")
+
+def handle_error(error: Exception):
+    return {"error": str(error)}  # suppresses the exception
+
+framework.add_global_error_handler(handle_error)
+```
+
+### Scoped handlers
+
+Each scope intercepts only the errors produced at that level:
+
+```python
+# Only feature errors
+framework.add_feature_error_handler(feature_handler)
+
+# Only app service errors
+framework.add_app_service_error_handler(app_service_handler)
+
+# Everything that reaches the root bus
+framework.add_global_error_handler(global_handler)
+```
+
+### Registration lifecycle
+
+Handlers can be registered at any point — before the bus is built or after; after, they answer from the next execution:
+
+```python
+framework = UseFramework("my_app")
+
+framework.add_global_error_handler(base_handler)  # before first execution
+
+framework(some_dto)  # first call triggers build
+
+framework.add_global_error_handler(extra_handler)  # after build — from the next execution
+```
+
+---
+
+### 🔗 Advanced: Handler chaining
+
+Every call to `add_*_error_handler` adds the handler to a chain. The **first registered handler executes first**. If it re-raises, the framework automatically delegates to the next handler in the chain.
+
+| Registration order | Role | Executes |
+|---|---|---|
+| `add(h1)` first | Auth — intercepts auth errors early | First |
+| `add(h2)` second | Logging — records the error, then delegates | Second |
+| `add(h3)` third | Base — produces the structured error response | Last |
+
+#### Example: three-layer chain
+
+```python
+# Registration order: auth → observability → base
+# Execution order: auth → observability → base
+
+def auth_handler(error: Exception):
+    """First — intercepts auth errors; delegates everything else."""
+    if isinstance(error, AuthenticationError):
+        return {"ok": False, "detail": "unauthenticated", "code": 401}
+    raise error  # delegates to observability_handler
+
+def observability_handler(error: Exception):
+    """Second — logs error, then delegates to base_handler."""
+    log.error("unhandled error", exc_info=error)
+    raise error  # delegates to base_handler
+
+def base_handler(error: Exception):
+    """Last — always returns a structured error, never raises."""
+    return {"ok": False, "detail": str(error)}
+
+framework.add_global_error_handler(auth_handler)          # 1st = runs first
+framework.add_global_error_handler(observability_handler) # 2nd
+framework.add_global_error_handler(base_handler)          # 3rd = final fallback
+```
 
 ## Persistence (ORM)
 
 `sincpro_framework.ddd` defines the domain and repository vocabulary. Install
 `sincpro-framework[sqlalchemy]` for SQLAlchemy mapping and repositories.
+
+### What it covers
+
+| Capability | How |
+|---|---|
+| Aggregates | A plain `@dataclass` that inherits `Entity`: `id` (UUID v7), `created_at`, `updated_at`, `version` |
+| Relations | Read from the annotations and the foreign keys: many2one, one2many, many2many, another context's bus, any function |
+| Extension | A subclass of an aggregate keeps its inherited fields in the parent's table, its own in its table |
+| Writes | `save` one or many, `remove`, `archive`; a stale write is refused (`StaleAggregate`) |
+| Transactions | `repository.context()`: one unit of work, commits together or not at all |
+| Reads | `get`, `get_by`, `exists`, `first`, `one`, `count`, `pluck`, `distinct`, `search`, `fetch_all`, `stream`; `one` with no match is `AggregateNotFound` (404); `get`, `first`, `one`, `get_by` and `search` claim rows with `for_update` / `skip_locked` / `nowait` |
+| Queries | `Criteria`: filters, `all` / `any` / `negate`, ordering, cursor or offset pages, what to bring back of each record |
+| Aggregation | `measures`, `group_by`, `pivot`, `export`, `explain` |
+| Multi-tenant | Tenant isolation as a data filter on every read and write — [tenancy](docs/application_components/identity/tenancy.md); `narrowed(criteria)` for a repository restricted by hand |
+| Hooks | `Rule` functions and `Hook` classes on `before_*` / `after_*` of every write and read |
+| Mixins | `ArchivableMixin`, `AuditedMixin` (who wrote it), `ChangeTrackingMixin` (what changed) |
+| Domain events | Recorded by the aggregate, published by a Feature, answered by other buses |
+| Event table | A domain event is an entity: one table per bounded context (`template_table.event_table`, `map_events`), kept by `save` with the change |
+| Delivery | `publish_on_commit=` hands the `DeliverableEventMixin` events of a write to a `Publisher` once it committed and stamps `delivered_at` on the row; `Publisher(queue, forwarding=True)` holds and sends in order while the broker is down |
+| Event sourcing | `EventSourcedMixin`: rebuilt from its events by `get`, appended by `save`, `entity_version` against two writers |
+| Testing | `MemoryRepository`: the same vocabulary with no database, a unit of work included — `context()` commits or puts back, `for_update` holds rows across threads |
+
+### Example
 
 ```python
 from dataclasses import dataclass
@@ -82,7 +1275,7 @@ product_table = template_table.entity_table(
     "product",
     catalog.metadata,
     Column("name", Text, nullable=False),
-    Column("price", Integer, nullable=False),   # a page is only ordered by NOT NULL columns
+    Column("price", Integer, nullable=False),   # cursor pagination requires non-null order columns
 )
 map_aggregates(catalog, {Product: product_table})
 
@@ -100,12 +1293,397 @@ page = repository.search(Products, Criteria.model_validate({
 print([product.name for product in page.items])        # ['Coffee']
 ```
 
-For mapping, query and transaction behavior, use the [persistence specification](docs/core/persistence/README.md).
+### How to, by topic
 
-## Development
+The [billing repository guide](docs/core/persistence/guide.md) starts with a domain model and
+builds through mapping, queries, hooks, transactions and events. Its examples run in the
+[test suite](tests/docs/test_persistence_guide.py).
 
-Use the repository's Makefile and Python environment for verification. The Markdown examples
-in the documentation have [executable tests](tests/docs/test_persistence_guide.py).
-The [OpenWiki index](openwiki/index.md) is generated from repository evidence by `make docs`.
+| If you need to... | Read |
+|---|---|
+| Map aggregates, load relations and inject the repository | [Build a billing repository](docs/core/persistence/guide.md) |
+| Filter, order, page, aggregate or choose which archived rows to include | [Criteria and query semantics](docs/core/persistence/criteria.md) |
+| Group writes, lock rows or recover from contention | [Transactions, concurrency and recovery](docs/core/persistence/transactions.md) |
+| Control record visibility and what can be read or written | [Row scope, fields and archive lifecycle](docs/core/persistence/access.md) |
+| Apply a policy around repository operations | [Hooks](docs/core/persistence/hooks.md), [rules](docs/core/persistence/rules.md) |
+| Track changes, reconstruct an aggregate or deliver committed events | [Domain events and delivery](docs/application_components/events.md), [billing repository guide](docs/core/persistence/guide.md) |
+| Extend an aggregate from another module | [Entity extensions](docs/core/persistence/extensions.md), [fiscal invoice example](docs/core/persistence/fiscal-extension.md) |
+
+### Active Record
+
+A selection with domain meaning, such as `Due.pending_of(member)`, can live on the model so
+every Feature uses the same definition of pending. The bounded context opts in by binding its
+own `ActiveRecordMixin` subclass to the repository it already uses with
+`configure_active_record_model(DuesModel, repository)`. Models that inherit the context's
+mixin use that same repository for `get`, `search`, `count` and `save`, including its hooks,
+access rules and version checks. A model fails with a configuration error if its mixin is unbound.
+
+The Feature still owns transactions spanning several operations. Calls on a model join the
+repository's unit of work when one is open, and a model method can use
+`repository_session()` to group its own writes. When the repository supports analytics,
+`Due.measures(criteria, total=("sum", "amount"))` computes a named measure in the store.
+[Active Record](docs/core/persistence/active-record.md)
+
+## Crons
+
+A cron is one more caller of the buses, like an RPC method: a class registered on the registry of
+its bounded context, the buses it orchestrates injected by name.
+
+```python
+from sincpro_framework.entrypoints.adapters.cron import Cron as _Cron
+from sincpro_framework.entrypoints.adapters.cron import CronGateway, CronProcess, Crons, Tick
+
+
+class CronDependencyContextType:
+    cybersource: UseFramework
+
+
+class Cron(_Cron, CronDependencyContextType):          # the bounded context's base cron
+    pass
+
+
+cron_payments = Crons[CronDependencyContextType]("cron-payments")
+cron_payments.add_dependency("cybersource", cybersource)
+
+
+@cron_payments.cron("0 2 * * *", timezone="America/La_Paz")
+class ReconcileTransactions(Cron):
+    def run(self, tick: Tick) -> None:
+        self.cybersource(CommandReconcile(day=tick.scheduled_for.date()))
+
+
+def build_crons() -> CronGateway:                       # module-level: runs in the child
+    return CronGateway([cron_payments])
+
+
+crons = CronProcess(build_crons).start()                # at startup; crons.stop() at shutdown
+```
+
+| | |
+|---|---|
+| When | a five-field expression in a timezone (DST handled) or `every=timedelta(…)` |
+| Where | `CronProcess`: a spawned child running the in-memory orchestrator — looks every 5 s (`jitter=` optional), a thread per run (`workers=` caps them) |
+| Once per tick | the first claim of `(name, scheduled_for)` in `runs` wins; `tick.once(key)` for one step. In memory by default; crons on several replicas share a `CronRuns` the project implements |
+| Policies | `overlap` (`SKIP` / `ALLOW`), `missed` (`SKIP` / `RUN_LATEST` / `RUN_ALL`) within `missed_window` |
+| Seeing it | the registry's own logger and spans; `gateway.plan(until)`, `gateway.status()` |
+| Testing | `ManualClock` — time moves when the test says so |
+
+The whole of it, runnable: [Cron](docs/entrypoints/cron.md).
+
+## Migrations
+
+The project writes each migration step; the framework orders every chain of every context and
+store into one timeline and moves the whole system along it.
+
+```python
+from pathlib import Path
+
+from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations, command_line
+from sincpro_framework.data_layer.orm import AlembicEngine            # the [migrations] extra
+
+billing_migrations = ContextMigrations("billing", Path("domains/billing/entrypoints/migrations"))
+billing_migrations.store("main", AlembicEngine(billing_tables, database))
+
+migrations = Migrations([common_migrations, billing_migrations])      # entrypoints/migrations.py
+raise SystemExit(command_line(migrations))                           # status, upgrade, downgrade …
+```
+
+| | |
+|---|---|
+| Order | each chain in its own order, `requires` first, the oldest UUIDv7 among the rest |
+| Where it stands | per store, read from the store: up to date, behind, ahead, dirty |
+| Moving | `upgrade [--to]`, `downgrade --to` across every context and store; irreversible steps refuse |
+| Any store | implement `MigrationEngine` — five methods; `InMemoryEngine` for tests |
+| CI | `check`: edited bodies, forked chains, drift |
+
+The whole of it, runnable: [Migrations](docs/core/persistence/migrations.md).
+
+## Data analysis
+
+The same question never sent to the database twice: a read is held, continued page by page, and
+narrowed without asking again. A utility, not an engine — the computing is pandas', polars' or
+DuckDB's.
+
+```python
+from sincpro_framework.data_layer.data_analysis import QueryCache
+
+cache = QueryCache(max_rows=2_000_000)
+page = cache.fetch(repository, InvoiceLine, posted)                  # one read
+more = cache.fetch(repository, InvoiceLine, posted, pages=3)         # only pages 2 and 3
+sales = cache.fetch_all(repository, InvoiceLine, posted)             # complete
+sales.narrow({"field": "journal", "operator": "=", "value": "SAL"})  # no read at all
+polars.DataFrame(sales)                                              # or sales.to_parquet()
+```
+
+| | |
+|---|---|
+| Key | `repository.fingerprint(target, criteria)` — filter, order, mask and scope; never the page |
+| Pages | read with the keyset cursor and without a count, merged by `id` |
+| Narrowing | only on a complete frame — `NotComplete` otherwise |
+| Out | Parquet, Arrow IPC, columnar JSON with exact decimals, `__arrow_c_stream__`; `version` is an ETag |
+| Extra | the core needs nothing; Parquet and Arrow need `[data-analysis]` (pyarrow) |
+
+The whole of it, runnable: [Read models for analysis](docs/application_components/analytics.md).
+
+## Runtime use cases
+
+A use case stored as source — its Commands, its Responses and the one handler that answers them
+— loaded onto the bus without a deploy. The source runs as application code, so the same trust
+boundary applies to the stored definition as to a handler shipped in the package.
+
+```python
+from sincpro_framework.runtime.runtime_use_cases import BusRegistry, RuntimeUseCase
+
+registry = BusRegistry(billing, store)                              # the code's bus + what is stored
+registry.check(RuntimeUseCase(name="quote", source=source, version=2))          # refused before it is saved
+store.save(RuntimeUseCase(name="quote", source=source, version=2))
+registry.reload()                                                   # a new generation, swapped in whole
+registry.execute("sincpro_runtime.billing.quote.CommandQuote", {"amount": 100})
+```
+
+| | |
+|---|---|
+| Truth | the Python source; the Command is the one `execute` declares |
+| Generations | `billing.fresh()` plus what is stored, built beside the one answering, swapped with one assignment |
+| Refused | syntax, imports, module body, a Command the code already answers — named with its version |
+| Code | a stored use case imports the code's Commands, calls its Features, `replaces=` one of them |
+| Store | `UseCaseStore` (`active`, `save`) — `InMemoryUseCases` in the core, `SqlUseCases` in `orm` (`[sqlalchemy]`), or yours |
+
+The whole of it, runnable: [Load use cases at runtime](docs/application_components/runtime-use-cases.md).
+
+## 📖 Documentation
+
+The [documentation home](docs/README.md) follows an operation end to end and indexes the
+detailed reference by topic:
+
+- [Core](docs/core/README.md) covers the domain model, execution, context, failures and persistence.
+- [Application components](docs/application_components/README.md) covers the capabilities a service composes.
+- [Entrypoints](docs/entrypoints/README.md) covers protocol bindings, scheduled work, workers and deployment.
+
+The [OpenWiki index](openwiki/index.md) is generated from repository evidence. The `Makefile`
+runs a pinned OpenWiki CLI through `npx` (Node 22 or newer). Its scope is set in
+[OpenWiki instructions](openwiki/INSTRUCTIONS.md) and [the ignore file](.openwikiignore).
+The generator reads `OPENAI_COMPATIBLE_API_KEY` from the environment or `~/.openwiki/.env`.
+
+```bash
+make docs-init   # first generation
+make docs        # regenerate manually
+make docs-view   # local graph and Markdown explorer
+```
+
+## Entrypoints
+
+A gateway publishes operations from the bus. The use case keeps the same DTO, handler, access
+checks and transaction regardless of which caller invokes it. By default, a gateway exposes
+operations with a binding for its protocol. `Exposure.CATALOG` publishes the eligible catalog,
+and `@internal` keeps an operation private to the application.
+[Entrypoint specifications](docs/entrypoints/README.md)
+
+| Caller | What the framework publishes | Specification |
+|---|---|---|
+| HTTP client | REST resources and an OpenAPI contract through FastAPI, or a minimal Starlette integration | [FastAPI](docs/entrypoints/fastapi.md) · [REST resources](docs/entrypoints/resources.md) · [Starlette REST](docs/entrypoints/rest.md) |
+| JSON-RPC client | Named operations such as `payments.charge_card`, with OpenRPC discovery | [JSON-RPC](docs/entrypoints/rpc.md) |
+| gRPC client | Unary methods such as `/payments.v1.PaymentsService/ChargeCard`, with reflection and health | [gRPC](docs/entrypoints/grpc.md) |
+| AI agent | Typed tools, such as `charge_card`, whose descriptions come from the operation's documentation | [MCP](docs/entrypoints/mcp.md) |
+| Broker | Dispatch to a registered operation and acknowledgement or retry based on the outcome | [Queue entrypoint](docs/entrypoints/queue.md) |
+| Clock or worker | Scheduled calls and resident loops | [Cron](docs/entrypoints/cron.md) · [Workers](docs/entrypoints/workers.md) |
+
+Export the published contract to generate clients or compare deployments. Use the service map
+to see where operations run, and readiness to decide whether an instance should receive traffic.
+[Public catalogs and generated clients](docs/entrypoints/contracts.md) · [Deployment](docs/entrypoints/deployment.md) · [Liveness and readiness](docs/entrypoints/readiness.md)
+
+### Bounded contexts across services
+
+When Billing moves to another service, the caller still writes
+`billing(CommandIssueInvoice(...), ResponseIssueInvoice)`. The deployment places Billing with a
+context map. `SINCPRO_CONTEXT_MAP` can override the address per context.
+
+```yaml
+context_map:
+  - context: billing
+    at: grpcs://billing.internal:443?timeout=5
+```
+
+The Billing service hosts the context with `billing.serve(address)`. `Attach.THREAD` runs the
+host beside an existing server, `serve_contexts(..., Attach.PROCESS)` attaches a subprocess, and
+`open_host_routes([billing])` mounts the HTTP host on an app. A gRPC host can terminate TLS
+directly with `tls=HostTls(certificate_chain, private_key)`. The call forwards the DTO and its
+execution context. The host validates the DTO and runs its own unit of work. Callers receive
+typed results and recognized domain errors, and transport failures describe whether the host
+may already have accepted the call. [Remote bounded contexts](docs/entrypoints/remote-contexts.md)
+
+## Observability
+
+The bus always instruments. Extras and env vars only decide **where** data goes.
+
+| Signal | Extra | Env | Backend |
+|---|---|---|---|
+| Logs (`trace_id` / `span_id`) | none | — | stdout / your logger |
+| Tracing (spans) | `[opentelemetry]` | `OTEL_EXPORTER_OTLP_ENDPOINT` | Tempo / Jaeger |
+| Errors (exceptions) | `[sentry]` | `SENTRY_PYTHON_DSN` (framework conf) | GlitchTip / Sentry |
+| Metrics (every use case, plus what it declares) | `[prometheus]` / `[opentelemetry]` | `OTEL_METRICS_EXPORTER` | Prometheus `/metrics` / OTLP |
+
+- **Nothing has to be called.** Building a `UseFramework` configures it from the environment: the
+  endpoint, the DSN, the release and the tenant. A missing extra, endpoint or collector turns a
+  signal off; the bus still runs and still raises.
+- **Without any extra**, every log line of one execution carries its `trace_id` and `span_id`,
+  also readable in a handler as `self.context.get("trace_id")`.
+- **A failure is logged once**, by the outermost bus, with the handler, layer and bounded
+  context that raised it, however many ApplicationServices or buses it crossed.
+- **What reaches GlitchTip is what nobody expected**: a crash, a `ProgrammingError`, a service
+  that did not answer. A `ClientError` or `DomainError` is written for the caller and stays out.
+- **Each bus has its own tracer provider** and never takes the host's global one, so a framework
+  embedded in Odoo or FastAPI keeps its spans apart; `with_trace()` opens a trace by hand — fresh,
+  from an upstream `traceparent`, or with explicit IDs.
+
+[Observability](docs/application_components/observability.md) ·
+[Execution metrics](docs/application_components/metrics.md) ·
+[Attributes on execution spans](docs/application_components/span-attributes.md) ·
+[Failures and error handlers](docs/core/failures.md)
+
+## Configuration or settings
+
+A project's configuration is one document — a YAML file plus the environment — and a settings
+class is any `SincproConfig`. `build_config_obj(Shape, file, path)` builds one from the document;
+the full guide is [docs/core/settings.md](docs/core/settings.md).
+
+```python
+from sincpro_framework.settings import SincproConfig, build_config_obj
+
+
+class PostgresConf(SincproConfig):
+    host: str = "localhost"
+    port: int = 5432
+    user: str = "my_user"
+
+
+class MyConfig(SincproConfig):
+    log_level: str = "DEBUG"
+    token: str = "default_my_token"
+    postgresql: PostgresConf = PostgresConf()
+
+
+config = build_config_obj(MyConfig, "/path/to/your/config.yml", "my_project")
+```
+
+```yaml
+my_project:
+  log_level: "INFO"
+  token: "$ENV:MY_SECRET_TOKEN"
+  postgresql:
+    host: localhost
+    port: 12345
+```
+
+`path` names the project's section of the file (optional: without it the whole file is the
+section) and may be dotted to reach a section inside it. A nested class is read from the section
+of its name; one with a default keeps it when its section is absent. The object is assignable
+unless its class sets `model_config = ConfigDict(frozen=True)`.
+
+### Environment variables
+
+`$ENV:NAME` reads the variable. When it is unset, or holds what the field cannot accept, the field
+takes its default and an info line is logged — the settings are built at import time, and a typo
+in one deployment variable never makes the process fail to start:
+
+```python
+class ApiConfig(SincproConfig):
+    api_key: str = "dev_default_key"
+
+# config.yml:  api_key: "$ENV:API_KEY"
+# API_KEY unset → info: "Environment variable [API_KEY] is not set for field [api_key].
+#                        Using default value: dev_default_key"
+```
+
+A root class that declares `env_prefix: ClassVar[str] = "PAYMENTS"` also reads variables by path
+(`PAYMENTS__QR__TIMEOUT` sets `qr.timeout`); without it, nothing is read by path.
+
+### A project with bounded contexts
+
+The shared settings, a class per context inheriting them, and the global holding every context:
+
+```python
+class SharedSettings(SincproConfig):
+    environment: Environment = Environment.TEST
+
+
+class QRSettings(SharedSettings):
+    timeout: float = 10.0
+
+
+class PaymentsSettings(SharedSettings):
+    qr: QRSettings
+
+
+settings = build_config_obj(PaymentsSettings, FILE, "sincpro_payments_sdk")   # the global
+qr_bus.add_dependency("settings", settings.qr)                                  # a context's own
+qr = build_config_obj(QRSettings, FILE, "sincpro_payments_sdk.qr")             # a shape alone
+```
+
+A section inherits a shared field it does not set (`qr.environment`) from the nearest section
+above, and overrides it by setting it. Everything required and missing is one validation error
+naming each path. `Secret[str]` masks a value everywhere it is printed. `describe_settings(settings)`
+lists each value with where it came from — file, section inherited, variable or default.
+`sincpro_framework.runtime.testing.settings_scope_violations` reports a context reading another context's
+section, for a team that wants the rule. A shared class inheriting `FrameworkSettings` hands the
+framework its log, OTLP, Sentry and release settings — no `framework_settings.x = …` lines.
+
+## 📦 Variables
+
+The framework reads its defaults from
+[sincpro_framework_conf.yml](sincpro_framework/conf/sincpro_framework_conf.yml).
+These settings control logging, tracing, metrics and error reporting.
+
+- `otlp_endpoint`: OTLP exporter endpoint for distributed tracing. Resolved from `OTEL_EXPORTER_OTLP_ENDPOINT` env var. Default: `null` (tracing disabled). Requires `sincpro-framework[opentelemetry]`.
+- `otlp_headers`: headers the OTLP exporters send, `key=value,key2=value2` (values percent-decoded). Resolved from `OTEL_EXPORTER_OTLP_HEADERS`. A `Secret`: masked in `describe_settings`. Default: `null`, and the exporter reads the same variable by itself. Behind a gateway it is whatever the gateway asks for — a Kong `key-auth` takes `apikey=<key>`, not `Authorization: Bearer`.
+- `otlp_protocol`: `grpc` or `http/protobuf`. Resolved from `OTEL_EXPORTER_OTLP_PROTOCOL`. Default: `null` — gRPC, and HTTP when the gRPC exporter is not installed. With `http/protobuf` a bare endpoint (`https://otlp.example`) gets `/v1/traces` and `/v1/metrics`; one with a path is used as written. Both can be set in a project's file when the host has no environment variables (see [docs/core/settings.md](docs/core/settings.md#reference)).
+- `sincpro_framework_log_level`: `INFO` or `DEBUG`. Resolved from `SINCPRO_FRAMEWORK_LOG_LEVEL`. Default: `INFO`, written as JSON lines; `DEBUG` is written for a console and logs every SQL statement and every execution. A service sets its own level through the environment, or through its own settings by inheriting `FrameworkSettings` ([docs/core/settings.md](docs/core/settings.md#reference)), which configures the log again when the level is among what it sets.
+- `otlp_traces_sample_rate`: share of new traces to record, `0.0`-`1.0`. Resolved from `OTEL_TRACES_SAMPLER_ARG`. Default: `1.0`. An upstream sampling decision always wins over this ratio.
+- `app_release`: deployed artifact and version, `artifact:version`. Resolved from `APP_RELEASE` — the standard on every Sincpro service. Feeds both the GlitchTip release and the OTel `service.name`.
+- `otel_service_name`: names the artifact when `APP_RELEASE` carries only a version. Resolved from `OTEL_SERVICE_NAME`.
+- `tenant`: GlitchTip `environment` and the `tenant` tag. Resolved from `TENANT`.
+- `otel_metrics_exporter` / `otel_traces_exporter` / `otel_sdk_disabled`: OpenTelemetry's own switches, from `OTEL_METRICS_EXPORTER` (`otlp`, `prometheus`, `none`), `OTEL_TRACES_EXPORTER` (`none` builds no provider of the framework's) and `OTEL_SDK_DISABLED`. With no `OTEL_METRICS_EXPORTER`, metrics go to OpenTelemetry when a meter provider or an OTLP endpoint is configured, otherwise nowhere; `prometheus` requires `sincpro-framework[prometheus]` and serves `/metrics` ([docs/application_components/metrics.md](docs/application_components/metrics.md)).
+- `sentry_dsn`: GlitchTip/Sentry DSN. Resolved from `SENTRY_PYTHON_DSN`. Default: `null` (error reporting disabled). Requires `sentry-sdk` (or `sincpro-framework[sentry]`). The framework uses an isolated client with `release=APP_RELEASE` and never calls `sentry_sdk.init()`. Odoo may capture the same error separately. A `ClientError` or a `DomainError` is not reported; use `UseFramework.ignore_sentry_exceptions(...)` for other expected errors and `report_sentry_exceptions(...)` to bring one back.
+
+Override the config file using another
+
+```bash
+export SINCPRO_FRAMEWORK_CONFIG_FILE=/path/to/your/config.yml
+```
+
+## 🧪 Tests & coverage
+
+The `Makefile` is the single entry point — CI calls the same targets you run locally.
+
+```bash
+make test                 # unit suites + coverage report in the terminal + coverage.xml
+make test-realworld       # the ledger cases over a populated database (tests/realworld/)
+make test-stress          # the same at 25 000 entries, timed; SINCPRO_REALWORLD_ENTRIES and DATABASE_URL apply
+make test-coverage        # the above + HTML report in htmlcov/
+make test-coverage-open   # the above + opens htmlcov/index.html in the browser
+make test_one t=tests/aio/test_async_bus.py   # a single file/test, verbose, no coverage
+make clean-coverage       # remove .coverage, coverage.xml and htmlcov/
+```
+
+`make test` fails when total coverage drops below `COVERAGE_MIN` (85% by default), so a
+regression breaks the build instead of passing silently. Raise the floor as coverage grows,
+or override it for a single run:
+
+```bash
+make test COVERAGE_MIN=90
+```
+
+Coverage is measured over `sincpro_framework` with branch coverage enabled; the settings
+live in `[tool.coverage.*]` in `pyproject.toml`. All generated artifacts
+(`.coverage`, `coverage.xml`, `htmlcov/`) are git-ignored.
+
+## 🧵 Python 3.14 & Free-Threading Notes
+
+The [CI matrix](.github/workflows/02-check_code.yaml) covers Python 3.12, 3.13 and 3.14.
+The matrix uses the regular interpreter builds. The original free-threading investigation
+found differences in two places: native extensions can enable the GIL on import, and a
+worker thread can inherit context depending on the interpreter build. The thread-context tests
+exercise the regular builds' behavior. `ContextExecutor` and `thread_context()` capture
+context explicitly for the work a caller submits. [Async callers](docs/core/async.md) · [Thread-context tests](tests/context/test_thread_context.py)
 
 [License](LICENSE.md)
