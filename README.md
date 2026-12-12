@@ -1,10 +1,35 @@
-# 🚀 Sincpro Framework: Application Layer Framework within Hexagonal Architecture
+# 🚀 Sincpro Framework
 
-The main goal of Sincpro Framework is to wrap the application layer of a bounded context
-behind a single facade. A developer imports the context's bus and sends it a typed
-`DataTransferObject` (DTO) to execute a use case. The bus gives the same operation to a Python
-caller, a test or an external gateway. The bounded context owns its use cases and dependencies,
-and the domain keeps its business rules independent of infrastructure.
+**The application layer for enterprise Python services.** Write a use case once — typed,
+validated, secured, traced and transactional — and serve it to Python, REST, JSON-RPC, gRPC,
+AI agents, queues and schedules without touching it again.
+
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
+![Version 3.53](https://img.shields.io/badge/version-3.53-informational)
+![License MIT](https://img.shields.io/badge/license-MIT-green)
+![Architecture](https://img.shields.io/badge/architecture-hexagonal%20%C2%B7%20DDD-purple)
+
+Sincpro Framework wraps the application layer of each bounded context behind a single bus. A
+developer sends it a typed `DataTransferObject` (DTO); the bus runs the use case with its
+dependencies, its permissions, its transaction and its telemetry. The same call works from a
+test, from another context in the same process, or from another service across the network —
+the domain keeps its business rules free of infrastructure, and the infrastructure can change
+without rewriting them.
+
+## 💼 Why Sincpro Framework
+
+| You need… | Sincpro gives you… |
+|---|---|
+| **One codebase, every channel** | A use case is published as REST + OpenAPI, JSON-RPC, gRPC, MCP tools for AI agents, a queue consumer or a cron — from the same declaration |
+| **Security an auditor signs off** | Permissions per use case, row and field rules on every read and write, OAuth/JWT/API keys/mTLS, and multi-tenancy (pool, silo or bridge) enforced as a data filter |
+| **Data that scales** | A typed ORM over SQLAlchemy with one query language (`Criteria`), cursor pagination, aggregation, pivots, exports, optimistic locking and an opt-in Active Record |
+| **Production from day one** | OpenTelemetry traces, Sentry/GlitchTip errors and Prometheus metrics with nothing to call; idempotency, rate limits, circuit breakers and leases across replicas |
+| **Growth without rewrites** | Bounded contexts that move to another service without changing their callers, entity extensions across modules, use cases loaded at runtime, migrations on one timeline |
+| **Teams and AI that build it right** | One architecture and vocabulary for every service, typed end to end, and skills that teach coding agents the framework |
+
+**Built for** ERPs and back offices, multi-tenant SaaS, billing and fiscal systems, payment and
+integration platforms — services where correctness, traceability and evolution matter more than
+the first demo.
 
 ## ⚡ Quick Start
 
@@ -62,6 +87,42 @@ the use case. That is transport, and it comes later.
 
 Now you are ready to explore more complex use cases! 🚀
 
+## 🧰 Everything in the box
+
+Each capability is optional and composes with the rest: adopt the bus today, the ORM tomorrow,
+an entrypoint when the service needs one.
+
+| Area | What you get | Specification |
+|---|---|---|
+| **Use cases** | `Feature` (one use case) and `ApplicationService` (orchestration) on a typed bus; Pydantic DTOs; dependency injection; sync handlers with async callers and free-threading | [Features and ApplicationServices](docs/core/features.md) · [Async callers](docs/core/async.md) |
+| **Execution context** | Correlation, tenant, user and language propagated to every handler, thread and remote call | [Execution context](docs/core/context.md) |
+| **Interceptors** | Code around one or every use case — audit, credit checks, feature flags, retries — and explicit replacement of a core handler | [Interceptors](docs/core/interceptors.md) · [Composition and extension](docs/core/composition.md) |
+| **Failures** | Error handlers per feature, application service and bus; domain, client and programming errors named for who must act | [Failures and error handlers](docs/core/failures.md) |
+| **Domain model** | Entities, value objects, relations, money and currency, tenant-dependent values, a compiled metamodel | [Domain model](docs/core/domain.md) · [Money](docs/core/money.md) |
+| **Persistence** | Repositories over SQLAlchemy or memory, `Criteria`, units of work, locks, hooks, rules, extensions, event sourcing, Active Record | [Persistence](docs/core/persistence/README.md) · [Active Record](docs/core/persistence/active-record.md) |
+| **Records out of the box** | `Get`, `Search`, `LiteralSearch`, `Export`, forms with drafts, command previews, imports — from the model alone | [Record operations](docs/application_components/records.md) · [Drafts](docs/application_components/drafts.md) · [Previews](docs/application_components/dry-run.md) |
+| **Identity and access** | Inbound authentication, an OAuth server, outbound credentials, roles and grants, record and field rules, rules scoped to a use case | [Authentication and authorization](docs/application_components/identity/README.md) · [Row and field rules](docs/core/persistence/access.md) |
+| **Multi-tenancy** | Tenant resolution, memberships, isolation on every read and write, per-tenant settings, numbering, migrations and crons | [Tenancy](docs/application_components/identity/tenancy.md) |
+| **Events** | Domain events recorded with the change, published on commit, delivered in order over Kafka, RabbitMQ, Redis or NATS | [Domain events](docs/application_components/events.md) · [Brokers](docs/application_components/brokers.md) |
+| **Long-running work** | Pipelines of steps with retries and approvals, interactions with versioned state, record conversations, live changes | [Pipelines](docs/application_components/pipelines.md) · [Interactions](docs/application_components/interactions.md) · [Conversations](docs/application_components/conversations.md) |
+| **Reliability** | Query caching with invalidation on commit, idempotency, rate limits, circuit breakers, leases — on memory, Redis/Valkey, Memcached or DynamoDB | [Cache and idempotency](docs/application_components/reliability/cache-idempotency.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md) |
+| **Entrypoints** | FastAPI/Starlette REST, JSON-RPC, gRPC, MCP, queues, crons, workers; published contracts and generated clients | [Entrypoints](docs/entrypoints/README.md) · [Contracts](docs/entrypoints/contracts.md) |
+| **Distribution** | Bounded contexts hosted by other services and called as if local, over gRPC or HTTP | [Remote bounded contexts](docs/entrypoints/remote-contexts.md) |
+| **Operations** | Migrations across contexts and stores, readiness, deployment, verification of a composed service | [Migrations](docs/core/persistence/migrations.md) · [Deploy a service](docs/entrypoints/deployment.md) · [Verify a service](docs/application_components/operate.md) |
+| **Data and files** | Analysis with pandas, polars or DuckDB over Arrow; object storage; AWS adapters | [Read models for analysis](docs/application_components/analytics.md) · [Object storage](docs/application_components/object-storage.md) |
+| **Observability** | Traces, errors and metrics per use case, by default | [Observability](docs/application_components/observability.md) · [Metrics](docs/application_components/metrics.md) |
+| **Settings** | Typed settings per bounded context from YAML and the environment | [Settings](docs/core/settings.md) |
+
+### Compared with wiring it yourself
+
+| Concern | By hand in each service | With Sincpro Framework |
+|---|---|---|
+| A new channel (REST, gRPC, MCP, queue) | A controller per operation, validation and errors again | A gateway publishes the bus; the use case does not change |
+| Permissions and tenant isolation | A check in every handler, a `WHERE` in every query | Declared once; applied to every read, write, export and cache entry |
+| Traces, errors and metrics | Instrumentation per endpoint | Every use case, by default |
+| Moving a module to its own service | Rewrite its callers as HTTP clients | Change the context map; callers keep calling the bus |
+| Onboarding a developer or an AI agent | Each service has its own conventions | One architecture, one vocabulary, published skills |
+
 ## 🤖 Skills for AI coding agents
 
 This repository is a Claude Code plugin marketplace. The `sincpro-framework` plugin carries a
@@ -115,6 +176,8 @@ reference for the matching release to review changes to persistence, event histo
 [Persistence](docs/core/persistence/README.md) · [Domain events and delivery](docs/application_components/events.md)
 
 ## 📑 Table of Contents
+
+[Why Sincpro Framework](#-why-sincpro-framework) · [Everything in the box](#-everything-in-the-box) · [Compared with wiring it yourself](#compared-with-wiring-it-yourself)
 
 1. [Overview of Hexagonal Architecture](#-overview-of-hexagonal-architecture)
     - [Key Layers of Hexagonal Architecture](#-key-layers-of-hexagonal-architecture)
