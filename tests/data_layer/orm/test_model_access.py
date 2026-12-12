@@ -56,7 +56,7 @@ def test_repository_assigned_to_a_mixin_is_the_same_on_classes_and_instances(led
     assert Account.search(
         Criteria(selection=Condition(field="owner_id", value="ana"))
     ).ids == [account.id]
-    assert Account.measures({"total": ("sum", "balance")}) == {"total": 20}
+    assert Account.measures(total=("sum", "balance")) == {"total": 20}
 
 
 def test_nested_model_contexts_share_the_repository_transaction(ledger):

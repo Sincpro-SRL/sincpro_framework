@@ -1,7 +1,7 @@
 """An aggregate that finds its own records through its bounded context's repository — opt-in,
 over the same Data Mapper and Unit of Work (docs/core/persistence/active-record.md)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any, ClassVar, Self
 
@@ -120,9 +120,11 @@ class ActiveRecordMixin:
         return repository
 
     @classmethod
-    def measures(
-        cls, measures: Mapping[str, Any], criteria: Criteria | None = None
-    ) -> dict[str, Any]:
+    def measures(cls, criteria: Criteria | None = None, **measures: Any) -> dict[str, Any]:
+        """Folds over every match, each named by the caller — as the repository's `measures`.
+
+        Pago.measures(en_revision, total=("sum", "monto_total"))   ->  {'total': Decimal(...)}
+        """
         return cls._analytics().measures(cls, criteria, **measures)
 
     @classmethod

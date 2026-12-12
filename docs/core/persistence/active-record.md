@@ -201,7 +201,7 @@ else:
 | `Model.search(criteria)` | One page (`EntityCollection`) with its metadata |
 | `Model.fetch_all(criteria)` | Every match, for a result known to be small |
 | `Model.count(criteria)` | The count, with the repository's count metadata |
-| `Model.measures(...)`, `Model.distinct(...)`, `Model.group_by(...)`, `Model.group_by_levels(...)`, `Model.count_groups(...)` | Computed by the store; a store without `Analyzes` refuses with a configuration error |
+| `Model.measures(criteria, total=("sum", "amount"))`, `Model.distinct(...)`, `Model.group_by(...)`, `Model.group_by_levels(...)`, `Model.count_groups(...)` | Computed by the store; a store without `Analyzes` refuses with a configuration error |
 | `instance.save()` | The repository's `save`: hooks, version check, `PublishOnCommit` |
 | `Model.repository_session()` | The repository's unit of work, for a model method's own grouped writes; joins the one in play |
 | `Model.repository` | The bound repository itself, for what the methods above do not cover |
