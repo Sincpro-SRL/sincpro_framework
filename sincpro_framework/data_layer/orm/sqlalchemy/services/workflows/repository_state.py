@@ -90,7 +90,7 @@ class RepositoryState(IRepository):
         joined = current_sqlalchemy_unit_of_work(self.database)
         return joined.session if joined is not None else None
 
-    def _validate_model_repository(self) -> None:
+    def _validate_unit_of_work(self) -> None:
         active = current_sqlalchemy_unit_of_work(self.database)
         if active is None and self._held is None:
             return

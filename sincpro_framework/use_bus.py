@@ -579,11 +579,11 @@ class UseFramework(
 
     def configure_active_record_model(self, model: type) -> None:
         """Use the context's repository for this model and its subclasses."""
-        from sincpro_framework.ddd.repositories.model_access import RepositoryReadable
+        from sincpro_framework.ddd.repositories.active_record import ActiveRecordMixin
 
-        if not issubclass(model, RepositoryReadable):
+        if not issubclass(model, ActiveRecordMixin):
             raise exceptions.ProgrammingError(
-                f"{model.__name__} must inherit a repository mixin to use Active Record"
+                f"{model.__name__} must inherit ActiveRecordMixin"
             )
         with self._build_lock:
             self._active_record_model = model

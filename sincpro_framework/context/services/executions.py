@@ -20,13 +20,17 @@ from sincpro_framework.context.infrastructure.tree import current, entered
 from sincpro_framework.context.services.nodes import shared
 
 
-def current_execution() -> Execution | None:
-    """The execution in play — from a Feature, an interceptor, a hook or a component beside the
-    buses; `None` outside one."""
+def current_execution_node() -> ContextNode | None:
     for node in current().chain():
         if node.execution is not None:
-            return node.execution
+            return node
     return None
+
+
+def current_execution() -> Execution | None:
+    """The execution of the current Feature or ApplicationService, if one is running."""
+    node = current_execution_node()
+    return node.execution if node is not None else None
 
 
 def _text(value: Any) -> str | None:
@@ -108,7 +112,11 @@ def opened_execution(
     node.execution = execution
     shared(node, own)
     with entered(node):
-        yield node
+        try:
+            yield node
+        finally:
+            # Context copies can outlive the execution that owns the repository.
+            node.repository = None
 
 
 def handed_on(context: Mapping[str, Any]) -> dict[str, Any]:

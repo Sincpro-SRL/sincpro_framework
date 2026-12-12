@@ -1,8 +1,7 @@
 # Model repository access
 
-A model can look up records or save an instance through the common repository of its bounded
-context. Declare `RepositoryReadable` for class lookups or `ActiveRecordMixin` for class lookups
-and instance saves. Model construction, mapping and repository injection use the existing paths.
+`ActiveRecordMixin` exposes lookups and instance saves through the common repository of
+its bounded context. Model construction, mapping and repository injection use the existing paths.
 
 ## Define the mixin and connect its repository
 
@@ -89,11 +88,6 @@ model's convenience methods. For example, `Reservation.group_by(["confirmed"])` 
 `Reservation.measures({"total": ("count", "id")})` use the same aggregation implementation as
 the corresponding repository calls. Stores opt in to analytics through `Analyzes`. A store
 without that capability raises a configuration error on a model analytics call.
-
-For a custom repository adapter,
-`bind_model_repository(repository, ActiveRecordMixin)` in `sincpro_framework.common.units.model_repository`
-binds the same repository contract around the adapter's operation. The adapter defines its own
-authorization and transaction guarantees.
 
 ## Contract
 

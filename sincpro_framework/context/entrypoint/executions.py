@@ -25,6 +25,7 @@ from sincpro_framework.context.domain.providers import ContextProvider
 from sincpro_framework.context.services.executions import (
     chain_for,
     current_execution,
+    current_execution_node,
     handed_on,
     opened_execution,
 )
@@ -70,6 +71,9 @@ class ContextExecutions:
             context_executions.prepare(node, IssueInvoice(), [tenant_provider])   ->  tenant_id on node
         """
         prepare(node, handler, providers)
+
+    def current_node(self) -> ContextNode | None:
+        return current_execution_node()
 
     def current(self) -> Execution | None:
         """The execution in play — from a Feature, an interceptor, a hook or a component beside

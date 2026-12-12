@@ -1,5 +1,5 @@
 import asyncio
-from contextvars import copy_context
+from contextvars import Context, copy_context
 from copy import deepcopy
 from unittest.mock import Mock
 
@@ -7,7 +7,6 @@ import pytest
 from dependency_injector import containers, providers
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.common.units.model_repository import bind_model_repository
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
@@ -230,7 +229,25 @@ def test_configured_models_require_an_injected_repository_at_build():
 
 def test_model_analytics_requires_the_stores_optional_capability():
     repository = Mock(spec=IRepository)
-    with bind_model_repository(repository, Account):
-        with pytest.raises(ProgrammingError, match="does not support analytics"):
-            Account.group_by(["owner_id"])
-        repository.search.assert_not_called()
+    bus = balances_bus("no_analytics", repository)
+    with pytest.raises(ProgrammingError, match="does not support analytics"):
+        bus(ReadBalances(), Balances)
+    repository.search.assert_not_called()
+
+
+def test_copied_bus_execution_cannot_use_a_repository_after_the_feature_returns():
+    captured: list[Context] = []
+    repository = MemoryRepository(Account(balance=5))
+    bus = UseFramework("copied_model_execution", log_after_execution=False)
+    bus.add_dependency("repository", repository)
+    bus.configure_active_record_model(Account)
+
+    @bus.feature(ReadBalances)
+    class Read(Feature):
+        def execute(self, dto: ReadBalances) -> Balances:
+            captured.append(copy_context())
+            return Balances(total=Account.measures({"total": ("sum", "balance")})["total"])
+
+    assert bus(ReadBalances(), Balances).total == 5
+    with pytest.raises(ProgrammingError, match="active repository context"):
+        captured[0].run(Account.count)

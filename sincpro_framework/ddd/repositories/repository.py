@@ -181,7 +181,7 @@ class IRepository(ReadsAggregates, WritesAggregates):
     """What every store answers, whatever is underneath: the baseline of reading and writing,
     and the hooks around both."""
 
-    def _validate_model_repository(self) -> None:
+    def _validate_unit_of_work(self) -> None:
         """Check that model access agrees with the adapter's transaction and policy."""
 
     @property

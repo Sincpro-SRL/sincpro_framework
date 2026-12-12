@@ -24,7 +24,7 @@ from sincpro_framework.bus_pipeline.interceptors.interceptor import (
 from sincpro_framework.bus_pipeline.outcomes.outcomes import Outcomes
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.common.naming import registered_name
-from sincpro_framework.common.units.model_repository import bind_model_repository
+from sincpro_framework.common.units.unit_of_work import execution_owner
 from sincpro_framework.context import ContextLevel, ContextProvider, context_executions
 from sincpro_framework.observability import Observability
 from sincpro_framework.sincpro_abstractions import (
@@ -159,7 +159,6 @@ class FeatureBus(Bus):
         if feature is None:
             raise exceptions.UnknownDTOToExecute(f"{dto_name} is not registered as a feature")
         with (
-            bind_model_repository(self.repository, self.active_record_model),
             context_executions.opened(
                 dto,
                 self.observability.bus_name,
@@ -174,6 +173,10 @@ class FeatureBus(Bus):
             ) as span,
             self.observability.measure(dto, feature, "feature") as measured,
         ):
+            node.repository = self.repository
+            node.active_record_model = self.active_record_model
+            if self.repository is not None:
+                node.repository_owner = execution_owner()
             self.observability.describe(span, feature, dto)
             if dto_type in self.replacements:
                 self.observability.annotate(
@@ -319,7 +322,6 @@ class ApplicationServiceBus(Bus):
                 f"{dto_name} is not registered as an application service"
             )
         with (
-            bind_model_repository(self.repository, self.active_record_model),
             context_executions.opened(
                 dto,
                 self.observability.bus_name,
@@ -334,6 +336,10 @@ class ApplicationServiceBus(Bus):
             ) as span,
             self.observability.measure(dto, app_service, "application_service") as measured,
         ):
+            node.repository = self.repository
+            node.active_record_model = self.active_record_model
+            if self.repository is not None:
+                node.repository_owner = execution_owner()
             self.observability.describe(span, app_service, dto)
             if dto_type in self.replacements:
                 self.observability.annotate(

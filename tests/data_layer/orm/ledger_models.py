@@ -18,10 +18,10 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
     entity_table,
 )
 from sincpro_framework.ddd.entity import ArchivableMixin, Entity
-from sincpro_framework.ddd.repositories import ActiveRecordMixin, RepositoryReadable
+from sincpro_framework.ddd.repositories import ActiveRecordMixin
 
 
-class BankModel(RepositoryReadable):
+class BankModel(ActiveRecordMixin):
     pass
 
 
@@ -31,7 +31,7 @@ class Owner(BankModel, ArchivableMixin, Entity):
 
 
 @dataclass
-class Account(ActiveRecordMixin, BankModel, Entity):
+class Account(BankModel, Entity):
     owner_id: str = ""
     balance: int = 0
     reference: str | None = None
