@@ -86,6 +86,7 @@ def ledger_bus(
     bus = UseFramework(name, log_after_execution=False)
     bus.add_dependency("repository", repository)
     bus.add_dependency("publisher", publisher)
+    bus.configure_model_repository(Entry)
 
     @bus.feature(CommandPostEntry)
     class PostEntry(Feature):

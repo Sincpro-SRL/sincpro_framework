@@ -21,13 +21,17 @@ from sincpro_framework.ddd.entity import ArchivableMixin, Entity
 from sincpro_framework.ddd.repositories import RepositoryReadable, RepositoryWritable
 
 
+class BankModel(RepositoryReadable):
+    pass
+
+
 @dataclass
-class Owner(RepositoryReadable, ArchivableMixin, Entity):
+class Owner(BankModel, ArchivableMixin, Entity):
     name: str = ""
 
 
 @dataclass
-class Account(RepositoryWritable, Entity):
+class Account(RepositoryWritable, BankModel, Entity):
     owner_id: str = ""
     balance: int = 0
     reference: str | None = None

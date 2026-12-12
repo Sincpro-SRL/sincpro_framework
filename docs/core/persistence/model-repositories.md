@@ -41,10 +41,17 @@ container already builds.
 
 ```python
 bus.add_dependency("repository", container.repository())
+bus.configure_model_repository(Reservation)
 ```
 
-The bus makes that repository available while it runs a Feature or ApplicationService.
-The getter resolves it when called. A standalone lookup such as `Reservation.get(identity)`
+Pass the bounded context's model classes or a context-specific mixin in this one setup call.
+For example, declare `class ReservationsModel(RepositoryWritable): ...`, pass
+`ReservationsModel` to `configure_model_repository()`, and inherit it from each writable model
+owned by that context. Use `RepositoryReadable` for a context mixin that exposes only the
+class methods. A SQL context can also pass the classes from its mapper registry after mapping.
+Each provisioned class exposes the generic repository through its
+`repository` class attribute for the duration of a Feature or ApplicationService execution.
+The getter resolves it when called. A bus lookup such as `Reservation.get(identity)`
 behaves like the same lookup through `self.repository`. Use the existing
 `self.repository.context()` for work that needs a shared transaction or lazy relationships.
 The SQL and memory adapters bind their unit for the duration of that block.

@@ -141,6 +141,7 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         """
         ...
 
+    def configure_model_repository(self, *models: type, dependency: str = ...) -> None: ...
     @property
     def deps(self) -> TDeps:
         """Read-only locator of dependencies registered with ``add_dependency``.

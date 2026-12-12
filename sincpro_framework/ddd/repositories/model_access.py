@@ -15,10 +15,11 @@ if TYPE_CHECKING:
 
 class _RepositoryDescriptor:
     def __get__(self, instance: object, owner: type) -> "IRepository":
-        repository = active_model_repository()
+        repository = active_model_repository(owner)
         if repository is None:
             raise exceptions.ProgrammingError(
-                f"{owner.__name__}.repository needs an active repository context"
+                f"{owner.__name__}.repository needs an active repository context "
+                "that provisions this model"
             )
         repository._check_model_scope()
         return repository

@@ -22,7 +22,7 @@ from sincpro_framework.ddd import (
 from sincpro_framework.exceptions import ProgrammingError
 
 from .engines import fresh
-from .ledger_models import Account, Owner, bank, declare
+from .ledger_models import Account, BankModel, Owner, bank, declare
 
 
 @pytest.fixture(params=["memory", "sql"])
@@ -180,10 +180,11 @@ class Balances(DataTransferObject):
     total: int
 
 
-def balances_bus(name, repository=None):
+def balances_bus(name, repository=None, models=(Account,)):
     framework = UseFramework(name, log_after_execution=False)
     if repository is not None:
         framework.add_dependency("repository", repository)
+        framework.configure_model_repository(*models)
 
     @framework.feature(ReadBalances)
     class Read(Feature):
@@ -198,9 +199,10 @@ def test_bus_uses_its_injected_repository_and_keeps_the_authorized_unit(engine_u
     store = Repository(fresh(engine_url, bank.metadata))
     store.save([Owner(id="ana", name="Ana"), Owner(id="bea", name="Bea")])
     store.save([Account(owner_id="ana", balance=10), Account(owner_id="bea", balance=30)])
-    bus = balances_bus("bank_balances", store)
+    bus = balances_bus("bank_balances", store, models=(BankModel,))
     other = balances_bus("other_balances", MemoryRepository(Account(balance=7)))
     without_repository = balances_bus("no_repository")
+    without_account = balances_bus("owner_repository", store, models=(Owner,))
     assert bus(ReadBalances(), Balances).total == 40
 
     scoped = store.narrowed(Criteria(selection=Condition(field="owner_id", value="ana")))
@@ -209,11 +211,21 @@ def test_bus_uses_its_injected_repository_and_keeps_the_authorized_unit(engine_u
         assert other(ReadBalances(), Balances).total == 7
         with pytest.raises(ProgrammingError, match="active repository context"):
             without_repository(ReadBalances(), Balances)
+        with pytest.raises(ProgrammingError, match="provisions this model"):
+            without_account(ReadBalances(), Balances)
         assert bus(ReadBalances(), Balances).total == 10
 
     substitute = MemoryRepository(Account(balance=3))
     bus.add_dependency("repository", substitute, replaces=store)
     assert bus(ReadBalances(), Balances).total == 3
+    assert bus.fresh()(ReadBalances(), Balances).total == 3
+
+
+def test_configured_models_require_an_injected_repository_at_build():
+    bus = UseFramework("missing_store", log_after_execution=False)
+    bus.configure_model_repository(Account)
+    with pytest.raises(ProgrammingError, match="register an IRepository"):
+        bus.build_root_bus()
 
 
 def test_model_analytics_requires_the_stores_optional_capability():
