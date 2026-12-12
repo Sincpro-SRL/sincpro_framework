@@ -327,6 +327,7 @@ class AccessControl[P: Permission]:
         condition: RecordCondition = None,
         granted_by: P | str | Requirement | None = None,
         name: str = "",
+        within: Iterable[type] = (),
     ) -> RecordRule:
         """Which records of `aggregate` a caller reads and writes — applied to every read of every
         bus this object guards, the framework's (`Get`, `Search`, an export, a draft, a tool of an
@@ -346,13 +347,23 @@ class AccessControl[P: Permission]:
         provider's `scope()` narrows an aggregate to holds beside them. A write of a record
         outside them is `PermissionDenied`; the system (`as_system`) reads and writes every
         record. A rule every caller is held to that names nothing is refused.
+
+        `within` names the use cases — each by its Command or its handler — the rule applies
+        inside, and those they call: outside them it does not exist. What a use case reads
+        beyond its caller's reach is said here, as a rule `describe()` lists, instead of
+        `as_system` around the read, which reads every record and every field:
+
+            auth.record_rule(Member, Condition(field="status", value=PAYING, operator=Operator.IN),
+                             granted_by=Perm.PAYMENTS, within=(GenerateDues,), name="who pays")
+
+        Which use case runs is the guard's to know — never what a caller wrote in the context.
         """
         if condition is None and granted_by is None:
             raise exceptions.ProgrammingError(
                 f"a record rule of {aggregate.__name__} every caller is held to names the "
                 "records it keeps: a condition — or granted_by, for a rule that grants"
             )
-        rule = RecordRule(aggregate, condition, granted_by, name)
+        rule = RecordRule(aggregate, condition, granted_by, name, tuple(within))
         self.record_rules.setdefault(aggregate, []).append(rule)
         return rule
 

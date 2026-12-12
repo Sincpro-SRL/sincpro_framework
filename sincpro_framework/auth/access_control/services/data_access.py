@@ -13,7 +13,9 @@ record and every field.
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 
 from sincpro_framework.auth.access_control.domain.access import Access
@@ -25,6 +27,7 @@ from sincpro_framework.auth.common.infrastructure.security_context import (
     acting_tenant,
     current_identity,
 )
+from sincpro_framework.context import ContextLevel, context_scopes, use_context
 from sincpro_framework.ddd.criteria import (
     Any_,
     Condition,
@@ -36,6 +39,46 @@ from sincpro_framework.ddd.criteria import (
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.repositories.data_filters import DataFilter
+
+
+@dataclass(frozen=True)
+class RunningUseCases:
+    """The use cases in play — the Command and the handler of each, the outermost to the
+    nearest —, as the guard entered them: what a record rule `within` some of them asks.
+
+        with RunningUseCases.entered(CommandGenerateDues, GenerateDues):
+            RunningUseCases.current().classes   ->  {CommandGenerateDues, GenerateDues}
+
+    Context: kept in the context under this class, which no caller can write — a caller's
+    context is text it sent —, in this process only, so a rule never applies because of what
+    a request said.
+    """
+
+    classes: frozenset[type] = frozenset()
+
+    @staticmethod
+    def current() -> "RunningUseCases":
+        """The use cases in play — none outside every guarded call."""
+        found = use_context().get(RunningUseCases)
+        return found if isinstance(found, RunningUseCases) else NO_USE_CASE
+
+    @staticmethod
+    @contextmanager
+    def entered(*classes: type) -> Generator[None]:
+        """`classes` in play for the block and everything it calls, beside those already."""
+        running = RunningUseCases(RunningUseCases.current().classes | frozenset(classes))
+        with context_scopes.child(
+            ContextLevel.SCOPE,
+            {RunningUseCases: running},
+            label="use cases in play",
+            saved=False,
+            transparent=True,
+        ):
+            yield
+
+
+NO_USE_CASE = RunningUseCases()
+"""Outside every guarded call: no rule `within` a use case applies."""
 
 
 def rules_of[R](rules: Mapping[type, Sequence[R]], aggregate: type) -> list[R]:
@@ -119,18 +162,37 @@ class RecordRules(DataFilter):
             self._granted[key] = self.decisions.evaluate_current(granted_by, None) is None
         return self._granted[key]
 
+    def _inside(self) -> frozenset[type]:
+        """The use cases in play that some record rule is `within`."""
+        within = {
+            one
+            for rules in self.access.record_rules.values()
+            for rule in rules
+            for one in rule.within
+        }
+        if not within:
+            return frozenset()
+        return RunningUseCases.current().classes & within
+
     def caller_key(self) -> str | None:
-        """The identity in play (`_caller_key`) — `None` for the system, which reads every
-        record."""
+        """The identity in play (`_caller_key`), and the use cases in play some rule is
+        `within` — `None` for the system, which reads every record. A read inside a use case
+        that widens or narrows it is never served what the same caller read outside it."""
         identity = current_identity()
         if identity.kind is IdentityKind.SYSTEM:
             return None
-        return _caller_key(identity)
+        key = _caller_key(identity)
+        inside = self._inside()
+        if not inside:
+            return key
+        named = sorted(f"{one.__module__}.{one.__qualname__}" for one in inside)
+        return hashlib.sha256(json.dumps([key, named]).encode()).hexdigest()
 
     def criteria(self, aggregate: type) -> Criteria | None:
         """What a read of `aggregate` adds for the identity in play.
 
-        1. The system: nothing — it reads every record.
+        1. The system: nothing — it reads every record. A rule `within` use cases none of
+           which is in play (`RunningUseCases`) does not exist here.
         2. What the identity's provider scopes it to.
         3. What each rule every caller is held to names.
         4. With rules that grant: what each one the identity meets names, together — every
@@ -140,7 +202,12 @@ class RecordRules(DataFilter):
         identity = current_identity()
         if identity.kind is IdentityKind.SYSTEM:
             return None
-        rules = rules_of(self.access.record_rules, aggregate)
+        running = RunningUseCases.current().classes
+        rules = [
+            rule
+            for rule in rules_of(self.access.record_rules, aggregate)
+            if rule.applies_inside(running)
+        ]
         parts = [self._scope(identity, aggregate)]
         parts += [rule.expression_for(identity) for rule in rules if rule.granted_by is None]
         granting = [rule for rule in rules if rule.granted_by is not None]

@@ -2,8 +2,9 @@
 
 Permissions decide **which operations** a caller may run. Record rules and field rules decide
 **which data** those operations touch: which rows of an aggregate a caller reads and writes, and
-which fields of them it sees and changes. `AccessControl` declares both; the guard applies them on
-every call, for the identity in play, on every repository (SQL and in memory).
+which fields of them it sees and changes. A record rule holds on every call, or only while a given
+use case runs. `AccessControl` declares both; the guard applies them on every call, for the
+identity in play, on every repository (SQL and in memory).
 
 ## The problem: the list is filtered, the detail is not
 
@@ -15,6 +16,13 @@ about the filter. The margin column is hidden in the web UI, but the JSON still 
 The filter was written in the endpoint. It belongs to the data: every read of `SalesOrder`, by any
 path, for this caller.
 
+The same app then needs a use case that reads **beyond** its caller. A professional college
+generates the month's dues: the run reads every member who pays dues (active or late), but the
+cashier who starts it may not browse members. The Feature wraps its read in
+`security.as_system(...)`. For that block it reads every record of every aggregate and every
+field — far more than the set it needs —, the set itself is written inside the Feature where no
+one reviewing the rules sees it, and `describe()` says nothing about it.
+
 ## The engineering concept
 
 - **Row-level security**: the store, not each query, restricts the rows an identity sees, as in
@@ -24,6 +32,11 @@ path, for this caller.
   writable only with a given right.
 - **Attribute-based access control** ([NIST SP 800-162](https://csrc.nist.gov/pubs/sp/800/162/upd2/final)):
   the decision reads attributes of the subject (who is calling) and of the resource (the row).
+- **Least privilege** ([NIST glossary](https://csrc.nist.gov/glossary/term/least_privilege)): a
+  use case that must read beyond its caller is given that set and no more — what PostgreSQL's
+  [`SECURITY DEFINER`](https://www.postgresql.org/docs/current/sql-createfunction.html) functions
+  do for one function, instead of a superuser session. The set is a **domain**: a fixed filter
+  over the aggregate, as Odoo writes one on a record rule.
 
 ## How the industry solves it, and the alternatives
 
@@ -33,6 +46,8 @@ path, for this caller.
 | Database RLS (PostgreSQL policies) | The database session | Strong; one database engine, identity passed as session settings, no in-memory tests |
 | Odoo record rules + field groups | The ORM, per model | Every ORM read applies them; tied to Odoo's ORM |
 | Policy engine (OPA, Cedar) | An external service | Central and auditable; a network hop per decision, rules outside the code |
+| Superuser block for a use case's wider read (Odoo's `sudo()`, `as_system`) | The Feature | Works; reads every record and every field, and the set it meant is code no audit of the rules lists |
+| Elevated function (`SECURITY DEFINER`) | The database | Exactly one function widened; one engine, and a second place to write and test the rule |
 
 ## How Sincpro does it, and why
 
@@ -55,6 +70,16 @@ path, for this caller.
   a form that changes it is `PermissionDenied`. A field a caller may not read it may not change.
   The code's own reads stay the code's: a Feature that reads `margin` and returns it in its own
   DTO answers it, because the Feature declared that answer.
+- **A rule may hold only inside a use case.** `record_rule(..., within=(CommandGenerateDues,))`
+  names the use cases — each by its Command or its handler — the rule exists inside, and those
+  they call; outside them it does not exist. Inside, it grants (with `granted_by`) or restricts
+  like any rule, beside the rules that hold everywhere. The use case's wider read becomes a
+  domain declared once, for one aggregate and one use case, that `describe()` lists — instead of
+  `as_system` around the read.
+- **Which use case runs is the guard's to say.** The guard enters each use case it lets run into
+  the execution's context under a key no caller can write — a caller's context is text it sent —,
+  so a rule never applies because of what a request said. A cached answer read inside the use
+  case is keyed apart from the same caller's outside it.
 
 ```mermaid
 flowchart LR
@@ -64,7 +89,22 @@ flowchart LR
     Read --> Answer["answer"]
     Guard --> Fields["field rules → margin needs READ_MARGIN"]
     Fields --> Answer
+    Guard --> Running["use cases in play<br/>GenerateDues → its rules apply"]
+    Running --> Rules
 ```
+
+## What it gives
+
+- **One declaration, every path.** A rule written once holds for the list, the record, the
+  literal search, an export, a reference, a history, a draft and the project's own reads — on
+  SQL and in memory, so a test sees what production does.
+- **Least privilege per use case.** A use case gets exactly the set it needs, for one aggregate;
+  the rest of the call stays held to its caller, every other aggregate and every field included.
+- **The set is reviewed with the rules.** `describe()` lists each rule and the use cases it holds
+  within; a reviewer reads what a use case touches instead of hunting `as_system` blocks, and
+  `verify()` names a rule within a use case no guarded bus runs.
+- **The Feature stays plain.** It reads with `self.repository.search(...)` as any Feature does;
+  the domain it reads under lives with the other rules of the aggregate.
 
 ## Executable example
 
@@ -179,16 +219,93 @@ with granting(
 assert sorted(one["margin"] for one in seen["orders"]) == ["10", "20"]
 ```
 
+Generating dues reads the members who pay — and only them —, for a cashier who may not browse
+members:
+
+```python
+from sincpro_framework.ddd import Operator
+
+
+class MemberPermission(Permission):
+    BROWSE = "members.browse"
+    PAYMENTS = "members.payments"
+
+
+@dataclass
+class Member(Entity):
+    name: str = ""
+    status: str = "ACTIVE"
+
+
+class ResponseMemberPage(ResponsePaginatedQuery):
+    members: list[Member]
+
+
+class QuerySearchMembers(Search[Member, ResponseMemberPage]):
+    pass
+
+
+class QueryGenerateDues(ReadOnly):
+    pass
+
+
+members_auth = AccessControl[MemberPermission]()
+members_auth.record_rule(Member, granted_by=MemberPermission.BROWSE, name="every member")
+members_auth.record_rule(
+    Member,
+    Condition(field="status", value=["ACTIVE", "LATE"], operator=Operator.IN),
+    granted_by=MemberPermission.PAYMENTS,
+    within=(QueryGenerateDues,),
+    name="who pays, generating dues",
+)
+
+college = UseFramework("college", log_after_execution=False)
+college.add_dependency(
+    "repository",
+    MemoryRepository().add(
+        Member(name="Ana"),
+        Member(name="Bea", status="LATE"),
+        Member(name="Cid", status="RETIRED"),
+    ),
+)
+
+
+@college.feature(QuerySearchMembers)
+class Members(EntityReads[Member]):
+    pass
+
+
+@college.feature(QueryGenerateDues)
+@members_auth.requires(MemberPermission.PAYMENTS)
+class GenerateDues(Feature):
+    def execute(self, dto: QueryGenerateDues) -> ResponseNumbers:
+        found = self.repository.search(Member, Criteria(order=(Sort(field="name"),)))
+        return ResponseNumbers(numbers=[one.name for one in found])
+
+
+members_auth.on(college)
+
+with granting(MemberPermission.PAYMENTS, subject="user:cashier"):
+    assert college(QueryGenerateDues(), ResponseNumbers).numbers == ["Ana", "Bea"]
+    assert college(QuerySearchMembers(), ResponseMemberPage).members == []
+
+assert members_auth.describe().record_rules["Member"] == [
+    "every member — granted by members.browse",
+    "who pays, generating dues — granted by members.payments — within "
+    f"{__name__}.QueryGenerateDues",
+]
+```
+
 ## Reference
 
 | Name | What it does |
 |---|---|
-| `AccessControl.record_rule(aggregate, condition=None, granted_by=None, name="")` | A row rule; with `granted_by` it grants, without it restricts every caller |
+| `AccessControl.record_rule(aggregate, condition=None, granted_by=None, name="", within=())` | A row rule; with `granted_by` it grants, without it restricts every caller; with `within`, it exists only while those use cases (each by its Command or its handler), or one they call, run |
 | `AccessControl.field_rule(aggregate, read=None, write=None)` | Field requirements, written through the entity (`lambda o: {o.margin: ...}`) |
 | `RecordRule` / `FieldRule` | The declared rules (`sincpro_framework.auth.access_control.domain.data_access`) |
 | `security.as_system(reason)` | Reads and writes every record for one block |
 | `granting(*permissions, subject=)` | Test helper (`sincpro_framework.runtime.testing`): run as an identity holding them |
-| `describe()` / `verify()` | List the rules; name a rule over a field the aggregate lacks |
+| `describe()` / `verify()` | List the rules and the use cases each holds within; name a rule over a field the aggregate lacks, or within a use case no guarded bus runs |
 
 <a id="archive-selection"></a>
 
@@ -208,13 +325,27 @@ archived record.
 
 Record rules apply to archived records the same as to live ones.
 
+## Risks and limits
+
+- **`within` widens records, never fields.** Inside the use case the caller is still held to the
+  field rules; a use case that must read a field its caller may not is the system's
+  (`as_system`), on purpose and in plain sight.
+- **A nested use case inherits the set.** A use case called from one a rule is `within` reads
+  under that rule too; name the narrowest use case that does the read.
+- **A use case renamed or replaced.** A rule names a class: naming the Command keeps it across a
+  `replaces=` handler; naming the handler ties it to that one. `verify()` names a rule within a
+  use case no guarded bus runs.
+- **Only through the bus.** The guard says which use case runs when it is dispatched through a
+  guarded bus; a method called directly is not a use case and enters nothing.
+
 ## What it does not do
 
 - It does not decide which operations a caller may run; that is `@auth.requires` on the use case
   ([identity](../../application_components/identity/README.md)).
 - Field rules do not rewrite what a Feature returns in its own DTO; they guard the caller's input
   and the framework's answers.
-- A rule's condition never reads the execution context; it reads the verified identity.
+- A rule's condition never reads the execution context; it reads the verified identity. Which
+  use case runs is not read from the context a caller writes either: the guard says it.
 - It is not database RLS: a client connecting to the database directly is outside it.
 
 [Data access rules](../../../sincpro_framework/auth/access_control/domain/data_access.py) ·

@@ -20,6 +20,7 @@ from sincpro_framework.auth.access_control.domain.access import Access
 from sincpro_framework.auth.access_control.services.data_access import (
     FieldRules,
     RecordRules,
+    RunningUseCases,
     scopes,
 )
 from sincpro_framework.auth.access_control.services.decisions import Decisions
@@ -206,11 +207,19 @@ class BusGuard:
         return None if found is None else found[0]
 
     @contextmanager
-    def _data_access(self, identity: Identity) -> Generator[None]:
+    def _data_access(self, identity: Identity, command: type) -> Generator[None]:
         """The records and fields `identity` may touch, applied to the call: the record rules —
         and what a provider's `scope()` narrows — as a data filter, the field rules as a field
-        access; nothing when nothing is declared."""
+        access; nothing when nothing is declared. With a rule `within` a use case, `command`
+        and its handler are in play for the call (`RunningUseCases`)."""
         with ExitStack() as applied:
+            if any(
+                rule.within for rules in self.access.record_rules.values() for rule in rules
+            ):
+                handler = self.bus.handler_of(command)
+                applied.enter_context(
+                    RunningUseCases.entered(command, *(() if handler is None else (handler,)))
+                )
             if self.access.record_rules or any(scopes(one) for one in self.access.providers):
                 applied.enter_context(
                     DataFilters.applied(RecordRules(self.access, self.decisions))
@@ -245,7 +254,7 @@ class BusGuard:
         if found is not None:
             _reject(self.decisions, found[0], found[1], identity, command.__name__)
             return None
-        with as_access_control(self.access), self._data_access(identity):
+        with as_access_control(self.access), self._data_access(identity, command):
             return call_next(dto)
 
 
