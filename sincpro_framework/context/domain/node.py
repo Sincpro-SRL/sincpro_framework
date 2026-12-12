@@ -22,7 +22,7 @@ import threading
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any, Protocol
 
 from sincpro_framework.context.domain.execution import Execution
 from sincpro_framework.context.domain.level import (
@@ -32,9 +32,6 @@ from sincpro_framework.context.domain.level import (
     EntrypointKind,
     Origin,
 )
-
-if TYPE_CHECKING:
-    from sincpro_framework.common.units.unit_of_work import ExecutionOwner
 
 _EMPTY: Mapping[Any, Any] = MappingProxyType({})
 
@@ -141,7 +138,6 @@ class ContextNode:
         "kind",
         "execution",
         "repository",
-        "repository_owner",
         "active_record_model",
         "values",
         "key",
@@ -184,7 +180,6 @@ class ContextNode:
         self.kind = kind
         self.execution = execution
         self.repository: object | None = None
-        self.repository_owner: "ExecutionOwner | None" = None
         self.active_record_model: type | None = None
         self.values = values if isinstance(values, Values) else Values(values)
         self.key: str | None = None

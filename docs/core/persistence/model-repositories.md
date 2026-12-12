@@ -79,9 +79,9 @@ class ConfirmReservation(Feature):
         return ConfirmReservationResponse(reservation_id=reservation.id)
 ```
 
-The bus resolves the model's repository during the Feature call. If the use case needs
-multiple writes to commit together or needs lazy SQL relationships, it can open a unit of
-work with the authorized repository. The model then uses that unit.
+The bus resolves the model's repository during the Feature call. Use the existing
+`self.repository.context()` when the operation needs a transaction. The repository
+applies its ordinary transaction rules to model calls and explicit repository calls.
 
 `Model.repository` returns the common repository itself. Use it for operations outside the
 model's convenience methods. For example, `Reservation.group_by(["confirmed"])` and
@@ -99,15 +99,11 @@ without that capability raises a configuration error on a model analytics call.
 | `Model.count(criteria)` | Counts the matching records with the repository's usual count metadata. |
 | `Model.measures(...)`, `Model.distinct(...)` | Compute named measures or distinct field values in the store. |
 | `Model.group_by(...)`, `Model.group_by_levels(...)`, `Model.count_groups(...)` | Return flat groups, grouped buckets with measures and drill-down criteria, or the number of first-level groups. |
-| `Model.repository` | Returns the repository injected into the bus, or the active unit bound to the operation. It includes all the methods the adapter offers. |
+| `Model.repository` | Returns the repository injected into the bus. It includes all the methods the adapter offers. |
 | `instance.save()` | Delegates to the same `save` as the Feature. Use a unit of work to commit multiple writes together. |
 
-Open the unit on the repository authorized for the operation. In SQL, model queries and lazy
-relationships use the same policy and identity map. A change of access policy needs its own
-unit. A nested handler using the same common repository keeps the authorized unit. A handler
-of another bus uses its own repository and restores the outer binding when it returns.
-An asyncio task or thread opens a unit of its own. Keep a borrowed repository view and any deferred relationships
-inside the operation.
+For a query that requires an explicitly narrowed repository, call through that repository.
+A handler in another bounded context uses the repository configured for that context.
 
 A model can use another aggregate of the same bounded context when its rule needs it.
 Changes across multiple roots need a unit that can enforce their consistency requirement.
@@ -126,10 +122,5 @@ would otherwise repeat. Keep the core rule callable on records that are already 
 Measure query count for operations that traverse multiple roots and verify that the rule
 receives complete collections. A relation included in a detail request may contain just
 one page.
-
-The ledger pilot compares `Entry.post_by_id()` using lazy relationships with batched
-prefetch followed by `Entry.post()`. Both produce the same posting events. For two
-entries, with more than 40 lines on one of them, the test observes four SQL queries with
-lazy loading and two with prefetch.
 
 See [repository access policies](access.md) and [transactions](transactions.md).

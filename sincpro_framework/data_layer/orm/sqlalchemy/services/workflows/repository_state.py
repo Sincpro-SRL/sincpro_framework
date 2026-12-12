@@ -8,12 +8,9 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from sincpro_framework.data_layer import exceptions
-from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import REPOSITORY
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Transaction
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_context import (
-    current_sqlalchemy_unit_of_work,
-)
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import in_play
 from sincpro_framework.data_layer.orm.sqlalchemy.services.aggregation import (
     WITHOUT_PERCENTILES,
 )
@@ -87,30 +84,15 @@ class RepositoryState(IRepository):
         `context()` writes in that transaction instead of committing on its own."""
         if self._held is not None:
             return self._held
-        joined = current_sqlalchemy_unit_of_work(self.database)
+        joined = in_play(self.database)
         return joined.session if joined is not None else None
-
-    def _validate_unit_of_work(self) -> None:
-        active = current_sqlalchemy_unit_of_work(self.database)
-        if active is None and self._held is None:
-            return
-        if active is None or self._bound is not active.session:
-            raise exceptions.ProgrammingError(
-                "model repository access needs a live SQL unit of work in this execution"
-            )
-        relations = active.session.info[REPOSITORY]
-        if self._scope != relations._scope or self._guard is not relations._guard:
-            raise exceptions.ProgrammingError(
-                "model repository access and lazy relations must use the same SQL scope; "
-                "open context() on the scoped repository before looking up models"
-            )
 
     @property
     def _transaction(self) -> Transaction:
         """What the transaction it runs in was opened with — read-only, writes saved — the
         joined one's when it joined."""
         if self._held is None:
-            joined = current_sqlalchemy_unit_of_work(self.database)
+            joined = in_play(self.database)
             if joined is not None:
                 return joined.transaction
         return self._opened_with

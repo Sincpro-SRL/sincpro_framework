@@ -42,9 +42,7 @@ from sincpro_framework.data_layer.caching import (
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_context import (
-    current_sqlalchemy_unit_of_work,
-)
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import in_play
 from sincpro_framework.sincpro_logger import logger
 
 
@@ -139,7 +137,7 @@ class DatabaseIdempotencyRecords(IdempotencyRecords):
     def _completing(self) -> Generator[Session]:
         """The unit of work in play — the answer commits with the write — or, outside one, a
         transaction of its own, said once: the answer and the write are then two commits."""
-        unit = current_sqlalchemy_unit_of_work(self.database)
+        unit = in_play(self.database)
         if unit is not None:
             yield unit.session
             return

@@ -11,7 +11,6 @@ from typing import Any, Self
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session
 
-from sincpro_framework.common.units import track_unit_of_work
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import REPOSITORY
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import (
@@ -21,10 +20,6 @@ from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import (
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes import (
     changed_in_place,
-)
-from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_context import (
-    SQLAlchemyUnitOfWork,
-    current_sqlalchemy_unit_of_work,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_hooks import (
     Callback,
@@ -36,6 +31,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_open
     began,
     begun_before_a_savepoint,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import playing
 from sincpro_framework.data_layer.orm.sqlalchemy.services.workflows.repository_state import (
     RepositoryState,
 )
@@ -232,7 +228,7 @@ class UnitOfWork(RepositoryState):
         options is refused, because the transaction they would configure has already begun.
 
         **Every repository on this database joins it while the block runs** — the one a Feature
-        called through the bus holds included:
+        called through the bus holds included (`infrastructure/unit_in_play.py`):
 
             with self.repository.context():
                 self.feature_bus(CommandPostInvoices(…), ResponsePostInvoices)
@@ -260,8 +256,7 @@ class UnitOfWork(RepositoryState):
         asked = Transaction(
             isolation, read_only, timeout, dict(engine or {}), writes or Writes.SAVED
         )
-        session = self._bound
-        if session is not None and not separate:
+        if self._bound is not None and not separate:
             given = (
                 (isolation, timeout, writes) != (None, None, None)
                 or read_only
@@ -273,15 +268,7 @@ class UnitOfWork(RepositoryState):
                     "this unit of work already began with other options; a nested context() "
                     "joins the transaction in play and cannot configure it again"
                 )
-            current_unit = current_sqlalchemy_unit_of_work(self.database)
-            if current_unit is None or current_unit.session is not session:
-                yield self
-                return
-            unit_of_work = SQLAlchemyUnitOfWork(
-                self.database, session, current_unit.transaction, self
-            )
-            with track_unit_of_work(unit_of_work):
-                yield self
+            yield self
             return
         with self.database.session() as session:
             if asked.writes is Writes.SAVED:
@@ -297,9 +284,7 @@ class UnitOfWork(RepositoryState):
             )
             # A relation touched inside the block resolves itself through this repository.
             session.info[REPOSITORY] = bound
-            with track_unit_of_work(
-                SQLAlchemyUnitOfWork(self.database, session, asked, bound)
-            ):
+            with playing(self.database, session, asked):
                 yield bound
                 if asked.read_only:
                     # Nothing the block changed in memory reaches the commit; what it read

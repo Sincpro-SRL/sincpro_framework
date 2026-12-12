@@ -24,7 +24,6 @@ from sincpro_framework.bus_pipeline.interceptors.interceptor import (
 from sincpro_framework.bus_pipeline.outcomes.outcomes import Outcomes
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.common.naming import registered_name
-from sincpro_framework.common.units.unit_of_work import execution_owner
 from sincpro_framework.context import ContextLevel, ContextProvider, context_executions
 from sincpro_framework.observability import Observability
 from sincpro_framework.sincpro_abstractions import (
@@ -175,8 +174,6 @@ class FeatureBus(Bus):
         ):
             node.repository = self.repository
             node.active_record_model = self.active_record_model
-            if self.repository is not None:
-                node.repository_owner = execution_owner()
             self.observability.describe(span, feature, dto)
             if dto_type in self.replacements:
                 self.observability.annotate(
@@ -338,8 +335,6 @@ class ApplicationServiceBus(Bus):
         ):
             node.repository = self.repository
             node.active_record_model = self.active_record_model
-            if self.repository is not None:
-                node.repository_owner = execution_owner()
             self.observability.describe(span, app_service, dto)
             if dto_type in self.replacements:
                 self.observability.annotate(

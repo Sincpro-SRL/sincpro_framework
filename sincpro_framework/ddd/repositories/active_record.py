@@ -3,8 +3,6 @@
 from collections.abc import Mapping, Sequence
 from typing import Any, Self
 
-from sincpro_framework.common.units import current_units_of_work
-from sincpro_framework.common.units.unit_of_work import execution_owner
 from sincpro_framework.context import context_executions
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import Bucket, Criteria
@@ -13,37 +11,21 @@ from sincpro_framework.ddd.repositories.capabilities import Analyzes
 from sincpro_framework.ddd.repositories.repository import IRepository
 
 
-def _repository_for_model(model: type) -> "IRepository | None":
-    execution = context_executions.current_node()
-    if execution is None:
-        unit_of_work = next(current_units_of_work(), None)
-        return unit_of_work.repository if unit_of_work is not None else None
-
-    repository = execution.repository
-    model_base = execution.active_record_model
-    if not isinstance(repository, IRepository) or model_base is None:
-        return None
-    if not issubclass(model, model_base):
-        return None
-    if execution.repository_owner != execution_owner():
-        return None
-
-    for unit_of_work in current_units_of_work():
-        if unit_of_work.repository._guard is repository:
-            return unit_of_work.repository
-    return repository
-
-
 class _RepositoryDescriptor:
-    def __get__(self, instance: object, owner: type) -> "IRepository":
-        repository = _repository_for_model(owner)
-        if repository is None:
-            raise exceptions.ProgrammingError(
-                f"{owner.__name__}.repository needs an active repository context "
-                "that provisions this model"
-            )
-        repository._validate_unit_of_work()
-        return repository
+    def __get__(self, instance: object, owner: type) -> IRepository:
+        execution = context_executions.current_node()
+        if execution is not None:
+            repository = execution.repository
+            model = execution.active_record_model
+            if (
+                isinstance(repository, IRepository)
+                and model is not None
+                and issubclass(owner, model)
+            ):
+                return repository
+        raise exceptions.ProgrammingError(
+            f"{owner.__name__}.repository requires an execution configured for that model"
+        )
 
 
 class ActiveRecordMixin:
