@@ -64,15 +64,14 @@ class ConfirmReservation(Feature):
 ```
 
 Use the concrete repository type when the Feature also needs its adapter-specific options.
-`Model.repository` returns the common repository itself. Its methods take the same model
-argument as they would in a Feature. If the store implements `Analyzes`, for example,
-`repository.measures(Reservation, total=("count", "id"))` and
-`repository.group_by(Reservation, ["confirmed"])` use the store's aggregation implementation.
-The getter exposes the `IRepository` contract for type checking. Narrow with
-`isinstance(repository, Analyzes)` when calling optional analytical methods.
+`Model.repository` returns the common repository itself. Use it for operations outside the
+model's convenience methods. For example, `Reservation.group_by(["confirmed"])` and
+`Reservation.measures(total=("count", "id"))` use the same aggregation implementation as
+the corresponding repository calls. Stores opt in to analytics through `Analyzes`. A store
+without that capability raises a configuration error on a model analytics call.
 
 For a custom repository adapter,
-`model_repository_scope(repository)` in `sincpro_framework.ddd.repositories.model_access`
+`model_repository_scope(repository)` in `sincpro_framework.common.units.model_repository`
 binds the same repository contract around the adapter's operation. The adapter defines its own
 authorization and transaction guarantees.
 
@@ -82,7 +81,10 @@ authorization and transaction guarantees.
 |---|---|
 | `Model.get(id, detail=...)` | Returns the aggregate or `None`. Forwards detail and locking options to the common repository. |
 | `Model.browse(ids)` | Reads existing visible records in the requested order. Check completeness when the rule requires every identity. |
-| `Model.search(criteria)` | Returns one `EntityCollection` page with its metadata. Use `Model.repository.fetch_all(Model, criteria)` or `stream(Model, criteria)` when the rule needs every match. |
+| `Model.search(criteria)` | Returns one `EntityCollection` page with its metadata. Use `Model.fetch_all(criteria)` when the whole result is known to be small. |
+| `Model.count(criteria)` | Counts the matching records with the repository's usual count metadata. |
+| `Model.measures(...)`, `Model.distinct(...)` | Compute named measures or distinct field values in the store. |
+| `Model.group_by(...)`, `Model.group_by_levels(...)`, `Model.count_groups(...)` | Return flat groups, grouped buckets with measures and drill-down criteria, or the number of first-level groups. |
 | `Model.repository` | Returns the repository injected into the bus, or the active unit bound to the operation. It includes all the methods the adapter offers. |
 | `instance.save()` | Delegates to the same `save` as the Feature. Use a unit of work to commit multiple writes together. |
 

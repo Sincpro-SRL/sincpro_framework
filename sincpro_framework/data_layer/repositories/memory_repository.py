@@ -49,6 +49,7 @@ from typing import Any, Self, overload
 from sincpro_framework.common.reads import note_read
 from sincpro_framework.common.units import units_in_play
 from sincpro_framework.common.units.in_play import execution_owner
+from sincpro_framework.common.units.model_repository import model_repository_scope
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.repositories.memory_unit import (
     Key,
@@ -124,7 +125,6 @@ from sincpro_framework.ddd.repositories.hooks import Hooks
 from sincpro_framework.ddd.repositories.mixins.change_tracking import (
     ChangeTrackingRepositoryMixin,
 )
-from sincpro_framework.ddd.repositories.model_access import model_repository_scope
 from sincpro_framework.ddd.repositories.publication import Publishes, PublishOnCommit
 from sincpro_framework.ddd.repositories.repository import (
     IRepository,

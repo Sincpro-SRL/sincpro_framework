@@ -1,19 +1,21 @@
 import asyncio
 from contextvars import copy_context
 from copy import deepcopy
+from unittest.mock import Mock
 
 import pytest
 from dependency_injector import containers, providers
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework.common.units.model_repository import model_repository_scope
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
-    Analyzes,
     Condition,
     Criteria,
     Hook,
     Hooks,
+    IRepository,
     Pagination,
     StaleAggregate,
 )
@@ -107,6 +109,21 @@ def test_the_common_repository_is_injected_with_its_sql_scope(engine_url):
         assert Account.repository.count(Account).value == 1
         assert Account.get(theirs.id) is None
         assert Account.browse([mine.id, theirs.id]).ids == [mine.id]
+        assert Account.fetch_all().ids == [mine.id]
+        assert Account.distinct("owner_id") == ["ana"]
+        assert Account.count().value == 1
+        assert Account.group_by(["owner_id"]) == unit.group_by(Account, ["owner_id"])
+        grouping = Criteria.model_validate(
+            {
+                "grouping": {
+                    "group_by": [{"field": "owner_id"}],
+                    "measures": {"total": {"function": "sum", "field": "balance"}},
+                }
+            }
+        )
+        [group] = Account.group_by_levels(grouping)
+        assert group.value == "ana" and group.measures["total"] == 10
+        assert Account.count_groups(grouping) == 1
         with pytest.raises(ProgrammingError, match="read_only"):
             mine.save()
 
@@ -171,11 +188,7 @@ def balances_bus(name, repository=None):
     @framework.feature(ReadBalances)
     class Read(Feature):
         def execute(self, dto: ReadBalances) -> Balances:
-            repository = Account.repository
-            assert isinstance(repository, Analyzes)
-            return Balances(
-                total=repository.measures(Account, total=("sum", "balance"))["total"]
-            )
+            return Balances(total=Account.measures(total=("sum", "balance"))["total"])
 
     return framework
 
@@ -201,3 +214,11 @@ def test_bus_uses_its_injected_repository_and_keeps_the_authorized_unit(engine_u
     substitute = MemoryRepository(Account(balance=3))
     bus.add_dependency("repository", substitute, replaces=store)
     assert bus(ReadBalances(), Balances).total == 3
+
+
+def test_model_analytics_requires_the_stores_optional_capability():
+    repository = Mock(spec=IRepository)
+    with model_repository_scope(repository):
+        with pytest.raises(ProgrammingError, match="does not support analytics"):
+            Account.group_by(["owner_id"])
+        repository.search.assert_not_called()

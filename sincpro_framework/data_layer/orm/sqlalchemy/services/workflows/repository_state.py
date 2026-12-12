@@ -78,6 +78,16 @@ class RepositoryState(IRepository):
         """An event is held only when its class has an event table; every other kind is."""
         return not issubclass(kind, DomainEvent) or is_mapped_event(kind)
 
+    @property
+    def _bound(self) -> Session | None:
+        """The session this repository runs in: the one it was handed by `context()`, or the
+        unit of work in play on its database — so a Feature called inside another one's
+        `context()` writes in that transaction instead of committing on its own."""
+        if self._held is not None:
+            return self._held
+        joined = in_play(self.database)
+        return joined.session if joined is not None else None
+
     def _check_model_scope(self) -> None:
         active = in_play(self.database)
         if active is None and self._held is None:
@@ -92,16 +102,6 @@ class RepositoryState(IRepository):
                 "model repository access and lazy relations must use the same SQL scope; "
                 "open context() on the scoped repository before activating model access"
             )
-
-    @property
-    def _bound(self) -> Session | None:
-        """The session this repository runs in: the one it was handed by `context()`, or the
-        unit of work in play on its database — so a Feature called inside another one's
-        `context()` writes in that transaction instead of committing on its own."""
-        if self._held is not None:
-            return self._held
-        joined = in_play(self.database)
-        return joined.session if joined is not None else None
 
     @property
     def _transaction(self) -> Transaction:

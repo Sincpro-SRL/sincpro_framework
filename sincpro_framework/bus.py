@@ -13,7 +13,7 @@ outermost call can do: report the error that leaves the whole call, once.
 """
 
 from logging import Logger
-from typing import Any, Callable, Dict, Optional, Type
+from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, Type
 
 from sincpro_framework import exceptions
 from sincpro_framework.bus_pipeline.incomes.incomes import Incomes
@@ -24,9 +24,8 @@ from sincpro_framework.bus_pipeline.interceptors.interceptor import (
 from sincpro_framework.bus_pipeline.outcomes.outcomes import Outcomes
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.common.naming import registered_name
+from sincpro_framework.common.units.model_repository import model_repository_scope
 from sincpro_framework.context import ContextLevel, ContextProvider, context_executions
-from sincpro_framework.ddd.repositories.model_access import model_repository_scope
-from sincpro_framework.ddd.repositories.repository import IRepository
 from sincpro_framework.observability import Observability
 from sincpro_framework.sincpro_abstractions import (
     ApplicationService,
@@ -39,6 +38,9 @@ from sincpro_framework.sincpro_abstractions import (
 )
 
 from .sincpro_logger import is_logger_in_debug, logger
+
+if TYPE_CHECKING:
+    from sincpro_framework.ddd.repositories.repository import IRepository
 
 
 def answering(handler: Any, dto: Any) -> Callable[[Any], Any]:
@@ -69,7 +71,7 @@ class FeatureBus(Bus):
         context_providers: Optional[list[ContextProvider]] = None,
         new_execution_id: Optional[Callable[[], str]] = None,
         log_after_execution: bool = True,
-        repository: IRepository | None = None,
+        repository: "IRepository | None" = None,
     ):
         """Every collaborator optional, so a test builds one bare; the container hands in the
         ones the whole `UseFramework` shares — its observability, incomes, outcomes, context
@@ -230,7 +232,7 @@ class ApplicationServiceBus(Bus):
         context_providers: Optional[list[ContextProvider]] = None,
         new_execution_id: Optional[Callable[[], str]] = None,
         log_after_execution: bool = True,
-        repository: IRepository | None = None,
+        repository: "IRepository | None" = None,
     ):
         """As `FeatureBus.__init__` — the same shared collaborators, so a feature and the
         application service that runs it report to the same places.

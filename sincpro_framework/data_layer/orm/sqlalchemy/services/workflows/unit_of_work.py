@@ -11,6 +11,7 @@ from typing import Any, Self
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session
 
+from sincpro_framework.common.units.model_repository import model_repository_scope
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import REPOSITORY
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import (
@@ -38,7 +39,6 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.workflows.repository_s
 from sincpro_framework.ddd.criteria import (
     Criteria,
 )
-from sincpro_framework.ddd.repositories.model_access import model_repository_scope
 from sincpro_framework.sincpro_logger import logger
 
 
