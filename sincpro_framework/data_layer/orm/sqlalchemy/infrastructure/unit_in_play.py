@@ -13,14 +13,10 @@ Spring calls `REQUIRED` and .NET's `TransactionScope` gives by default. A reposi
 `Database` never joins: two engines share no transaction, and pretending they did is the
 two-phase commit this framework does not offer — that is the outbox's and the saga's job.
 
-A `ContextVar`, so a thread or an async task sees only the unit of work it opened — and each
-unit remembers the thread that opened it, so a thread handed the context (`ContextExecutor`,
-`ContextThread`, `in_context`) still runs outside it, in a transaction of its own: one session is
-never used by two threads at once. A unit that ended is never joined, even by work handed a copy
-of the context before it ended and run later on the same pooled thread.
+A `ContextVar` holds the units, each owned by the thread and task that opened it. Work handed
+a copy of the context joins only while it runs in the owning execution and the unit is open.
 """
 
-import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -29,6 +25,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from sincpro_framework.common.units import units_in_play
+from sincpro_framework.common.units.in_play import ExecutionOwner, execution_owner
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Transaction
 
 
@@ -38,8 +35,7 @@ class InPlay:
 
     session: Session
     transaction: Transaction
-    thread: int = field(default_factory=threading.get_ident)
-    """The thread that opened it — the only one that joins it."""
+    owner: ExecutionOwner = field(default_factory=execution_owner)
     ended: bool = False
     """Whether its block ended — a copy of the context may still carry it."""
 
@@ -52,11 +48,14 @@ can share a transaction."""
 
 
 def in_play(database: object) -> InPlay | None:
-    """The unit of work this thread opened on this database and that has not ended, or
+    """The unit of work this execution opened on this database and that has not ended, or
     `None`."""
-    thread = threading.get_ident()
-    for one, unit in reversed(_in_play.get()):
-        if one is database and unit.thread == thread and not unit.ended:
+    units = _in_play.get()
+    if not units:
+        return None
+    owner = execution_owner()
+    for one, unit in reversed(units):
+        if one is database and unit.owner == owner and not unit.ended:
             return unit
     return None
 

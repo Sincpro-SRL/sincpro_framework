@@ -8,6 +8,7 @@ operations form one unit of work.
 | Area | Contract |
 |---|---|
 | Model and mapping | [Entities, relations and repository usage](guide.md) |
+| Model repository access | [Opt-in Active Record support](model-repositories.md) |
 | Read contract | [Criteria](criteria.md) and [row and field policy](access.md) |
 | Write contract | [Transactions and contention](transactions.md), [hooks](hooks.md), [repository rules](rules.md) |
 | Extensibility | [External entity extensions](extensions.md) and [a working extension](extension-example.md) |
@@ -24,11 +25,10 @@ Persistence follows three patterns from Fowler's
 | [Data Mapper](https://martinfowler.com/eaaCatalog/dataMapper.html) | `map_aggregates(registry, {Invoice: invoice_table})` | Entities stay plain dataclasses with no database import; mapping lives beside the tables |
 | [Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html) | `with repository.context():` | One commit per business operation; nested use cases on the same database join it |
 
-The common alternative is **Active Record** (Django models, Rails, Odoo's ORM), where the
-entity saves itself. It is quicker to start with, but it ties every domain rule to a database
-session and to one ORM. The framework chooses Data Mapper so that a domain rule is tested without
-a database, an aggregate is persisted to SQL or to memory by the same contract, and an entity
-another module extends stays one class with one table ([extensions](extensions.md)).
+The framework offers [Active Record support](model-repositories.md) as an optional entry point
+to its repositories. A model can look up records by class or save an instance inside a composed
+operation. The same Data Mapper and Unit of Work handle persistence, and rules over loaded state
+can be tested with ordinary dataclasses.
 
 Memory repositories are useful for rules and selected persistence tests. Validate SQL
 translation, version conflicts, constraints and lock behavior against the deployed database

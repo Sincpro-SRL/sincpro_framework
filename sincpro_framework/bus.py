@@ -13,7 +13,7 @@ outermost call can do: report the error that leaves the whole call, once.
 """
 
 from logging import Logger
-from typing import Any, Callable, Dict, Optional, Type
+from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, Type
 
 from sincpro_framework import exceptions
 from sincpro_framework.bus_pipeline.incomes.incomes import Incomes
@@ -24,6 +24,7 @@ from sincpro_framework.bus_pipeline.interceptors.interceptor import (
 from sincpro_framework.bus_pipeline.outcomes.outcomes import Outcomes
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.common.naming import registered_name
+from sincpro_framework.common.units.model_repository import model_repository_scope
 from sincpro_framework.context import ContextLevel, ContextProvider, context_executions
 from sincpro_framework.observability import Observability
 from sincpro_framework.sincpro_abstractions import (
@@ -37,6 +38,9 @@ from sincpro_framework.sincpro_abstractions import (
 )
 
 from .sincpro_logger import is_logger_in_debug, logger
+
+if TYPE_CHECKING:
+    from sincpro_framework.ddd.repositories.repository import IRepository
 
 
 def answering(handler: Any, dto: Any) -> Callable[[Any], Any]:
@@ -67,6 +71,8 @@ class FeatureBus(Bus):
         context_providers: Optional[list[ContextProvider]] = None,
         new_execution_id: Optional[Callable[[], str]] = None,
         log_after_execution: bool = True,
+        repository: "IRepository | None" = None,
+        repository_models: frozenset[type] = frozenset(),
     ):
         """Every collaborator optional, so a test builds one bare; the container hands in the
         ones the whole `UseFramework` shares — its observability, incomes, outcomes, context
@@ -102,6 +108,8 @@ class FeatureBus(Bus):
             context_providers if context_providers is not None else []
         )
         self.log_after_execution = log_after_execution
+        self.repository = repository
+        self.repository_models = repository_models
 
     def register_feature(self, dto: Type[DataTransferObject], feature: Feature) -> bool:
         """Register the feature that answers `dto` — one per DTO type; a second is
@@ -151,6 +159,7 @@ class FeatureBus(Bus):
         if feature is None:
             raise exceptions.UnknownDTOToExecute(f"{dto_name} is not registered as a feature")
         with (
+            model_repository_scope(self.repository, models=self.repository_models),
             context_executions.opened(
                 dto,
                 self.observability.bus_name,
@@ -225,6 +234,8 @@ class ApplicationServiceBus(Bus):
         context_providers: Optional[list[ContextProvider]] = None,
         new_execution_id: Optional[Callable[[], str]] = None,
         log_after_execution: bool = True,
+        repository: "IRepository | None" = None,
+        repository_models: frozenset[type] = frozenset(),
     ):
         """As `FeatureBus.__init__` — the same shared collaborators, so a feature and the
         application service that runs it report to the same places.
@@ -258,6 +269,8 @@ class ApplicationServiceBus(Bus):
             context_providers if context_providers is not None else []
         )
         self.log_after_execution = log_after_execution
+        self.repository = repository
+        self.repository_models = repository_models
 
     def register_app_service(
         self, dto: Type[DataTransferObject], app_service: ApplicationService
@@ -306,6 +319,7 @@ class ApplicationServiceBus(Bus):
                 f"{dto_name} is not registered as an application service"
             )
         with (
+            model_repository_scope(self.repository, models=self.repository_models),
             context_executions.opened(
                 dto,
                 self.observability.bus_name,

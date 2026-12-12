@@ -31,6 +31,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
+from sincpro_framework.common.units.in_play import ExecutionOwner, execution_owner
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.sincpro_logger import logger
 
@@ -48,8 +49,7 @@ class MemoryUnit:
     """One block of `context()`: the records as they were before it, the ones it saved, the rows it
     holds and what waits for its end."""
 
-    thread: int = field(default_factory=threading.get_ident)
-    """The thread that opened the block — the only one that joins it."""
+    owner: ExecutionOwner = field(default_factory=execution_owner)
     ended: bool = False
     """Whether the block ended — a copy of the context may still carry it."""
     before: dict[Key, Any] = field(default_factory=dict)

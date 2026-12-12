@@ -11,6 +11,7 @@ from typing import Any, Self
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session
 
+from sincpro_framework.common.units.model_repository import model_repository_scope
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import REPOSITORY
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import (
@@ -268,7 +269,8 @@ class UnitOfWork(RepositoryState):
                     "this unit of work already began with other options; a nested context() "
                     "joins the transaction in play and cannot configure it again"
                 )
-            yield self
+            with model_repository_scope(self, unit=True):
+                yield self
             return
         with self.database.session() as session:
             if asked.writes is Writes.SAVED:
@@ -285,7 +287,8 @@ class UnitOfWork(RepositoryState):
             # A relation touched inside the block resolves itself through this repository.
             session.info[REPOSITORY] = bound
             with playing(self.database, session, asked):
-                yield bound
+                with model_repository_scope(bound, unit=True):
+                    yield bound
                 if asked.read_only:
                     # Nothing the block changed in memory reaches the commit; what it read
                     # stays usable after it, and the commit still runs what waited for it.

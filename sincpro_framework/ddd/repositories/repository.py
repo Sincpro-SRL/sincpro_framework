@@ -181,6 +181,9 @@ class IRepository(ReadsAggregates, WritesAggregates):
     """What every store answers, whatever is underneath: the baseline of reading and writing,
     and the hooks around both."""
 
+    def _check_model_scope(self) -> None:
+        """Check that model access agrees with the adapter's transaction and policy."""
+
     @property
     def capabilities(self) -> StoreCapabilities:
         """What this store's engine honours beyond the baseline — nothing, unless the store

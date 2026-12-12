@@ -18,7 +18,6 @@ from sincpro_framework import (
     DataTransferObject,
     Feature,
     UseFramework,
-    exceptions,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.ddd import exceptions as ddd_exceptions
@@ -87,6 +86,7 @@ def ledger_bus(
     bus = UseFramework(name, log_after_execution=False)
     bus.add_dependency("repository", repository)
     bus.add_dependency("publisher", publisher)
+    bus.configure_model_repository(Entry)
 
     @bus.feature(CommandPostEntry)
     class PostEntry(Feature):
@@ -99,11 +99,8 @@ def ledger_bus(
             2. Save entry and lines; pull what it recorded once the unit of work committed.
             3. Final: publish each event, stamped with the command's correlation."""
             with self.repository.context() as ledger:
-                entry = ledger.get(Entry, dto.entry_id)
-                if entry is None:
-                    raise exceptions.ProgrammingError(f"no entry {dto.entry_id}")
-                entry.post()
-                ledger.save(entry)
+                entry = Entry.post_by_id(dto.entry_id)
+                entry.save()
                 for line in entry.lines:
                     ledger.save(line)
                 recorded = entry.pull_events()

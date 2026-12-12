@@ -151,6 +151,7 @@ from sincpro_framework.ddd.reads.reads import (
 )
 from sincpro_framework.ddd.reads.violations import Violation, violations_of
 from sincpro_framework.ddd.repositories import (
+    ActiveRecordMixin,
     AggregateRepository,
     Analyzes,
     ChangeTrackingRepositoryMixin,
@@ -158,6 +159,7 @@ from sincpro_framework.ddd.repositories import (
     INumbering,
     IRepository,
     ReadsAggregates,
+    RepositoryReadable,
     StoreCapabilities,
     Transacts,
     Upserted,
@@ -263,6 +265,8 @@ __all__ = [
     "Purge",
     "Query",
     "ReadsAggregates",
+    "RepositoryReadable",
+    "ActiveRecordMixin",
     "Reference",
     "Relation",
     "RelationNotResolved",

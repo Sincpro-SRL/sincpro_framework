@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from sincpro_framework.data_layer import exceptions
+from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import REPOSITORY
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Transaction
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import in_play
@@ -86,6 +87,21 @@ class RepositoryState(IRepository):
             return self._held
         joined = in_play(self.database)
         return joined.session if joined is not None else None
+
+    def _check_model_scope(self) -> None:
+        active = in_play(self.database)
+        if active is None and self._held is None:
+            return
+        if active is None or self._bound is not active.session:
+            raise exceptions.ProgrammingError(
+                "model repository access needs a live SQL unit of work in this execution"
+            )
+        relations = active.session.info[REPOSITORY]
+        if self._scope != relations._scope or self._guard is not relations._guard:
+            raise exceptions.ProgrammingError(
+                "model repository access and lazy relations must use the same SQL scope; "
+                "open context() on the scoped repository before activating model access"
+            )
 
     @property
     def _transaction(self) -> Transaction:
