@@ -17,6 +17,19 @@ class ActiveRecordMixin:
     repository: ClassVar[IRepository]
 
     @classmethod
+    def _bind_repository(cls, repository: IRepository) -> None:
+        if not isinstance(repository, IRepository):
+            raise exceptions.ProgrammingError(
+                f"{cls.__name__} requires a repository that implements IRepository"
+            )
+        configured = vars(cls).get("repository")
+        if configured is not None and configured is not repository:
+            raise exceptions.ProgrammingError(
+                f"{cls.__name__} already has a repository; use a mixin per bounded context"
+            )
+        cls.repository = repository
+
+    @classmethod
     def context(cls) -> AbstractContextManager[IRepository]:
         repository = cls.repository
         if isinstance(repository, Transacts):

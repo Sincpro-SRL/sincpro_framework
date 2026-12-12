@@ -23,6 +23,7 @@ handlers, observability, hosting, cache and idempotency — are mixins, each in 
 import threading
 from enum import Enum
 from typing import (
+    TYPE_CHECKING,
     Any,
     Callable,
     Dict,
@@ -59,6 +60,9 @@ from .observability.mixins.bus_observability import BusObservabilityMixin
 from .pipelines.entrypoint.bus_pipelines import BusPipelinesMixin
 from .remote_execution.entrypoint.hosted_context import HostedContextMixin
 from .sincpro_abstractions import TypeDTO, TypeDTOResponse
+
+if TYPE_CHECKING:
+    from .ddd.repositories.active_record import ActiveRecordMixin
 
 
 class _ReplacesNothing(Enum):
@@ -564,27 +568,15 @@ class UseFramework(
                 lambda bus: bus.add_dependency(name, dep, replaces), f"dependency {name}"
             )
 
-    def configure_active_record_model(self, model: type) -> None:
+    def configure_active_record_model(self, model: "type[ActiveRecordMixin]") -> None:
         """Assign the context's repository to its Active Record mixin."""
-        from sincpro_framework.ddd.repositories.active_record import ActiveRecordMixin
-        from sincpro_framework.ddd.repositories.repository import IRepository
-
-        if not issubclass(model, ActiveRecordMixin):
-            raise exceptions.ProgrammingError(
-                f"{model.__name__} must inherit ActiveRecordMixin"
-            )
         with self._build_lock:
             repository = self.dynamic_dep_registry.get("repository")
-            if not isinstance(repository, IRepository):
+            if repository is None:
                 raise exceptions.ProgrammingError(
                     f"{self.name} must register an IRepository under 'repository' first"
                 )
-            configured = vars(model).get("repository")
-            if configured is not None and configured is not repository:
-                raise exceptions.ProgrammingError(
-                    f"{model.__name__} already has a repository; use a mixin per bounded context"
-                )
-            model.repository = repository
+            model._bind_repository(repository)
 
     @property
     def deps(self) -> TDeps:
