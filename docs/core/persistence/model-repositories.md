@@ -43,9 +43,11 @@ container already builds.
 bus.add_dependency("repository", container.repository())
 ```
 
-A Feature uses the same `self.repository` dependency and transaction it already uses. The
-SQL and memory repositories make themselves available to opted-in models for the duration of
-`context()`. Each entity opts in through its mixin.
+The bus makes that repository available while it runs a Feature or ApplicationService.
+The getter resolves it when called. A standalone lookup such as `Reservation.get(identity)`
+behaves like the same lookup through `self.repository`. Use the existing
+`self.repository.context()` for work that needs a shared transaction or lazy relationships.
+The SQL and memory adapters bind their unit for the duration of that block.
 
 ```python
 from sincpro_framework.ddd import Transacts
@@ -62,8 +64,14 @@ class ConfirmReservation(Feature):
 ```
 
 Use the concrete repository type when the Feature also needs its adapter-specific options.
-`Model.repository` returns an
-`AggregateRepository[Model]` bound to the common unit. For a custom repository adapter,
+`Model.repository` returns the common repository itself. Its methods take the same model
+argument as they would in a Feature. If the store implements `Analyzes`, for example,
+`repository.measures(Reservation, total=("count", "id"))` and
+`repository.group_by(Reservation, ["confirmed"])` use the store's aggregation implementation.
+The getter exposes the `IRepository` contract for type checking. Narrow with
+`isinstance(repository, Analyzes)` when calling optional analytical methods.
+
+For a custom repository adapter,
 `model_repository_scope(repository)` in `sincpro_framework.ddd.repositories.model_access`
 binds the same repository contract around the adapter's operation. The adapter defines its own
 authorization and transaction guarantees.
@@ -74,13 +82,15 @@ authorization and transaction guarantees.
 |---|---|
 | `Model.get(id, detail=...)` | Returns the aggregate or `None`. Forwards detail and locking options to the common repository. |
 | `Model.browse(ids)` | Reads existing visible records in the requested order. Check completeness when the rule requires every identity. |
-| `Model.search(criteria)` | Returns one `EntityCollection` page with its metadata. Use `Model.repository.fetch_all()` or `stream()` when the rule needs every match. |
-| `Model.repository` | Provides every model-scoped method on `AggregateRepository`, including `count()`, `exists()` and `get_by()`. Access requires an active repository context. |
-| `instance.save()` | Delegates to the active repository. SQL and memory use their existing hooks, version checks and transaction rules. |
+| `Model.search(criteria)` | Returns one `EntityCollection` page with its metadata. Use `Model.repository.fetch_all(Model, criteria)` or `stream(Model, criteria)` when the rule needs every match. |
+| `Model.repository` | Returns the repository injected into the bus, or the active unit bound to the operation. It includes all the methods the adapter offers. |
+| `instance.save()` | Delegates to the same `save` as the Feature. Use a unit of work to commit multiple writes together. |
 
 Open the unit on the repository authorized for the operation. In SQL, model queries and lazy
 relationships use the same policy and identity map. A change of access policy needs its own
-unit. Nested operations restore the outer repository when they exit. An asyncio task or thread
+unit. A nested handler using the same common repository keeps the authorized unit. A handler
+of another bus uses its own repository and restores the outer binding when it returns.
+An asyncio task or thread
 opens a unit of its own. Keep a borrowed repository view and any deferred relationships
 inside the operation.
 

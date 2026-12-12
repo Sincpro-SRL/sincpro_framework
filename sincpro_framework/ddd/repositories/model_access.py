@@ -10,7 +10,6 @@ from sincpro_framework.common.units.in_play import ExecutionOwner, execution_own
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.entity.entity_collection import EntityCollection
-from sincpro_framework.ddd.repositories.aggregate_repository import AggregateRepository
 
 if TYPE_CHECKING:
     from sincpro_framework.ddd.repositories.repository import IRepository
@@ -19,6 +18,7 @@ if TYPE_CHECKING:
 @dataclass
 class _Scope:
     repository: "IRepository | None"
+    unit: bool
     owner: ExecutionOwner = field(default_factory=execution_owner)
 
 
@@ -26,9 +26,24 @@ _active: ContextVar[_Scope | None] = ContextVar("sincpro_model_repository", defa
 
 
 @contextmanager
-def model_repository_scope(repository: "IRepository") -> Iterator[None]:
-    """Bind the existing repository for the duration of an operation."""
-    scope = _Scope(repository)
+def model_repository_scope(
+    repository: "IRepository | None", *, unit: bool = False
+) -> Iterator[None]:
+    """Bind a bus's common repository or an explicitly opened unit of work."""
+    active = _active.get()
+    if (
+        not unit
+        and repository is not None
+        and active is not None
+        and active.repository is not None
+        and active.unit
+        and active.owner == execution_owner()
+        and (active.repository is repository or active.repository._guard is repository)
+    ):
+        # A nested handler of this store must keep the already authorized unit.
+        yield
+        return
+    scope = _Scope(repository, unit)
     token = _active.set(scope)
     try:
         yield
@@ -38,14 +53,14 @@ def model_repository_scope(repository: "IRepository") -> Iterator[None]:
 
 
 class _RepositoryDescriptor:
-    def __get__[T](self, instance: object, owner: type[T]) -> AggregateRepository[T]:
+    def __get__(self, instance: object, owner: type) -> "IRepository":
         scope = _active.get()
         if scope is None or scope.repository is None or scope.owner != execution_owner():
             raise exceptions.ProgrammingError(
                 f"{owner.__name__}.repository needs an active repository context"
             )
         scope.repository._check_model_scope()
-        return AggregateRepository(scope.repository, owner)
+        return scope.repository
 
 
 class RepositoryReadable:
@@ -62,7 +77,7 @@ class RepositoryReadable:
         nowait: bool = False,
         detail: Criteria | None = None,
     ) -> Self | None:
-        return cls.repository.get(identity, for_update, skip_locked, nowait, detail)
+        return cls.repository.get(cls, identity, for_update, skip_locked, nowait, detail)
 
     @classmethod
     def search(
@@ -72,11 +87,11 @@ class RepositoryReadable:
         skip_locked: bool = False,
         nowait: bool = False,
     ) -> EntityCollection[Self]:
-        return cls.repository.search(criteria, for_update, skip_locked, nowait)
+        return cls.repository.search(cls, criteria, for_update, skip_locked, nowait)
 
     @classmethod
     def browse(cls, ids: Sequence[Any]) -> EntityCollection[Self]:
-        return cls.repository.browse(ids)
+        return cls.repository.browse(cls, ids)
 
 
 class RepositoryWritable(RepositoryReadable):

@@ -269,7 +269,7 @@ class UnitOfWork(RepositoryState):
                     "this unit of work already began with other options; a nested context() "
                     "joins the transaction in play and cannot configure it again"
                 )
-            with model_repository_scope(self):
+            with model_repository_scope(self, unit=True):
                 yield self
             return
         with self.database.session() as session:
@@ -287,7 +287,7 @@ class UnitOfWork(RepositoryState):
             # A relation touched inside the block resolves itself through this repository.
             session.info[REPOSITORY] = bound
             with playing(self.database, session, asked):
-                with model_repository_scope(bound):
+                with model_repository_scope(bound, unit=True):
                     yield bound
                 if asked.read_only:
                     # Nothing the block changed in memory reaches the commit; what it read

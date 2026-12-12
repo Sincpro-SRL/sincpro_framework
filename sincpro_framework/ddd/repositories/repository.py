@@ -182,7 +182,7 @@ class IRepository(ReadsAggregates, WritesAggregates):
     and the hooks around both."""
 
     def _check_model_scope(self) -> None:
-        """A transactional adapter can require a live unit for model repository access."""
+        """Check that model access agrees with the adapter's transaction and policy."""
 
     @property
     def capabilities(self) -> StoreCapabilities:

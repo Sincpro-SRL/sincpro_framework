@@ -498,12 +498,6 @@ class MemoryRepository(
             return None
         return unit
 
-    def _check_model_scope(self) -> None:
-        if self._unit_in_play() is None:
-            raise exceptions.ProgrammingError(
-                "model repository access needs a live memory unit of work in this execution"
-            )
-
     def _touching(self, kind: type, identity: Any) -> Key:
         """A write is about to reach this record: the block in play remembers it as it was and
         marks it saved. Answers its key — once written, the write sets the key's next sequence
@@ -585,14 +579,14 @@ class MemoryRepository(
         Final: its row locks released, the unit let go of, its `after_commit` callbacks run.
         """
         if self._unit_in_play() is not None:
-            with model_repository_scope(self):
+            with model_repository_scope(self, unit=True):
                 yield self
             return
         unit = MemoryUnit()
         token = self._units.set(unit)
         in_any_store = units_in_play.set((*units_in_play.get(), unit))
         try:
-            with model_repository_scope(self):
+            with model_repository_scope(self, unit=True):
                 yield self
             DataFilters.refuse_out_of_reach(unit.references, self._found)
         except BaseException:

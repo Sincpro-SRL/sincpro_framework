@@ -80,6 +80,8 @@ class RepositoryState(IRepository):
 
     def _check_model_scope(self) -> None:
         active = in_play(self.database)
+        if active is None and self._held is None:
+            return
         if active is None or self._bound is not active.session:
             raise exceptions.ProgrammingError(
                 "model repository access needs a live SQL unit of work in this execution"

@@ -5,9 +5,11 @@ from copy import deepcopy
 import pytest
 from dependency_injector import containers, providers
 
+from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
+    Analyzes,
     Condition,
     Criteria,
     Hook,
@@ -47,7 +49,7 @@ def test_reads_and_save_use_the_existing_pipeline_and_roll_back(ledger):
 
     with pytest.raises(ValueError, match="undo"):
         with ledger.context() as unit:
-            assert Owner.repository.repository is unit
+            assert Owner.repository is unit
             assert Owner.get("ana") is not None
             account = Account.get(original.id)
             assert account is not None
@@ -61,7 +63,7 @@ def test_reads_and_save_use_the_existing_pipeline_and_roll_back(ledger):
                 account.id,
             ]
             assert Account.search(page).ids == unit.search(Account, page).ids
-            assert Account.repository.count().value == 2
+            assert Account.repository.count(Account).value == 2
             raise ValueError("undo")
 
     assert ledger.get(Account, created.id) is None
@@ -101,8 +103,8 @@ def test_the_common_repository_is_injected_with_its_sql_scope(engine_url):
     container = Container(repository=scoped)
 
     with container.repository().context(read_only=True) as unit:
-        assert Account.repository.repository is unit
-        assert Account.repository.count().value == 1
+        assert Account.repository is unit
+        assert Account.repository.count(Account).value == 1
         assert Account.get(theirs.id) is None
         assert Account.browse([mine.id, theirs.id]).ids == [mine.id]
         with pytest.raises(ProgrammingError, match="read_only"):
@@ -124,10 +126,10 @@ def test_nested_context_uses_its_own_common_repository_and_restores_the_outer(le
     with ledger.context() as unit:
         saved_context = copy_context()
         with inner.context():
-            assert Account.repository.repository is inner
+            assert Account.repository is inner
             found = Account.get(outer.id)
             assert found is not None and found.balance == 30
-        assert Account.repository.repository is unit
+        assert Account.repository is unit
         found = Account.get(outer.id)
         assert found is not None and found.balance == 10
     with pytest.raises(ProgrammingError, match="active repository context"):
@@ -148,6 +150,54 @@ def test_task_inherits_neither_the_model_scope_nor_the_sql_session(engine_url):
 
         with store.context() as parent_unit:
             await asyncio.create_task(child())
-            assert Account.repository.repository is parent_unit
+            assert Account.repository is parent_unit
 
     asyncio.run(parent())
+
+
+class ReadBalances(DataTransferObject):
+    pass
+
+
+class Balances(DataTransferObject):
+    total: int
+
+
+def balances_bus(name, repository=None):
+    framework = UseFramework(name, log_after_execution=False)
+    if repository is not None:
+        framework.add_dependency("repository", repository)
+
+    @framework.feature(ReadBalances)
+    class Read(Feature):
+        def execute(self, dto: ReadBalances) -> Balances:
+            repository = Account.repository
+            assert isinstance(repository, Analyzes)
+            return Balances(
+                total=repository.measures(Account, total=("sum", "balance"))["total"]
+            )
+
+    return framework
+
+
+def test_bus_uses_its_injected_repository_and_keeps_the_authorized_unit(engine_url):
+    declare()
+    store = Repository(fresh(engine_url, bank.metadata))
+    store.save([Owner(id="ana", name="Ana"), Owner(id="bea", name="Bea")])
+    store.save([Account(owner_id="ana", balance=10), Account(owner_id="bea", balance=30)])
+    bus = balances_bus("bank_balances", store)
+    other = balances_bus("other_balances", MemoryRepository(Account(balance=7)))
+    without_repository = balances_bus("no_repository")
+    assert bus(ReadBalances(), Balances).total == 40
+
+    scoped = store.narrowed(Criteria(selection=Condition(field="owner_id", value="ana")))
+    with scoped.context():
+        assert bus(ReadBalances(), Balances).total == 10
+        assert other(ReadBalances(), Balances).total == 7
+        with pytest.raises(ProgrammingError, match="active repository context"):
+            without_repository(ReadBalances(), Balances)
+        assert bus(ReadBalances(), Balances).total == 10
+
+    substitute = MemoryRepository(Account(balance=3))
+    bus.add_dependency("repository", substitute, replaces=store)
+    assert bus(ReadBalances(), Balances).total == 3

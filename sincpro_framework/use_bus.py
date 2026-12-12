@@ -38,6 +38,7 @@ from typing import (
 from sincpro_log.logger import LoggerProxy, create_logger
 
 from sincpro_framework import exceptions
+from sincpro_framework.ddd.repositories.repository import IRepository
 
 from . import ioc
 from .aio import AsyncBus
@@ -433,10 +434,12 @@ class UseFramework(
         execution. A bus is never handed these afterwards.
 
         Context: the buses are created when `framework_bus()` is first called, after this."""
+        repository = self.dynamic_dep_registry.get("repository")
         context = {
             "context_owner": self,
             "context_providers": self._context_providers,
             "new_execution_id": self._execution_ids,
+            "repository": repository if isinstance(repository, IRepository) else None,
         }
         self._sp_container.feature_bus.add_kwargs(
             log_after_execution=self.log_after_execution and self.log_features, **context
