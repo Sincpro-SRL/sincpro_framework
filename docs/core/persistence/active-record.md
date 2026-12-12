@@ -1,4 +1,4 @@
-# Model repository access
+# Active Record
 
 `ActiveRecordMixin` exposes lookups and instance saves through the common repository of
 its bounded context. Model construction, mapping and repository injection use the existing paths.

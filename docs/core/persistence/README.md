@@ -8,7 +8,7 @@ operations form one unit of work.
 | Area | Contract |
 |---|---|
 | Model and mapping | [Entities, relations and repository usage](guide.md) |
-| Model repository access | [Opt-in Active Record support](model-repositories.md) |
+| Active Record | [Opt-in Active Record support](active-record.md) |
 | Read contract | [Criteria](criteria.md) and [row and field policy](access.md) |
 | Write contract | [Transactions and contention](transactions.md), [hooks](hooks.md), [repository rules](rules.md) |
 | Extensibility | [External entity extensions](extensions.md) and [a working extension](extension-example.md) |
@@ -25,7 +25,7 @@ Persistence follows three patterns from Fowler's
 | [Data Mapper](https://martinfowler.com/eaaCatalog/dataMapper.html) | `map_aggregates(registry, {Invoice: invoice_table})` | Entities stay plain dataclasses with no database import; mapping lives beside the tables |
 | [Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html) | `with repository.context():` | One commit per business operation; nested use cases on the same database join it |
 
-The framework offers [Active Record support](model-repositories.md) as an optional entry point
+The framework offers [Active Record support](active-record.md) as an optional entry point
 to its repositories. A model can look up records by class or save an instance inside a composed
 operation. The same Data Mapper and Unit of Work handle persistence, and rules over loaded state
 can be tested with ordinary dataclasses.
