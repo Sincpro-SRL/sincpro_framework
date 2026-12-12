@@ -23,6 +23,7 @@ handlers, observability, hosting, cache and idempotency — are mixins, each in 
 import threading
 from enum import Enum
 from typing import (
+    TYPE_CHECKING,
     Any,
     Callable,
     Dict,
@@ -59,6 +60,10 @@ from .observability.mixins.bus_observability import BusObservabilityMixin
 from .pipelines.entrypoint.bus_pipelines import BusPipelinesMixin
 from .remote_execution.entrypoint.hosted_context import HostedContextMixin
 from .sincpro_abstractions import TypeDTO, TypeDTOResponse
+
+if TYPE_CHECKING:
+    from .ddd.repositories.active_record import ActiveRecordMixin
+    from .ddd.repositories.repository import IRepository
 
 
 class _ReplacesNothing(Enum):
@@ -563,6 +568,13 @@ class UseFramework(
             self._registered(
                 lambda bus: bus.add_dependency(name, dep, replaces), f"dependency {name}"
             )
+
+    def configure_active_record_model(
+        self, model: "type[ActiveRecordMixin]", repository: "IRepository"
+    ) -> None:
+        """Assign the supplied repository to the Active Record mixin."""
+        with self._build_lock:
+            model._bind_repository(repository)
 
     @property
     def deps(self) -> TDeps:
