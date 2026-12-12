@@ -4,14 +4,48 @@ A model can look up records or save an instance through the common repository of
 context. Declare `RepositoryReadable` for class lookups or `ActiveRecordMixin` for class lookups
 and instance saves. Model construction, mapping and repository injection use the existing paths.
 
-## Define the model
+## Define the mixin and connect its repository
+
+Define the context's mixin in `infrastructure/orm_active_record.py`. This module imports
+the framework's mixin and can be loaded independently of the bus, mappings and dependency
+configuration.
 
 ```python
+# reservations/infrastructure/orm_active_record.py
+from sincpro_framework.ddd import ActiveRecordMixin as FrameworkActiveRecordMixin
+
+
+class ActiveRecordMixin(FrameworkActiveRecordMixin):
+    """Use the repository configured by the reservations context."""
+```
+
+In `dependencies.py`, register the common repository and provision the mixin once.
+The framework uses inheritance to recognize the models that belong to this binding.
+
+```python
+# reservations/infrastructure/dependencies.py
+from .orm_active_record import ActiveRecordMixin
+
+
+def register_dependencies(bus, repository):
+    bus.add_dependency("repository", repository)
+    bus.configure_model_repository(ActiveRecordMixin)
+```
+
+Projects that enforce layer imports can allow their domain models to import this single
+module of their own context.
+
+## Define and map a model
+
+```python
+# reservations/domain/reservation.py
 from dataclasses import dataclass
 from typing import Self
 
-from sincpro_framework.ddd import Entity, ActiveRecordMixin
+from sincpro_framework.ddd import Entity
 from sincpro_framework.ddd.exceptions import AggregateNotFound
+
+from reservations.infrastructure.orm_active_record import ActiveRecordMixin
 
 
 @dataclass
@@ -30,55 +64,26 @@ class Reservation(ActiveRecordMixin, Entity):
         return reservation
 ```
 
-Both entry points use the same rule. Use `confirm()` directly when the caller already has the
-reservation, for example after a batched read or while testing the rule in memory.
+In SQLAlchemy, the existing `tables.py` maps concrete entities to their tables. For example,
+it calls `map_aggregates(mapper_registry, {Reservation: reservation_table})`. The mapping
+gives the SQL adapter the table for `Reservation`. Provisioning gives subclasses of the
+mixin their common repository during execution. Domain rules such as `confirm()` also
+run on an ordinary in-memory instance.
 
-## Inject the common repository
-
-At composition time, inject the bounded context's existing repository under the
-`repository` dependency. A project using Dependency Injector can pass the repository its
-container already builds.
-
-```python
-bus.add_dependency("repository", container.repository())
-bus.configure_model_repository(Reservation)
-```
-
-Pass the bounded context's model classes or a context-specific mixin in this one setup call.
-For example, declare `class ReservationsModel(ActiveRecordMixin): ...`, pass
-`ReservationsModel` to `configure_model_repository()`, and inherit it from each writable model
-owned by that context. Use `RepositoryReadable` for a context mixin that exposes only the
-class methods. A SQL context can also pass the classes from its mapper registry after mapping.
-Each provisioned class exposes the generic repository through its
-`repository` class attribute for the duration of a Feature or ApplicationService execution.
-The getter resolves it when called. A bus lookup such as `Reservation.get(identity)`
-behaves like the same lookup through `self.repository`. Use the existing
-`self.repository.context()` for work that needs a shared transaction or lazy relationships.
-The SQL and memory adapters bind their unit for the duration of that block.
-
-To put this setup alongside the context's persistence, define the context-specific mixin
-in `infrastructure/orm_active_record.py`. Its base comes from the framework's domain API.
-Keep project imports out of that module so it can be loaded independently of the bus, mappings
-and dependency configuration. In `infrastructure/dependencies.py`, register the common
-repository and pass the context-specific mixin to `configure_model_repository()`.
-Projects that enforce layer imports can allow their domain models to import this single module
-of their own context.
+## Call the model
 
 ```python
-from sincpro_framework.ddd import Transacts
-
-
 class ConfirmReservation(Feature):
-    repository: Transacts
-
     def execute(self, command: ConfirmReservationCommand) -> ConfirmReservationResponse:
-        with self.repository.context():
-            reservation = Reservation.confirm_by_id(command.reservation_id)
-            reservation.save()
+        reservation = Reservation.confirm_by_id(command.reservation_id)
+        reservation.save()
         return ConfirmReservationResponse(reservation_id=reservation.id)
 ```
 
-Use the concrete repository type when the Feature also needs its adapter-specific options.
+The bus resolves the model's repository during the Feature call. If the use case needs
+multiple writes to commit together or needs lazy SQL relationships, it can open a unit of
+work with the authorized repository. The model then uses that unit.
+
 `Model.repository` returns the common repository itself. Use it for operations outside the
 model's convenience methods. For example, `Reservation.group_by(["confirmed"])` and
 `Reservation.measures(total=("count", "id"))` use the same aggregation implementation as
