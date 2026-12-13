@@ -49,6 +49,8 @@ it.
 | Martin Fowler, [Bounded Context](https://martinfowler.com/bliki/BoundedContext.html), [DDD Aggregate](https://martinfowler.com/bliki/DDD_Aggregate.html), [Value Object](https://martinfowler.com/bliki/ValueObject.html) | The vocabulary of the [Core](README.md) and the [application architecture](application-architecture.md). |
 | Alistair Cockburn, [Hexagonal Architecture](https://alistair.cockburn.us/hexagonal-architecture/) | Domain and use cases at the center; [entrypoints](../entrypoints/README.md) drive them and adapters behind ports are driven by them ([composition](composition.md)). |
 | Martin Fowler, [MonolithFirst](https://martinfowler.com/bliki/MonolithFirst.html) | Every context starts in one process and moves to its own host through configuration ([deploy a service](../entrypoints/deployment.md)). |
+| Neal Ford, Rebecca Parsons, Patrick Kua and Pramod Sadalage, [*Building Evolutionary Architectures*](https://evolutionaryarchitecture.com/) | Architecture fitness functions: the [architecture map](../application_components/architecture-map.md) a build stores and diffs. |
+| Mark O. Hill, [Diversity and Evenness: A Unifying Notation and Its Consequences](https://doi.org/10.2307/1934352) (1973) | The effective number of patterns, `exp(H)`, the [architecture map](../application_components/architecture-map.md) scores each design question by. |
 | Martin Fowler, [Tolerant Reader](https://martinfowler.com/bliki/TolerantReader.html) | A DTO from another release is fitted, not version-compared: unknown fields are ignored and only what does not fit fails ([remote bounded contexts](../entrypoints/remote-contexts.md)). |
 
 ### Enterprise application patterns

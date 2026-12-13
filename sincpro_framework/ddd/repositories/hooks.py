@@ -546,6 +546,11 @@ class HookChain:
         self._instances: dict[type[Hook], Hook] = {}
         self._building = Lock()
 
+    @property
+    def hooks(self) -> Hooks | None:
+        """The collection this chain runs — `None` for a repository with no hooks."""
+        return self._hooks
+
     def _compiled(self) -> dict[str, tuple[_Link, ...]]:
         """For each moment, the hooks that implement it and the aggregates they are for — read
         from the collection on first use, once.

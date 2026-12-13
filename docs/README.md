@@ -227,6 +227,7 @@ implementations selected at composition time.
 | [Load use cases at runtime](application_components/runtime-use-cases.md) | How are use cases stored as source and swapped in as a new generation? |
 | [Bounded-context registry](application_components/registry.md) | How does a composition root collect and discover its contexts? |
 | [Verify a composed service](application_components/operate.md) | How is a composition proven before release? |
+| [Architecture map](application_components/architecture-map.md) | How is each context built, how do the contexts meet, and how many patterns answer each design question? |
 
 ### Entrypoints
 

@@ -182,7 +182,9 @@ python -m sincpro_framework.entrypoints map shop.http:everything
 
 The command prints only the map on stdout; the framework's own logs go to stderr, so a CI step
 stores the output as an artifact or diffs it between releases. The sibling command
-`routes module:gateways` prints the operations table alone and flags routing problems, and
+`routes module:gateways` prints the operations table alone and flags routing problems,
+`architecture module:targets` prints how each context is built as JSON
+([architecture map](../application_components/architecture-map.md)), and
 `export-client-contract` writes each context's [client contract](contracts.md#export).
 
 ## Executable example

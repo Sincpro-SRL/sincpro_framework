@@ -3,6 +3,7 @@ person, a build or a CI step:
 
     python -m sincpro_framework.entrypoints routes app.http:api
     python -m sincpro_framework.entrypoints map app.http:everything
+    python -m sincpro_framework.entrypoints architecture app.http:everything
 
     python -m sincpro_framework.entrypoints export-client-contract app.http:gateways web/contracts
     python -m sincpro_framework.entrypoints export-client-contract app.http:gateways web/contracts --events
@@ -20,12 +21,15 @@ Makefile:
 import argparse
 import contextlib
 import importlib
+import json
 import sys
 from typing import Any
 
 from sincpro_framework.entrypoints.services import route_table
 from sincpro_framework.entrypoints.services.client_contract import export_client_contract
 from sincpro_framework.entrypoints.services.service_map import service_map
+from sincpro_framework.introspection.architecture import architecture_of
+from sincpro_framework.use_bus import UseFramework
 
 
 def _loaded(target: str) -> Any:
@@ -37,12 +41,25 @@ def _loaded(target: str) -> Any:
     return getattr(importlib.import_module(module), name)
 
 
+def _buses(targets: Any) -> list[UseFramework]:
+    """The buses `targets` names — a bus, a gateway, or a list mixing both —, every bus a
+    gateway was given included, each once."""
+    listed = list(targets) if isinstance(targets, (list, tuple)) else [targets]
+    found: dict[int, UseFramework] = {}
+    for one in listed:
+        for bus in [one] if isinstance(one, UseFramework) else one.buses():
+            found.setdefault(id(bus), bus)
+    return list(found.values())
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command `argv` names, and say what it wrote.
 
     1. `routes <module:gateways>`: every operation served, as aligned columns.
        1.1 `map <module:targets>`: the operations and where each runs, the events heard, the
            process's listeners (`service_map`).
+       1.2 `architecture <module:targets>`: the architecture map of every bus named, as JSON
+           (`architecture_of`).
     2. `export-client-contract <module:gateways> <out_dir> [--events]`: each context's contract
        written — with its domain events, when asked.
     Final: one line per file written, `<context>: <path>` — the command's own output on
@@ -75,7 +92,24 @@ def main(argv: list[str] | None = None) -> int:
     mapped.add_argument(
         "targets", help="module:name of gateways and buses, alone or in a list"
     )
+    drawn = commands.add_parser(
+        "architecture",
+        help="print the architecture map as JSON: each context's use cases, aggregates, rules, "
+        "events and dependencies, how the contexts meet, the patterns used and the problems",
+    )
+    drawn.add_argument(
+        "targets", help="module:name of gateways and buses, alone or in a list"
+    )
     arguments = parser.parse_args(argv)
+    if arguments.command == "architecture":
+        with contextlib.redirect_stdout(sys.stderr):
+            architecture = architecture_of(_buses(_loaded(arguments.targets)))
+        print(
+            json.dumps(
+                architecture, indent=2, sort_keys=True, ensure_ascii=False, default=str
+            )
+        )
+        return 0
     if arguments.command == "map":
         with contextlib.redirect_stdout(sys.stderr):
             text = service_map(_loaded(arguments.targets))

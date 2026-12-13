@@ -69,6 +69,8 @@ flowchart LR
 every published operation with where it runs, the events each context hears and the process
 listeners, without serving anything. A CI step stores it with the release and a reviewer diffs it
 between releases. See [read the composed service](../entrypoints/deployment.md#map-the-service).
+Its sibling, `architecture module:targets`, prints how each context is built and how the contexts
+meet, with the patterns they use and what will hurt ([architecture map](architecture-map.md)).
 
 **Prove local equals remote.** `HostedContextContract` builds the context twice, serves one copy
 over gRPC on loopback and sends every call to both. The answers must be equal and every refusal

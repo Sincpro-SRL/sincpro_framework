@@ -187,6 +187,18 @@ class IRepository(ReadsAggregates, WritesAggregates):
         says so."""
         return StoreCapabilities()
 
+    @property
+    def hooks(self) -> Hooks | None:
+        """The bounded context's hook collection this store runs — `None` when it runs none. A
+        unit of work or a narrowing answers the one of the repository it came from."""
+        return self._chain.hooks
+
+    @property
+    def publishes_on_commit(self) -> PublishOnCommit | None:
+        """What this store hands to a publisher once a write commits — `None` when it hands
+        nothing on."""
+        return self._publication
+
     def __init__(
         self,
         hooks: Hooks | None = None,
