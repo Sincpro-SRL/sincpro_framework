@@ -76,7 +76,7 @@ from sincpro_framework.interactions import Interaction
 from sincpro_framework.interactions.entrypoint.problems import (
     find_problems as interaction_problems,
 )
-from sincpro_framework.introspection.operations import operations_of
+from sincpro_framework.introspection.entity_tags import entities_of, role_of
 from sincpro_framework.tenancy.entrypoint.tenancy import Tenancy
 from sincpro_framework.use_bus import UseFramework
 
@@ -332,7 +332,9 @@ def _repository(repository: IRepository) -> dict[str, Any]:
         "extends": isinstance(repository, Extends),
         "engine": asdict(repository.capabilities),
         "publishes_on_commit": repository.publishes_on_commit is not None,
-        "hooks": sorted(one.__name__ for one in hooks.registered()) if hooks else [],
+        "hooks": (
+            sorted(one.__name__ for one in hooks.in_force()) if hooks is not None else []
+        ),
     }
 
 
@@ -378,8 +380,9 @@ class _Composition:
 
     buses: tuple[UseFramework, ...]
     models: dict[type, str]
-    handled: dict[type, list[str]]
-    """Each event a use case handles, with who handles it: `<context>.<handler>`."""
+    handled: dict[str, list[dict[str, str]]]
+    """By wire name — what dispatch selects a receiving bus by, whatever class each side
+    declares —, the use cases that handle each event: their context and handler."""
     identities: dict[type, str]
     """Each Command, and each handler, by the identity its use case is listed under — what a
     rule's `within` names either way."""
@@ -395,8 +398,9 @@ class _Composition:
         module = (
             vars(sys.modules[owner.__module__]) if owner.__module__ in sys.modules else {}
         )
+        found = [module.get(name) for name in names]
         return sorted(
-            (module[name] for name in names if module.get(name) in self.models),
+            (one for one in found if isinstance(one, type) and one in self.models),
             key=_dotted,
         )
 
@@ -406,15 +410,15 @@ def _use_cases(
 ) -> dict[str, dict[str, Any]]:
     """Every use case `bus` answers, by its Command's identity.
 
-    1. Each DTO the bus answers, its handler and its kind; its role and entities as
-       `operations_of` reads them.
+    1. Each DTO the bus answers, its handler and its kind; its role (`role_of`) and the
+       entities it concerns (`entities_of`) — read off the registrations, never building the
+       bus.
     2. What it declared to `access` — `open` for nothing —, when a guard holds the bus.
     3. From its own source: the dependencies it names, how it reads (through a repository it
        holds, through Active Record), how often it runs as the system; for an interaction,
        whether it hands its write to a Feature.
     Final: by identity.
     """
-    described = {operation.input: operation for operation in operations_of(bus).values()}
     app_services = bus.app_service_handlers()
     dependencies = bus.dynamic_dep_registry
     repositories = {
@@ -424,7 +428,6 @@ def _use_cases(
     for dto, handler in bus.handlers().items():
         kind = _kind(handler, dto, dto in app_services)
         facts = composition.facts_of(handler)
-        operation = described.get(dto)
         models = composition.models_named(handler, facts.model_calls)
         reads = sorted(
             ({"repository"} if facts.read_through & repositories else set())
@@ -433,13 +436,14 @@ def _use_cases(
         entry: dict[str, Any] = {
             "kind": kind,
             "handler": _dotted(handler),
-            "role": str(operation.role) if operation is not None else None,
-            "entities": (
-                sorted(one.__name__ for one in operation.entities) if operation else []
-            ),
+            "role": str(role_of(dto)),
+            "entities": sorted(one.__name__ for one in entities_of(handler, dto)),
             "uses": sorted(facts.attributes & (set(dependencies) | {"feature_bus"})),
             "reads": reads,
-            "models": [f"{composition.models[model]}.{model.__name__}" for model in models],
+            "models": [
+                {"context": composition.models[model], "entity": model.__name__}
+                for model in models
+            ],
             "as_system": facts.as_system,
         }
         if access is not None:
@@ -476,7 +480,7 @@ def _entities(
         hooks = dependency.hooks if isinstance(dependency, IRepository) else None
         if hooks is None:
             continue
-        for hook in hooks.registered():
+        for hook in hooks.in_force():
             for entity in hooks.entities_of(hook):
                 found.setdefault(entity.__name__, entity)
                 hooked.setdefault(entity.__name__, set()).add(hook.__name__)
@@ -484,8 +488,8 @@ def _entities(
     for identity, entry in use_cases.items():
         for name in entry["entities"]:
             tagged.setdefault(name, []).append(identity)
-    for operation in operations_of(bus).values():
-        for entity in operation.entities:
+    for dto, handler in bus.handlers().items():
+        for entity in entities_of(handler, dto):
             found.setdefault(entity.__name__, entity)
     record_rules = access.record_rules if access is not None else {}
     field_rules = access.field_rules if access is not None else {}
@@ -533,7 +537,10 @@ def _events(
                     "class": _dotted(event),
                     "deliverable": issubclass(event, DeliverableEventMixin),
                     "recorded_by": [],
-                    "handled_by": sorted(composition.handled.get(event, ())),
+                    "handled_by": sorted(
+                        composition.handled.get(event.name, ()),
+                        key=lambda one: (one["context"], one["handler"]),
+                    ),
                 },
             )
             held["recorded_by"].append(name)
@@ -541,26 +548,50 @@ def _events(
 
 
 def _cycles(edges: Iterable[tuple[str, str]]) -> list[list[str]]:
-    """Each cycle among the contexts, once, starting at its smallest name.
+    """The groups of contexts that reach one another through their calls — the strongly
+    connected components of more than one context —, each sorted, ordered by name.
 
-    _cycles([("a", "b"), ("b", "a"), ("b", "c")])   ->  [["a", "b"]]
+        _cycles([("a", "b"), ("b", "a"), ("b", "c")])    ->  [["a", "b"]]
+        _cycles([("a", "b"), ("b", "c"), ("a", "c")])    ->  []
+
+    Context: Tarjan's algorithm, one pass over the contexts and their edges — a layered
+    composition costs the same whatever its depth, where enumerating every path would not.
     """
     graph: dict[str, set[str]] = {}
     for source, target in edges:
         if source != target:
             graph.setdefault(source, set()).add(target)
-    found: set[tuple[str, ...]] = set()
+            graph.setdefault(target, set())
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    found: list[list[str]] = []
 
-    def walk(path: list[str]) -> None:
-        for target in sorted(graph.get(path[-1], ())):
-            if target == path[0]:
-                found.add(tuple(path))
-            elif target not in path and target > path[0]:
-                walk([*path, target])
+    def connect(node: str) -> None:
+        index[node] = low[node] = len(index)
+        stack.append(node)
+        for target in sorted(graph[node]):
+            if target not in index:
+                connect(target)
+                low[node] = min(low[node], low[target])
+            elif target in stack:
+                low[node] = min(low[node], index[target])
+        if low[node] == index[node]:
+            group: list[str] = []
+            while not group or group[-1] != node:
+                group.append(stack.pop())
+            if len(group) > 1:
+                found.append(sorted(group))
 
-    for start in sorted(graph):
-        walk([start])
-    return [list(one) for one in sorted(found)]
+    for node in sorted(graph):
+        if node not in index:
+            connect(node)
+    return sorted(found)
+
+
+def _listed(names: list[str]) -> str:
+    """`a and b`, `a, b and c`."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _pattern(mechanisms: Counter[str]) -> dict[str, Any]:
@@ -653,8 +684,8 @@ def _problems(
         (one["from"], one["to"]) for one in integrations if one["by"] != IntegrationKind.EVENT
     ):
         problems.append(
-            "the contexts " + " → ".join([*cycle, cycle[0]]) + " call each other in a cycle: "
-            "contexts form a layered graph, and a cycle means neither can change or move alone"
+            f"the contexts {_listed(cycle)} call one another in a cycle: contexts form a "
+            "layered graph, and in a cycle none of them can change or move alone"
         )
     for name, context in contexts.items():
         publishes = any(
@@ -677,11 +708,10 @@ def _problems(
                     "business write belongs in a Feature it calls through self.feature_bus"
                 )
             for model in use_case["models"]:
-                owner = model.split(".", 1)[0]
-                if owner != name:
+                if model["context"] != name:
                     problems.append(
-                        f"{identity} reads {owner}'s {model.split('.', 1)[1]} through Active "
-                        f"Record: another context's records, outside its bus"
+                        f"{identity} reads {model['context']}'s {model['entity']} through "
+                        "Active Record: another context's records, outside its bus"
                     )
     return sorted(dict.fromkeys(problems))
 
@@ -715,7 +745,7 @@ def architecture_of(buses: UseFramework | Iterable[UseFramework]) -> dict[str, A
             f"two buses are named {', '.join(repeated)}: a map names each bounded context "
             "once — pass one of them"
         )
-    handled: dict[type, list[str]] = {}
+    handled: dict[str, list[dict[str, str]]] = {}
     identities: dict[type, str] = {}
     for bus in chosen:
         for dto, handler in bus.handlers().items():
@@ -723,7 +753,9 @@ def architecture_of(buses: UseFramework | Iterable[UseFramework]) -> dict[str, A
             identities[dto] = identity
             identities.setdefault(handler, identity)
             if isinstance(dto, type) and issubclass(dto, DomainEvent):
-                handled.setdefault(dto, []).append(f"{bus.name}.{handler.__qualname__}")
+                handled.setdefault(dto.name, []).append(
+                    {"context": bus.name, "handler": handler.__qualname__}
+                )
     composition = _Composition(chosen, _models_by_context(chosen), handled, identities)
     contexts: dict[str, dict[str, Any]] = {}
     for bus in chosen:
@@ -752,16 +784,14 @@ def architecture_of(buses: UseFramework | Iterable[UseFramework]) -> dict[str, A
                     key = (name, others[dependency], IntegrationKind.BUS)
                     integrations.setdefault(key, set()).add(identity)
             for model in use_case["models"]:
-                owner = model.split(".", 1)[0]
-                if owner != name:
-                    key = (name, owner, IntegrationKind.ACTIVE_RECORD)
+                if model["context"] != name:
+                    key = (name, model["context"], IntegrationKind.ACTIVE_RECORD)
                     integrations.setdefault(key, set()).add(identity)
         for event in context["events"].values():
             for handler in event["handled_by"]:
-                target = handler.split(".", 1)[0]
-                if target != name:
-                    key = (name, target, IntegrationKind.EVENT)
-                    integrations.setdefault(key, set()).add(handler)
+                if handler["context"] != name:
+                    key = (name, handler["context"], IntegrationKind.EVENT)
+                    integrations.setdefault(key, set()).add(handler["handler"])
     edges = [
         {"from": source, "to": target, "by": str(kind), "use_cases": sorted(identities)}
         for (source, target, kind), identities in sorted(integrations.items())

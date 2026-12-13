@@ -363,6 +363,12 @@ class Hooks:
         package nor closing the collection, for a check that must change nothing."""
         return tuple(one.item for one in self._placements)
 
+    def in_force(self) -> tuple[type[Hook], ...]:
+        """The hooks registered so far that run, in the order they run — replaced and
+        switched-off ones aside — worked out without walking the package nor closing the
+        collection, for a description that must change nothing."""
+        return tuple(ordered(self._placements, self._off).items)
+
     def entities_of(self, hook: type[Hook]) -> tuple[type, ...]:
         """The aggregates `hook` was registered for — stored here, never on the class, so one
         hook class can sit in two collections for different aggregates."""

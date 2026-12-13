@@ -31,6 +31,7 @@ from sincpro_framework.entrypoints import (
     export_architecture,
 )
 from sincpro_framework.entrypoints.__main__ import main
+from sincpro_framework.entrypoints.services.architecture import _cycles
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import Interaction, InteractionCommand
 
@@ -132,6 +133,13 @@ def composed(
         def before_save(self, invoice: Invoice) -> None:
             invoice.total = max(invoice.total, 0)
 
+    @hooks.on(Invoice)
+    class AuditsInvoice(Hook):
+        def after_save(self, invoice: Invoice) -> None:
+            pass
+
+    hooks = hooks.without(AuditsInvoice)
+
     billing = UseFramework("billing", log_after_execution=False)
     payments = UseFramework("payments", log_after_execution=False)
     billing.store_context_in(InMemoryContexts())
@@ -223,7 +231,10 @@ def test_each_use_case_says_its_kind_its_access_what_it_uses_and_how_it_reads(mo
     assert issue["reads"] == []  # it opens a unit of work and saves: no read
     unpaid = use_cases["billing.QueryUnpaidInvoices"]
     assert unpaid["reads"] == ["active_record"]
-    assert unpaid["models"] == ["billing.Invoice", "payments.Payment"]
+    assert unpaid["models"] == [
+        {"context": "billing", "entity": "Invoice"},
+        {"context": "payments", "entity": "Payment"},
+    ]
     assert unpaid["access"] == "open"
     assert use_cases["billing.CommandRemindCustomer"]["access_kind"] == "authenticated"
     write = use_cases["billing.WriteNote"]
@@ -287,7 +298,9 @@ def test_an_event_says_whether_it_is_deliverable_who_records_it_and_who_handles_
         "class": f"{__name__}.InvoiceIssued",
         "deliverable": True,
         "recorded_by": ["Invoice"],
-        "handled_by": ["payments.composed.<locals>.OpenReceivable"],
+        "handled_by": [
+            {"context": "payments", "handler": "composed.<locals>.OpenReceivable"}
+        ],
     }
     assert events["tests.architecture.invoice.v1.noted"]["deliverable"] is False
     assert events["tests.architecture.invoice.v1.noted"]["handled_by"] == []
@@ -328,7 +341,7 @@ def test_the_contexts_meet_by_bus_by_active_record_and_by_event(monkeypatch):
             "from": "billing",
             "to": "payments",
             "by": "event",
-            "use_cases": ["payments.composed.<locals>.OpenReceivable"],
+            "use_cases": ["composed.<locals>.OpenReceivable"],
         },
         {
             "from": "payments",
@@ -345,8 +358,8 @@ def test_the_problems_name_what_only_the_whole_map_shows(monkeypatch):
     problems = architecture_of([billing, payments])["problems"]
 
     assert (
-        "the contexts billing → payments → billing call each other in a cycle: contexts form "
-        "a layered graph, and a cycle means neither can change or move alone"
+        "the contexts billing and payments call one another in a cycle: contexts form a "
+        "layered graph, and in a cycle none of them can change or move alone"
     ) in problems
     assert (
         "tests.architecture.invoice.v1.issued is deliverable but no repository of billing "
@@ -433,3 +446,118 @@ def test_the_command_line_prints_the_map_of_the_buses_it_is_named(monkeypatch, c
     assert main(["architecture", f"{__name__}:COMPOSED"]) == 0
 
     assert json.loads(capsys.readouterr().out) == architecture_of([billing, payments])
+
+
+def test_the_map_builds_no_bus_and_leaves_the_hooks_open(monkeypatch):
+    """Reading builds no bus — a build joins the process store — and closes no hook collection:
+    a hook registered afterwards is not late, and the map stays the same."""
+    billing, payments = composed(monkeypatch)
+    hooks = billing.dynamic_dep_registry["repository"].hooks
+
+    first = architecture_of([billing, payments])
+
+    assert not billing.is_ready and not payments.is_ready
+
+    @hooks.on(Payment)
+    class Registered(Hook):
+        def before_save(self, payment: Payment) -> None:
+            payment.amount = max(payment.amount, 0)
+
+    assert architecture_of([billing, payments])["contexts"]["billing"]["dependencies"][
+        "repository"
+    ]["hooks"] == ["Registered", "StampsTotal"]
+    assert first["contexts"]["billing"]["dependencies"]["repository"]["hooks"] == [
+        "StampsTotal"
+    ]
+
+
+LOOKUP: dict[str, str] = {}
+
+
+def test_a_lookup_named_like_a_read_is_no_model(monkeypatch):
+    """`LOOKUP.get(...)` reads a dictionary, not an Active Record model."""
+    billing, payments = composed(monkeypatch)
+
+    class QueryLabel(DataTransferObject):
+        key: str
+
+    @billing.feature(QueryLabel)
+    class Label(Feature):
+        def execute(self, dto: QueryLabel) -> None:
+            LOOKUP.get(dto.key)
+
+    label = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"][
+        f"billing.{QueryLabel.__name__}"
+    ]
+    assert (label["reads"], label["models"]) == ([], [])
+
+
+def test_an_event_is_handled_by_its_wire_name_whatever_class_the_handler_declares(
+    monkeypatch,
+):
+    """Payments may declare its own class for Billing's event: dispatch matches the name."""
+    billing, payments = composed(monkeypatch)
+
+    @dataclass(kw_only=True)
+    class IssuedAsPaymentsReadsIt(DomainEvent):
+        name = "tests.architecture.invoice.v1.issued"
+
+    audit = UseFramework("audit", log_after_execution=False)
+
+    @audit.feature(IssuedAsPaymentsReadsIt)
+    class Audits(Feature):
+        def execute(self, dto: IssuedAsPaymentsReadsIt) -> None:
+            return None
+
+    events = architecture_of([billing, payments, audit])["contexts"]["billing"]["events"]
+    assert [
+        one["context"] for one in events["tests.architecture.invoice.v1.issued"]["handled_by"]
+    ] == ["audit", "payments"]
+
+
+def test_a_context_named_with_a_dot_keeps_its_name(monkeypatch):
+    """A model read by its own context, `sales.eu`, is no integration with a `sales` context."""
+    monkeypatch.setattr(BillingModel, "_bound_repository", None, raising=False)
+    sales = UseFramework("sales.eu", log_after_execution=False)
+    repository = MemoryRepository()
+    sales.add_dependency("repository", repository)
+    sales.configure_active_record_model(BillingModel, repository)
+
+    @sales.feature(QueryUnpaidInvoices)
+    class Unpaid(Feature):
+        def execute(self, dto: QueryUnpaidInvoices) -> ResponseUnpaidInvoices:
+            return ResponseUnpaidInvoices(ids=Invoice.fetch_all().ids)
+
+    architecture = architecture_of(sales)
+
+    assert architecture["integrations"] == []
+    assert not [one for one in architecture["problems"] if "Active Record" in one]
+
+
+def test_a_layered_composition_has_no_cycle_and_a_ring_is_one(monkeypatch):
+    """Thirty contexts, each calling every later one — a billion paths to walk one by one —:
+    no cycle, found in one pass. Three in a ring: one cycle naming the three."""
+    layers = [f"layer{index:02d}" for index in range(30)]
+    dense = [
+        (one, later) for index, one in enumerate(layers) for later in layers[index + 1 :]
+    ]
+    assert _cycles(dense) == []
+    assert _cycles([*dense, ("layer29", "layer00")]) == [sorted(layers)]
+
+    ring = [UseFramework(name, log_after_execution=False) for name in ("a", "b", "c")]
+
+    class CommandPing(DataTransferObject):
+        pass
+
+    for bus, following in zip(ring, [*ring[1:], ring[0]]):
+        bus.add_dependency("next_context", following)
+
+        @bus.feature(CommandPing)
+        class Ping(Feature):
+            def execute(self, dto: CommandPing) -> None:
+                self.next_context(CommandPing())
+
+    assert (
+        "the contexts a, b and c call one another in a cycle: contexts form a layered graph, "
+        "and in a cycle none of them can change or move alone"
+    ) in architecture_of(ring)["problems"]

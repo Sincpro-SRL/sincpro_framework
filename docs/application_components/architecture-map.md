@@ -61,8 +61,9 @@ where each operation runs; neither says how the contexts are built.
   the whole map shows: a cycle between contexts, a deliverable event no repository publishes, an
   interaction that writes instead of calling a Feature, a use case reading another context's
   model through Active Record.
-- **No store is touched.** The map builds no bus and opens no session, so it runs in a build with
-  no database.
+- **Nothing is changed by reading.** The map builds no bus — a build joins the process store —,
+  opens no session and closes no hook collection, so it runs in a build with no database and a
+  hook registered afterwards is not refused as late.
 
 ```mermaid
 flowchart LR
@@ -182,7 +183,7 @@ assert architecture["contexts"]["billing"]["events"]["docs.billing.invoice.v1.is
     "class": f"{__name__}.InvoiceIssued",
     "deliverable": True,
     "recorded_by": ["Invoice"],
-    "handled_by": ["payments.OpenReceivable"],
+    "handled_by": [{"context": "payments", "handler": "OpenReceivable"}],
 }
 assert [(one["from"], one["to"], one["by"]) for one in architecture["integrations"]] == [
     ("billing", "payments", "bus"),
@@ -221,15 +222,16 @@ python -m sincpro_framework.entrypoints architecture shop.http:everything > arch
 | `python -m sincpro_framework.entrypoints architecture module:targets` | command line | The map of the buses and gateways `targets` names, as JSON on stdout; the framework's logs go to stderr. |
 | `IRepository.hooks` | `sincpro_framework.ddd.repositories` | The hook collection a repository runs, or `None`. |
 | `IRepository.publishes_on_commit` | `sincpro_framework.ddd.repositories` | What a repository hands to a publisher on commit, or `None`. |
+| `Hooks.in_force()` | `sincpro_framework.ddd.repositories.hooks` | The hooks registered so far that run, in order — replaced and switched-off ones aside —, without walking the package nor closing the collection. |
 
 **A context** (`contexts[name]`):
 
 | Key | Holds |
 |---|---|
-| `use_cases` | By Command identity: `kind` (`feature`, `app_service`, `interaction`, `record_operations`, `event_handler`), `handler`, `role`, `entities`, `uses` (the dependencies its source names), `reads` (`repository`, `active_record`), `models` (`context.Model` read through Active Record), `as_system` (how often); with a guard, `access` and `access_kind` (`requires`, `authenticated`, `open`); an event handler's `reacts_to`; an interaction's `interaction`, `delegates_to_feature` and `writes`. |
+| `use_cases` | By Command identity: `kind` (`feature`, `app_service`, `interaction`, `record_operations`, `event_handler`), `handler`, `role`, `entities`, `uses` (the dependencies its source names), `reads` (`repository`, `active_record`), `models` (each `{context, entity}` read through Active Record), `as_system` (how often); with a guard, `access` and `access_kind` (`requires`, `authenticated`, `open`); an event handler's `reacts_to`; an interaction's `interaction`, `delegates_to_feature` and `writes`. |
 | `entities` | By class name: `module`, `active_record`, `hooks`, `use_cases`, `records` (event names), `record_rules` (`name`, `granted_by`, `within`), `field_rules` (`read`, `change` per field). |
-| `events` | By wire name: `class`, `deliverable`, `recorded_by`, `handled_by` (`context.Handler`). |
-| `dependencies` | By name: `kind` `bounded_context` with its `context`; `repository` with `transacts`, `analyzes`, `writes_in_bulk`, `extends`, `engine` (`StoreCapabilities`), `publishes_on_commit`, `hooks`; `component` with its `type`. |
+| `events` | By wire name: `class`, `deliverable`, `recorded_by`, `handled_by` (each `{context, handler}`, matched by the event's wire name, as dispatch does, whatever class the handler declares). |
+| `dependencies` | By name: `kind` `bounded_context` with its `context`; `repository` with `transacts`, `analyzes`, `writes_in_bulk`, `extends`, `engine` (`StoreCapabilities`), `publishes_on_commit`, `hooks` (those in force); `component` with its `type`. |
 | `guarded`, `tenancy` | Whether an `AccessControl` guards the bus; what its `Tenancy` describes, or `None`. |
 
 **The composition**:
@@ -238,7 +240,7 @@ python -m sincpro_framework.entrypoints architecture shop.http:everything > arch
 |---|---|
 | `integrations` | One entry per `from`, `to` and `by` (`bus`, `active_record`, `event`), with the `use_cases` that make it. |
 | `patterns` | `use_case_kinds`, `access`, `reads`, `data_rules`, `reaching_past_the_caller` (`as_system` against `within`), `interaction_writes` (`feature`, `operation`, `both`), `events` (`deliverable`, `recorded`), `integrations`: each `mechanisms` and `effective`. Use cases are counted once per handler class; access once per Command. |
-| `problems` | Sorted sentences: the guards' and the interactions' own checks, cycles between contexts, deliverable events nobody publishes, interactions that write without a Feature, Active Record reads of another context's model. |
+| `problems` | Sorted sentences: the guards' and the interactions' own checks, each group of contexts that call one another in a cycle (found in one pass, Tarjan's algorithm), deliverable events nobody publishes, interactions that write without a Feature, Active Record reads of another context's model. |
 
 ## What it does not do
 
@@ -247,6 +249,8 @@ python -m sincpro_framework.entrypoints architecture shop.http:everything > arch
   without a readable source (built at runtime) contributes no source facts.
 - It does not run the conversations' startup check, which reads the store: the map touches no
   database.
+- It reads the hooks registered so far: a hook package no module has imported yet is not walked,
+  because walking it closes the collection.
 - It does not judge a pattern. A high effective number on `use_case_kinds` is expected; on
   `reads` or `interaction_writes` it marks where a team chose more than one way.
 - It maps the buses it is given: a context hosted elsewhere is a bus dependency of the caller,
