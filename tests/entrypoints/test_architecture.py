@@ -561,3 +561,19 @@ def test_a_layered_composition_has_no_cycle_and_a_ring_is_one(monkeypatch):
         "the contexts a, b and c call one another in a cycle: contexts form a layered graph, "
         "and in a cycle none of them can change or move alone"
     ) in architecture_of(ring)["problems"]
+
+
+def test_a_hook_on_a_base_class_is_told_on_each_aggregate_it_covers(monkeypatch):
+    """`@hooks.on(object)` runs on every record: told on Invoice, and `object` is no aggregate."""
+    billing, payments = composed(monkeypatch)
+    hooks = billing.dynamic_dep_registry["repository"].hooks
+
+    @hooks.on(object)
+    class Everywhere(Hook):
+        def before_save(self, record: object) -> None:
+            return None
+
+    entities = architecture_of([billing, payments])["contexts"]["billing"]["entities"]
+
+    assert "object" not in entities
+    assert entities["Invoice"]["hooks"] == ["Everywhere", "StampsTotal"]

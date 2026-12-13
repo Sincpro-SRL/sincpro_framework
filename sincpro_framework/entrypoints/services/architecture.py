@@ -460,6 +460,35 @@ def _use_cases(
     return dict(sorted(use_cases.items()))
 
 
+def _hooked(bus: UseFramework, found: dict[str, type]) -> dict[str, set[str]]:
+    """Each aggregate's hooks in force, by aggregate name — a hook runs on every record that is
+    an instance of what it is registered on (`HookChain.fire`), so one registered on a base
+    class, or on `object`, is told on each known aggregate it covers. A class a hook names
+    directly and nothing else covers joins `found` as an aggregate; a base never does.
+
+        @hooks.on(Invoice)  ->  {"Invoice": {"StampsTotal"}}
+        @hooks.on(object)   ->  {"Invoice": {"Audit"}, "Payment": {"Audit"}}
+    """
+    placed: list[tuple[str, type]] = []
+    for dependency in bus.dynamic_dep_registry.values():
+        hooks = dependency.hooks if isinstance(dependency, IRepository) else None
+        if hooks is None:
+            continue
+        for hook in hooks.in_force():
+            placed += [(hook.__name__, target) for target in hooks.entities_of(hook)]
+    for _, target in placed:
+        if target is not object and not any(
+            issubclass(one, target) for one in found.values()
+        ):
+            found.setdefault(target.__name__, target)
+    hooked: dict[str, set[str]] = {}
+    for hook, target in placed:
+        for name, entity in found.items():
+            if issubclass(entity, target):
+                hooked.setdefault(name, set()).add(hook)
+    return hooked
+
+
 def _entities(
     bus: UseFramework,
     use_cases: Mapping[str, Mapping[str, Any]],
@@ -475,15 +504,6 @@ def _entities(
         for model, owner in composition.models.items()
         if owner == bus.name
     }
-    hooked: dict[str, set[str]] = {}
-    for dependency in bus.dynamic_dep_registry.values():
-        hooks = dependency.hooks if isinstance(dependency, IRepository) else None
-        if hooks is None:
-            continue
-        for hook in hooks.in_force():
-            for entity in hooks.entities_of(hook):
-                found.setdefault(entity.__name__, entity)
-                hooked.setdefault(entity.__name__, set()).add(hook.__name__)
     tagged: dict[str, list[str]] = {}
     for identity, entry in use_cases.items():
         for name in entry["entities"]:
@@ -491,6 +511,7 @@ def _entities(
     for dto, handler in bus.handlers().items():
         for entity in entities_of(handler, dto):
             found.setdefault(entity.__name__, entity)
+    hooked = _hooked(bus, found)
     record_rules = access.record_rules if access is not None else {}
     field_rules = access.field_rules if access is not None else {}
     entities: dict[str, dict[str, Any]] = {}
