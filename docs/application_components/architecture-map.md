@@ -94,7 +94,7 @@ from sincpro_framework.ddd import (
     DomainEvent,
     Entity,
 )
-from sincpro_framework.introspection import architecture_of, effective_patterns
+from sincpro_framework.entrypoints import architecture_of, effective_patterns
 
 
 class BillingPermission(Permission):
@@ -215,9 +215,9 @@ python -m sincpro_framework.entrypoints architecture shop.http:everything > arch
 
 | Name | Where | What it does |
 |---|---|---|
-| `architecture_of(buses)` | `sincpro_framework.introspection` | The map of one bus or of several (`registry.all()`), as a `dict` with `version`, `contexts`, `integrations`, `patterns` and `problems`. Two buses with one name raise `ProgrammingError`. |
-| `export_architecture(buses, path)` | `sincpro_framework.introspection` | Writes the map as indented JSON with sorted keys and a final newline; answers its version. |
-| `effective_patterns(mechanisms)` | `sincpro_framework.introspection` | `exp(H)` of a `{mechanism: uses}` mapping, to two decimals; `0.0` for none. |
+| `architecture_of(buses)` | `sincpro_framework.entrypoints` | The map of one bus or of several (`registry.all()`), as a `dict` with `version`, `contexts`, `integrations`, `patterns` and `problems`. Two buses with one name raise `ProgrammingError`. |
+| `export_architecture(buses, path)` | `sincpro_framework.entrypoints` | Writes the map as indented JSON with sorted keys and a final newline; answers its version. |
+| `effective_patterns(mechanisms)` | `sincpro_framework.entrypoints` | `exp(H)` of a `{mechanism: uses}` mapping, to two decimals; `0.0` for none. |
 | `python -m sincpro_framework.entrypoints architecture module:targets` | command line | The map of the buses and gateways `targets` names, as JSON on stdout; the framework's logs go to stderr. |
 | `IRepository.hooks` | `sincpro_framework.ddd.repositories` | The hook collection a repository runs, or `None`. |
 | `IRepository.publishes_on_commit` | `sincpro_framework.ddd.repositories` | What a repository hands to a publisher on commit, or `None`. |
@@ -252,5 +252,5 @@ python -m sincpro_framework.entrypoints architecture shop.http:everything > arch
 - It maps the buses it is given: a context hosted elsewhere is a bus dependency of the caller,
   not a context of the map.
 
-[Implementation](../../sincpro_framework/introspection/architecture.py) ·
-[tests](../../tests/introspection/test_architecture.py)
+[Implementation](../../sincpro_framework/entrypoints/services/architecture.py) ·
+[tests](../../tests/entrypoints/test_architecture.py)

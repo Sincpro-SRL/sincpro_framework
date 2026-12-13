@@ -26,9 +26,9 @@ import sys
 from typing import Any
 
 from sincpro_framework.entrypoints.services import route_table
+from sincpro_framework.entrypoints.services.architecture import architecture_of
 from sincpro_framework.entrypoints.services.client_contract import export_client_contract
 from sincpro_framework.entrypoints.services.service_map import service_map
-from sincpro_framework.introspection.architecture import architecture_of
 from sincpro_framework.use_bus import UseFramework
 
 
