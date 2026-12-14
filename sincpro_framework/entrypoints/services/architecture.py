@@ -83,21 +83,6 @@ from sincpro_framework.introspection.inspector import response_of
 from sincpro_framework.tenancy.entrypoint.tenancy import Tenancy
 from sincpro_framework.use_bus import UseFramework
 
-ACTIVE_RECORD_CALLS = frozenset(
-    {
-        "get",
-        "search",
-        "browse",
-        "fetch_all",
-        "count",
-        "measures",
-        "group_by",
-        "group_by_levels",
-        "count_groups",
-        "distinct",
-        "repository_session",
-    }
-)
 """The class-level calls of `ActiveRecordMixin`: `Invoice.get(…)` is a read through the model."""
 REPOSITORY_READS = frozenset(
     {
@@ -162,12 +147,15 @@ class IntegrationKind(StrEnum):
 
 @dataclass
 class SourceFacts:
-    """What a class's own source says that no registry knows — parsed, never run; empty when the
-    source cannot be read (a class built at runtime, a module without a file).
+    """What a class's own source says that no registry knows — parsed, never run; unknown
+    (`readable=False`) when the source cannot be read (a class built at runtime, a module
+    without a file).
 
         SourceFacts.of(IssueInvoice)
             ->  SourceFacts(attributes={"payments", "repository"},
-                            model_calls={"Invoice"}, writes=1, as_system=0, records=[])
+                            model_calls={("Invoice", "fetch_all")},
+                            writes_through={"repository": 1},
+                            calls={"payments": {"QueryPaidAmount"}}, …)
     """
 
     attributes: set[str] = field(default_factory=set)
@@ -175,8 +163,17 @@ class SourceFacts:
     read_through: set[str] = field(default_factory=set)
     """Every `self.<name>` it reads records through — `self.repository.get(…)`, or the unit of
     work it opened (`with self.repository.context() as repository: repository.get(…)`)."""
-    model_calls: set[str] = field(default_factory=set)
-    """Every `<Name>.<active record call>(…)` — the names, resolved later against the models."""
+    model_calls: set[tuple[str, str]] = field(default_factory=set)
+    """Every `<Name>.<method>(…)` but a write, as `(name, method)` — resolved later against the
+    models: a read when the method is Active Record's own or a classmethod of the model
+    (`Invoice.overdue()` as much as `Invoice.fetch_all()`), never a staticmethod that only
+    builds a criteria."""
+    saved_through: set[str] = field(default_factory=set)
+    """The class each record a repository writes was made from (`repository.save(invoice)`,
+    `invoice = Invoice(…)`) — resolved later against the models."""
+    calls: dict[str, set[str]] = field(default_factory=dict)
+    """By `self.<name>`, the class of each message built in a call to it —
+    `self.payments(QueryPaidAmount(…))` → `{"payments": {"QueryPaidAmount"}}`."""
     writes_through: Counter[str] = field(default_factory=Counter)
     """Calls to `save`, `remove` or `archive` on a `self.<name>` — or on the unit of work it
     opened —, by that name: a write when the name is a repository."""
@@ -212,7 +209,7 @@ class SourceFacts:
         inherited = any(doc == vars(base).get("__doc__") for base in owner.__mro__[1:])
         doc = inspect.cleandoc(doc) if isinstance(doc, str) and not inherited else None
         written = doc and doc.strip() and not doc.startswith(f"{owner.__name__}(")
-        purpose = doc.strip().splitlines()[0] if written and doc else None
+        purpose = _first_sentence(doc) if written and doc else None
         tree = _class_tree(owner)
         if tree is None:
             return cls(readable=False, purpose=purpose)
@@ -263,16 +260,30 @@ class SourceFacts:
                         through = aliases.get(receiver.id)
                     if through is not None:
                         facts.writes_through[through] += 1
+                        for argument in node.args[:1]:
+                            if isinstance(argument, ast.Name) and argument.id in made_from:
+                                facts.saved_through.add(made_from[argument.id])
                     elif isinstance(receiver, ast.Name):
                         facts.writes_on[made_from.get(receiver.id, receiver.id)] += 1
-                if called.attr in ACTIVE_RECORD_CALLS and isinstance(called.value, ast.Name):
-                    facts.model_calls.add(called.value.id)
+                if called.attr not in WRITES and isinstance(called.value, ast.Name):
+                    facts.model_calls.add((called.value.id, called.attr))
                 if called.attr in REPOSITORY_READS:
                     held = _held_by_self(called.value)
                     if held is None and isinstance(called.value, ast.Name):
                         held = aliases.get(called.value.id)
                     if held is not None:
                         facts.read_through.add(held)
+            target = _held_by_self(called) or (
+                _held_by_self(called.value)
+                if isinstance(called, ast.Attribute) and called.attr == "execute"
+                else None
+            )
+            if target is not None:
+                for argument in node.args[:1]:
+                    built = _class_called(argument)
+                    if built is not None and isinstance(argument, ast.Call):
+                        if isinstance(argument.func, ast.Name):
+                            facts.calls.setdefault(target, set()).add(built)
             if _called_name(called) == "as_system":
                 facts.as_system += 1
             if _called_name(called) == "record":
@@ -297,6 +308,14 @@ def _held_by_self(node: ast.expr) -> str | None:
     ):
         return node.attr
     return None
+
+
+def _first_sentence(doc: str) -> str:
+    """The first sentence of a docstring's first paragraph, its lines joined — what a reader
+    takes the class to be for."""
+    paragraph = " ".join(doc.strip().split("\n\n")[0].split())
+    found = re.search(r"^(.+?[.!?])(?:\s|$)", paragraph)
+    return found.group(1) if found else paragraph
 
 
 def _class_tree(owner: type) -> ast.AST | None:
@@ -514,6 +533,25 @@ class _Composition:
             self.facts[owner] = SourceFacts.of(owner)
         return self.facts[owner]
 
+    def models_read(self, owner: type, calls: Iterable[tuple[str, str]]) -> list[type]:
+        """The Active Record models `owner` reads: each `(name, method)` whose name resolves
+        to a model in its module and whose method reads — Active Record's own, or a
+        classmethod of the model; a staticmethod builds, it does not read."""
+        module = (
+            vars(sys.modules[owner.__module__]) if owner.__module__ in sys.modules else {}
+        )
+        found: set[type] = set()
+        for name, method in calls:
+            model = module.get(name)
+            if not isinstance(model, type) or model not in self.models:
+                continue
+            defined = next(
+                (vars(one)[method] for one in model.__mro__ if method in vars(one)), None
+            )
+            if hasattr(ActiveRecordMixin, method) or isinstance(defined, classmethod):
+                found.add(model)
+        return sorted(found, key=_dotted)
+
     def models_named(self, owner: type, names: Iterable[str]) -> list[type]:
         """The Active Record models `names` resolve to in `owner`'s module."""
         module = (
@@ -524,6 +562,57 @@ class _Composition:
             (one for one in found if isinstance(one, type) and one in self.models),
             key=_dotted,
         )
+
+
+def _generated_entry(
+    bus: UseFramework,
+    dto: type,
+    handler: type,
+    step: Any,
+    access: AccessControl[Any] | None,
+) -> dict[str, Any]:
+    """An operation the framework wrote for an interaction (start, read, list, presence,
+    heartbeat, history): what it is and who may call it — the interaction's own facts are told
+    once, on the operations its class wrote."""
+    entry: dict[str, Any] = {
+        "kind": UseCaseKind.INTERACTION,
+        "handler": _dotted(handler),
+        "interaction": handler.__name__,
+        "operation": {"member": step.member, "kind": str(step.kind), "generated": True},
+    }
+    if access is not None:
+        declared = access.requirements_of(dto, bus)
+        entry["access"] = str(declared) if declared is not None else "open"
+        entry["access_kind"] = str(declared.kind) if declared is not None else "open"
+    return entry
+
+
+def _calls(bus: UseFramework, handler: type, facts: SourceFacts) -> list[dict[str, str]]:
+    """The messages a use case sends: to another context's bus or through `self.feature_bus` —
+    each with the context it reaches and the Command's identity there, when the name resolves
+    to a class in the handler's module."""
+    module = (
+        vars(sys.modules[handler.__module__]) if handler.__module__ in sys.modules else {}
+    )
+    found: list[dict[str, str]] = []
+    for through, names in facts.calls.items():
+        reached = bus if through == "feature_bus" else bus.dynamic_dep_registry.get(through)
+        if not isinstance(reached, UseFramework):
+            continue
+        for name in names:
+            message = module.get(name)
+            found.append(
+                {
+                    "through": through,
+                    "context": reached.name,
+                    "command": (
+                        registered_name(message, reached.name)
+                        if isinstance(message, type)
+                        else name
+                    ),
+                }
+            )
+    return sorted(found, key=lambda one: (one["through"], one["command"]))
 
 
 def _use_cases(
@@ -548,9 +637,17 @@ def _use_cases(
     use_cases: dict[str, dict[str, Any]] = {}
     for dto, handler in bus.handlers().items():
         kind = _kind(handler, dto, dto in app_services)
+        step = handler.declaration.steps.get(dto) if kind is UseCaseKind.INTERACTION else None
+        if step is not None and step.method is None:
+            use_cases[registered_name(dto, bus.name)] = _generated_entry(
+                bus, dto, handler, step, access
+            )
+            continue
         facts = composition.facts_of(handler)
-        models = composition.models_named(handler, facts.model_calls)
-        written = composition.models_named(handler, facts.writes_on)
+        models = composition.models_read(handler, facts.model_calls)
+        written = composition.models_named(
+            handler, set(facts.writes_on) | facts.saved_through
+        )
         writes = sum(facts.writes_through[one] for one in repositories) + sum(
             facts.writes_on[model.__name__] for model in written
         )
@@ -575,6 +672,7 @@ def _use_cases(
                 for model in written
             ],
             "records": sorted(event.name for event in facts.records),
+            "calls": _calls(bus, handler, facts),
             "command": _shape(dto),
             "response": _shape(response_of(handler, dto)),
             "replaces": list(bus.replaced_for(dto)),
@@ -590,13 +688,12 @@ def _use_cases(
         if kind is UseCaseKind.EVENT_HANDLER:
             entry["reacts_to"] = dto.name
         if kind is UseCaseKind.INTERACTION:
-            step = handler.declaration.steps.get(dto)
             entry["interaction"] = handler.__name__
             entry["delegates_to_feature"] = "feature_bus" in facts.attributes
             entry["operation"] = {
                 "member": step.member if step is not None else None,
                 "kind": str(step.kind) if step is not None else None,
-                "generated": step is not None and step.method is None,
+                "generated": False,
             }
         use_cases[registered_name(dto, bus.name)] = entry
     return dict(sorted(use_cases.items()))
@@ -671,7 +768,7 @@ def _entities(
     }
     tagged: dict[str, list[str]] = {}
     for identity, entry in use_cases.items():
-        for name in entry["entities"]:
+        for name in entry.get("entities", ()):
             tagged.setdefault(name, []).append(identity)
     for dto, handler in bus.handlers().items():
         for entity in entities_of(handler, dto):
@@ -743,6 +840,7 @@ def _events(
             {
                 "class": _dotted(event),
                 "purpose": composition.facts_of(event).purpose,
+                "location": composition.facts_of(event).location,
                 "deliverable": issubclass(event, DeliverableEventMixin),
                 "recorded_by": [],
                 "recorded_in": [],
@@ -837,7 +935,7 @@ def _patterns(contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict
     events: Counter[str] = Counter()
     for context in contexts.values():
         for use_case in context["use_cases"].values():
-            if use_case["handler"] not in seen:
+            if not _generated(use_case) and use_case["handler"] not in seen:
                 seen.add(use_case["handler"])
                 kinds[use_case["kind"]] += 1
                 if use_case["kind"] == UseCaseKind.INTERACTION:
@@ -963,7 +1061,7 @@ def _summary(
     for name, context in contexts.items():
         use_cases = context["use_cases"]
         for use_case in use_cases.values():
-            if use_case["handler"] not in handler_kinds:
+            if not _generated(use_case) and use_case["handler"] not in handler_kinds:
                 handler_kinds[use_case["handler"]] = use_case["kind"]
                 rules["as_system"] += bool(use_case["as_system"])
             if _generated(use_case):
@@ -1060,6 +1158,8 @@ def _problems(
                     "nobody hands it on"
                 )
         for identity, use_case in context["use_cases"].items():
+            if _generated(use_case):
+                continue
             if (
                 use_case["kind"] == UseCaseKind.INTERACTION
                 and use_case["writes"]
@@ -1196,6 +1296,7 @@ def architecture_of(targets: Any) -> dict[str, Any]:
             "tenancy": tenancy.describe().model_dump(mode="json") if tenancy else None,
         }
     integrations: dict[tuple[str, str, str], set[str]] = {}
+    received: dict[tuple[str, str, str], set[str]] = {}
     for name, context in contexts.items():
         others = {
             dependency: one["context"]
@@ -1203,10 +1304,16 @@ def architecture_of(targets: Any) -> dict[str, Any]:
             if one["kind"] == DependencyKind.BOUNDED_CONTEXT
         }
         for identity, use_case in context["use_cases"].items():
+            if _generated(use_case):
+                continue
             for dependency in use_case["uses"]:
                 if dependency in others:
                     key = (name, others[dependency], IntegrationKind.BUS)
                     integrations.setdefault(key, set()).add(identity)
+            for call in use_case["calls"]:
+                if call["context"] != name:
+                    key = (name, call["context"], IntegrationKind.BUS)
+                    received.setdefault(key, set()).add(call["command"])
             for model in use_case["models"]:
                 if model["context"] != name:
                     key = (name, model["context"], IntegrationKind.ACTIVE_RECORD)
@@ -1217,7 +1324,17 @@ def architecture_of(targets: Any) -> dict[str, Any]:
                     key = (name, handler["context"], IntegrationKind.EVENT)
                     integrations.setdefault(key, set()).add(handler["use_case"])
     edges = [
-        {"from": source, "to": target, "by": str(kind), "use_cases": sorted(identities)}
+        {
+            "from": source,
+            "to": target,
+            "by": str(kind),
+            "use_cases": sorted(identities),
+            **(
+                {"receives": sorted(received.get((source, target, kind), ()))}
+                if kind == IntegrationKind.BUS
+                else {}
+            ),
+        }
         for (source, target, kind), identities in sorted(integrations.items())
     ]
     content = {
@@ -1256,8 +1373,10 @@ architecture map, read off what the framework registered at runtime (not guessed
 `summary` counts each category, `contexts` holds every bounded context, `integrations` how they
 meet, `patterns` how many mechanisms answer each design question, `complexity` how far each
 part strays from one pattern per question, and `problems` what the framework already flags.
-When `focus` names a context, `contexts` holds that one alone and `integrations` and `problems`
-what concern it, while `summary`, `patterns` and `complexity` describe the whole composition.
+When `focus` names a context, `contexts` holds that one alone and `problems` what concern it;
+`integrations` keeps every edge (bare where the context takes no part), and `summary`,
+`patterns` and `complexity` describe the whole composition. A bus integration says the use
+cases that call (`use_cases`) and the Commands the other context receives (`receives`).
 
 Review it by category, citing the keys and names you rely on — and each class's `location`
 (path:line) when you point at code —, and say nothing the map does not support. Each use case,
@@ -1291,9 +1410,10 @@ Architecture map:
 
 
 def focused(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
-    """The map seen from one context: that context alone in `contexts`, the integrations it
-    takes part in, the problems that name it — `summary`, `patterns` and `complexity` stay
-    the composition's, so the context is read against the whole.
+    """The map seen from one context: that context alone in `contexts`, the problems that name
+    it, every integration — whole where it takes part, the bare edge elsewhere, so cycles and
+    layers still read — and `summary`, `patterns` and `complexity` the composition's, so the
+    context is read against the whole.
 
         focused(architecture_of(registry.all()), "billing")["contexts"]  ->  {"billing": {…}}
     """
@@ -1307,7 +1427,12 @@ def focused(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
         "focus": context,
         "contexts": {context: architecture["contexts"][context]},
         "integrations": [
-            one for one in architecture["integrations"] if context in (one["from"], one["to"])
+            (
+                one
+                if context in (one["from"], one["to"])
+                else {"from": one["from"], "to": one["to"], "by": one["by"]}
+            )
+            for one in architecture["integrations"]
         ],
         "problems": [one for one in architecture["problems"] if context in one],
     }

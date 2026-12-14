@@ -77,11 +77,21 @@ class Invoice(BillingModel, Entity):
     def note(self) -> None:
         self.record(InvoiceNoted())
 
+    @staticmethod
+    def filter_overdue() -> Condition:
+        """Builds a criteria: it reads nothing."""
+        return Condition(field="total", value=0, operator=Operator.GT)
+
 
 @dataclass
 class Payment(PaymentsModel, Entity):
     invoice_id: str = ""
     amount: int = 0
+
+    @classmethod
+    def settled(cls) -> int:
+        """Reads: a query of the model's own."""
+        return len(list(cls.fetch_all()))
 
 
 class CommandIssueInvoice(DataTransferObject):
@@ -306,6 +316,7 @@ def test_an_event_says_whether_it_is_deliverable_who_records_it_and_who_handles_
         "class": f"{__name__}.InvoiceIssued",
         "deliverable": True,
         "purpose": None,
+        "location": f"tests/entrypoints/test_architecture.py:{inspect.getsourcelines(InvoiceIssued)[1]}",
         "recorded_by": ["Invoice"],
         "recorded_in": [],
         "handled_by": [
@@ -350,6 +361,7 @@ def test_the_contexts_meet_by_bus_by_active_record_and_by_event(monkeypatch):
             "to": "payments",
             "by": "bus",
             "use_cases": ["billing.CommandIssueInvoice"],
+            "receives": ["payments.QueryPaidAmount"],
         },
         {
             "from": "billing",
@@ -362,6 +374,7 @@ def test_the_contexts_meet_by_bus_by_active_record_and_by_event(monkeypatch):
             "to": "billing",
             "by": "bus",
             "use_cases": ["tests.architecture.invoice.v1.issued"],
+            "receives": ["billing.CommandRemindCustomer"],
         },
     ]
 
@@ -910,7 +923,7 @@ def test_a_class_whose_docstring_reaches_column_zero_is_still_read(monkeypatch):
 
     assert forget["source_read"] is True
     assert forget["reads"] == ["repository"]
-    assert forget["purpose"] == "Forgets a key"
+    assert forget["purpose"] == "Forgets a key written at column zero."
     assert forget["location"].endswith(
         f"test_architecture.py:{inspect.getsourcelines(Forget)[1]}"
     )
@@ -1028,3 +1041,25 @@ def test_a_review_can_focus_on_one_context(monkeypatch, capsys):
     assert json.loads(printed.partition("Architecture map:\n")[2]) == seen
     with pytest.raises(ProgrammingError, match="no context 'shipping'"):
         focused(whole, "shipping")
+
+
+class QueryOverdue(DataTransferObject):
+    pass
+
+
+def test_a_model_classmethod_reads_and_a_staticmethod_that_builds_a_criteria_does_not(
+    monkeypatch,
+):
+    billing, payments = composed(monkeypatch)
+
+    @billing.feature(QueryOverdue)
+    class Overdue(Feature):
+        def execute(self, dto: QueryOverdue) -> None:
+            Invoice.filter_overdue()
+            Payment.settled()
+
+    overdue = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"][
+        "billing.QueryOverdue"
+    ]
+
+    assert overdue["models"] == [{"context": "payments", "entity": "Payment"}]
