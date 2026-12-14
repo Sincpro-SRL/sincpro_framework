@@ -2293,15 +2293,6 @@ def _problems(
         for identity, use_case in context["use_cases"].items():
             if _generated(use_case):
                 continue
-            if (
-                use_case["kind"] == UseCaseKind.INTERACTION
-                and use_case["writes"]
-                and not use_case["delegates_to_feature"]
-            ):
-                problems.append(
-                    f"{name}.{use_case['interaction']} writes inside its operations: the "
-                    "business write belongs in a Feature it calls through self.feature_bus"
-                )
             for model in use_case["models"]:
                 if model["context"] != name:
                     problems.append(
@@ -2592,8 +2583,9 @@ business before anything about mechanics.
 
 1. Domain: is each entity's purpose and each field clear? Entities no use case serves; row or
    field access declared far from the context it guards.
-2. Use cases per entity: several kinds serving one entity, interactions writing without a
-   Feature, use cases tagged with no entity, duplicate paths to the same change.
+2. Use cases per entity: several kinds serving one entity, a write two use cases repeat (an
+   interaction writing itself what a Feature or another interaction also writes: put it in one
+   Feature both call), use cases tagged with no entity, duplicate paths to the same change.
 3. Events: which nobody handles, which should be published, which are only a log.
 4. Integrations: are the dependencies the ones the domain implies; cycles; writes sent to
    another context.
