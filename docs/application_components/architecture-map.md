@@ -179,12 +179,11 @@ assert issue["kind"] == "feature"
 assert issue["access"] == "billing.invoice.issue"
 assert issue["uses"] == ["payments"]
 assert architecture["contexts"]["billing"]["entities"]["Invoice"]["active_record"] is True
-assert architecture["contexts"]["billing"]["events"]["docs.billing.invoice.v1.issued"] == {
-    "class": f"{__name__}.InvoiceIssued",
-    "deliverable": True,
-    "recorded_by": ["Invoice"],
-    "handled_by": [{"context": "payments", "handler": "OpenReceivable"}],
-}
+issued = architecture["contexts"]["billing"]["events"]["docs.billing.invoice.v1.issued"]
+assert (issued["deliverable"], issued["recorded_by"]) == (True, ["Invoice"])
+assert [(one["context"], one["use_case"]) for one in issued["handled_by"]] == [
+    ("payments", "docs.billing.invoice.v1.issued")
+]
 assert [(one["from"], one["to"], one["by"]) for one in architecture["integrations"]] == [
     ("billing", "payments", "bus"),
     ("billing", "payments", "event"),
@@ -231,15 +230,16 @@ python -m sincpro_framework.entrypoints architecture --review shop.http:everythi
 | `architecture_review(buses)` / `architecture --review` | `sincpro_framework.entrypoints` | A prompt for an agent to review the architecture category by category, followed by the map as JSON. |
 | `IRepository.hooks` | `sincpro_framework.ddd.repositories` | The hook collection a repository runs, or `None`. |
 | `IRepository.publishes_on_commit` | `sincpro_framework.ddd.repositories` | What a repository hands to a publisher on commit, or `None`. |
+| `UseFramework.active_record_mixins` | `sincpro_framework` | The Active Record mixins a bus bound with `configure_active_record_model`, in order — whose models belong to its context, even on a repository another bus shares. |
 | `Hooks.in_force()` | `sincpro_framework.ddd.repositories.hooks` | The hooks that run, in order — replaced and switched-off ones aside —: the package walked as a first use would, the collection left open. |
 
 **A context** (`contexts[name]`):
 
 | Key | Holds |
 |---|---|
-| `use_cases` | By Command identity: `kind` (`feature`, `app_service`, `interaction`, `record_operations`, `event_handler`), `handler`, `role`, `entities`, `uses` (the dependencies its source names), `reads` (`repository`, `active_record`), `models` (each `{context, entity}` read through Active Record), `as_system` (how often); with a guard, `access` and `access_kind` (`requires`, `authenticated`, `open`); an event handler's `reacts_to`; an interaction's `interaction`, `delegates_to_feature` and `writes`. |
-| `entities` | By class name: `module`, `active_record`, `hooks`, `use_cases`, `records` (event names), `record_rules` (`name`, `granted_by`, `within`), `field_rules` (`read`, `change` per field). |
-| `events` | By wire name: `class`, `deliverable`, `recorded_by`, `handled_by` (each `{context, handler}`, matched by the event's wire name, as dispatch does, whatever class the handler declares). |
+| `use_cases` | By Command identity: `kind` (`feature`, `app_service`, `interaction`, `record_operations`, `event_handler`), `handler`, `role`, `entities`, `uses` (the dependencies its source names), `reads` (`repository`, `active_record`), `models` (each `{context, entity}` read through Active Record), `writes` (calls to `save` / `remove` / `archive` on a repository it holds, or on an Active Record model or a record made from one — never on a list or its state) with `writes_models`, `records` (the events it records on a record it holds), `as_system` (how often), `purpose` (the Command's docstring, else the handler's), `location` (`path:line`), `source_read` (`false`: the source could not be read, so the facts from it are unknown, not empty); with a guard, `access` and `access_kind` (`requires`, `authenticated`, `open`); an event handler's `reacts_to`; an interaction's `interaction`, `delegates_to_feature` and `operation` (`member`, `kind`, `generated` — written by the framework: start, read, list, presence, heartbeat, history). An event handler is listed under the event's wire name. |
+| `entities` | By class name, owned by the context whose bus bound its Active Record mixin (`active_record_mixins`) — else the one that tags, hooks or rules it; an entity another context owns is only `{foreign, context, use_cases}`. Found from the models bound, the use cases' entity tags, the hooks (a hook on a mixin brings the entities inheriting it) and the record and field rules. Each: `purpose`, `location`, `module`, `active_record`, `hooks`, `use_cases`, `records` (event names), `record_rules` (`name`, `granted_by`, `within`), `field_rules` (`read`, `change` per field). |
+| `events` | By wire name: `class`, `purpose`, `deliverable`, `recorded_by` (aggregates whose methods record it), `recorded_in` (use cases that record it on a record they hold), `handled_by` (each `{context, use_case, handler}`, matched by the event's wire name, as dispatch does, whatever class the handler declares). |
 | `dependencies` | By name: `kind` `bounded_context` with its `context`; `repository` with `transacts`, `analyzes`, `writes_in_bulk`, `extends`, `engine` (`StoreCapabilities`), `publishes_on_commit`, `hooks` (those in force); `component` with its `type`. |
 | `guarded`, `tenancy` | Whether an `AccessControl` guards the bus; what its `Tenancy` describes, or `None`. |
 
@@ -249,7 +249,7 @@ python -m sincpro_framework.entrypoints architecture --review shop.http:everythi
 |---|---|
 | `integrations` | One entry per `from`, `to` and `by` (`bus`, `active_record`, `event`), with the `use_cases` that make it. |
 | `patterns` | `use_case_kinds`, `access`, `reads`, `data_rules`, `reaching_past_the_caller` (`as_system` against `within`), `interaction_writes` (`feature`, `operation`, `both`), `events` (`deliverable`, `recorded`), `integrations`: each `mechanisms` and `effective`. Use cases are counted once per handler class; access once per Command. |
-| `summary` | The map counted by category: `contexts`; `entities` (`total`, `active_record`, `with_hooks`, `with_record_rules`, `with_field_rules`); `use_cases` (`total` and `by_kind` per Command, `untagged` — tagged with no entity —, `by_entity`: each `context.Entity` with its use cases per kind); `access`; `events` (`total`, `deliverable`, `handlers` per wire name, `without_handler`); `data_rules` (`record_rules`, `field_rules`, `as_system`, `within_commands`); `integrations` per kind. |
+| `summary` | The map counted by category: `contexts`; `entities` (`total`, `active_record`, `with_hooks`, `with_record_rules`, `with_field_rules`); `use_cases` (`total` and `by_kind` per Command written — the operations an interaction generates aside, counted in `generated` —, `handlers_by_kind` per handler class, `untagged` — tagged with no entity —, `by_entity`: each `context.Entity` with its use cases per kind); `access`; `events` (`total`, `deliverable`, `handlers` per wire name, `without_handler`); `data_rules` (`record_rules`, `field_rules`, `as_system` — handlers that reach past the caller —, `within_commands`); `integrations` per kind. |
 | `complexity` | How far the composition strays from one pattern per question, to compare two versions of it: `dispersion = Σ (effective − 1)` over the questions answered at all (0 when each has one pattern), `widest` (the question that strays most), `effective` per question, `problems` (how many), and the same per context in `by_context`. Read it with `python -m sincpro_framework.entrypoints architecture app.main:billing \| jq .complexity`. |
 | `problems` | Sorted sentences: the guards' and the interactions' own checks, each group of contexts that call one another in a cycle (found in one pass, Tarjan's algorithm), deliverable events nobody publishes, interactions that write without a Feature, Active Record reads of another context's model. |
 

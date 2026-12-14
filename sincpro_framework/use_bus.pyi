@@ -147,6 +147,8 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         self, model: type[ActiveRecordMixin], repository: IRepository
     ) -> None: ...
     @property
+    def active_record_mixins(self) -> tuple[type, ...]: ...
+    @property
     def deps(self) -> TDeps:
         """Read-only locator of dependencies registered with ``add_dependency``.
 

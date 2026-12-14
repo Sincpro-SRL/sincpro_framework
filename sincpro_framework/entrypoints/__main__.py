@@ -23,6 +23,7 @@ import contextlib
 import importlib
 import json
 import sys
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from sincpro_framework.entrypoints.services import route_table
@@ -45,13 +46,22 @@ def _loaded(target: str) -> Any:
 
 
 def _buses(targets: Any) -> list[UseFramework]:
-    """The buses `targets` names — a bus, a gateway, or a list mixing both —, every bus a
-    gateway was given included, each once."""
-    listed = list(targets) if isinstance(targets, (list, tuple)) else [targets]
+    """The buses `targets` names — a bus, a gateway, a registry (`.all()`), or any collection
+    mixing them —, every bus a gateway was given included, each once, in order."""
     found: dict[int, UseFramework] = {}
-    for one in listed:
-        for bus in [one] if isinstance(one, UseFramework) else one.buses():
-            found.setdefault(id(bus), bus)
+    waiting: list[Any] = [targets]
+    while waiting:
+        one = waiting.pop(0)
+        if isinstance(one, UseFramework):
+            found.setdefault(id(one), one)
+        elif callable(getattr(one, "buses", None)):
+            waiting[:0] = list(one.buses())
+        elif callable(getattr(one, "all", None)):
+            waiting[:0] = list(one.all())
+        elif isinstance(one, Iterable) and not isinstance(one, (str, bytes, Mapping)):
+            waiting[:0] = list(one)
+        else:
+            raise SystemExit(f"{one!r} is no bus, gateway, registry or collection of them")
     return list(found.values())
 
 

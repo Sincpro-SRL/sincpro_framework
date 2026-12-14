@@ -6,6 +6,7 @@ invoice was paid. Billing calls Payments' bus and reads its `Payment` model dire
 calls Billing back: a cycle. A note on an invoice is an interaction that saves by itself.
 """
 
+import inspect
 import json
 import sys
 from dataclasses import dataclass
@@ -36,6 +37,7 @@ from sincpro_framework.entrypoints.services.architecture import _cycles
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import Interaction, InteractionCommand
 from sincpro_framework.introspection import entity_tags
+from sincpro_framework.registry import Registry
 
 
 class BillingPermission(Permission):
@@ -300,9 +302,15 @@ def test_an_event_says_whether_it_is_deliverable_who_records_it_and_who_handles_
     assert events["tests.architecture.invoice.v1.issued"] == {
         "class": f"{__name__}.InvoiceIssued",
         "deliverable": True,
+        "purpose": None,
         "recorded_by": ["Invoice"],
+        "recorded_in": [],
         "handled_by": [
-            {"context": "payments", "handler": "composed.<locals>.OpenReceivable"}
+            {
+                "context": "payments",
+                "use_case": "tests.architecture.invoice.v1.issued",
+                "handler": f"{__name__}.composed.<locals>.OpenReceivable",
+            }
         ],
     }
     assert events["tests.architecture.invoice.v1.noted"]["deliverable"] is False
@@ -344,7 +352,7 @@ def test_the_contexts_meet_by_bus_by_active_record_and_by_event(monkeypatch):
             "from": "billing",
             "to": "payments",
             "by": "event",
-            "use_cases": ["composed.<locals>.OpenReceivable"],
+            "use_cases": ["tests.architecture.invoice.v1.issued"],
         },
         {
             "from": "payments",
@@ -670,8 +678,10 @@ def test_the_summary_counts_the_map_by_category(monkeypatch):
     assert summary["entities"]["active_record"] == sum(
         one["active_record"] for one in entities
     )
-    assert summary["use_cases"]["total"] == len(use_cases)
-    assert sum(summary["use_cases"]["by_kind"].values()) == len(use_cases)
+    written = [one for one in use_cases if not one.get("operation", {}).get("generated")]
+    assert summary["use_cases"]["total"] == len(written)
+    assert summary["use_cases"]["generated"] == len(use_cases) - len(written)
+    assert sum(summary["use_cases"]["by_kind"].values()) == len(written)
     assert summary["use_cases"]["by_entity"]["billing.Invoice"] == {"feature": 1}
     assert summary["events"]["handlers"] == {
         "tests.architecture.invoice.v1.issued": 1,
@@ -697,3 +707,222 @@ def test_the_review_is_a_prompt_by_category_followed_by_the_map(monkeypatch, cap
     assert json.loads(document) == architecture_of([billing, payments])
     assert main(["architecture", "--review", f"{__name__}:COMPOSED"]) == 0
     assert capsys.readouterr().out == review + "\n"
+
+
+class CommandMarkInvoice(DataTransferObject):
+    invoice_id: str
+
+
+class CommandForget(DataTransferObject):
+    key: str
+
+
+def test_an_event_a_use_case_records_on_a_record_it_holds_is_listed_with_its_write(
+    monkeypatch,
+):
+    """`invoice.record(InvoiceNoted()); invoice.save()` inside a Feature: the event is recorded
+    in that use case, and the save is a write of the Invoice model."""
+    billing, payments = composed(monkeypatch)
+
+    @billing.feature(CommandMarkInvoice)
+    class MarkInvoice(Feature):
+        def execute(self, dto: CommandMarkInvoice) -> None:
+            invoice = Invoice(customer=dto.invoice_id)
+            invoice.record(InvoiceNoted())
+            invoice.save()
+
+    context = architecture_of([billing, payments])["contexts"]["billing"]
+    mark = context["use_cases"]["billing.CommandMarkInvoice"]
+
+    assert mark["records"] == ["tests.architecture.invoice.v1.noted"]
+    assert mark["writes"] == 1
+    assert mark["writes_models"] == [{"context": "billing", "entity": "Invoice"}]
+    assert context["events"]["tests.architecture.invoice.v1.noted"]["recorded_in"] == [
+        "billing.CommandMarkInvoice"
+    ]
+
+
+def test_removing_from_a_list_or_the_state_is_no_write(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    @billing.feature(CommandForget)
+    class Forget(Feature):
+        def execute(self, dto: CommandForget) -> None:
+            keys = [dto.key]
+            keys.remove(dto.key)
+            self.seen.remove(dto.key)
+
+    use_cases = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"]
+
+    assert use_cases["billing.CommandForget"]["writes"] == 0
+    assert use_cases["billing.WriteNote"]["writes"] == 1  # self.repository.save(...)
+
+
+def test_an_entity_tagged_by_another_context_is_listed_there_as_a_reference(monkeypatch):
+    """Billing tags Payment, bound to Payments: one aggregate, counted once, owned by Payments."""
+    billing, payments = composed(monkeypatch)
+
+    @billing.feature(CommandForget)
+    @entity_tags(Payment)
+    class Forget(Feature):
+        def execute(self, dto: CommandForget) -> None:
+            return None
+
+    architecture = architecture_of([billing, payments])
+
+    assert architecture["contexts"]["billing"]["entities"]["Payment"] == {
+        "foreign": True,
+        "context": "payments",
+        "use_cases": ["billing.CommandForget"],
+    }
+    assert "Payment" in architecture["contexts"]["payments"]["entities"]
+    entities = sum(
+        1
+        for context in architecture["contexts"].values()
+        for one in context["entities"].values()
+        if not one.get("foreign")
+    )
+    assert architecture["summary"]["entities"]["total"] == entities
+
+
+def test_a_model_belongs_to_the_bus_that_bound_its_mixin_even_on_a_shared_repository(
+    monkeypatch,
+):
+    monkeypatch.setattr(BillingModel, "_bound_repository", None, raising=False)
+    shared = MemoryRepository()
+    sales = UseFramework("sales", log_after_execution=False)
+    stock = UseFramework("stock", log_after_execution=False)
+    sales.add_dependency("repository", shared)
+    stock.add_dependency("repository", shared)
+    stock.configure_active_record_model(BillingModel, shared)
+
+    @stock.feature(QueryUnpaidInvoices)
+    class Unpaid(Feature):
+        def execute(self, dto: QueryUnpaidInvoices) -> ResponseUnpaidInvoices:
+            return ResponseUnpaidInvoices(ids=Invoice.fetch_all().ids)
+
+    architecture = architecture_of([sales, stock])
+
+    assert architecture["contexts"]["stock"]["use_cases"]["stock.QueryUnpaidInvoices"][
+        "models"
+    ] == [{"context": "stock", "entity": "Invoice"}]
+    assert architecture["integrations"] == []
+
+
+def test_the_operations_an_interaction_generates_are_marked_and_left_out_of_the_counts(
+    monkeypatch,
+):
+    billing, payments = composed(monkeypatch)
+
+    architecture = architecture_of([billing, payments])
+    use_cases = [
+        one
+        for context in architecture["contexts"].values()
+        for one in context["use_cases"].values()
+    ]
+    generated = [one for one in use_cases if one.get("operation", {}).get("generated")]
+    written = [one for one in use_cases if one not in generated and "access_kind" in one]
+
+    assert generated and all(one["kind"] == "interaction" for one in generated)
+    assert architecture["contexts"]["billing"]["use_cases"]["billing.WriteNote"][
+        "operation"
+    ] == {"member": "write", "kind": "write", "generated": False}
+    assert sum(architecture["summary"]["access"].values()) == len(written)
+    assert architecture["summary"]["use_cases"]["handlers_by_kind"]["interaction"] == 1
+
+
+def test_a_rule_within_a_handler_names_every_command_it_answers(monkeypatch):
+    billing, payments = composed(monkeypatch)
+    note = next(handler for dto, handler in billing.handlers().items() if dto is WriteNote)
+    AccessControl.of(billing).record_rule(  # type: ignore[union-attr]
+        Invoice,
+        Condition(field="total", value=0, operator=Operator.GT),
+        within=(note,),
+        name="noted",
+    )
+
+    rules = architecture_of([billing, payments])["contexts"]["billing"]["entities"][
+        "Invoice"
+    ]["record_rules"]
+    within = next(one["within"] for one in rules if one["name"] == "noted")
+
+    assert within == sorted(
+        f"billing.{dto.__name__}"
+        for dto, handler in billing.handlers().items()
+        if handler is note
+    )
+    assert len(within) > 1
+
+
+class Audited:
+    """A mixin that is no entity."""
+
+
+class Ticket(Audited, Entity):
+    """A ticket nobody tags."""
+
+
+class Unseen(Entity):
+    """An entity only a rule names."""
+
+
+def test_a_hook_on_a_mixin_lists_the_entities_that_inherit_it_and_a_rule_its_entity(
+    monkeypatch,
+):
+    billing, payments = composed(monkeypatch)
+    hooks = billing.dynamic_dep_registry["repository"].hooks
+
+    @hooks.on(Audited)
+    class Stamps(Hook):
+        def before_save(self, record: Audited) -> None:
+            return None
+
+    AccessControl.of(billing).record_rule(  # type: ignore[union-attr]
+        Unseen, granted_by=BillingPermission.SUPERVISE, name="all unseen"
+    )
+
+    entities = architecture_of([billing, payments])["contexts"]["billing"]["entities"]
+
+    assert "Audited" not in entities
+    assert entities["Ticket"]["hooks"] == ["Stamps"]
+    assert entities["Ticket"]["purpose"] == "A ticket nobody tags."
+    assert [one["name"] for one in entities["Unseen"]["record_rules"]] == ["all unseen"]
+
+
+def test_a_class_whose_docstring_reaches_column_zero_is_still_read(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    @billing.feature(CommandForget)
+    class Forget(Feature):
+        """Forgets a key
+        written at column zero."""
+
+        def execute(self, dto: CommandForget) -> None:
+            with self.repository.context() as repository:
+                repository.get(dto.key)
+
+    forget = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"][
+        "billing.CommandForget"
+    ]
+
+    assert forget["source_read"] is True
+    assert forget["reads"] == ["repository"]
+    assert forget["purpose"] == "Forgets a key"
+    assert forget["location"].endswith(
+        f"test_architecture.py:{inspect.getsourcelines(Forget)[1]}"
+    )
+
+
+def test_the_command_line_takes_a_registry_or_any_collection_of_buses(monkeypatch, capsys):
+    billing, payments = composed(monkeypatch)
+    registry = Registry()
+    registry.add(billing)
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "COMPOSED",
+        {"all": registry, "more": (payments,)}.values(),
+        raising=False,
+    )
+
+    assert main(["architecture", f"{__name__}:COMPOSED"]) == 0
+    assert json.loads(capsys.readouterr().out) == architecture_of([billing, payments])
