@@ -6,6 +6,12 @@ hooks and rules, the events they record and who handles them, its dependencies, 
 meet, how many patterns answer each design question, and what will hurt. It is the page a design
 review, a CI artifact or an agent reads before judging a service.
 
+`architecture_view` reads the same map by priority — domain first, then the use cases grouped
+under the entity they serve, events, integrations, access, surface and health — for the whole
+composition or one context, as JSON for an agent and Markdown for a person
+(`architecture_markdown`). Whoever wants everything reads the map; whoever wants to understand
+the design first reads the view.
+
 ## The problem
 
 A service has six contexts and 140 use cases. A reviewer asks simple questions: which contexts
@@ -61,6 +67,18 @@ where each operation runs; neither says how the contexts are built.
   the whole map shows: a cycle between contexts, a deliverable event no repository publishes, an
   interaction that writes instead of calling a Feature, a use case reading another context's
   model through Active Record.
+- **Two reads of one map.** The map keeps every fact flat and whole — each Command's shape, each
+  route, each generated operation. The view regroups the same facts around the domain: each
+  entity with its fields and the docstring under each, its rules and the events it records;
+  under it, the use cases that serve it — an interaction as one entry with its operations, each
+  with its own gate, reads, writes and `path:line` —;
+  then events, integrations, access, surface and health. It reads the map alone, so it is as
+  deterministic as the map. Asked the same twelve questions about one context, an agent reading
+  the view answered as well as one reading the map, with a sixth of the text and far less
+  searching.
+- **An interaction is read per operation.** Each operation's facts are those of its method and of
+  the helpers it calls (`self._invoice(…)`), so opening a screen that only reads is not told as
+  writing because another operation of the class writes.
 - **Nothing is changed by reading.** The map builds no bus — a build joins the process store —,
   opens no session and closes no hook collection, so it runs in a build with no database and a
   hook registered afterwards is not refused as late.
@@ -205,26 +223,68 @@ assert architecture["patterns"]["integrations"]["effective"] == 2.0
 assert effective_patterns({"repository": 9, "active_record": 1}) == 1.38
 ```
 
+The view reads the map by priority. Billing's page starts with its domain — `Invoice`, its
+fields, the event it records —, then the use cases under the entity they serve, and the same
+view renders as a Markdown page:
+
+```python
+from sincpro_framework.entrypoints import architecture_markdown, architecture_view
+
+view = architecture_view(architecture, "billing")
+assert list(view)[3:] == [
+    "overview",
+    "domain",
+    "use_cases",
+    "events",
+    "integrations",
+    "access",
+    "surface",
+    "health",
+]
+invoice = view["domain"]["entities"][0]
+assert (invoice["entity"], invoice["fields"], invoice["records"]) == (
+    "Invoice",
+    {"total": "int"},
+    ["issued"],
+)
+assert view["use_cases"]["Invoice"][0]["use_case"] == "CommandIssueInvoice"
+assert view["use_cases"]["Invoice"][0]["calls"] == ["payments.QueryPaid"]
+assert architecture_markdown(view).startswith("# billing")
+assert [one["context"] for one in architecture_view(architecture)["contexts"]] == [
+    "billing",
+    "payments",
+]
+```
+
 From the command line, the map of a composition root's buses or gateways, on stdout:
 
 ```bash
 python -m sincpro_framework.entrypoints architecture shop.http:everything > architecture.json
 ```
 
-For an agent, `--review` prints a review prompt — bounded contexts and integrations, entities,
-use cases per entity, events, access and data rules, complexity — followed by the map, so the
-review cites what runs rather than what it guesses from the source:
+The view, as JSON or as Markdown, or written as one page for the composition and one per
+context — `index.md`, `index.json`, `billing.md`, `billing.json`… —, the map's version printed:
+
+```bash
+python -m sincpro_framework.entrypoints architecture shop.http:everything --view --format markdown
+python -m sincpro_framework.entrypoints architecture shop.http:everything --view --out docs/architecture
+```
+
+For an agent, `--review` prints a review prompt — domain first, then use cases per entity,
+events, integrations, access, surface and health — followed by the view of the composition and
+of each context, so the review cites what runs rather than what it guesses from the source:
 
 ```bash
 python -m sincpro_framework.entrypoints architecture --review shop.http:everything | claude -p
 ```
 
-A large composition is reviewed one context at a time: `--context billing` keeps that context
-alone, the integrations and problems that concern it, and the composition's `summary`,
-`patterns` and `complexity` to read it against.
+`--context billing` keeps the composition's page and that context's alone. `--full` follows the
+prompt with the whole map instead — every shape, route and generated operation —, focused on the
+context when one is named; without `--review`, `--context` prints the map focused on it.
 
 ```bash
 python -m sincpro_framework.entrypoints architecture --review --context billing shop.http:everything
+python -m sincpro_framework.entrypoints architecture --review --full shop.http:everything
 ```
 
 ## Reference
@@ -237,7 +297,11 @@ python -m sincpro_framework.entrypoints architecture --review --context billing 
 | `python -m sincpro_framework.entrypoints architecture module:targets` | command line | The map of the buses and gateways `targets` names, as JSON on stdout; the framework's logs go to stderr. |
 | `composition_of(targets)` | `sincpro_framework.entrypoints` | The buses and gateways a bus, a gateway, a registry or any collection of them names: what `architecture_of` and the command line accept. |
 | `focused(architecture, context)` | `sincpro_framework.entrypoints` | The map seen from one context: that context alone in `contexts`, the integrations and problems that concern it, `focus` naming it; `summary`, `patterns` and `complexity` kept whole. An unknown context raises `ProgrammingError`. |
-| `architecture_review(targets, context=None)` / `architecture --review [--context NAME]` | `sincpro_framework.entrypoints` | A prompt for an agent to review the architecture category by category, followed by the map as compact JSON; with a context, the map `focused` on it. |
+| `architecture_review(targets, context=None, full=False)` / `architecture --review [--context NAME] [--full]` | `sincpro_framework.entrypoints` | A prompt for an agent to review the architecture by priority, domain first, followed by the view as Markdown — the composition and each context, or the composition and `context`. With `full`, the category prompt followed by the whole map as compact JSON, `focused` on `context` when given. |
+| `architecture_view(architecture, context=None)` | `sincpro_framework.entrypoints` | The map read by priority: the composition (`level: composition` — a row per context, the integrations, use cases, events, access, data rules, surface, health) or one context (`level: context` — `overview`, `domain`, `use_cases`, `events`, `integrations`, `access` — gates by kind, the `open` use cases, what each gated one `requires`, `as_system`, `within` —, `surface`, `health`). An unknown context raises `ProgrammingError`. |
+| `architecture_views(architecture, context=None)` | `sincpro_framework.entrypoints` | `{"composition": …, "contexts": {name: …}}` — every context, or `context` alone. |
+| `architecture_markdown(view)` | `sincpro_framework.entrypoints` | A view as a Markdown page: tables, the integrations as a Mermaid graph, the same facts in the same order. |
+| `export_architecture_view(targets, directory, context=None)` / `architecture --view --out DIR [--context NAME]` | `sincpro_framework.entrypoints` | Writes `index.md`, `index.json` and `<context>.md`, `<context>.json` — every context, or `context` alone — into `directory`; answers the map's version. Every page name is checked before the first is written: a context whose name is not one path segment (`sales/retail`), is `index`, is a name Windows keeps for a device (`CON`, `NUL`, `COM1`…), or equals another but for case raises `ProgrammingError`. `architecture --view [--context NAME] [--format json\|markdown]` prints the views instead. |
 | `IRepository.hooks` | `sincpro_framework.ddd.repositories` | The hook collection a repository runs, or `None`. |
 | `IRepository.publishes_on_commit` | `sincpro_framework.ddd.repositories` | What a repository hands to a publisher on commit, or `None`. |
 | `UseFramework.active_record_mixins` | `sincpro_framework` | The Active Record mixins a bus bound with `configure_active_record_model`, in order — whose models belong to its context, even on a repository another bus shares. |
@@ -248,8 +312,8 @@ python -m sincpro_framework.entrypoints architecture --review --context billing 
 
 | Key | Holds |
 |---|---|
-| `use_cases` | By Command identity: `kind` (`feature`, `app_service`, `interaction`, `record_operations`, `event_handler`), `handler`, `role`, `entities`, `uses` (the dependencies its source names), `reads` (`repository`, `active_record`), `models` (each `{context, entity}` read through Active Record: a call to Active Record's own API or to a classmethod of the model; a staticmethod that only builds a criteria is no read), `writes` (calls to `save` / `remove` / `archive` on a repository it holds, or on an Active Record model or a record made from one — never on a list or its state) with `writes_models` (the models written, as far as the source says: a record made from a model, saved directly or through a repository), `records` (the events it records on a record it holds), `calls` (each message it sends through another context's bus or `self.feature_bus`: `{through, context, command}`), `command` and `response` (each `{class, fields}`, the fields with their types; the response as its handler declares it — `execute`, the DTO's type, or the method that takes the Command —, `{class: "None"}` for nothing, `null` when nothing says), `replaces` (the handlers `replaces=` took the place of), `as_system` (how often), `purpose` (the first sentence of the Command's docstring, else the handler's), `location` (`path:line`), `source_read` (`false`: the source could not be read, so the facts from it are unknown, not empty); with a guard, `access` and `access_kind` (`requires`, `authenticated`, `open`); an event handler's `reacts_to`; with a gateway among the targets, `exposed` (each `{gateway, method, path}` or `{gateway, name}` a client reaches it by, empty when none serves it); an interaction's `interaction`, `delegates_to_feature` and `operation`. An operation the framework generated is listed only by `kind`, `handler`, `interaction`, `operation` and its access: the interaction's facts are told on the operations its class wrote (`member`, `kind`, `generated` — written by the framework: start, read, list, presence, heartbeat, history). An event handler is listed under the event's wire name. |
-| `entities` | By class name, owned by the context whose bus bound its Active Record mixin (`active_record_mixins`) — else the one that tags, hooks or rules it; an entity another context owns is only `{foreign, context, use_cases}`. Found from the models bound, the use cases' entity tags, the hooks (a hook on a mixin brings the entities inheriting it) and the record and field rules. Each: `purpose`, `location`, `module`, `active_record`, `hooks`, `use_cases`, `records` (event names), `record_rules` (`name`, `granted_by`, `within`), `field_rules` (`read`, `change` per field). |
+| `use_cases` | By Command identity: `kind` (`feature`, `app_service`, `interaction`, `record_operations`, `event_handler`), `handler`, `role`, `entities`, `uses` (the dependencies its source names), `reads` (`repository`, `active_record`), `models` (each `{context, entity}` read through Active Record: a call to Active Record's own API or to a classmethod of the model; a staticmethod that only builds a criteria is no read), `writes` (calls to `save` / `remove` / `archive` on a repository it holds, or on an Active Record model or a record made from one — never on a list or its state) with `writes_models` (the models written, as far as the source says: a record made from a model, saved directly or through a repository, alone, built inline or in a list — `repository.save([invoice, receipt])`), `records` (the events it records on a record it holds), `calls` (each message it sends through another context's bus or `self.feature_bus`: `{through, context, command}`), `command` and `response` (each `{class, fields}`, the fields with their types; the response as its handler declares it — `execute`, the DTO's type, or the method that takes the Command —, `{class: "None"}` for nothing, `null` when nothing says), `replaces` (the handlers `replaces=` took the place of), `as_system` (how often), `purpose` (the first sentence of the Command's docstring, else the handler's; for an interaction's operation, its method's, else the Command's, else the interaction's — a docstring that opens with numbered steps, or that documents a field (``` ``id``: … ```), says no purpose), `location` (`path:line`), `source_read` (`false`: the source could not be read, so the facts from it are unknown, not empty); with a guard, `access` and `access_kind` (`requires`, `authenticated`, `open`); an event handler's `reacts_to`; with a gateway among the targets, `exposed` (each `{gateway, method, path}` or `{gateway, name}` a client reaches it by, empty when none serves it); an interaction's `interaction`, `delegates_to_feature` and `operation` — each operation read alone: its method, on the class that defines it, and the methods it calls (`self._invoice(…)`, `super()._invoice(…)`) as Python dispatches them on the registered class — a subclass's override over its base's, `super()` past the calling method's class —, each name resolved in the module of the class it is written in, a local known by what it is made from (`Model(…)`, `Model.get(…)`, `repository.get(Model, …)`, a method annotated to return the model). An operation the framework generated is listed only by `kind`, `handler`, `interaction`, `operation`, `command`, `response`, `location` (its interaction's) and its access: the interaction's facts are told on the operations its class wrote (`member`, `kind`, `generated` — written by the framework: start, read, list, presence, heartbeat, history). An event handler is listed under the event's wire name. |
+| `entities` | By class name, owned by the context whose bus bound its Active Record mixin (`active_record_mixins`) — else the one that tags, hooks or rules it; an entity another context owns is only `{foreign, context, use_cases}`. Found from the models bound, the use cases' entity tags, the hooks (a hook on a mixin brings the entities inheriting it) and the record and field rules — a rule on another context's entity, one guard shared by every bus, is told in that context alone. Each: `purpose`, `location`, `module`, `event_log` (a `DomainEvent` kept as the context's event table, not an aggregate), `mixins` (the application's classes it inherits, its Active Record binding aside), `fields` (each field the application declares — the framework's aside — with its `type`, the first sentence of the docstring under it as `purpose`, and `declared_in` when a mixin declares it), `active_record`, `hooks`, `use_cases`, `records` (event names), `record_rules` (`name`, `granted_by`, `within`), `field_rules` (`read`, `change` per field). |
 | `events` | By wire name: `class`, `purpose`, `location`, `deliverable`, `recorded_by` (aggregates whose methods record it), `recorded_in` (use cases that record it on a record they hold), `handled_by` (each `{context, use_case, handler}`, matched by the event's wire name, as dispatch does, whatever class the handler declares). |
 | `dependencies` | By name: `kind` `bounded_context` with its `context`; `repository` with `transacts`, `analyzes`, `writes_in_bulk`, `extends`, `engine` (`StoreCapabilities`), `publishes_on_commit`, `hooks` (those in force); `component` with its `type`. |
 | `guarded`, `tenancy` | Whether an `AccessControl` guards the bus; what its `Tenancy` describes, or `None`. |
@@ -260,7 +324,7 @@ python -m sincpro_framework.entrypoints architecture --review --context billing 
 |---|---|
 | `integrations` | One entry per `from`, `to` and `by` (`bus`, `active_record`, `event`), with the `use_cases` that make it (for an event, the handlers' identities in the receiving context); a `bus` edge also lists the Commands the other context `receives`. Focused on a context, an edge it takes no part in keeps only `from`, `to` and `by`. |
 | `patterns` | `use_case_kinds`, `access`, `reads`, `data_rules`, `reaching_past_the_caller` (`as_system` against `within`), `interaction_writes` (`feature`, `operation`, `both`), `events` (`deliverable`, `recorded`), `integrations`: each `mechanisms` and `effective`. Use cases are counted once per handler class; access once per Command. |
-| `summary` | The map counted by category: `contexts`; `entities` (`total`, `active_record`, `with_hooks`, `with_record_rules`, `with_field_rules`); `use_cases` (`total` and `by_kind` per Command written — the operations an interaction generates aside, counted in `generated` —, `handlers_by_kind` per handler class, `untagged` — tagged with no entity —, `by_entity`: each `context.Entity` with its use cases per kind); `access`; `exposure` (with a gateway: `served`, and `internal`, the use cases no gateway serves; else `null`); `events` (`total`, `deliverable`, `handlers` per wire name, `without_handler`); `data_rules` (`record_rules`, `field_rules`, `as_system` — handlers that reach past the caller —, `within_commands`); `integrations` per kind. |
+| `summary` | The map counted by category: `contexts`; `entities` (`total`, `active_record`, `with_hooks`, `with_record_rules`, `with_field_rules`, `event_logs` — counted apart from `total`); `use_cases` (`total` and `by_kind` per Command written — the operations an interaction generates aside, counted in `generated` —, `handlers_by_kind` per handler class, `untagged` — how many are tagged with no entity — and `untagged_use_cases`, which, `by_entity`: each `context.Entity` with its use cases per kind); `access`; `exposure` (with a gateway: `served`, and `internal`, the use cases no gateway serves; else `null`); `events` (`total`, `deliverable`, `handlers` per wire name, `without_handler`); `data_rules` (`record_rules`, `field_rules`, `as_system` — handlers that reach past the caller —, `within_commands`); `integrations` per kind. |
 | `complexity` | How far the composition strays from one pattern per question, to compare two versions of it: `dispersion = Σ (effective − 1)` over the questions answered at all (0 when each has one pattern), `widest` (the question that strays most), `effective` per question, `problems` (how many), and the same per context in `by_context`. Read it with `python -m sincpro_framework.entrypoints architecture app.main:billing \| jq .complexity`. |
 | `problems` | Sorted sentences: the guards' and the interactions' own checks, each group of contexts that call one another in a cycle (found in one pass, Tarjan's algorithm), deliverable events nobody publishes, interactions that write without a Feature, Active Record reads of another context's model. |
 
@@ -273,8 +337,13 @@ python -m sincpro_framework.entrypoints architecture --review --context billing 
   database.
 - It does not judge a pattern. A high effective number on `use_case_kinds` is expected; on
   `reads` or `interaction_writes` it marks where a team chose more than one way.
+- The view leaves out what the map keeps for completeness: each Command's and response's fields,
+  every route, the generated operations one by one. Read the map — or `--review --full` — when
+  a change needs them.
 - It maps the buses it is given: a context hosted elsewhere is a bus dependency of the caller,
   not a context of the map.
 
 [Implementation](../../sincpro_framework/entrypoints/services/architecture.py) ·
-[tests](../../tests/entrypoints/test_architecture.py)
+[the view](../../sincpro_framework/entrypoints/services/architecture_view.py) ·
+[tests](../../tests/entrypoints/test_architecture.py) ·
+[the view's tests](../../tests/entrypoints/test_architecture_view.py)

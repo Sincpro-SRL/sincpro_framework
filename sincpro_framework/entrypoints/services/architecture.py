@@ -51,9 +51,9 @@ import math
 import re
 import sys
 import textwrap
-from collections import Counter
+from collections import ChainMap, Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -73,6 +73,10 @@ from sincpro_framework.ddd.repositories.capabilities import (
     WritesInBulk,
 )
 from sincpro_framework.ddd.repositories.repository import IRepository
+from sincpro_framework.entrypoints.services.architecture_view import (
+    architecture_markdown,
+    architecture_view,
+)
 from sincpro_framework.entrypoints.services.gateway import Gateway
 from sincpro_framework.interactions import Interaction
 from sincpro_framework.interactions.entrypoint.problems import (
@@ -191,33 +195,20 @@ class SourceFacts:
     """`path:line` of the class, relative to the working directory when under it."""
     purpose: str | None = None
     """The first line of its docstring."""
+    read_from: tuple[type, ...] = ()
+    """The classes whose source was read — the one that defines the member first, then each
+    that defines a helper it reaches: their modules are where the names it uses resolve."""
 
-    @classmethod
-    def of(cls, owner: type) -> "SourceFacts":
-        """The facts of `owner`'s own body — never of the classes it inherits.
-
-        1. Its source, dedented and parsed; an unreadable one answers no facts.
-        2. The names a `with self.<name>.context() as <alias>` binds, so a read through the
-           alias counts as a read through `self.<name>`.
-        3. Each `self.<name>`, each read through one, each `<Name>.<active record call>(…)`,
-           each write, each `as_system(…)`.
-        4. Each `record(<Event>(…))`: `<Event>` looked up in the module's globals, kept when it
-           is a DomainEvent.
-        Final: the facts, events in the order they first appear.
-        """
-        doc = vars(owner).get("__doc__")
-        inherited = any(doc == vars(base).get("__doc__") for base in owner.__mro__[1:])
-        doc = inspect.cleandoc(doc) if isinstance(doc, str) and not inherited else None
-        written = doc and doc.strip() and not doc.startswith(f"{owner.__name__}(")
-        purpose = _first_sentence(doc) if written and doc else None
-        tree = _class_tree(owner)
-        if tree is None:
-            return cls(readable=False, purpose=purpose)
-        names = vars(sys.modules[owner.__module__]) if owner.__module__ in sys.modules else {}
-        facts = cls(location=_location(owner), purpose=purpose)
+    def _read_scope(
+        self, scope: ast.AST, returns: Mapping[str, str | None], names: Mapping[str, Any]
+    ) -> None:
+        """Add what one method — or the class, when it has none — says: its locals and the
+        unit-of-work aliases it opens are its own, so another method's `record` or
+        `repository` never stands for it."""
+        walked = list(ast.walk(scope))
         aliases: dict[str, str] = {}
         made_from: dict[str, str] = {}
-        for node in ast.walk(tree):
+        for node in walked:
             made = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
             made = node.iter if isinstance(node, ast.For) else made
             targets = (
@@ -225,7 +216,7 @@ class SourceFacts:
                 if isinstance(node, ast.Assign)
                 else [node.target] if isinstance(node, (ast.AnnAssign, ast.For)) else []
             )
-            origin = _class_called(made) if made is not None else None
+            origin = _made_from(made, returns) if made is not None else None
             if origin is not None:
                 for target in targets:
                     if isinstance(target, ast.Name):
@@ -242,13 +233,13 @@ class SourceFacts:
                         aliases[item.optional_vars.id] = (
                             _held_by_self(opened.func.value) or ""
                         )
-        for node in ast.walk(tree):
+        for node in walked:
             if (
                 isinstance(node, ast.Attribute)
                 and isinstance(node.value, ast.Name)
                 and node.value.id == "self"
             ):
-                facts.attributes.add(node.attr)
+                self.attributes.add(node.attr)
             if not isinstance(node, ast.Call):
                 continue
             called = node.func
@@ -259,20 +250,29 @@ class SourceFacts:
                     if through is None and isinstance(receiver, ast.Name):
                         through = aliases.get(receiver.id)
                     if through is not None:
-                        facts.writes_through[through] += 1
+                        self.writes_through[through] += 1
                         for argument in node.args[:1]:
-                            if isinstance(argument, ast.Name) and argument.id in made_from:
-                                facts.saved_through.add(made_from[argument.id])
+                            saved = (
+                                argument.elts
+                                if isinstance(argument, (ast.List, ast.Tuple, ast.Set))
+                                else [argument]
+                            )
+                            for one in saved:
+                                if isinstance(one, ast.Name) and one.id in made_from:
+                                    self.saved_through.add(made_from[one.id])
+                                made = _made_from(one, returns)
+                                if isinstance(one, ast.Call) and made is not None:
+                                    self.saved_through.add(made)
                     elif isinstance(receiver, ast.Name):
-                        facts.writes_on[made_from.get(receiver.id, receiver.id)] += 1
+                        self.writes_on[made_from.get(receiver.id, receiver.id)] += 1
                 if called.attr not in WRITES and isinstance(called.value, ast.Name):
-                    facts.model_calls.add((called.value.id, called.attr))
+                    self.model_calls.add((called.value.id, called.attr))
                 if called.attr in REPOSITORY_READS:
                     held = _held_by_self(called.value)
                     if held is None and isinstance(called.value, ast.Name):
                         held = aliases.get(called.value.id)
                     if held is not None:
-                        facts.read_through.add(held)
+                        self.read_through.add(held)
             target = _held_by_self(called) or (
                 _held_by_self(called.value)
                 if isinstance(called, ast.Attribute) and called.attr == "execute"
@@ -283,9 +283,9 @@ class SourceFacts:
                     built = _class_called(argument)
                     if built is not None and isinstance(argument, ast.Call):
                         if isinstance(argument.func, ast.Name):
-                            facts.calls.setdefault(target, set()).add(built)
+                            self.calls.setdefault(target, set()).add(built)
             if _called_name(called) == "as_system":
-                facts.as_system += 1
+                self.as_system += 1
             if _called_name(called) == "record":
                 for argument in node.args:
                     if isinstance(argument, ast.Call) and isinstance(argument.func, ast.Name):
@@ -293,9 +293,59 @@ class SourceFacts:
                         if (
                             isinstance(event, type)
                             and issubclass(event, DomainEvent)
-                            and event not in facts.records
+                            and event not in self.records
                         ):
-                            facts.records.append(event)
+                            self.records.append(event)
+
+    @classmethod
+    def of(cls, owner: type, member: str | None = None) -> "SourceFacts":
+        """The facts of `owner`'s own body — never of the classes it inherits. With `member`,
+        those of that method alone — read on the class that defines it, which may be a base —
+        and of the methods of that class it calls, at any depth (`self._payment(…)`): one
+        operation of an interaction, not the whole class.
+
+        1. Its source, parsed; an unreadable one — or a member its class's source does not
+           define — answers no facts.
+        2. Each method on its own: the names a `with self.<name>.context() as <alias>` binds,
+           so a read through the alias counts as a read through `self.<name>`; and the class
+           each local is made from — `Model(…)`, `Model.get(…)`, `repository.get(Model, …)`,
+           or a method of the class whose return is annotated with it
+           (`def _payment(self, id) -> Payment`).
+        3. Each `self.<name>`, each read through one, each `<Name>.<active record call>(…)`,
+           each write, each `as_system(…)`.
+        4. Each `record(<Event>(…))`: `<Event>` looked up in the module's globals, kept when it
+           is a DomainEvent.
+        Final: the facts, events in the order they first appear.
+        """
+        if member is None:
+            purpose = _purpose_of(owner, member)
+            tree = _class_tree(owner)
+            if tree is None:
+                return cls(readable=False, purpose=purpose, read_from=(owner,))
+            own = _methods(tree)
+            facts = cls(location=_location(owner), purpose=purpose, read_from=(owner,))
+            returns = {name: _annotated_class(one.returns) for name, one in own.items()}
+            for scope in [*own.values()] or [tree]:
+                facts._read_scope(scope, returns, _module_names([owner]))
+            return facts
+        definer = next((base for base in owner.__mro__ if member in vars(base)), owner)
+        purpose = _purpose_of(definer, member)
+        start = _dispatched(owner, member)
+        if start is None or start[0] is not definer:
+            return cls(readable=False, purpose=purpose, read_from=(definer,))
+        reached = _reached(owner, start)
+        facts = cls(
+            location=_location(vars(definer)[member]),
+            purpose=purpose,
+            read_from=tuple(dict.fromkeys(one[0] for one in reached)),
+        )
+        returns = {
+            name: _annotated_class(found[2].returns)
+            for name in {one[1] for one in reached}
+            if (found := _dispatched(owner, name)) is not None
+        }
+        for scope_class, _, method in reached:
+            facts._read_scope(method, returns, _module_names([scope_class]))
         return facts
 
 
@@ -308,14 +358,6 @@ def _held_by_self(node: ast.expr) -> str | None:
     ):
         return node.attr
     return None
-
-
-def _first_sentence(doc: str) -> str:
-    """The first sentence of a docstring's first paragraph, its lines joined — what a reader
-    takes the class to be for."""
-    paragraph = " ".join(doc.strip().split("\n\n")[0].split())
-    found = re.search(r"^(.+?[.!?])(?:\s|$)", paragraph)
-    return found.group(1) if found else paragraph
 
 
 def _class_tree(owner: type) -> ast.AST | None:
@@ -399,6 +441,143 @@ def _called_name(called: ast.expr) -> str | None:
     if isinstance(called, ast.Attribute):
         return called.attr
     return None
+
+
+def _first_sentence(doc: str) -> str:
+    """The first sentence of a docstring's first paragraph, its lines joined — what a reader
+    takes the class to be for."""
+    paragraph = " ".join(doc.strip().split("\n\n")[0].split())
+    found = re.search(r"^(.+?[.!?])(?:\s|$)", paragraph)
+    return found.group(1) if found else paragraph
+
+
+def _documents_fields(purpose: str | None) -> bool:
+    """Whether a docstring's first sentence documents a field (``id``: the due's.) rather than
+    saying what the class is for."""
+    return bool(purpose) and re.match(r"^`{1,2}\w+`{1,2}\s*:", purpose or "") is not None
+
+
+def _purpose_of(owner: type, member: str | None = None) -> str | None:
+    """The first sentence of `owner`'s own docstring — or, with `member`, of that method's —;
+    `None` for an inherited one, one a dataclass wrote (`Invoice(id, total)`), one that opens
+    with its steps (`1. Who reviews …`: how, not what for), or one that documents a field."""
+    if member is not None:
+        method = inspect.unwrap(vars(owner).get(member, None) or (lambda: None))
+        doc = getattr(method, "__doc__", None)
+    else:
+        doc = vars(owner).get("__doc__")
+        if any(doc == vars(base).get("__doc__") for base in owner.__mro__[1:]):
+            doc = None
+    doc = inspect.cleandoc(doc) if isinstance(doc, str) else None
+    if not doc or not doc.strip() or doc.startswith(f"{owner.__name__}("):
+        return None
+    if re.match(r"^(?:\d+(?:\.\d+)*\.|[-*•])\s", doc.strip()):
+        return None
+    purpose = _first_sentence(doc)
+    return None if _documents_fields(purpose) else purpose
+
+
+def _methods(tree: ast.AST) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    """The methods a class's own body defines, by name."""
+    body = tree if isinstance(tree, ast.ClassDef) else None
+    if body is None:
+        body = next((one for one in ast.walk(tree) if isinstance(one, ast.ClassDef)), None)
+    if body is None:
+        return {}
+    return {
+        one.name: one
+        for one in body.body
+        if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+
+
+def _module_names(classes: Iterable[type]) -> Mapping[str, Any]:
+    """The globals of the modules `classes` are defined in, the first class's first — where
+    the names their source uses resolve."""
+    return ChainMap(
+        *(
+            vars(sys.modules[one.__module__])
+            for one in dict.fromkeys(classes)
+            if one.__module__ in sys.modules
+        )
+    )
+
+
+Method = tuple[type, str, ast.FunctionDef | ast.AsyncFunctionDef]
+"""A method as read: the class whose source defines it, its name, its parsed body."""
+
+
+def _dispatched(owner: type, name: str, after: type | None = None) -> Method | None:
+    """The method `self.<name>` runs on `owner` — or `super().<name>` from a method of
+    `after`: the first class past it in the MRO —, read from the class that defines it;
+    `None` when that is the framework's own, or has no source to read."""
+    order = owner.__mro__
+    if after is not None and after in order:
+        order = order[order.index(after) + 1 :]
+    definer = next((base for base in order if name in vars(base)), None)
+    if (
+        definer is None
+        or definer is object
+        or definer.__module__.startswith(("sincpro_framework", "typing"))
+    ):
+        return None
+    tree = _class_tree(definer)
+    method = _methods(tree).get(name) if tree is not None else None
+    return None if method is None else (definer, name, method)
+
+
+def _reached(owner: type, start: Method) -> list[Method]:
+    """`start` and every method it calls, at any depth, in the order first reached — each as
+    Python dispatches it on `owner`: `self.<name>(…)` from the top of the MRO, so a subclass's
+    override; `super().<name>(…)` from past the class of the method that calls it."""
+    reached = [start]
+    for definer, _, method in reached:
+        for node in ast.walk(method):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                continue
+            called = node.func
+            above = (
+                isinstance(called.value, ast.Call)
+                and isinstance(called.value.func, ast.Name)
+                and called.value.func.id == "super"
+            )
+            if _held_by_self(called) is None and not above:
+                continue
+            found = _dispatched(owner, called.attr, definer if above else None)
+            if found is not None and all(
+                (one[0], one[1]) != (found[0], found[1]) for one in reached
+            ):
+                reached.append(found)
+    return reached
+
+
+def _annotated_class(annotation: ast.expr | None) -> str | None:
+    """`Payment` of `-> Payment`, `-> "Payment"`, `-> Payment | None` or
+    `-> Optional[Payment]`; `None` for anything else."""
+    if isinstance(annotation, ast.Name):
+        return annotation.id
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        return annotation.value.split("|")[0].strip().strip("\"'").rsplit(".", 1)[-1] or None
+    if isinstance(annotation, ast.BinOp):
+        return _annotated_class(annotation.left)
+    if isinstance(annotation, ast.Subscript) and isinstance(annotation.value, ast.Name):
+        if annotation.value.id == "Optional":
+            return _annotated_class(annotation.slice)
+    return None
+
+
+def _made_from(made: ast.expr, returns: Mapping[str, str | None]) -> str | None:
+    """The class a local is made from: `Model(…)`, `Model.get(…)`, a read that names the class
+    (`repository.get(Model, …)`), or a method of the class annotated to return it."""
+    if isinstance(made, ast.Call) and isinstance(made.func, ast.Attribute):
+        if made.func.attr in REPOSITORY_READS and made.args:
+            first = made.args[0]
+            if isinstance(first, ast.Name) and first.id[:1].isupper():
+                return first.id
+        helper = _held_by_self(made.func)
+        if helper is not None:
+            return returns.get(helper)
+    return _class_called(made)
 
 
 def _dotted(cls: type) -> str:
@@ -526,20 +705,22 @@ class _Composition:
     identities: dict[type, list[str]]
     """Each Command, and each handler, with the identities of the use cases it is — what a
     rule's `within` names either way: one for a Command, every Command a handler answers."""
-    facts: dict[type, SourceFacts] = field(default_factory=dict)
+    tagged: dict[type, set[str]] = field(default_factory=dict)
+    """Each entity a use case is tagged with, and the contexts whose use cases tag it."""
+    facts: dict[tuple[type, str | None], SourceFacts] = field(default_factory=dict)
 
-    def facts_of(self, owner: type) -> SourceFacts:
-        if owner not in self.facts:
-            self.facts[owner] = SourceFacts.of(owner)
-        return self.facts[owner]
+    def facts_of(self, owner: type, member: str | None = None) -> SourceFacts:
+        if (owner, member) not in self.facts:
+            self.facts[(owner, member)] = SourceFacts.of(owner, member)
+        return self.facts[(owner, member)]
 
-    def models_read(self, owner: type, calls: Iterable[tuple[str, str]]) -> list[type]:
-        """The Active Record models `owner` reads: each `(name, method)` whose name resolves
-        to a model in its module and whose method reads — Active Record's own, or a
-        classmethod of the model; a staticmethod builds, it does not read."""
-        module = (
-            vars(sys.modules[owner.__module__]) if owner.__module__ in sys.modules else {}
-        )
+    def models_read(
+        self, module: Mapping[str, Any], calls: Iterable[tuple[str, str]]
+    ) -> list[type]:
+        """The Active Record models a use case reads: each `(name, method)` whose name
+        resolves to a model in `module` — the names its source sees — and whose method reads:
+        Active Record's own, or a classmethod of the model; a staticmethod builds, it does not
+        read."""
         found: set[type] = set()
         for name, method in calls:
             model = module.get(name)
@@ -552,11 +733,17 @@ class _Composition:
                 found.add(model)
         return sorted(found, key=_dotted)
 
-    def models_named(self, owner: type, names: Iterable[str]) -> list[type]:
-        """The Active Record models `names` resolve to in `owner`'s module."""
-        module = (
-            vars(sys.modules[owner.__module__]) if owner.__module__ in sys.modules else {}
+    def entities_named(self, module: Mapping[str, Any], names: Iterable[str]) -> list[type]:
+        """The entities `names` resolve to in `module`, bound to Active Record or not — what a
+        repository a use case holds saves."""
+        found = [module.get(name) for name in names]
+        return sorted(
+            (one for one in found if isinstance(one, type) and issubclass(one, Entity)),
+            key=_dotted,
         )
+
+    def models_named(self, module: Mapping[str, Any], names: Iterable[str]) -> list[type]:
+        """The Active Record models `names` resolve to in `module`."""
         found = [module.get(name) for name in names]
         return sorted(
             (one for one in found if isinstance(one, type) and one in self.models),
@@ -572,13 +759,16 @@ def _generated_entry(
     access: AccessControl[Any] | None,
 ) -> dict[str, Any]:
     """An operation the framework wrote for an interaction (start, read, list, presence,
-    heartbeat, history): what it is and who may call it — the interaction's own facts are told
-    once, on the operations its class wrote."""
+    heartbeat, history): what it is, the shapes it trades, where its interaction is and who may
+    call it — the interaction's own facts are told on the operations its class wrote."""
     entry: dict[str, Any] = {
         "kind": UseCaseKind.INTERACTION,
         "handler": _dotted(handler),
         "interaction": handler.__name__,
         "operation": {"member": step.member, "kind": str(step.kind), "generated": True},
+        "command": _shape(dto),
+        "response": _shape(step.answer),
+        "location": _location(handler),
     }
     if access is not None:
         declared = access.requirements_of(dto, bus)
@@ -587,13 +777,12 @@ def _generated_entry(
     return entry
 
 
-def _calls(bus: UseFramework, handler: type, facts: SourceFacts) -> list[dict[str, str]]:
+def _calls(
+    bus: UseFramework, module: Mapping[str, Any], facts: SourceFacts
+) -> list[dict[str, str]]:
     """The messages a use case sends: to another context's bus or through `self.feature_bus` —
     each with the context it reaches and the Command's identity there, when the name resolves
-    to a class in the handler's module."""
-    module = (
-        vars(sys.modules[handler.__module__]) if handler.__module__ in sys.modules else {}
-    )
+    to a class in `module`, the names its source sees."""
     found: list[dict[str, str]] = []
     for through, names in facts.calls.items():
         reached = bus if through == "feature_bus" else bus.dynamic_dep_registry.get(through)
@@ -626,7 +815,8 @@ def _use_cases(
     2. What it declared to `access` — `open` for nothing —, when a guard holds the bus.
     3. From its own source: the dependencies it names, how it reads (through a repository it
        holds, through Active Record), how often it runs as the system; for an interaction,
-       whether it hands its write to a Feature.
+       read per operation — the method and the helpers it calls, not the whole class —, and
+       whether that operation hands its write to a Feature.
     Final: by identity.
     """
     app_services = bus.app_service_handlers()
@@ -643,13 +833,16 @@ def _use_cases(
                 bus, dto, handler, step, access
             )
             continue
-        facts = composition.facts_of(handler)
-        models = composition.models_read(handler, facts.model_calls)
-        written = composition.models_named(
-            handler, set(facts.writes_on) | facts.saved_through
+        facts = composition.facts_of(handler, step.member if step is not None else None)
+        source = _module_names(facts.read_from or (handler,))
+        models = composition.models_read(source, facts.model_calls)
+        on_records = composition.models_named(source, facts.writes_on)
+        written = sorted(
+            {*on_records, *composition.entities_named(source, facts.saved_through)},
+            key=_dotted,
         )
         writes = sum(facts.writes_through[one] for one in repositories) + sum(
-            facts.writes_on[model.__name__] for model in written
+            facts.writes_on[model.__name__] for model in on_records
         )
         reads = sorted(
             ({"repository"} if facts.read_through & repositories else set())
@@ -668,16 +861,21 @@ def _use_cases(
             ],
             "writes": writes,
             "writes_models": [
-                {"context": composition.models[model], "entity": model.__name__}
+                {"context": composition.models.get(model, bus.name), "entity": model.__name__}
                 for model in written
             ],
             "records": sorted(event.name for event in facts.records),
-            "calls": _calls(bus, handler, facts),
+            "calls": _calls(bus, source, facts),
             "command": _shape(dto),
             "response": _shape(response_of(handler, dto)),
             "replaces": list(bus.replaced_for(dto)),
             "as_system": facts.as_system,
-            "purpose": composition.facts_of(dto).purpose or facts.purpose,
+            "purpose": (
+                facts.purpose or composition.facts_of(dto).purpose
+                if step is not None
+                else composition.facts_of(dto).purpose or facts.purpose
+            )
+            or (composition.facts_of(handler).purpose if step is not None else None),
             "location": facts.location,
             "source_read": facts.readable,
         }
@@ -697,6 +895,54 @@ def _use_cases(
             }
         use_cases[registered_name(dto, bus.name)] = entry
     return dict(sorted(use_cases.items()))
+
+
+def _fields_of(entity: type) -> dict[str, dict[str, str | None]]:
+    """The fields an aggregate declares — its own and those of the application's mixins it
+    inherits, the framework's aside —, each with its type, the first sentence of the
+    docstring written under it and, for a mixin's, the mixin that declares it.
+
+        {"total": {"type": "Decimal", "purpose": "What the customer owes, taxes included."}}
+    """
+    if not is_dataclass(entity):
+        return {}
+    framework = {
+        one.name
+        for base in entity.__mro__
+        if base.__module__.startswith("sincpro_framework") and is_dataclass(base)
+        for one in fields(base)
+    }
+    documented: dict[str, str] = {}
+    declared: dict[str, str] = {}
+    for base in reversed(entity.__mro__):
+        if base is object or base.__module__.startswith("sincpro_framework"):
+            continue
+        tree = _class_tree(base)
+        body = tree.body if isinstance(tree, ast.ClassDef) else []
+        for at, statement in enumerate(body):
+            if not (
+                isinstance(statement, ast.AnnAssign)
+                and isinstance(statement.target, ast.Name)
+            ):
+                continue
+            name = statement.target.id
+            declared[name] = base.__name__  # a redeclaration takes the field over
+            documented.pop(name, None)
+            after = body[at + 1] if at + 1 < len(body) else None
+            if (
+                isinstance(after, ast.Expr)
+                and isinstance(after.value, ast.Constant)
+                and isinstance(after.value.value, str)
+            ):
+                documented[name] = _first_sentence(inspect.cleandoc(after.value.value))
+    told: dict[str, dict[str, str | None]] = {}
+    for one in fields(entity):
+        if one.name in framework or one.name.startswith("_"):
+            continue
+        told[one.name] = {"type": _type_name(one.type), "purpose": documented.get(one.name)}
+        if declared.get(one.name, entity.__name__) != entity.__name__:
+            told[one.name]["declared_in"] = declared[one.name]
+    return told
 
 
 def _hooked(
@@ -751,6 +997,57 @@ def _hooked(
     return hooked
 
 
+def _rule_home(
+    entity: type, access: AccessControl[Any] | None, composition: "_Composition"
+) -> str | None:
+    """The one context the rules a guard declares on `entity` are told in, however many buses
+    share that guard: the context bound to the entity — else the first whose use cases tag it —
+    when that context is guarded by it; else the first context it guards.
+
+        rule on Payment, guard shared by billing and payments, Payment bound to payments
+            ->  "payments"
+    """
+    guarded = [one.name for one in composition.buses if AccessControl.of(one) is access]
+    owner = composition.models.get(entity)
+    candidates = [owner] if owner is not None else sorted(composition.tagged.get(entity, ()))
+    sharing = [name for name in candidates if name in guarded]
+    return sharing[0] if sharing else (guarded[0] if guarded else None)
+
+
+def _rules(
+    entity: type,
+    record_rules: Mapping[type, Any],
+    field_rules: Mapping[type, Any],
+    composition: "_Composition",
+) -> dict[str, Any]:
+    """The record rules (`name`, `granted_by`, the `within` Commands by identity) and the field
+    rules (`read`, `change` per field) a guard declares on `entity`."""
+    rules = field_rules.get(entity, ())
+    return {
+        "record_rules": [
+            {
+                "name": rule.name or None,
+                "granted_by": None if rule.granted_by is None else str(rule.granted_by),
+                "within": sorted(
+                    {
+                        identity
+                        for one in rule.within
+                        for identity in composition.identities.get(one, [_dotted(one)])
+                    }
+                ),
+            }
+            for rule in record_rules.get(entity, ())
+        ],
+        "field_rules": {
+            one: {
+                "read": [str(rule.read[one]) for rule in rules if one in rule.read],
+                "change": [str(rule.write[one]) for rule in rules if one in rule.write],
+            }
+            for one in sorted({n for rule in rules for n in (*rule.read, *rule.write)})
+        },
+    }
+
+
 def _entities(
     bus: UseFramework,
     use_cases: Mapping[str, Mapping[str, Any]],
@@ -758,9 +1055,10 @@ def _entities(
     access: AccessControl[Any] | None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, type]]:
     """Every aggregate of `bus`: the models bound to its repositories, the entities its use
-    cases are tagged with and those its hooks run on — each with its Active Record binding, its
-    hooks, its record and field rules and the events its source records —, and each class by
-    name."""
+    cases are tagged with, those its hooks run on and those its rules name — each with its
+    fields, its Active Record binding, its hooks, its record and field rules and the events its
+    source records —, and each class by name. A rule on another context's entity — one guard
+    shared by every bus — is that context's, and is told there alone."""
     found: dict[str, type] = {
         model.__name__: model
         for model, owner in composition.models.items()
@@ -775,7 +1073,12 @@ def _entities(
             found.setdefault(entity.__name__, entity)
     record_rules = access.record_rules if access is not None else {}
     field_rules = access.field_rules if access is not None else {}
-    for entity in sorted({*record_rules, *field_rules}, key=_dotted):
+    ruled_here = {
+        entity
+        for entity in {*record_rules, *field_rules}
+        if _rule_home(entity, access, composition) == bus.name
+    }
+    for entity in sorted(ruled_here, key=_dotted):
         found.setdefault(entity.__name__, entity)
     hooked = _hooked(bus, found, composition)
     entities: dict[str, dict[str, Any]] = {}
@@ -787,6 +1090,11 @@ def _entities(
                 "foreign": True,
                 "context": owner,
                 "use_cases": sorted(tagged.get(name, ())),
+                **(
+                    _rules(entity, record_rules, field_rules, composition)
+                    if entity in ruled_here
+                    else {}
+                ),
             }
             continue
         own[name] = entity
@@ -795,32 +1103,25 @@ def _entities(
             "purpose": facts.purpose,
             "location": facts.location,
             "module": entity.__module__,
+            "event_log": issubclass(entity, DomainEvent),
+            "mixins": [
+                base.__name__
+                for base in entity.__mro__[1:]
+                if base is not object
+                and not base.__module__.startswith("sincpro_framework")
+                and base not in composition.models
+                and not issubclass(base, ActiveRecordMixin)  # the binding, not the domain
+            ],
+            "fields": _fields_of(entity),
             "active_record": entity in composition.models,
             "hooks": sorted(hooked.get(name, ())),
             "use_cases": sorted(tagged.get(name, ())),
             "records": [event.name for event in composition.facts_of(entity).records],
-            "record_rules": [
-                {
-                    "name": rule.name or None,
-                    "granted_by": None if rule.granted_by is None else str(rule.granted_by),
-                    "within": sorted(
-                        {
-                            identity
-                            for one in rule.within
-                            for identity in composition.identities.get(one, [_dotted(one)])
-                        }
-                    ),
-                }
-                for rule in record_rules.get(entity, ())
-            ],
-            "field_rules": {
-                one: {
-                    "read": [str(rule.read[one]) for rule in rules if one in rule.read],
-                    "change": [str(rule.write[one]) for rule in rules if one in rule.write],
-                }
-                for rules in [field_rules.get(entity, ())]
-                for one in sorted({n for rule in rules for n in (*rule.read, *rule.write)})
-            },
+            **(
+                _rules(entity, record_rules, field_rules, composition)
+                if entity in ruled_here
+                else {"record_rules": [], "field_rules": {}}
+            ),
         }
     return entities, own
 
@@ -917,6 +1218,37 @@ def _generated(use_case: Mapping[str, Any]) -> bool:
     return bool(use_case.get("operation", {}).get("generated"))
 
 
+def _handlers(use_cases: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Each handler class once, with what its written use cases say together — an interaction
+    is read per operation, so it writes when any of them writes, hands a write to a Feature
+    when any does, and reads what any reads.
+
+        {"AdministerInvoice": {"kind": "interaction", "writes": 2, "delegates_to_feature": False,
+                               "as_system": 0, "reads": ["active_record"]}}
+    """
+    handlers: dict[str, dict[str, Any]] = {}
+    for use_case in use_cases:
+        if _generated(use_case):
+            continue
+        one = handlers.setdefault(
+            use_case["handler"],
+            {
+                "kind": use_case["kind"],
+                "writes": 0,
+                "delegates_to_feature": False,
+                "as_system": 0,
+                "reads": set(),
+            },
+        )
+        one["writes"] += use_case["writes"]
+        one["delegates_to_feature"] |= bool(use_case.get("delegates_to_feature"))
+        one["as_system"] += use_case["as_system"]
+        one["reads"] |= set(use_case["reads"])
+    for one in handlers.values():
+        one["reads"] = sorted(one["reads"])
+    return dict(sorted(handlers.items()))
+
+
 def _pattern(mechanisms: Counter[str]) -> dict[str, Any]:
     used = {name: count for name, count in sorted(mechanisms.items()) if count}
     return {"mechanisms": used, "effective": effective_patterns(used)}
@@ -926,7 +1258,6 @@ def _patterns(contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict
     """Per design question, the mechanisms the composition answers it with and how many it
     really leans on (`effective_patterns`)."""
     kinds: Counter[str] = Counter()
-    seen: set[str] = set()
     gates: Counter[str] = Counter()
     reads: Counter[str] = Counter()
     beyond: Counter[str] = Counter()
@@ -934,25 +1265,24 @@ def _patterns(contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict
     rules: Counter[str] = Counter()
     events: Counter[str] = Counter()
     for context in contexts.values():
+        for handler in _handlers(context["use_cases"].values()).values():
+            kinds[handler["kind"]] += 1
+            if handler["kind"] == UseCaseKind.INTERACTION:
+                delegated = handler["delegates_to_feature"]
+                wrote = handler["writes"] > 0
+                if delegated or wrote:
+                    materialized[
+                        (
+                            "both"
+                            if delegated and wrote
+                            else "feature" if delegated else "operation"
+                        )
+                    ] += 1
+            if handler["as_system"]:
+                beyond["as_system"] += 1
+            if handler["kind"] != UseCaseKind.RECORD_OPERATIONS and handler["reads"]:
+                reads["+".join(handler["reads"])] += 1
         for use_case in context["use_cases"].values():
-            if not _generated(use_case) and use_case["handler"] not in seen:
-                seen.add(use_case["handler"])
-                kinds[use_case["kind"]] += 1
-                if use_case["kind"] == UseCaseKind.INTERACTION:
-                    delegated = use_case["delegates_to_feature"]
-                    wrote = use_case["writes"] > 0
-                    if delegated or wrote:
-                        materialized[
-                            (
-                                "both"
-                                if delegated and wrote
-                                else "feature" if delegated else "operation"
-                            )
-                        ] += 1
-                if use_case["as_system"]:
-                    beyond["as_system"] += 1
-                if use_case["kind"] != UseCaseKind.RECORD_OPERATIONS and use_case["reads"]:
-                    reads["+".join(use_case["reads"])] += 1
             if "access_kind" in use_case and not _generated(use_case):
                 gates[use_case["access_kind"]] += 1
         for entity in context["entities"].values():
@@ -1055,15 +1385,15 @@ def _summary(
     deliverable: set[str] = set()
     rules: Counter[str] = Counter()
     within: set[str] = set()
-    untagged = 0
+    untagged: list[str] = []
     generated = 0
     handler_kinds: dict[str, str] = {}
     for name, context in contexts.items():
         use_cases = context["use_cases"]
-        for use_case in use_cases.values():
-            if not _generated(use_case) and use_case["handler"] not in handler_kinds:
-                handler_kinds[use_case["handler"]] = use_case["kind"]
-                rules["as_system"] += bool(use_case["as_system"])
+        for handler, one in _handlers(use_cases.values()).items():
+            handler_kinds[handler] = one["kind"]
+            rules["as_system"] += bool(one["as_system"])
+        for identity, use_case in use_cases.items():
             if _generated(use_case):
                 generated += 1
                 continue
@@ -1071,9 +1401,12 @@ def _summary(
             if "access_kind" in use_case:
                 gates[use_case["access_kind"]] += 1
             if not use_case["entities"]:
-                untagged += 1
+                untagged.append(identity)
         for entity_name, entity in context["entities"].items():
             if entity.get("foreign"):
+                continue
+            if entity.get("event_log"):
+                entities["event_logs"] += 1
                 continue
             entities["total"] += 1
             entities["active_record"] += bool(entity["active_record"])
@@ -1099,7 +1432,8 @@ def _summary(
             "by_kind": dict(sorted(kinds.items())),
             "generated": generated,
             "handlers_by_kind": dict(sorted(Counter(handler_kinds.values()).items())),
-            "untagged": untagged,
+            "untagged": len(untagged),
+            "untagged_use_cases": sorted(untagged),
             "by_entity": {
                 name: dict(sorted(counted.items()))
                 for name, counted in sorted(per_entity.items())
@@ -1268,8 +1602,11 @@ def architecture_of(targets: Any) -> dict[str, Any]:
                 dependency.hooks.in_force()  # walks the hook package: what it imports counts
     handled: dict[str, list[dict[str, str]]] = {}
     identities: dict[type, list[str]] = {}
+    tagged: dict[type, set[str]] = {}
     for bus in chosen:
         for dto, handler in bus.handlers().items():
+            for entity in entities_of(handler, dto):
+                tagged.setdefault(entity, set()).add(bus.name)
             identity = registered_name(dto, bus.name)
             identities.setdefault(dto, []).append(identity)
             identities.setdefault(handler, []).append(identity)
@@ -1277,7 +1614,9 @@ def architecture_of(targets: Any) -> dict[str, Any]:
                 handled.setdefault(dto.name, []).append(
                     {"context": bus.name, "use_case": identity, "handler": _dotted(handler)}
                 )
-    composition = _Composition(chosen, _models_by_context(chosen), handled, identities)
+    composition = _Composition(
+        chosen, _models_by_context(chosen), handled, identities, tagged
+    )
     contexts: dict[str, dict[str, Any]] = {}
     for bus in chosen:
         access = AccessControl.of(bus)
@@ -1438,16 +1777,136 @@ def focused(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
     }
 
 
-def architecture_review(targets: Any, context: str | None = None) -> str:
-    """A prompt for an agent to review the architecture of `targets`: what to look at, category
-    by category, followed by the map as compact JSON — `python -m sincpro_framework.entrypoints
-    architecture --review app.main:buses | claude -p`. With `context`, the map seen from that
-    context alone (`focused`), for a composition too large to read whole.
+ARCHITECTURE_VIEW_REVIEW = """\
+You review the architecture of an application built on sincpro_framework. Below is its
+architecture view, read off what the framework registered at runtime and off the source, never
+run: first the whole composition, then each bounded context in priority order — 1. domain (each
+entity, its fields with their docstrings, its rules and the events it records), 2. the use cases
+grouped under the entity they serve (an interaction as one entry with its operations), 3. events,
+4. integrations, 5. access and data rules, 6. surface, 7. health (the problems the framework
+already flags).
 
-        architecture_review(registry.all())              ->  "You review the architecture …"
-        architecture_review(registry.all(), "billing")   ->  the same, focused on billing
+Review in that same order, domain first: a design is judged by whether its entities say the
+business before anything about mechanics.
+
+1. Domain: is each entity's purpose and each field clear? Entities no use case serves, rules
+   that state a business invariant instead of who may see what.
+2. Use cases per entity: several kinds serving one entity, interactions writing without a
+   Feature, use cases tagged with no entity, duplicate paths to the same change.
+3. Events: who records them (the entity or a use case), which nobody handles, which should
+   leave the process.
+4. Integrations: are the dependencies the ones the domain implies; cycles; writes sent to
+   another context.
+5. Access: gates that disagree for one entity, open use cases, what runs as the system.
+6. Surface and 7. health: what stands out.
+
+A docstring — the entity's, a field's, a use case's — states intent: read it before calling
+something a flaw. Cite names and each `location` (path:line) when you point at code, and say
+nothing the view does not support; say what you would need to read to be sure. Finish with
+concrete changes by priority, domain first, each naming the context and the classes it touches.
+
+"""
+
+
+def architecture_views(
+    architecture: Mapping[str, Any], context: str | None = None
+) -> dict[str, Any]:
+    """The views of a map: the whole `composition`, and each of its `contexts` by name — or,
+    with `context`, that one alone (an unknown one raises `ProgrammingError`).
+
+        architecture_views(architecture_of(registry.all()))
+            ->  {"composition": {"level": "composition", …},
+                 "contexts": {"billing": {…}, "payments": {…}}}
+    """
+    names = list(architecture["contexts"]) if context is None else [context]
+    return {
+        "composition": architecture_view(architecture),
+        "contexts": {name: architecture_view(architecture, name) for name in names},
+    }
+
+
+PAGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+"""What a context's page may be named: one portable path segment."""
+
+RESERVED_PAGE_NAMES = re.compile(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?")
+"""Names Windows keeps for devices, whatever the extension: no file can carry them."""
+
+
+def _page_names(contexts: Iterable[str]) -> dict[str, str]:
+    """Each context's page name — its own name —, checked before anything is written: one
+    portable path segment, never `index` (the composition's page), and no two equal on a
+    filesystem that ignores case."""
+    pages = {context: context for context in contexts}
+    unfit = sorted(
+        name
+        for name in pages.values()
+        if not PAGE_NAME.fullmatch(name) or RESERVED_PAGE_NAMES.fullmatch(name)
+    )
+    if unfit:
+        raise exceptions.ProgrammingError(
+            f"no page can be named {', '.join(map(repr, unfit))}: a context's page is one "
+            "path segment of letters, digits, `_`, `.` and `-`, and no name Windows keeps "
+            "for a device (`CON`, `NUL`, `COM1`…)"
+        )
+    folded = Counter(name.casefold() for name in [*pages.values(), "index"])
+    clashing = sorted(name for name, count in folded.items() if count > 1)
+    if clashing:
+        raise exceptions.ProgrammingError(
+            f"the pages {', '.join(clashing)} would share one file: `index` is the "
+            "composition's, and two contexts' names must differ beyond their case"
+        )
+    return pages
+
+
+def export_architecture_view(
+    targets: Any, directory: str | Path, context: str | None = None
+) -> str:
+    """Write the architecture view of `targets` into `directory`: `index.md` and `index.json`
+    for the whole composition, `<context>.md` and `<context>.json` for each context — or for
+    `context` alone — and answer the map's version. What a person opens and what an agent reads
+    come from the same structure; every page name is checked before the first is written.
+
+        export_architecture_view(registry.all(), "docs/architecture")    ->  "4f0a…"
     """
     architecture = architecture_of(targets)
+    views = architecture_views(architecture, context)
+    pages = {
+        "index": views["composition"],
+        **{
+            page: views["contexts"][name]
+            for name, page in _page_names(views["contexts"]).items()
+        },
+    }
+    folder = Path(directory)
+    folder.mkdir(parents=True, exist_ok=True)
+    for page, view in pages.items():
+        (folder / f"{page}.md").write_text(architecture_markdown(view), encoding="utf-8")
+        (folder / f"{page}.json").write_text(
+            json.dumps(view, indent=2, ensure_ascii=False, default=str) + "\n",
+            encoding="utf-8",
+        )
+    return architecture["version"]
+
+
+def architecture_review(targets: Any, context: str | None = None, full: bool = False) -> str:
+    """A prompt for an agent to review the architecture of `targets`, followed by what it
+    reviews: the view by priority (`architecture_view`) as Markdown — the composition, then
+    each context, or `context` alone —; with `full`, the whole map as compact JSON instead
+    (`focused` on `context` when given), for a review that needs every shape and route.
+
+        architecture_review(registry.all())                   the composition and every context
+        architecture_review(registry.all(), "billing")        the composition and billing
+        architecture_review(registry.all(), full=True)        the whole map
+
+    `python -m sincpro_framework.entrypoints architecture --review app.main:buses | claude -p`.
+    """
+    architecture = architecture_of(targets)
+    if not full:
+        views = architecture_views(architecture, context)
+        pages = [views["composition"], *views["contexts"].values()]
+        return ARCHITECTURE_VIEW_REVIEW + "\n\n".join(
+            architecture_markdown(view) for view in pages
+        )
     if context is not None:
         architecture = focused(architecture, context)
     return ARCHITECTURE_REVIEW + json.dumps(

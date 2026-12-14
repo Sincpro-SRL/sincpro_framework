@@ -57,10 +57,16 @@ from sincpro_framework.entrypoints.entrypoint.workers import Loop, Poll, Process
 from sincpro_framework.entrypoints.services.architecture import (
     architecture_of,
     architecture_review,
+    architecture_views,
     composition_of,
     effective_patterns,
     export_architecture,
+    export_architecture_view,
     focused,
+)
+from sincpro_framework.entrypoints.services.architecture_view import (
+    architecture_markdown,
+    architecture_view,
 )
 from sincpro_framework.entrypoints.services.catalog import Catalog
 from sincpro_framework.entrypoints.services.client_contract import (
@@ -106,14 +112,18 @@ __all__ = [
     "RpcBinding",
     "RpcGateway",
     "Wire",
+    "architecture_markdown",
     "architecture_of",
     "architecture_review",
+    "architecture_view",
+    "architecture_views",
     "composition_of",
     "bus_call",
     "client_contracts",
     "declare",
     "effective_patterns",
     "export_architecture",
+    "export_architecture_view",
     "focused",
     "export_client_contract",
     "grpc",
