@@ -291,6 +291,7 @@ def test_an_aggregate_says_its_binding_hooks_rules_and_the_events_it_records(mon
         "tests.architecture.invoice.v1.issued",
         "tests.architecture.invoice.v1.noted",
     ]
+    declared = [one.pop("declared_at") for one in invoice["record_rules"]]
     assert invoice["record_rules"] == [
         {"name": "own invoices", "granted_by": "billing.invoice.issue", "within": []},
         {"name": "every invoice", "granted_by": "billing.invoice.supervise", "within": []},
@@ -300,9 +301,12 @@ def test_an_aggregate_says_its_binding_hooks_rules_and_the_events_it_records(mon
             "within": ["billing.QueryUnpaidInvoices"],
         },
     ]
-    assert invoice["field_rules"] == {
-        "total": {"read": ["billing.invoice.supervise"], "change": []}
-    }
+    # each rule says the line of the project that declared it — the test's own, here
+    assert all(at.startswith("tests/entrypoints/test_architecture.py:") for at in declared)
+    assert len(set(declared)) == 3
+    total = invoice["field_rules"]["total"]
+    assert total.pop("declared_at")[0].startswith("tests/entrypoints/test_architecture.py:")
+    assert total == {"read": ["billing.invoice.supervise"], "change": []}
 
 
 def test_an_event_says_whether_it_is_deliverable_who_records_it_and_who_handles_it(
@@ -1460,3 +1464,34 @@ def test_a_write_reached_through_super_is_counted(monkeypatch):
         1,
         [{"context": "billing", "entity": "Invoice"}],
     )
+
+
+class Root(Interaction[NoteState]):
+    def _persist(self) -> None:
+        return None
+
+
+class Middle(Root):
+    def _persist(self) -> None:
+        self.repository.save(Invoice(customer="middle"))
+
+
+def test_super_naming_its_class_starts_past_that_class(monkeypatch):
+    """`super(Middle, self)._persist()` runs Root's, which writes nothing; `super()` from Leaf
+    runs Middle's, which writes."""
+    billing, payments = composed(monkeypatch)
+
+    @billing.interaction
+    class Leaf(Middle):
+        @billing.interaction.operation
+        def read_totals(self, dto: ReadTotals) -> None:
+            super(Middle, self)._persist()
+
+        @billing.interaction.operation
+        def stamp(self, dto: StampTotals) -> None:
+            super()._persist()
+
+    use_cases = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"]
+
+    assert use_cases["billing.ReadTotals"]["writes"] == 0
+    assert use_cases["billing.StampTotals"]["writes"] == 1

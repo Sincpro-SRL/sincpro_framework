@@ -56,13 +56,21 @@ def test_a_context_is_read_by_priority_domain_first(monkeypatch):
     invoice = entities["Invoice"]
     assert invoice["active_record"] is True
     assert invoice["fields"] == {"customer": "str", "total": "int"}
-    assert invoice["records"] == ["issued", "noted"]
-    assert invoice["record_rules"][0] == "own invoices — billing.invoice.issue"
-    assert (
-        invoice["record_rules"][2]
-        == "what is owed, to list unpaid (within QueryUnpaidInvoices)"
+    assert invoice["emits"] == ["issued", "noted"]
+    own, _, owed = invoice["row_access"]
+    assert (own["rule"], own["granted_by"], own["only_inside"]) == (
+        "own invoices",
+        "billing.invoice.issue",
+        [],
     )
-    assert invoice["field_rules"] == ["total"]
+    assert own["declared_at"].startswith("tests/entrypoints/test_architecture.py:")
+    assert (owed["granted_by"], owed["only_inside"]) == (None, ["QueryUnpaidInvoices"])
+    (total,) = invoice["field_access"]
+    assert (total["field"], total["read"], total["change"]) == (
+        "total",
+        ["billing.invoice.supervise"],
+        [],
+    )
     assert invoice["use_cases"] == {"feature": 1}
     assert view["overview"]["calls"] == ["payments"]
     assert view["overview"]["called_by"] == ["payments"]
@@ -81,7 +89,7 @@ def test_use_cases_are_grouped_under_the_entity_they_serve_and_an_interaction_is
     assert issue["use_case"] == "CommandIssueInvoice"
     assert issue["writes"] == ["Invoice"]
     assert issue["calls"] == ["payments.QueryPaidAmount"]
-    assert issue["records"] == []
+    assert issue["emits"] == []
     assert list(use_cases)[-1] == "(no entity)"
     untagged = {one["use_case"]: one for one in use_cases["(no entity)"]}
     assert "QueryUnpaidInvoices" in untagged  # it reads, tagged with nothing
@@ -100,19 +108,19 @@ def test_events_integrations_access_and_health_close_the_context(monkeypatch):
     view = architecture_view(architecture_of([billing, payments]), "billing")
 
     issued = next(one for one in view["events"] if one["event"] == "issued")
-    assert issued["recorded_by"] == ["Invoice"]
+    assert issued["emitted_by"] == ["Invoice"]
     assert issued["handled_by"] == ["tests.architecture.invoice.v1.issued"]
-    assert issued["deliverable"] is True
+    assert issued["published"] is True
     outgoing = {(one["to"], one["by"]): one for one in view["integrations"]["outgoing"]}
     assert outgoing[("payments", "bus")]["receives"] == ["payments.QueryPaidAmount"]
     assert ("payments", "active_record") in outgoing
     assert view["integrations"]["incoming"][0]["from"] == "payments"
-    assert view["access"]["open"] == ["QueryUnpaidInvoices", "WriteNote"]
-    assert view["access"]["requires"] == {"CommandIssueInvoice": "billing.invoice.issue"}
-    assert "- `CommandIssueInvoice` requires billing.invoice.issue" in architecture_markdown(
-        view
-    )
-    assert view["access"]["within"] == ["QueryUnpaidInvoices"]
+    assert view["access"]["open_to_anyone"] == ["QueryUnpaidInvoices", "WriteNote"]
+    assert view["access"]["requires_permission"] == {
+        "CommandIssueInvoice": "billing.invoice.issue"
+    }
+    assert "  - `CommandIssueInvoice`: billing.invoice.issue" in architecture_markdown(view)
+    assert view["access"]["row_access_only_inside"] == ["QueryUnpaidInvoices"]
     assert view["surface"] is None  # no gateway was mapped
     assert view["health"]["problems"]
     assert all("billing" in one for one in view["health"]["problems"])
@@ -149,14 +157,16 @@ def test_the_markdown_tells_the_same_view_in_the_same_order(monkeypatch):
         "## 2. Use cases, by the entity they serve",
         "## 3. Events",
         "## 4. Integrations",
-        "## 5. Access and data rules",
+        "## 5. Who may do what",
         "## 7. Health",
     ]
-    assert "### Invoice (Active Record)" in page
+    assert "### Invoice · Active Record — `tests/entrypoints/" in page
+    assert "  - «own invoices» granted by billing.invoice.issue — `tests/" in page
+    assert "**Terms**" in page and "- **Row access**:" in page
     assert "- `total`: int" in page
-    assert "**NoteOnInvoice** (interaction" in page and "⚠ writes without a Feature" in page
+    assert "**NoteOnInvoice** — interaction" in page and "⚠ writes without a Feature" in page
     assert "| **billing** | Invoice" in index
-    assert 'c0["billing"] -->|bus| c1["payments"]' in index
+    assert 'c0["billing"] -->|calls| c1["payments"]' in index
 
 
 def test_the_views_and_their_files_are_the_same_bytes_every_time(monkeypatch, tmp_path):
@@ -253,7 +263,7 @@ def test_each_operation_says_who_may_call_it_what_it_reads_and_where_it_is(monke
     assert operations["approve"]["reads"] == []
     assert "access" not in told  # no gate lent to the whole interaction
     page = architecture_markdown(view)
-    assert "- `start` [" in page and "· reads Invoice" in page
+    assert "- `start` (open (anyone)):" in page and "· reads Invoice" in page
 
 
 def test_a_context_named_index_or_unfit_for_a_file_is_refused_before_writing(tmp_path):
@@ -300,4 +310,4 @@ def test_a_context_reached_but_not_mapped_still_has_its_node(monkeypatch):
 
     page = architecture_markdown(architecture_view(architecture_of([billing])))
 
-    assert 'c0["billing"] -->|bus| c1["payments"]' in page
+    assert 'c0["billing"] -->|calls| c1["payments"]' in page

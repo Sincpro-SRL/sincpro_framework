@@ -205,6 +205,9 @@ my_service/
       infrastructure/
         dependencies.py          # PaymentsDependencyContextType + register_dependencies
         framework.py             # typed Feature / ApplicationService + config_payments_framework
+        tables.py                # its tables and Active Record bindings — when it persists
+        hooks.py                 # the repository hooks it collects — when it has hooks
+        access.py                # register_access(): row and field access — when guarded
       services/
         __init__.py              # imports every use-case module
         tokenize_card.py         # CommandTokenizeCard + ResponseTokenizeCard + TokenizeCard
@@ -216,6 +219,20 @@ my_service/
 
 `infrastructure/` and `services/` always exist; `domain/` and `adapters/` only when something
 goes in them. No `utils/`, `helpers/`, `models/`, `use_cases/` or empty folders.
+
+**Where each rule lives.** A reader looking for a rule opens one file, the same in every
+context:
+
+| Rule | Lives in | Why there |
+|---|---|---|
+| What the business allows: an invariant of an entity | `domain/<entity>.py`, or a `before_save` hook in `infrastructure/hooks.py` | It holds whoever writes |
+| Who may call a use case (`requires`, `authenticated`, open on purpose) | On the use case, in `services/<use_case>.py` | It is part of what the use case is |
+| Which records and fields a caller reads and writes on every call (`record_rule`, `field_rule`) | `infrastructure/access.py`, one `register_access()` the context's `framework.py` calls | One place per context lists everything its guard filters |
+| Which records a caller reads inside one use case only (`record_rule(…, within=…)`) | Beside that use case, in `services/<use_case>.py` | It names the use case's Command; `infrastructure/` never imports `services/` |
+
+Write each `record_rule` / `field_rule` call out in `access.py` rather than behind a helper
+shared by every context: the architecture map points at the line that declares each rule
+(`declared_at`), and that line should read as the rule.
 
 **The bootstrap order is load-bearing:** the bus is created and its dependencies registered;
 then `services` is imported, so each decorator registers against that instance; then what needs

@@ -242,7 +242,7 @@ assert list(view)[3:] == [
     "health",
 ]
 invoice = view["domain"]["entities"][0]
-assert (invoice["entity"], invoice["fields"], invoice["records"]) == (
+assert (invoice["entity"], invoice["fields"], invoice["emits"]) == (
     "Invoice",
     {"total": "int"},
     ["issued"],
@@ -287,6 +287,28 @@ python -m sincpro_framework.entrypoints architecture --review --context billing 
 python -m sincpro_framework.entrypoints architecture --review --full shop.http:everything
 ```
 
+## The view's words
+
+The map keeps the framework's names (`records`, `record_rules`, `field_rules`, `deliverable`);
+the view says the same facts in the words a design review uses, in its JSON keys and on its
+pages alike:
+
+| The map says | The view says | Meaning |
+|---|---|---|
+| `records` | `emits` | The domain events an entity or a use case records |
+| `record_rules` | `row_access` (`rule`, `granted_by`, `only_inside`, `declared_at`) | Which records a caller reads and writes |
+| `field_rules` | `field_access` (`field`, `read`, `change`, `declared_at`) | Which fields a caller reads or changes |
+| `hooks` | `lifecycle_hooks` | The repository hooks around its saves |
+| `recorded_by` + `recorded_in` | `emitted_by` | Who emits an event |
+| `deliverable` | `published` | The event leaves its context; otherwise it is a local log |
+| `access_kind` | a permission: `open (anyone)`, `signed in`, or the permission named | Who may call a use case |
+| `within` | `only_inside` / `row_access_only_inside` | Row access that exists inside those use cases alone |
+| `as_system` | `as_system` — "past row and field access" | Reads and writes every record, on purpose |
+| generated operations | framework-generated | Operations the framework wrote: no code to review |
+
+Each page ends with these terms, one line each, so a reader new to the framework reads it
+without this page.
+
 ## Reference
 
 | Name | Where | What it does |
@@ -300,7 +322,7 @@ python -m sincpro_framework.entrypoints architecture --review --full shop.http:e
 | `architecture_review(targets, context=None, full=False)` / `architecture --review [--context NAME] [--full]` | `sincpro_framework.entrypoints` | A prompt for an agent to review the architecture by priority, domain first, followed by the view as Markdown — the composition and each context, or the composition and `context`. With `full`, the category prompt followed by the whole map as compact JSON, `focused` on `context` when given. |
 | `architecture_view(architecture, context=None)` | `sincpro_framework.entrypoints` | The map read by priority: the composition (`level: composition` — a row per context, the integrations, use cases, events, access, data rules, surface, health) or one context (`level: context` — `overview`, `domain`, `use_cases`, `events`, `integrations`, `access` — gates by kind, the `open` use cases, what each gated one `requires`, `as_system`, `within` —, `surface`, `health`). An unknown context raises `ProgrammingError`. |
 | `architecture_views(architecture, context=None)` | `sincpro_framework.entrypoints` | `{"composition": …, "contexts": {name: …}}` — every context, or `context` alone. |
-| `architecture_markdown(view)` | `sincpro_framework.entrypoints` | A view as a Markdown page: tables, the integrations as a Mermaid graph, the same facts in the same order. |
+| `architecture_markdown(view)` | `sincpro_framework.entrypoints` | A view as a Markdown page: tables, the integrations as a Mermaid graph, the same facts in the same order, and the terms it uses at the end. |
 | `export_architecture_view(targets, directory, context=None)` / `architecture --view --out DIR [--context NAME]` | `sincpro_framework.entrypoints` | Writes `index.md`, `index.json` and `<context>.md`, `<context>.json` — every context, or `context` alone — into `directory`; answers the map's version. Every page name is checked before the first is written: a context whose name is not one path segment (`sales/retail`), is `index`, is a name Windows keeps for a device (`CON`, `NUL`, `COM1`…), or equals another but for case raises `ProgrammingError`. `architecture --view [--context NAME] [--format json\|markdown]` prints the views instead. |
 | `IRepository.hooks` | `sincpro_framework.ddd.repositories` | The hook collection a repository runs, or `None`. |
 | `IRepository.publishes_on_commit` | `sincpro_framework.ddd.repositories` | What a repository hands to a publisher on commit, or `None`. |
@@ -313,7 +335,7 @@ python -m sincpro_framework.entrypoints architecture --review --full shop.http:e
 | Key | Holds |
 |---|---|
 | `use_cases` | By Command identity: `kind` (`feature`, `app_service`, `interaction`, `record_operations`, `event_handler`), `handler`, `role`, `entities`, `uses` (the dependencies its source names), `reads` (`repository`, `active_record`), `models` (each `{context, entity}` read through Active Record: a call to Active Record's own API or to a classmethod of the model; a staticmethod that only builds a criteria is no read), `writes` (calls to `save` / `remove` / `archive` on a repository it holds, or on an Active Record model or a record made from one — never on a list or its state) with `writes_models` (the models written, as far as the source says: a record made from a model, saved directly or through a repository, alone, built inline or in a list — `repository.save([invoice, receipt])`), `records` (the events it records on a record it holds), `calls` (each message it sends through another context's bus or `self.feature_bus`: `{through, context, command}`), `command` and `response` (each `{class, fields}`, the fields with their types; the response as its handler declares it — `execute`, the DTO's type, or the method that takes the Command —, `{class: "None"}` for nothing, `null` when nothing says), `replaces` (the handlers `replaces=` took the place of), `as_system` (how often), `purpose` (the first sentence of the Command's docstring, else the handler's; for an interaction's operation, its method's, else the Command's, else the interaction's — a docstring that opens with numbered steps, or that documents a field (``` ``id``: … ```), says no purpose), `location` (`path:line`), `source_read` (`false`: the source could not be read, so the facts from it are unknown, not empty); with a guard, `access` and `access_kind` (`requires`, `authenticated`, `open`); an event handler's `reacts_to`; with a gateway among the targets, `exposed` (each `{gateway, method, path}` or `{gateway, name}` a client reaches it by, empty when none serves it); an interaction's `interaction`, `delegates_to_feature` and `operation` — each operation read alone: its method, on the class that defines it, and the methods it calls (`self._invoice(…)`, `super()._invoice(…)`) as Python dispatches them on the registered class — a subclass's override over its base's, `super()` past the calling method's class —, each name resolved in the module of the class it is written in, a local known by what it is made from (`Model(…)`, `Model.get(…)`, `repository.get(Model, …)`, a method annotated to return the model). An operation the framework generated is listed only by `kind`, `handler`, `interaction`, `operation`, `command`, `response`, `location` (its interaction's) and its access: the interaction's facts are told on the operations its class wrote (`member`, `kind`, `generated` — written by the framework: start, read, list, presence, heartbeat, history). An event handler is listed under the event's wire name. |
-| `entities` | By class name, owned by the context whose bus bound its Active Record mixin (`active_record_mixins`) — else the one that tags, hooks or rules it; an entity another context owns is only `{foreign, context, use_cases}`. Found from the models bound, the use cases' entity tags, the hooks (a hook on a mixin brings the entities inheriting it) and the record and field rules — a rule on another context's entity, one guard shared by every bus, is told in that context alone. Each: `purpose`, `location`, `module`, `event_log` (a `DomainEvent` kept as the context's event table, not an aggregate), `mixins` (the application's classes it inherits, its Active Record binding aside), `fields` (each field the application declares — the framework's aside — with its `type`, the first sentence of the docstring under it as `purpose`, and `declared_in` when a mixin declares it), `active_record`, `hooks`, `use_cases`, `records` (event names), `record_rules` (`name`, `granted_by`, `within`), `field_rules` (`read`, `change` per field). |
+| `entities` | By class name, owned by the context whose bus bound its Active Record mixin (`active_record_mixins`) — else the one that tags, hooks or rules it; an entity another context owns is only `{foreign, context, use_cases}`. Found from the models bound, the use cases' entity tags, the hooks (a hook on a mixin brings the entities inheriting it) and the record and field rules — a rule on another context's entity, one guard shared by every bus, is told in that context alone. Each: `purpose`, `location`, `module`, `event_log` (a `DomainEvent` kept as the context's event table, not an aggregate), `mixins` (the application's classes it inherits, its Active Record binding aside), `fields` (each field the application declares — the framework's aside — with its `type`, the first sentence of the docstring under it as `purpose`, and `declared_in` when a mixin declares it), `active_record`, `hooks`, `use_cases`, `records` (event names), `record_rules` (`name`, `granted_by`, `within`, `declared_at` — the `path:line` of the project's call that declared it), `field_rules` (`read`, `change`, `declared_at` per field). |
 | `events` | By wire name: `class`, `purpose`, `location`, `deliverable`, `recorded_by` (aggregates whose methods record it), `recorded_in` (use cases that record it on a record they hold), `handled_by` (each `{context, use_case, handler}`, matched by the event's wire name, as dispatch does, whatever class the handler declares). |
 | `dependencies` | By name: `kind` `bounded_context` with its `context`; `repository` with `transacts`, `analyzes`, `writes_in_bulk`, `extends`, `engine` (`StoreCapabilities`), `publishes_on_commit`, `hooks` (those in force); `component` with its `type`. |
 | `guarded`, `tenancy` | Whether an `AccessControl` guards the bus; what its `Tenancy` describes, or `None`. |

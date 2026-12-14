@@ -22,6 +22,7 @@ off every entrypoint. `enabled=False` checks nothing at all. Who acts is
 identity opened by hand — a test, in-process code — answers with its `permissions`.
 """
 
+import inspect
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import timedelta
@@ -83,6 +84,27 @@ if TYPE_CHECKING:
 
 RUNTIME_CHECK = "requirements added at runtime"
 """The name `describe()` and a refusal give the check of `runtime`."""
+
+
+def _declared_at() -> str:
+    """`path:line` of the first call outside the framework on the stack — the project's line
+    that declared a rule; `""` when there is none.
+
+        # pagos/infrastructure/access.py, line 12:  CAUOR_ACCESS.record_rule(Pago, …)
+        _declared_at()   ->  "/…/pagos/infrastructure/access.py:12"
+
+    Context: each frame names its module in its own globals, so the walk reads no source file.
+    """
+    frame = inspect.currentframe()
+    frame = frame.f_back if frame is not None else None
+    while frame is not None:
+        name = frame.f_globals.get("__name__") or ""
+        if not frame.f_code.co_filename.startswith("<") and not (
+            name == "sincpro_framework" or name.startswith("sincpro_framework.")
+        ):
+            return f"{frame.f_code.co_filename}:{frame.f_lineno}"
+        frame = frame.f_back
+    return ""
 
 
 class AccessControl[P: Permission]:
@@ -363,7 +385,9 @@ class AccessControl[P: Permission]:
                 f"a record rule of {aggregate.__name__} every caller is held to names the "
                 "records it keeps: a condition — or granted_by, for a rule that grants"
             )
-        rule = RecordRule(aggregate, condition, granted_by, name, tuple(within))
+        rule = RecordRule(
+            aggregate, condition, granted_by, name, tuple(within), _declared_at()
+        )
         self.record_rules.setdefault(aggregate, []).append(rule)
         return rule
 
@@ -398,6 +422,7 @@ class AccessControl[P: Permission]:
             aggregate,
             read={field_name(one, form): taken for one, taken in read_named.items()},
             write={field_name(one, form): taken for one, taken in write_named.items()},
+            declared_at=_declared_at(),
         )
         self.field_rules.setdefault(aggregate, []).append(rule)
         return rule

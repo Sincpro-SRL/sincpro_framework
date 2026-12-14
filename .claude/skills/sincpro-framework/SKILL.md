@@ -107,6 +107,9 @@ my_service/
       __init__.py                        # bus = config_billing_framework(...); then services
       infrastructure/framework.py        # typed Feature / ApplicationService bases
       infrastructure/dependencies.py     # BillingDependencyContextType + register_dependencies
+      infrastructure/tables.py           # tables + Active Record bindings (when it persists)
+      infrastructure/hooks.py            # repository hooks it collects (when it has hooks)
+      infrastructure/access.py           # register_access(): row + field access (when guarded)
       services/__init__.py               # imports every use-case module
       services/issue_invoice.py          # CommandIssueInvoice + ResponseIssueInvoice + IssueInvoice
       domain/invoice.py                  # only when there is vocabulary
