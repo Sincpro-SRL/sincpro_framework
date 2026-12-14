@@ -264,7 +264,7 @@ call and translate the answer into the currency and amount Billing understands.
 | Responsibility | Example | Sincpro implementation |
 |---|---|---|
 | Domain | An invoice can only be posted from an allowed state. | An entity method checks the transition. The aggregate groups the parts that must remain consistent. A domain event records the fact that posting occurred. |
-| Application service layer | Load the invoice, check access, invoke posting and save. | A Feature answers one use case. An ApplicationService coordinates Features. An Interaction supports a client-driven workflow spanning calls. |
+| Application service layer | Load the invoice, check access, invoke posting and save. | A Feature answers one use case. An ApplicationService coordinates Features. An Interaction is the live context of a client-driven process: its state, shared by the clients that operate it, kept between calls in memory or a store; it calls Features or writes through what it holds. |
 | Outbound adapter | Translate partner rate formats and failures into the application's vocabulary. | Register the adapter as a dependency. A protocol can express the interface the Feature and its test double share. |
 | Infrastructure and composition | Supply a database, map tables, configure transport and wire dependencies. | The composition root chooses providers. Database constraints may enforce an invariant across writers; the domain gives that invariant its business meaning. |
 

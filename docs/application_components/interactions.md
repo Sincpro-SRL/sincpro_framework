@@ -6,6 +6,33 @@ marked methods become use cases of the bus. The framework stores the state in th
 runs one write at a time per interaction, checks the version each client read, and tells open
 screens when the state moved.
 
+It is the backend's live context: an application layer that keeps state. The client talks to the
+interaction; the interaction reads and writes what it needs — through the Features and
+ApplicationServices of its context, or directly through the repositories, adapters and
+infrastructure it holds — and keeps, between calls, what the process has gathered so far.
+
+```mermaid
+flowchart LR
+    Client["Clients (N at once)"] --> Interaction["Interaction<br/>state in the context:<br/>process memory or a store"]
+    Interaction --> Features["Features, ApplicationServices"]
+    Features --> Persistence["Persistence"]
+    Interaction --> Direct["Repositories, adapters,<br/>infrastructure"]
+```
+
+Why a team reaches for one:
+
+- **Fast to change.** The state is a DTO kept in the context, not a table: its shape changes
+  with the screen, and no migration follows.
+- **Stateful, end to end.** What the process gathered — the step reached, the choices made, the
+  rows picked — stays on the server between calls, for every client of the owner.
+- **Many clients, one state.** N people or devices operate the same state; the turn and the
+  version keep each write whole and tell each screen to read again.
+- **It can do what a use case does.** An operation may read and save through the repositories it
+  holds, in one unit of work — the operation is then the transaction, at runtime —, or call a
+  Feature through `self.feature_bus`.
+- **It lives as long as needed.** In process memory it lives as long as the process; on a shared
+  store it survives a restart and every replica sees it. `expires` ends one left idle.
+
 ## The problem
 
 Treasury approves supplier payments in two steps. Ana opens the review of payment PAY-7 on her
@@ -72,11 +99,14 @@ not seen loses with `EntryConflict`. `Concurrency.LATEST` applies writes to the 
 `Concurrency.MERGE` accepts a write over a moved version when the top-level fields it changes were
 not changed since. Reads never wait for a turn.
 
-**The business write stays in a Feature.** The interaction holds the process state: notes, the
-step reached, who approved. The payment, its status and its aggregate version belong to the
-domain repository. The approval operation calls the Feature that approves the payment through
-`self.feature_bus`; that Feature checks the domain invariant and commits. The interaction version
-and the aggregate version speak about different objects, and both are checked.
+**It writes where the write belongs.** The interaction holds the process state: notes, the step
+reached, who approved. The payment, its status and its aggregate version belong to the domain
+repository. An operation may save the payment itself, through a repository it holds, in one unit
+of work — right for a write only this process makes: archive, deactivate, deliver. When another
+use case needs the same write — a REST call, an event, another interaction —, the operation
+calls the Feature that makes it through `self.feature_bus`, so one place checks the invariant;
+the example below does so for the approval. The interaction version and the aggregate version
+speak about different objects, and both are checked.
 
 **The live stream says "read again".** Every stored version is told on the interaction's topic
 (`interaction:treasury.PaymentReview:<owner mark>:<id>`) as a `ChangeNotice` carrying the version,
@@ -371,15 +401,19 @@ The interactions are the `interactions` section of the bounded context's store:
 `store_context_in(store, interactions=KeyValueContexts(...))` puts them on a store of their own.
 An entry lasts the store's `entry_ttl` (7 days by default) after its last write. Each owner keeps
 an index of its open interactions and when each is due, so a listing and a sweep read the index,
-not every entry. `find_problems(bus)` names interactions saved in process memory because no
-store was set, an interaction that expires without `release`, a deadline longer than the store
-keeps an entry, and a public method that takes an interaction's call without the operation mark.
+not every entry. With no store set, the interactions live in process memory as long as the
+process: a sound choice for one replica that may lose its open interactions on a restart; set a
+shared store when replicas share them or they must outlive the process. `release` is needed only
+when an interaction holds something outside its state — seats, stock — to give back on expiry.
+`find_problems(bus)` names a deadline longer than the store keeps an entry, and a public method
+that takes an interaction's call without the operation mark.
 
 ## What it does not do
 
-- It writes no business record. The Feature the operation calls commits the domain change; when
-  that Feature committed and the interaction state then fails to store, the two are apart and the
-  next call reads the interaction as it was. Design the domain write to answer a repeat.
+- It does not make a domain write atomic with its own state. When an operation commits a domain
+  change — itself or through a Feature — and the interaction state then fails to store, the two
+  are apart and the next call reads the interaction as it was. Design the domain write to answer
+  a repeat.
 - It runs no sweep by itself. Expiry and timers act when a cron calls `sweep`, for example through
   `interaction_sweeps`.
 - It keeps no history unless `history` is set, and only the last `history` writes.

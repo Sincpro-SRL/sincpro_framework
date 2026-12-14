@@ -473,10 +473,7 @@ def test_the_sweep_cron_runs_every_interaction_a_bus_registered_and_problems_are
     definition.cron_class().run(Tick("x", datetime.now(UTC), InMemoryRuns()))
 
     assert released == ["new"]
-    assert find_problems(bus) == [
-        "shop-crons.Room expires and writes no release: the sweep drops it, and what it "
-        "holds outside the store is never given back"
-    ]
+    assert find_problems(bus) == []  # expiring with no release is a choice: nothing held
 
 
 def test_two_replicas_on_one_store_take_turns_and_a_signal_on_one_is_read_on_the_other():

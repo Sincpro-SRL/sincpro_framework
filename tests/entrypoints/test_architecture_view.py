@@ -107,7 +107,7 @@ def test_use_cases_are_grouped_under_the_entity_they_serve_and_an_interaction_is
     note = invoice["NoteOnInvoice"]  # untagged, but it writes invoices
     assert note["kind"] == "interaction"
     assert [one["operation"] for one in note["operations"]] == ["write"]
-    assert note["writes_without_feature"] == ["write"]
+    assert note["writes_itself"] == ["write"]
     assert "read" in note["generated_operations"]
     assert "NoteOnInvoiceRead" not in invoice
 
@@ -177,7 +177,7 @@ def test_the_markdown_tells_the_same_view_in_the_same_order(monkeypatch):
     assert "  - «own invoices» granted by billing.invoice.issue — `tests/" in page
     assert "**Terms**" in page and "- **Row access**:" in page
     assert "- `total`: int" in page
-    assert "**NoteOnInvoice** — interaction" in page and "⚠ writes without a Feature" in page
+    assert "**NoteOnInvoice** — interaction" in page and "· writes itself: write" in page
     assert "| **billing** | Invoice" in index
     assert 'c0["billing"] -->|calls| c1["payments"]' in index
 

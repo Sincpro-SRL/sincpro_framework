@@ -206,7 +206,8 @@ def test_a_sweep_reads_only_the_interactions_that_are_due():
     assert len(Hold.sweep(bus, now=later)) == 40
 
 
-def test_find_problems_names_interactions_no_store_was_set_for_and_a_deadline_the_store_outlives():
+def test_find_problems_names_a_deadline_the_store_outlives_and_not_living_in_memory():
+    """Living in process memory is a choice: only the deadline the store forgets is named."""
     forgetful = UseFramework("dues-problems", log_after_execution=False)
 
     @forgetful.interaction
@@ -218,9 +219,6 @@ def test_find_problems_names_interactions_no_store_was_set_for_and_a_deadline_th
             """Gives back what it holds."""
 
     assert find_problems(forgetful) == [
-        "dues-problems's interactions are saved in this process's memory: a restart loses "
-        "every open one and another replica never sees it — store_context_in(store), or "
-        "store_context_in(store, interactions=…) for a store of their own",
         "dues-problems.Claim expires after 30 days, 0:00:00 but its store forgets an entry 7 "
         "days, 0:00:00 after its last write: it is gone before its deadline and its release "
         "never runs — give the interactions a store with a longer entry_ttl "

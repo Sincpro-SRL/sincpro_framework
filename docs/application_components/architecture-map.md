@@ -64,9 +64,10 @@ where each operation runs; neither says how the contexts are built.
   effective number. A question that should have one answer and scores 1.8 is where to converge.
 - **Problems in one sentence each.** The guards' and components' own checks
   (`AccessControl.verify`, `Tenancy.find_problems`, the interactions' startup check) and what only
-  the whole map shows: a cycle between contexts, a deliverable event no repository publishes, an
-  interaction that writes instead of calling a Feature, a use case reading another context's
-  model through Active Record.
+  the whole map shows: a cycle between contexts, a deliverable event no repository publishes, a
+  use case reading another context's model through Active Record. An interaction that writes
+  itself is told as a fact (`writes itself`), not a problem: the interaction is the backend's
+  live context and may write like any use case.
 - **Two reads of one map.** The map keeps every fact flat and whole — each Command's shape, each
   route, each generated operation. The view regroups the same facts around the domain: each
   entity with its fields and the docstring under each, its rules and the events it records;
@@ -317,6 +318,7 @@ pages alike:
 | `within` | `only_inside` / `row_access_only_inside` | Row access that exists inside those use cases alone — on a context's page, each such rule that names its use cases, with the entity and context it sits on, its permission and `declared_at` |
 | `as_system` | `as_system` — "past row and field access" | Reads and writes every record, on purpose |
 | generated operations | framework-generated | Operations the framework wrote: no code to review |
+| `writes` without `delegates_to_feature` | `writes_itself` | The interaction operations that save through what they hold rather than calling a Feature |
 
 Each page ends with these terms, one line each, so a reader new to the framework reads it
 without this page.
@@ -360,7 +362,7 @@ without this page.
 | `patterns` | `use_case_kinds`, `access`, `reads`, `data_rules`, `reaching_past_the_caller` (`as_system` against `within`), `interaction_writes` (`feature`, `operation`, `both`), `events` (`deliverable`, `recorded`), `integrations`: each `mechanisms` and `effective`. Use cases are counted once per handler class; access once per Command. |
 | `summary` | The map counted by category: `contexts`; `entities` (`total`, `active_record`, `with_hooks`, `with_record_rules`, `with_field_rules`, `event_logs` — counted apart from `total`); `use_cases` (`total` and `by_kind` per Command written — the operations an interaction generates aside, counted in `generated` —, `handlers_by_kind` per handler class, `untagged` — how many are tagged with no entity — and `untagged_use_cases`, which, `by_entity`: each `context.Entity` with its use cases per kind); `access`; `exposure` (with a gateway: `served`, and `internal`, the use cases no gateway serves; else `null`); `events` (`total`, `deliverable`, `handlers` per wire name, `without_handler`); `data_rules` (`record_rules`, `field_rules`, `as_system` — handlers that reach past the caller —, `within_commands`); `integrations` per kind. |
 | `complexity` | How far the composition strays from one pattern per question, to compare two versions of it: `dispersion = Σ (effective − 1)` over the questions answered at all (0 when each has one pattern), `widest` (the question that strays most), `effective` per question, `problems` (how many), and the same per context in `by_context`. Read it with `python -m sincpro_framework.entrypoints architecture app.main:billing \| jq .complexity`. |
-| `problems` | Sorted sentences: the guards' and the interactions' own checks, each group of contexts that call one another in a cycle (found in one pass, Tarjan's algorithm), deliverable events nobody publishes, interactions that write without a Feature, Active Record reads of another context's model. |
+| `problems` | Sorted sentences: the guards' and the interactions' own checks, each group of contexts that call one another in a cycle (found in one pass, Tarjan's algorithm), deliverable events nobody publishes, Active Record reads of another context's model. |
 
 ## What it does not do
 
