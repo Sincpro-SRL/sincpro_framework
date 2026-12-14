@@ -51,8 +51,13 @@ import math
 import re
 import sys
 import textwrap
+import threading
+import types
+import typing
 from collections import ChainMap, Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
+from collections.abc import Iterable as CollectionsIterable
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -61,10 +66,19 @@ from typing import Any
 from sincpro_framework import exceptions
 from sincpro_framework.auth.access_control.entrypoint.access_control import AccessControl
 from sincpro_framework.common.naming import registered_name
+from sincpro_framework.conversations.entrypoint.entity_conversation import (
+    ChangeMessage,
+    EditMessage,
+    PostMessage,
+    ReactToMessage,
+    ReceiveMessage,
+)
 from sincpro_framework.ddd.entity import Entity
+from sincpro_framework.ddd.entity.entity_collection import EntityCollection
 from sincpro_framework.ddd.events.domain_event import DomainEvent
 from sincpro_framework.ddd.events.mixins.deliverable import DeliverableEventMixin
-from sincpro_framework.ddd.reads.reads import EntityReads
+from sincpro_framework.ddd.importing.imports import EntityImports
+from sincpro_framework.ddd.reads.reads import EntityReads, named_in_type
 from sincpro_framework.ddd.repositories.active_record import ActiveRecordMixin
 from sincpro_framework.ddd.repositories.capabilities import (
     Analyzes,
@@ -82,8 +96,9 @@ from sincpro_framework.interactions import Interaction
 from sincpro_framework.interactions.entrypoint.problems import (
     find_problems as interaction_problems,
 )
-from sincpro_framework.introspection.entity_tags import entities_of, role_of
+from sincpro_framework.introspection.entity_tags import Role, entities_of, role_of
 from sincpro_framework.introspection.inspector import response_of
+from sincpro_framework.sincpro_abstractions import DataTransferObject
 from sincpro_framework.tenancy.entrypoint.tenancy import Tenancy
 from sincpro_framework.use_bus import UseFramework
 
@@ -172,16 +187,20 @@ class SourceFacts:
     models: a read when the method is Active Record's own or a classmethod of the model
     (`Invoice.overdue()` as much as `Invoice.fetch_all()`), never a staticmethod that only
     builds a criteria."""
-    saved_through: set[str] = field(default_factory=set)
+    saved_through: set[str | type] = field(default_factory=set)
     """The class each record a repository writes was made from (`repository.save(invoice)`,
-    `invoice = Invoice(…)`) — resolved later against the models."""
-    calls: dict[str, set[str]] = field(default_factory=dict)
+    `invoice = Invoice(…)`, `repository.save(pago.cuotas)`) — a name resolved later against
+    the models, or the class itself when the annotations said it."""
+    read_models: set[type] = field(default_factory=set)
+    """The entities read without naming them: through a relation (`pago.cuotas`) or a helper
+    of another class whose annotation answers them (`seleccion.pendientes() -> tuple[Cuota]`)."""
+    calls: dict[str, set[str | type]] = field(default_factory=dict)
     """By `self.<name>`, the class of each message built in a call to it —
     `self.payments(QueryPaidAmount(…))` → `{"payments": {"QueryPaidAmount"}}`."""
     writes_through: Counter[str] = field(default_factory=Counter)
     """Calls to `save`, `remove` or `archive` on a `self.<name>` — or on the unit of work it
     opened —, by that name: a write when the name is a repository."""
-    writes_on: Counter[str] = field(default_factory=Counter)
+    writes_on: Counter[str | type] = field(default_factory=Counter)
     """Calls to `save`, `remove` or `archive` on a class name, or on a local made from one
     (`record = Model.get(…)`, `record = Model(…)`, `for record in Model.fetch_all()`), by that
     class name: a write when the name is an Active Record model."""
@@ -189,6 +208,14 @@ class SourceFacts:
     """Calls to `as_system(…)`."""
     records: list[type[DomainEvent]] = field(default_factory=list)
     """The domain events built inside a `record(…)` call, resolved in the class's module."""
+    emits_through: list[type[DomainEvent]] = field(default_factory=list)
+    written_with: set[tuple[str | type, str]] = field(default_factory=set)
+    """Each thing written with the way it is written — `(Invoice, "save")`,
+    `("receipt", "remove")` —: which event an entity that tracks its changes records for it."""
+    recorded_on: dict[type, list[type[DomainEvent]]] = field(default_factory=dict)
+    """The events recorded on an entity the scope holds (`cobro.record(QrCambiado(…))`), by
+    that entity — its own too, though its class never says so."""
+    """The domain events the entity methods it calls record (`cuota.marcar_pagada(…)`)."""
     readable: bool = True
     """Whether the source could be read: `False` means the facts are unknown, not empty."""
     location: str | None = None
@@ -200,39 +227,84 @@ class SourceFacts:
     that defines a helper it reaches: their modules are where the names it uses resolve."""
 
     def _read_scope(
-        self, scope: ast.AST, returns: Mapping[str, str | None], names: Mapping[str, Any]
+        self,
+        scope: ast.AST,
+        returns: Mapping[str, str | type | None],
+        names: Mapping[str, Any],
+        function: Any = None,
+        self_type: type | None = None,
+        state: type | None = None,
     ) -> None:
         """Add what one method — or the class, when it has none — says: its locals and the
         unit-of-work aliases it opens are its own, so another method's `record` or
-        `repository` never stands for it."""
+        `repository` never stands for it.
+
+        1. What each local is: the class it is made from by name (`Model(…)`, `Model.get(…)`),
+           and the class the annotations say it holds — of the method's parameters, of a
+           relation (`pago.cuotas`), of a helper's return —, read until nothing changes.
+        2. Each `self.<name>`; each write — through a repository, or on a record —, with what
+           it saves; each read through a repository, a model, a relation or a helper.
+        3. Each message sent: built in the call, answered by a method of the Command's own
+           (`self.feature_bus(self.state.generacion(…))`), or a Command handed the bus
+           (`CommandList(…).pages(self.colegiados)`).
+        4. Each event recorded — by name, or by a local bound to one (`hecho = A if x else B`)
+           —, and each an entity's method records when the scope calls it
+           (`cuota.marcar_pagada(…)`).
+        Final: the facts added to this one.
+        """
         walked = list(ast.walk(scope))
         aliases: dict[str, str] = {}
-        made_from: dict[str, str] = {}
-        for node in walked:
-            made = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
-            made = node.iter if isinstance(node, ast.For) else made
-            targets = (
-                node.targets
-                if isinstance(node, ast.Assign)
-                else [node.target] if isinstance(node, (ast.AnnAssign, ast.For)) else []
-            )
-            origin = _made_from(made, returns) if made is not None else None
-            if origin is not None:
+        made_from: dict[str, str | type] = {}
+        known: dict[str, type] = {} if self_type is None else {"self": self_type}
+        if state is not None:
+            known["self.state"] = state
+        for name, hinted in _hints(function).items():
+            if name != "return" and (found := _element(hinted)) is not None:
+                known[name] = found
+        for _ in range(3):  # a local made from another read later in the walk
+            for node in walked:
+                made = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+                made = node.iter if isinstance(node, ast.For) else made
+                targets = (
+                    node.targets
+                    if isinstance(node, ast.Assign)
+                    else [node.target] if isinstance(node, (ast.AnnAssign, ast.For)) else []
+                )
+                origin = _made_from(made, returns) if made is not None else None
+                if isinstance(origin, str) and not isinstance(names.get(origin), type):
+                    origin = (
+                        None  # `pendientes.filtered(…)` is made from no class of that name
+                    )
+                held = _type_of(made, known, names)
+                for target in targets:
+                    if isinstance(target, ast.Tuple):
+                        for name, one in zip(target.elts, _unpacked(made, known, names)):
+                            if isinstance(name, ast.Name) and one is not None:
+                                known[name.id] = one
+                if held is None and isinstance(origin, type):
+                    held = origin
+                elif held is None and isinstance(origin, str):
+                    named = names.get(origin)
+                    held = named if isinstance(named, type) else None
                 for target in targets:
                     if isinstance(target, ast.Name):
-                        made_from[target.id] = origin
-            if isinstance(node, ast.With):
-                for item in node.items:
-                    opened = item.context_expr
-                    if (
-                        isinstance(opened, ast.Call)
-                        and isinstance(opened.func, ast.Attribute)
-                        and _held_by_self(opened.func.value) is not None
-                        and isinstance(item.optional_vars, ast.Name)
-                    ):
-                        aliases[item.optional_vars.id] = (
-                            _held_by_self(opened.func.value) or ""
-                        )
+                        if origin is not None:
+                            made_from[target.id] = origin
+                        if held is not None:
+                            known[target.id] = held
+                if isinstance(node, ast.With):
+                    for item in node.items:
+                        opened = item.context_expr
+                        if (
+                            isinstance(opened, ast.Call)
+                            and isinstance(opened.func, ast.Attribute)
+                            and _held_by_self(opened.func.value) is not None
+                            and isinstance(item.optional_vars, ast.Name)
+                        ):
+                            aliases[item.optional_vars.id] = (
+                                _held_by_self(opened.func.value) or ""
+                            )
+        events = _event_aliases(scope, names)
         for node in walked:
             if (
                 isinstance(node, ast.Attribute)
@@ -240,10 +312,26 @@ class SourceFacts:
                 and node.value.id == "self"
             ):
                 self.attributes.add(node.attr)
+            if isinstance(node, ast.Attribute) and _held_by_self(node) is None:
+                holder = _type_of(node.value, known, names)
+                related = _element(_hints(holder).get(node.attr)) if holder else None
+                if (
+                    holder is not None
+                    and issubclass(holder, Entity)
+                    and related is not None
+                    and issubclass(related, Entity)
+                ):
+                    self.read_models.add(related)
             if not isinstance(node, ast.Call):
                 continue
             called = node.func
             if isinstance(called, ast.Attribute):
+                receiver_type = _type_of(called.value, known, names) or (
+                    names.get(called.value.id)
+                    if isinstance(called.value, ast.Name)
+                    and isinstance(names.get(called.value.id), type)
+                    else None
+                )
                 if called.attr in WRITES:
                     receiver = called.value
                     through = _held_by_self(receiver)
@@ -251,20 +339,43 @@ class SourceFacts:
                         through = aliases.get(receiver.id)
                     if through is not None:
                         self.writes_through[through] += 1
-                        for argument in node.args[:1]:
+                        given = node.args[:1] or [
+                            one.value for one in node.keywords if one.arg == "record"
+                        ]
+                        for argument in given:
                             saved = (
                                 argument.elts
                                 if isinstance(argument, (ast.List, ast.Tuple, ast.Set))
                                 else [argument]
                             )
                             for one in saved:
-                                if isinstance(one, ast.Name) and one.id in made_from:
-                                    self.saved_through.add(made_from[one.id])
-                                made = _made_from(one, returns)
-                                if isinstance(one, ast.Call) and made is not None:
-                                    self.saved_through.add(made)
+                                target = _saved_as(one, made_from, returns, known, names)
+                                if target is not None:
+                                    self.saved_through.add(target)
+                                    self.written_with.add((target, called.attr))
                     elif isinstance(receiver, ast.Name):
-                        self.writes_on[made_from.get(receiver.id, receiver.id)] += 1
+                        target = (
+                            made_from.get(receiver.id)
+                            or known.get(receiver.id)
+                            or receiver.id
+                        )
+                        self.writes_on[target] += 1
+                        self.written_with.add((target, called.attr))
+                elif receiver_type is not None and _projects(receiver_type):
+                    for event in _method_emits(receiver_type, called.attr):
+                        if event not in self.emits_through:
+                            self.emits_through.append(event)
+                    answered = _returned(receiver_type, called.attr)
+                    on_the_class = isinstance(called.value, ast.Name) and isinstance(
+                        names.get(called.value.id), type
+                    )  # `Model.build(…)` answers a record it makes, or one Active Record reads
+                    if (
+                        _held_by_self(called.value) is None
+                        and not on_the_class
+                        and answered is not None
+                        and issubclass(answered, Entity)
+                    ):
+                        self.read_models.add(answered)
                 if called.attr not in WRITES and isinstance(called.value, ast.Name):
                     self.model_calls.add((called.value.id, called.attr))
                 if called.attr in REPOSITORY_READS:
@@ -273,6 +384,19 @@ class SourceFacts:
                         held = aliases.get(called.value.id)
                     if held is not None:
                         self.read_through.add(held)
+                handed = (
+                    _class_called(called.value)
+                    if isinstance(called.value, ast.Call)
+                    else None
+                )
+                handed_type = names.get(handed) if handed else None
+                if isinstance(handed_type, type) and issubclass(
+                    handed_type, DataTransferObject
+                ):
+                    for argument in [*node.args, *(one.value for one in node.keywords)]:
+                        bus = _held_by_self(argument)
+                        if bus is not None:
+                            self.calls.setdefault(bus, set()).add(handed or "")
             target = _held_by_self(called) or (
                 _held_by_self(called.value)
                 if isinstance(called, ast.Attribute) and called.attr == "execute"
@@ -284,18 +408,32 @@ class SourceFacts:
                     if built is not None and isinstance(argument, ast.Call):
                         if isinstance(argument.func, ast.Name):
                             self.calls.setdefault(target, set()).add(built)
+                            continue
+                    typed = _type_of(argument, known, names)
+                    if typed is not None and issubclass(typed, DataTransferObject):
+                        self.calls.setdefault(target, set()).add(typed)
             if _called_name(called) == "as_system":
                 self.as_system += 1
             if _called_name(called) == "record":
+                holder = (
+                    _type_of(called.value, known, names)
+                    if isinstance(called, ast.Attribute)
+                    else None
+                )
                 for argument in node.args:
                     if isinstance(argument, ast.Call) and isinstance(argument.func, ast.Name):
-                        event = names.get(argument.func.id)
-                        if (
-                            isinstance(event, type)
-                            and issubclass(event, DomainEvent)
-                            and event not in self.records
-                        ):
-                            self.records.append(event)
+                        named = names.get(argument.func.id)
+                        for event in (
+                            [named] if isinstance(named, type) else []
+                        ) + events.get(argument.func.id, []):
+                            if not issubclass(event, DomainEvent):
+                                continue
+                            if event not in self.records:
+                                self.records.append(event)
+                            if holder is not None and issubclass(holder, Entity):
+                                on = self.recorded_on.setdefault(holder, [])
+                                if event not in on:
+                                    on.append(event)
 
     @classmethod
     def of(cls, owner: type, member: str | None = None) -> "SourceFacts":
@@ -324,9 +462,19 @@ class SourceFacts:
                 return cls(readable=False, purpose=purpose, read_from=(owner,))
             own = _methods(tree)
             facts = cls(location=_location(owner), purpose=purpose, read_from=(owner,))
-            returns = {name: _annotated_class(one.returns) for name, one in own.items()}
+            returns = {name: _return_class(owner, one) for name, one in own.items()}
             for scope in [*own.values()] or [tree]:
-                facts._read_scope(scope, returns, _module_names([owner]))
+                facts._read_scope(
+                    scope,
+                    returns,
+                    _module_names([owner]),
+                    (
+                        inspect.getattr_static(owner, scope.name, None)
+                        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        else None
+                    ),
+                    owner if issubclass(owner, Entity) else None,
+                )
             return facts
         definer = next((base for base in owner.__mro__ if member in vars(base)), owner)
         purpose = _purpose_of(definer, member)
@@ -340,12 +488,20 @@ class SourceFacts:
             read_from=tuple(dict.fromkeys(one[0] for one in reached)),
         )
         returns = {
-            name: _annotated_class(found[2].returns)
+            name: _return_class(found[0], found[2])
             for name in {one[1] for one in reached}
             if (found := _dispatched(owner, name)) is not None
         }
-        for scope_class, _, method in reached:
-            facts._read_scope(method, returns, _module_names([scope_class]))
+        declaration = getattr(owner, "declaration", None)
+        state = getattr(declaration, "state", None)
+        for scope_class, name, method in reached:
+            facts._read_scope(
+                method,
+                returns,
+                _module_names([scope_class]),
+                inspect.getattr_static(scope_class, name, None),
+                state=state if isinstance(state, type) else None,
+            )
         return facts
 
 
@@ -590,7 +746,18 @@ def _annotated_class(annotation: ast.expr | None) -> str | None:
     return None
 
 
-def _made_from(made: ast.expr, returns: Mapping[str, str | None]) -> str | None:
+def _return_class(
+    definer: type, method: ast.FunctionDef | ast.AsyncFunctionDef
+) -> str | type | None:
+    """The class a helper is annotated to return, resolved in the module of the class that
+    defines it — a subclass's override answers its own module's class —; the bare name when
+    that module does not hold it."""
+    name = _annotated_class(method.returns)
+    found = _module_names([definer]).get(name) if name is not None else None
+    return found if isinstance(found, type) else name
+
+
+def _made_from(made: ast.expr, returns: Mapping[str, str | type | None]) -> str | type | None:
     """The class a local is made from: `Model(…)`, `Model.get(…)`, a read that names the class
     (`repository.get(Model, …)`), or a method of the class annotated to return it."""
     if isinstance(made, ast.Call) and isinstance(made.func, ast.Attribute):
@@ -602,6 +769,281 @@ def _made_from(made: ast.expr, returns: Mapping[str, str | None]) -> str | None:
         if helper is not None:
             return returns.get(helper)
     return _class_called(made)
+
+
+def _hints(owner: Any) -> dict[str, Any]:
+    """The resolved annotations of a class — its bases' too — or of a function or a method,
+    each on its own: one name the module only imports for a type checker leaves the others
+    resolved; `{}` for anything else."""
+    function = getattr(owner, "__func__", owner)
+    fields_of_model = {
+        name: one.annotation
+        for name, one in (getattr(function, "model_fields", None) or {}).items()
+    }  # a generic model's fields, each as its subclass resolved it (`message: MensajeDelPago`)
+    try:
+        return {**typing.get_type_hints(function), **fields_of_model}
+    except Exception:  # noqa: BLE001 — resolved one by one below
+        pass
+    layers = (
+        [one for one in reversed(function.__mro__) if one is not object]
+        if isinstance(function, type)
+        else [function]
+    )
+    found: dict[str, Any] = {}
+    for layer in layers:
+        module = sys.modules.get(getattr(layer, "__module__", ""), None)
+        scope = dict(vars(module)) if module is not None else {}
+        if isinstance(layer, type):
+            scope.update(vars(layer))
+        for name, annotation in (getattr(layer, "__annotations__", None) or {}).items():
+            if isinstance(annotation, str):
+                try:
+                    annotation = eval(
+                        annotation, scope
+                    )  # noqa: S307 — an annotation, as typing does
+                except Exception:  # noqa: BLE001 — this one says nothing
+                    continue
+            found[name] = annotation
+    return {**found, **fields_of_model}
+
+
+def _element(annotation: Any) -> type | None:
+    """The class an annotation holds, a collection's element when it is one: `Cuota`,
+    `Cuota | None`, `list[Cuota]`, `tuple[Cuota, ...]`, `EntityCollection[Cuota]` → `Cuota`;
+    `EntityKey[Cuota]`, `str`, `None` → `None`."""
+    origin = typing.get_origin(annotation)
+    if origin in (typing.Union, types.UnionType, typing.Annotated):
+        found = [
+            _element(one) for one in typing.get_args(annotation) if one is not type(None)
+        ]
+        return next((one for one in found if one is not None), None)
+    if origin is not None:
+        arguments = typing.get_args(annotation)
+        iterable = isinstance(origin, type) and issubclass(origin, (CollectionsIterable,))
+        if (iterable or origin is EntityCollection) and arguments:
+            return _element(arguments[0])
+        return None
+    if isinstance(annotation, type) and annotation.__module__ != "builtins":
+        return annotation
+    return None
+
+
+def _returned(owner: type, member: str) -> type | None:
+    """The class `owner.member(…)` answers, as its return annotation says."""
+    found = inspect.getattr_static(owner, member, None)
+    answer = _hints(found).get("return") if found is not None else None
+    return owner if answer is typing.Self else _element(answer)
+
+
+def _type_of(
+    expression: ast.expr | None, known: Mapping[str, type], names: Mapping[str, Any]
+) -> type | None:
+    """The class a value holds — or holds many of —, as far as the source and the annotations
+    say, never running anything:
+
+        Cuota(…), Cuota.get(…), repository.get(Cuota, …)     ->  Cuota
+        pago.cuotas         (cuotas: EntityCollection[Cuota])  ->  Cuota
+        seleccion.pendientes()       (-> tuple[Cuota, ...])    ->  Cuota
+        cuotas.filtered(…), cuotas[0], [c for c in cuotas]     ->  Cuota
+        A if ok else B                                         ->  A
+    """
+    if expression is None:
+        return None
+    if isinstance(expression, ast.Name):
+        return known.get(expression.id)
+    if isinstance(expression, ast.IfExp):
+        return _type_of(expression.body, known, names) or _type_of(
+            expression.orelse, known, names
+        )
+    if isinstance(expression, ast.Subscript):
+        return _type_of(expression.value, known, names)
+    if isinstance(expression, (ast.List, ast.Tuple, ast.Set)):
+        return next(
+            (
+                found
+                for one in expression.elts
+                if (found := _type_of(one, known, names)) is not None
+            ),
+            None,
+        )
+    if isinstance(expression, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+        inner = dict(known)
+        for generator in expression.generators:
+            if isinstance(generator.target, ast.Name):
+                found = _type_of(generator.iter, inner, names)
+                if found is not None:
+                    inner[generator.target.id] = found
+        return _type_of(expression.elt, inner, names)
+    if isinstance(expression, ast.Attribute):
+        if _held_by_self(expression) is not None and "self" not in known:
+            return known.get(f"self.{expression.attr}")
+        holder = _type_of(expression.value, known, names)
+        return _element(_hints(holder).get(expression.attr)) if holder is not None else None
+    if not isinstance(expression, ast.Call):
+        return None
+    called = expression.func
+    if isinstance(called, ast.Name):
+        named = names.get(called.id)
+        if isinstance(named, type):
+            return named
+        return _element(_hints(named).get("return")) if callable(named) else None
+    if not isinstance(called, ast.Attribute):
+        return None
+    if called.attr in REPOSITORY_READS and expression.args:
+        first = expression.args[0]
+        if isinstance(first, ast.Name) and isinstance(names.get(first.id), type):
+            return names[first.id]
+    if isinstance(called.value, ast.Name) and isinstance(names.get(called.value.id), type):
+        model = names[called.value.id]
+        return _returned(model, called.attr) or model
+    holder = _type_of(called.value, known, names)
+    if holder is None:
+        return None
+    if hasattr(holder, called.attr):
+        return _returned(holder, called.attr)
+    # a collection of `holder` filtered, sorted or sliced keeps its element
+    return holder if hasattr(EntityCollection, called.attr) else None
+
+
+def _saved_as(
+    saved: ast.expr,
+    made_from: Mapping[str, str | type],
+    returns: Mapping[str, str | type | None],
+    known: Mapping[str, type],
+    names: Mapping[str, Any],
+) -> str | type | None:
+    """What a record handed to a write is: the class a local was made from by name, the class
+    a call builds, the class the annotations say it holds — else a name resolved later against
+    the models (`None` when nothing names it)."""
+    if isinstance(saved, ast.Name) and saved.id in made_from:
+        return made_from[saved.id]
+    made = _made_from(saved, returns) if isinstance(saved, ast.Call) else None
+    if isinstance(made, type) or (made is not None and isinstance(names.get(made), type)):
+        return made
+    return _type_of(saved, known, names) or made
+
+
+def _unpacked(
+    expression: ast.expr | None, known: Mapping[str, type], names: Mapping[str, Any]
+) -> list[type | None]:
+    """The class at each position of a tuple a call answers —
+    `pendientes, omitidas = seleccion.leer()` with `-> tuple[EntityCollection[Cuota], int]`
+    gives `[Cuota, None]`; `[]` when nothing says."""
+    if not (isinstance(expression, ast.Call) and isinstance(expression.func, ast.Attribute)):
+        return []
+    holder = _type_of(expression.func.value, known, names)
+    if holder is None and isinstance(expression.func.value, ast.Name):
+        named = names.get(expression.func.value.id)
+        holder = named if isinstance(named, type) else None
+    method = (
+        inspect.getattr_static(holder, expression.func.attr, None)
+        if holder is not None
+        else None
+    )
+    answer = _hints(method).get("return") if method is not None else None
+    arguments = typing.get_args(answer) if typing.get_origin(answer) is tuple else ()
+    if not arguments or Ellipsis in arguments:
+        return []
+    return [_element(one) for one in arguments]
+
+
+def _event_aliases(scope: ast.AST, names: Mapping[str, Any]) -> dict[str, list[type]]:
+    """Locals bound to an event class — `hecho = PagoEnviado if online else PagoCobrado` —
+    with every class they may hold."""
+    found: dict[str, list[type]] = {}
+    for node in ast.walk(scope):
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
+            continue
+        target = node.targets[0]
+        options = (
+            [node.value.body, node.value.orelse]
+            if isinstance(node.value, ast.IfExp)
+            else [node.value]
+        )
+        events = [
+            names[one.id]
+            for one in options
+            if isinstance(one, ast.Name)
+            and isinstance(names.get(one.id), type)
+            and issubclass(names[one.id], DomainEvent)
+        ]
+        if isinstance(target, ast.Name) and events:
+            found[target.id] = events
+    return found
+
+
+def _declared_events(entity: type) -> list[type[DomainEvent]]:
+    """The events an entity names as a class attribute for the framework to record — on each
+    save that changes it (`change_event = TarifaCorregida`), on each change to a message
+    (`event_class = EventoDeMensaje`) —; the project's own, never the framework's defaults.
+    """
+    found: list[type[DomainEvent]] = []
+    for name in sorted(dir(entity)):
+        definer = next((base for base in entity.__mro__ if name in vars(base)), None)
+        if definer is None or definer.__module__.startswith("sincpro_framework"):
+            continue
+        value = vars(definer)[name]
+        if (
+            isinstance(value, type)
+            and issubclass(value, DomainEvent)
+            and not value.__module__.startswith("sincpro_framework")
+            and value not in found
+        ):
+            found.append(value)
+    return found
+
+
+_FOLLOWED: dict[tuple[type, str], tuple[type[DomainEvent], ...]] = {}
+"""The events each entity method was found to record, read once per process — only a whole
+reading is kept, never one a cycle cut short."""
+
+_FOLLOWING = threading.local()
+"""The methods being read on this thread, outermost first: one met again is a cycle."""
+
+
+def _projects(cls: type) -> bool:
+    """Whether a class is the project's own — neither the framework's nor a library's."""
+    module = cls.__module__.split(".")[0]
+    return module not in {"sincpro_framework", "builtins", "typing", "pydantic"} and (
+        module not in sys.stdlib_module_names
+    )
+
+
+def _method_emits(entity: type, member: str) -> tuple[type[DomainEvent], ...]:
+    """The events `entity.member(…)` records — itself, or through the methods it calls on
+    itself (`self._liberar()`), on the entities it holds (`for cuota in self.cuotas:
+    cuota.marcar_pagada()`) and on the classes it builds (`Cuota.generar_para_el_mes(…)`); none
+    for a method of the framework or one without source. `entity` is any class of the project —
+    an entity, or a domain object that makes them (`GeneracionDeCuotas.cuotas()`).
+
+        _method_emits(Cuota, "marcar_pagada")    ->  (CuotaPagada,)
+    """
+    key = (entity, member)
+    if key in _FOLLOWED:
+        return _FOLLOWED[key]
+    following: list[tuple[type, str]] = getattr(_FOLLOWING, "stack", None) or []
+    if key in following:
+        return ()  # a cycle: the outermost reading adds what this one would
+    found = _dispatched(entity, member)
+    if found is None:
+        return ()
+    definer, _, method = found
+    facts = SourceFacts()
+    _FOLLOWING.stack = [*following, key]
+    try:
+        facts._read_scope(
+            method,
+            {},
+            _module_names([definer]),
+            inspect.getattr_static(definer, member, None),
+            entity,
+        )
+    finally:
+        _FOLLOWING.stack = following
+    emitted = tuple(dict.fromkeys([*facts.records, *facts.emits_through]))
+    if not following:
+        _FOLLOWED[key] = emitted
+    return emitted
 
 
 def _dotted(cls: type) -> str:
@@ -716,6 +1158,78 @@ def _models_by_context(buses: Iterable[UseFramework]) -> dict[type, str]:
     return models
 
 
+def _routed_classes(node: ast.AST, module: Mapping[str, Any]) -> list[type]:
+    """The classes a branch of an `execute` routes: a `case Get():` of a `match dto:`, or an
+    `if isinstance(dto, ImportOptions):` — one class or a tuple of them."""
+    named: list[ast.expr] = []
+    if isinstance(node, ast.match_case) and isinstance(node.pattern, ast.MatchClass):
+        named = [node.pattern.cls]
+    elif (
+        isinstance(node, ast.If)
+        and isinstance(node.test, ast.Call)
+        and isinstance(node.test.func, ast.Name)
+        and node.test.func.id == "isinstance"
+        and len(node.test.args) == 2
+    ):
+        second = node.test.args[1]
+        named = list(second.elts) if isinstance(second, ast.Tuple) else [second]
+    found = [module.get(one.id) for one in named if isinstance(one, ast.Name)]
+    return [one for one in found if isinstance(one, type)]
+
+
+def _operation_members(handler: type, dto: type) -> list[str] | None:
+    """The member `dto` is routed to by the first `execute` of `handler`'s classes whose
+    `match dto:` has a case for it, and every member that member calls on `self`, at any
+    depth, through the framework's methods too; `None` when the handler routes by its own
+    `execute`, or no `execute` routes `dto`.
+
+        _operation_members(ConversacionPago, CommandEscribirPago)
+            ->  ["post_message", …, "actor_display", …]
+    """
+    if "execute" in vars(handler):
+        return None
+    entry: str | None = None
+    for base in handler.__mro__:
+        tree = _class_tree(base) if "execute" in vars(base) else None
+        method = _methods(tree).get("execute") if tree is not None else None
+        if method is None:
+            continue
+        module = _module_names([base])
+        for node in ast.walk(method):
+            routed = _routed_classes(node, module)
+            if any(issubclass(dto, pattern) for pattern in routed):
+                entry = next(
+                    (
+                        one.func.attr
+                        for statement in getattr(node, "body", ())
+                        for one in ast.walk(statement)
+                        if isinstance(one, ast.Call)
+                        and isinstance(one.func, ast.Attribute)
+                        and _held_by_self(one.func) is not None
+                    ),
+                    None,
+                )
+                break
+        if entry is not None:
+            break
+    if entry is None:
+        return None
+    members = [entry]
+    for name in members:
+        definer = next((base for base in handler.__mro__ if name in vars(base)), None)
+        tree = _class_tree(definer) if definer is not None else None
+        method = _methods(tree).get(name) if tree is not None else None
+        for node in ast.walk(method) if method is not None else ():
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and _held_by_self(node.func) is not None
+                and node.func.attr not in members
+            ):
+                members.append(node.func.attr)
+    return members
+
+
 @dataclass
 class _Composition:
     """What the whole composition knows before one context is written: every model bound,
@@ -732,11 +1246,100 @@ class _Composition:
     tagged: dict[type, set[str]] = field(default_factory=dict)
     """Each entity a use case is tagged with, and the contexts whose use cases tag it."""
     facts: dict[tuple[type, str | None], SourceFacts] = field(default_factory=dict)
+    of_use_case: dict[str, SourceFacts] = field(default_factory=dict)
+    emitted: dict[str, list[type[DomainEvent]]] = field(default_factory=dict)
+    """Each use case's events by its identity: what it records, what the entity methods it
+    calls record, and what its writes record."""
+    """Each use case's facts by its identity — one operation's, not its whole class's."""
 
     def facts_of(self, owner: type, member: str | None = None) -> SourceFacts:
         if (owner, member) not in self.facts:
             self.facts[(owner, member)] = SourceFacts.of(owner, member)
         return self.facts[(owner, member)]
+
+    def operation_facts(self, handler: type, dto: type) -> SourceFacts:
+        """The facts of the one operation a framework handler of an entity runs for `dto` —
+        what its `execute` routes it to (`case PostMessage(): self.post_message(dto)`) and
+        every method of the project's that path reaches (`actor_display`) —; the whole
+        class's when the route cannot be read.
+
+        1. The member `dto` is routed to, through every `execute` of the handler's classes.
+        2. Each method of the project's reached from it, at any depth — the framework's in
+           between read only to follow the path.
+        Final: their facts, with the class's location and purpose.
+        """
+        whole = self.facts_of(handler)
+        members = _operation_members(handler, dto)
+        if members is None:
+            return whole
+        reached: list[Method] = []
+        for name in members:
+            start = _dispatched(handler, name)
+            if start is None:
+                continue
+            for one in _reached(handler, start):
+                if all((one[0], one[1]) != (other[0], other[1]) for other in reached):
+                    reached.append(one)
+        facts = SourceFacts(
+            location=whole.location,
+            purpose=whole.purpose,
+            readable=whole.readable,
+            read_from=tuple(dict.fromkeys([handler, *(one[0] for one in reached)])),
+        )
+        returns = {one[1]: _return_class(one[0], one[2]) for one in reached}
+        for definer, name, method in reached:
+            facts._read_scope(
+                method,
+                returns,
+                _module_names([definer]),
+                inspect.getattr_static(definer, name),
+            )
+        return facts
+
+    def emits_of(self, entity: type, identities: Iterable[str]) -> list[type[DomainEvent]]:
+        """The events an entity records: in its own methods, by a class attribute the
+        framework records (`change_event`), and on it by the use cases `identities` name."""
+        return list(
+            dict.fromkeys(
+                [
+                    *self.facts_of(entity).records,
+                    *_declared_events(entity),
+                    *(
+                        event
+                        for identity in identities
+                        if identity in self.of_use_case
+                        for event in self.of_use_case[identity].recorded_on.get(entity, ())
+                    ),
+                ]
+            )
+        )
+
+    def classmethod_reads(
+        self, model: type, method: str, seen: frozenset[str] = frozenset()
+    ) -> bool:
+        """Whether a classmethod of a model reads: it calls one of Active Record's reads, or
+        another classmethod of the model that does, on `cls`; one that only builds a record
+        (`Pago.crear_por_mensualidades(…)`) reads nothing. One without source reads."""
+        facts = self.facts_of(model, method)
+        if not facts.readable:
+            return True
+        for holder, called in facts.model_calls:
+            if holder not in ("cls", model.__name__) or called in seen | {method}:
+                continue
+            defined = next(
+                (vars(one)[called] for one in model.__mro__ if called in vars(one)), None
+            )
+            if called in REPOSITORY_READS or (
+                hasattr(ActiveRecordMixin, called)
+                and called not in WRITES
+                and not called.startswith("_")
+            ):
+                return True
+            if isinstance(defined, classmethod) and self.classmethod_reads(
+                model, called, seen | {method}
+            ):
+                return True
+        return False
 
     def models_read(
         self, module: Mapping[str, Any], calls: Iterable[tuple[str, str]]
@@ -753,24 +1356,30 @@ class _Composition:
             defined = next(
                 (vars(one)[method] for one in model.__mro__ if method in vars(one)), None
             )
-            if hasattr(ActiveRecordMixin, method) or isinstance(defined, classmethod):
+            if hasattr(ActiveRecordMixin, method) or (
+                isinstance(defined, classmethod) and self.classmethod_reads(model, method)
+            ):
                 found.add(model)
         return sorted(found, key=_dotted)
 
-    def entities_named(self, module: Mapping[str, Any], names: Iterable[str]) -> list[type]:
+    def entities_named(
+        self, module: Mapping[str, Any], names: Iterable[str | type]
+    ) -> list[type]:
         """The entities `names` resolve to in `module`, bound to Active Record or not — what a
         repository a use case holds saves."""
-        found = [module.get(name) for name in names]
+        found = [name if isinstance(name, type) else module.get(name) for name in names]
         return sorted(
-            (one for one in found if isinstance(one, type) and issubclass(one, Entity)),
+            {one for one in found if isinstance(one, type) and issubclass(one, Entity)},
             key=_dotted,
         )
 
-    def models_named(self, module: Mapping[str, Any], names: Iterable[str]) -> list[type]:
+    def models_named(
+        self, module: Mapping[str, Any], names: Iterable[str | type]
+    ) -> list[type]:
         """The Active Record models `names` resolve to in `module`."""
-        found = [module.get(name) for name in names]
+        found = [name if isinstance(name, type) else module.get(name) for name in names]
         return sorted(
-            (one for one in found if isinstance(one, type) and one in self.models),
+            {one for one in found if isinstance(one, type) and one in self.models},
             key=_dotted,
         )
 
@@ -813,7 +1422,7 @@ def _calls(
         if not isinstance(reached, UseFramework):
             continue
         for name in names:
-            message = module.get(name)
+            message = name if isinstance(name, type) else module.get(name)
             found.append(
                 {
                     "through": through,
@@ -821,11 +1430,117 @@ def _calls(
                     "command": (
                         registered_name(message, reached.name)
                         if isinstance(message, type)
-                        else name
+                        else str(name)
                     ),
                 }
             )
     return sorted(found, key=lambda one: (one["through"], one["command"]))
+
+
+WRITING_ROLES = {Role.EDIT, Role.DELETE, Role.ARCHIVE, Role.RESTORE, Role.PURGE}
+"""The framework operations on one entity that write it."""
+
+MESSAGE_WRITES = (PostMessage, EditMessage, ChangeMessage, ReactToMessage, ReceiveMessage)
+"""The conversation operations that write a message."""
+
+
+ON_WRITE = {
+    "save": ("change_event", "event_class"),
+    "remove": ("delete_event", "event_class"),
+    "archive": ("archive_event",),
+    "restore": ("restore_event",),
+}
+"""The class attribute naming the event an entity records for each way it is written: a save
+that changes it, a removal, an archive, a restore; a message's `event_class` on any change."""
+
+
+def _events_on_write(entity: type, verbs: Iterable[str]) -> list[type[DomainEvent]]:
+    """The events `entity` names for the framework to record (`_declared_events`) that the
+    ways it is written (`verbs`) record."""
+    declared = _declared_events(entity)
+    return list(
+        dict.fromkeys(
+            event
+            for verb in verbs
+            for attribute in ON_WRITE.get(verb, ())
+            if (event := getattr(entity, attribute, None)) in declared
+        )
+    )
+
+
+def _operated(handler: type, dto: type) -> type | None:
+    """The entity a framework operation loads and saves — the one its DTO's type names
+    (`Edit[Invoice, …]`), else the one its handler is written for (`EntityImports[Invoice]`) —,
+    never the tags that only say what the use case concerns."""
+    named = named_in_type(dto)
+    if named is not None and isinstance(named[0], type) and issubclass(named[0], Entity):
+        return named[0]
+    for cls in handler.__mro__:
+        for base in getattr(cls, "__orig_bases__", ()):
+            origin, arguments = typing.get_origin(base), typing.get_args(base)
+            if (
+                isinstance(origin, type)
+                and issubclass(origin, EntityReads)
+                and arguments
+                and isinstance(arguments[0], type)
+                and issubclass(arguments[0], Entity)
+            ):
+                return arguments[0]
+    return None
+
+
+def _framework_reads(handler: type, dto: type) -> list[type]:
+    """What a framework operation on an entity reads with no line of the project saying so:
+    the entity a get, a list, a search, its history, an export, a preview or an edit names;
+    the record a conversation is about.
+
+        _framework_reads(Cuotas, QueryObtenerCuota)              ->  [Cuota]
+        _framework_reads(Conversacion, CommandEscribirPago)      ->  [Pago]
+    """
+    if not issubclass(handler, EntityReads):
+        return []
+    conversation = any(
+        base.__module__.startswith("sincpro_framework.conversations") for base in dto.__mro__
+    )
+    if role_of(dto) is Role.COMMAND and not conversation:
+        return []
+    operated = _operated(handler, dto)
+    return [] if operated is None else [operated]
+
+
+def _framework_writes(handler: type, dto: type) -> list[type]:
+    """What a framework operation writes with no line of the project saying so: the entity an
+    edit, a delete, an archive, a restore, a purge or an import names; the message a
+    conversation's post, edit, change, reaction or receipt writes (the answer's `message`).
+
+        _framework_writes(EditarCobro, CommandEditarCobro)    ->  [CobroPorSeccion]
+        _framework_writes(Conversacion, CommandEscribirPago)  ->  [MensajeDelPago]
+    """
+    if not issubclass(handler, EntityReads):
+        return []
+    if issubclass(dto, MESSAGE_WRITES):
+        message = _element(_hints(response_of(handler, dto)).get("message"))
+        return [message] if message is not None and issubclass(message, Entity) else []
+    if role_of(dto) in WRITING_ROLES or (
+        issubclass(handler, EntityImports) and role_of(dto) is Role.COMMAND
+    ):
+        operated = _operated(handler, dto)
+        return [] if operated is None else [operated]
+    return []
+
+
+def _framework_verbs(handler: type, dto: type) -> set[str]:
+    """How a framework operation writes its entity: an edit or a message saves it, a delete or
+    a purge removes it, an archive archives it, a restore restores it."""
+    if not _framework_writes(handler, dto):
+        return set()
+    verbs: dict[StrEnum, set[str]] = {
+        Role.DELETE: {"remove"},
+        Role.PURGE: {"remove"},
+        Role.ARCHIVE: {"archive"},
+        Role.RESTORE: {"restore"},
+    }
+    return verbs.get(role_of(dto), {"save"})
 
 
 def _use_cases(
@@ -857,30 +1572,76 @@ def _use_cases(
                 bus, dto, handler, step, access
             )
             continue
-        facts = composition.facts_of(handler, step.member if step is not None else None)
+        facts = (
+            composition.facts_of(handler, step.member)
+            if step is not None
+            else (
+                composition.operation_facts(handler, dto)
+                if issubclass(handler, EntityReads)
+                else composition.facts_of(handler)
+            )
+        )
+        composition.of_use_case[registered_name(dto, bus.name)] = facts
         source = _module_names(facts.read_from or (handler,))
-        models = composition.models_read(source, facts.model_calls)
-        on_records = composition.models_named(source, facts.writes_on)
-        written = sorted(
-            {*on_records, *composition.entities_named(source, facts.saved_through)},
+        by_active_record = composition.models_read(source, facts.model_calls)
+        models = sorted(
+            {
+                *by_active_record,
+                *(one for one in facts.read_models if one in composition.models),
+                *_framework_reads(handler, dto),
+            },
             key=_dotted,
         )
-        writes = sum(facts.writes_through[one] for one in repositories) + sum(
-            facts.writes_on[model.__name__] for model in on_records
+        on_records = composition.models_named(source, facts.writes_on)
+        by_framework = _framework_writes(handler, dto)
+        written = sorted(
+            {
+                *on_records,
+                *composition.entities_named(source, facts.saved_through),
+                *by_framework,
+            },
+            key=_dotted,
         )
+        writes = (
+            sum(facts.writes_through[one] for one in repositories)
+            + sum(
+                facts.writes_on[model] + facts.writes_on[model.__name__]
+                for model in on_records
+            )
+            + len(by_framework)
+        )
+        emitted = [
+            *facts.records,
+            *facts.emits_through,
+            *(
+                event
+                for model in written
+                for event in _events_on_write(
+                    model,
+                    {
+                        verb
+                        for target, verb in facts.written_with
+                        if (target if isinstance(target, type) else source.get(target))
+                        is model
+                    }
+                    | (_framework_verbs(handler, dto) if model in by_framework else set()),
+                )
+            ),
+        ]
+        composition.emitted[registered_name(dto, bus.name)] = list(dict.fromkeys(emitted))
         reads = sorted(
             ({"repository"} if facts.read_through & repositories else set())
-            | ({"active_record"} if models else set())
+            | ({"active_record"} if by_active_record else set())
         )
         entry: dict[str, Any] = {
             "kind": kind,
             "handler": _dotted(handler),
             "role": str(role_of(dto)),
-            "entities": sorted(one.__name__ for one in entities_of(handler, dto)),
+            "entities": [one.__name__ for one in entities_of(handler, dto)],
             "uses": sorted(facts.attributes & (set(dependencies) | {"feature_bus"})),
             "reads": reads,
             "models": [
-                {"context": composition.models[model], "entity": model.__name__}
+                {"context": composition.models.get(model, bus.name), "entity": model.__name__}
                 for model in models
             ],
             "writes": writes,
@@ -888,7 +1649,7 @@ def _use_cases(
                 {"context": composition.models.get(model, bus.name), "entity": model.__name__}
                 for model in written
             ],
-            "records": sorted(event.name for event in facts.records),
+            "records": sorted({event.name for event in emitted}),
             "calls": _calls(bus, source, facts),
             "command": _shape(dto),
             "response": _shape(response_of(handler, dto)),
@@ -1103,7 +1864,7 @@ def _entities(
         for name in entry.get("entities", ()):
             tagged.setdefault(name, []).append(identity)
     for dto, handler in bus.handlers().items():
-        for entity in entities_of(handler, dto):
+        for entity in [*entities_of(handler, dto), *_framework_writes(handler, dto)]:
             found.setdefault(entity.__name__, entity)
     record_rules = access.record_rules if access is not None else {}
     field_rules = access.field_rules if access is not None else {}
@@ -1150,7 +1911,7 @@ def _entities(
             "active_record": entity in composition.models,
             "hooks": sorted(hooked.get(name, ())),
             "use_cases": sorted(tagged.get(name, ())),
-            "records": [event.name for event in composition.facts_of(entity).records],
+            "records": [event.name for event in composition.emits_of(entity, use_cases)],
             **(
                 _rules(entity, record_rules, field_rules, composition)
                 if entity in ruled_here
@@ -1186,12 +1947,16 @@ def _events(
             },
         )
 
+    identities = [registered_name(dto, bus.name) for dto in bus.handlers()]
     for name, entity in classes.items():
-        for event in composition.facts_of(entity).records:
+        for event in composition.emits_of(entity, identities):
             held(event)["recorded_by"].append(name)
     for dto, handler in bus.handlers().items():
-        for event in composition.facts_of(handler).records:
-            identity = registered_name(dto, bus.name)
+        identity = registered_name(dto, bus.name)
+        emitted = composition.emitted.get(identity)
+        for event in (
+            emitted if emitted is not None else composition.facts_of(handler).records
+        ):
             if identity not in held(event)["recorded_in"]:
                 held(event)["recorded_in"].append(identity)
     for one in events.values():

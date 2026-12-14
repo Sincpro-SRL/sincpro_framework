@@ -83,7 +83,7 @@ def _home(use_case: Mapping[str, Any]) -> str:
     untagged."""
     tagged = list(use_case.get("entities") or ())
     written = _written(use_case)
-    both = [one for one in written if one in tagged]
+    both = [one for one in tagged if one in written]  # in the order the tags declare
     return (both or tagged or written or [UNTAGGED])[0]
 
 
@@ -219,16 +219,50 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
     """
     described = architecture["contexts"][context]
     use_cases: Mapping[str, Mapping[str, Any]] = described["use_cases"]
+    operations_of: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
+    for identity, one in use_cases.items():
+        if one["kind"] == "interaction":
+            operations_of.setdefault(one.get("interaction") or identity, []).append(
+                (identity, one)
+            )
+    homes = {name: _home(_representative(ops)) for name, ops in operations_of.items()}
     kinds_by_entity: dict[str, Counter[str]] = {}
-    for one in use_cases.values():
-        if not _generated(one):
-            for entity in one.get("entities") or ():
-                kinds_by_entity.setdefault(entity, Counter())[one["kind"]] += 1
+    elsewhere: dict[str, set[str]] = {}
+    counted: set[tuple[str, str]] = set()
+    for identity, one in use_cases.items():
+        if _generated(one):
+            continue
+        told = one.get("interaction") or _local(identity, context)
+        home = homes.get(told) or _home(one)  # where section 2 lists it
+        for entity in one.get("entities") or ():
+            if (entity, told) in counted:
+                continue  # an interaction is one use case, however many operations it has
+            counted.add((entity, told))
+            kinds_by_entity.setdefault(entity, Counter())[one["kind"]] += 1
+            if home != entity:
+                elsewhere.setdefault(entity, set()).add(f"{told} (under {home})")
     own = {
         name: entity
         for name, entity in described["entities"].items()
         if not entity.get("foreign") and not entity.get("event_log")
     }
+    writers: dict[str, set[str]] = {}
+    for home, other in architecture["contexts"].items():
+        for identity, one in other["use_cases"].items():
+            if _generated(one):
+                continue
+            for model in one.get("writes_models") or ():
+                if model.get("context") == context:
+                    told = (
+                        one.get("interaction") or _local(identity, home)
+                        if home == context
+                        else (
+                            f"{home}.{one['interaction']}"
+                            if one.get("interaction")
+                            else identity
+                        )
+                    )  # another context's writer keeps its context's name
+                    writers.setdefault(model["entity"], set()).add(told)
     domain = {
         "entities": [
             {
@@ -244,6 +278,8 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
                 "field_access": _field_access(entity.get("field_rules") or {}),
                 "lifecycle_hooks": list(entity.get("hooks") or ()),
                 "use_cases": _counted(kinds_by_entity.get(name, Counter())),
+                "use_cases_told_elsewhere": sorted(elsewhere.get(name, ())),
+                "written_by": sorted(writers.get(name, ())),
                 "location": entity.get("location"),
             }
             for name, entity in sorted(own.items())
@@ -294,14 +330,22 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
     written = {identity: one for identity, one in use_cases.items() if not _generated(one)}
     complexity = architecture.get("complexity", {}).get("by_context", {}).get(context, {})
     problems = [one for one in architecture.get("problems", ()) if _concerns(one, context)]
-    within = sorted(
+    within = [
         {
-            _local(command, context)
-            for entity in own.values()
-            for rule in entity.get("record_rules", ())
-            for command in rule.get("within", ())
+            "entity": name,
+            "context": entity.get("context", home),  # the context that owns the entity
+            **_rule(rule, context),
+            "only_inside": [
+                _local(command, context)
+                for command in rule["within"]
+                if home == context or command in use_cases
+            ],
         }
-    )
+        for home, other in sorted(architecture["contexts"].items())
+        for name, entity in sorted(other["entities"].items())
+        for rule in entity.get("record_rules", ())
+        if any(home == context or one in use_cases for one in rule.get("within") or ())
+    ]
     exposed = [one for one in written.values() if "exposed" in one]
     return {
         "level": "context",
@@ -552,7 +596,19 @@ GLOSSARY = [
     ),
     ("event_handler", "a use case that runs when an event is emitted."),
     ("Active Record", "the entity reads and saves itself (`Pago.get(…)`, `pago.save()`)."),
-    ("Emits", "the domain events the entity or use case records when something happens."),
+    (
+        "Emits",
+        "the domain events the entity or use case may record — every branch counted (an "
+        "`if` that picks one of two events lists both), the ones its entities' methods record "
+        "included, and an entity's `change_event` wherever it is saved — an overestimate: "
+        "a first save, and a save that changes nothing tracked, record none.",
+    ),
+    (
+        "Reads / writes",
+        "the entities a use case reads or saves — through a repository, Active Record, a "
+        "relation (`pago.cuotas`), or the framework itself for a get, a list, an edit or a "
+        "conversation.",
+    ),
     (
         "Published",
         "the event leaves its context (an outbox delivers it); otherwise it stays a local log.",
@@ -569,7 +625,8 @@ GLOSSARY = [
     ("Field access", "which fields a caller reads or changes (field rules)."),
     (
         "As system",
-        "the use case reads or writes past row and field access, on purpose — count them.",
+        "the use case reads or writes past row and field access, on purpose; each one is a "
+        "place to review by hand, so fewer is safer.",
     ),
     (
         "Writes without a Feature",
@@ -583,8 +640,11 @@ GLOSSARY = [
     (
         "Dispersion",
         "how many different patterns answer the same design question (how a use case is "
-        "built, how access is checked…); lower is more uniform. «Widest» names the question "
-        "with the most variety.",
+        "built, how access is checked…): for each question, the effective number of patterns "
+        "minus one, added up — 0 when every question has one pattern; lower is more uniform. "
+        "A context's page measures its own use cases, the composition's all of them pooled, "
+        "so the two are different numbers. «The most varied question» is the one with the "
+        "most patterns.",
     ),
 ]
 """The terms a page uses, each in one line — the same words in the JSON keys."""
@@ -679,8 +739,15 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
             "- **Field access**:" + ("" if entity["field_access"] else " —"),
             *(f"  - {_field_line(one)}" for one in entity["field_access"]),
             f"- **Lifecycle hooks**: {_cell(entity['lifecycle_hooks'])}",
-            "- **Use cases**: "
-            + (_cell(entity["use_cases"]) if entity["use_cases"] else "**none**"),
+            f"- **Written by**: {_cell(entity['written_by'])}",
+            "- **Use cases tagged with it**: "
+            + (_cell(entity["use_cases"]) if entity["use_cases"] else "**none**")
+            + (
+                f" — listed under another entity in section 2: "
+                f"{', '.join(entity['use_cases_told_elsewhere'])}"
+                if entity["use_cases_told_elsewhere"]
+                else ""
+            ),
             "",
         ]
     if view["domain"]["event_logs"]:
@@ -790,7 +857,14 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
         "- Need a permission:",
         *(f"  - `{name}`: {gate}" for name, gate in access["requires_permission"].items()),
         f"- As system (past row and field access): {_cell(access['as_system'])}",
-        f"- Row access that holds only inside: {_cell(access['row_access_only_inside'])}",
+        "- Row access that holds only inside some use cases:"
+        + ("" if access["row_access_only_inside"] else " —"),
+        *(
+            f"  - on {one['entity']}"
+            + ("" if one["context"] == view["context"] else f" ({one['context']})")
+            + f": {_row_access(one)}"
+            for one in access["row_access_only_inside"]
+        ),
     ]
     if view["surface"] is not None:
         lines += [
