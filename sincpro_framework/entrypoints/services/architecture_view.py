@@ -175,8 +175,7 @@ def _interaction(
             "calls": [_local(call["command"], context) for call in one.get("calls") or ()],
             "emits": [_event(event) for event in one.get("records") or ()],
             "as_system": bool(one.get("as_system")),
-            "writes_without_feature": bool(one.get("writes"))
-            and not one.get("delegates_to_feature"),
+            "writes_itself": bool(one.get("writes")) and not one.get("delegates_to_feature"),
             "location": one.get("location"),
         }
         for identity, one in written
@@ -194,9 +193,7 @@ def _interaction(
         "generated_access": sorted(
             {str(one.get("access")) for one in generated if one.get("access")}
         ),
-        "writes_without_feature": [
-            one["operation"] for one in told if one["writes_without_feature"]
-        ],
+        "writes_itself": [one["operation"] for one in told if one["writes_itself"]],
         "route": _route(start),
         "location": next((one.get("location") for one in generated), start.get("location")),
     }
@@ -629,9 +626,10 @@ GLOSSARY = [
         "place to review by hand, so fewer is safer.",
     ),
     (
-        "Writes without a Feature",
-        "an interaction saves business data itself instead of calling a Feature: the rule "
-        "is not reusable and is harder to test.",
+        "Writes itself",
+        "an interaction operation saves through what it holds, in its own unit of work, "
+        "instead of calling a Feature — right for a write only that process makes; a write "
+        "other use cases also make belongs in one Feature they all call.",
     ),
     (
         "Framework-generated",
@@ -789,8 +787,8 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
             if one["kind"] != "interaction":
                 continue
             flagged = (
-                f" ⚠ writes without a Feature: {', '.join(one['writes_without_feature'])}"
-                if one["writes_without_feature"]
+                f" · writes itself: {', '.join(one['writes_itself'])}"
+                if one["writes_itself"]
                 else ""
             )
             lines += [

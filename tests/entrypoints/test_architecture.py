@@ -405,10 +405,7 @@ def test_the_problems_name_what_only_the_whole_map_shows(monkeypatch):
         "tests.architecture.invoice.v1.issued is deliverable but no repository of billing "
         "publishes on commit: nobody hands it on"
     ) in problems
-    assert (
-        "billing.NoteOnInvoice writes inside its operations: the business write belongs in a "
-        "Feature it calls through self.feature_bus"
-    ) in problems
+    assert not any("NoteOnInvoice" in one for one in problems)  # writing itself is a choice
     assert (
         "billing.QueryUnpaidInvoices reads payments's Payment through Active Record: another "
         "context's records, outside its bus"
@@ -1156,9 +1153,7 @@ def test_an_interaction_is_read_per_operation_with_the_helpers_each_one_calls(mo
     assert (rejected["writes"], rejected["delegates_to_feature"]) == (0, True)
     assert rejected["purpose"] == "Approve or reject an issued invoice."  # steps say how
     problems = architecture_of([billing, payments])["problems"]
-    assert any(
-        "billing.ReviewInvoice writes inside its operations" in one for one in problems
-    )
+    assert not any("ReviewInvoice" in one for one in problems)  # it may write itself
 
 
 def test_an_operation_the_framework_generates_says_its_shapes_and_where_it_is(monkeypatch):
