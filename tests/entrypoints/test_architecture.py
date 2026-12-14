@@ -712,16 +712,16 @@ def test_the_summary_counts_the_map_by_category(monkeypatch):
     assert summary["integrations"] == {"active_record": 1, "bus": 2, "event": 1}
 
 
-def test_the_review_is_a_prompt_by_category_followed_by_the_map(monkeypatch, capsys):
+def test_the_full_review_is_a_prompt_by_category_followed_by_the_map(monkeypatch, capsys):
     billing, payments = composed(monkeypatch)
     monkeypatch.setattr(sys.modules[__name__], "COMPOSED", [billing, payments], raising=False)
 
-    review = architecture_review([billing, payments])
+    review = architecture_review([billing, payments], full=True)
     prompt, _, document = review.partition("Architecture map:\n")
 
     assert "Bounded contexts and integrations" in prompt and "Complexity" in prompt
     assert json.loads(document) == architecture_of([billing, payments])
-    assert main(["architecture", "--review", f"{__name__}:COMPOSED"]) == 0
+    assert main(["architecture", "--review", "--full", f"{__name__}:COMPOSED"]) == 0
     assert capsys.readouterr().out == review + "\n"
 
 
@@ -1034,7 +1034,16 @@ def test_a_review_can_focus_on_one_context(monkeypatch, capsys):
     assert all("payments" in (one["from"], one["to"]) for one in seen["integrations"])
     assert seen["summary"] == whole["summary"]
     assert (
-        main(["architecture", "--review", "--context", "payments", f"{__name__}:COMPOSED"])
+        main(
+            [
+                "architecture",
+                "--review",
+                "--full",
+                "--context",
+                "payments",
+                f"{__name__}:COMPOSED",
+            ]
+        )
         == 0
     )
     printed = capsys.readouterr().out
@@ -1063,3 +1072,209 @@ def test_a_model_classmethod_reads_and_a_staticmethod_that_builds_a_criteria_doe
     ]
 
     assert overdue["models"] == [{"context": "payments", "entity": "Payment"}]
+
+
+class OpenReview(InteractionCommand):
+    """``id``: the invoice's."""
+
+
+class ApproveInvoice(InteractionCommand):
+    pass
+
+
+class RejectInvoice(InteractionCommand):
+    reason: str
+
+
+def test_an_interaction_is_read_per_operation_with_the_helpers_each_one_calls(monkeypatch):
+    """Opening a review only reads; approving writes the invoice a helper fetched — known by
+    the helper's return annotation —; rejecting hands its write to a Feature. Each operation
+    says its own facts, its own docstring and where its method is."""
+    billing, payments = composed(monkeypatch)
+
+    @billing.interaction
+    class ReviewInvoice(Interaction[NoteState]):
+        """Approve or reject an issued invoice."""
+
+        def _invoice(self, id: str | None) -> Invoice:
+            found = Invoice.get(id or "")
+            assert found is not None
+            return found
+
+        @billing.interaction.operation
+        def start(self, dto: OpenReview) -> None:
+            self.state.text = self._invoice(dto.id).customer
+
+        @billing.interaction.operation
+        def approve(self, dto: ApproveInvoice) -> None:
+            """Approved: its total stands, and the payments context is asked what it owes."""
+            with self.repository.context() as repository:
+                invoice = self._invoice(dto.id)
+                repository.save(invoice)
+                self.payments(QueryPaidAmount(invoice_id=invoice.id), ResponsePaidAmount)
+
+        @billing.interaction.operation
+        def reject(self, dto: RejectInvoice) -> None:
+            """
+            1. The reason, as the customer reads it.
+            2. The rejection, through its Feature.
+            """
+            self.feature_bus(CommandRemindCustomer(invoice_id=dto.id or ""))
+
+    use_cases = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"]
+
+    opened = use_cases["billing.OpenReview"]
+    assert (opened["writes"], opened["calls"], opened["writes_models"]) == (0, [], [])
+    assert opened["models"] == [{"context": "billing", "entity": "Invoice"}]
+    assert (
+        opened["purpose"] == "Approve or reject an issued invoice."
+    )  # the DTO documents a field
+    approved = use_cases["billing.ApproveInvoice"]
+    assert approved["writes"] == 1
+    assert approved["writes_models"] == [{"context": "billing", "entity": "Invoice"}]
+    assert [one["command"] for one in approved["calls"]] == ["payments.QueryPaidAmount"]
+    assert approved["delegates_to_feature"] is False
+    assert approved["purpose"] == (
+        "Approved: its total stands, and the payments context is asked what it owes."
+    )
+    line = inspect.getsourcelines(ReviewInvoice.approve)[1]
+    assert approved["location"] == f"tests/entrypoints/test_architecture.py:{line}"
+    rejected = use_cases["billing.RejectInvoice"]
+    assert (rejected["writes"], rejected["delegates_to_feature"]) == (0, True)
+    assert rejected["purpose"] == "Approve or reject an issued invoice."  # steps say how
+    problems = architecture_of([billing, payments])["problems"]
+    assert any(
+        "billing.ReviewInvoice writes inside its operations" in one for one in problems
+    )
+
+
+def test_an_operation_the_framework_generates_says_its_shapes_and_where_it_is(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    generated = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"][
+        "billing.NoteOnInvoiceRead"
+    ]
+
+    assert generated["operation"]["generated"] is True
+    assert generated["command"]["class"] == "NoteOnInvoiceRead"
+    assert generated["response"] is not None
+    assert generated["location"].startswith("tests/entrypoints/test_architecture.py:")
+
+
+@dataclass
+class Receipt(BillingModel, Entity):
+    """A receipt printed for a paid invoice."""
+
+    number: int = 0
+    """The next of the series, never reused."""
+    printed_for: str = ""
+
+
+def test_an_entity_lists_its_fields_with_the_docstring_under_each(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    receipt = architecture_of([billing, payments])["contexts"]["billing"]["entities"][
+        "Receipt"
+    ]
+
+    assert receipt["fields"] == {
+        "number": {"type": "int", "purpose": "The next of the series, never reused."},
+        "printed_for": {"type": "str", "purpose": None},
+    }
+    assert receipt["event_log"] is False
+
+
+@dataclass(kw_only=True)
+class BillingFact(DomainEvent):
+    """Every fact of billing, in one table."""
+
+    name = "tests.architecture.billing.v1.fact"
+
+
+class QueryBillingFacts(DataTransferObject):
+    pass
+
+
+def test_an_event_table_is_told_apart_from_the_aggregates(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    @billing.feature(QueryBillingFacts)
+    @entity_tags(BillingFact)
+    class BillingFacts(Feature):
+        def execute(self, dto: QueryBillingFacts) -> None:
+            return None
+
+    architecture = architecture_of([billing, payments])
+
+    assert architecture["contexts"]["billing"]["entities"]["BillingFact"]["event_log"] is True
+    assert architecture["summary"]["entities"]["event_logs"] == 1
+
+
+def test_a_rule_on_another_context_s_entity_is_told_in_that_context_alone(monkeypatch):
+    """One guard shared by both buses: the rule on Payment is payments', and billing — whose
+    use cases are never tagged with Payment — does not list it."""
+    billing, payments = composed(monkeypatch)
+    auth = AccessControl.of(billing)
+    assert auth is not None
+    auth.on(payments)
+    auth.record_rule(Payment, granted_by=BillingPermission.SUPERVISE, name="every payment")
+
+    contexts = architecture_of([billing, payments])["contexts"]
+
+    assert "Payment" not in contexts["billing"]["entities"]
+    assert contexts["payments"]["entities"]["Payment"]["record_rules"][0]["name"] == (
+        "every payment"
+    )
+
+
+def test_the_summary_names_the_use_cases_tagged_with_no_entity(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    summary = architecture_of([billing, payments])["summary"]["use_cases"]
+
+    assert summary["untagged"] == len(summary["untagged_use_cases"])
+    assert "billing.QueryUnpaidInvoices" in summary["untagged_use_cases"]
+
+
+@dataclass
+class Stamped:
+    """Who stamped a record, for any aggregate that is stamped."""
+
+    stamped_by: str = ""
+    """The account that stamped it."""
+
+
+@dataclass
+class StampedNote(Stamped, BillingModel, Entity):
+    text: str = ""
+
+
+class CommandStampBoth(DataTransferObject):
+    text: str
+
+
+def test_a_mixin_s_fields_say_where_they_come_from_and_a_list_saved_is_written(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    @billing.feature(CommandStampBoth)
+    class StampBoth(Feature):
+        def execute(self, dto: CommandStampBoth) -> None:
+            note = StampedNote(text=dto.text)
+            receipt = Receipt(printed_for=dto.text)
+            with self.repository.context() as repository:
+                repository.save([note, receipt])
+
+    billing_map = architecture_of([billing, payments])["contexts"]["billing"]
+
+    note = billing_map["entities"]["StampedNote"]
+    assert note["mixins"] == ["Stamped"]
+    assert note["fields"]["stamped_by"] == {
+        "type": "str",
+        "purpose": "The account that stamped it.",
+        "declared_in": "Stamped",
+    }
+    assert "declared_in" not in note["fields"]["text"]
+    assert billing_map["use_cases"]["billing.CommandStampBoth"]["writes_models"] == [
+        {"context": "billing", "entity": "Receipt"},
+        {"context": "billing", "entity": "StampedNote"},
+    ]

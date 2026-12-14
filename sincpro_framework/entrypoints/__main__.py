@@ -4,6 +4,9 @@ person, a build or a CI step:
     python -m sincpro_framework.entrypoints routes app.http:api
     python -m sincpro_framework.entrypoints map app.http:everything
     python -m sincpro_framework.entrypoints architecture app.http:everything
+    python -m sincpro_framework.entrypoints architecture app.http:everything --view --format markdown
+    python -m sincpro_framework.entrypoints architecture app.http:everything --view --out docs/architecture
+    python -m sincpro_framework.entrypoints architecture app.http:everything --review --context billing
 
     python -m sincpro_framework.entrypoints export-client-contract app.http:gateways web/contracts
     python -m sincpro_framework.entrypoints export-client-contract app.http:gateways web/contracts --events
@@ -29,7 +32,11 @@ from sincpro_framework.entrypoints.services import route_table
 from sincpro_framework.entrypoints.services.architecture import (
     architecture_of,
     architecture_review,
+    architecture_views,
+    export_architecture_view,
+    focused,
 )
+from sincpro_framework.entrypoints.services.architecture_view import architecture_markdown
 from sincpro_framework.entrypoints.services.client_contract import export_client_contract
 from sincpro_framework.entrypoints.services.service_map import service_map
 
@@ -43,6 +50,26 @@ def _loaded(target: str) -> Any:
     return getattr(importlib.import_module(module), name)
 
 
+def _architecture(arguments: argparse.Namespace) -> str:
+    """What `architecture` prints: the review, the view — or the version of the view written
+    to `--out` —, or the map; what the application logs while it loads goes to stderr."""
+    with contextlib.redirect_stdout(sys.stderr):
+        targets = _loaded(arguments.targets)
+        if arguments.review:
+            return architecture_review(targets, arguments.context, arguments.full)
+        if arguments.view and arguments.out:
+            return export_architecture_view(targets, arguments.out)
+        architecture = architecture_of(targets)
+    if arguments.view:
+        pages = architecture_views(architecture, arguments.context)
+        if arguments.format == "markdown":
+            return "\n\n".join(architecture_markdown(view) for view in pages.values())
+        return json.dumps(pages, indent=2, ensure_ascii=False, default=str)
+    if arguments.context is not None:
+        architecture = focused(architecture, arguments.context)
+    return json.dumps(architecture, indent=2, sort_keys=True, ensure_ascii=False, default=str)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the command `argv` names, and say what it wrote.
 
@@ -50,8 +77,10 @@ def main(argv: list[str] | None = None) -> int:
        1.1 `map <module:targets>`: the operations and where each runs, the events heard, the
            process's listeners (`service_map`).
        1.2 `architecture <module:targets>`: the architecture map of every bus named, as JSON
-           (`architecture_of`); with `--review`, a prompt for an agent followed by the map
-           (`architecture_review`).
+           (`architecture_of`) — `focused` with `--context`. With `--view`, the map read by
+           priority (`architecture_views`), as JSON or `--format markdown`, or written to
+           `--out <dir>` (`export_architecture_view`); with `--review`, a prompt for an agent
+           followed by the view, or by the whole map with `--full` (`architecture_review`).
     2. `export-client-contract <module:gateways> <out_dir> [--events]`: each context's contract
        written — with its domain events, when asked.
     Final: one line per file written, `<context>: <path>` — the command's own output on
@@ -93,30 +122,38 @@ def main(argv: list[str] | None = None) -> int:
         "targets", help="module:name of gateways and buses, alone or in a list"
     )
     drawn.add_argument(
+        "--view",
+        action="store_true",
+        help="print the map read by priority — domain, use cases, events, integrations, "
+        "access, surface, health —: the composition, then each context",
+    )
+    drawn.add_argument(
+        "--format",
+        choices=("json", "markdown"),
+        default="json",
+        help="with --view, JSON for an agent or Markdown for a person",
+    )
+    drawn.add_argument(
+        "--out",
+        help="with --view, write index.md/.json and <context>.md/.json into this directory",
+    )
+    drawn.add_argument(
         "--review",
         action="store_true",
-        help="print a review prompt for an agent followed by the map, instead of the JSON alone",
+        help="print a review prompt for an agent followed by the view",
+    )
+    drawn.add_argument(
+        "--full",
+        action="store_true",
+        help="with --review, follow the prompt with the whole map instead of the view",
     )
     drawn.add_argument(
         "--context",
-        help="with --review, the map seen from this bounded context alone",
+        help="the map, the view or the review seen from this bounded context alone",
     )
     arguments = parser.parse_args(argv)
     if arguments.command == "architecture":
-        with contextlib.redirect_stdout(sys.stderr):
-            targets = _loaded(arguments.targets)
-            text = (
-                architecture_review(targets, arguments.context)
-                if arguments.review
-                else json.dumps(
-                    architecture_of(targets),
-                    indent=2,
-                    sort_keys=True,
-                    ensure_ascii=False,
-                    default=str,
-                )
-            )
-        print(text)
+        print(_architecture(arguments))
         return 0
     if arguments.command == "map":
         with contextlib.redirect_stdout(sys.stderr):

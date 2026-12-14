@@ -1,0 +1,206 @@
+"""The architecture map read by priority — the composition, then each context: domain, use
+cases, events, integrations, access, surface, health — as JSON for an agent and Markdown for a
+person, both from the same view.
+
+The composition is the one `test_architecture` builds: Billing issues invoices and calls
+Payments; Payments handles `InvoiceIssued` and calls Billing back.
+"""
+
+import json
+import sys
+
+import pytest
+
+from sincpro_framework.entrypoints import (
+    architecture_markdown,
+    architecture_of,
+    architecture_review,
+    architecture_view,
+    architecture_views,
+    export_architecture_view,
+)
+from sincpro_framework.entrypoints.__main__ import main
+from sincpro_framework.exceptions import ProgrammingError
+from tests.entrypoints.test_architecture import composed
+
+PRIORITY = [
+    "level",
+    "context",
+    "version",
+    "overview",
+    "domain",
+    "use_cases",
+    "events",
+    "integrations",
+    "access",
+    "surface",
+    "health",
+]
+
+
+def test_a_context_is_read_by_priority_domain_first(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    view = architecture_view(architecture_of([billing, payments]), "billing")
+
+    assert list(view) == PRIORITY
+    entities = {one["entity"]: one for one in view["domain"]["entities"]}
+    invoice = entities["Invoice"]
+    assert invoice["active_record"] is True
+    assert invoice["fields"] == {"customer": "str", "total": "int"}
+    assert invoice["records"] == ["issued", "noted"]
+    assert invoice["record_rules"][0] == "own invoices — billing.invoice.issue"
+    assert (
+        invoice["record_rules"][2]
+        == "what is owed, to list unpaid (within QueryUnpaidInvoices)"
+    )
+    assert invoice["field_rules"] == ["total"]
+    assert invoice["use_cases"] == {"feature": 1}
+    assert view["overview"]["calls"] == ["payments"]
+    assert view["overview"]["called_by"] == ["payments"]
+
+
+def test_use_cases_are_grouped_under_the_entity_they_serve_and_an_interaction_is_one(
+    monkeypatch,
+):
+    billing, payments = composed(monkeypatch)
+
+    use_cases = architecture_view(architecture_of([billing, payments]), "billing")[
+        "use_cases"
+    ]
+
+    issue = use_cases["Invoice"][0]
+    assert issue["use_case"] == "CommandIssueInvoice"
+    assert issue["writes"] == ["Invoice"]
+    assert issue["calls"] == ["payments.QueryPaidAmount"]
+    assert issue["records"] == []
+    assert list(use_cases)[-1] == "(no entity)"
+    untagged = {one["use_case"]: one for one in use_cases["(no entity)"]}
+    assert "QueryUnpaidInvoices" in untagged  # it reads, tagged with nothing
+    invoice = {one["use_case"]: one for one in use_cases["Invoice"]}
+    note = invoice["NoteOnInvoice"]  # untagged, but it writes invoices
+    assert note["kind"] == "interaction"
+    assert [one["operation"] for one in note["operations"]] == ["write"]
+    assert note["writes_without_feature"] == ["write"]
+    assert "read" in note["generated_operations"]
+    assert "NoteOnInvoiceRead" not in invoice
+
+
+def test_events_integrations_access_and_health_close_the_context(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    view = architecture_view(architecture_of([billing, payments]), "billing")
+
+    issued = next(one for one in view["events"] if one["event"] == "issued")
+    assert issued["recorded_by"] == ["Invoice"]
+    assert issued["handled_by"] == ["tests.architecture.invoice.v1.issued"]
+    assert issued["deliverable"] is True
+    outgoing = {(one["to"], one["by"]): one for one in view["integrations"]["outgoing"]}
+    assert outgoing[("payments", "bus")]["receives"] == ["payments.QueryPaidAmount"]
+    assert ("payments", "active_record") in outgoing
+    assert view["integrations"]["incoming"][0]["from"] == "payments"
+    assert view["access"]["open"] == ["QueryUnpaidInvoices", "WriteNote"]
+    assert view["access"]["within"] == ["QueryUnpaidInvoices"]
+    assert view["surface"] is None  # no gateway was mapped
+    assert view["health"]["problems"]
+    assert all("billing" in one for one in view["health"]["problems"])
+
+
+def test_the_composition_has_a_row_per_context_and_every_edge(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    view = architecture_view(architecture_of([billing, payments]))
+
+    assert view["level"] == "composition"
+    assert [one["context"] for one in view["contexts"]] == ["billing", "payments"]
+    assert "Invoice" in view["contexts"][0]["entities"]
+    assert {(one["from"], one["to"]) for one in view["integrations"]} >= {
+        ("billing", "payments"),
+        ("payments", "billing"),
+    }
+    assert view["events"]["total"] == 2
+    assert "billing.QueryUnpaidInvoices" in view["use_cases"]["untagged_use_cases"]
+    with pytest.raises(ProgrammingError, match="no context 'shipping'"):
+        architecture_view(architecture_of([billing, payments]), "shipping")
+
+
+def test_the_markdown_tells_the_same_view_in_the_same_order(monkeypatch):
+    billing, payments = composed(monkeypatch)
+    architecture = architecture_of([billing, payments])
+
+    page = architecture_markdown(architecture_view(architecture, "billing"))
+    index = architecture_markdown(architecture_view(architecture))
+
+    headings = [line for line in page.splitlines() if line.startswith("## ")]
+    assert headings == [
+        "## 1. Domain",
+        "## 2. Use cases, by the entity they serve",
+        "## 3. Events",
+        "## 4. Integrations",
+        "## 5. Access and data rules",
+        "## 7. Health",
+    ]
+    assert "### Invoice (Active Record)" in page
+    assert "- `total`: int" in page
+    assert "**NoteOnInvoice** (interaction" in page and "⚠ writes without a Feature" in page
+    assert "| **billing** | Invoice" in index
+    assert 'billing["billing"] -->|bus| payments["payments"]' in index
+
+
+def test_the_views_and_their_files_are_the_same_bytes_every_time(monkeypatch, tmp_path):
+    billing, payments = composed(monkeypatch)
+
+    version = export_architecture_view([billing, payments], tmp_path / "one")
+    again = export_architecture_view([billing, payments], tmp_path / "two")
+
+    assert version == again == architecture_of([billing, payments])["version"]
+    written = sorted(path.name for path in (tmp_path / "one").iterdir())
+    assert written == [
+        "billing.json",
+        "billing.md",
+        "index.json",
+        "index.md",
+        "payments.json",
+        "payments.md",
+    ]
+    for name in written:
+        assert (tmp_path / "one" / name).read_bytes() == (
+            tmp_path / "two" / name
+        ).read_bytes()
+    assert json.loads((tmp_path / "one" / "billing.json").read_text()) == architecture_view(
+        architecture_of([billing, payments]), "billing"
+    )
+
+
+def test_the_review_reads_the_view_and_the_whole_map_only_when_asked(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    review = architecture_review([billing, payments])
+    one = architecture_review([billing, payments], "payments")
+
+    assert review.index("1. Domain:") < review.index("# Architecture")
+    assert "# billing" in review and "# payments" in review
+    assert "# payments" in one and "# billing" not in one
+    assert "Architecture map:" not in review
+    assert "Architecture map:" in architecture_review([billing, payments], full=True)
+
+
+def test_the_command_line_prints_the_view_as_json_or_markdown_or_writes_it(
+    monkeypatch, capsys, tmp_path
+):
+    billing, payments = composed(monkeypatch)
+    module = sys.modules["tests.entrypoints.test_architecture"]
+    monkeypatch.setattr(module, "COMPOSED", [billing, payments], raising=False)
+    target = "tests.entrypoints.test_architecture:COMPOSED"
+    architecture = architecture_of([billing, payments])
+
+    assert main(["architecture", target, "--view", "--context", "billing"]) == 0
+    assert json.loads(capsys.readouterr().out) == architecture_views(architecture, "billing")
+    assert main(["architecture", target, "--view", "--format", "markdown"]) == 0
+    printed = capsys.readouterr().out
+    assert printed.startswith("# Architecture") and "# payments" in printed
+    assert main(["architecture", target, "--view", "--out", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.strip() == architecture["version"]
+    assert (tmp_path / "index.md").exists()
+    assert main(["architecture", target, "--context", "payments"]) == 0
+    assert list(json.loads(capsys.readouterr().out)["contexts"]) == ["payments"]
