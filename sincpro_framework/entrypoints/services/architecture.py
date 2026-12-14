@@ -1058,6 +1058,10 @@ def architecture_of(buses: UseFramework | Iterable[UseFramework]) -> dict[str, A
             f"two buses are named {', '.join(repeated)}: a map names each bounded context "
             "once — pass one of them"
         )
+    for bus in chosen:
+        for dependency in bus.dynamic_dep_registry.values():
+            if isinstance(dependency, IRepository) and dependency.hooks is not None:
+                dependency.hooks.in_force()  # walks the hook package: what it imports counts
     handled: dict[str, list[dict[str, str]]] = {}
     identities: dict[type, list[str]] = {}
     for bus in chosen:

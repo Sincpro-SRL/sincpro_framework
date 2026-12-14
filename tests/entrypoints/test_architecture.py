@@ -926,3 +926,28 @@ def test_the_command_line_takes_a_registry_or_any_collection_of_buses(monkeypatc
 
     assert main(["architecture", f"{__name__}:COMPOSED"]) == 0
     assert json.loads(capsys.readouterr().out) == architecture_of([billing, payments])
+
+
+def test_a_hook_package_that_imports_a_model_counts_it_on_the_first_map(
+    monkeypatch, tmp_path
+):
+    """The hook package walks before the snapshot: the model it imports is there at once, and
+    the second map is the first."""
+    package = tmp_path / "late_hooks_pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "stamps.py").write_text(
+        "from sincpro_framework.ddd import ActiveRecordMixin, Entity\n"
+        "from tests.entrypoints.test_architecture import BillingModel, Invoice\n\n\n"
+        "class Late(BillingModel, Entity):\n"
+        "    pass\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    billing, payments = composed(monkeypatch)
+    billing.dynamic_dep_registry["repository"].hooks._package = "late_hooks_pkg"
+    billing.dynamic_dep_registry["repository"].hooks._loaded = False
+
+    first = architecture_of([billing, payments])
+
+    assert first == architecture_of([billing, payments])
+    assert first["contexts"]["billing"]["entities"]["Late"]["active_record"] is True
