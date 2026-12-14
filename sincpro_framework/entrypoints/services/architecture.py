@@ -208,6 +208,9 @@ class SourceFacts:
     records: list[type[DomainEvent]] = field(default_factory=list)
     """The domain events built inside a `record(…)` call, resolved in the class's module."""
     emits_through: list[type[DomainEvent]] = field(default_factory=list)
+    write_verbs: set[str] = field(default_factory=set)
+    """How it writes — `save`, `remove`, `archive` —: which event an entity that tracks its
+    changes records for it."""
     recorded_on: dict[type, list[type[DomainEvent]]] = field(default_factory=dict)
     """The events recorded on an entity the scope holds (`cobro.record(QrCambiado(…))`), by
     that entity — its own too, though its class never says so."""
@@ -330,6 +333,7 @@ class SourceFacts:
                     else None
                 )
                 if called.attr in WRITES:
+                    self.write_verbs.add(called.attr)
                     receiver = called.value
                     through = _held_by_self(receiver)
                     if through is None and isinstance(receiver, ast.Name):
@@ -1390,6 +1394,30 @@ MESSAGE_WRITES = (PostMessage, EditMessage, ChangeMessage, ReactToMessage, Recei
 """The conversation operations that write a message."""
 
 
+ON_WRITE = {
+    "save": ("change_event", "event_class"),
+    "remove": ("delete_event", "event_class"),
+    "archive": ("archive_event",),
+    "restore": ("restore_event",),
+}
+"""The class attribute naming the event an entity records for each way it is written: a save
+that changes it, a removal, an archive, a restore; a message's `event_class` on any change."""
+
+
+def _events_on_write(entity: type, verbs: Iterable[str]) -> list[type[DomainEvent]]:
+    """The events `entity` names for the framework to record (`_declared_events`) that the
+    ways it is written (`verbs`) record."""
+    declared = _declared_events(entity)
+    return list(
+        dict.fromkeys(
+            event
+            for verb in verbs
+            for attribute in ON_WRITE.get(verb, ())
+            if (event := getattr(entity, attribute, None)) in declared
+        )
+    )
+
+
 def _framework_reads(handler: type, dto: type) -> list[type]:
     """What a framework operation on an entity reads with no line of the project saying so:
     the entity a get, a list, a search, its history, an export, a preview or an edit names;
@@ -1426,6 +1454,20 @@ def _framework_writes(handler: type, dto: type) -> list[type]:
     ):
         return [one for one in entities_of(handler, dto) if issubclass(one, Entity)]
     return []
+
+
+def _framework_verbs(handler: type, dto: type) -> set[str]:
+    """How a framework operation writes its entity: an edit or a message saves it, a delete or
+    a purge removes it, an archive archives it, a restore restores it."""
+    if not _framework_writes(handler, dto):
+        return set()
+    verbs: dict[StrEnum, set[str]] = {
+        Role.DELETE: {"remove"},
+        Role.PURGE: {"remove"},
+        Role.ARCHIVE: {"archive"},
+        Role.RESTORE: {"restore"},
+    }
+    return verbs.get(role_of(dto), {"save"})
 
 
 def _use_cases(
@@ -1498,7 +1540,13 @@ def _use_cases(
         emitted = [
             *facts.records,
             *facts.emits_through,
-            *(event for model in written for event in _declared_events(model)),
+            *(
+                event
+                for model in written
+                for event in _events_on_write(
+                    model, facts.write_verbs | _framework_verbs(handler, dto)
+                )
+            ),
         ]
         reads = sorted(
             ({"repository"} if facts.read_through & repositories else set())

@@ -1737,3 +1737,56 @@ def test_a_classmethod_that_only_builds_a_record_reads_nothing(monkeypatch):
 
     assert opened["models"] == []
     assert opened["writes_models"] == [{"context": "billing", "entity": "Bill"}]
+
+
+@dataclass(kw_only=True)
+class TariffChanged(DomainEvent):
+    name = "tests.architecture.tariff.v1.changed"
+
+
+@dataclass(kw_only=True)
+class TariffRemoved(DomainEvent):
+    name = "tests.architecture.tariff.v1.removed"
+
+
+@dataclass
+class Tariff(LedgerModel, ChangeTrackingMixin, Entity):
+    change_event = TariffChanged
+    delete_event = TariffRemoved
+    amount: int = 0
+
+
+class CommandDropTariff(DataTransferObject):
+    tariff_id: str
+
+
+def test_a_use_case_emits_the_event_its_way_of_writing_records(monkeypatch):
+    """Saving a tracked entity records its `change_event`, removing it its `delete_event`: the
+    entity names both, each use case only its own."""
+    billing, payments = with_ledger(monkeypatch)
+
+    @billing.feature(CommandSetRate)
+    class SetTariff(Feature):
+        def execute(self, dto: CommandSetRate) -> None:
+            tariff = Tariff(amount=dto.amount)
+            tariff.save()
+
+    @billing.feature(CommandDropTariff)
+    class DropTariff(Feature):
+        def execute(self, dto: CommandDropTariff) -> None:
+            tariff = Tariff.get(dto.tariff_id)
+            with self.repository.context() as repository:
+                repository.remove(tariff)
+
+    context = architecture_of([billing, payments])["contexts"]["billing"]
+
+    assert context["entities"]["Tariff"]["records"] == [
+        "tests.architecture.tariff.v1.changed",
+        "tests.architecture.tariff.v1.removed",
+    ]
+    assert context["use_cases"]["billing.CommandSetRate"]["records"] == [
+        "tests.architecture.tariff.v1.changed"
+    ]
+    assert context["use_cases"]["billing.CommandDropTariff"]["records"] == [
+        "tests.architecture.tariff.v1.removed"
+    ]
