@@ -463,28 +463,36 @@ def _use_cases(
 def _hooked(bus: UseFramework, found: dict[str, type]) -> dict[str, set[str]]:
     """Each aggregate's hooks in force, by aggregate name — a hook runs on every record that is
     an instance of what it is registered on (`HookChain.fire`), so one registered on a base
-    class, or on `object`, is told on each known aggregate it covers. A class a hook names
-    directly and nothing else covers joins `found` as an aggregate; a base never does.
+    class, or on `object`, is told on each known aggregate it covers. A model bound to a
+    repository through Active Record writes through that repository's chain alone, so only its
+    hooks are told on it. A class a hook names directly, that no other aggregate or hook target
+    descends from, joins `found` as an aggregate — whatever the order hooks registered in.
 
         @hooks.on(Invoice)  ->  {"Invoice": {"StampsTotal"}}
         @hooks.on(object)   ->  {"Invoice": {"Audit"}, "Payment": {"Audit"}}
     """
-    placed: list[tuple[str, type]] = []
+    placed: list[tuple[str, type, IRepository]] = []
     for dependency in bus.dynamic_dep_registry.values():
         hooks = dependency.hooks if isinstance(dependency, IRepository) else None
         if hooks is None:
             continue
         for hook in hooks.in_force():
-            placed += [(hook.__name__, target) for target in hooks.entities_of(hook)]
-    for _, target in placed:
-        if target is not object and not any(
-            issubclass(one, target) for one in found.values()
-        ):
+            placed += [
+                (hook.__name__, target, dependency) for target in hooks.entities_of(hook)
+            ]
+    targets = {target for _, target, _ in placed}
+    known = list(found.values())
+    for target in sorted(targets, key=_dotted):
+        covers_another = any(
+            one is not target and issubclass(one, target) for one in (*known, *targets)
+        )
+        if target is not object and not covers_another:
             found.setdefault(target.__name__, target)
     hooked: dict[str, set[str]] = {}
-    for hook, target in placed:
+    for hook, target, repository in placed:
         for name, entity in found.items():
-            if issubclass(entity, target):
+            bound = getattr(entity, "_bound_repository", None)
+            if issubclass(entity, target) and (bound is None or bound is repository):
                 hooked.setdefault(name, set()).add(hook)
     return hooked
 

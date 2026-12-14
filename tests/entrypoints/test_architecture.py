@@ -577,3 +577,44 @@ def test_a_hook_on_a_base_class_is_told_on_each_aggregate_it_covers(monkeypatch)
 
     assert "object" not in entities
     assert entities["Invoice"]["hooks"] == ["Everywhere", "StampsTotal"]
+
+
+def test_hooks_on_a_base_and_its_subclass_list_the_subclass_alone_in_either_order():
+    """A base class is no aggregate, whichever of the two hooks registered first."""
+
+    class Base(Entity):
+        pass
+
+    class Concrete(Base):
+        pass
+
+    for order in ((Base, Concrete), (Concrete, Base)):
+        bus = UseFramework("ordered", log_after_execution=False)
+        hooks = Hooks()
+        bus.add_dependency("repository", MemoryRepository(hooks=hooks))
+        for target in order:
+
+            @hooks.on(target)
+            class Stamps(Hook):
+                def before_save(self, record: Entity) -> None:
+                    return None
+
+        assert list(architecture_of(bus)["contexts"]["ordered"]["entities"]) == ["Concrete"]
+
+
+def test_a_broad_hook_is_told_only_on_the_models_its_repository_writes(monkeypatch):
+    """`object` hooked on one repository runs on nothing another repository writes."""
+    billing, payments = composed(monkeypatch)
+    other = MemoryRepository()
+    billing.add_dependency("other_repository", other)
+    monkeypatch.setattr(BillingModel, "_bound_repository", other, raising=False)
+    hooks = billing.dynamic_dep_registry["repository"].hooks
+
+    @hooks.on(object)
+    class Everywhere(Hook):
+        def before_save(self, record: object) -> None:
+            return None
+
+    entities = architecture_of([billing, payments])["contexts"]["billing"]["entities"]
+
+    assert "Everywhere" not in entities["Invoice"]["hooks"]
