@@ -27,6 +27,7 @@ from sincpro_framework.ddd import (
 from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
 from sincpro_framework.entrypoints import (
     architecture_of,
+    architecture_review,
     effective_patterns,
     export_architecture,
 )
@@ -34,6 +35,7 @@ from sincpro_framework.entrypoints.__main__ import main
 from sincpro_framework.entrypoints.services.architecture import _cycles
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import Interaction, InteractionCommand
+from sincpro_framework.introspection import entity_tags
 
 
 class BillingPermission(Permission):
@@ -158,6 +160,7 @@ def composed(
 
     @billing.feature(CommandIssueInvoice)
     @auth.requires(BillingPermission.ISSUE)
+    @entity_tags(Invoice)
     class IssueInvoice(Feature):
         def execute(self, dto: CommandIssueInvoice) -> ResponseIssueInvoice:
             invoice = Invoice(customer=dto.customer, total=dto.total)
@@ -642,3 +645,55 @@ def test_a_broad_hook_is_told_only_on_the_models_its_repository_writes(monkeypat
     entities = architecture_of([billing, payments])["contexts"]["billing"]["entities"]
 
     assert "Everywhere" not in entities["Invoice"]["hooks"]
+
+
+def test_the_summary_counts_the_map_by_category(monkeypatch):
+    """Active Record entities, use cases per kind and per entity, handlers per event, rules and
+    the Commands they are within — counted from the map itself."""
+    billing, payments = composed(monkeypatch)
+
+    architecture = architecture_of([billing, payments])
+    summary = architecture["summary"]
+
+    entities = [
+        one
+        for context in architecture["contexts"].values()
+        for one in context["entities"].values()
+    ]
+    use_cases = [
+        one
+        for context in architecture["contexts"].values()
+        for one in context["use_cases"].values()
+    ]
+    assert summary["contexts"] == 2
+    assert summary["entities"]["total"] == len(entities)
+    assert summary["entities"]["active_record"] == sum(
+        one["active_record"] for one in entities
+    )
+    assert summary["use_cases"]["total"] == len(use_cases)
+    assert sum(summary["use_cases"]["by_kind"].values()) == len(use_cases)
+    assert summary["use_cases"]["by_entity"]["billing.Invoice"] == {"feature": 1}
+    assert summary["events"]["handlers"] == {
+        "tests.architecture.invoice.v1.issued": 1,
+        "tests.architecture.invoice.v1.noted": 0,
+    }
+    assert summary["events"]["without_handler"] == ["tests.architecture.invoice.v1.noted"]
+    assert summary["data_rules"]["record_rules"] == 3
+    assert summary["data_rules"]["field_rules"] == 1
+    assert summary["data_rules"]["within_commands"] == [
+        f"billing.{QueryUnpaidInvoices.__name__}"
+    ]
+    assert summary["integrations"] == {"active_record": 1, "bus": 2, "event": 1}
+
+
+def test_the_review_is_a_prompt_by_category_followed_by_the_map(monkeypatch, capsys):
+    billing, payments = composed(monkeypatch)
+    monkeypatch.setattr(sys.modules[__name__], "COMPOSED", [billing, payments], raising=False)
+
+    review = architecture_review([billing, payments])
+    prompt, _, document = review.partition("Architecture map:\n")
+
+    assert "Bounded contexts and integrations" in prompt and "Complexity" in prompt
+    assert json.loads(document) == architecture_of([billing, payments])
+    assert main(["architecture", "--review", f"{__name__}:COMPOSED"]) == 0
+    assert capsys.readouterr().out == review + "\n"

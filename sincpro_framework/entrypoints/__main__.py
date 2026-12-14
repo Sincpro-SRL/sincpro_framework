@@ -26,7 +26,10 @@ import sys
 from typing import Any
 
 from sincpro_framework.entrypoints.services import route_table
-from sincpro_framework.entrypoints.services.architecture import architecture_of
+from sincpro_framework.entrypoints.services.architecture import (
+    architecture_of,
+    architecture_review,
+)
 from sincpro_framework.entrypoints.services.client_contract import export_client_contract
 from sincpro_framework.entrypoints.services.service_map import service_map
 from sincpro_framework.use_bus import UseFramework
@@ -59,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
        1.1 `map <module:targets>`: the operations and where each runs, the events heard, the
            process's listeners (`service_map`).
        1.2 `architecture <module:targets>`: the architecture map of every bus named, as JSON
-           (`architecture_of`).
+           (`architecture_of`); with `--review`, a prompt for an agent followed by the map
+           (`architecture_review`).
     2. `export-client-contract <module:gateways> <out_dir> [--events]`: each context's contract
        written — with its domain events, when asked.
     Final: one line per file written, `<context>: <path>` — the command's own output on
@@ -100,15 +104,27 @@ def main(argv: list[str] | None = None) -> int:
     drawn.add_argument(
         "targets", help="module:name of gateways and buses, alone or in a list"
     )
+    drawn.add_argument(
+        "--review",
+        action="store_true",
+        help="print a review prompt for an agent followed by the map, instead of the JSON alone",
+    )
     arguments = parser.parse_args(argv)
     if arguments.command == "architecture":
         with contextlib.redirect_stdout(sys.stderr):
-            architecture = architecture_of(_buses(_loaded(arguments.targets)))
-        print(
-            json.dumps(
-                architecture, indent=2, sort_keys=True, ensure_ascii=False, default=str
+            buses = _buses(_loaded(arguments.targets))
+            text = (
+                architecture_review(buses)
+                if arguments.review
+                else json.dumps(
+                    architecture_of(buses),
+                    indent=2,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    default=str,
+                )
             )
-        )
+        print(text)
         return 0
     if arguments.command == "map":
         with contextlib.redirect_stdout(sys.stderr):

@@ -56,6 +56,7 @@ from sincpro_framework.entrypoints.entrypoint.rpc import RpcGateway
 from sincpro_framework.entrypoints.entrypoint.workers import Loop, Poll, Process
 from sincpro_framework.entrypoints.services.architecture import (
     architecture_of,
+    architecture_review,
     effective_patterns,
     export_architecture,
 )
@@ -104,6 +105,7 @@ __all__ = [
     "RpcGateway",
     "Wire",
     "architecture_of",
+    "architecture_review",
     "bus_call",
     "client_contracts",
     "declare",

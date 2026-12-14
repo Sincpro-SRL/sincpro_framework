@@ -725,6 +725,76 @@ def _complexity(
     return {**scored(patterns), "problems": len(problems), "by_context": by_context}
 
 
+def _summary(
+    contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict]
+) -> dict[str, Any]:
+    """The map counted by category, for the whole composition: entities (Active Record, hooked,
+    ruled), use cases by kind and by the entity they are tagged with, events with how many use
+    cases handle each, the data rules and the Commands they are `within`, the access gates and
+    the integrations — what a reader or an agent asks first.
+
+        {"entities": {"total": 4, "active_record": 3, ...},
+         "events": {"handlers": {"billing.invoice.v1.issued": 2}, "without_handler": [...]}}
+    """
+    entities: Counter[str] = Counter()
+    kinds: Counter[str] = Counter()
+    gates: Counter[str] = Counter()
+    per_entity: dict[str, Counter[str]] = {}
+    handlers: dict[str, int] = {}
+    deliverable = 0
+    rules: Counter[str] = Counter()
+    within: set[str] = set()
+    untagged = 0
+    for name, context in contexts.items():
+        use_cases = context["use_cases"]
+        for use_case in use_cases.values():
+            kinds[use_case["kind"]] += 1
+            if "access_kind" in use_case:
+                gates[use_case["access_kind"]] += 1
+            if not use_case["entities"]:
+                untagged += 1
+            if use_case["as_system"]:
+                rules["as_system"] += 1
+        for entity_name, entity in context["entities"].items():
+            entities["total"] += 1
+            entities["active_record"] += bool(entity["active_record"])
+            entities["with_hooks"] += bool(entity["hooks"])
+            entities["with_record_rules"] += bool(entity["record_rules"])
+            entities["with_field_rules"] += bool(entity["field_rules"])
+            counted = per_entity.setdefault(f"{name}.{entity_name}", Counter())
+            for identity in entity["use_cases"]:
+                counted[use_cases[identity]["kind"]] += 1
+            rules["record_rules"] += len(entity["record_rules"])
+            rules["field_rules"] += len(entity["field_rules"])
+            for rule in entity["record_rules"]:
+                within.update(rule["within"])
+        for wire, event in context["events"].items():
+            handlers[wire] = len(event["handled_by"])
+            deliverable += bool(event["deliverable"])
+    return {
+        "contexts": len(contexts),
+        "entities": dict(sorted(entities.items())),
+        "use_cases": {
+            "total": sum(kinds.values()),
+            "by_kind": dict(sorted(kinds.items())),
+            "untagged": untagged,
+            "by_entity": {
+                name: dict(sorted(counted.items()))
+                for name, counted in sorted(per_entity.items())
+            },
+        },
+        "access": dict(sorted(gates.items())),
+        "events": {
+            "total": len(handlers),
+            "deliverable": deliverable,
+            "handlers": dict(sorted(handlers.items())),
+            "without_handler": sorted(wire for wire, count in handlers.items() if not count),
+        },
+        "data_rules": {**dict(sorted(rules.items())), "within_commands": sorted(within)},
+        "integrations": dict(sorted(Counter(one["by"] for one in integrations).items())),
+    }
+
+
 def _problems(
     contexts: Mapping[str, Mapping[str, Any]],
     integrations: list[dict],
@@ -869,6 +939,7 @@ def architecture_of(buses: UseFramework | Iterable[UseFramework]) -> dict[str, A
         "patterns": _patterns(contexts, edges),
         "problems": _problems(contexts, edges, chosen),
     }
+    content["summary"] = _summary(contexts, edges)
     content["complexity"] = _complexity(
         contexts, edges, content["patterns"], content["problems"]
     )
@@ -892,3 +963,47 @@ def export_architecture(
         encoding="utf-8",
     )
     return architecture["version"]
+
+
+ARCHITECTURE_REVIEW = """\
+You review the architecture of an application built on sincpro_framework. The JSON below is its
+architecture map, read off what the framework registered at runtime (not guessed from source):
+`summary` counts each category, `contexts` holds every bounded context, `integrations` how they
+meet, `patterns` how many mechanisms answer each design question, `complexity` how far each
+part strays from one pattern per question, and `problems` what the framework already flags.
+
+Review it by category, citing the keys and names you rely on, and say nothing the map does not
+support:
+
+1. Bounded contexts and integrations: the layering, cycles, which contexts call which and how
+   (bus, Active Record read of another context's model, event). Are the dependencies the ones
+   the domain implies?
+2. Entities: which are Active Record, which carry hooks, which no use case is tagged with, and
+   which use cases are tagged with none (`summary.use_cases.untagged`).
+3. Use cases: features, app services, interactions, record operations and event handlers per
+   entity (`summary.use_cases.by_entity`). Where one entity is served by several kinds, could
+   one kind serve it?
+4. Events: recorded and deliverable, handlers per event, events without a handler, deliverable
+   events no repository publishes.
+5. Access and data rules: requires / authenticated / open per Command, record rules (grant,
+   every caller, `within` Commands), field rules, `as_system` reaches. Where one question is
+   answered by many mechanisms, could a single one do?
+6. Complexity: the contexts and questions with the highest dispersion, and what would lower it.
+
+Finish with a short list of concrete changes, most valuable first, each naming the context and
+the classes it touches.
+
+Architecture map:
+"""
+
+
+def architecture_review(buses: UseFramework | Iterable[UseFramework]) -> str:
+    """A prompt for an agent to review the architecture of `buses`: what to look at, category by
+    category, followed by the map itself as JSON — `python -m sincpro_framework.entrypoints
+    architecture --review app.main:buses | claude -p`.
+
+        architecture_review(registry.all())   ->  "You review the architecture of ..."
+    """
+    return ARCHITECTURE_REVIEW + json.dumps(
+        architecture_of(buses), indent=2, sort_keys=True, ensure_ascii=False, default=str
+    )

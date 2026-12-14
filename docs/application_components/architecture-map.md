@@ -212,6 +212,14 @@ From the command line, the map of a composition root's buses or gateways, on std
 python -m sincpro_framework.entrypoints architecture shop.http:everything > architecture.json
 ```
 
+For an agent, `--review` prints a review prompt — bounded contexts and integrations, entities,
+use cases per entity, events, access and data rules, complexity — followed by the map, so the
+review cites what runs rather than what it guesses from the source:
+
+```bash
+python -m sincpro_framework.entrypoints architecture --review shop.http:everything | claude -p
+```
+
 ## Reference
 
 | Name | Where | What it does |
@@ -220,9 +228,10 @@ python -m sincpro_framework.entrypoints architecture shop.http:everything > arch
 | `export_architecture(buses, path)` | `sincpro_framework.entrypoints` | Writes the map as indented JSON with sorted keys and a final newline; answers its version. |
 | `effective_patterns(mechanisms)` | `sincpro_framework.entrypoints` | `exp(H)` of a `{mechanism: uses}` mapping, to two decimals; `0.0` for none. |
 | `python -m sincpro_framework.entrypoints architecture module:targets` | command line | The map of the buses and gateways `targets` names, as JSON on stdout; the framework's logs go to stderr. |
+| `architecture_review(buses)` / `architecture --review` | `sincpro_framework.entrypoints` | A prompt for an agent to review the architecture category by category, followed by the map as JSON. |
 | `IRepository.hooks` | `sincpro_framework.ddd.repositories` | The hook collection a repository runs, or `None`. |
 | `IRepository.publishes_on_commit` | `sincpro_framework.ddd.repositories` | What a repository hands to a publisher on commit, or `None`. |
-| `Hooks.in_force()` | `sincpro_framework.ddd.repositories.hooks` | The hooks registered so far that run, in order — replaced and switched-off ones aside —, without walking the package nor closing the collection. |
+| `Hooks.in_force()` | `sincpro_framework.ddd.repositories.hooks` | The hooks that run, in order — replaced and switched-off ones aside —: the package walked as a first use would, the collection left open. |
 
 **A context** (`contexts[name]`):
 
@@ -240,6 +249,7 @@ python -m sincpro_framework.entrypoints architecture shop.http:everything > arch
 |---|---|
 | `integrations` | One entry per `from`, `to` and `by` (`bus`, `active_record`, `event`), with the `use_cases` that make it. |
 | `patterns` | `use_case_kinds`, `access`, `reads`, `data_rules`, `reaching_past_the_caller` (`as_system` against `within`), `interaction_writes` (`feature`, `operation`, `both`), `events` (`deliverable`, `recorded`), `integrations`: each `mechanisms` and `effective`. Use cases are counted once per handler class; access once per Command. |
+| `summary` | The map counted by category: `contexts`; `entities` (`total`, `active_record`, `with_hooks`, `with_record_rules`, `with_field_rules`); `use_cases` (`total` and `by_kind` per Command, `untagged` — tagged with no entity —, `by_entity`: each `context.Entity` with its use cases per kind); `access`; `events` (`total`, `deliverable`, `handlers` per wire name, `without_handler`); `data_rules` (`record_rules`, `field_rules`, `as_system`, `within_commands`); `integrations` per kind. |
 | `complexity` | How far the composition strays from one pattern per question, to compare two versions of it: `dispersion = Σ (effective − 1)` over the questions answered at all (0 when each has one pattern), `widest` (the question that strays most), `effective` per question, `problems` (how many), and the same per context in `by_context`. Read it with `python -m sincpro_framework.entrypoints architecture app.main:billing \| jq .complexity`. |
 | `problems` | Sorted sentences: the guards' and the interactions' own checks, each group of contexts that call one another in a cycle (found in one pass, Tarjan's algorithm), deliverable events nobody publishes, interactions that write without a Feature, Active Record reads of another context's model. |
 
@@ -250,8 +260,6 @@ python -m sincpro_framework.entrypoints architecture shop.http:everything > arch
   without a readable source (built at runtime) contributes no source facts.
 - It does not run the conversations' startup check, which reads the store: the map touches no
   database.
-- It reads the hooks registered so far: a hook package no module has imported yet is not walked,
-  because walking it closes the collection.
 - It does not judge a pattern. A high effective number on `use_case_kinds` is expected; on
   `reads` or `interaction_writes` it marks where a team chose more than one way.
 - It maps the buses it is given: a context hosted elsewhere is a bus dependency of the caller,

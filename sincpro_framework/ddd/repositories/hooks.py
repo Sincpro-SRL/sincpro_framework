@@ -363,12 +363,6 @@ class Hooks:
         package nor closing the collection, for a check that must change nothing."""
         return tuple(one.item for one in self._placements)
 
-    def in_force(self) -> tuple[type[Hook], ...]:
-        """The hooks registered so far that run, in the order they run — replaced and
-        switched-off ones aside — worked out without walking the package nor closing the
-        collection, for a description that must change nothing."""
-        return tuple(ordered(self._placements, self._off).items)
-
     def entities_of(self, hook: type[Hook]) -> tuple[type, ...]:
         """The aggregates `hook` was registered for — stored here, never on the class, so one
         hook class can sit in two collections for different aggregates."""
@@ -390,6 +384,15 @@ class Hooks:
                 importlib.import_module(module.name)
         self._loaded = True
         return self
+
+    def in_force(self) -> tuple[type[Hook], ...]:
+        """The hooks that run, in the order they run — replaced and switched-off ones aside —
+        for a description: its package walked first, as a first use would, so the hooks in
+        modules nobody imported yet are counted, but the collection left open, so a hook
+        registered afterwards is not refused as late."""
+        if not self._loaded and self._package is not None:
+            self.load(self._package)
+        return tuple(ordered(self._placements, self._off).items)
 
     def _load_once(self) -> None:
         """The walk, at most once, then the collection closed to late registrations.
