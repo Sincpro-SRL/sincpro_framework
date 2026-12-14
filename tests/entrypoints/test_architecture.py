@@ -32,6 +32,7 @@ from sincpro_framework.entrypoints import (
     architecture_review,
     effective_patterns,
     export_architecture,
+    focused,
 )
 from sincpro_framework.entrypoints.__main__ import main
 from sincpro_framework.entrypoints.entrypoint.decorators import rest
@@ -1005,3 +1006,25 @@ def test_each_use_case_says_the_shape_of_its_command_and_its_answer(monkeypatch)
         "fields": {},
     }
     assert use_cases["billing.CommandIssueInvoice"]["replaces"] == []
+
+
+def test_a_review_can_focus_on_one_context(monkeypatch, capsys):
+    """The map seen from payments: its context alone, the edges and problems that touch it, the
+    composition's summary kept."""
+    billing, payments = composed(monkeypatch)
+    monkeypatch.setattr(sys.modules[__name__], "COMPOSED", [billing, payments], raising=False)
+    whole = architecture_of([billing, payments])
+
+    seen = focused(whole, "payments")
+
+    assert list(seen["contexts"]) == ["payments"] and seen["focus"] == "payments"
+    assert all("payments" in (one["from"], one["to"]) for one in seen["integrations"])
+    assert seen["summary"] == whole["summary"]
+    assert (
+        main(["architecture", "--review", "--context", "payments", f"{__name__}:COMPOSED"])
+        == 0
+    )
+    printed = capsys.readouterr().out
+    assert json.loads(printed.partition("Architecture map:\n")[2]) == seen
+    with pytest.raises(ProgrammingError, match="no context 'shipping'"):
+        focused(whole, "shipping")

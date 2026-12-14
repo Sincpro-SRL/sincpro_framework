@@ -1256,6 +1256,8 @@ architecture map, read off what the framework registered at runtime (not guessed
 `summary` counts each category, `contexts` holds every bounded context, `integrations` how they
 meet, `patterns` how many mechanisms answer each design question, `complexity` how far each
 part strays from one pattern per question, and `problems` what the framework already flags.
+When `focus` names a context, `contexts` holds that one alone and `integrations` and `problems`
+what concern it, while `summary`, `patterns` and `complexity` describe the whole composition.
 
 Review it by category, citing the keys and names you rely on — and each class's `location`
 (path:line) when you point at code —, and say nothing the map does not support. Each use case,
@@ -1288,13 +1290,41 @@ Architecture map:
 """
 
 
-def architecture_review(targets: Any) -> str:
-    """A prompt for an agent to review the architecture of `buses`: what to look at, category by
-    category, followed by the map itself as JSON — `python -m sincpro_framework.entrypoints
-    architecture --review app.main:buses | claude -p`.
+def focused(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
+    """The map seen from one context: that context alone in `contexts`, the integrations it
+    takes part in, the problems that name it — `summary`, `patterns` and `complexity` stay
+    the composition's, so the context is read against the whole.
 
-        architecture_review(registry.all())   ->  "You review the architecture of ..."
+        focused(architecture_of(registry.all()), "billing")["contexts"]  ->  {"billing": {…}}
     """
+    if context not in architecture["contexts"]:
+        raise exceptions.ProgrammingError(
+            f"the map has no context {context!r}: it has "
+            f"{', '.join(sorted(architecture['contexts']))}"
+        )
+    return {
+        **architecture,
+        "focus": context,
+        "contexts": {context: architecture["contexts"][context]},
+        "integrations": [
+            one for one in architecture["integrations"] if context in (one["from"], one["to"])
+        ],
+        "problems": [one for one in architecture["problems"] if context in one],
+    }
+
+
+def architecture_review(targets: Any, context: str | None = None) -> str:
+    """A prompt for an agent to review the architecture of `targets`: what to look at, category
+    by category, followed by the map as compact JSON — `python -m sincpro_framework.entrypoints
+    architecture --review app.main:buses | claude -p`. With `context`, the map seen from that
+    context alone (`focused`), for a composition too large to read whole.
+
+        architecture_review(registry.all())              ->  "You review the architecture …"
+        architecture_review(registry.all(), "billing")   ->  the same, focused on billing
+    """
+    architecture = architecture_of(targets)
+    if context is not None:
+        architecture = focused(architecture, context)
     return ARCHITECTURE_REVIEW + json.dumps(
-        architecture_of(targets), indent=2, sort_keys=True, ensure_ascii=False, default=str
+        architecture, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str
     )

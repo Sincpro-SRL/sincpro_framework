@@ -60,6 +60,7 @@ from sincpro_framework.entrypoints.services.architecture import (
     composition_of,
     effective_patterns,
     export_architecture,
+    focused,
 )
 from sincpro_framework.entrypoints.services.catalog import Catalog
 from sincpro_framework.entrypoints.services.client_contract import (
@@ -113,6 +114,7 @@ __all__ = [
     "declare",
     "effective_patterns",
     "export_architecture",
+    "focused",
     "export_client_contract",
     "grpc",
     "internal",

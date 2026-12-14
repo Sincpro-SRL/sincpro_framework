@@ -97,12 +97,16 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print a review prompt for an agent followed by the map, instead of the JSON alone",
     )
+    drawn.add_argument(
+        "--context",
+        help="with --review, the map seen from this bounded context alone",
+    )
     arguments = parser.parse_args(argv)
     if arguments.command == "architecture":
         with contextlib.redirect_stdout(sys.stderr):
             targets = _loaded(arguments.targets)
             text = (
-                architecture_review(targets)
+                architecture_review(targets, arguments.context)
                 if arguments.review
                 else json.dumps(
                     architecture_of(targets),
