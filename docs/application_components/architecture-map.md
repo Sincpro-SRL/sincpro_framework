@@ -240,6 +240,7 @@ python -m sincpro_framework.entrypoints architecture shop.http:everything > arch
 |---|---|
 | `integrations` | One entry per `from`, `to` and `by` (`bus`, `active_record`, `event`), with the `use_cases` that make it. |
 | `patterns` | `use_case_kinds`, `access`, `reads`, `data_rules`, `reaching_past_the_caller` (`as_system` against `within`), `interaction_writes` (`feature`, `operation`, `both`), `events` (`deliverable`, `recorded`), `integrations`: each `mechanisms` and `effective`. Use cases are counted once per handler class; access once per Command. |
+| `complexity` | How far the composition strays from one pattern per question, to compare two versions of it: `dispersion = Σ (effective − 1)` over the questions answered at all (0 when each has one pattern), `widest` (the question that strays most), `effective` per question, `problems` (how many), and the same per context in `by_context`. Read it with `python -m sincpro_framework.entrypoints architecture app.main:billing \| jq .complexity`. |
 | `problems` | Sorted sentences: the guards' and the interactions' own checks, each group of contexts that call one another in a cycle (found in one pass, Tarjan's algorithm), deliverable events nobody publishes, interactions that write without a Feature, Active Record reads of another context's model. |
 
 ## What it does not do

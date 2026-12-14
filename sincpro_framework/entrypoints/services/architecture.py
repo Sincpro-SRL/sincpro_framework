@@ -687,6 +687,44 @@ def _patterns(contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict
     }
 
 
+def _complexity(
+    contexts: Mapping[str, Mapping[str, Any]],
+    integrations: list[dict],
+    patterns: Mapping[str, Mapping[str, Any]],
+    problems: list[str],
+) -> dict[str, Any]:
+    """How far the composition strays from one pattern per question, as numbers to compare
+    between two versions of it: `dispersion = Σ (effective − 1)` over the questions a part
+    answers at all — 0 when each question has one pattern —, for the whole and each context,
+    the question that strays most, and how many problems the map found.
+
+        {"use_case_kinds": 2.59, "access": 1.82, "events": 1.0}   ->  dispersion 2.41
+    """
+
+    def scored(by_question: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+        effective = {
+            question: one["effective"]
+            for question, one in by_question.items()
+            if one["effective"]
+        }
+        widest = max(
+            sorted(effective), key=lambda question: effective[question], default=None
+        )
+        return {
+            "dispersion": round(sum(value - 1 for value in effective.values()), 2),
+            "widest": widest,
+            "effective": dict(sorted(effective.items())),
+        }
+
+    by_context = {
+        name: scored(
+            _patterns({name: context}, [one for one in integrations if one["from"] == name])
+        )
+        for name, context in sorted(contexts.items())
+    }
+    return {**scored(patterns), "problems": len(problems), "by_context": by_context}
+
+
 def _problems(
     contexts: Mapping[str, Mapping[str, Any]],
     integrations: list[dict],
@@ -831,6 +869,9 @@ def architecture_of(buses: UseFramework | Iterable[UseFramework]) -> dict[str, A
         "patterns": _patterns(contexts, edges),
         "problems": _problems(contexts, edges, chosen),
     }
+    content["complexity"] = _complexity(
+        contexts, edges, content["patterns"], content["problems"]
+    )
     written = json.dumps(content, sort_keys=True, separators=(",", ":"), default=str)
     return {"version": hashlib.sha256(written.encode()).hexdigest(), **content}
 

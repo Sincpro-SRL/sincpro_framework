@@ -403,6 +403,30 @@ def test_the_patterns_count_the_mechanisms_each_question_is_answered_with(monkey
     }
 
 
+def test_the_complexity_is_how_far_each_part_strays_from_one_pattern_per_question(
+    monkeypatch,
+):
+    """dispersion = Σ (effective − 1): the whole, each context, and the widest question."""
+    billing, payments = composed(monkeypatch)
+
+    architecture = architecture_of([billing, payments])
+    complexity = architecture["complexity"]
+
+    effective = {
+        question: one["effective"]
+        for question, one in architecture["patterns"].items()
+        if one["effective"]
+    }
+    assert complexity["effective"] == effective
+    assert complexity["dispersion"] == round(
+        sum(value - 1 for value in effective.values()), 2
+    )
+    assert complexity["widest"] == max(sorted(effective), key=effective.__getitem__)
+    assert complexity["problems"] == len(architecture["problems"])
+    assert sorted(complexity["by_context"]) == ["billing", "payments"]
+    assert complexity["by_context"]["payments"]["effective"]["use_case_kinds"] == 2.0
+
+
 @pytest.mark.parametrize(
     "mechanisms, effective",
     [
