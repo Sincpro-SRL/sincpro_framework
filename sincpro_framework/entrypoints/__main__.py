@@ -3,6 +3,7 @@ person, a build or a CI step:
 
     python -m sincpro_framework.entrypoints routes app.http:api
     python -m sincpro_framework.entrypoints map app.http:everything
+    python -m sincpro_framework.entrypoints architecture app.http:everything
 
     python -m sincpro_framework.entrypoints export-client-contract app.http:gateways web/contracts
     python -m sincpro_framework.entrypoints export-client-contract app.http:gateways web/contracts --events
@@ -20,10 +21,15 @@ Makefile:
 import argparse
 import contextlib
 import importlib
+import json
 import sys
 from typing import Any
 
 from sincpro_framework.entrypoints.services import route_table
+from sincpro_framework.entrypoints.services.architecture import (
+    architecture_of,
+    architecture_review,
+)
 from sincpro_framework.entrypoints.services.client_contract import export_client_contract
 from sincpro_framework.entrypoints.services.service_map import service_map
 
@@ -43,6 +49,9 @@ def main(argv: list[str] | None = None) -> int:
     1. `routes <module:gateways>`: every operation served, as aligned columns.
        1.1 `map <module:targets>`: the operations and where each runs, the events heard, the
            process's listeners (`service_map`).
+       1.2 `architecture <module:targets>`: the architecture map of every bus named, as JSON
+           (`architecture_of`); with `--review`, a prompt for an agent followed by the map
+           (`architecture_review`).
     2. `export-client-contract <module:gateways> <out_dir> [--events]`: each context's contract
        written — with its domain events, when asked.
     Final: one line per file written, `<context>: <path>` — the command's own output on
@@ -75,7 +84,40 @@ def main(argv: list[str] | None = None) -> int:
     mapped.add_argument(
         "targets", help="module:name of gateways and buses, alone or in a list"
     )
+    drawn = commands.add_parser(
+        "architecture",
+        help="print the architecture map as JSON: each context's use cases, aggregates, rules, "
+        "events and dependencies, how the contexts meet, the patterns used and the problems",
+    )
+    drawn.add_argument(
+        "targets", help="module:name of gateways and buses, alone or in a list"
+    )
+    drawn.add_argument(
+        "--review",
+        action="store_true",
+        help="print a review prompt for an agent followed by the map, instead of the JSON alone",
+    )
+    drawn.add_argument(
+        "--context",
+        help="with --review, the map seen from this bounded context alone",
+    )
     arguments = parser.parse_args(argv)
+    if arguments.command == "architecture":
+        with contextlib.redirect_stdout(sys.stderr):
+            targets = _loaded(arguments.targets)
+            text = (
+                architecture_review(targets, arguments.context)
+                if arguments.review
+                else json.dumps(
+                    architecture_of(targets),
+                    indent=2,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    default=str,
+                )
+            )
+        print(text)
+        return 0
     if arguments.command == "map":
         with contextlib.redirect_stdout(sys.stderr):
             text = service_map(_loaded(arguments.targets))

@@ -154,6 +154,41 @@ def _resolve_response(feature_or_app_type: type, dto_type: type) -> Any | None:
     return None
 
 
+def response_of(handler: type, command: type) -> Any | None:
+    """What `handler` says it answers to `command`, read off its declarations — never built:
+    `type(None)` when it answers nothing, `None` when it does not say.
+
+        response_of(IssueInvoice, CommandIssueInvoice)   ->  ResponseIssueInvoice
+        response_of(InvoiceReads, QueryGetInvoice)       ->  ResponseInvoice   # Get[Invoice, …]
+        response_of(InvoiceReads, CommandMarkPaid)       ->  ResponseMarkPaid
+            # def mark_paid(self, dto: CommandMarkPaid) -> ResponseMarkPaid
+
+    1. What `execute` or the class's generic declares (`_resolve_response`).
+    2. Else the response its DTO names in its type (`Get[Invoice, ResponseInvoice]`).
+    3. Else the return annotation of the method of the class that takes `command` — how an
+       `EntityReads` answers each of its operations.
+    Final: `None` when nothing says.
+    """
+    declared = _resolve_response(handler, command)
+    if declared is not None:
+        return declared
+    named = named_in_type(command)
+    if named is not None:
+        return named[1]
+    for klass in handler.__mro__:
+        for member in vars(klass).values():
+            if not callable(member) or isinstance(member, type):
+                continue
+            try:
+                hints = get_type_hints(member)
+            except Exception:
+                continue
+            taken = [one for key, one in hints.items() if key != "return"]
+            if taken and taken[0] is command and "return" in hints:
+                return hints["return"]
+    return None
+
+
 def _describe_all(
     registry: Mapping[type, Feature | ApplicationService | type],
     interceptors: Mapping[type, tuple[InterceptorCall, ...]],

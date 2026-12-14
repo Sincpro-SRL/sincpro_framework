@@ -145,6 +145,7 @@ def _failing_line(error: Exception, path: Path) -> int:
         ROOT / "docs" / "core" / "persistence" / "active-record.md",
         ROOT / "docs" / "entrypoints" / "contracts.md",
         ROOT / "docs" / "application_components" / "registry.md",
+        ROOT / "docs" / "application_components" / "architecture-map.md",
         ROOT / "docs" / "application_components" / "aws.md",
         ROOT / "docs" / "core" / "execution.md",
         ROOT / "docs" / "core" / "signals.md",

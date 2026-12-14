@@ -213,6 +213,8 @@ class UseFramework(
 
         self.was_initialized: bool = False
         self._build_lock = threading.RLock()
+        self._active_record_mixins: list[type] = []
+        """The Active Record mixins this bus bound to a repository, in order."""
         self.bus: FrameworkBus | None = None
         self._revision: int = 0
         """How many registrations reached this bus after it was built — each asks for a new
@@ -575,6 +577,15 @@ class UseFramework(
         """Assign the supplied repository to the Active Record mixin."""
         with self._build_lock:
             model._bind_repository(repository)
+            if model not in self._active_record_mixins:
+                self._active_record_mixins.append(model)
+
+    @property
+    def active_record_mixins(self) -> tuple[type, ...]:
+        """The Active Record mixins this bus bound to a repository
+        (`configure_active_record_model`), in order — every model inheriting one belongs to
+        this context, even when the repository is shared with another bus."""
+        return tuple(self._active_record_mixins)
 
     @property
     def deps(self) -> TDeps:

@@ -54,6 +54,14 @@ from sincpro_framework.entrypoints.entrypoint.queue import QueueGateway, subscri
 from sincpro_framework.entrypoints.entrypoint.rest import RestGateway
 from sincpro_framework.entrypoints.entrypoint.rpc import RpcGateway
 from sincpro_framework.entrypoints.entrypoint.workers import Loop, Poll, Process
+from sincpro_framework.entrypoints.services.architecture import (
+    architecture_of,
+    architecture_review,
+    composition_of,
+    effective_patterns,
+    export_architecture,
+    focused,
+)
 from sincpro_framework.entrypoints.services.catalog import Catalog
 from sincpro_framework.entrypoints.services.client_contract import (
     client_contracts,
@@ -98,9 +106,15 @@ __all__ = [
     "RpcBinding",
     "RpcGateway",
     "Wire",
+    "architecture_of",
+    "architecture_review",
+    "composition_of",
     "bus_call",
     "client_contracts",
     "declare",
+    "effective_patterns",
+    "export_architecture",
+    "focused",
     "export_client_contract",
     "grpc",
     "internal",

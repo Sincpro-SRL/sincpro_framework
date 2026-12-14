@@ -385,6 +385,15 @@ class Hooks:
         self._loaded = True
         return self
 
+    def in_force(self) -> tuple[type[Hook], ...]:
+        """The hooks that run, in the order they run — replaced and switched-off ones aside —
+        for a description: its package walked first, as a first use would, so the hooks in
+        modules nobody imported yet are counted, but the collection left open, so a hook
+        registered afterwards is not refused as late."""
+        if not self._loaded and self._package is not None:
+            self.load(self._package)
+        return tuple(ordered(self._placements, self._off).items)
+
     def _load_once(self) -> None:
         """The walk, at most once, then the collection closed to late registrations.
 
@@ -545,6 +554,11 @@ class HookChain:
         self._compiling = Lock()
         self._instances: dict[type[Hook], Hook] = {}
         self._building = Lock()
+
+    @property
+    def hooks(self) -> Hooks | None:
+        """The collection this chain runs — `None` for a repository with no hooks."""
+        return self._hooks
 
     def _compiled(self) -> dict[str, tuple[_Link, ...]]:
         """For each moment, the hooks that implement it and the aggregates they are for — read
