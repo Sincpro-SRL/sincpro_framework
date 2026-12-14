@@ -1432,3 +1432,31 @@ def test_a_helper_a_subclass_overrides_is_read_where_python_dispatches_it(monkey
     )
     line = PersistingReview.read_totals.__code__.co_firstlineno
     assert read["location"].endswith(f":{line - 1}") or read["location"].endswith(f":{line}")
+
+
+def test_a_write_reached_through_super_is_counted(monkeypatch):
+    """The override calls `super()._persist()`: the base's save is what runs, and it counts."""
+    billing, payments = composed(monkeypatch)
+
+    class SavingBase(Interaction[NoteState]):
+        def _persist(self) -> None:
+            self.repository.save(Invoice(customer="saved"))
+
+        @billing.interaction.operation
+        def read_totals(self, dto: ReadTotals) -> None:
+            self._persist()
+
+    @billing.interaction
+    class LoggingReview(SavingBase):
+        def _persist(self) -> None:
+            self.state.text = "persisting"
+            super()._persist()
+
+    read = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"][
+        "billing.ReadTotals"
+    ]
+
+    assert (read["writes"], read["writes_models"]) == (
+        1,
+        [{"context": "billing", "entity": "Invoice"}],
+    )

@@ -328,19 +328,24 @@ class SourceFacts:
             for scope in [*own.values()] or [tree]:
                 facts._read_scope(scope, returns, _module_names([owner]))
             return facts
-        methods = _resolved_methods(owner)
         definer = next((base for base in owner.__mro__ if member in vars(base)), owner)
         purpose = _purpose_of(definer, member)
-        if member not in methods or methods[member][0] is not definer:
+        start = _dispatched(owner, member)
+        if start is None or start[0] is not definer:
             return cls(readable=False, purpose=purpose, read_from=(definer,))
-        reached = _reached({name: one for name, (_, one) in methods.items()}, member)
-        read_from = tuple(dict.fromkeys(methods[name][0] for name in reached))
+        reached = _reached(owner, start)
         facts = cls(
-            location=_location(vars(definer)[member]), purpose=purpose, read_from=read_from
+            location=_location(vars(definer)[member]),
+            purpose=purpose,
+            read_from=tuple(dict.fromkeys(one[0] for one in reached)),
         )
-        returns = {name: _annotated_class(one.returns) for name, (_, one) in methods.items()}
-        for name in reached:
-            facts._read_scope(methods[name][1], returns, _module_names([methods[name][0]]))
+        returns = {
+            name: _annotated_class(found[2].returns)
+            for name in {one[1] for one in reached}
+            if (found := _dispatched(owner, name)) is not None
+        }
+        for scope_class, _, method in reached:
+            facts._read_scope(method, returns, _module_names([scope_class]))
         return facts
 
 
@@ -498,39 +503,51 @@ def _module_names(classes: Iterable[type]) -> Mapping[str, Any]:
     )
 
 
-def _resolved_methods(
-    owner: type,
-) -> dict[str, tuple[type, ast.FunctionDef | ast.AsyncFunctionDef]]:
-    """Each method `self.<name>` reaches on `owner` — as Python dispatches it, a subclass's
-    override over its base's — with the class whose source defines it; the framework's own
-    classes are not read."""
-    found: dict[str, tuple[type, ast.FunctionDef | ast.AsyncFunctionDef]] = {}
-    for base in reversed(owner.__mro__):
-        if base is object or base.__module__.startswith(("sincpro_framework", "typing")):
-            continue
-        tree = _class_tree(base)
-        if tree is None:
-            continue
-        for name, method in _methods(tree).items():
-            if name in vars(base):
-                found[name] = (base, method)
-    return found
+Method = tuple[type, str, ast.FunctionDef | ast.AsyncFunctionDef]
+"""A method as read: the class whose source defines it, its name, its parsed body."""
 
 
-def _reached(
-    methods: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef], member: str
-) -> list[str]:
-    """`member` and every method of the class it calls through `self`, at any depth, in the
-    order first reached."""
-    reached = [member]
-    for name in reached:
-        for node in ast.walk(methods[name]):
-            if (
-                isinstance(node, ast.Call)
-                and _held_by_self(node.func) in methods
-                and _held_by_self(node.func) not in reached
+def _dispatched(owner: type, name: str, after: type | None = None) -> Method | None:
+    """The method `self.<name>` runs on `owner` — or `super().<name>` from a method of
+    `after`: the first class past it in the MRO —, read from the class that defines it;
+    `None` when that is the framework's own, or has no source to read."""
+    order = owner.__mro__
+    if after is not None and after in order:
+        order = order[order.index(after) + 1 :]
+    definer = next((base for base in order if name in vars(base)), None)
+    if (
+        definer is None
+        or definer is object
+        or definer.__module__.startswith(("sincpro_framework", "typing"))
+    ):
+        return None
+    tree = _class_tree(definer)
+    method = _methods(tree).get(name) if tree is not None else None
+    return None if method is None else (definer, name, method)
+
+
+def _reached(owner: type, start: Method) -> list[Method]:
+    """`start` and every method it calls, at any depth, in the order first reached — each as
+    Python dispatches it on `owner`: `self.<name>(…)` from the top of the MRO, so a subclass's
+    override; `super().<name>(…)` from past the class of the method that calls it."""
+    reached = [start]
+    for definer, _, method in reached:
+        for node in ast.walk(method):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                continue
+            called = node.func
+            above = (
+                isinstance(called.value, ast.Call)
+                and isinstance(called.value.func, ast.Name)
+                and called.value.func.id == "super"
+            )
+            if _held_by_self(called) is None and not above:
+                continue
+            found = _dispatched(owner, called.attr, definer if above else None)
+            if found is not None and all(
+                (one[0], one[1]) != (found[0], found[1]) for one in reached
             ):
-                reached.append(_held_by_self(node.func) or "")
+                reached.append(found)
     return reached
 
 
