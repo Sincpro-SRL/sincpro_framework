@@ -125,28 +125,41 @@ def _use_case(identity: str, use_case: Mapping[str, Any], context: str) -> dict[
     }
 
 
+def _representative(operations: list[tuple[str, Mapping[str, Any]]]) -> Mapping[str, Any]:
+    """The operation an interaction is told by — grouped under its entity, described by its
+    purpose and tags: its written `start`, else its first written operation, else its first.
+    """
+    written = [one for _, one in operations if not _generated(one)]
+    return next(
+        (one for one in written if one.get("operation", {}).get("kind") == "start"),
+        written[0] if written else operations[0][1],
+    )
+
+
 def _interaction(
     name: str, operations: list[tuple[str, Mapping[str, Any]]], context: str
 ) -> dict[str, Any]:
-    """An interaction as one use case: what its operations do — each written one with what it
-    reads, writes, calls and records —, the operations the framework generated, and which write
-    without handing the write to a Feature."""
+    """An interaction as one use case: what its operations do — each written one with who may
+    call it, what it reads, writes, calls and records, and where its method is —, the operations
+    the framework generated and who may call them, and which write without handing the write to
+    a Feature."""
     written = [(identity, one) for identity, one in operations if not _generated(one)]
-    start = next(
-        (one for _, one in written if one.get("operation", {}).get("kind") == "start"),
-        written[0][1] if written else operations[0][1],
-    )
+    generated = [one for _, one in operations if _generated(one)]
+    start = _representative(operations)
     told = [
         {
             "operation": one.get("operation", {}).get("member"),
             "use_case": _local(identity, context),
             "purpose": one.get("purpose"),
+            "access": one.get("access"),
+            "reads": sorted({model["entity"] for model in one.get("models") or ()}),
             "writes": _written(one),
             "calls": [_local(call["command"], context) for call in one.get("calls") or ()],
             "records": [_event(event) for event in one.get("records") or ()],
             "as_system": bool(one.get("as_system")),
             "writes_without_feature": bool(one.get("writes"))
             and not one.get("delegates_to_feature"),
+            "location": one.get("location"),
         }
         for identity, one in written
     ]
@@ -156,19 +169,18 @@ def _interaction(
         "purpose": start.get("purpose"),
         "entities": list(start.get("entities") or ()),
         "tagged": bool(start.get("entities")),
-        "access": start.get("access"),
         "operations": told,
         "generated_operations": sorted(
-            one.get("operation", {}).get("member") for _, one in operations if _generated(one)
+            one.get("operation", {}).get("member") for one in generated
+        ),
+        "generated_access": sorted(
+            {str(one.get("access")) for one in generated if one.get("access")}
         ),
         "writes_without_feature": [
             one["operation"] for one in told if one["writes_without_feature"]
         ],
         "route": _route(start),
-        "location": next(
-            (one.get("location") for _, one in operations if _generated(one)),
-            start.get("location"),
-        ),
+        "location": next((one.get("location") for one in generated), start.get("location")),
     }
 
 
@@ -228,9 +240,13 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
                 "entity": name,
                 "context": entity["context"],
                 "use_cases": len(entity.get("use_cases") or ()),
+                "record_rules": [
+                    _rule(one, context) for one in entity.get("record_rules", ())
+                ],
             }
             for name, entity in sorted(described["entities"].items())
-            if entity.get("foreign") and entity.get("use_cases")
+            if entity.get("foreign")
+            and (entity.get("use_cases") or entity.get("record_rules"))
         ],
     }
     grouped: dict[str, list[dict[str, Any]]] = {}
@@ -243,9 +259,9 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
         elif not _generated(one):
             grouped.setdefault(_home(one), []).append(_use_case(identity, one, context))
     for name, operations in sorted(interactions.items()):
-        told = _interaction(name, operations, context)
-        start = next((one for _, one in operations if not _generated(one)), operations[0][1])
-        grouped.setdefault(_home(start), []).append(told)
+        grouped.setdefault(_home(_representative(operations)), []).append(
+            _interaction(name, operations, context)
+        )
     ordered = sorted(grouped, key=lambda entity: (entity == UNTAGGED, entity))
     events = [
         {
@@ -524,7 +540,16 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
         plain = [one for one in use_cases if one["kind"] != "interaction"]
         if plain:
             lines += _table(
-                ["Use case", "Kind", "Purpose", "Access", "Writes", "Calls", "Records"],
+                [
+                    "Use case",
+                    "Kind",
+                    "Purpose",
+                    "Access",
+                    "Writes",
+                    "Calls",
+                    "Records",
+                    "Where",
+                ],
                 [
                     [
                         one["use_case"] + ("" if one["tagged"] else " _(untagged)_"),
@@ -534,6 +559,7 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
                         one["writes"],
                         one["calls"],
                         one["records"],
+                        f"`{one['location']}`" if one["location"] else None,
                     ]
                     for one in plain
                 ],
@@ -548,19 +574,25 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
                 else ""
             )
             lines += [
-                f"**{one['use_case']}** (interaction, {one['access'] or 'open'}"
-                f"{'' if one['tagged'] else ', untagged'}){flagged}"
-                f" — `{one['location']}`",
+                f"**{one['use_case']}** (interaction{'' if one['tagged'] else ', untagged'})"
+                f"{flagged} — `{one['location']}`",
                 "",
                 *(
-                    f"- `{op['operation']}`: {op['purpose'] or '—'}"
+                    f"- `{op['operation']}` [{op['access'] or 'open'}]: {op['purpose'] or '—'}"
+                    + (f" · reads {', '.join(op['reads'])}" if op["reads"] else "")
                     + (f" · writes {', '.join(op['writes'])}" if op["writes"] else "")
                     + (f" · calls {', '.join(op['calls'])}" if op["calls"] else "")
                     + (f" · records {', '.join(op['records'])}" if op["records"] else "")
                     + (" · as system" if op["as_system"] else "")
+                    + (f" · `{op['location']}`" if op["location"] else "")
                     for op in one["operations"]
                 ),
-                f"- generated: {_cell(one['generated_operations'])}",
+                f"- generated: {_cell(one['generated_operations'])}"
+                + (
+                    f" [{', '.join(one['generated_access'])}]"
+                    if one["generated_access"]
+                    else ""
+                ),
                 "",
             ]
     lines += ["## 3. Events", ""]
@@ -620,9 +652,10 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _node(context: str) -> str:
-    """A context as a Mermaid node: an identifier Mermaid accepts, labelled with its name."""
-    return f'{re.sub(r"\W", "_", context)}["{context}"]'
+def _node(context: str, ids: Mapping[str, str]) -> str:
+    """A context as a Mermaid node: its own identifier — `c0`, `c1`…, never two contexts one —,
+    labelled with its name."""
+    return f'{ids[context]}["{context}"]'
 
 
 def _markdown_composition(view: Mapping[str, Any]) -> str:
@@ -653,8 +686,9 @@ def _markdown_composition(view: Mapping[str, Any]) -> str:
         ],
     )
     lines += ["", "## 2. Integrations", "", "```mermaid", "flowchart LR"]
+    ids = {one["context"]: f"c{at}" for at, one in enumerate(view["contexts"])}
     lines += [
-        f'  {_node(one["from"])} -->|{one["by"]}| {_node(one["to"])}'
+        f'  {_node(one["from"], ids)} -->|{one["by"]}| {_node(one["to"], ids)}'
         for one in view["integrations"]
     ]
     lines += ["```", ""]

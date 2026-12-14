@@ -1278,3 +1278,127 @@ def test_a_mixin_s_fields_say_where_they_come_from_and_a_list_saved_is_written(m
         {"context": "billing", "entity": "Receipt"},
         {"context": "billing", "entity": "StampedNote"},
     ]
+
+
+class ReadTotals(InteractionCommand):
+    pass
+
+
+class StampTotals(InteractionCommand):
+    pass
+
+
+def test_an_inherited_operation_is_read_on_the_class_that_defines_it(monkeypatch):
+    """A base marks the read; the registered interaction inherits it and adds a write: the
+    read is read on the base, and tells none of the write."""
+    billing, payments = composed(monkeypatch)
+
+    class TotalsReview(Interaction[NoteState]):
+        @billing.interaction.operation
+        def read_totals(self, dto: ReadTotals) -> None:
+            """What the invoices add up to, read and never written."""
+            self.state.text = str(len(list(Invoice.fetch_all())))
+
+    @billing.interaction
+    class StampedTotals(TotalsReview):
+        @billing.interaction.operation
+        def stamp(self, dto: StampTotals) -> None:
+            self.repository.save(Invoice(customer="stamped"))
+
+    use_cases = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"]
+
+    read = use_cases["billing.ReadTotals"]
+    assert (read["writes"], read["writes_models"]) == (0, [])
+    assert read["models"] == [{"context": "billing", "entity": "Invoice"}]
+    assert read["purpose"] == "What the invoices add up to, read and never written."
+    stamped = use_cases["billing.StampTotals"]
+    assert stamped["writes_models"] == [{"context": "billing", "entity": "Invoice"}]
+
+
+@dataclass
+class Ledger(Entity):
+    """A ledger kept through the repository alone — no Active Record."""
+
+    line: str = ""
+
+
+class CommandKeepLedger(DataTransferObject):
+    line: str
+
+
+def test_each_method_keeps_its_own_locals_and_a_repository_write_needs_no_active_record(
+    monkeypatch,
+):
+    """`record` is an Invoice in `execute` and a Receipt in the helper: the save in `execute`
+    writes an Invoice. A ledger with no Active Record binding is still what the repository
+    saves."""
+    billing, payments = composed(monkeypatch)
+
+    @billing.feature(CommandKeepLedger)
+    class KeepLedger(Feature):
+        def _receipt(self) -> None:
+            record = Receipt()
+            record.number = 1
+
+        def execute(self, dto: CommandKeepLedger) -> None:
+            record = Invoice(customer=dto.line)
+            self._receipt()
+            with self.repository.context() as repository:
+                repository.save(record)
+                repository.save(Ledger(line=dto.line))
+
+    written = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"][
+        "billing.CommandKeepLedger"
+    ]["writes_models"]
+
+    assert written == [
+        {"context": "billing", "entity": "Invoice"},
+        {"context": "billing", "entity": "Ledger"},
+    ]
+
+
+@dataclass
+class Described:
+    status: str = ""
+    """What the mixin meant by it."""
+
+
+@dataclass
+class Redeclared(Described, BillingModel, Entity):
+    status: int = 0  # type: ignore[assignment]
+
+
+def test_a_field_an_entity_redeclares_is_its_own_with_its_own_docstring(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    fields = architecture_of([billing, payments])["contexts"]["billing"]["entities"][
+        "Redeclared"
+    ]["fields"]
+
+    assert fields["status"] == {"type": "int", "purpose": None}
+
+
+def test_a_rule_another_context_tags_stays_where_its_guard_is(monkeypatch):
+    """Payments tags a ledger with no Active Record and has no guard; Billing's guard rules it:
+    the rule is told once, in billing."""
+    billing, payments = composed(monkeypatch)
+    auth = AccessControl.of(billing)
+    assert auth is not None
+
+    @payments.feature(CommandKeepLedger)
+    @entity_tags(Ledger)
+    class KeepLedgerThere(Feature):
+        def execute(self, dto: CommandKeepLedger) -> None:
+            return None
+
+    auth.record_rule(Ledger, granted_by=BillingPermission.SUPERVISE, name="every ledger")
+
+    contexts = architecture_of([billing, payments])["contexts"]
+
+    told = [
+        name
+        for name, context in contexts.items()
+        for entity, described in context["entities"].items()
+        if entity == "Ledger" and described.get("record_rules")
+    ]
+    assert told == ["billing"]

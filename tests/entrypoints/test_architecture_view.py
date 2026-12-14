@@ -11,6 +11,7 @@ import sys
 
 import pytest
 
+from sincpro_framework import UseFramework
 from sincpro_framework.entrypoints import (
     architecture_markdown,
     architecture_of,
@@ -21,7 +22,14 @@ from sincpro_framework.entrypoints import (
 )
 from sincpro_framework.entrypoints.__main__ import main
 from sincpro_framework.exceptions import ProgrammingError
-from tests.entrypoints.test_architecture import composed
+from sincpro_framework.interactions import Interaction
+from tests.entrypoints.test_architecture import (
+    ApproveInvoice,
+    Invoice,
+    NoteState,
+    OpenReview,
+    composed,
+)
 
 PRIORITY = [
     "level",
@@ -144,7 +152,7 @@ def test_the_markdown_tells_the_same_view_in_the_same_order(monkeypatch):
     assert "- `total`: int" in page
     assert "**NoteOnInvoice** (interaction" in page and "⚠ writes without a Feature" in page
     assert "| **billing** | Invoice" in index
-    assert 'billing["billing"] -->|bus| payments["payments"]' in index
+    assert 'c0["billing"] -->|bus| c1["payments"]' in index
 
 
 def test_the_views_and_their_files_are_the_same_bytes_every_time(monkeypatch, tmp_path):
@@ -204,3 +212,77 @@ def test_the_command_line_prints_the_view_as_json_or_markdown_or_writes_it(
     assert (tmp_path / "index.md").exists()
     assert main(["architecture", target, "--context", "payments"]) == 0
     assert list(json.loads(capsys.readouterr().out)["contexts"]) == ["payments"]
+
+
+def test_each_operation_says_who_may_call_it_what_it_reads_and_where_it_is(monkeypatch):
+    """Each operation carries the gate the map read for its own Command, what it reads and
+    where its method is — the interaction lends none of its start's to the others."""
+    billing, payments = composed(monkeypatch)
+
+    @billing.interaction
+    class ReviewTotals(Interaction[NoteState]):
+        @billing.interaction.operation
+        def start(self, dto: OpenReview) -> None:
+            self.state.text = str(Invoice.fetch_all())
+
+        @billing.interaction.operation
+        def approve(self, dto: ApproveInvoice) -> None:
+            self.state.text = "approved"
+
+    architecture = architecture_of([billing, payments])
+    view = architecture_view(architecture, "billing")
+    told = next(
+        one
+        for group in view["use_cases"].values()
+        for one in group
+        if one["use_case"] == "ReviewTotals"
+    )
+    operations = {one["operation"]: one for one in told["operations"]}
+
+    assert operations["start"]["reads"] == ["Invoice"]
+    assert operations["start"]["location"].startswith(
+        "tests/entrypoints/test_architecture_view.py:"
+    )
+    use_cases = architecture["contexts"]["billing"]["use_cases"]
+    for operation, identity in (("start", "OpenReview"), ("approve", "ApproveInvoice")):
+        assert operations[operation]["access"] == use_cases[f"billing.{identity}"]["access"]
+    assert operations["approve"]["reads"] == []
+    assert "access" not in told  # no gate lent to the whole interaction
+    page = architecture_markdown(view)
+    assert "- `start` [" in page and "· reads Invoice" in page
+
+
+def test_a_context_named_index_or_unfit_for_a_file_is_refused_before_writing(tmp_path):
+    index = UseFramework("index", log_after_execution=False)
+    nested = UseFramework("sales/retail", log_after_execution=False)
+    twins = [
+        UseFramework("Sales", log_after_execution=False),
+        UseFramework("sales", log_after_execution=False),
+    ]
+
+    views = architecture_views(architecture_of([index]))
+    assert views["composition"]["level"] == "composition"
+    assert views["contexts"]["index"]["context"] == "index"
+    for buses, said in (
+        ([index], "share one file"),
+        ([nested], "no page can be named"),
+        (twins, "share one file"),
+    ):
+        with pytest.raises(ProgrammingError, match=said):
+            export_architecture_view(buses, tmp_path / "out")
+        assert not (tmp_path / "out").exists()
+
+
+def test_exporting_one_context_writes_its_page_and_the_composition_s(monkeypatch, tmp_path):
+    billing, payments = composed(monkeypatch)
+
+    export_architecture_view([billing, payments], tmp_path, "payments")
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "index.json",
+        "index.md",
+        "payments.json",
+        "payments.md",
+    ]
+    with pytest.raises(ProgrammingError, match="no context 'shipping'"):
+        export_architecture_view([billing, payments], tmp_path / "none", "shipping")

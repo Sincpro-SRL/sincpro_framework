@@ -70,7 +70,8 @@ where each operation runs; neither says how the contexts are built.
 - **Two reads of one map.** The map keeps every fact flat and whole — each Command's shape, each
   route, each generated operation. The view regroups the same facts around the domain: each
   entity with its fields and the docstring under each, its rules and the events it records;
-  under it, the use cases that serve it — an interaction as one entry with its operations —;
+  under it, the use cases that serve it — an interaction as one entry with its operations, each
+  with its own gate, reads, writes and `path:line` —;
   then events, integrations, access, surface and health. It reads the map alone, so it is as
   deterministic as the map. Asked the same twelve questions about one context, an agent reading
   the view answered as well as one reading the map, with a sixth of the text and far less
@@ -298,9 +299,9 @@ python -m sincpro_framework.entrypoints architecture --review --full shop.http:e
 | `focused(architecture, context)` | `sincpro_framework.entrypoints` | The map seen from one context: that context alone in `contexts`, the integrations and problems that concern it, `focus` naming it; `summary`, `patterns` and `complexity` kept whole. An unknown context raises `ProgrammingError`. |
 | `architecture_review(targets, context=None, full=False)` / `architecture --review [--context NAME] [--full]` | `sincpro_framework.entrypoints` | A prompt for an agent to review the architecture by priority, domain first, followed by the view as Markdown — the composition and each context, or the composition and `context`. With `full`, the category prompt followed by the whole map as compact JSON, `focused` on `context` when given. |
 | `architecture_view(architecture, context=None)` | `sincpro_framework.entrypoints` | The map read by priority: the composition (`level: composition` — a row per context, the integrations, use cases, events, access, data rules, surface, health) or one context (`level: context` — `overview`, `domain`, `use_cases`, `events`, `integrations`, `access`, `surface`, `health`). An unknown context raises `ProgrammingError`. |
-| `architecture_views(architecture, context=None)` | `sincpro_framework.entrypoints` | The views by page: `index` for the composition, then each context — or `index` and `context` alone. |
+| `architecture_views(architecture, context=None)` | `sincpro_framework.entrypoints` | `{"composition": …, "contexts": {name: …}}` — every context, or `context` alone. |
 | `architecture_markdown(view)` | `sincpro_framework.entrypoints` | A view as a Markdown page: tables, the integrations as a Mermaid graph, the same facts in the same order. |
-| `export_architecture_view(targets, directory)` / `architecture --view --out DIR` | `sincpro_framework.entrypoints` | Writes `index.md`, `index.json` and `<context>.md`, `<context>.json` into `directory`; answers the map's version. `architecture --view [--context NAME] [--format json\|markdown]` prints them instead. |
+| `export_architecture_view(targets, directory, context=None)` / `architecture --view --out DIR [--context NAME]` | `sincpro_framework.entrypoints` | Writes `index.md`, `index.json` and `<context>.md`, `<context>.json` — every context, or `context` alone — into `directory`; answers the map's version. Every page name is checked before the first is written: a context whose name is not one path segment (`sales/retail`), is `index`, or equals another but for case raises `ProgrammingError`. `architecture --view [--context NAME] [--format json\|markdown]` prints the views instead. |
 | `IRepository.hooks` | `sincpro_framework.ddd.repositories` | The hook collection a repository runs, or `None`. |
 | `IRepository.publishes_on_commit` | `sincpro_framework.ddd.repositories` | What a repository hands to a publisher on commit, or `None`. |
 | `UseFramework.active_record_mixins` | `sincpro_framework` | The Active Record mixins a bus bound with `configure_active_record_model`, in order — whose models belong to its context, even on a repository another bus shares. |

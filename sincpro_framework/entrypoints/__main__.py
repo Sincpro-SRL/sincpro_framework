@@ -58,13 +58,14 @@ def _architecture(arguments: argparse.Namespace) -> str:
         if arguments.review:
             return architecture_review(targets, arguments.context, arguments.full)
         if arguments.view and arguments.out:
-            return export_architecture_view(targets, arguments.out)
+            return export_architecture_view(targets, arguments.out, arguments.context)
         architecture = architecture_of(targets)
     if arguments.view:
-        pages = architecture_views(architecture, arguments.context)
+        views = architecture_views(architecture, arguments.context)
         if arguments.format == "markdown":
-            return "\n\n".join(architecture_markdown(view) for view in pages.values())
-        return json.dumps(pages, indent=2, ensure_ascii=False, default=str)
+            pages = [views["composition"], *views["contexts"].values()]
+            return "\n\n".join(architecture_markdown(view) for view in pages)
+        return json.dumps(views, indent=2, ensure_ascii=False, default=str)
     if arguments.context is not None:
         architecture = focused(architecture, arguments.context)
     return json.dumps(architecture, indent=2, sort_keys=True, ensure_ascii=False, default=str)
