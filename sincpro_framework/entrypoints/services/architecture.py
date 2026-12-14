@@ -72,6 +72,7 @@ from sincpro_framework.ddd.repositories.capabilities import (
     WritesInBulk,
 )
 from sincpro_framework.ddd.repositories.repository import IRepository
+from sincpro_framework.entrypoints.services.gateway import Gateway
 from sincpro_framework.interactions import Interaction
 from sincpro_framework.interactions.entrypoint.problems import (
     find_problems as interaction_problems,
@@ -890,6 +891,21 @@ def _complexity(
     return {**scored(patterns), "problems": len(problems), "by_context": by_context}
 
 
+def _exposure_counts(contexts: Mapping[str, Mapping[str, Any]]) -> dict[str, Any] | None:
+    """How many written use cases a gateway serves and which none does — event handlers
+    aside, which nobody calls —; `None` when the map was given no gateway."""
+    served: list[str] = []
+    internal: list[str] = []
+    for context in contexts.values():
+        for identity, use_case in context["use_cases"].items():
+            if "exposed" not in use_case:
+                return None
+            if _generated(use_case) or use_case["kind"] == UseCaseKind.EVENT_HANDLER:
+                continue
+            (served if use_case["exposed"] else internal).append(identity)
+    return {"served": len(served), "internal": sorted(internal)}
+
+
 def _summary(
     contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict]
 ) -> dict[str, Any]:
@@ -960,6 +976,7 @@ def _summary(
             },
         },
         "access": dict(sorted(gates.items())),
+        "exposure": _exposure_counts(contexts),
         "events": {
             "total": len(handlers),
             "deliverable": len(deliverable),
@@ -1029,12 +1046,68 @@ def _problems(
     return sorted(dict.fromkeys(problems))
 
 
-def architecture_of(buses: UseFramework | Iterable[UseFramework]) -> dict[str, Any]:
-    """The architecture map of `buses` — one bus, or every bus a process serves
-    (`registry.all()`).
+def composition_of(targets: Any) -> tuple[list[UseFramework], list[Gateway]]:
+    """The buses and gateways `targets` names — a bus, a gateway, a registry (`.all()`), or
+    any collection mixing them —, every bus a gateway was given included, each once, in order.
+
+        composition_of([api, billing])   ->  ([billing, payments], [api])
+    """
+    buses: dict[int, UseFramework] = {}
+    gateways: dict[int, Gateway] = {}
+    waiting: list[Any] = [targets]
+    while waiting:
+        one = waiting.pop(0)
+        if isinstance(one, UseFramework):
+            buses.setdefault(id(one), one)
+        elif isinstance(one, Gateway):
+            gateways.setdefault(id(one), one)
+            waiting[:0] = list(one.buses())
+        elif callable(getattr(one, "all", None)):
+            waiting[:0] = list(one.all())
+        elif isinstance(one, Iterable) and not isinstance(one, (str, bytes, Mapping)):
+            waiting[:0] = list(one)
+        else:
+            raise exceptions.ProgrammingError(
+                f"{one!r} is no bus, gateway, registry or collection of them"
+            )
+    return list(buses.values()), list(gateways.values())
+
+
+def _exposure(gateways: Iterable[Gateway]) -> dict[str, list[dict[str, Any]]]:
+    """By Command identity, how a client outside reaches each use case: the gateway, and what
+    its wire says (`addresses`: REST's method and path, another wire's name). A gateway that
+    names no wire publishes no declared surface, and says nothing here."""
+    exposed: dict[str, list[dict[str, Any]]] = {}
+    for gateway in gateways:
+        try:
+            addresses = gateway.addresses()
+        except exceptions.ProgrammingError:
+            continue
+        for identity, reached in addresses.items():
+            exposed.setdefault(identity, []).append(
+                {
+                    "gateway": type(gateway).__name__,
+                    **{
+                        key: reached[key]
+                        for key in ("method", "path", "name")
+                        if key in reached
+                    },
+                }
+            )
+    return {
+        identity: sorted(found, key=lambda one: json.dumps(one, sort_keys=True))
+        for identity, found in exposed.items()
+    }
+
+
+def architecture_of(targets: Any) -> dict[str, Any]:
+    """The architecture map of `targets` — one bus, every bus a process serves
+    (`registry.all()`), or the gateways that serve them, which add how each use case is
+    reached from outside.
 
         architecture_of(billing)                 one context
         architecture_of(registry.all())          the whole composition, and how it meets
+        architecture_of(rest_gateway)            the same, with each use case's route
 
     1. The composition: every Active Record model and the context it is bound to, every event
        a use case handles and by whom, read once for every context.
@@ -1047,10 +1120,9 @@ def architecture_of(buses: UseFramework | Iterable[UseFramework]) -> dict[str, A
     5. The problems: the guards' and components' own checks, and what only the map shows.
     Final: the content, and its fingerprint as the version.
     """
-    chosen = (buses,) if isinstance(buses, UseFramework) else tuple(buses)
-    chosen = tuple(
-        sorted({id(bus): bus for bus in chosen}.values(), key=lambda bus: bus.name)
-    )
+    buses, gateways = composition_of(targets)
+    chosen = tuple(sorted(buses, key=lambda bus: bus.name))
+    exposed = _exposure(gateways)
     named = Counter(bus.name for bus in chosen)
     repeated = sorted(name for name, count in named.items() if count > 1)
     if repeated:
@@ -1078,6 +1150,9 @@ def architecture_of(buses: UseFramework | Iterable[UseFramework]) -> dict[str, A
     for bus in chosen:
         access = AccessControl.of(bus)
         use_cases = _use_cases(bus, composition, access)
+        if gateways:
+            for identity, entry in use_cases.items():
+                entry["exposed"] = exposed.get(identity, [])
         entities, classes = _entities(bus, use_cases, composition, access)
         tenancy = Tenancy.of(bus)
         contexts[bus.name] = {
@@ -1127,16 +1202,14 @@ def architecture_of(buses: UseFramework | Iterable[UseFramework]) -> dict[str, A
     return {"version": hashlib.sha256(written.encode()).hexdigest(), **content}
 
 
-def export_architecture(
-    buses: UseFramework | Iterable[UseFramework], path: str | Path
-) -> str:
+def export_architecture(targets: Any, path: str | Path) -> str:
     """Write the architecture map of `buses` to `path` as JSON — keys sorted, indented, ending in
     a newline, so the same code writes the same bytes and a diff shows only what changed — and
     answer its version.
 
         export_architecture(registry.all(), "docs/architecture.json")    ->  "4f0a…"
     """
-    architecture = architecture_of(buses)
+    architecture = architecture_of(targets)
     Path(path).write_text(
         json.dumps(architecture, indent=2, sort_keys=True, ensure_ascii=False, default=str)
         + "\n",
@@ -1177,7 +1250,7 @@ Architecture map:
 """
 
 
-def architecture_review(buses: UseFramework | Iterable[UseFramework]) -> str:
+def architecture_review(targets: Any) -> str:
     """A prompt for an agent to review the architecture of `buses`: what to look at, category by
     category, followed by the map itself as JSON — `python -m sincpro_framework.entrypoints
     architecture --review app.main:buses | claude -p`.
@@ -1185,5 +1258,5 @@ def architecture_review(buses: UseFramework | Iterable[UseFramework]) -> str:
         architecture_review(registry.all())   ->  "You review the architecture of ..."
     """
     return ARCHITECTURE_REVIEW + json.dumps(
-        architecture_of(buses), indent=2, sort_keys=True, ensure_ascii=False, default=str
+        architecture_of(targets), indent=2, sort_keys=True, ensure_ascii=False, default=str
     )

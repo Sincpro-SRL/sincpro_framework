@@ -223,7 +223,7 @@ python -m sincpro_framework.entrypoints architecture --review shop.http:everythi
 
 | Name | Where | What it does |
 |---|---|---|
-| `architecture_of(buses)` | `sincpro_framework.entrypoints` | The map of one bus or of several (`registry.all()`), as a `dict` with `version`, `contexts`, `integrations`, `patterns` and `problems`. Two buses with one name raise `ProgrammingError`. |
+| `architecture_of(targets)` | `sincpro_framework.entrypoints` | The map of one bus, of several (`registry.all()`), or of the gateways serving them — which add each use case's `exposed` routes —, as a `dict` with `version`, `contexts`, `integrations`, `patterns`, `problems`, `summary` and `complexity`. Two buses with one name raise `ProgrammingError`. |
 | `export_architecture(buses, path)` | `sincpro_framework.entrypoints` | Writes the map as indented JSON with sorted keys and a final newline; answers its version. |
 | `effective_patterns(mechanisms)` | `sincpro_framework.entrypoints` | `exp(H)` of a `{mechanism: uses}` mapping, to two decimals; `0.0` for none. |
 | `python -m sincpro_framework.entrypoints architecture module:targets` | command line | The map of the buses and gateways `targets` names, as JSON on stdout; the framework's logs go to stderr. |

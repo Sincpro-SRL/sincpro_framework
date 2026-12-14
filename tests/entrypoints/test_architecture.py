@@ -27,12 +27,14 @@ from sincpro_framework.ddd import (
 )
 from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
 from sincpro_framework.entrypoints import (
+    FastApiGateway,
     architecture_of,
     architecture_review,
     effective_patterns,
     export_architecture,
 )
 from sincpro_framework.entrypoints.__main__ import main
+from sincpro_framework.entrypoints.entrypoint.decorators import rest
 from sincpro_framework.entrypoints.services.architecture import _cycles
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import Interaction, InteractionCommand
@@ -951,3 +953,35 @@ def test_a_hook_package_that_imports_a_model_counts_it_on_the_first_map(
 
     assert first == architecture_of([billing, payments])
     assert first["contexts"]["billing"]["entities"]["Late"]["active_record"] is True
+
+
+class CommandArchive(DataTransferObject):
+    invoice_id: str
+
+
+def test_a_gateway_adds_how_each_use_case_is_reached_and_which_none_serves(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    @billing.feature(CommandArchive)
+    @rest.post("/invoices/archive")
+    class Archive(Feature):
+        def execute(self, dto: CommandArchive) -> None:
+            return None
+
+    api = FastApiGateway([billing, payments])
+
+    architecture = architecture_of(api)
+    use_cases = architecture["contexts"]["billing"]["use_cases"]
+
+    assert [
+        (one["gateway"], one["method"])
+        for one in use_cases["billing.CommandArchive"]["exposed"]
+    ] == [("FastApiGateway", "POST")]
+    assert use_cases["billing.CommandArchive"]["exposed"][0]["path"].endswith(
+        "/invoices/archive"
+    )
+    assert use_cases["billing.CommandRemindCustomer"]["exposed"] == []
+    exposure = architecture["summary"]["exposure"]
+    assert exposure["served"] == 1
+    assert "billing.CommandRemindCustomer" in exposure["internal"]
+    assert architecture_of([billing, payments])["summary"]["exposure"] is None

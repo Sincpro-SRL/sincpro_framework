@@ -57,6 +57,7 @@ from sincpro_framework.entrypoints.entrypoint.workers import Loop, Poll, Process
 from sincpro_framework.entrypoints.services.architecture import (
     architecture_of,
     architecture_review,
+    composition_of,
     effective_patterns,
     export_architecture,
 )
@@ -106,6 +107,7 @@ __all__ = [
     "Wire",
     "architecture_of",
     "architecture_review",
+    "composition_of",
     "bus_call",
     "client_contracts",
     "declare",

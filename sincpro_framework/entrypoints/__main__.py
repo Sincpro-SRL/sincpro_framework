@@ -23,7 +23,6 @@ import contextlib
 import importlib
 import json
 import sys
-from collections.abc import Iterable, Mapping
 from typing import Any
 
 from sincpro_framework.entrypoints.services import route_table
@@ -33,7 +32,6 @@ from sincpro_framework.entrypoints.services.architecture import (
 )
 from sincpro_framework.entrypoints.services.client_contract import export_client_contract
 from sincpro_framework.entrypoints.services.service_map import service_map
-from sincpro_framework.use_bus import UseFramework
 
 
 def _loaded(target: str) -> Any:
@@ -43,26 +41,6 @@ def _loaded(target: str) -> Any:
     if not module or not name:
         raise SystemExit(f"{target!r} names no gateway: write it `module:name`")
     return getattr(importlib.import_module(module), name)
-
-
-def _buses(targets: Any) -> list[UseFramework]:
-    """The buses `targets` names — a bus, a gateway, a registry (`.all()`), or any collection
-    mixing them —, every bus a gateway was given included, each once, in order."""
-    found: dict[int, UseFramework] = {}
-    waiting: list[Any] = [targets]
-    while waiting:
-        one = waiting.pop(0)
-        if isinstance(one, UseFramework):
-            found.setdefault(id(one), one)
-        elif callable(getattr(one, "buses", None)):
-            waiting[:0] = list(one.buses())
-        elif callable(getattr(one, "all", None)):
-            waiting[:0] = list(one.all())
-        elif isinstance(one, Iterable) and not isinstance(one, (str, bytes, Mapping)):
-            waiting[:0] = list(one)
-        else:
-            raise SystemExit(f"{one!r} is no bus, gateway, registry or collection of them")
-    return list(found.values())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -122,12 +100,12 @@ def main(argv: list[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     if arguments.command == "architecture":
         with contextlib.redirect_stdout(sys.stderr):
-            buses = _buses(_loaded(arguments.targets))
+            targets = _loaded(arguments.targets)
             text = (
-                architecture_review(buses)
+                architecture_review(targets)
                 if arguments.review
                 else json.dumps(
-                    architecture_of(buses),
+                    architecture_of(targets),
                     indent=2,
                     sort_keys=True,
                     ensure_ascii=False,
