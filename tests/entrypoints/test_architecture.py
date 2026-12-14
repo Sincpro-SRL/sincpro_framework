@@ -9,7 +9,7 @@ calls Billing back: a cycle. A note on an invoice is an interaction that saves b
 import inspect
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pytest
 
@@ -22,9 +22,16 @@ from sincpro_framework.ddd import (
     Condition,
     DeliverableEventMixin,
     DomainEvent,
+    Edit,
     Entity,
+    EntityEdits,
     Operator,
+    Query,
+    ResponseEdit,
+    ResponsePaginatedQuery,
 )
+from sincpro_framework.ddd.entity.entity_collection import EntityCollection
+from sincpro_framework.ddd.events import ChangeTrackingMixin
 from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
 from sincpro_framework.entrypoints import (
     FastApiGateway,
@@ -1495,3 +1502,238 @@ def test_super_naming_its_class_starts_past_that_class(monkeypatch):
 
     assert use_cases["billing.ReadTotals"]["writes"] == 0
     assert use_cases["billing.StampTotals"]["writes"] == 1
+
+
+@dataclass(kw_only=True)
+class LineSettled(DomainEvent):
+    name = "tests.architecture.line.v1.settled"
+
+
+@dataclass(kw_only=True)
+class LineWaived(DomainEvent):
+    name = "tests.architecture.line.v1.waived"
+
+
+@dataclass(kw_only=True)
+class RateCorrected(DomainEvent):
+    name = "tests.architecture.rate.v1.corrected"
+
+
+class LedgerModel(ActiveRecordMixin):
+    """Bound only by the tests that read the ledger, so no other map lists its models."""
+
+
+def with_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[UseFramework, UseFramework]:
+    billing, payments = composed(monkeypatch)
+    monkeypatch.setattr(LedgerModel, "_bound_repository", None, raising=False)
+    billing.configure_active_record_model(LedgerModel, MemoryRepository())
+    return billing, payments
+
+
+@dataclass
+class Line(LedgerModel, Entity):
+    amount: int = 0
+
+    def settle(self, waived: bool) -> None:
+        fact = LineWaived if waived else LineSettled
+        self.record(fact())
+
+
+@dataclass
+class Rate(LedgerModel, ChangeTrackingMixin, Entity):
+    change_event = RateCorrected
+    amount: int = 0
+
+
+@dataclass
+class Bill(LedgerModel, Entity):
+    lines: EntityCollection[Line] = field(default_factory=EntityCollection)
+
+    def settle_all(self) -> None:
+        for line in self.lines:
+            line.settle(False)
+
+    @classmethod
+    def opened(cls) -> "Bill":
+        """A bill with no lines yet: built, never read."""
+        return cls()
+
+
+class Selection(DataTransferObject):
+    ids: list[str] = []
+
+    def open_lines(self) -> tuple[EntityCollection[Line], int]:
+        found = Line.fetch_all()
+        return EntityCollection(list(found)), 0
+
+    def issuing(self) -> CommandIssueInvoice:
+        return CommandIssueInvoice(customer="", total=0)
+
+
+class CommandSettleBill(DataTransferObject):
+    bill_id: str
+    selection: Selection = Selection()
+
+
+class CommandSettleLines(DataTransferObject):
+    selection: Selection = Selection()
+
+
+class CommandSetRate(DataTransferObject):
+    amount: int
+
+
+class QueryOpenBills(Query):
+    pass
+
+
+class ResponseOpenBills(ResponsePaginatedQuery):
+    ids: list[str] = []
+
+
+def test_what_a_use_case_saves_is_known_from_the_annotations_it_reaches(monkeypatch):
+    """`bill.lines` is an `EntityCollection[Line]`, `selection.open_lines()` answers Line, a
+    filtered collection keeps its element: each save writes Line, and each read reads it."""
+    billing, payments = with_ledger(monkeypatch)
+
+    @billing.feature(CommandSettleBill)
+    class SettleBill(Feature):
+        def execute(self, dto: CommandSettleBill) -> None:
+            bill = Bill.get(dto.bill_id)
+            assert bill is not None
+            lines = bill.lines
+            with self.repository.context() as repository:
+                repository.save(lines.filtered(lambda one: one.amount > 0))
+
+    @billing.feature(CommandSettleLines)
+    class SettleLines(Feature):
+        def execute(self, dto: CommandSettleLines) -> None:
+            open_lines, _skipped = dto.selection.open_lines()
+            with self.repository.context() as repository:
+                repository.save(open_lines)
+
+    use_cases = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"]
+    bill, lines = (
+        use_cases["billing.CommandSettleBill"],
+        use_cases["billing.CommandSettleLines"],
+    )
+
+    assert bill["writes_models"] == [{"context": "billing", "entity": "Line"}]
+    assert [one["entity"] for one in bill["models"]] == ["Bill", "Line"]
+    assert lines["writes_models"] == [{"context": "billing", "entity": "Line"}]
+    assert [one["entity"] for one in lines["models"]] == ["Line"]
+
+
+def test_the_events_an_entity_method_records_are_the_use_case_s(monkeypatch):
+    """`bill.settle_all()` calls `line.settle()` on each line, which records one of two events
+    by a local bound to either: the use case emits both."""
+    billing, payments = with_ledger(monkeypatch)
+
+    @billing.feature(CommandSettleBill)
+    class SettleBill(Feature):
+        def execute(self, dto: CommandSettleBill) -> None:
+            bill = Bill.get(dto.bill_id)
+            assert bill is not None
+            bill.settle_all()
+
+    context = architecture_of([billing, payments])["contexts"]["billing"]
+
+    assert context["use_cases"]["billing.CommandSettleBill"]["records"] == [
+        "tests.architecture.line.v1.settled",
+        "tests.architecture.line.v1.waived",
+    ]
+    assert context["entities"]["Line"]["records"] == [
+        "tests.architecture.line.v1.waived",
+        "tests.architecture.line.v1.settled",
+    ]
+
+
+def test_a_change_event_the_project_names_is_emitted_by_who_saves_its_entity(monkeypatch):
+    billing, payments = with_ledger(monkeypatch)
+
+    @billing.feature(CommandSetRate)
+    class SetRate(Feature):
+        def execute(self, dto: CommandSetRate) -> None:
+            rate = Rate(amount=dto.amount)
+            rate.save()
+
+    context = architecture_of([billing, payments])["contexts"]["billing"]
+
+    assert context["entities"]["Rate"]["records"] == ["tests.architecture.rate.v1.corrected"]
+    assert context["use_cases"]["billing.CommandSetRate"]["records"] == [
+        "tests.architecture.rate.v1.corrected"
+    ]
+    assert context["events"]["tests.architecture.rate.v1.corrected"]["recorded_by"] == [
+        "Rate"
+    ]
+
+
+def test_a_command_a_helper_builds_or_handed_a_bus_is_a_call(monkeypatch):
+    """`self.billing(dto.selection.issuing())`: the helper's annotation names the Command;
+    `QueryOpenBills().pages(self.billing, …)`: the Query is handed the bus that answers it."""
+    billing, payments = with_ledger(monkeypatch)
+
+    @payments.feature(CommandSettleLines)
+    class Settle(Feature):
+        def execute(self, dto: CommandSettleLines) -> None:
+            self.billing(dto.selection.issuing())
+            for _page in QueryOpenBills().pages(self.billing, ResponseOpenBills):
+                pass
+
+    calls = architecture_of([billing, payments])["contexts"]["payments"]["use_cases"][
+        "payments.CommandSettleLines"
+    ]["calls"]
+
+    assert sorted(one["command"] for one in calls) == [
+        "billing.CommandIssueInvoice",
+        "billing.QueryOpenBills",
+    ]
+
+
+class ResponseEditLine(ResponseEdit):
+    line: Line
+
+
+class CommandEditLine(Edit[Line, ResponseEditLine]):
+    pass
+
+
+def test_an_edit_the_framework_writes_is_a_write_of_its_entity(monkeypatch):
+    billing, payments = with_ledger(monkeypatch)
+
+    @billing.feature([CommandEditLine])
+    class Lines(EntityEdits[Line]):
+        pass
+
+    edit = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"][
+        "billing.CommandEditLine"
+    ]
+
+    assert (edit["writes"], edit["writes_models"]) == (
+        1,
+        [{"context": "billing", "entity": "Line"}],
+    )
+
+
+class CommandOpenBill(DataTransferObject):
+    total: int
+
+
+def test_a_classmethod_that_only_builds_a_record_reads_nothing(monkeypatch):
+    """`Bill.opened(…)` builds a record — no read —; `Payment.settled()` asks Active Record."""
+    billing, payments = with_ledger(monkeypatch)
+
+    @billing.feature(CommandOpenBill)
+    class OpenBill(Feature):
+        def execute(self, dto: CommandOpenBill) -> None:
+            bill = Bill.opened()
+            bill.save()
+
+    opened = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"][
+        "billing.CommandOpenBill"
+    ]
+
+    assert opened["models"] == []
+    assert opened["writes_models"] == [{"context": "billing", "entity": "Bill"}]

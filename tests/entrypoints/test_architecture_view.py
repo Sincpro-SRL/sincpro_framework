@@ -12,6 +12,8 @@ import sys
 import pytest
 
 from sincpro_framework import UseFramework
+from sincpro_framework.auth import AccessControl
+from sincpro_framework.ddd import Condition, Operator
 from sincpro_framework.entrypoints import (
     architecture_markdown,
     architecture_of,
@@ -23,11 +25,13 @@ from sincpro_framework.entrypoints import (
 from sincpro_framework.entrypoints.__main__ import main
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import Interaction
+from sincpro_framework.introspection import entity_tags
 from tests.entrypoints.test_architecture import (
     ApproveInvoice,
     Invoice,
     NoteState,
     OpenReview,
+    QueryPaidAmount,
     composed,
 )
 
@@ -89,7 +93,7 @@ def test_use_cases_are_grouped_under_the_entity_they_serve_and_an_interaction_is
     assert issue["use_case"] == "CommandIssueInvoice"
     assert issue["writes"] == ["Invoice"]
     assert issue["calls"] == ["payments.QueryPaidAmount"]
-    assert issue["emits"] == []
+    assert issue["emits"] == ["issued"]  # through `invoice.issue()`, the entity's own method
     assert list(use_cases)[-1] == "(no entity)"
     untagged = {one["use_case"]: one for one in use_cases["(no entity)"]}
     assert "QueryUnpaidInvoices" in untagged  # it reads, tagged with nothing
@@ -120,7 +124,10 @@ def test_events_integrations_access_and_health_close_the_context(monkeypatch):
         "CommandIssueInvoice": "billing.invoice.issue"
     }
     assert "  - `CommandIssueInvoice`: billing.invoice.issue" in architecture_markdown(view)
-    assert view["access"]["row_access_only_inside"] == ["QueryUnpaidInvoices"]
+    assert [
+        (one["entity"], one["rule"], one["only_inside"])
+        for one in view["access"]["row_access_only_inside"]
+    ] == [("Invoice", "what is owed, to list unpaid", ["QueryUnpaidInvoices"])]
     assert view["surface"] is None  # no gateway was mapped
     assert view["health"]["problems"]
     assert all("billing" in one for one in view["health"]["problems"])
@@ -311,3 +318,61 @@ def test_a_context_reached_but_not_mapped_still_has_its_node(monkeypatch):
     page = architecture_markdown(architecture_view(architecture_of([billing])))
 
     assert 'c0["billing"] -->|calls| c1["payments"]' in page
+
+
+def test_an_entity_counts_an_interaction_once_and_names_who_writes_it(monkeypatch):
+    """Two operations of one interaction tagged with Invoice are one use case of it; the
+    entity names every use case that writes it, tagged or not."""
+    billing, payments = composed(monkeypatch)
+
+    @billing.interaction
+    @entity_tags(Invoice)
+    class ReviewTotals(Interaction[NoteState]):
+        @billing.interaction.operation
+        def start(self, dto: OpenReview) -> None:
+            self.state.text = "open"
+
+        @billing.interaction.operation
+        def approve(self, dto: ApproveInvoice) -> None:
+            self.repository.save(Invoice(customer="approved"))
+
+    invoice = next(
+        one
+        for one in architecture_view(architecture_of([billing, payments]), "billing")[
+            "domain"
+        ]["entities"]
+        if one["entity"] == "Invoice"
+    )
+
+    assert invoice["use_cases"]["interaction"] == 1
+    assert invoice["written_by"] == ["CommandIssueInvoice", "NoteOnInvoice", "ReviewTotals"]
+
+
+def test_a_rule_on_another_context_s_entity_that_holds_inside_this_one_is_told_here(
+    monkeypatch,
+):
+    """Billing's guard holds a rule on Invoice only inside Payments' `QueryPaidAmount`: Payments'
+    page names it, with the entity and the context it sits on."""
+    billing, payments = composed(monkeypatch)
+    paid = payments.handlers()[QueryPaidAmount]
+    access = AccessControl.of(billing)
+    assert access is not None
+    access.record_rule(
+        Invoice,
+        Condition(field="total", value=0, operator=Operator.GT),
+        within=(paid,),
+        name="what was paid",
+    )
+
+    within = architecture_view(architecture_of([billing, payments]), "payments")["access"][
+        "row_access_only_inside"
+    ]
+
+    assert [
+        (one["entity"], one["context"], one["rule"], one["only_inside"]) for one in within
+    ] == [("Invoice", "billing", "what was paid", ["QueryPaidAmount"])]
+    assert within[0]["declared_at"].startswith("tests/entrypoints/test_architecture_view.py:")
+    page = architecture_markdown(
+        architecture_view(architecture_of([billing, payments]), "payments")
+    )
+    assert "  - on Invoice (billing): «what was paid», every caller, only inside " in page
