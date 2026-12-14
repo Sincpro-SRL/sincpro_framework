@@ -108,6 +108,10 @@ def test_events_integrations_access_and_health_close_the_context(monkeypatch):
     assert ("payments", "active_record") in outgoing
     assert view["integrations"]["incoming"][0]["from"] == "payments"
     assert view["access"]["open"] == ["QueryUnpaidInvoices", "WriteNote"]
+    assert view["access"]["requires"] == {"CommandIssueInvoice": "billing.invoice.issue"}
+    assert "- `CommandIssueInvoice` requires billing.invoice.issue" in architecture_markdown(
+        view
+    )
     assert view["access"]["within"] == ["QueryUnpaidInvoices"]
     assert view["surface"] is None  # no gateway was mapped
     assert view["health"]["problems"]
@@ -263,9 +267,11 @@ def test_a_context_named_index_or_unfit_for_a_file_is_refused_before_writing(tmp
     views = architecture_views(architecture_of([index]))
     assert views["composition"]["level"] == "composition"
     assert views["contexts"]["index"]["context"] == "index"
+    device = UseFramework("nul", log_after_execution=False)
     for buses, said in (
         ([index], "share one file"),
         ([nested], "no page can be named"),
+        ([device], "no page can be named"),
         (twins, "share one file"),
     ):
         with pytest.raises(ProgrammingError, match=said):
@@ -286,3 +292,12 @@ def test_exporting_one_context_writes_its_page_and_the_composition_s(monkeypatch
     ]
     with pytest.raises(ProgrammingError, match="no context 'shipping'"):
         export_architecture_view([billing, payments], tmp_path / "none", "shipping")
+
+
+def test_a_context_reached_but_not_mapped_still_has_its_node(monkeypatch):
+    """Billing alone is mapped; its edge to payments still draws: every endpoint has an id."""
+    billing, _ = composed(monkeypatch)
+
+    page = architecture_markdown(architecture_view(architecture_of([billing])))
+
+    assert 'c0["billing"] -->|bus| c1["payments"]' in page

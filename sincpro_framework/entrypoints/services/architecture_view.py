@@ -338,6 +338,11 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
                 for identity, one in written.items()
                 if one.get("access_kind") == "open"
             ),
+            "requires": {
+                _local(identity, context): str(one["access"])
+                for identity, one in sorted(written.items())
+                if one.get("access_kind") == "requires"
+            },
             "as_system": sorted(
                 _local(identity, context)
                 for identity, one in written.items()
@@ -629,6 +634,7 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
         "",
         f"- Gates: {_cell(access['by_kind'])}",
         f"- Open: {_cell(access['open'])}",
+        *(f"- `{name}` requires {gate}" for name, gate in access["requires"].items()),
         f"- As the system: {_cell(access['as_system'])}",
         f"- `within` Commands: {_cell(access['within'])}",
     ]
@@ -686,7 +692,10 @@ def _markdown_composition(view: Mapping[str, Any]) -> str:
         ],
     )
     lines += ["", "## 2. Integrations", "", "```mermaid", "flowchart LR"]
-    ids = {one["context"]: f"c{at}" for at, one in enumerate(view["contexts"])}
+    named = [one["context"] for one in view["contexts"]] + [
+        end for one in view["integrations"] for end in (one["from"], one["to"])
+    ]
+    ids = {context: f"c{at}" for at, context in enumerate(dict.fromkeys(named))}
     lines += [
         f'  {_node(one["from"], ids)} -->|{one["by"]}| {_node(one["to"], ids)}'
         for one in view["integrations"]

@@ -51,7 +51,7 @@ import math
 import re
 import sys
 import textwrap
-from collections import Counter
+from collections import ChainMap, Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from enum import StrEnum
@@ -195,8 +195,9 @@ class SourceFacts:
     """`path:line` of the class, relative to the working directory when under it."""
     purpose: str | None = None
     """The first line of its docstring."""
-    defined_in: type | None = None
-    """The class whose source was read: the owner, or the base that defines the member."""
+    read_from: tuple[type, ...] = ()
+    """The classes whose source was read — the one that defines the member first, then each
+    that defines a helper it reaches: their modules are where the names it uses resolve."""
 
     def _read_scope(
         self, scope: ast.AST, returns: Mapping[str, str | None], names: Mapping[str, Any]
@@ -316,28 +317,30 @@ class SourceFacts:
            is a DomainEvent.
         Final: the facts, events in the order they first appear.
         """
-        definer = (
-            owner
-            if member is None
-            else next((base for base in owner.__mro__ if member in vars(base)), owner)
-        )
+        if member is None:
+            purpose = _purpose_of(owner, member)
+            tree = _class_tree(owner)
+            if tree is None:
+                return cls(readable=False, purpose=purpose, read_from=(owner,))
+            own = _methods(tree)
+            facts = cls(location=_location(owner), purpose=purpose, read_from=(owner,))
+            returns = {name: _annotated_class(one.returns) for name, one in own.items()}
+            for scope in [*own.values()] or [tree]:
+                facts._read_scope(scope, returns, _module_names([owner]))
+            return facts
+        methods = _resolved_methods(owner)
+        definer = next((base for base in owner.__mro__ if member in vars(base)), owner)
         purpose = _purpose_of(definer, member)
-        tree = _class_tree(definer)
-        methods = _methods(tree) if tree is not None else {}
-        if tree is None or (member is not None and member not in methods):
-            return cls(readable=False, purpose=purpose, defined_in=definer)
-        returns = {name: _annotated_class(one.returns) for name, one in methods.items()}
-        scopes: list[ast.AST] = (
-            [methods[name] for name in _reached(methods, member)]
-            if member is not None
-            else [*methods.values()] or [tree]
+        if member not in methods or methods[member][0] is not definer:
+            return cls(readable=False, purpose=purpose, read_from=(definer,))
+        reached = _reached({name: one for name, (_, one) in methods.items()}, member)
+        read_from = tuple(dict.fromkeys(methods[name][0] for name in reached))
+        facts = cls(
+            location=_location(vars(definer)[member]), purpose=purpose, read_from=read_from
         )
-        module = sys.modules.get(definer.__module__)
-        names = vars(module) if module is not None else {}
-        located = definer if member is None else vars(definer)[member]
-        facts = cls(location=_location(located), purpose=purpose, defined_in=definer)
-        for scope in scopes:
-            facts._read_scope(scope, returns, names)
+        returns = {name: _annotated_class(one.returns) for name, (_, one) in methods.items()}
+        for name in reached:
+            facts._read_scope(methods[name][1], returns, _module_names([methods[name][0]]))
         return facts
 
 
@@ -481,6 +484,37 @@ def _methods(tree: ast.AST) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]
         for one in body.body
         if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
+
+
+def _module_names(classes: Iterable[type]) -> Mapping[str, Any]:
+    """The globals of the modules `classes` are defined in, the first class's first — where
+    the names their source uses resolve."""
+    return ChainMap(
+        *(
+            vars(sys.modules[one.__module__])
+            for one in dict.fromkeys(classes)
+            if one.__module__ in sys.modules
+        )
+    )
+
+
+def _resolved_methods(
+    owner: type,
+) -> dict[str, tuple[type, ast.FunctionDef | ast.AsyncFunctionDef]]:
+    """Each method `self.<name>` reaches on `owner` — as Python dispatches it, a subclass's
+    override over its base's — with the class whose source defines it; the framework's own
+    classes are not read."""
+    found: dict[str, tuple[type, ast.FunctionDef | ast.AsyncFunctionDef]] = {}
+    for base in reversed(owner.__mro__):
+        if base is object or base.__module__.startswith(("sincpro_framework", "typing")):
+            continue
+        tree = _class_tree(base)
+        if tree is None:
+            continue
+        for name, method in _methods(tree).items():
+            if name in vars(base):
+                found[name] = (base, method)
+    return found
 
 
 def _reached(
@@ -663,13 +697,13 @@ class _Composition:
             self.facts[(owner, member)] = SourceFacts.of(owner, member)
         return self.facts[(owner, member)]
 
-    def models_read(self, owner: type, calls: Iterable[tuple[str, str]]) -> list[type]:
-        """The Active Record models `owner` reads: each `(name, method)` whose name resolves
-        to a model in its module and whose method reads — Active Record's own, or a
-        classmethod of the model; a staticmethod builds, it does not read."""
-        module = (
-            vars(sys.modules[owner.__module__]) if owner.__module__ in sys.modules else {}
-        )
+    def models_read(
+        self, module: Mapping[str, Any], calls: Iterable[tuple[str, str]]
+    ) -> list[type]:
+        """The Active Record models a use case reads: each `(name, method)` whose name
+        resolves to a model in `module` — the names its source sees — and whose method reads:
+        Active Record's own, or a classmethod of the model; a staticmethod builds, it does not
+        read."""
         found: set[type] = set()
         for name, method in calls:
             model = module.get(name)
@@ -682,23 +716,17 @@ class _Composition:
                 found.add(model)
         return sorted(found, key=_dotted)
 
-    def entities_named(self, owner: type, names: Iterable[str]) -> list[type]:
-        """The entities `names` resolve to in `owner`'s module, bound to Active Record or not —
-        what a repository it holds saves."""
-        module = (
-            vars(sys.modules[owner.__module__]) if owner.__module__ in sys.modules else {}
-        )
+    def entities_named(self, module: Mapping[str, Any], names: Iterable[str]) -> list[type]:
+        """The entities `names` resolve to in `module`, bound to Active Record or not — what a
+        repository a use case holds saves."""
         found = [module.get(name) for name in names]
         return sorted(
             (one for one in found if isinstance(one, type) and issubclass(one, Entity)),
             key=_dotted,
         )
 
-    def models_named(self, owner: type, names: Iterable[str]) -> list[type]:
-        """The Active Record models `names` resolve to in `owner`'s module."""
-        module = (
-            vars(sys.modules[owner.__module__]) if owner.__module__ in sys.modules else {}
-        )
+    def models_named(self, module: Mapping[str, Any], names: Iterable[str]) -> list[type]:
+        """The Active Record models `names` resolve to in `module`."""
         found = [module.get(name) for name in names]
         return sorted(
             (one for one in found if isinstance(one, type) and one in self.models),
@@ -732,13 +760,12 @@ def _generated_entry(
     return entry
 
 
-def _calls(bus: UseFramework, handler: type, facts: SourceFacts) -> list[dict[str, str]]:
+def _calls(
+    bus: UseFramework, module: Mapping[str, Any], facts: SourceFacts
+) -> list[dict[str, str]]:
     """The messages a use case sends: to another context's bus or through `self.feature_bus` —
     each with the context it reaches and the Command's identity there, when the name resolves
-    to a class in the handler's module."""
-    module = (
-        vars(sys.modules[handler.__module__]) if handler.__module__ in sys.modules else {}
-    )
+    to a class in `module`, the names its source sees."""
     found: list[dict[str, str]] = []
     for through, names in facts.calls.items():
         reached = bus if through == "feature_bus" else bus.dynamic_dep_registry.get(through)
@@ -790,7 +817,7 @@ def _use_cases(
             )
             continue
         facts = composition.facts_of(handler, step.member if step is not None else None)
-        source = facts.defined_in or handler
+        source = _module_names(facts.read_from or (handler,))
         models = composition.models_read(source, facts.model_calls)
         on_records = composition.models_named(source, facts.writes_on)
         written = sorted(
@@ -1784,17 +1811,25 @@ def architecture_views(
 PAGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 """What a context's page may be named: one portable path segment."""
 
+RESERVED_PAGE_NAMES = re.compile(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?")
+"""Names Windows keeps for devices, whatever the extension: no file can carry them."""
+
 
 def _page_names(contexts: Iterable[str]) -> dict[str, str]:
     """Each context's page name — its own name —, checked before anything is written: one
     portable path segment, never `index` (the composition's page), and no two equal on a
     filesystem that ignores case."""
     pages = {context: context for context in contexts}
-    unfit = sorted(name for name in pages.values() if not PAGE_NAME.fullmatch(name))
+    unfit = sorted(
+        name
+        for name in pages.values()
+        if not PAGE_NAME.fullmatch(name) or RESERVED_PAGE_NAMES.fullmatch(name)
+    )
     if unfit:
         raise exceptions.ProgrammingError(
             f"no page can be named {', '.join(map(repr, unfit))}: a context's page is one "
-            "path segment of letters, digits, `_`, `.` and `-`"
+            "path segment of letters, digits, `_`, `.` and `-`, and no name Windows keeps "
+            "for a device (`CON`, `NUL`, `COM1`…)"
         )
     folded = Counter(name.casefold() for name in [*pages.values(), "index"])
     clashing = sorted(name for name, count in folded.items() if count > 1)

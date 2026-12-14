@@ -1402,3 +1402,33 @@ def test_a_rule_another_context_tags_stays_where_its_guard_is(monkeypatch):
         if entity == "Ledger" and described.get("record_rules")
     ]
     assert told == ["billing"]
+
+
+def test_a_helper_a_subclass_overrides_is_read_where_python_dispatches_it(monkeypatch):
+    """The base's operation calls `self._persist()`; the registered subclass overrides it to
+    write: the operation writes, read from the override, its location still the base's."""
+    billing, payments = composed(monkeypatch)
+
+    class PersistingReview(Interaction[NoteState]):
+        def _persist(self) -> None:
+            return None
+
+        @billing.interaction.operation
+        def read_totals(self, dto: ReadTotals) -> None:
+            self._persist()
+
+    @billing.interaction
+    class SavingReview(PersistingReview):
+        def _persist(self) -> None:
+            self.repository.save(Invoice(customer="saved"))
+
+    read = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"][
+        "billing.ReadTotals"
+    ]
+
+    assert (read["writes"], read["writes_models"]) == (
+        1,
+        [{"context": "billing", "entity": "Invoice"}],
+    )
+    line = PersistingReview.read_totals.__code__.co_firstlineno
+    assert read["location"].endswith(f":{line - 1}") or read["location"].endswith(f":{line}")
