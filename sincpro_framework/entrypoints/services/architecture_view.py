@@ -219,6 +219,13 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
     """
     described = architecture["contexts"][context]
     use_cases: Mapping[str, Mapping[str, Any]] = described["use_cases"]
+    operations_of: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
+    for identity, one in use_cases.items():
+        if one["kind"] == "interaction":
+            operations_of.setdefault(one.get("interaction") or identity, []).append(
+                (identity, one)
+            )
+    homes = {name: _home(_representative(ops)) for name, ops in operations_of.items()}
     kinds_by_entity: dict[str, Counter[str]] = {}
     elsewhere: dict[str, set[str]] = {}
     counted: set[tuple[str, str]] = set()
@@ -226,26 +233,36 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
         if _generated(one):
             continue
         told = one.get("interaction") or _local(identity, context)
+        home = homes.get(told) or _home(one)  # where section 2 lists it
         for entity in one.get("entities") or ():
             if (entity, told) in counted:
                 continue  # an interaction is one use case, however many operations it has
             counted.add((entity, told))
             kinds_by_entity.setdefault(entity, Counter())[one["kind"]] += 1
-            if _home(one) != entity:
-                elsewhere.setdefault(entity, set()).add(f"{told} (under {_home(one)})")
+            if home != entity:
+                elsewhere.setdefault(entity, set()).add(f"{told} (under {home})")
     own = {
         name: entity
         for name, entity in described["entities"].items()
         if not entity.get("foreign") and not entity.get("event_log")
     }
     writers: dict[str, set[str]] = {}
-    for identity, one in use_cases.items():
-        if not _generated(one):
+    for home, other in architecture["contexts"].items():
+        for identity, one in other["use_cases"].items():
+            if _generated(one):
+                continue
             for model in one.get("writes_models") or ():
                 if model.get("context") == context:
-                    writers.setdefault(model["entity"], set()).add(
-                        one.get("interaction") or _local(identity, context)
-                    )
+                    told = (
+                        one.get("interaction") or _local(identity, home)
+                        if home == context
+                        else (
+                            f"{home}.{one['interaction']}"
+                            if one.get("interaction")
+                            else identity
+                        )
+                    )  # another context's writer keeps its context's name
+                    writers.setdefault(model["entity"], set()).add(told)
     domain = {
         "entities": [
             {
@@ -316,7 +333,7 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
     within = [
         {
             "entity": name,
-            "context": home,
+            "context": entity.get("context", home),  # the context that owns the entity
             **_rule(rule, context),
             "only_inside": [
                 _local(command, context)
@@ -326,7 +343,6 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
         }
         for home, other in sorted(architecture["contexts"].items())
         for name, entity in sorted(other["entities"].items())
-        if not entity.get("foreign")
         for rule in entity.get("record_rules", ())
         if any(home == context or one in use_cases for one in rule.get("within") or ())
     ]
@@ -584,8 +600,8 @@ GLOSSARY = [
         "Emits",
         "the domain events the entity or use case may record — every branch counted (an "
         "`if` that picks one of two events lists both), the ones its entities' methods record "
-        "included, and an entity's `change_event` wherever it is saved, though a save that "
-        "changes nothing tracked records none.",
+        "included, and an entity's `change_event` wherever it is saved — an overestimate: "
+        "a first save, and a save that changes nothing tracked, record none.",
     ),
     (
         "Reads / writes",

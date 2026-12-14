@@ -11,7 +11,7 @@ import sys
 
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import Feature, UseFramework
 from sincpro_framework.auth import AccessControl
 from sincpro_framework.ddd import Condition, Operator
 from sincpro_framework.entrypoints import (
@@ -28,11 +28,17 @@ from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection import entity_tags
 from tests.entrypoints.test_architecture import (
     ApproveInvoice,
+    Bill,
+    CommandSettleLines,
     Invoice,
+    Line,
     NoteState,
     OpenReview,
+    Payment,
     QueryPaidAmount,
+    QueryUnpaidInvoices,
     composed,
+    with_ledger,
 )
 
 PRIORITY = [
@@ -112,7 +118,7 @@ def test_events_integrations_access_and_health_close_the_context(monkeypatch):
     view = architecture_view(architecture_of([billing, payments]), "billing")
 
     issued = next(one for one in view["events"] if one["event"] == "issued")
-    assert issued["emitted_by"] == ["Invoice"]
+    assert issued["emitted_by"] == ["Invoice", "CommandIssueInvoice"]
     assert issued["handled_by"] == ["tests.architecture.invoice.v1.issued"]
     assert issued["published"] is True
     outgoing = {(one["to"], one["by"]): one for one in view["integrations"]["outgoing"]}
@@ -376,3 +382,74 @@ def test_a_rule_on_another_context_s_entity_that_holds_inside_this_one_is_told_h
         architecture_view(architecture_of([billing, payments]), "payments")
     )
     assert "  - on Invoice (billing): «what was paid», every caller, only inside " in page
+
+
+def test_an_entity_points_to_where_section_2_lists_an_interaction_it_is_tagged_with(
+    monkeypatch,
+):
+    """Tagged with Bill and Line, the interaction is listed under Bill — its start writes
+    nothing —, though its approve writes Line: Line points to Bill."""
+    billing, payments = with_ledger(monkeypatch)
+
+    @billing.interaction
+    @entity_tags(Bill, Line)
+    class ReviewLines(Interaction[NoteState]):
+        @billing.interaction.operation
+        def start(self, dto: OpenReview) -> None:
+            self.state.text = "open"
+
+        @billing.interaction.operation
+        def approve(self, dto: ApproveInvoice) -> None:
+            line = Line(amount=1)
+            line.save()
+
+    view = architecture_view(architecture_of([billing, payments]), "billing")
+    line = next(one for one in view["domain"]["entities"] if one["entity"] == "Line")
+
+    assert "ReviewLines" in [one["use_case"] for one in view["use_cases"]["Bill"]]
+    assert line["use_cases_told_elsewhere"] == ["ReviewLines (under Bill)"]
+
+
+def test_an_entity_names_the_writers_of_other_contexts_by_their_context(monkeypatch):
+    """Payments' `CommandSettleLines` saves billing's Invoice: billing's page names it whole."""
+    billing, payments = composed(monkeypatch)
+
+    @payments.feature(CommandSettleLines)
+    class Settle(Feature):
+        def execute(self, dto: CommandSettleLines) -> None:
+            invoice = Invoice(customer="settled")
+            invoice.save()
+
+    invoice = next(
+        one
+        for one in architecture_view(architecture_of([billing, payments]), "billing")[
+            "domain"
+        ]["entities"]
+        if one["entity"] == "Invoice"
+    )
+
+    assert "payments.CommandSettleLines" in invoice["written_by"]
+    assert "CommandIssueInvoice" in invoice["written_by"]
+
+
+def test_a_rule_this_context_holds_on_another_context_s_entity_is_told_here(monkeypatch):
+    """Billing's guard holds a rule on payments' Payment only inside billing's
+    `QueryUnpaidInvoices`: the rule sits on billing's reference to Payment, and billing's
+    page names it with the context that owns Payment."""
+    billing, payments = composed(monkeypatch)
+    access = AccessControl.of(billing)
+    assert access is not None
+    access.record_rule(
+        Payment,
+        Condition(field="amount", value=0),
+        within=(billing.handlers()[QueryUnpaidInvoices],),
+        name="paid only",
+    )
+
+    within = architecture_view(architecture_of([billing, payments]), "billing")["access"][
+        "row_access_only_inside"
+    ]
+
+    assert ("Payment", "payments", "paid only", ["QueryUnpaidInvoices"]) in [
+        (one["entity"], one["context"], one["rule"], one["only_inside"]) for one in within
+    ]

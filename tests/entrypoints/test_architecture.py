@@ -25,10 +25,12 @@ from sincpro_framework.ddd import (
     Edit,
     Entity,
     EntityEdits,
+    Get,
     Operator,
     Query,
     ResponseEdit,
     ResponsePaginatedQuery,
+    ResponseRecord,
 )
 from sincpro_framework.ddd.entity.entity_collection import EntityCollection
 from sincpro_framework.ddd.events import ChangeTrackingMixin
@@ -329,7 +331,7 @@ def test_an_event_says_whether_it_is_deliverable_who_records_it_and_who_handles_
         "purpose": None,
         "location": f"tests/entrypoints/test_architecture.py:{inspect.getsourcelines(InvoiceIssued)[1]}",
         "recorded_by": ["Invoice"],
-        "recorded_in": [],
+        "recorded_in": ["billing.CommandIssueInvoice"],  # through `invoice.issue()`
         "handled_by": [
             {
                 "context": "payments",
@@ -1790,3 +1792,87 @@ def test_a_use_case_emits_the_event_its_way_of_writing_records(monkeypatch):
     assert context["use_cases"]["billing.CommandDropTariff"]["records"] == [
         "tests.architecture.tariff.v1.removed"
     ]
+
+
+@dataclass
+class Receipt2(LedgerModel, ChangeTrackingMixin, Entity):
+    change_event = LineSettled
+    delete_event = LineWaived
+    total: int = 0
+
+
+class CommandSwapRecords(DataTransferObject):
+    receipt_id: str
+
+
+def test_each_write_records_the_event_of_its_own_entity_and_way(monkeypatch):
+    """Saving a Tariff and removing a Receipt: the Tariff's change, the Receipt's removal —
+    never the Tariff's removal nor the Receipt's change. `record=` names what is written too.
+    """
+    billing, payments = with_ledger(monkeypatch)
+
+    @billing.feature(CommandSwapRecords)
+    class SwapRecords(Feature):
+        def execute(self, dto: CommandSwapRecords) -> None:
+            receipt = Receipt2.get(dto.receipt_id)
+            with self.repository.context() as repository:
+                repository.save(record=Tariff(amount=1))
+                repository.remove(receipt)
+
+    swap = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"][
+        "billing.CommandSwapRecords"
+    ]
+
+    assert [one["entity"] for one in swap["writes_models"]] == ["Receipt2", "Tariff"]
+    assert swap["records"] == [
+        "tests.architecture.line.v1.waived",
+        "tests.architecture.tariff.v1.changed",
+    ]
+
+
+class ResponseGetLine(ResponseRecord):
+    line: Line
+
+
+class QueryGetLine(Get[Line, ResponseGetLine]):
+    pass
+
+
+def test_a_framework_operation_reads_and_writes_its_own_entity_not_its_tags(monkeypatch):
+    """Tagged with Bill as well, the handler's get still loads Line and its edit saves Line."""
+    billing, payments = with_ledger(monkeypatch)
+
+    @billing.feature([QueryGetLine, CommandEditLine])
+    @entity_tags(Line, Bill)
+    class Lines(EntityEdits[Line]):
+        pass
+
+    use_cases = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"]
+
+    assert [one["entity"] for one in use_cases["billing.QueryGetLine"]["models"]] == ["Line"]
+    assert [
+        one["entity"] for one in use_cases["billing.CommandEditLine"]["writes_models"]
+    ] == ["Line"]
+
+
+@dataclass
+class Ping(LedgerModel, Entity):
+    def ping(self, more: bool) -> None:
+        self.record(LineSettled())
+        if more:
+            Pong().pong(False)
+
+
+@dataclass
+class Pong(LedgerModel, Entity):
+    def pong(self, more: bool) -> None:
+        self.record(LineWaived())
+        if more:
+            Ping().ping(False)
+
+
+def test_methods_that_call_each_other_each_emit_both_events_whichever_is_read_first():
+    from sincpro_framework.entrypoints.services.architecture import _method_emits
+
+    assert set(_method_emits(Ping, "ping")) == {LineSettled, LineWaived}
+    assert set(_method_emits(Pong, "pong")) == {LineSettled, LineWaived}

@@ -369,8 +369,8 @@ without this page.
   without a readable source (built at runtime) contributes no source facts. A local whose class
   neither its construction nor an annotation names is unknown, and so is what is saved from it.
 - It does not tell branches apart: an `if` that records one of two events lists both, and an
-  entity's `change_event` is listed wherever the entity is saved (its `delete_event` wherever it is removed), though a save that changes no
-  tracked field records none.
+  entity's `change_event` is listed wherever the entity is saved (its `delete_event` wherever it is removed) — an overestimate: a first
+  save, and a save that changes no tracked field, record none.
 - It lists the calls a use case sends itself, not those of the use cases it calls: an
   interaction that calls a Feature that calls another context names the Feature alone.
 - It does not run the conversations' startup check, which reads the store: the map touches no
