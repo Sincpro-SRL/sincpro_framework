@@ -42,7 +42,7 @@ so read it only when the framework repo is at hand.
 | Liveness and readiness probes — checks by name, each bounded in time, `/healthz` + `/readyz`, gRPC health (`gateway.readiness`, `ReadinessChecks`, `ReadinessReport`, `NotReady`) | `entrypoints/services/readiness.py`, `entrypoints/domain/readiness.py` | `sincpro-framework-entrypoints` | `docs/entrypoints/readiness.md` |
 | Bounded contexts across services | `remote_execution/` | `sincpro-framework-entrypoints` | `docs/entrypoints/remote-contexts.md` |
 | Introspection (registries of a built bus) | `introspection/` | `sincpro-framework-entrypoints` | `docs/entrypoints/README.md` |
-| Architecture map (`architecture_of`, `export_architecture`, `entrypoints architecture`) | `entrypoints/services/architecture.py` | `sincpro-framework-entrypoints` | `docs/application_components/architecture-map.md` |
+| Architecture map and agent review (`architecture_of`, `architecture_review`, `focused`, `composition_of`, `export_architecture`, `entrypoints architecture [--review] [--context]`) | `entrypoints/services/architecture.py` | `sincpro-framework-entrypoints` | `docs/application_components/architecture-map.md` |
 | Auth (permissions, providers) | `auth/` | `sincpro-framework-auth` | `docs/application_components/identity/README.md` |
 | Crons | `entrypoints/adapters/cron/` | `sincpro-framework-operations` | `docs/entrypoints/cron.md` |
 | Migrations across contexts | `data_layer/migrations/` | `sincpro-framework-operations` | `docs/core/persistence/migrations.md` |
