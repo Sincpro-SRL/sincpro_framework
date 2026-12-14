@@ -48,6 +48,7 @@ import hashlib
 import inspect
 import json
 import math
+import re
 import sys
 import textwrap
 from collections import Counter
@@ -78,6 +79,7 @@ from sincpro_framework.interactions.entrypoint.problems import (
     find_problems as interaction_problems,
 )
 from sincpro_framework.introspection.entity_tags import entities_of, role_of
+from sincpro_framework.introspection.inspector import response_of
 from sincpro_framework.tenancy.entrypoint.tenancy import Tenancy
 from sincpro_framework.use_bus import UseFramework
 
@@ -344,6 +346,33 @@ def _class_called(node: ast.expr) -> str | None:
     return None
 
 
+def _type_name(annotation: Any) -> str:
+    """How a field's type reads without its modules: `str`, `int | None`, `list[Line]`,
+    `EntityID[Project]`."""
+    if isinstance(annotation, type) and not getattr(annotation, "__args__", None):
+        return annotation.__name__
+    written = str(annotation).replace("typing.", "").replace("NoneType", "None")
+    return re.sub(r"\b(?:[A-Za-z_]\w*\.)+([A-Za-z_]\w*)", r"\1", written)
+
+
+def _shape(model: Any) -> dict[str, Any] | None:
+    """A DTO's class name and its fields with their types — `None` for no class; a class with
+    no fields is `{"class": "None"}` when it is `NoneType`."""
+    if model is None:
+        return None
+    if model is type(None):
+        return {"class": "None", "fields": {}}
+    fields = getattr(model, "model_fields", None)
+    return {
+        "class": getattr(model, "__name__", str(model)),
+        "fields": (
+            {name: _type_name(one.annotation) for name, one in fields.items()}
+            if isinstance(fields, Mapping)
+            else {}
+        ),
+    }
+
+
 def _called_name(called: ast.expr) -> str | None:
     """`as_system` of `as_system(…)`, `security.as_system(…)` or `self.x.as_system(…)`."""
     if isinstance(called, ast.Name):
@@ -546,6 +575,9 @@ def _use_cases(
                 for model in written
             ],
             "records": sorted(event.name for event in facts.records),
+            "command": _shape(dto),
+            "response": _shape(response_of(handler, dto)),
+            "replaces": list(bus.replaced_for(dto)),
             "as_system": facts.as_system,
             "purpose": composition.facts_of(dto).purpose or facts.purpose,
             "location": facts.location,
@@ -1225,8 +1257,10 @@ architecture map, read off what the framework registered at runtime (not guessed
 meet, `patterns` how many mechanisms answer each design question, `complexity` how far each
 part strays from one pattern per question, and `problems` what the framework already flags.
 
-Review it by category, citing the keys and names you rely on, and say nothing the map does not
-support:
+Review it by category, citing the keys and names you rely on — and each class's `location`
+(path:line) when you point at code —, and say nothing the map does not support. Each use case,
+entity and event carries its `purpose` (its docstring's first line); one with `source_read`
+false could not be read, so what its source would say is unknown, not absent:
 
 1. Bounded contexts and integrations: the layering, cycles, which contexts call which and how
    (bus, Active Record read of another context's model, event). Are the dependencies the ones
@@ -1236,12 +1270,16 @@ support:
 3. Use cases: features, app services, interactions, record operations and event handlers per
    entity (`summary.use_cases.by_entity`). Where one entity is served by several kinds, could
    one kind serve it?
-4. Events: recorded and deliverable, handlers per event, events without a handler, deliverable
-   events no repository publishes.
+4. Events: recorded by aggregates (`recorded_by`) or inside use cases (`recorded_in`),
+   deliverable or not, handlers per event, events without a handler, deliverable events no
+   repository publishes.
 5. Access and data rules: requires / authenticated / open per Command, record rules (grant,
    every caller, `within` Commands), field rules, `as_system` reaches. Where one question is
    answered by many mechanisms, could a single one do?
-6. Complexity: the contexts and questions with the highest dispersion, and what would lower it.
+6. Surface: when a gateway was mapped, the routes each use case is reached by (`exposed`) and
+   the internal ones (`summary.exposure.internal`); the Command and response shapes
+   (`command`, `response`) — fields that repeat across use cases, responses that say nothing.
+7. Complexity: the contexts and questions with the highest dispersion, and what would lower it.
 
 Finish with a short list of concrete changes, most valuable first, each naming the context and
 the classes it touches.

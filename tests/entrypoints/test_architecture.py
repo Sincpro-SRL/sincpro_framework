@@ -985,3 +985,23 @@ def test_a_gateway_adds_how_each_use_case_is_reached_and_which_none_serves(monke
     assert exposure["served"] == 1
     assert "billing.CommandRemindCustomer" in exposure["internal"]
     assert architecture_of([billing, payments])["summary"]["exposure"] is None
+
+
+def test_each_use_case_says_the_shape_of_its_command_and_its_answer(monkeypatch):
+    billing, payments = composed(monkeypatch)
+
+    use_cases = architecture_of([billing, payments])["contexts"]["billing"]["use_cases"]
+
+    assert use_cases["billing.CommandIssueInvoice"]["command"] == {
+        "class": "CommandIssueInvoice",
+        "fields": {"customer": "str", "total": "int"},
+    }
+    assert (
+        use_cases["billing.CommandIssueInvoice"]["response"]["class"]
+        == "ResponseIssueInvoice"
+    )
+    assert use_cases["billing.CommandRemindCustomer"]["response"] == {
+        "class": "None",
+        "fields": {},
+    }
+    assert use_cases["billing.CommandIssueInvoice"]["replaces"] == []
