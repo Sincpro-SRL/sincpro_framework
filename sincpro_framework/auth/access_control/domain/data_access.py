@@ -39,6 +39,8 @@ class RecordRule:
     within: tuple[type, ...] = ()
     """The use cases — each by its Command or its handler — the rule applies inside, nested
     ones included; empty for every call. Outside them the rule does not exist."""
+    declared_at: str = ""
+    """`path:line` of the project's call that declared it — where a reader finds the rule."""
 
     def applies_inside(self, running: frozenset[type]) -> bool:
         """Whether the rule holds while `running` — the Commands and handlers of the use cases
@@ -69,3 +71,5 @@ class FieldRule:
     """Each field, with what reading it takes."""
     write: Mapping[str, Any] = field(default_factory=dict)
     """Each field, with what changing it takes."""
+    declared_at: str = ""
+    """`path:line` of the project's call that declared it — where a reader finds the rule."""

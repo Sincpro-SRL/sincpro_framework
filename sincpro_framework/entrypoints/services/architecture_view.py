@@ -87,13 +87,29 @@ def _home(use_case: Mapping[str, Any]) -> str:
     return (both or tagged or written or [UNTAGGED])[0]
 
 
-def _rule(rule: Mapping[str, Any], context: str) -> str:
-    said = rule.get("name") or "rule"
-    if rule.get("granted_by") and rule["granted_by"] not in said:
-        said += f" — {rule['granted_by']}"
-    if rule.get("within"):
-        said += f" (within {', '.join(_local(one, context) for one in rule['within'])})"
-    return said
+def _rule(rule: Mapping[str, Any], context: str) -> dict[str, Any]:
+    """A record rule as row access: its name, the permission that grants it (`None`: it
+    restricts every caller), the use cases it holds inside alone, and where it is declared."""
+    return {
+        "rule": rule.get("name") or None,
+        "granted_by": rule.get("granted_by"),
+        "only_inside": [_local(one, context) for one in rule.get("within") or ()],
+        "declared_at": rule.get("declared_at"),
+    }
+
+
+def _field_access(rules: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Field rules as field access: each field with the permission reading it takes, the one
+    changing it takes, and where it is declared."""
+    return [
+        {
+            "field": name,
+            "read": list(one.get("read") or ()),
+            "change": list(one.get("change") or ()),
+            "declared_at": list(one.get("declared_at") or ()),
+        }
+        for name, one in sorted(rules.items())
+    ]
 
 
 def _field(described: Mapping[str, Any]) -> str:
@@ -115,11 +131,12 @@ def _use_case(identity: str, use_case: Mapping[str, Any], context: str) -> dict[
         "entities": list(use_case.get("entities") or ()),
         "tagged": bool(use_case.get("entities")),
         "access": use_case.get("access"),
+        "access_kind": use_case.get("access_kind"),
         "as_system": bool(use_case.get("as_system")),
         "reads": sorted({one["entity"] for one in use_case.get("models") or ()}),
         "writes": _written(use_case),
         "calls": [_local(one["command"], context) for one in use_case.get("calls") or ()],
-        "records": [_event(one) for one in use_case.get("records") or ()],
+        "emits": [_event(one) for one in use_case.get("records") or ()],
         "route": _route(use_case),
         "location": use_case.get("location"),
     }
@@ -152,10 +169,11 @@ def _interaction(
             "use_case": _local(identity, context),
             "purpose": one.get("purpose"),
             "access": one.get("access"),
+            "access_kind": one.get("access_kind"),
             "reads": sorted({model["entity"] for model in one.get("models") or ()}),
             "writes": _written(one),
             "calls": [_local(call["command"], context) for call in one.get("calls") or ()],
-            "records": [_event(event) for event in one.get("records") or ()],
+            "emits": [_event(event) for event in one.get("records") or ()],
             "as_system": bool(one.get("as_system")),
             "writes_without_feature": bool(one.get("writes"))
             and not one.get("delegates_to_feature"),
@@ -221,12 +239,10 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
                 "fields": {
                     field: _field(one) for field, one in (entity.get("fields") or {}).items()
                 },
-                "records": [_event(one) for one in entity.get("records") or ()],
-                "record_rules": [
-                    _rule(one, context) for one in entity.get("record_rules", ())
-                ],
-                "field_rules": sorted(entity.get("field_rules") or {}),
-                "hooks": list(entity.get("hooks") or ()),
+                "emits": [_event(one) for one in entity.get("records") or ()],
+                "row_access": [_rule(one, context) for one in entity.get("record_rules", ())],
+                "field_access": _field_access(entity.get("field_rules") or {}),
+                "lifecycle_hooks": list(entity.get("hooks") or ()),
                 "use_cases": _counted(kinds_by_entity.get(name, Counter())),
                 "location": entity.get("location"),
             }
@@ -240,9 +256,7 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
                 "entity": name,
                 "context": entity["context"],
                 "use_cases": len(entity.get("use_cases") or ()),
-                "record_rules": [
-                    _rule(one, context) for one in entity.get("record_rules", ())
-                ],
+                "row_access": [_rule(one, context) for one in entity.get("record_rules", ())],
             }
             for name, entity in sorted(described["entities"].items())
             if entity.get("foreign")
@@ -268,10 +282,10 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
             "event": _event(wire),
             "wire": wire,
             "purpose": event.get("purpose"),
-            "recorded_by": list(event.get("recorded_by") or ()),
-            "recorded_in": [_local(one, context) for one in event.get("recorded_in") or ()],
+            "emitted_by": list(event.get("recorded_by") or ())
+            + [_local(one, context) for one in event.get("recorded_in") or ()],
             "handled_by": [one["use_case"] for one in event.get("handled_by") or ()],
-            "deliverable": bool(event.get("deliverable")),
+            "published": bool(event.get("deliverable")),
         }
         for wire, event in described["events"].items()
     ]
@@ -326,19 +340,19 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
             ],
         },
         "access": {
-            "by_kind": dict(
+            "permission_checks": dict(
                 sorted(
                     Counter(
                         one["access_kind"] for one in written.values() if "access_kind" in one
                     ).items()
                 )
             ),
-            "open": sorted(
+            "open_to_anyone": sorted(
                 _local(identity, context)
                 for identity, one in written.items()
                 if one.get("access_kind") == "open"
             ),
-            "requires": {
+            "requires_permission": {
                 _local(identity, context): str(one["access"])
                 for identity, one in sorted(written.items())
                 if one.get("access_kind") == "requires"
@@ -348,7 +362,7 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
                 for identity, one in written.items()
                 if one.get("as_system")
             ),
-            "within": within,
+            "row_access_only_inside": within,
         },
         "surface": (
             {
@@ -431,15 +445,22 @@ def _composition_view(architecture: Mapping[str, Any]) -> dict[str, Any]:
         ],
         "events": {
             "total": events.get("total", 0),
-            "deliverable": events.get("deliverable", 0),
+            "published": events.get("deliverable", 0),
             "without_handler": len(events.get("without_handler", ())),
         },
         "use_cases": {
             key: summary.get("use_cases", {}).get(key)
             for key in ("total", "by_kind", "generated", "untagged_use_cases")
         },
-        "access": summary.get("access", {}),
-        "data_rules": summary.get("data_rules", {}),
+        "permission_checks": summary.get("access", {}),
+        "data_access": {
+            "row_access_rules": summary.get("data_rules", {}).get("record_rules", 0),
+            "field_access_rules": summary.get("data_rules", {}).get("field_rules", 0),
+            "as_system": summary.get("data_rules", {}).get("as_system", 0),
+            "row_access_only_inside": list(
+                summary.get("data_rules", {}).get("within_commands") or ()
+            ),
+        },
         "surface": summary.get("exposure"),
         "health": {
             "dispersion": complexity.get("dispersion"),
@@ -494,76 +515,203 @@ def _table(headers: list[str], rows: list[list[Any]]) -> list[str]:
     ]
 
 
+HOW = {
+    "bus": "calls",
+    "active_record": "reads the records of",
+    "event": "handles the events of",
+}
+"""How one context reaches another, as a sentence says it."""
+
+CHECKS = {
+    "requires": "need a permission",
+    "authenticated": "need a signed-in caller",
+    "open": "open to anyone",
+}
+"""What each kind of permission check asks of a caller."""
+
+GLOSSARY = [
+    (
+        "Entity",
+        "a business object with its own identity and lifecycle (an aggregate root when "
+        "others hang from it); its use cases change it.",
+    ),
+    ("feature", "a use case: one Command in, one business action — the rule lives here."),
+    (
+        "app_service",
+        "a use case that orchestrates others (calls several Features), no rule of its own.",
+    ),
+    (
+        "interaction",
+        "a use case a client drives over several calls (a screen, a wizard), with state "
+        "between them; each operation is one call.",
+    ),
+    (
+        "record_operations",
+        "reading or editing one aggregate through the framework (get, list, edit, history, "
+        "import): little or no code of its own.",
+    ),
+    ("event_handler", "a use case that runs when an event is emitted."),
+    ("Active Record", "the entity reads and saves itself (`Pago.get(…)`, `pago.save()`)."),
+    ("Emits", "the domain events the entity or use case records when something happens."),
+    (
+        "Published",
+        "the event leaves its context (an outbox delivers it); otherwise it stays a local log.",
+    ),
+    (
+        "Permission",
+        "who may call a use case: a named permission, any signed-in caller, or anyone (open).",
+    ),
+    (
+        "Row access",
+        "which records a caller reads and writes (record rules): «granted by» a permission, "
+        "or held by every caller; «only inside» a use case means it exists there alone.",
+    ),
+    ("Field access", "which fields a caller reads or changes (field rules)."),
+    (
+        "As system",
+        "the use case reads or writes past row and field access, on purpose — count them.",
+    ),
+    (
+        "Writes without a Feature",
+        "an interaction saves business data itself instead of calling a Feature: the rule "
+        "is not reusable and is harder to test.",
+    ),
+    (
+        "Framework-generated",
+        "operations the framework wrote (read, list, heartbeat…): no code to review.",
+    ),
+    (
+        "Dispersion",
+        "how many different patterns answer the same design question (how a use case is "
+        "built, how access is checked…); lower is more uniform. «Widest» names the question "
+        "with the most variety.",
+    ),
+]
+"""The terms a page uses, each in one line — the same words in the JSON keys."""
+
+
+def _permission(access: str | None, kind: str | None = None) -> str:
+    """A use case's permission as a reader says it."""
+    if access in (None, "open") or kind == "open":
+        return "open (anyone)"
+    if kind == "authenticated":
+        return "signed in"
+    return str(access)
+
+
+def _row_access(rule: Mapping[str, Any]) -> str:
+    """`«los suyos» granted by cauor.colegiado — `pagos/infrastructure/access.py:12``."""
+    said = f"«{rule['rule']}»" if rule.get("rule") else "a rule"
+    said += (
+        f" granted by {rule['granted_by']}" if rule.get("granted_by") else ", every caller"
+    )
+    if rule.get("only_inside"):
+        said += f", only inside {', '.join(rule['only_inside'])}"
+    return said + (f" — `{rule['declared_at']}`" if rule.get("declared_at") else "")
+
+
+def _field_line(one: Mapping[str, Any]) -> str:
+    said = f"`{one['field']}`"
+    if one["read"]:
+        said += f" read with {' or '.join(one['read'])}"
+    if one["change"]:
+        said += f"; changed with {' or '.join(one['change'])}"
+    if one["declared_at"]:
+        said += f" — `{', '.join(one['declared_at'])}`"
+    return said
+
+
+def _facts(one: Mapping[str, Any]) -> str:
+    """` · reads Cuota · writes Pago · calls … · emits … · as system`: what a use case or an
+    operation does, the empty facts left out."""
+    said = ""
+    for label, key in (("reads", "reads"), ("writes", "writes"), ("calls", "calls")):
+        if one.get(key):
+            said += f" · {label} {', '.join(one[key])}"
+    if one.get("emits"):
+        said += f" · emits {', '.join(one['emits'])}"
+    return said + (" · **as system**" if one.get("as_system") else "")
+
+
+def _glossary() -> list[str]:
+    return [
+        "",
+        "---",
+        "",
+        "**Terms**",
+        "",
+        *(f"- **{term}**: {said}" for term, said in GLOSSARY),
+    ]
+
+
 def _markdown_context(view: Mapping[str, Any]) -> str:
     overview = view["overview"]
     lines = [
         f"# {view['context']}",
         "",
-        f"**{overview['entities']} entities · {_cell(overview['use_cases'])} · "
-        f"{overview['events']} events · {overview['generated_operations']} generated "
-        "operations**  ",
+        f"**{overview['entities']} entities · use cases: {_cell(overview['use_cases'])} · "
+        f"{overview['events']} events · {overview['generated_operations']} "
+        "framework-generated operations**  ",
         f"Calls {_cell(overview['calls'])} · called by {_cell(overview['called_by'])} · "
-        f"dispersion {overview['dispersion']} · {overview['problems']} problems",
+        f"dispersion {overview['dispersion']} · {overview['problems']} problems "
+        "(terms at the end of the page)",
         "",
         "## 1. Domain",
         "",
     ]
     for entity in view["domain"]["entities"]:
         lines += [
-            f"### {entity['entity']}{' (Active Record)' if entity['active_record'] else ''}",
+            f"### {entity['entity']}{' · Active Record' if entity['active_record'] else ''}"
+            f" — `{entity['location']}`",
             "",
-            entity["purpose"] or "_No docstring._",
+            entity["purpose"] or "_No docstring: what it is is not written down._",
             "",
         ]
         if entity["mixins"]:
-            lines += [f"Mixins: {_cell(entity['mixins'])}", ""]
+            lines += [f"Built from: {_cell(entity['mixins'])}", ""]
         if entity["fields"]:
             lines += [f"- `{name}`: {said}" for name, said in entity["fields"].items()]
             lines.append("")
         lines += [
-            f"Records: {_cell(entity['records'])}  ",
-            f"Record rules: {_cell(entity['record_rules'])}  ",
-            f"Field rules: {_cell(entity['field_rules'])} · hooks: {_cell(entity['hooks'])}  ",
-            f"Use cases: {_cell(entity['use_cases']) if entity['use_cases'] else '**none**'}"
-            f" · `{entity['location']}`",
+            f"- **Emits**: {_cell(entity['emits'])}",
+            "- **Row access**:" + ("" if entity["row_access"] else " —"),
+            *(f"  - {_row_access(one)}" for one in entity["row_access"]),
+            "- **Field access**:" + ("" if entity["field_access"] else " —"),
+            *(f"  - {_field_line(one)}" for one in entity["field_access"]),
+            f"- **Lifecycle hooks**: {_cell(entity['lifecycle_hooks'])}",
+            "- **Use cases**: "
+            + (_cell(entity["use_cases"]) if entity["use_cases"] else "**none**"),
             "",
         ]
     if view["domain"]["event_logs"]:
         lines += [f"Event tables: {_cell(view['domain']['event_logs'])}", ""]
     if view["domain"]["foreign"]:
+        lines += ["Other contexts' entities its use cases touch:", ""]
         lines += [
-            "Other contexts' entities its use cases concern: "
-            + ", ".join(
-                f"{one['entity']} ({one['context']}, {one['use_cases']})"
-                for one in view["domain"]["foreign"]
-            ),
-            "",
+            f"- {one['entity']} ({one['context']}, {one['use_cases']} use cases)"
+            + (
+                "; row access here: "
+                + "; ".join(_row_access(rule) for rule in one["row_access"])
+                if one["row_access"]
+                else ""
+            )
+            for one in view["domain"]["foreign"]
         ]
+        lines.append("")
     lines += ["## 2. Use cases, by the entity they serve", ""]
     for entity, use_cases in view["use_cases"].items():
         lines += [f"### {entity}", ""]
         plain = [one for one in use_cases if one["kind"] != "interaction"]
         if plain:
             lines += _table(
-                [
-                    "Use case",
-                    "Kind",
-                    "Purpose",
-                    "Access",
-                    "Writes",
-                    "Calls",
-                    "Records",
-                    "Where",
-                ],
+                ["Use case", "Kind", "Purpose", "Permission", "Does", "Source"],
                 [
                     [
-                        one["use_case"] + ("" if one["tagged"] else " _(untagged)_"),
+                        one["use_case"] + ("" if one["tagged"] else " _(no entity tagged)_"),
                         one["kind"],
                         one["purpose"],
-                        f"{one['access'] or '—'}{' · as system' if one['as_system'] else ''}",
-                        one["writes"],
-                        one["calls"],
-                        one["records"],
+                        _permission(one["access"], one["access_kind"]),
+                        _facts(one).removeprefix(" · ") or None,
                         f"`{one['location']}`" if one["location"] else None,
                     ]
                     for one in plain
@@ -579,22 +727,19 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
                 else ""
             )
             lines += [
-                f"**{one['use_case']}** (interaction{'' if one['tagged'] else ', untagged'})"
-                f"{flagged} — `{one['location']}`",
+                f"**{one['use_case']}** — interaction"
+                f"{'' if one['tagged'] else ', no entity tagged'}{flagged} — "
+                f"`{one['location']}`",
                 "",
                 *(
-                    f"- `{op['operation']}` [{op['access'] or 'open'}]: {op['purpose'] or '—'}"
-                    + (f" · reads {', '.join(op['reads'])}" if op["reads"] else "")
-                    + (f" · writes {', '.join(op['writes'])}" if op["writes"] else "")
-                    + (f" · calls {', '.join(op['calls'])}" if op["calls"] else "")
-                    + (f" · records {', '.join(op['records'])}" if op["records"] else "")
-                    + (" · as system" if op["as_system"] else "")
+                    f"- `{op['operation']}` ({_permission(op['access'], op['access_kind'])}): "
+                    f"{op['purpose'] or '_no purpose written_'}{_facts(op)}"
                     + (f" · `{op['location']}`" if op["location"] else "")
                     for op in one["operations"]
                 ),
-                f"- generated: {_cell(one['generated_operations'])}"
+                f"- framework-generated: {_cell(one['generated_operations'])}"
                 + (
-                    f" [{', '.join(one['generated_access'])}]"
+                    f" ({', '.join(one['generated_access'])})"
                     if one["generated_access"]
                     else ""
                 ),
@@ -602,13 +747,13 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
             ]
     lines += ["## 3. Events", ""]
     lines += _table(
-        ["Event", "Recorded by", "Handled by", "Deliverable", "Purpose"],
+        ["Event", "Emitted by", "Handled by", "Published", "Purpose"],
         [
             [
                 one["event"],
-                one["recorded_by"] + one["recorded_in"],
-                one["handled_by"] or "**none**",
-                "yes" if one["deliverable"] else "no",
+                one["emitted_by"],
+                one["handled_by"] or "**nobody**",
+                "yes" if one["published"] else "no — a local log",
                 one["purpose"],
             ]
             for one in view["events"]
@@ -617,12 +762,13 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
     integrations = view["integrations"]
     lines += ["", "## 4. Integrations", ""]
     lines += [
-        f"- → **{one['to']}** by {one['by']}: {_cell(one['receives'])} "
+        f"- → {HOW.get(one['by'], one['by'])} **{one['to']}**: "
+        f"{_cell([name.removeprefix(one['to'] + '.') for name in one['receives']])} "
         f"(from {', '.join(one['use_cases'])})"
         for one in integrations["outgoing"]
     ]
     lines += [
-        f"- ← **{one['from']}** by {one['by']}: {_cell(one['receives'])}"
+        f"- ← **{one['from']}** {HOW.get(one['by'], one['by'])} it: {_cell(one['receives'])}"
         for one in integrations["incoming"]
     ]
     if not integrations["outgoing"] and not integrations["incoming"]:
@@ -630,13 +776,21 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
     access = view["access"]
     lines += [
         "",
-        "## 5. Access and data rules",
+        "## 5. Who may do what",
         "",
-        f"- Gates: {_cell(access['by_kind'])}",
-        f"- Open: {_cell(access['open'])}",
-        *(f"- `{name}` requires {gate}" for name, gate in access["requires"].items()),
-        f"- As the system: {_cell(access['as_system'])}",
-        f"- `within` Commands: {_cell(access['within'])}",
+        "- Permission checks: "
+        + (
+            ", ".join(
+                f"{count} {CHECKS.get(kind, kind)}"
+                for kind, count in access["permission_checks"].items()
+            )
+            or "—"
+        ),
+        f"- Open to anyone: {_cell(access['open_to_anyone'])}",
+        "- Need a permission:",
+        *(f"  - `{name}`: {gate}" for name, gate in access["requires_permission"].items()),
+        f"- As system (past row and field access): {_cell(access['as_system'])}",
+        f"- Row access that holds only inside: {_cell(access['row_access_only_inside'])}",
     ]
     if view["surface"] is not None:
         lines += [
@@ -651,9 +805,10 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
         "",
         "## 7. Health",
         "",
-        f"Dispersion {health['dispersion']} (widest: {health['widest']})",
+        f"Dispersion {health['dispersion']} — the most varied question: {health['widest']}",
         "",
         *(f"- {one}" for one in health["problems"]),
+        *_glossary(),
     ]
     return "\n".join(lines).rstrip() + "\n"
 
@@ -697,39 +852,48 @@ def _markdown_composition(view: Mapping[str, Any]) -> str:
     ]
     ids = {context: f"c{at}" for at, context in enumerate(dict.fromkeys(named))}
     lines += [
-        f'  {_node(one["from"], ids)} -->|{one["by"]}| {_node(one["to"], ids)}'
+        f'  {_node(one["from"], ids)} -->|{HOW.get(one["by"], one["by"])}| '
+        f'{_node(one["to"], ids)}'
         for one in view["integrations"]
     ]
     lines += ["```", ""]
     lines += [
-        f"- {one['from']} → {one['to']} by {one['by']}: {_cell(one['receives'])}"
+        f"- {one['from']} {HOW.get(one['by'], one['by'])} {one['to']}: "
+        f"{_cell(one['receives'])}"
         for one in view["integrations"]
     ] or ["- none"]
     events, use_cases, health = view["events"], view["use_cases"], view["health"]
-    counted_rules = {
-        kind: count for kind, count in view["data_rules"].items() if kind != "within_commands"
-    }
+    data = view["data_access"]
     lines += [
         "",
         "## 3. Use cases and events",
         "",
         f"- {use_cases['total']} use cases written ({_cell(use_cases['by_kind'])}), "
-        f"{use_cases['generated']} generated",
-        f"- Tagged with no entity: {_cell(use_cases['untagged_use_cases'])}",
-        f"- {events['total']} events, {events['deliverable']} deliverable, "
-        f"{events['without_handler']} with no handler",
+        f"{use_cases['generated']} framework-generated",
+        f"- No entity tagged: {_cell(use_cases['untagged_use_cases'])}",
+        f"- {events['total']} events: {events['published']} published, "
+        f"{events['without_handler']} that nobody handles",
         "",
-        "## 4. Access and data rules",
+        "## 4. Who may do what",
         "",
-        f"- Gates: {_cell(view['access'])}",
-        f"- Data rules: {_cell(counted_rules)}",
-        f"- `within` Commands: {_cell(view['data_rules'].get('within_commands'))}",
+        "- Permission checks: "
+        + (
+            ", ".join(
+                f"{count} {CHECKS.get(kind, kind)}"
+                for kind, count in view["permission_checks"].items()
+            )
+            or "—"
+        ),
+        f"- {data['row_access_rules']} row access rules, {data['field_access_rules']} "
+        f"field access rules, {data['as_system']} use cases as system",
+        f"- Row access that holds only inside: {_cell(data['row_access_only_inside'])}",
         "",
         "## 5. Health",
         "",
-        f"Dispersion {health['dispersion']} (widest: {health['widest']}), "
+        f"Dispersion {health['dispersion']} — the most varied question: {health['widest']}; "
         f"{health['problems']} problems — each context's page lists its own.",
         *(f"- {one}" for one in health["outside_any_context"]),
+        *_glossary(),
     ]
     return "\n".join(lines).rstrip() + "\n"
 

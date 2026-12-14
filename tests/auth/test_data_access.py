@@ -1017,3 +1017,15 @@ def test_only_a_provider_that_scopes_has_its_scope_applied_through_any_delegatio
     assert not scopes(Scopeless())
     assert not scopes(ResolvingProvider(StaticProvider({})))
     assert scopes(ResolvingProvider(Scoping()))
+
+
+def test_each_rule_keeps_the_line_of_the_project_that_declared_it():
+    """What a reader is pointed at: the project's call, never a line of the framework."""
+    auth = with_rules()
+
+    declared = [rule.declared_at for rule in auth.record_rules[SalesOrder]]
+    (field_rule,) = auth.field_rules[SalesOrder]
+
+    assert all(at.rsplit(":", 1)[0] == __file__ for at in declared)
+    assert len(set(declared)) == 3
+    assert field_rule.declared_at.rsplit(":", 1)[0] == __file__

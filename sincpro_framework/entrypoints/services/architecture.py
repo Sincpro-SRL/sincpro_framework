@@ -382,6 +382,15 @@ def _class_tree(owner: type) -> ast.AST | None:
         return None
 
 
+def _relative(path: Path, line: int) -> str:
+    """`path:line`, the path relative to the working directory when under it."""
+    try:
+        path = path.resolve().relative_to(Path.cwd().resolve())
+    except ValueError:
+        pass
+    return f"{path.as_posix()}:{line}"
+
+
 def _location(owner: type) -> str | None:
     """`path:line` of `owner`, relative to the working directory when under it."""
     try:
@@ -389,11 +398,14 @@ def _location(owner: type) -> str | None:
         line = inspect.getsourcelines(owner)[1]
     except (OSError, TypeError):
         return None
-    try:
-        path = path.resolve().relative_to(Path.cwd().resolve())
-    except ValueError:
-        pass
-    return f"{path.as_posix()}:{line}"
+    return _relative(path, line)
+
+
+def _declared(at: str) -> str | None:
+    """Where a rule was declared (`/abs/path.py:12`), relative to the working directory when
+    under it; `None` when nothing says."""
+    path, _, line = at.rpartition(":")
+    return _relative(Path(path), int(line)) if path and line.isdigit() else None
 
 
 def _class_called(node: ast.expr) -> str | None:
@@ -529,9 +541,11 @@ def _dispatched(owner: type, name: str, after: type | None = None) -> Method | N
 def _reached(owner: type, start: Method) -> list[Method]:
     """`start` and every method it calls, at any depth, in the order first reached — each as
     Python dispatches it on `owner`: `self.<name>(…)` from the top of the MRO, so a subclass's
-    override; `super().<name>(…)` from past the class of the method that calls it."""
+    override; `super().<name>(…)` from past the class of the method that calls it;
+    `super(Named, self).<name>(…)` from past `Named`."""
     reached = [start]
     for definer, _, method in reached:
+        module = _module_names([definer])
         for node in ast.walk(method):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
                 continue
@@ -543,7 +557,17 @@ def _reached(owner: type, start: Method) -> list[Method]:
             )
             if _held_by_self(called) is None and not above:
                 continue
-            found = _dispatched(owner, called.attr, definer if above else None)
+            past: type | None = None
+            if above and isinstance(called.value, ast.Call):
+                named = called.value.args[0] if called.value.args else None
+                past = (
+                    definer
+                    if named is None
+                    else module.get(named.id) if isinstance(named, ast.Name) else None
+                )
+                if not isinstance(past, type):
+                    continue  # a super() the source cannot place is no edge
+            found = _dispatched(owner, called.attr, past)
             if found is not None and all(
                 (one[0], one[1]) != (found[0], found[1]) for one in reached
             ):
@@ -1035,6 +1059,7 @@ def _rules(
                         for identity in composition.identities.get(one, [_dotted(one)])
                     }
                 ),
+                "declared_at": _declared(rule.declared_at),
             }
             for rule in record_rules.get(entity, ())
         ],
@@ -1042,6 +1067,15 @@ def _rules(
             one: {
                 "read": [str(rule.read[one]) for rule in rules if one in rule.read],
                 "change": [str(rule.write[one]) for rule in rules if one in rule.write],
+                "declared_at": sorted(
+                    {
+                        at
+                        for rule in rules
+                        if one in rule.read or one in rule.write
+                        for at in [_declared(rule.declared_at)]
+                        if at is not None
+                    }
+                ),
             }
             for one in sorted({n for rule in rules for n in (*rule.read, *rule.write)})
         },
@@ -1781,29 +1815,31 @@ ARCHITECTURE_VIEW_REVIEW = """\
 You review the architecture of an application built on sincpro_framework. Below is its
 architecture view, read off what the framework registered at runtime and off the source, never
 run: first the whole composition, then each bounded context in priority order — 1. domain (each
-entity, its fields with their docstrings, its rules and the events it records), 2. the use cases
-grouped under the entity they serve (an interaction as one entry with its operations), 3. events,
-4. integrations, 5. access and data rules, 6. surface, 7. health (the problems the framework
-already flags).
+entity, its fields with their docstrings, the events it emits, its row access and field access
+rules, each with the `path:line` that declares it), 2. the use cases grouped under the entity
+they serve (an interaction as one entry, each operation with its own permission), 3. events
+(who emits them, who handles them, whether they are published outside the context),
+4. integrations, 5. who may do what, 6. surface, 7. health (the problems the framework already
+flags). Each page ends with the terms it uses.
 
 Review in that same order, domain first: a design is judged by whether its entities say the
 business before anything about mechanics.
 
-1. Domain: is each entity's purpose and each field clear? Entities no use case serves, rules
-   that state a business invariant instead of who may see what.
+1. Domain: is each entity's purpose and each field clear? Entities no use case serves; row or
+   field access declared far from the context it guards.
 2. Use cases per entity: several kinds serving one entity, interactions writing without a
    Feature, use cases tagged with no entity, duplicate paths to the same change.
-3. Events: who records them (the entity or a use case), which nobody handles, which should
-   leave the process.
+3. Events: which nobody handles, which should be published, which are only a log.
 4. Integrations: are the dependencies the ones the domain implies; cycles; writes sent to
    another context.
-5. Access: gates that disagree for one entity, open use cases, what runs as the system.
+5. Who may do what: permissions that disagree for one entity, use cases open to anyone, what
+   runs as system (past row and field access).
 6. Surface and 7. health: what stands out.
 
 A docstring — the entity's, a field's, a use case's — states intent: read it before calling
-something a flaw. Cite names and each `location` (path:line) when you point at code, and say
-nothing the view does not support; say what you would need to read to be sure. Finish with
-concrete changes by priority, domain first, each naming the context and the classes it touches.
+something a flaw. Cite names and each `path:line` when you point at code, and say nothing the
+view does not support; say what you would need to read to be sure. Finish with concrete
+changes by priority, domain first, each naming the context and the classes it touches.
 
 """
 

@@ -302,7 +302,7 @@ assert members_auth.describe().record_rules["Member"] == [
 |---|---|
 | `AccessControl.record_rule(aggregate, condition=None, granted_by=None, name="", within=())` | A row rule; with `granted_by` it grants, without it restricts every caller; with `within`, it exists only while those use cases (each by its Command or its handler), or one they call, run |
 | `AccessControl.field_rule(aggregate, read=None, write=None)` | Field requirements, written through the entity (`lambda o: {o.margin: ...}`) |
-| `RecordRule` / `FieldRule` | The declared rules (`sincpro_framework.auth.access_control.domain.data_access`) |
+| `RecordRule` / `FieldRule` | The declared rules (`sincpro_framework.auth.access_control.domain.data_access`); each keeps `declared_at`, the `path:line` of the project's call that declared it — what the architecture map points a reader at. Declare them in the context's `infrastructure/access.py` ([where each rule lives](../application-architecture.md)) |
 | `security.as_system(reason)` | Reads and writes every record for one block |
 | `granting(*permissions, subject=)` | Test helper (`sincpro_framework.runtime.testing`): run as an identity holding them |
 | `describe()` / `verify()` | List the rules and the use cases each holds within; name a rule over a field the aggregate lacks, or within a use case no guarded bus runs |
