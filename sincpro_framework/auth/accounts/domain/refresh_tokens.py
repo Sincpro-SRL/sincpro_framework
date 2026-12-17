@@ -1,6 +1,15 @@
 """The refresh tokens this service issued: what is stored of each — never the token, its digest —
 and the store that rotates them atomically. Every token rotated from a session's first shares
-its `session`."""
+its `session`.
+
+    rt_<session>~<family>~<secret>     what the client holds
+
+Context: a rotated token used again is a replay (RFC 9700 §4.14.2), so a store must recognize it
+for as long as its session lives — without a record per refresh. The token says its session and
+its family, a secret only the session's own tokens carry: once the store forgot a rotated token,
+the family still proves it was one of them. The session alone proves nothing — it is in every
+access token.
+"""
 
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
@@ -37,6 +46,9 @@ class RefreshRecord(DataTransferObject):
     """When the session ends whatever is done — `at_most` after it started; `None`, it lasts
     while it is used (#337)."""
     rotated_at: datetime | None = None
+    family: str | None = None
+    """The digest of the secret every refresh token of the session carries — what proves a token
+    the store no longer has was one of them."""
     idle_ttl: timedelta | None = None
     """How long each of the session's tokens lives unused — chosen at sign-in
     (`TokenIssuer.lifetime_for`); `None`, the issuer's `idle_ttl`."""
@@ -59,12 +71,18 @@ class RefreshTokens(ABC):
 
     @abstractmethod
     def find(self, digest: str) -> RefreshRecord | None:
-        """The record under `digest`, rotated or not; `None` when there is none."""
+        """The record under `digest`, rotated or not; `None` when there is none — a store may
+        forget a rotated one some time after, once it answers `find_session`."""
 
     @abstractmethod
     def rotate(self, digest: str, successor: RefreshRecord, at: datetime) -> bool:
         """Mark `digest` rotated at `at` and store `successor` — only when it was not rotated yet,
         atomically: of two refreshes racing with one token, exactly one wins."""
+
+    def find_session(self, session: str) -> RefreshRecord | None:
+        """The newest live token of `session` — what recognizes the replay of a rotated token the
+        store forgot. `None`, the default, is a store that forgets none."""
+        return None
 
     @abstractmethod
     def sessions_of(self, subject: str) -> list[RefreshRecord]:

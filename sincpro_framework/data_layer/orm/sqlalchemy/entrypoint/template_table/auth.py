@@ -92,4 +92,5 @@ def refresh_token_table(name: str, metadata: MetaData) -> Table:
         Column("rotated_at", DateTime, nullable=True),
         Column("session_ends", DateTime, nullable=False),
         Index(f"ix_{name}_subject", "subject"),
+        Index(f"ix_{name}_session", "session"),
     )

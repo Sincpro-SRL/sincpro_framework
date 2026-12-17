@@ -45,6 +45,7 @@ call, with the access token the client already has — a client that refreshes o
 names a tenant included (#481).
 """
 
+import hmac
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
@@ -301,11 +302,12 @@ class TokenIssuer:
     def _build_refresh_record(
         self, token: str, base: RefreshRecord, issued_at: datetime
     ) -> RefreshRecord:
-        """A record for `token`, of `base`'s session, alive its idle lifetime — never past its
-        end."""
+        """A record for `token`, of `base`'s session and family, alive its idle lifetime — never
+        past its end."""
         return base.model_copy(
             update={
                 "digest": digest(token),
+                "family": digest(_family_in(token)),
                 "issued_at": issued_at,
                 "expires_at": self._ends_if_idle(base, issued_at),
                 "rotated_at": None,
@@ -354,9 +356,10 @@ class TokenIssuer:
         )
         refresh: str | None = None
         if self.refresh_tokens is not None:
-            refresh = random_token("rt_")
+            refresh = _refresh_token(session, random_token("", 16))
             first = RefreshRecord(
                 digest=digest(refresh),
+                family=digest(_family_in(refresh)),
                 session=session,
                 subject=identity.subject,
                 kind=identity.kind.value,
@@ -490,6 +493,18 @@ class TokenIssuer:
         )
         return exceptions.Unauthenticated("refresh token reused: the session was revoked")
 
+    def _find_by_family(
+        self, refresh_tokens: RefreshTokens, token: str
+    ) -> RefreshRecord | None:
+        """The live session `token` was one of — rotated so long ago that the store forgot it —,
+        `None` when its family is not that session's: anybody may write a session in a token.
+        """
+        live = refresh_tokens.find_session(_session_in(token)) if _family_in(token) else None
+        if live is None or live.family is None:
+            return None
+        same = hmac.compare_digest(digest(_family_in(token)), live.family)
+        return live if same else None
+
     def _rotate(
         self,
         refresh_tokens: RefreshTokens,
@@ -602,6 +617,9 @@ class TokenIssuer:
         now = self._now()
         record = self.refresh_tokens.find(digest(refresh_token))
         if record is None:
+            rotated = self._find_by_family(self.refresh_tokens, refresh_token)
+            if rotated is not None and (client is None or rotated.client == client):
+                raise self._revoke_replayed_session(rotated)
             raise exceptions.Unauthenticated("unknown refresh token")
         if now >= record.ends_at:
             raise exceptions.Unauthenticated("session expired")
@@ -631,7 +649,10 @@ class TokenIssuer:
         if switched_to is not None:
             self._require_member(record.subject, switched_to)
             current = current.model_copy(update={"tenant": switched_to, "roles": frozenset()})
-        successor_token = random_token("rt_")
+        same_family = digest(_family_in(refresh_token)) == record.family
+        successor_token = _refresh_token(
+            record.session, _family_in(refresh_token) if same_family else random_token("", 16)
+        )
         successor = self._build_refresh_record(successor_token, current, now)
         self._rotate(self.refresh_tokens, record, successor, now)
         if self.session_attributes is not None:
@@ -762,7 +783,9 @@ class TokenIssuer:
         exist."""
         self._require_revocations()
         if self.refresh_tokens is not None and not jws.looks_like_jws(token):
-            record = self.refresh_tokens.find(digest(token))
+            record = self.refresh_tokens.find(digest(token)) or self._find_by_family(
+                self.refresh_tokens, token
+            )
             if record is not None and (client is None or record.client == client):
                 self.revoke_session(record.session, record.subject)
             return
@@ -833,6 +856,23 @@ class TokenIssuer:
         return self.keys.jwks()
 
 
+def _refresh_token(session: str, family: str) -> str:
+    """A new refresh token of `session`: `rt_<session>~<family>~<secret>` — never three
+    parts by dots, which is a JWT."""
+    return f"rt_{session}~{family}~{random_token()}"
+
+
+def _session_in(token: str) -> str:
+    """The session a refresh token says it is of."""
+    return token.removeprefix("rt_").partition("~")[0]
+
+
+def _family_in(token: str) -> str:
+    """The family secret a refresh token carries — empty for one of another shape."""
+    parts = token.split("~")
+    return parts[1] if len(parts) == 3 else ""
+
+
 def _claims_in(held: Mapping[str, Any]) -> dict[str, Any]:
     """What a session holds, as its identity's claims — its active tenant is the identity's
     tenant, never a claim of its own."""
@@ -863,11 +903,4 @@ class SessionAttributesResolver:
         active = held.get(ACTIVE_TENANT, identity.tenant)
         if active == identity.tenant:
             return identity.model_copy(update={"claims": claims})
-        return identity.model_copy(
-            update={
-                "tenant": active,
-                "roles": frozenset(),
-                "permissions": frozenset(),
-                "claims": {**claims, "tenant": active},
-            }
-        )
+        return identity.model_copy(update={"claims": claims}).in_tenant(active)

@@ -6,8 +6,9 @@ shares (`KeyValueRefreshTokens`), or in this process (`InMemoryRefreshTokens`, t
     KeyValueRefreshTokens(RedisKeyValue(...))       one given
     InMemoryRefreshTokens()                         a test, a CLI, one replica
 
-Context: stored by digest, each record lives until its session ends — at least a second, never
-without an expiry — so the store sweeps what ended. Rotating is a compare-and-set on the record,
+Context: stored by digest, the live record of a session lives until the session ends — at least a
+second, never without an expiry — so the store sweeps what ended; a rotated one, `rotated_ttl`
+more, so a session takes the same room whether it was refreshed once or ten thousand times. Rotating is a compare-and-set on the record,
 so of two refreshes racing with one token exactly one wins — the other is told the token was
 already used. The live token of each session is indexed per subject for a "signed in on" screen:
 the index drops the sessions that ended and lives as long as its last one, so it never grows with
@@ -30,8 +31,12 @@ MIN_TTL = timedelta(seconds=1)
 """The shortest a record is stored — one whose session already ended still expires."""
 
 
+ROTATED_TTL = timedelta(minutes=10)
+"""How long a rotated token is remembered — past it, its family recognizes it."""
+
+
 class KeyValueRefreshTokens(KeyValueStoreMixin, RefreshTokens):
-    """Refresh tokens on a `KeyValueStore`, each record living until its session ends."""
+    """Refresh tokens on a `KeyValueStore`, the live one of a session until the session ends."""
 
     warn_when_unshared = True
 
@@ -40,21 +45,37 @@ class KeyValueRefreshTokens(KeyValueStoreMixin, RefreshTokens):
         store: KeyValueStore | None = None,
         prefix: str = "sincpro:auth:refresh",
         now: Callable[[], datetime] = partial(datetime.now, UTC),
+        rotated_ttl: timedelta = ROTATED_TTL,
     ) -> None:
-        """`store` pins one instead of the running context's."""
+        """`store` pins one instead of the running context's; `rotated_ttl` how long a rotated
+        token is remembered — longer than the issuer's `reuse_grace`."""
         self._init_key_value_store(store, prefix)
         self.now = now
+        self.rotated_ttl = rotated_ttl
 
     def _key(self, digest: str) -> str:
         return f"{self.prefix}:token:{digest}"
+
+    def _session_key(self, session: str) -> str:
+        return f"{self.prefix}:session:{session}"
 
     def _index_key(self, subject: str) -> str:
         return f"{self.prefix}:sessions:{digest(subject)}"
 
     def _ttl(self, record: RefreshRecord) -> timedelta:
         """How long `record` is stored: until its session ends — or, a session with no absolute
-        end, until it stops working (`expires_at`) — `MIN_TTL` at least."""
-        return max((record.session_ends or record.expires_at) - self.now(), MIN_TTL)
+        end, until it stops working (`expires_at`) — `MIN_TTL` at least. A rotated one of a
+        known family, `rotated_ttl` at most."""
+        lives = (record.session_ends or record.expires_at) - self.now()
+        if record.rotated_at is not None and record.family is not None:
+            lives = min(lives, self.rotated_ttl)
+        return max(lives, MIN_TTL)
+
+    def _point_session(self, record: RefreshRecord) -> None:
+        """The session of `record` pointed at it, its newest token."""
+        self.store().set(
+            self._session_key(record.session), record.digest.encode(), self._ttl(record)
+        )
 
     def _index_session(self, record: RefreshRecord) -> None:
         """The subject's index maps each live session to its token and its end — the record's
@@ -83,12 +104,18 @@ class KeyValueRefreshTokens(KeyValueStoreMixin, RefreshTokens):
         self.store().set(
             self._key(record.digest), record.model_dump_json().encode(), self._ttl(record)
         )
+        self._point_session(record)
         self._index_session(record)
 
     def find(self, digest: str) -> RefreshRecord | None:
-        """The record of `digest` — `None` when unknown or past its session."""
+        """The record of `digest` — `None` when unknown, forgotten or past its session."""
         raw = self.store().get(self._key(digest))
         return None if raw is None else RefreshRecord.model_validate_json(raw)
+
+    def find_session(self, session: str) -> RefreshRecord | None:
+        """The token `session` was last given — `None` when it ended."""
+        newest = self.store().get(self._session_key(session))
+        return None if newest is None else self.find(newest.decode())
 
     def rotate(self, digest: str, successor: RefreshRecord, at: datetime) -> bool:
         """The record marked rotated only if it still holds what was read — of racing rotations
@@ -98,7 +125,7 @@ class KeyValueRefreshTokens(KeyValueStoreMixin, RefreshTokens):
         2. The successor stored first: a store failing before the mark leaves the token unspent
            — the client retries with it — never a session whose live token was never stored.
         3. The mark, by compare-and-set; lost, the successor is deleted: `False`.
-        Final: the subject's index pointed at the successor — a store failing there leaves the
+        Final: the session, then the subject's index, pointed at the successor — a store failing there leaves the
         session working, only missing from "signed in on" until its next refresh.
         """
         store = self.store()
@@ -113,10 +140,13 @@ class KeyValueRefreshTokens(KeyValueStoreMixin, RefreshTokens):
             successor.model_dump_json().encode(),
             self._ttl(successor),
         )
-        rotated = current.model_copy(update={"rotated_at": at}).model_dump_json().encode()
-        if not store.replace(self._key(digest), raw, rotated, self._ttl(current)):
+        rotated = current.model_copy(update={"rotated_at": at})
+        if not store.replace(
+            self._key(digest), raw, rotated.model_dump_json().encode(), self._ttl(rotated)
+        ):
             store.delete(self._key(successor.digest))
             return False
+        self._point_session(successor)
         try:
             self._index_session(successor)
         except ServiceUnavailableError:

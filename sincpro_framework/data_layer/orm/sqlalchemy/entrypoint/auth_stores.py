@@ -14,7 +14,7 @@ safely. A tenant of none is stored as `""`.
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -203,17 +203,23 @@ class DatabaseGrants(GrantStore):
 
 
 class DatabaseRefreshTokens(RefreshTokens):
-    """Refresh tokens in `table`, rotated by a compare-and-set `UPDATE`."""
+    """Refresh tokens in `table`, rotated by a compare-and-set `UPDATE`. What ended is deleted on
+    the way: a subject's ended sessions when one is saved, a session's old rotated tokens when it
+    rotates."""
 
     def __init__(
         self,
         database: Database,
         table: Table,
         now: Callable[[], datetime] = partial(datetime.now, UTC),
+        rotated_ttl: timedelta = timedelta(minutes=10),
     ) -> None:
+        """`rotated_ttl` is how long a rotated token is remembered — longer than the issuer's
+        `reuse_grace`; past it, its family recognizes it."""
         self.database = database
         self.table = table
         self.now = now
+        self.rotated_ttl = rotated_ttl
 
     def _values(self, record: RefreshRecord) -> dict[str, object]:
         return {
@@ -230,8 +236,14 @@ class DatabaseRefreshTokens(RefreshTokens):
         return record.model_copy(update={"rotated_at": _read(found.rotated_at)})
 
     def save(self, record: RefreshRecord) -> None:
-        """An `INSERT` — a digest is saved once."""
+        """An `INSERT` — a digest is saved once —, the subject's ended sessions deleted."""
+        row = self.table.c
         with self.database.session() as session:
+            session.execute(
+                delete(self.table).where(
+                    (row.subject == record.subject) & (row.session_ends < _stored(self.now()))
+                )
+            )
             session.execute(self.table.insert().values(**self._values(record)))
 
     def find(self, digest: str) -> RefreshRecord | None:
@@ -241,6 +253,29 @@ class DatabaseRefreshTokens(RefreshTokens):
                 select(self.table).where(self.table.c.digest == digest)
             ).first()
         return None if found is None else self._record(found)
+
+    def find_session(self, session: str) -> RefreshRecord | None:
+        """The newest row of `session` not rotated — `None` when there is none."""
+        row = self.table.c
+        with self.database.session() as opened:
+            found = opened.execute(
+                select(self.table).where((row.session == session) & row.rotated_at.is_(None))
+            ).all()
+        records = [self._record(one) for one in found]
+        return max(records, key=lambda one: one.issued_at, default=None)
+
+    def _forget_rotated(self, opened: Any, session: str, at: datetime) -> None:
+        """The tokens of `session` rotated `rotated_ttl` before `at` deleted — of a known family
+        only: nothing else would recognize the replay of another."""
+        row = self.table.c
+        old = opened.execute(
+            select(self.table).where(
+                (row.session == session) & (row.rotated_at < _stored(at - self.rotated_ttl))
+            )
+        ).all()
+        digests = [one.digest for one in old if self._record(one).family is not None]
+        if digests:
+            opened.execute(delete(self.table).where(row.digest.in_(digests)))
 
     def rotate(self, digest: str, successor: RefreshRecord, at: datetime) -> bool:
         """One conditional `UPDATE` of a row not rotated yet, and the successor inserted in
@@ -255,6 +290,7 @@ class DatabaseRefreshTokens(RefreshTokens):
             if getattr(done, "rowcount", 0) != 1:
                 return False
             session.execute(self.table.insert().values(**self._values(successor)))
+            self._forget_rotated(session, successor.session, at)
         return True
 
     def sessions_of(self, subject: str) -> list[RefreshRecord]:

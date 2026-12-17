@@ -56,6 +56,17 @@ class RefreshTokensContract:
         assert not store.rotate("d-1", record("d-3"), at)
         assert store.find("d-3") is None
 
+    def test_a_session_is_found_by_its_newest_token(self) -> None:
+        """`find_session` answers the token the session was last given — or `None`, always, for a
+        store that forgets no rotated token."""
+        store = self.make_store()
+        store.save(record("d-1"))
+        store.save(record("other", session="s-2"))
+        store.rotate("d-1", record("d-2"), datetime.now(UTC))
+        newest = store.find_session("s-1")
+        assert newest is None or newest.digest == "d-2"
+        assert store.find_session("s-3") is None
+
     def test_of_racing_rotations_exactly_one_wins(self) -> None:
         """`racers` threads rotating one token at once: exactly one wins."""
         store = self.make_store()
