@@ -1,4 +1,5 @@
 """auth is one sub-context per job, each in its own layers: `common` is the shared kernel,
+`administration` what an administrator changes at runtime,
 `access_control` the guard on the bus, `server` verifies what arrives, `client` presents what goes
 out, `grants` are roles and groups, `accounts` are the service's own. The root of auth is only
 its public door; the sub-contexts depend on each other only as stated, and every public name has
@@ -13,13 +14,14 @@ import pytest
 AUTH = Path(__file__).parents[2] / "sincpro_framework" / "auth"
 DOORS = ("server", "client", "grants", "accounts")
 """The sub-contexts a project imports from, besides the root."""
-SUB_CONTEXTS = ("common", "access_control", *DOORS)
+SUB_CONTEXTS = ("common", "administration", "access_control", *DOORS)
 MAY_IMPORT = {
     "common": set(),
-    "access_control": {"common"},
+    "administration": {"common"},
+    "access_control": {"common", "administration"},
     "server": {"common", "accounts"},
     "client": {"common"},
-    "grants": {"common"},
+    "grants": {"common", "administration"},
     "accounts": {"common"},
 }
 """The sub-contexts each one builds on: the shared kernel builds on none; the server builds

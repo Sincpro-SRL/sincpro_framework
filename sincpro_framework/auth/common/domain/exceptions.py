@@ -1,7 +1,7 @@
 """What auth raises, by the layer that failed — the framework's own bases, so every wire answers
 each kind without knowing auth:
 
-    AuthError            Unauthenticated (401) · PermissionDenied (403), NoCredentialsFor
+    AuthError            Unauthenticated (401) · PermissionDenied (403), MissingCredentials
                          the caller: not known well enough, or may not do this
     ClientError          InvalidGrant · ConcurrentChange (409) · PasswordRejected
                          what an administrator or a form asked cannot be taken as it came
@@ -154,6 +154,12 @@ class PermissionDenied(AuthError):
         self.subject = subject
         self.requirement = requirement
 
+    @classmethod
+    def in_other_tenant(cls, subject: str, own: str, named: str) -> "PermissionDenied":
+        """The refusal of a call that names another tenant than the only one its credential
+        works in."""
+        return cls(subject, "tenant_id", f"acts in tenant {own!r}, the call names {named!r}")
+
     def refusal_body(self) -> dict[str, Any]:
         """The kind and the reason, and the `requirement` that was missing."""
         return {**super().refusal_body(), "requirement": self.requirement}
@@ -281,7 +287,7 @@ class GrantRejected(CredentialsRejected):
     grant is dropped, and consent must be given again."""
 
 
-class NoCredentialsFor(PermissionDenied):
+class MissingCredentials(PermissionDenied):
     """The tenant this call acts for has no credentials for the API it asked — never answered
     with another tenant's (403): a `PermissionDenied`, caught as one."""
 

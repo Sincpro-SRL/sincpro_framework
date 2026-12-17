@@ -19,7 +19,7 @@ def exchange_rate(currency: str) -> Decimal: ...
 @billing.cache(CachePolicy(...))                                  # any combination
 
 products = billing.cache.ttl(timedelta(hours=1))                 # by hand, in an adapter handed it
-products.get(("products", nit), lambda: soap.products(nit), JsonCodec(list[Product]))
+products.get_or_compute(("products", nit), lambda: soap.products(nit), JsonCodec(list[Product]))
 
 @billing.feature(CommandIssueReceipt)
 @billing.idempotency                                             # once per request, 24 h, 409 at once
@@ -65,7 +65,7 @@ policy = CachePolicy[Tenant](
     failure=FailSafe(serve_for=timedelta(hours=1), errors=[ConnectionError, TimeoutError]),
 )
 value = tenants.get_or_compute(("catalog", "acme"), lambda: registry.resolve("acme"), policy, JsonCodec(Tenant))
-tenants.forget(("catalog", "acme"), JsonCodec(Tenant))
+tenants.invalidate(("catalog", "acme"), JsonCodec(Tenant))
 ```
 
 - `Cache()` with no store holds the objects themselves in this process (no codec, nothing leaves
@@ -98,7 +98,7 @@ raises never breaks the call.
 
 A shared-store exception opens its breaker for `bypass_for` (30 s): the call is answered on the
 process tier (still one caller per key) and reports `BYPASSED`; a failure to *write* never fails the
-call. `forget` is the exception: an invalidation that reached no replica raises.
+call. `invalidate` is the exception: an invalidation that reached no replica raises.
 
 ## `Idempotency` — a write that runs once
 

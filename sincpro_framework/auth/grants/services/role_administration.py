@@ -33,13 +33,13 @@ write can be asked again: a removal asked again finishes what a failure left.
 
 from collections.abc import Callable
 
-from sincpro_framework.auth.common.adapters.locks import AdministrationLocks
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.domain.administration import (
+from sincpro_framework.auth.administration.adapters.locks import AdministrationLocks
+from sincpro_framework.auth.administration.domain.policy import (
     AdministrationPolicy,
-    BoundedAdministration,
+    DelegatedAdministration,
 )
-from sincpro_framework.auth.common.domain.documents import update_document
+from sincpro_framework.auth.administration.domain.versioned_store import update_versioned
+from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.events import SUBJECT, EventPublisher
 from sincpro_framework.auth.common.domain.identity import Identity
 from sincpro_framework.auth.common.domain.revocations import (
@@ -110,7 +110,7 @@ class RoleAdministration:
         self.store = store
         self.revocations = revocations
         self.publisher = publisher
-        self.policy = policy or BoundedAdministration()
+        self.policy = policy or DelegatedAdministration()
         self.authority = AssignmentAuthority(self.policy)
         self.locks = locks or AdministrationLocks()
         self.max_roles = max_roles
@@ -199,7 +199,7 @@ class RoleAdministration:
         Answers the scope as it was before the change."""
         with self.locks.acquire(tenant):
             shared, own = self.catalog.load_scopes(tenant)
-            update_document(
+            update_versioned(
                 self.catalog.definitions,
                 tenant,
                 lambda current: change(
@@ -304,7 +304,7 @@ class RoleAdministration:
             scope = own if tenant is not None else shared
             if scope.role(key) is None and key in scope.retired:
                 return False
-            update_document(
+            update_versioned(
                 self.catalog.definitions,
                 tenant,
                 lambda current: self._validate_removal(

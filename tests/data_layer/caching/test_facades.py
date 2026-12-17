@@ -172,7 +172,7 @@ def test_a_methods_instance_never_splits_its_answer():
 
 
 def test_an_answer_is_let_go_of_by_its_arguments():
-    billing = UseFramework("facade-forget", log_after_execution=False)
+    billing = UseFramework("facade-invalidate", log_after_execution=False)
     asked: list[str] = []
 
     @billing.cache
@@ -181,7 +181,7 @@ def test_an_answer_is_let_go_of_by_its_arguments():
         return Decimal("6.96")
 
     rate("USD")
-    rate.forget("USD")  # type: ignore[attr-defined]
+    rate.invalidate("USD")  # type: ignore[attr-defined]
     rate("USD")
 
     assert asked == ["USD", "USD"]
@@ -268,10 +268,10 @@ def test_a_strategy_is_a_tool_by_hand():
         asked.append("soap")
         return ["P-1"]
 
-    assert products.get(("products", "nit-1"), fetch) == ["P-1"]
-    assert products.get(("products", "nit-1"), fetch) == ["P-1"]
-    products.forget(("products", "nit-1"))
-    products.get(("products", "nit-1"), fetch)
+    assert products.get_or_compute(("products", "nit-1"), fetch) == ["P-1"]
+    assert products.get_or_compute(("products", "nit-1"), fetch) == ["P-1"]
+    products.invalidate(("products", "nit-1"))
+    products.get_or_compute(("products", "nit-1"), fetch)
 
     assert asked == ["soap", "soap"]
 
@@ -288,7 +288,7 @@ def test_an_adapter_keeps_through_the_facade_it_was_handed():
             self.products = cache.ttl(timedelta(hours=1))
 
         def catalog(self, nit: str) -> list[str]:
-            return self.products.get(
+            return self.products.get_or_compute(
                 ("catalog", nit), lambda: self.soap(nit), JsonCodec(list[str])
             )
 
@@ -499,8 +499,8 @@ def test_near_holds_a_value_larger_than_the_store_takes():
     assert asked == [1]
 
 
-def test_a_forget_lets_go_of_the_near_copy_too():
-    billing, _ = counted_replica("facade-near-forget", fakeredis.FakeServer())
+def test_an_invalidation_removes_the_near_copy_too():
+    billing, _ = counted_replica("facade-near-invalidate", fakeredis.FakeServer())
     asked: list[str] = []
 
     @billing.cache.ttl(timedelta(minutes=5), near=timedelta(seconds=30))
@@ -509,7 +509,7 @@ def test_a_forget_lets_go_of_the_near_copy_too():
         return "6.96"
 
     rate("USD")
-    rate.forget("USD")  # type: ignore[attr-defined]
+    rate.invalidate("USD")  # type: ignore[attr-defined]
     rate("USD")
 
     assert asked == ["USD", "USD"]
@@ -543,7 +543,9 @@ def test_a_cache_built_at_every_call_still_caches_and_warns_once_without_the_key
 
     with capture_logs() as logs:
         for token in ("t0k3n-1", "t0k3n-1", "t0k3n-2"):
-            billing.cache.ttl(timedelta(minutes=5)).get(("connection", token), connection)
+            billing.cache.ttl(timedelta(minutes=5)).get_or_compute(
+                ("connection", token), connection
+            )
 
     warned = [log["event"] for log in logs if "in this process only" in log["event"]]
     assert asked == ["odoo", "odoo"]

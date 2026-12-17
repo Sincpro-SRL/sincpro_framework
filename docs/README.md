@@ -212,6 +212,7 @@ implementations selected at composition time.
 | [OAuth and outbound credentials](application_components/identity/oauth-client.md) | Which credentials does the service present when it calls out? |
 | [Grants, roles and permissions](application_components/identity/grants.md) | How do roles resolve to the permissions operations declare? |
 | [Accounts owned by the service](application_components/identity/accounts.md) | How does a service keep its own accounts and credentials? |
+| [How callers stay signed in, and in which tenant](application_components/identity/choosing.md) | Which tokens and which tenant choice fit my case? |
 | [Sessions](application_components/identity/sessions.md) | How does a client present the same opaque session on later calls? |
 | [Tenancy](application_components/identity/tenancy.md) | Which tenant operates in a call, and how are records scoped to it? |
 | [Cache and idempotency](application_components/reliability/cache-idempotency.md) | How is a result reused, and how does a retried write keep one effect? |

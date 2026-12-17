@@ -284,11 +284,11 @@ def test_the_process_tier_keeps_the_object_itself():
 
 
 @pytest.mark.parametrize("tier", TIERS)
-def test_forgetting_a_key_lets_go_of_its_value(tier):
+def test_invalidating_a_key_removes_its_value(tier):
     world = _world(tier)
     _tenant(world, "tok")
 
-    world.cache.forget(("tenant", "tok"), world.codec)
+    world.cache.invalidate(("tenant", "tok"), world.codec)
     _tenant(world, "tok")
 
     assert world.registry.resolved == ["tok", "tok"]

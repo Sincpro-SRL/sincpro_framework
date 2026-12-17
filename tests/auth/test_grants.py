@@ -39,7 +39,7 @@ from sincpro_framework.auth.grants import (
     Role,
     RoleMapping,
     RolePermissions,
-    ScopeCeiling,
+    ScopeLimit,
 )
 from sincpro_framework.auth.grants.services.administration import GrantAdministration
 from sincpro_framework.auth.server import JwtProvider
@@ -212,8 +212,8 @@ def test_token_roles_and_assigned_roles_both_grant() -> None:
 
 
 def test_scopes_cap_a_third_party_client_never_the_services_own() -> None:
-    ceiling = ScopeCeiling({"billing:read": ["billing.*.read"]}, first_party={"billing-web"})
-    resolver = GrantResolver(catalog, scope_ceiling=ceiling)
+    ceiling = ScopeLimit({"billing:read": ["billing.*.read"]}, first_party={"billing-web"})
+    resolver = GrantResolver(catalog, scope_limit=ceiling)
     held = Identity.user("user:ana", roles={"billing.approver"}, scopes={"billing:read"})
     third = resolver.resolve(held.model_copy(update={"client": "reports-app"}))
     own = resolver.resolve(held.model_copy(update={"client": "billing-web"}))

@@ -12,7 +12,7 @@ supplies, so a test fixes it. A project's own proves itself with
 `TimeToLive` — the four knobs, and the incident each prevents:
 
 - **ttl** — the safety net. `None` caches the value until its validation says otherwise, or
-  somebody forgets it; a value stored in a shared store should always have one, or it piles up.
+  somebody invalidates it; a value stored in a shared store should always have one, or it piles up.
 - **jitter** — the ttl spread by up to this fraction, up or down, so values cached together do not
   expire together and send every caller to the source in the same second.
 - **stale_for** — past the ttl, the value is still served while one caller recomputes it

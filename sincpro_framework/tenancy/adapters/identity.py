@@ -17,7 +17,19 @@ from collections.abc import Mapping
 from typing import Any
 
 from sincpro_framework.auth import security
+from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.memberships import Membership, Memberships
+
+
+def session_in_play() -> str:
+    """The session of the call in play — `TenantNotAllowed` for a credential that opens none: an
+    API key, a service's token."""
+    session = security.identity.session
+    if session is None:
+        raise exceptions.TenantNotAllowed(
+            "this credential has no session to move to another tenant: sign in to have one"
+        )
+    return session
 
 
 class IdentityMemberships(Memberships):

@@ -20,8 +20,8 @@ from collections.abc import Callable, Hashable, Iterable
 from datetime import timedelta
 from typing import Any
 
-from sincpro_framework.auth.common.domain.documents import fingerprint
-from sincpro_framework.auth.common.infrastructure.scoped_cache import ScopedCache
+from sincpro_framework.auth.administration.domain.versioned_store import fingerprint
+from sincpro_framework.auth.administration.infrastructure.tenant_cache import TenantCache
 from sincpro_framework.auth.grants.domain.catalog import EffectiveCatalog, GrantCatalog
 from sincpro_framework.auth.grants.domain.catalog_builder import CatalogBuilder
 from sincpro_framework.auth.grants.domain.definitions import (
@@ -59,7 +59,7 @@ class TenantCatalogs:
         self.max_tenants = max_tenants
         self._composed: OrderedDict[tuple[Any, ...], EffectiveCatalog] = OrderedDict()
         self._composing = threading.Lock()
-        self._refreshed: ScopedCache[EffectiveCatalog] = ScopedCache(
+        self._refreshed: TenantCache[EffectiveCatalog] = TenantCache(
             read=self._read,
             build=self._compose_logged,
             what="the roles defined at runtime",

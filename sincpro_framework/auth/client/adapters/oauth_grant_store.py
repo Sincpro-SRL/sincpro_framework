@@ -1,7 +1,7 @@
 """Where the OAuth grants this service holds live — in this process, or on a `KeyValueStore` every
-replica shares, encrypted when given a `Sealer`.
+replica shares, encrypted when given a `Encryptor`.
 
-    KeyValueOAuthGrants(sealer=AesGcmSealer(settings.grants_key))     the running context's store
+    KeyValueOAuthGrants(encryptor=AesGcmEncryptor(settings.grants_key))     the running context's store
     InMemoryOAuthGrants()                                             a CLI, a test, one replica
 
 Context: a grant is written by compare-and-set on its `version`: when two replicas refresh the
@@ -13,8 +13,12 @@ several replicas each would rotate on its own.
 
 import threading
 
-from sincpro_framework.auth.client.domain.outbound import OAuthGrant, OAuthGrantStore, Sealer
-from sincpro_framework.auth.client.infrastructure.sealed_codec import SealedJsonCodec
+from sincpro_framework.auth.client.domain.outbound import (
+    Encryptor,
+    OAuthGrant,
+    OAuthGrantStore,
+)
+from sincpro_framework.auth.client.infrastructure.encrypted_codec import EncryptedJsonCodec
 from sincpro_framework.auth.common.adapters.key_value import KeyValueStoreMixin
 from sincpro_framework.auth.common.infrastructure.digests import digest
 from sincpro_framework.data_layer.store import KeyValueStore
@@ -49,18 +53,18 @@ class InMemoryOAuthGrants(OAuthGrantStore):
 
 
 class KeyValueOAuthGrants(KeyValueStoreMixin, OAuthGrantStore):
-    """OAuth grants on a `KeyValueStore`, under digested keys, encrypted when given a `Sealer`."""
+    """OAuth grants on a `KeyValueStore`, under digested keys, encrypted when given a `Encryptor`."""
 
     warn_when_unshared = True
 
     def __init__(
         self,
         store: KeyValueStore | None = None,
-        sealer: Sealer | None = None,
+        encryptor: Encryptor | None = None,
         prefix: str = "sincpro:auth:oauth-grants",
     ) -> None:
         self._init_key_value_store(store, prefix)
-        self._codec = SealedJsonCodec(OAuthGrant, "oauth-grant-1", sealer)
+        self._codec = EncryptedJsonCodec(OAuthGrant, "oauth-grant-1", encryptor)
 
     def get(self, key: str) -> OAuthGrant | None:
         """The grant stored under `key`, decrypted when it was encrypted — `None` when there is

@@ -18,9 +18,9 @@ from sincpro_framework.auth.common.domain.identity import Identity, IdentityKind
 from sincpro_framework.auth.common.domain.permissions import (
     AccessCall,
     AccessDeclaration,
+    AccessRequirement,
     AssuranceRequirement,
     ByField,
-    Requirement,
     RoleRequirement,
     Rule,
     command_name,
@@ -139,7 +139,7 @@ class Decisions:
     def evaluate_requirement(
         self,
         identity: Identity,
-        requirement: str | Requirement,
+        requirement: str | AccessRequirement,
         resource: Any,
         context: Mapping[str, Any] | None,
         dto: Any = None,
@@ -269,7 +269,7 @@ class Decisions:
         return self._evaluate_caller(identity, f"run {use_case}", first_refusal)
 
     def evaluate_for(
-        self, identity: Identity, requirement: str | Requirement, resource: Any = None
+        self, identity: Identity, requirement: str | AccessRequirement, resource: Any = None
     ) -> exceptions.AuthError | None:
         """What `allows` and `check` decide for `identity` — as the guard would: the system
         passes, nobody is refused before any provider or rule is asked, then the requirement's
@@ -283,7 +283,7 @@ class Decisions:
         )
 
     def evaluate_current(
-        self, requirement: str | Requirement, resource: Any
+        self, requirement: str | AccessRequirement, resource: Any
     ) -> exceptions.AuthError | None:
         """What `allows` and `check` decide for the identity in play (`evaluate_for`)."""
         return self.evaluate_for(current_identity(), requirement, resource)

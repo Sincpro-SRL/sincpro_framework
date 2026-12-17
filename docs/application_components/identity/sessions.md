@@ -4,6 +4,9 @@ Use a session when a client needs to present the same opaque identifier on later
 The application decides which values to keep and checks what the caller may do with them.
 The session facility owns storage, renewal, expiry and removal.
 
+For the sessions behind the tokens of a `TokenIssuer` — what each holds on the server, the tenant
+it works in — see [accounts](accounts.md#what-a-session-holds-and-the-tenant-it-works-in).
+
 ## The problem, and the concept
 
 A cashier signs in on a tablet, works an eight-hour shift and signs out; the tablet is then lost.

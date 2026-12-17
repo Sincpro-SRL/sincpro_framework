@@ -7,7 +7,7 @@ on the screen never opens what the code closed; a caller of tenant `bo` meets wh
 is required and what `bo` is. A requirement is judged as `requires` judges — the same providers,
 the same refusal naming what was missing; a permission this replica does not know — a newer
 replica's, a renamed one — is never met. Changing them is bounded as every administration is
-(`AdministrationPolicy`, `BoundedAdministration` by default) and done under the tenant's
+(`AdministrationPolicy`, `DelegatedAdministration` by default) and done under the tenant's
 administration lease: the platform for every tenant; a tenant's administrator for its own, and
 only requiring, replacing or releasing what it holds itself. A requirement still refuses every
 administrator who lacks it — whoever holds it, or the platform, releases it. Read at most once
@@ -23,52 +23,55 @@ from datetime import timedelta
 from typing import Any
 
 from sincpro_framework.auth.access_control.domain.access import Access
-from sincpro_framework.auth.access_control.domain.added_requirements import (
-    AddedRequirement,
-    AddedRequirements,
-    AddedRequirementStore,
+from sincpro_framework.auth.access_control.domain.access_policies import (
+    AccessPolicies,
+    AccessPolicy,
+    AccessPolicyStore,
 )
 from sincpro_framework.auth.access_control.services.decisions import Decisions
-from sincpro_framework.auth.common.adapters.locks import AdministrationLocks
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.domain.administration import (
+from sincpro_framework.auth.administration.adapters.locks import AdministrationLocks
+from sincpro_framework.auth.administration.domain.policy import (
     AdministrationPolicy,
-    BoundedAdministration,
+    DelegatedAdministration,
 )
-from sincpro_framework.auth.common.domain.documents import fingerprint, update_document
+from sincpro_framework.auth.administration.domain.versioned_store import (
+    fingerprint,
+    update_versioned,
+)
+from sincpro_framework.auth.administration.infrastructure.tenant_cache import TenantCache
+from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.events import (
     USE_CASE,
+    AccessPolicyAdded,
+    AccessPolicyRemoved,
     EventPublisher,
-    RequirementAdded,
-    RequirementRemoved,
 )
 from sincpro_framework.auth.common.domain.identity import Identity
 from sincpro_framework.auth.common.domain.permissions import (
     AccessCall,
     AccessDeclaration,
+    AccessRequirement,
     DeclarationKind,
     Permission,
-    Requirement,
     RoleRequirement,
     Rule,
     command_name,
     declared_permissions,
 )
 from sincpro_framework.auth.common.infrastructure.event_publishing import publish_event
-from sincpro_framework.auth.common.infrastructure.scoped_cache import ScopedCache
 from sincpro_framework.auth.common.infrastructure.security_context import (
     acting_tenant,
     current_identity,
 )
 from sincpro_framework.sincpro_logger import logger
 
-RequirementsByCommand = dict[str, list[Requirement]]
+RequirementsByCommand = dict[str, list[AccessRequirement]]
 """What holds for a tenant, by Command: every tenant's and its own."""
 
 
 def _build_added_requirement(
     command: str, tenant: str | None, required: Iterable[str | RoleRequirement]
-) -> AddedRequirement:
+) -> AccessPolicy:
     """What `require` was given, as it is stored: the permissions by value, the roles of the one
     `auth.role(...)` — any other requirement is the code's to declare."""
     roles = [one for one in required if isinstance(one, RoleRequirement)]
@@ -81,7 +84,7 @@ def _build_added_requirement(
         raise exceptions.InvalidGrant(
             f"{command}: only permissions and auth.role(...) are required at runtime"
         )
-    return AddedRequirement(
+    return AccessPolicy(
         command=command,
         tenant=tenant,
         permissions=frozenset(str(one) for one in required if isinstance(one, str)),
@@ -94,13 +97,13 @@ def _unknown_permission(value: str) -> Rule:
     return Rule(f"{value}, which this service does not know", lambda call: False)
 
 
-class RequirementAdministration:
+class PolicyAdministration:
     """The requirements `store` holds, judged by `access` on every call."""
 
     def __init__(
         self,
         access: Access,
-        store: AddedRequirementStore,
+        store: AccessPolicyStore,
         permissions: Iterable[Permission] | None = None,
         policy: AdministrationPolicy | None = None,
         locks: AdministrationLocks | None = None,
@@ -115,18 +118,18 @@ class RequirementAdministration:
         self._permissions = (
             None if permissions is None else {member.value: member for member in permissions}
         )
-        self.policy = policy or BoundedAdministration()
+        self.policy = policy or DelegatedAdministration()
         self.locks = locks or AdministrationLocks()
         self.publisher = publisher
-        self._cache: ScopedCache[RequirementsByCommand] = ScopedCache(
+        self._cache: TenantCache[RequirementsByCommand] = TenantCache(
             read=self._load,
             build=self._index_by_command,
-            what="the requirements added at runtime",
+            what="the access policies",
             check_interval=check_interval,
             clock=clock,
         )
 
-    def with_access(self, access: Access) -> "RequirementAdministration":
+    def with_access(self, access: Access) -> "PolicyAdministration":
         """These requirements — the same store, bound, leases and what was read — judged by
         `access`: what `AccessControl.using` gives the copy it makes."""
         copied = copy.copy(self)
@@ -141,13 +144,13 @@ class RequirementAdministration:
     def _load(self, tenant: str | None) -> tuple[tuple[Hashable, ...], Any]:
         """The fingerprint and the requirements of every tenant and of `tenant`."""
         shared = self.store.read(None)
-        own = AddedRequirements() if tenant is None else self.store.read(tenant)
+        own = AccessPolicies() if tenant is None else self.store.read(tenant)
         return fingerprint(shared, own), (shared.requirements, own.requirements)
 
-    def _to_requirements(self, added: AddedRequirement) -> list[Requirement]:
+    def _to_requirements(self, added: AccessPolicy) -> list[AccessRequirement]:
         """`added` as `requires` takes it: every permission — one this replica does not know
         never met, and logged — and one of the roles."""
-        required: list[Requirement] = []
+        required: list[AccessRequirement] = []
         known = self.permissions
         for value in sorted(added.permissions):
             member = known.get(value)
@@ -166,7 +169,7 @@ class RequirementAdministration:
         return required
 
     def _index_by_command(
-        self, content: tuple[Iterable[AddedRequirement], ...]
+        self, content: tuple[Iterable[AccessPolicy], ...]
     ) -> RequirementsByCommand:
         """What every tenant and the tenant require, by Command, as `requires` takes it.
 
@@ -202,12 +205,12 @@ class RequirementAdministration:
             raise refused
         return True
 
-    def required(self, tenant: str | None = None) -> tuple[AddedRequirement, ...]:
+    def required(self, tenant: str | None = None) -> tuple[AccessPolicy, ...]:
         """The requirements added for exactly this scope — what a screen lists."""
         return self.store.read(tenant).requirements
 
     def _validate_holds(
-        self, actor: Identity, added: AddedRequirement | None, action: str
+        self, actor: Identity, added: AccessPolicy | None, action: str
     ) -> None:
         """`actor` holds every permission and role `added` names — what it may require or
         release."""
@@ -217,12 +220,12 @@ class RequirementAdministration:
             )
 
     def _write(
-        self, tenant: str | None, change: Callable[[AddedRequirements], AddedRequirements]
+        self, tenant: str | None, change: Callable[[AccessPolicies], AccessPolicies]
     ) -> None:
         """Apply `change` under the tenant's lease, over the version read; this instance reads
         again on its next call."""
         with self.locks.acquire(tenant):
-            update_document(self.store, tenant, change)
+            update_versioned(self.store, tenant, change)
         self._cache.invalidate(tenant, everything=tenant is None)
 
     def require(
@@ -230,20 +233,20 @@ class RequirementAdministration:
         command: type | str,
         *required: str | RoleRequirement,
         tenant: str | None = None,
-    ) -> AddedRequirement:
+    ) -> AccessPolicy:
         """From now on `command`'s use case also requires every permission named and, with an
         `auth.role(...)`, one of its roles — for `tenant`, or every tenant — replacing what was
         required of it in that scope before. A permission is a `Permission` member or its value,
         as a screen sends it.
 
-            auth.runtime.require(CommandRefund, BillingPermission.APPROVE, tenant="bo")
-            auth.runtime.require(CommandRefund, auth.role("cash.lead@bo"), tenant="bo")
+            auth.policies.require(CommandRefund, BillingPermission.APPROVE, tenant="bo")
+            auth.policies.require(CommandRefund, auth.role("cash.lead@bo"), tenant="bo")
 
         1. Who acts may administer the scope — every tenant's is the platform's.
         2. A use case no guarded bus answers, a permission no code declares, more than one
            `auth.role(...)`, or nothing named: `InvalidGrant`.
         3. Under the tenant's lease: who acts holds what it requires, and what it replaces.
-        Final: written over the version read, and published (`RequirementAdded`).
+        Final: written over the version read, and published (`AccessPolicyAdded`).
         """
         name = command if isinstance(command, str) else command_name(command)
         actor = current_identity()
@@ -258,7 +261,7 @@ class RequirementAdministration:
         if not wanted.permissions and not wanted.roles:
             raise exceptions.InvalidGrant(f"{name}: name a permission or a role to require")
 
-        def requiring(added: AddedRequirements) -> AddedRequirements:
+        def requiring(added: AccessPolicies) -> AccessPolicies:
             self._validate_holds(actor, added.find(name), action)
             self._validate_holds(actor, wanted, action)
             return added.replace(wanted)
@@ -266,7 +269,7 @@ class RequirementAdministration:
         self._write(tenant, requiring)
         publish_event(
             self.publisher,
-            RequirementAdded(
+            AccessPolicyAdded(
                 entity_type=USE_CASE,
                 entity_id=name,
                 tenant=tenant,
@@ -278,7 +281,7 @@ class RequirementAdministration:
 
     def release(self, command: type | str, tenant: str | None = None) -> None:
         """Nothing required of `command`'s use case at runtime in that scope any more — by
-        whoever may administer it and holds what was required; published (`RequirementRemoved`).
+        whoever may administer it and holds what was required; published (`AccessPolicyRemoved`).
         Nothing when nothing was required."""
         name = command if isinstance(command, str) else command_name(command)
         actor = current_identity()
@@ -286,7 +289,7 @@ class RequirementAdministration:
         self.policy.validate_tenant(actor, tenant, action)
         released = [False]
 
-        def releasing(added: AddedRequirements) -> AddedRequirements:
+        def releasing(added: AccessPolicies) -> AccessPolicies:
             before = added.find(name)
             self._validate_holds(actor, before, action)
             released[0] = before is not None
@@ -298,5 +301,5 @@ class RequirementAdministration:
         if released[0]:
             publish_event(
                 self.publisher,
-                RequirementRemoved(entity_type=USE_CASE, entity_id=name, tenant=tenant),
+                AccessPolicyRemoved(entity_type=USE_CASE, entity_id=name, tenant=tenant),
             )

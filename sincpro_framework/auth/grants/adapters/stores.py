@@ -62,13 +62,13 @@ class KeyValueGrants(KeyValueStoreMixin, GrantStore):
         self, key: str, change: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
     ) -> None:
         """`change` applied to the records under `key`, written by compare-and-set
-        (`KeyValueStoreMixin.update`) — stored with no expiry."""
+        (`KeyValueStoreMixin.read_modify_write`) — stored with no expiry."""
 
         def changed(raw: bytes | None) -> tuple[bytes, timedelta | None]:
             records = [] if raw is None else json.loads(raw)
             return json.dumps(change(records), sort_keys=True).encode(), None
 
-        self.update(key, changed)
+        self.read_modify_write(key, changed)
 
     def _update_holders(
         self,

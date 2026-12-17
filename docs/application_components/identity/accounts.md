@@ -136,6 +136,74 @@ except Unauthenticated as refused:
     assert refused.reason == "session revoked"
 ```
 
+### What a session holds, and the tenant it works in
+
+A person who works in several companies signs in once and chooses the company as they go. The
+client is not always the service's own: an MCP connector or a third-party app refreshes its token
+by itself and never says which company. So the server moves the session, and the token the client
+already has follows it.
+
+```python
+from sincpro_framework.auth.accounts import InMemorySessionAttributes
+
+
+class Companies:                                             # or `tenancy.memberships`
+    def tenants_of(self, subject: str) -> dict[str, None]:
+        return {"acme": None, "globex": None}
+
+
+platform = TokenIssuer(
+    "https://platform.example",
+    audience="platform",
+    keys=SigningKeys.hmac({"2026-12": "a token secret of thirty-two bytes!"}),
+    refresh_tokens=InMemoryRefreshTokens(),
+    revocations=InMemoryRevocations(),
+    session_attributes=InMemorySessionAttributes(),          # KeyValueSessionAttributes()
+    memberships=Companies(),
+)
+verified = JwtProvider.for_token_issuer(platform)
+ana = Identity.user("user:ana", tenant="acme").model_copy(update={"claims": {"plan": "free"}})
+opened = platform.issue(ana)
+same_token = Credentials(transport="http", headers={
+    "authorization": f"Bearer {opened.access_token.get_secret_value()}"})
+assert verified.authenticate(same_token).tenant == "acme"
+
+platform.switch_tenant(opened.session, "user:ana", "globex")       # security.identity.session
+assert verified.authenticate(same_token).tenant == "globex"        # the next call, same token
+
+platform.update_session(opened.session, "user:ana", {"plan": "pro"})
+assert verified.authenticate(same_token).claims["plan"] == "pro"
+
+refreshed = platform.refresh(opened.refresh_token.get_secret_value())     # names no tenant
+assert platform.sessions_of("user:ana")[0].tenant == "globex"
+```
+
+| To move a session | Who asks | When it holds |
+|---|---|---|
+| `switch_tenant(session, subject, tenant)` | the server, from a use case | the next call, with any token of the session |
+| `refresh(token, tenant=...)`, `tenant` on the token endpoint's form | a client that knows the companies | the same |
+| `self.tenancy.switch_session(tenant)`, the built-in `SwitchTenant` | a use case on a bus with [tenancy](tenancy.md#switching-tenant) | the same, judged by the catalog too |
+
+- The tenant must be one the subject is a member of: `PermissionDenied` otherwise. A session that
+  ended, or is someone else's, is `Unauthenticated`. Neither changes anything.
+- Roles and permissions the sign-in gave hold in its own tenant only. In the new one they are what
+  the resolvers answer. Guard the use case with `auth.assurance` when a company asks for a second
+  factor.
+- `claims` of the identity signed in are what the session holds on the server; no token carries
+  them. A resolver of the project's own runs after they are read, in the active tenant: that is
+  where one credential per company is picked.
+- `update_session` writes the attributes named and leaves the others. A refresh at the same time
+  extends the session and writes none of them, so neither change is lost.
+- `TenantSwitched` is told with both tenants.
+
+**Why the server's record wins over the token.** The other way is to refuse the session's access
+tokens so the client refreshes into the new tenant. The conversation in progress then gets a 401,
+and how it recovers is up to each client; a second conversation on the same session goes on in the
+old tenant until its own token is refused. With one record there is one answer, for every token
+and every replica, at the cost of the read that brings the attributes back. A service that checks
+the signature alone, without this store, reads the tenant the token names until it is refreshed —
+`access_ttl`, ten minutes by default.
+
 ### Links that work once, and a second factor
 
 ```python

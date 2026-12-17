@@ -390,15 +390,15 @@ def test_callers_during_a_bypass_still_compute_once():
     assert len(computed) == 1
 
 
-def test_forgetting_while_the_store_fails_is_an_error_not_a_silent_no_op():
-    """A forget that reached no replica must be known to whoever asked for it."""
+def test_invalidating_while_the_store_fails_is_an_error_not_a_silent_no_op():
+    """An invalidation that reached no replica must be known to whoever asked for it."""
     world = _world("store")
     assert world.store is not None
     world.ask()
     world.store.down = True
 
     with pytest.raises(ConnectionError):
-        world.cache.forget(("tenant", "tok"), world.codec)
+        world.cache.invalidate(("tenant", "tok"), world.codec)
 
 
 # What each call reports

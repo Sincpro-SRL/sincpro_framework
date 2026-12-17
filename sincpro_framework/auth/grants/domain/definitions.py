@@ -20,7 +20,7 @@ from typing import Any
 
 from pydantic import ConfigDict
 
-from sincpro_framework.auth.common.domain.documents import ScopedDocuments
+from sincpro_framework.auth.administration.domain.versioned_store import VersionedStore
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 TENANT_SEPARATOR = "@"
@@ -116,6 +116,6 @@ class DefinedRoles(DataTransferObject):
         )
 
 
-class RoleDefinitions(ScopedDocuments[DefinedRoles]):
+class RoleDefinitions(VersionedStore[DefinedRoles]):
     """The port: the roles defined at runtime, one `DefinedRoles` per scope — `None` for every
     tenant, a tenant for its own."""

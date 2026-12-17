@@ -13,18 +13,18 @@ from typing import Any
 import pytest
 
 from sincpro_framework.auth import (
-    BoundedAdministration,
+    DelegatedAdministration,
     Identity,
     InMemoryRevocations,
     InvalidGrant,
     Permission,
     PermissionDenied,
-    TrustedAdministration,
     Unauthenticated,
+    UnrestrictedAdministration,
     security,
 )
-from sincpro_framework.auth.common.adapters.locks import AdministrationLocks
-from sincpro_framework.auth.common.infrastructure.scoped_cache import ScopedCache
+from sincpro_framework.auth.administration.adapters.locks import AdministrationLocks
+from sincpro_framework.auth.administration.infrastructure.tenant_cache import TenantCache
 from sincpro_framework.auth.grants import (
     GrantCatalog,
     GrantResolver,
@@ -279,16 +279,16 @@ def test_a_weaker_administrator_never_takes_away_what_it_could_not_give() -> Non
 def test_a_superadmin_and_a_trusting_policy_are_not_bounded() -> None:
     roles = live()
     ops = Identity.user("user:ops", permissions={"platform.grants.manage"})
-    superadmin = BoundedAdministration(superadmin="platform.grants.manage")
+    superadmin = DelegatedAdministration(superadmin="platform.grants.manage")
     with as_(ops):
         RoleAdministration(roles, InMemoryGrants(), policy=superadmin).define(AUDITOR)
         GrantAdministration(roles, InMemoryGrants(), policy=superadmin).assign(
             "user:ana", "pe", "billing.auditor"
         )
     with as_(Identity.user("user:anyone")):
-        GrantAdministration(roles, InMemoryGrants(), policy=TrustedAdministration()).assign(
-            "user:ana", "pe", "billing.manager"
-        )
+        GrantAdministration(
+            roles, InMemoryGrants(), policy=UnrestrictedAdministration()
+        ).assign("user:ana", "pe", "billing.manager")
 
 
 # Changing a role, removing it
@@ -488,7 +488,7 @@ def test_a_key_used_at_runtime_is_never_granted_by_an_old_assignment() -> None:
 
 
 def test_giving_a_lattice_of_a_tenants_roles_costs_what_its_roles_count() -> None:
-    class Counting(BoundedAdministration):
+    class Counting(DelegatedAdministration):
         calls = 0
 
         def validate_holds(self, *args: Any, **kwargs: Any) -> None:
@@ -518,7 +518,7 @@ def test_a_scope_never_built_is_not_asked_again_while_the_store_is_down() -> Non
         raise StoreUnavailable("redis is down")
 
     clock = Clock()
-    held: ScopedCache[str] = ScopedCache(
+    held: TenantCache[str] = TenantCache(
         read=down, build=str, what="roles", fallback=lambda: "the code's", clock=clock
     )
     assert {held.get("bo") for _ in range(10)} == {"the code's"}
@@ -716,7 +716,7 @@ def test_stale_marked_during_a_read_is_never_lost() -> None:
         found = next(versions)
         return found, found
 
-    held = ScopedCache(read=read, build=lambda content: content, what="a test", clock=Clock())
+    held = TenantCache(read=read, build=lambda content: content, what="a test", clock=Clock())
     first = threading.Thread(target=held.get, args=("bo",))
     first.start()
     assert reading.wait(5)

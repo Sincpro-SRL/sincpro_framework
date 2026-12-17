@@ -9,6 +9,8 @@ them back: a logout, "sign out everywhere", a permission changed.
     tokens.answer()        ->  {"access_token": …, "refresh_token": …, "expires_in": 600, …}
     issuer.refresh(refresh_token)                  a new pair, the old refresh token rotated
     issuer.refresh(refresh_token, tenant="globex") the same session, now in another of its tenants
+    issuer.switch_tenant(identity.session, identity.subject, "globex")
+                                                   the same, from the server: no client asked
     issuer.revoke(access_or_refresh_token)         the session ends, its access token at once
     issuer.revoke_session(session_id)              the same by its id — "sign out this device"
     issuer.revoke_subject("user:ana", tenant="globex")    its sessions in globex only
@@ -30,14 +32,20 @@ Sessions end `idle_ttl` after the last refresh and `session_ttl` after they bega
 Extend — every decision a public method, asked with the identity (and so its tenant):
 
     lifetime_for(identity, client)    how long this session lives        SessionLifetime
-    kept_claims(identity)             what it keeps on the server        session_attributes=
+    session_attributes_for(identity)  what it holds on the server        session_attributes=
     serves_audience(audience)         the resources its tokens are for   resources= (RFC 8707)
 
-What a sign-in knew that no token may carry (`Identity.claims`) is kept by `session_attributes`
+What a sign-in knew that no token may carry (`Identity.claims`) is stored by `session_attributes`
 under the session, given back at every refresh, and at every call by
-`JwtProvider.for_token_issuer` (#336).
+`JwtProvider.for_token_issuer` (#336); `update_session` changes it while the session lives.
+
+**A session works in one tenant**, whichever of its tokens is presented: the one it was moved to,
+stored with its attributes, else the one it signed in to. A switch therefore holds from the next
+call, with the access token the client already has — a client that refreshes on its own and never
+names a tenant included (#481).
 """
 
+import hmac
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
@@ -55,6 +63,7 @@ from sincpro_framework.auth.accounts.domain.events import (
 )
 from sincpro_framework.auth.accounts.domain.refresh_tokens import RefreshRecord, RefreshTokens
 from sincpro_framework.auth.accounts.domain.sessions import (
+    ACTIVE_TENANT,
     SessionAttributes,
     SessionLifetime,
     TenantMemberships,
@@ -142,8 +151,9 @@ class TokenIssuer:
         lives unused; `session_ttl` how long a session lasts however it is refreshed — `None`,
         while it is used (`lifetime_for` decides per session). `resources` are the RFC 8707
         resources its tokens may be issued for, besides its `audience`; `session_attributes`
-        keep on the server what a sign-in knew that no token carries; `memberships` say which
-        tenants a session may switch to (`refresh(token, tenant=...)`).
+        hold on the server what a sign-in knew that no token carries, and the tenant a session
+        was moved to; `memberships` say which tenants a session may switch to (`switch_tenant`,
+        `refresh(token, tenant=...)`).
         `embed_permissions` puts the permissions in the access token with the subject's
         permission version — for a verifier that resolves nothing; a version bumped refuses it.
         `resolvers` resolve what a token carries when it is issued — at sign-in and at every
@@ -257,9 +267,9 @@ class TokenIssuer:
         """
         return SessionLifetime(idle=self.idle_ttl, at_most=self.session_ttl)
 
-    def kept_claims(self, identity: Identity) -> Mapping[str, Any]:
-        """What the session of `identity` keeps on the server — its `claims`, as the sign-in gave
-        them. Override to keep less, or more. Asked only with `session_attributes`."""
+    def session_attributes_for(self, identity: Identity) -> Mapping[str, Any]:
+        """What the session of `identity` holds on the server — its `claims`, as the sign-in gave
+        them. Override to store less, or more. Asked only with `session_attributes`."""
         return dict(identity.claims)
 
     def serves_audience(self, audience: str) -> bool:
@@ -271,32 +281,35 @@ class TokenIssuer:
 
     def verification_resolvers(self) -> tuple[IdentityResolver, ...]:
         """What a verifier of these tokens runs before any resolver of the project's — the
-        session's kept claims, when `session_attributes` keep them (#336)."""
+        session's attributes and its active tenant, with `session_attributes` (#336, #481)."""
         if self.session_attributes is None:
             return ()
-        return (KeptClaims(self.session_attributes),)
+        return (SessionAttributesResolver(self.session_attributes),)
 
-    def _kept_for(self, ends_at: datetime | None) -> timedelta:
-        """How long what a session keeps is stored from now: while a token of it may still be
+    def _attributes_ttl(self, ends_at: datetime | None) -> timedelta:
+        """How long what a session holds is stored from now: while a token of it may still be
         presented — its refresh token's end, then one more access token."""
         if ends_at is None:
             return self.access_ttl
         return ends_at - self._now() + self.access_ttl
 
+    def _ends_if_idle(self, record: RefreshRecord, since: datetime) -> datetime:
+        """When `record`'s session stops working if nobody uses it after `since` — its idle
+        lifetime, never past its end."""
+        ends = since + (record.idle_ttl or self.idle_ttl)
+        return ends if record.session_ends is None else min(ends, record.session_ends)
+
     def _build_refresh_record(
         self, token: str, base: RefreshRecord, issued_at: datetime
     ) -> RefreshRecord:
-        """A record for `token`, of `base`'s session, alive its idle lifetime — never past its
-        end."""
-        idle = base.idle_ttl or self.idle_ttl
-        expires_at = issued_at + idle
-        if base.session_ends is not None:
-            expires_at = min(expires_at, base.session_ends)
+        """A record for `token`, of `base`'s session and family, alive its idle lifetime — never
+        past its end."""
         return base.model_copy(
             update={
                 "digest": digest(token),
+                "family": digest(_family_in(token)),
                 "issued_at": issued_at,
-                "expires_at": expires_at,
+                "expires_at": self._ends_if_idle(base, issued_at),
                 "rotated_at": None,
             }
         )
@@ -311,18 +324,18 @@ class TokenIssuer:
     ) -> IssuedTokens:
         """A new session for `identity` — just authenticated: an access token, and a refresh
         token when there is a refresh token store, which stores the identity as the sign-in gave
-        it; what it keeps on the server, with `session_attributes`.
+        it; what it holds on the server, with `session_attributes`.
 
         Context: what `resolvers` see is what a verifier and every refresh see — the scopes
         chosen, the client (the identity's own when `client` is not given) and the session — so
-        a scope ceiling decides the same at sign-in and after. `audience` is the resource the
+        a scope limit decides the same at sign-in and after. `audience` is the resource the
         tokens are for (RFC 8707) — every refresh of the session carries it; the issuer's own
         when `None`.
 
         1. The session opened: its id, its lifetime (`lifetime_for`).
         2. The access token signed for the identity resolved.
         3. With a refresh token store, its first refresh token, recording the lifetime chosen.
-        4. With `session_attributes`, what `kept_claims` answers, until the session ends.
+        4. With `session_attributes`, what `session_attributes_for` answers, until it ends.
         Final: `SignedIn` announced, the tokens answered.
         """
         chosen = frozenset(scopes)
@@ -343,9 +356,10 @@ class TokenIssuer:
         )
         refresh: str | None = None
         if self.refresh_tokens is not None:
-            refresh = random_token("rt_")
+            refresh = _refresh_token(session, random_token("", 16))
             first = RefreshRecord(
                 digest=digest(refresh),
+                family=digest(_family_in(refresh)),
                 session=session,
                 subject=identity.subject,
                 kind=identity.kind.value,
@@ -365,8 +379,8 @@ class TokenIssuer:
         if self.session_attributes is not None:
             self.session_attributes.save(
                 session,
-                self.kept_claims(signed_in),
-                self._kept_for(expires_at if self.refresh_tokens is not None else None),
+                self.session_attributes_for(signed_in),
+                self._attributes_ttl(expires_at if self.refresh_tokens is not None else None),
             )
         publish_event(
             self.publisher,
@@ -398,9 +412,19 @@ class TokenIssuer:
         """The longest a session of the issuer's own lifetime may still last from now."""
         return (self.session_ttl or self.idle_ttl) + self.access_ttl
 
+    def _in_active_tenant(
+        self, record: RefreshRecord, held: Mapping[str, Any]
+    ) -> RefreshRecord:
+        """`record` in the tenant its session works in now, by what it `held` — the roles of its
+        sign-in left in the tenant they were given for."""
+        active = held.get(ACTIVE_TENANT, record.tenant)
+        if active == record.tenant:
+            return record
+        return record.model_copy(update={"tenant": active, "roles": frozenset()})
+
     def _newest_sessions(self, subject: str) -> dict[str, RefreshRecord]:
         """Each session `subject` holds a refresh token of, by its newest record — where the
-        session stands: its tenant, its end. Revoked ones too; none without a store."""
+        session stands: its active tenant, its end. Revoked ones too; none without a store."""
         if self.refresh_tokens is None or not subject:
             return {}
         newest: dict[str, RefreshRecord] = {}
@@ -408,10 +432,15 @@ class TokenIssuer:
             found = newest.get(one.session)
             if found is None or one.issued_at >= found.issued_at:
                 newest[one.session] = one
-        return newest
+        if self.session_attributes is None:
+            return newest
+        return {
+            session: self._in_active_tenant(one, self.session_attributes.find(session) or {})
+            for session, one in newest.items()
+        }
 
     def _end_session(self, session: str, until: datetime) -> None:
-        """`session` refused until `until`, and what it kept forgotten."""
+        """`session` refused until `until`, and what it held removed."""
         self._require_revocations().revoke_session(session, until)
         if self.session_attributes is not None:
             self.session_attributes.delete(session)
@@ -439,7 +468,7 @@ class TokenIssuer:
     def revoke_session(self, session: str, subject: str = "") -> None:
         """End `session` now — a logout, "sign out this device" from `sessions_of`, an
         authorization code replayed: its refresh tokens and access tokens refused at once, what
-        it kept forgotten. `subject` names whose it was in the `SignedOut` announced, and finds
+        it held removed. `subject` names whose it was in the `SignedOut` announced, and finds
         how long the revocation must hold and the tenant it worked in."""
         self._signed_out(session, subject, self._newest_sessions(subject).get(session))
 
@@ -451,17 +480,30 @@ class TokenIssuer:
             subject=record.subject,
             session=record.session[:12],
         )
+        stands = self._newest_sessions(record.subject).get(record.session, record)
         self._end_session(record.session, record.ends_at + self.access_ttl)
         publish_event(
             self.publisher,
             RefreshTokenReused(
                 entity_type=SUBJECT,
                 entity_id=record.subject,
-                tenant=record.tenant,
+                tenant=stands.tenant,
                 session=record.session,
             ),
         )
         return exceptions.Unauthenticated("refresh token reused: the session was revoked")
+
+    def _find_by_family(
+        self, refresh_tokens: RefreshTokens, token: str
+    ) -> RefreshRecord | None:
+        """The live session `token` was one of — rotated so long ago that the store forgot it —,
+        `None` when its family is not that session's: anybody may write a session in a token.
+        """
+        live = refresh_tokens.find_session(_session_in(token)) if _family_in(token) else None
+        if live is None or live.family is None:
+            return None
+        same = hmac.compare_digest(digest(_family_in(token)), live.family)
+        return live if same else None
 
     def _rotate(
         self,
@@ -502,6 +544,40 @@ class TokenIssuer:
                 subject, f"a member of {tenant}", f"{subject} is no member of {tenant}"
             )
 
+    def _require_session_attributes(self, what: str) -> SessionAttributes:
+        """The session attributes given — `ProgrammingError` without them: `what` is written
+        there."""
+        if self.session_attributes is None:
+            raise exceptions.ProgrammingError(
+                f"{what} needs session_attributes= — what a session holds on the server: "
+                "TokenIssuer(..., session_attributes=KeyValueSessionAttributes())"
+            )
+        return self.session_attributes
+
+    def _store_active_tenant(self, session: str, tenant: str, lives: timedelta) -> bool:
+        """`tenant` stored as the one `session` works in, its other attributes as they are —
+        `False` when the session ended."""
+        attributes = self._require_session_attributes("moving a session to another tenant")
+        return (
+            attributes.update(session, lambda held: {**held, ACTIVE_TENANT: tenant}, lives)
+            is not None
+        )
+
+    def _announce_switch(
+        self, record: RefreshRecord, previous: str | None, tenant: str
+    ) -> None:
+        """`TenantSwitched` told: the session of `record`, from `previous` to `tenant`."""
+        publish_event(
+            self.publisher,
+            TenantSwitched(
+                entity_type=SUBJECT,
+                entity_id=record.subject,
+                session=record.session,
+                previous=previous,
+                tenant=tenant,
+            ),
+        )
+
     def refresh(
         self,
         refresh_token: str,
@@ -522,16 +598,17 @@ class TokenIssuer:
            the one named: `Unauthenticated`, the token left unused.
         2. Its session revoked, or its subject signed out everywhere since: `Unauthenticated`.
         3. `scopes` beyond the grant: `OAuthError(invalid_scope)`, the token left unused.
-        4. A `tenant` its subject is no member of — `memberships` say so —: `PermissionDenied`,
+        4. With `session_attributes`, what the session holds — gone, the session ended:
+           `Unauthenticated` — and the tenant it was moved to since this token was issued.
+        5. A `tenant` its subject is no member of — `memberships` say so —: `PermissionDenied`,
            the token left unused.
-        5. With `session_attributes`, what the session kept — gone, the session ended:
-           `Unauthenticated`.
         6. Rotated — or, used again within `reuse_grace`, a token beside the first refresh's —
            and past it, a replay that revokes the session; a switch recorded with it, so every
            later refresh is in the new tenant.
         Final: a new access token of the same session — the identity of its sign-in, in its
-        tenant, with what it kept, resolved again by `resolvers` — and a new refresh token; what
-        the session keeps lives as long as the new one. A switch is announced: `TenantSwitched`.
+        tenant, with what it holds, resolved again by `resolvers` — and a new refresh token; what
+        the session holds lives as long as the new one, its values written by nobody but a
+        switch. A switch is announced: `TenantSwitched`.
         """
         if self.refresh_tokens is None:
             raise exceptions.ProgrammingError(
@@ -540,6 +617,9 @@ class TokenIssuer:
         now = self._now()
         record = self.refresh_tokens.find(digest(refresh_token))
         if record is None:
+            rotated = self._find_by_family(self.refresh_tokens, refresh_token)
+            if rotated is not None and (client is None or rotated.client == client):
+                raise self._revoke_replayed_session(rotated)
             raise exceptions.Unauthenticated("unknown refresh token")
         if now >= record.ends_at:
             raise exceptions.Unauthenticated("session expired")
@@ -558,35 +638,40 @@ class TokenIssuer:
                 exceptions.OAuthErrorCode.INVALID_SCOPE,
                 "a scope the session was not granted",
             )
-        switched_to = tenant if tenant is not None and tenant != record.tenant else None
-        if switched_to is not None:
-            self._require_member(record.subject, switched_to)
-        kept: Mapping[str, Any] = {}
+        held: Mapping[str, Any] = {}
         if self.session_attributes is not None:
             found = self.session_attributes.find(record.session)
             if found is None:
                 raise exceptions.Unauthenticated("the session ended")
-            kept = found
-        successor_token = random_token("rt_")
-        now_in = (
-            record
-            if switched_to is None
-            else record.model_copy(update={"tenant": switched_to, "roles": frozenset()})
+            held = found
+        current = self._in_active_tenant(record, held)
+        switched_to = tenant if tenant is not None and tenant != current.tenant else None
+        if switched_to is not None:
+            self._require_member(record.subject, switched_to)
+            current = current.model_copy(update={"tenant": switched_to, "roles": frozenset()})
+        same_family = digest(_family_in(refresh_token)) == record.family
+        successor_token = _refresh_token(
+            record.session, _family_in(refresh_token) if same_family else random_token("", 16)
         )
-        successor = self._build_refresh_record(successor_token, now_in, now)
+        successor = self._build_refresh_record(successor_token, current, now)
         self._rotate(self.refresh_tokens, record, successor, now)
         if self.session_attributes is not None:
-            self.session_attributes.save(
-                record.session, kept, self._kept_for(successor.ends_at)
+            lives = self._attributes_ttl(successor.ends_at)
+            still_open = (
+                self.session_attributes.extend(record.session, lives)
+                if switched_to is None
+                else self._store_active_tenant(record.session, switched_to, lives)
             )
+            if not still_open:
+                raise exceptions.Unauthenticated("the session ended")
         signed_in = Identity(
             subject=record.subject,
             kind=IdentityKind(record.kind),
-            tenant=now_in.tenant,
-            roles=now_in.roles,
+            tenant=current.tenant,
+            roles=current.roles,
             scopes=granted,
             client=record.client,
-            claims=kept,
+            claims=_claims_in(held),
             session=record.session,
         )
         access = self._sign_access_token(
@@ -599,16 +684,7 @@ class TokenIssuer:
             record.audience,
         )
         if switched_to is not None:
-            publish_event(
-                self.publisher,
-                TenantSwitched(
-                    entity_type=SUBJECT,
-                    entity_id=record.subject,
-                    session=record.session,
-                    previous=record.tenant,
-                    tenant=switched_to,
-                ),
-            )
+            self._announce_switch(record, held.get(ACTIVE_TENANT, record.tenant), switched_to)
         return IssuedTokens(
             access_token=SecretStr(access),
             refresh_token=SecretStr(successor_token),
@@ -616,33 +692,6 @@ class TokenIssuer:
             session=record.session,
             scope=granted,
         )
-
-    def revoke(self, token: str, client: str | None = None) -> None:
-        """A logout: the session of `token` — an access or a refresh token — ends now, its
-        access tokens refused at once (`revoke_session`). A token this issuer did not issue is
-        left alone, and so is one issued to another client than `client` when it is named (RFC
-        7009 §2.1): a client takes back only its own tokens, and nobody learns which tokens
-        exist."""
-        self._require_revocations()
-        if self.refresh_tokens is not None and not jws.looks_like_jws(token):
-            record = self.refresh_tokens.find(digest(token))
-            if record is not None and (client is None or record.client == client):
-                self.revoke_session(record.session, record.subject)
-            return
-        try:
-            parsed = jws.parse(token)
-            key = self.keys.verification().key_for(parsed.key_id, parsed.algorithm)
-        except exceptions.Unauthenticated:
-            return
-        if (
-            not key.verify(parsed.signing_input, parsed.signature)
-            or parsed.claims.get("iss") != self.issuer
-            or (client is not None and parsed.claims.get("client_id") != client)
-        ):
-            return
-        session = parsed.claims.get("sid")
-        if isinstance(session, str):
-            self.revoke_session(session, str(parsed.claims.get("sub", "")))
 
     def sessions_of(self, subject: str) -> list[RefreshRecord]:
         """The sessions `subject` is signed in on — one each, its newest token; none it signed
@@ -661,6 +710,99 @@ class TokenIssuer:
             ),
             key=lambda one: one.authenticated_at,
         )
+
+    def _live_session(self, session: str, subject: str) -> RefreshRecord:
+        """The live session `session` of `subject` — `Unauthenticated` when it is none of
+        theirs, ended, was revoked or signed out everywhere."""
+        if self.refresh_tokens is None:
+            raise exceptions.ProgrammingError(
+                "this TokenIssuer has no refresh token store: give it refresh_tokens="
+            )
+        for one in self.sessions_of(subject):
+            if one.session == session:
+                return one
+        raise exceptions.Unauthenticated("the session ended")
+
+    def switch_tenant(self, session: str, subject: str, tenant: str) -> None:
+        """`session` of `subject` moved to `tenant` from the server: from the next call on, every
+        token of it works there — the access token its client already holds, and whatever a
+        client that refreshes on its own gets later, though it never names a tenant (an MCP
+        connector, a mobile app). The call in play ends in the tenant it began.
+
+            identity = security.identity
+            issuer.switch_tenant(identity.session, identity.subject, "globex")
+
+        What the sign-in gave for its own tenant — roles, embedded permissions — stays there, as
+        with `refresh(token, tenant=...)`: in the new one they are the resolvers'.
+
+        Context: a service that verifies the token by its signature alone — another service of
+        the platform, by `trusted_issuer()` — reads the tenant the token names until it is
+        refreshed, `access_ttl` at most.
+
+        1. No `session_attributes`, where the active tenant is stored: `ProgrammingError`.
+        2. Not a live session of `subject`: `Unauthenticated`.
+        3. The tenant it already works in: nothing.
+        4. A tenant `subject` is no member of — `memberships` say so —: `PermissionDenied`.
+        5. Stored, atomically, for as long as a refresh at this moment would make it last — one
+           racing this is never cut short —; a session ended meanwhile is not opened again.
+        Final: `TenantSwitched` announced.
+        """
+        self._require_session_attributes("switching a session's tenant")
+        record = self._live_session(session, subject)
+        if tenant == record.tenant:
+            return
+        self._require_member(subject, tenant)
+        if not self._store_active_tenant(
+            session, tenant, self._attributes_ttl(self._ends_if_idle(record, self._now()))
+        ):
+            raise exceptions.Unauthenticated("the session ended")
+        self._announce_switch(record, record.tenant, tenant)
+
+    def update_session(
+        self, session: str, subject: str, attributes: Mapping[str, Any]
+    ) -> None:
+        """What `session` of `subject` holds on the server, with `attributes` written over it —
+        the others as they are —: every identity of it carries them in its `claims` from the next
+        call on. Atomic: a refresh or another change at the same time loses nothing.
+
+            issuer.update_session(identity.session, identity.subject, {"plan": "pro"})
+
+        `Unauthenticated` when it is no live session of `subject`. A change that reads what is
+        there first is `issuer.session_attributes.update(session, change, ttl)`."""
+        held = self._require_session_attributes("changing what a session holds")
+        record = self._live_session(session, subject)
+        lives = self._attributes_ttl(self._ends_if_idle(record, self._now()))
+        if held.update(session, lambda found: {**found, **attributes}, lives) is None:
+            raise exceptions.Unauthenticated("the session ended")
+
+    def revoke(self, token: str, client: str | None = None) -> None:
+        """A logout: the session of `token` — an access or a refresh token — ends now, its
+        access tokens refused at once (`revoke_session`). A token this issuer did not issue is
+        left alone, and so is one issued to another client than `client` when it is named (RFC
+        7009 §2.1): a client takes back only its own tokens, and nobody learns which tokens
+        exist."""
+        self._require_revocations()
+        if self.refresh_tokens is not None and not jws.looks_like_jws(token):
+            record = self.refresh_tokens.find(digest(token)) or self._find_by_family(
+                self.refresh_tokens, token
+            )
+            if record is not None and (client is None or record.client == client):
+                self.revoke_session(record.session, record.subject)
+            return
+        try:
+            parsed = jws.parse(token)
+            key = self.keys.verification().key_for(parsed.key_id, parsed.algorithm)
+        except exceptions.Unauthenticated:
+            return
+        if (
+            not key.verify(parsed.signing_input, parsed.signature)
+            or parsed.claims.get("iss") != self.issuer
+            or (client is not None and parsed.claims.get("client_id") != client)
+        ):
+            return
+        session = parsed.claims.get("sid")
+        if isinstance(session, str):
+            self.revoke_session(session, str(parsed.claims.get("sub", "")))
 
     def revoke_subject(self, subject: str, tenant: str | None = None) -> None:
         """ "Sign out everywhere": every token of `subject` issued until now is refused — a
@@ -714,13 +856,38 @@ class TokenIssuer:
         return self.keys.jwks()
 
 
-class KeptClaims:
-    """The resolver that gives a verified identity of a session what the session keeps on the
-    server — the token's own claims win a clash (#336).
+def _refresh_token(session: str, family: str) -> str:
+    """A new refresh token of `session`: `rt_<session>~<family>~<secret>` — never three
+    parts by dots, which is a JWT."""
+    return f"rt_{session}~{family}~{random_token()}"
 
-    Context: a token whose session keeps nothing any more was revoked, expired or never kept
+
+def _session_in(token: str) -> str:
+    """The session a refresh token says it is of."""
+    return token.removeprefix("rt_").partition("~")[0]
+
+
+def _family_in(token: str) -> str:
+    """The family secret a refresh token carries — empty for one of another shape."""
+    parts = token.split("~")
+    return parts[1] if len(parts) == 3 else ""
+
+
+def _claims_in(held: Mapping[str, Any]) -> dict[str, Any]:
+    """What a session holds, as its identity's claims — its active tenant is the identity's
+    tenant, never a claim of its own."""
+    return {name: value for name, value in held.items() if name != ACTIVE_TENANT}
+
+
+class SessionAttributesResolver:
+    """The resolver that gives a verified identity of a session what the session holds on the
+    server: its attributes as claims — the token's own win a clash (#336) —, and the tenant it was
+    moved to (#481).
+
+    Context: a token whose session holds nothing any more was revoked, expired or never held
     anything under these attributes: `Unauthenticated`, so the client refreshes — and signs in
-    again when its session is gone.
+    again when its session is gone. Moved to another tenant than the token names, the identity is
+    in that one, without the roles and permissions the token carries for its own.
     """
 
     def __init__(self, attributes: SessionAttributes) -> None:
@@ -729,7 +896,11 @@ class KeptClaims:
     def resolve(self, identity: Identity) -> Identity:
         if identity.session is None:
             return identity
-        kept = self.attributes.find(identity.session)
-        if kept is None:
+        held = self.attributes.find(identity.session)
+        if held is None:
             raise exceptions.Unauthenticated("the session ended")
-        return identity.model_copy(update={"claims": {**kept, **identity.claims}})
+        claims = {**_claims_in(held), **identity.claims}
+        active = held.get(ACTIVE_TENANT, identity.tenant)
+        if active == identity.tenant:
+            return identity.model_copy(update={"claims": claims})
+        return identity.model_copy(update={"claims": claims}).in_tenant(active)

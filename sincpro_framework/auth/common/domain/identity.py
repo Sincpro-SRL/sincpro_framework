@@ -16,7 +16,7 @@ from http.cookies import SimpleCookie
 from typing import Any
 from urllib.parse import parse_qsl
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
@@ -263,11 +263,36 @@ class Identity(DataTransferObject):
     """When the credential stops being good — `exp`, UTC; `None` for one with no end."""
     assurance: Assurance = Assurance()
     """How strongly the caller authenticated — `acr` and `amr`."""
+    _resolution: Any = PrivateAttr(default=None)
+    """What it was resolved from (`resolver.resolved`) — so it can be resolved again in another
+    tenant; never serialized, nor compared."""
 
     @property
     def is_anonymous(self) -> bool:
         """Whether nobody is calling."""
         return self.kind == IdentityKind.ANONYMOUS
+
+    def in_tenant(self, tenant: str) -> "Identity":
+        """Who calls, acting in `tenant` instead of its own — without the roles and permissions
+        it holds there: they say nothing about another tenant, where they are whatever the
+        resolvers answer.
+
+            Identity.user("user:ana", tenant="acme", roles={"admin"}).in_tenant("globex")
+                ->  Identity("user:ana", tenant="globex", roles=frozenset())
+        """
+        if tenant == self.tenant:
+            return self
+        claims = dict(self.claims)
+        if "tenant" in claims:
+            claims["tenant"] = tenant
+        return self.model_copy(
+            update={
+                "tenant": tenant,
+                "roles": frozenset(),
+                "permissions": frozenset(),
+                "claims": claims,
+            }
+        )
 
     def claims_as[T: DataTransferObject](self, shape: type[T]) -> T:
         """The raw `claims`, validated into a DTO of the project's — typed access to what the

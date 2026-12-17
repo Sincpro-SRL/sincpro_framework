@@ -2,7 +2,7 @@
 `fresh()` makes of it, itself as the handlers' `auth`, the gate of a `Hooks` collection — and one
 `AccessControl` put in the place of another (`on(bus, replaces=...)`).
 
-    wiring = Wiring(auth)
+    wiring = GuardRegistry(auth)
     wiring.guard(billing)                   # what auth.on(billing) does
     wiring.guard(test_bus, replaced=auth)   # what other.on(test_bus, replaces=auth) does
 
@@ -36,7 +36,7 @@ from sincpro_framework.sincpro_logger import logger
 if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
 
-_wirings: "WeakKeyDictionary[Any, Wiring]" = WeakKeyDictionary()
+_wirings: "WeakKeyDictionary[Any, GuardRegistry]" = WeakKeyDictionary()
 """The wiring of each `AccessControl` of the process — what a replacement finds the guard of the
 one it replaces by."""
 
@@ -57,7 +57,7 @@ def _identity_for_logs() -> dict[str, str]:
     return {} if identity.is_anonymous else {"identity": identity.subject}
 
 
-class Wiring:
+class GuardRegistry:
     """What one `AccessControl` guards, and how it got there."""
 
     def __init__(self, access: Access) -> None:

@@ -87,13 +87,15 @@ state such as drafts and interactions for the same scope.
 
 ## Tenant resolution
 
-First what the context already names, then the identifiers in order:
+The code first, then what the call names — its context, then the identifiers in order —, then what
+the caller chose before, then the credential's own tenant. [Which one fits your case, and
+why](choosing.md#which-tenant-a-call-works-in). What a call can name a tenant with:
 
 | Who | How |
 |||
 | a frontend | its tenant selector writes `tenant_id` (or `tenant_ids`) in the `sincpro-context` header it sends back — what `to_client()` gave it |
 | a service | `baggage: tenant_id=acme`, or the whole context through `remote_execution` |
-| a token | auth binds the identity's tenant (`ClaimMapping(tenant="org_id")`) and refuses another named for it; `Tenancy(memberships=IdentityMemberships())` makes the token the only word — a token of no tenant names none |
+| a token | the identity's tenant (`ClaimMapping(tenant="org_id")`): the only one its calls work in, or where they start with `identity_tenant=IdentityTenant.DEFAULT`; `Tenancy(memberships=IdentityMemberships())` makes the token the only word — a token of no tenant names none |
 | a queue | the producer's context in the message's headers; an event names its own tenant — a caller's word, or the producer's with `QueueOptions(trust_context=True)` |
 | the code | `with self.tenancy.with_tenant(t):`, `bus.context({"tenant_id": t})`, a cron's run per tenant |
 | a header | `ByHeader("x-tenant-id")` — a mobile app, a script, a partner's integration |
@@ -111,6 +113,45 @@ it, and auth decides what it may do there; with no catalog to judge it, it is re
 named in the context is. A host the catalog does not hold (`www`) names none, and the next
 identifier is asked; a header naming one it does not hold is refused — a typo never lands in
 another tenant. An identifier of the project's own says which it is with `ignores_unknown`.
+
+## Switching tenant
+
+| What changes | How | Until |
+|---|---|---|
+| a block of code | `with self.tenancy.with_tenant(t):` | the block ends |
+| one call, named by the caller | `tenant_id` in its context, a header, or `with_tenant(dto.company, validated=True)` | the call ends |
+| the caller's session | `self.tenancy.switch_session(t)`, or the built-in `SwitchTenant` | it is switched again |
+
+The session is the one to switch when the choice must outlive the call and the client cannot be
+asked to send it. `Tenancy(sessions=issuer)` moves the sessions of a `TokenIssuer`;
+`Tenancy(active_tenants=KeyValueActiveTenants())` stores the choice for sessions somebody else
+issues, Keycloak or Entra. The use case is the same:
+
+```python
+tenancy = Tenancy(memberships=memberships, catalog=catalog, sessions=issuer)
+
+@accounts.feature([GetTenantContext, SwitchTenant])
+@tenancy.without_tenant(reason="a person choosing the company to work in")
+@auth.authenticated
+class MyTenants(TenantUseCases): ...
+
+accounts(GetTenantContext())                 # active, and allowed: what to choose from
+accounts(SwitchTenant(tenant="globex"))      # from the next call on, with the same token
+```
+
+`without_tenant` lets a caller whose company was suspended choose another; any other use case
+refuses them. The call that switches ends in the tenant it began.
+
+**A tenant is whatever has its own data and credential.** When a person holds two systems of one
+company, each with its own address and key, each system is a tenant: its address in `placement`,
+its options in `settings`, its company as `parent`. `per_tenant` then answers the client of the
+active one, and a credential rotated in the catalog is used from the next call:
+
+```python
+accounts.add_dependency("odoo", tenancy.per_tenant(odoo_of).routed())    # self.odoo
+```
+
+[What a session holds, and the tenant it works in](accounts.md#what-a-session-holds-and-the-tenant-it-works-in)
 
 ## Testing
 

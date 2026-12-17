@@ -98,13 +98,13 @@ with security.as_identity(bo_admin):
 ### Resolved per call
 
 ```python
-from sincpro_framework.auth.grants import RoleMapping, ScopeCeiling
+from sincpro_framework.auth.grants import RoleMapping, ScopeLimit
 
 grants = Grants(                                     # the same store: the same assignments
     catalog,
     store=store,
     role_mapping=RoleMapping({"app:billing": "billing.clerk"}),        # a Keycloak role
-    scope_ceiling=ScopeCeiling({"billing:read": ["billing.*.read"]}, first_party={"billing-web"}),
+    scope_limit=ScopeLimit({"billing:read": ["billing.*.read"]}, first_party={"billing-web"}),
     entitlements=True,
 )
 

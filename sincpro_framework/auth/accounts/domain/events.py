@@ -49,8 +49,9 @@ class SignedOut(DeliverableEventMixin, AuthEvent):
 
 @dataclass(kw_only=True)
 class TenantSwitched(DeliverableEventMixin, AuthEvent):
-    """A session moved to another tenant of its subject — `TokenIssuer.refresh(token,
-    tenant=...)`: the same session, its tokens of the new tenant from now on."""
+    """A session moved to another tenant of its subject — `TokenIssuer.switch_tenant(...)` or
+    `refresh(token, tenant=...)`: the same session, its tokens of the new tenant from now on.
+    """
 
     name = "auth.session.v1.tenant_switched"
     label: dict[str, str] = field(

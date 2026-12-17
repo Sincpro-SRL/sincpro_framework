@@ -12,11 +12,20 @@ guards anything else:
 | DTO | Answer | What it does |
 |---|---|---|
 | `GetTenantContext` | `ResponseTenantContext` | the caller's active, selected and allowed tenants — a frontend's tenant selector |
+| `SwitchTenant` | `ResponseTenantSwitched` | the caller's session moved to another of its tenants, from its next call on, with `Tenancy(sessions=...)` — a company switcher |
 | `ListTenants` | `ResponseTenants` | the catalog's tenants in a status |
 | `PutTenant` | `ResponseTenant` | adds a tenant, or changes what it names — name, status (suspend, reactivate, offboard), parent, placement, settings; null leaves a field as it is; the change told to `Tenancy(publisher=...)` |
 | `ListTenantMembers` | `ResponseTenantMembers` | the subjects of a tenant, with their role |
 | `JoinTenant` / `LeaveTenant` | `ResponseMembership` | a subject joins or leaves a tenant — leaving, its sessions there signed out with `Tenancy(sessions=...)` |
 | `OpenSupportAccess` / `CloseSupportAccess` | `ResponseSupportAccess` | the caller let into a tenant for support, with a reason, for some minutes — or closed before it ends |
+
+A caller whose active tenant is no longer served — suspended — is refused everywhere, the switch
+out of it included, unless the use case that answers it names its own tenants:
+
+    @accounts.feature([QueryMyTenants, CommandSwitchTenant])
+    @tenancy.without_tenant(reason="a person choosing the company to work in")
+    @auth.authenticated
+    class MyTenants(TenantUseCases): ...
 
 Each reads and writes the ports `Tenancy` was given — the catalog and the memberships, in
 memory, on a database or in a system of the project's own.
@@ -64,6 +73,19 @@ class ResponseTenantContext(DataTransferObject):
     allowed: list[str] = []
     tenant: ResponseTenant | None = None
     """The active tenant as the catalog knows it."""
+
+
+class SwitchTenant(DataTransferObject):
+    """The caller's session moved to `tenant`, from its next call on."""
+
+    tenant: str
+
+
+class ResponseTenantSwitched(DataTransferObject):
+    tenant: str
+    """The tenant the session works in from the next call on."""
+    previous: str | None = None
+    """The one it worked in until now, and the call in play still does."""
 
 
 class ListTenants(DataTransferObject):
@@ -174,6 +196,10 @@ class TenantUseCases(Feature):
             tenant=None if tenant is None else ResponseTenant.of(tenant),
         )
 
+    def switch_tenant(self, dto: SwitchTenant) -> ResponseTenantSwitched:
+        previous = self.tenancy.switch_session(dto.tenant)
+        return ResponseTenantSwitched(tenant=dto.tenant, previous=previous)
+
     def list_tenants(self, dto: ListTenants) -> ResponseTenants:
         catalog = self._catalog()
         found = (catalog.get(one) for one in catalog.ids(dto.status))
@@ -224,6 +250,8 @@ class TenantUseCases(Feature):
         match dto:
             case GetTenantContext():
                 return self.get_tenant_context(dto)
+            case SwitchTenant():
+                return self.switch_tenant(dto)
             case ListTenants():
                 return self.list_tenants(dto)
             case PutTenant():

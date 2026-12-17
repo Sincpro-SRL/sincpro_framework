@@ -11,7 +11,8 @@ block, `self.tenancy` reaches it from a handler — the same use case behind eac
 | isolation | `@tenancy.isolated`, `@tenancy.isolated(when_missing=...)` | `with self.tenancy.isolated():`, `self.tenancy.repository(repo)`, `self.tenancy.criteria(X, c)` |
 | a tenant required | `@tenancy.required` | `with self.tenancy.required():` |
 | crossing tenants | `@tenancy.without_tenant(reason=...)` | `with self.tenancy.without_tenant(reason=...):` |
-| switching tenant | — | `with self.tenancy.with_tenant(t):`, `with_tenant(dto.company, validated=True)`, `with_tenants([...])` |
+| switching tenant, for a block | — | `with self.tenancy.with_tenant(t):`, `with_tenant(dto.company, validated=True)`, `with_tenants([...])` |
+| switching the caller's session | the built-in `SwitchTenant` | `self.tenancy.switch_session(t)` |
 | every tenant | `@tenancy.each_tenant` | `self.tenancy.each(run)` |
 | who may | — | `self.tenancy.allows(t)`, `.allowed`, `.active`, `.selected`, `.tenant()` |
 | a tenant's lifecycle, told | the built-in `PutTenant` | `self.tenancy.put_tenant(tenant)` |
@@ -28,10 +29,12 @@ from contextvars import ContextVar
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, overload
 
+from sincpro_framework.auth import select_tenants
 from sincpro_framework.context import use_context
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.tenancy.adapters.support import SupportAccesses
 from sincpro_framework.tenancy.domain import exceptions
+from sincpro_framework.tenancy.domain.active_tenants import ActiveTenants
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.declaration import TenantDeclaration
 from sincpro_framework.tenancy.domain.description import TenancyDescription
@@ -43,6 +46,10 @@ from sincpro_framework.tenancy.domain.discriminator import (
 )
 from sincpro_framework.tenancy.domain.events import EventPublisher
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
+from sincpro_framework.tenancy.domain.identity_tenant import (
+    IdentityTenant,
+    IdentityTenantPolicy,
+)
 from sincpro_framework.tenancy.domain.memberships import Memberships
 from sincpro_framework.tenancy.domain.sessions import TenantSessions
 from sincpro_framework.tenancy.domain.support import SupportAccess
@@ -53,6 +60,7 @@ from sincpro_framework.tenancy.services import (
     fan_out,
     isolation,
     lifecycle,
+    session_switch,
     support_access,
     switching,
     tenant_settings,
@@ -129,7 +137,12 @@ class Tenancy:
     Tenancy(catalog=..., hierarchy=True)            a company's branches selected with it
     Tenancy(catalog=..., publisher=Publisher(queue))   a tenant's changes and support access told
     Tenancy(memberships=..., support=SupportAccesses(store))   support let in for a reason, a while
-    Tenancy(memberships=..., sessions=issuer)       a member who leaves is signed out of it
+    Tenancy(memberships=..., sessions=issuer)       a member who leaves is signed out of it, and
+                                                    moves its session to another of its own
+    Tenancy(memberships=..., active_tenants=KeyValueActiveTenants())   the same choice remembered
+                                                    for sessions somebody else issues
+    Tenancy(memberships=..., identity_tenant=IdentityTenant.DEFAULT)   the caller names another
+                                                    of its tenants than its token's
     """
 
     def __init__(
@@ -143,6 +156,8 @@ class Tenancy:
         publisher: EventPublisher | None = None,
         support: SupportAccesses | None = None,
         sessions: TenantSessions | None = None,
+        active_tenants: ActiveTenants | None = None,
+        identity_tenant: IdentityTenantPolicy = IdentityTenant.FIXED,
     ) -> None:
         """`memberships` says which tenants a subject may name, `catalog` which tenants exist
         and are served; `identifiers` find the tenant when the context names none — the first
@@ -151,10 +166,20 @@ class Tenancy:
         for what is declared without saying; `publisher` where what happened to a tenant is
         told — added, its status changed, entered by someone of no membership there; `support`
         the support accesses that let a caller into a tenant for a reason, until each ends;
-        `sessions` where a member who leaves a tenant is signed out of it — auth's
-        `TokenIssuer`."""
+        `sessions` where a member who leaves a tenant is signed out of it, and where its session
+        is moved to another — auth's `TokenIssuer`; `active_tenants` where the tenant a person
+        chose is remembered instead, whoever issued the session; `identity_tenant` whether the
+        tenant of a credential is the only one its calls work in, or where they start."""
         self.resolution = Resolution(
-            memberships, catalog, cross_tenant, identifiers, hierarchy, publisher, support
+            memberships,
+            catalog,
+            cross_tenant,
+            identifiers,
+            hierarchy,
+            publisher,
+            support,
+            active_tenants,
+            identity_tenant,
         )
         self.sessions = sessions
         self.discriminators = Discriminators(shared, self.resolution.ancestors)
@@ -303,6 +328,16 @@ class Tenancy:
                 "a member leaves the memberships — Tenancy(memberships=...)"
             )
         lifecycle.left(memberships, self.sessions, subject, tenant)
+
+    def switch_session(self, tenant: str) -> str | None:
+        """The caller's session moved to `tenant`, another of its own, from its next call on —
+        with the same credential, whatever client it is; the call in play ends where it began.
+        Answers the tenant it worked in. `TenantNotAllowed` for a tenant the caller may not work
+        in, one that is not served, or a credential with no session.
+
+            self.tenancy.switch_session("globex")   ->  "acme"
+        """
+        return session_switch.switched(self.resolution, self.sessions, tenant)
 
     def open_support_access(
         self, tenant: str, reason: str, lasting: timedelta = timedelta(minutes=30)
@@ -523,12 +558,13 @@ class Tenancy:
     # --- what the bus runs --------------------------------------------------------------
     def _attach(self, bus: "UseFramework", when_undeclared: WhenUndeclared) -> None:
         """What `on(bus)` wires, and every generation of the bus wires again: the interceptor
-        that resolves the tenant and runs what each use case declared, and `self.tenancy`."""
-        bus.interceptor(sequence=TENANCY_SEQUENCE)(
-            TenantInterceptor(
-                bus, self.resolution, self.discriminators, when_undeclared, self._warned
-            )
+        that resolves the tenant and runs what each use case declared — asked by the guard of
+        auth too, when there is one —, and `self.tenancy`."""
+        interceptor = TenantInterceptor(
+            bus, self.resolution, self.discriminators, when_undeclared, self._warned
         )
+        bus.interceptor(sequence=TENANCY_SEQUENCE)(interceptor)
+        select_tenants(bus, interceptor)
         bus.add_dependency("tenancy", self)
         tenant_buses[bus] = (self, when_undeclared)
 

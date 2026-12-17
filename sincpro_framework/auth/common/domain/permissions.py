@@ -62,7 +62,7 @@ class AnyOf:
         AnyOf((Rule("its owner", is_owner), RoleRequirement(("billing.admin",))))
     """
 
-    members: "tuple[Requirement, ...]"
+    members: "tuple[AccessRequirement, ...]"
 
     def __str__(self) -> str:
         """Its members joined by `or` — `billing.read or billing.admin`."""
@@ -81,9 +81,9 @@ class ByField:
     """
 
     field: str
-    permissions: "tuple[tuple[object, Requirement], ...]"
+    permissions: "tuple[tuple[object, AccessRequirement], ...]"
 
-    def chosen(self, dto: object) -> "Requirement | None":
+    def chosen(self, dto: object) -> "AccessRequirement | None":
         """The requirement `dto`'s field names — `None` when its value names none."""
         value = getattr(dto, self.field, None)
         return next((needed for one, needed in self.permissions if one == value), None)
@@ -92,7 +92,7 @@ class ByField:
         """One among every requirement it may name — what is asked with no Command at hand.
         Two rules are the same only when they are the same object: rules compare by name, and
         two of one name may check different things."""
-        found: list[Requirement] = []
+        found: list[AccessRequirement] = []
         for _, needed in self.permissions:
             for one in needed.members if isinstance(needed, AnyOf) else (needed,):
                 seen = (
@@ -209,7 +209,7 @@ class Rule:
         return self.name
 
 
-type Requirement = Permission | str | AnyOf | ByField | AssuranceRequirement | RoleRequirement | Rule
+type AccessRequirement = Permission | str | AnyOf | ByField | AssuranceRequirement | RoleRequirement | Rule
 
 
 class DeclarationKind(StrEnum):
@@ -230,7 +230,7 @@ class AccessDeclaration:
     what it does when they are missing. Declaring nothing is open — anyone may run it."""
 
     kind: DeclarationKind
-    requirements: tuple[Requirement, ...] = ()
+    requirements: tuple[AccessRequirement, ...] = ()
     when_denied: WhenDenied = WhenDenied.RAISE
 
     def __str__(self) -> str:

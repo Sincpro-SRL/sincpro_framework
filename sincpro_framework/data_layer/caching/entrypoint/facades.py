@@ -31,11 +31,17 @@ shares it all.
 the facade (`SiatClient(cache=billing.cache)`) and caches by hand:
 
     products = cache.ttl(timedelta(hours=1))
-    products.get(("products", nit), lambda: soap.products(nit))
-    products.forget(("products", nit))
+    products.get_or_compute(("products", nit), lambda: soap.products(nit))
+    products.invalidate(("products", nit))
 
-**The key** is the facade's name (the bus's, or the global one), the function or the key
-given, its arguments written canonically (`self` of a method left out), and whose it is — the
+**A value a job computes** is stored by the job and read by everyone else, who never waits:
+
+    merges = cache.ttl(timedelta(days=30), owned_by=(), namespace="merges")
+    merges.set(key, merged, JsonCodec(Merged))          the job
+    merges.get(key, JsonCodec(Merged))                  a request: the value, or None
+
+**The key** is the facade's name (the bus's, or the global one), the configured cache's
+`namespace` when it has one, the function or the key given, its arguments written canonically (`self` of a method left out), and whose it is — the
 rule drafts and pipeline runs follow: the context's `tenant_id`, `tenant_ids` and `user_id`,
 empty when it says nothing, plus the keys of `vary_by`. On a store replicas share an answer is
 bytes, encoded by its function's return type; a function that declares none is cached in this
@@ -78,6 +84,7 @@ from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.data_layer.caching.services.query_caching import QueryCaching
 from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.sincpro_abstractions import DataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 GLOBAL = "global"
@@ -197,10 +204,25 @@ def _failure(fail_safe: timedelta | FailurePolicy | None) -> FailurePolicy:
     return FailSafe(serve_for=fail_safe)
 
 
+class CacheDescription(DataTransferObject):
+    """What `CacheFacade.describe()` answers."""
+
+    name: str
+    """The namespace of its keys — the bus's name, or `global`."""
+    store: str
+    """The class of the store it caches on."""
+    shared: bool
+    """Whether every replica reads what it caches."""
+    bypassed: bool
+    """Whether that store failed a moment ago and this process stands in for it."""
+    queries: dict[str, QueryCachePolicy] = {}
+    """The Queries it answers, by name, each with its policy."""
+
+
 class ConfiguredCache:
     """A facade's cache configured with one policy (`billing.cache.ttl(...)`): a decorator of
-    functions, methods and coroutines, and a tool by hand — `get(key, compute)`,
-    `forget(key)`. The strategies it is configured with are the policy's (`Freshness`,
+    functions, methods and coroutines, and a tool by hand — `get_or_compute(key, compute)`,
+    `get(key)`, `set(key, value)`, `invalidate(key)`. The strategies it is configured with are the policy's (`Freshness`,
     `Validation`, `FailurePolicy`).
 
     Context: cheap to build, so a configured cache may be built at every call — what it caches
@@ -213,6 +235,7 @@ class ConfiguredCache:
         vary_by: tuple[str, ...],
         owned_by: tuple[str, ...] | None = None,
         current_of: Callable[..., str] | None = None,
+        namespace: str = "",
     ) -> None:
         """`facade`'s cache configured with `policy`, its owner read by the context's keys
         `owned_by` — tenant and user when `None`, nobody's when `()` — plus `vary_by`; built
@@ -224,12 +247,15 @@ class ConfiguredCache:
                 ->  one value for every caller: whoever asks, before a scope or inside one
 
         `current_of` is a version asked with the call's own arguments (`versioned`): the
-        policy's `ExternalVersion` is bound to them at every call."""
+        policy's `ExternalVersion` is bound to them at every call. `namespace` separates its keys
+        from every other configured cache's of the facade: without one, two that use the same key
+        share the value."""
         self.facade = facade
         self.policy = policy
         self.vary_by = vary_by
         self.owned_by = owned_by
         self.current_of = current_of
+        self.namespace = namespace
 
     def _owner(self) -> str:
         """Whose a value is, read from the context of the call: the keys of `owned_by` — its
@@ -241,6 +267,11 @@ class ConfiguredCache:
         """
         owned = Owner.BY_TENANT_AND_USER if self.owned_by is None else self.owned_by
         return Owner.of(use_context(), (*owned, *self.vary_by))
+
+    def _key(self, key: Any) -> Any:
+        """`key` with whose it is — and, when it has one, this cache's namespace."""
+        owner = self._owner()
+        return (owner, key) if not self.namespace else ((owner, self.namespace), key)
 
     def _policy(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> CachePolicy[Any]:
         """The policy of one call — its version asked with the call's arguments when
@@ -259,7 +290,13 @@ class ConfiguredCache:
     def _cache(self, codec: Codec[Any] | None, about: str) -> tuple[Cache, Codec[Any] | None]:
         """The facade's cache on its store — or the process-only one beside it, said once per
         `about`, when a shared store would need a codec there is none of. Either judged by the
-        facade's clock (`facade.now`)."""
+        facade's clock (`facade.now`). What encodes nothing is no codec: `ProgrammingError`.
+        """
+        if codec is not None and not hasattr(codec, "encode"):
+            raise exceptions.ProgrammingError(
+                f"{codec!r} is no Codec: get(key, codec) reads what is cached and computes "
+                "nothing — get_or_compute(key, compute, codec) computes it"
+            )
         store = self.facade.store()
         cache = _cache_on(store, self.facade.name)
         used: Codec[Any] | None = codec
@@ -275,18 +312,38 @@ class ConfiguredCache:
         cache.now = self.facade.now
         return cache, used
 
-    def get[T](self, key: Any, compute: Callable[[], T], codec: Codec[T] | None = None) -> T:
+    def get_or_compute[T](
+        self, key: Any, compute: Callable[[], T], codec: Codec[T] | None = None
+    ) -> T:
         """The value cached under `key` — whose it is included — or `compute()`'s, cached. On a
         shared store `codec` encodes it; without one it is cached in this process only. A
         `versioned` cache asks its `current(key)`."""
         cache, used = self._cache(codec, f"cache {self.facade.name}, by hand")
-        policy = self._policy((key,), {})
-        return cache.get_or_compute((self._owner(), key), compute, policy, used)
+        return cache.get_or_compute(self._key(key), compute, self._policy((key,), {}), used)
 
-    def forget(self, key: Any, codec: Codec[Any] | None = None) -> None:
-        """Let go of the value under `key` — here, and on every replica sharing the store."""
+    def get[T](
+        self, key: Any, codec: Codec[T] | None = None, default: T | None = None
+    ) -> T | None:
+        """The value cached under `key`, or `default` — nothing is computed, and a value being
+        computed elsewhere is not waited for (`Cache.get`).
+
+            merges.get(key, JsonCodec(Merged))                     ->  None until a job set it
+            merges.get(key, JsonCodec(Merged), default=MISSING)    ->  told from a cached None
+        """
         cache, used = self._cache(codec, f"cache {self.facade.name}, by hand")
-        cache.forget((self._owner(), key), used)
+        return cache.get(self._key(key), self._policy((key,), {}), used, default)
+
+    def set[T](self, key: Any, value: T, codec: Codec[T] | None = None) -> bool:
+        """Store `value`, computed elsewhere, under `key` for as long as this cache's policy
+        says — what `get` and `get_or_compute` answer from now on; whether it was stored
+        (`Cache.set`)."""
+        cache, used = self._cache(codec, f"cache {self.facade.name}, by hand")
+        return cache.set(self._key(key), value, self._policy((key,), {}), used)
+
+    def invalidate(self, key: Any, codec: Codec[Any] | None = None) -> None:
+        """Remove the value under `key` — here, and on every replica sharing the store."""
+        cache, used = self._cache(codec, f"cache {self.facade.name}, by hand")
+        cache.invalidate(self._key(key), used)
 
     def __call__(self, function: F) -> F:
         """`function` with its answer cached.
@@ -294,7 +351,7 @@ class ConfiguredCache:
         1. A generator is refused: its values are produced as they are read — return a list.
         2. A coroutine is answered off the event loop: the cache waits on a thread while the
            coroutine runs on the loop, which is never blocked.
-        Final: the function, its answer cached, with `forget(*args, **kwargs)`.
+        Final: the function, its answer cached, with `invalidate(*args, **kwargs)`.
         """
         name = f"{function.__module__}.{function.__qualname__}"
         if inspect.isgeneratorfunction(function) or inspect.isasyncgenfunction(function):
@@ -314,16 +371,16 @@ class ConfiguredCache:
         def answer(args: tuple[Any, ...], kwargs: dict[str, Any], compute: Any) -> Any:
             """The value cached for this call and its owner — `compute()`'s when none is."""
             cache, used = self._cache(codec, name)
-            owned = (self._owner(), key(args, kwargs))
+            owned = self._key(key(args, kwargs))
             policy = self._policy(args[1:] if method else args, kwargs)
             return cache.get_or_compute(owned, compute, policy, used)
 
-        def forget(*args: Any, **kwargs: Any) -> None:
-            """Let go of the value cached for these arguments — called without the instance on
-            a method: `Rates.exchange_rate.forget("USD")`."""
+        def invalidate(*args: Any, **kwargs: Any) -> None:
+            """Remove the value cached for these arguments — called without the instance on a
+            method: `Rates.exchange_rate.invalidate("USD")`."""
             given = (None, *args) if method else args
             cache, used = self._cache(codec, name)
-            cache.forget((self._owner(), key(given, kwargs)), used)
+            cache.invalidate(self._key(key(given, kwargs)), used)
 
         if inspect.iscoroutinefunction(function):
 
@@ -351,7 +408,7 @@ class ConfiguredCache:
                 return answer(args, kwargs, lambda: function(*args, **kwargs))
 
             wrapped = plain
-        wrapped.forget = forget
+        wrapped.invalidate = invalidate
         return cast(F, wrapped)
 
 
@@ -391,6 +448,22 @@ class CacheFacade:
     def store(self) -> KeyValueStore:
         """The `KeyValueStore` it caches on now."""
         return key_value_store_of(self.store_of())
+
+    def describe(self) -> CacheDescription:
+        """Where it caches now, and which Queries — for a health page, an admin screen, a test.
+
+        billing.cache.describe()
+            ->  CacheDescription(name="billing", store="RedisKeyValue", shared=True,
+                                 bypassed=False, queries={"billing.QueryBalance": ...})
+        """
+        store = self.store()
+        return CacheDescription(
+            name=self.name,
+            store=type(store).__name__,
+            shared=store.shared(),
+            bypassed=_cache_on(store, self.name).bypassed,
+            queries={} if self._queries is None else self._queries.policies(),
+        )
 
     def queries(
         self, query: type | None = None, policy: QueryCachePolicy | None = None
@@ -432,6 +505,7 @@ class CacheFacade:
         vary_by: str | Sequence[str] = (),
         owned_by: Sequence[str] | None = None,
         near: timedelta | None = None,
+        namespace: str = "",
     ) -> Any:
         """The default configured cache — or the one a `CachePolicy` says; a decorator used
         bare or called, or a configured cache to use by hand.
@@ -440,7 +514,7 @@ class CacheFacade:
             @billing.cache(vary_by="language")     the same, per a key of the project's
             @billing.cache(owned_by=())            one value for every caller
             @billing.cache(CachePolicy(...))       any freshness, validation, failure policy
-            billing.cache().get(key, compute)      by hand
+            billing.cache().get_or_compute(key, compute)      by hand
         """
         policy = function if isinstance(function, CachePolicy) else DEFAULT_CACHE
         if fail_safe is not None:
@@ -448,7 +522,7 @@ class CacheFacade:
         if near is not None:
             policy = policy.model_copy(update={"near": near})
         owned = None if owned_by is None else _keys(owned_by)
-        configured = ConfiguredCache(self, policy, _keys(vary_by), owned)
+        configured = ConfiguredCache(self, policy, _keys(vary_by), owned, namespace=namespace)
         return configured(function) if callable(function) else configured
 
     def _configured(
@@ -458,6 +532,7 @@ class CacheFacade:
         vary_by: str | Sequence[str],
         owned_by: Sequence[str] | None,
         near: timedelta | None,
+        namespace: str,
         current_of: Callable[..., str] | None = None,
     ) -> ConfiguredCache:
         """A cache configured by name, on `policy` — with its failure policy, its `near` copy
@@ -469,7 +544,12 @@ class CacheFacade:
         }
         owned = None if owned_by is None else _keys(owned_by)
         return ConfiguredCache(
-            self, policy.model_copy(update=update), _keys(vary_by), owned, current_of
+            self,
+            policy.model_copy(update=update),
+            _keys(vary_by),
+            owned,
+            current_of,
+            namespace,
         )
 
     def ttl(
@@ -481,13 +561,16 @@ class CacheFacade:
         vary_by: str | Sequence[str] = (),
         owned_by: Sequence[str] | None = None,
         near: timedelta | None = None,
+        namespace: str = "",
     ) -> ConfiguredCache:
         """Served for `ttl` — spread by `jitter` so values cached together do not expire
         together — and `stale_for` more while one caller recomputes it. `near` holds a value
-        of a shared store in this process too, decoded, for that long (`CachePolicy.near`)."""
+        of a shared store in this process too, decoded, for that long (`CachePolicy.near`);
+        `namespace` separates its keys from another configured cache's that uses the same ones.
+        """
         freshness = TimeToLive(ttl=ttl, stale_for=stale_for, jitter=jitter)
         policy = CachePolicy[Any](freshness=freshness)
-        return self._configured(policy, fail_safe, vary_by, owned_by, near)
+        return self._configured(policy, fail_safe, vary_by, owned_by, near, namespace)
 
     def sliding(
         self,
@@ -497,12 +580,13 @@ class CacheFacade:
         vary_by: str | Sequence[str] = (),
         owned_by: Sequence[str] | None = None,
         near: timedelta | None = None,
+        namespace: str = "",
     ) -> ConfiguredCache:
         """Served while it is still asked for: `idle_for` after the last time, and never
         past `at_most` after it was computed."""
         freshness = Sliding(idle_for=idle_for, at_most=at_most)
         policy = CachePolicy[Any](freshness=freshness)
-        return self._configured(policy, fail_safe, vary_by, owned_by, near)
+        return self._configured(policy, fail_safe, vary_by, owned_by, near, namespace)
 
     def versioned(
         self,
@@ -514,6 +598,7 @@ class CacheFacade:
         vary_by: str | Sequence[str] = (),
         owned_by: Sequence[str] | None = None,
         near: timedelta | None = None,
+        namespace: str = "",
     ) -> ConfiguredCache:
         """Served while the source's version is the one it was computed at — `current` asks it
         (a cheap call), `version_of` reads it off the value, a check that held is trusted for
@@ -524,7 +609,7 @@ class CacheFacade:
             def schema(token: str) -> Schema: ...                   the version of each token
 
         A `current` that takes parameters is asked with the same arguments as the cached
-        function — the key, by hand (`.get(key, compute)`); one that takes none, with none."""
+        function — the key, by hand; one that takes none, with none."""
         policy = CachePolicy[Any](
             freshness=TimeToLive(ttl=ttl),
             validation=ExternalVersion(
@@ -532,7 +617,9 @@ class CacheFacade:
             ),
         )
         current_of = current if _takes_arguments(current) else None
-        return self._configured(policy, fail_safe, vary_by, owned_by, near, current_of)
+        return self._configured(
+            policy, fail_safe, vary_by, owned_by, near, namespace, current_of
+        )
 
 
 class IdempotencyFacade:

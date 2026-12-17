@@ -14,7 +14,7 @@ against what this object handed out, so a source built again (a tenant's, evicte
 anew) or another replica drops it all the same. A token endpoint that asked to wait
 (`Retry-After`) is not asked again before then: the same `EndpointUnavailable` is raised at once,
 and forgotten once the wait is over. On a shared store, what is cached is the token itself — give
-a `sealer` (`AesGcmSealer`, `[jwt]`) to store it encrypted.
+a `encryptor` (`AesGcmEncryptor`, `[jwt]`) to store it encrypted.
 """
 
 import json
@@ -24,12 +24,12 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
-from sincpro_framework.auth.client.domain.outbound import Sealer
+from sincpro_framework.auth.client.domain.outbound import Encryptor
 from sincpro_framework.auth.client.domain.token_response import (
     TokenResponse,
     token_renewal_time,
 )
-from sincpro_framework.auth.client.infrastructure.sealed_codec import SealedJsonCodec
+from sincpro_framework.auth.client.infrastructure.encrypted_codec import EncryptedJsonCodec
 from sincpro_framework.auth.common.adapters.key_value import KeyValueStoreMixin
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.infrastructure.digests import digest
@@ -61,7 +61,7 @@ class TokenCache(KeyValueStoreMixin):
     def __init__(
         self,
         store: KeyValueStore | None = None,
-        sealer: Sealer | None = None,
+        encryptor: Encryptor | None = None,
         now: Callable[[], datetime] = partial(datetime.now, UTC),
         skew: timedelta = timedelta(seconds=30),
         refetch_grace: timedelta = timedelta(seconds=10),
@@ -74,7 +74,7 @@ class TokenCache(KeyValueStoreMixin):
         self.now = now
         self.refetch_grace = refetch_grace
         self.namespace = namespace
-        self._codec = SealedJsonCodec(TokenResponse, "issued-token-1", sealer)
+        self._codec = EncryptedJsonCodec(TokenResponse, "issued-token-1", encryptor)
         self._policy: CachePolicy[TokenResponse] = CachePolicy(
             freshness=TimeToLive(ttl=timedelta(hours=1)),
             validation=TokenValidity(now, skew),
@@ -139,5 +139,5 @@ class TokenCache(KeyValueStoreMixin):
             return True
         if self.now() - cached.received_at < self.refetch_grace:
             return False
-        self._cache().forget(key, self._codec)
+        self._cache().invalidate(key, self._codec)
         return True

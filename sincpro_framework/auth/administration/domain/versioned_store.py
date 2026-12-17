@@ -2,8 +2,8 @@
 document for what every tenant shares (`None`), one per tenant, each written only over the version
 it was read at.
 
-    roles: ScopedDocuments[DefinedRoles]
-    written = update_document(roles, "bo", lambda current: current.replacing(definition))
+    roles: VersionedStore[DefinedRoles]
+    written = update_versioned(roles, "bo", lambda current: current.replacing(definition))
 
 Context: a write that finds another came first reads again and is asked again — the change is
 judged over what is there now, never over what was read before. Five collisions in a row are a
@@ -26,7 +26,7 @@ class Versioned(Protocol):
         ...
 
 
-class ScopedDocuments[D](ABC):
+class VersionedStore[D](ABC):
     """The port: one document per scope, written only over the version before it."""
 
     @abstractmethod
@@ -46,8 +46,8 @@ def fingerprint(*documents: Versioned) -> tuple[Hashable, ...]:
     return tuple((one.version, hash(repr(one))) for one in documents)
 
 
-def update_document[D](
-    documents: ScopedDocuments[D],
+def update_versioned[D](
+    documents: VersionedStore[D],
     scope: str | None,
     change: Callable[[D], D],
     attempts: int = 5,

@@ -11,7 +11,10 @@ it — RFC 7662 — and the answer turned into an `Identity` the way `JwtProvide
 Context: what an opaque token is can only be asked, so every answer is cached — by the token's
 SHA-256, never the token — for `cache_for` and never past the token's own `exp`; an inactive
 token's answer for `inactive_cache_ttl`, so a stream of bad tokens does not become a stream of
-requests. A JWT is left to `JwtProvider` unless `skip_jwts=False`. The endpoint refusing this
+requests. A JWT is left to `JwtProvider` unless `skip_jwts=False`: in its place, the issuer is asked
+about every token — at each call with `cache_for=timedelta(0)`, or once every `cache_for` —, so one
+it revoked stops working without a list of revocations here. The issuer unreachable, nobody is let
+in (503); `stale_if_error` says for how long its last answer still counts. The endpoint refusing this
 service's client (401, 403) is its misconfiguration, never the caller's: `EndpointUnavailable`
 (503), logged as an error.
 """
@@ -46,7 +49,14 @@ from sincpro_framework.auth.common.infrastructure.digests import digest
 from sincpro_framework.auth.common.infrastructure.permission_versions import (
     cached_permission_versions,
 )
-from sincpro_framework.data_layer.caching import Cache, CachePolicy, JsonCodec, TimeToLive
+from sincpro_framework.data_layer.caching import (
+    Cache,
+    CachePolicy,
+    FailSafe,
+    JsonCodec,
+    Raise,
+    TimeToLive,
+)
 from sincpro_framework.sincpro_logger import logger
 
 
@@ -67,12 +77,16 @@ class IntrospectionProvider(AuthProvider):
         cache: Cache | None = None,
         cache_for: timedelta = timedelta(seconds=60),
         inactive_cache_ttl: timedelta = timedelta(seconds=10),
+        stale_if_error: timedelta | None = None,
         skip_jwts: bool = True,
         name: str = "introspection",
         clock: Callable[[], float] = time.time,
     ) -> None:
         """`endpoint`, or `issuer` to discover it on the first token — one of them, or
-        `ProgrammingError`; `audience`, when given, must be named by the answer's `aud`."""
+        `ProgrammingError`; `audience`, when given, must be named by the answer's `aud`;
+        `cache_for` how long an answer counts, `timedelta(0)` to ask at each call;
+        `stale_if_error` how much longer it counts while the endpoint does not answer — never
+        past the token's own expiry; `None`, refused at once."""
         self.client = client
         self.issuer = issuer
         self.audiences = (
@@ -94,7 +108,8 @@ class IntrospectionProvider(AuthProvider):
         self.name = name
         self.clock = clock
         self._policy: CachePolicy[dict[str, Any]] = CachePolicy(
-            freshness=TimeToLive(ttl=cache_for)
+            freshness=TimeToLive(ttl=cache_for),
+            failure=Raise() if stale_if_error is None else FailSafe(serve_for=stale_if_error),
         )
         self._codec = JsonCodec(dict[str, Any])
 
@@ -157,7 +172,7 @@ class IntrospectionProvider(AuthProvider):
             and self.clock() - response["checked_at"]
             > self.inactive_cache_ttl.total_seconds()
         ):
-            self.cache.forget(key, self._codec)
+            self.cache.invalidate(key, self._codec)
             response = self.cache.get_or_compute(
                 key, lambda: self._introspect(token), self._policy, self._codec
             )

@@ -11,7 +11,7 @@ from sincpro_framework.auth import (
     InvalidGrant,
     Permission,
     PermissionDenied,
-    TrustedAdministration,
+    UnrestrictedAdministration,
     security,
 )
 from sincpro_framework.auth.grants import (
@@ -122,7 +122,7 @@ def test_an_administrator_gives_only_what_it_holds_unless_trusted() -> None:
     bo_clerk_admin = Identity.user(
         "user:clerk", tenant="bo", roles={"billing.clerk"}, permissions={P.READ}
     )
-    bounded, trusted = grants(), grants(administration=TrustedAdministration())
+    bounded, trusted = grants(), grants(administration=UnrestrictedAdministration())
     with security.as_identity(bo_clerk_admin):
         with pytest.raises(PermissionDenied):
             bounded.assign("user:ana", "billing.manager", tenant="bo")

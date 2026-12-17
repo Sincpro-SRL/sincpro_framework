@@ -28,31 +28,34 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from sincpro_framework.auth.access_control.adapters.added_requirements import (
-    KeyValueAddedRequirements,
+from sincpro_framework.auth.access_control.adapters.access_policies import (
+    KeyValueAccessPolicies,
 )
-from sincpro_framework.auth.access_control.domain.access import Declarations
-from sincpro_framework.auth.access_control.domain.added_requirements import (
-    AddedRequirementStore,
+from sincpro_framework.auth.access_control.domain.access import DeclarationRegistry
+from sincpro_framework.auth.access_control.domain.access_policies import (
+    AccessPolicyStore,
 )
 from sincpro_framework.auth.access_control.domain.data_access import (
     FieldRule,
     RecordCondition,
     RecordRule,
 )
-from sincpro_framework.auth.access_control.entrypoint.runtime_requirements import (
-    RuntimeRequirements,
+from sincpro_framework.auth.access_control.entrypoint.runtime_policies import (
+    RuntimePolicies,
 )
 from sincpro_framework.auth.access_control.services import authentication, description
 from sincpro_framework.auth.access_control.services.data_access import RecordRules
 from sincpro_framework.auth.access_control.services.decisions import Decisions
+from sincpro_framework.auth.access_control.services.guard_registry import (
+    GuardRegistry,
+    rewire_checks,
+)
 from sincpro_framework.auth.access_control.services.guarded_buses import (
     find_guarding,
     guarded_buses,
 )
-from sincpro_framework.auth.access_control.services.wiring import Wiring, rewire_checks
+from sincpro_framework.auth.administration.domain.policy import AdministrationPolicy
 from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.domain.administration import AdministrationPolicy
 from sincpro_framework.auth.common.domain.events import EventPublisher
 from sincpro_framework.auth.common.domain.identity import Credentials, Identity
 from sincpro_framework.auth.common.domain.permissions import (
@@ -60,12 +63,12 @@ from sincpro_framework.auth.common.domain.permissions import (
     AccessCall,
     AccessDeclaration,
     AccessDescription,
+    AccessRequirement,
     AnyOf,
     AssuranceRequirement,
     ByField,
     DeclarationKind,
     Permission,
-    Requirement,
     RoleRequirement,
     Rule,
     WhenDenied,
@@ -82,8 +85,8 @@ if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
 
 
-RUNTIME_CHECK = "requirements added at runtime"
-"""The name `describe()` and a refusal give the check of `runtime`."""
+POLICY_CHECK = "access policies"
+"""The name `describe()` and a refusal give the check of `policies`."""
 
 
 def _declared_at() -> str:
@@ -130,17 +133,17 @@ class AccessControl[P: Permission]:
         enabled: bool = True,
         clock: Callable[[], float] = time.time,
         publisher: EventPublisher | None = None,
-        runtime: bool | AddedRequirementStore = False,
+        policies: bool | AccessPolicyStore = False,
         administration: AdministrationPolicy | None = None,
     ) -> None:
         """`providers` are tried in order to authenticate a call; `enabled=False` checks
         nothing — a local environment, a test that is not about access. `publisher` is told
-        every refused call (`AccessRefused`) and every requirement added or released at
-        runtime.
+        every refused call (`AccessRefused`) and every access policy added or
+        released.
 
-        `runtime=True` lets administrators require more of a use case without a deploy —
-        `auth.runtime` — stored on the context's store, or on the `AddedRequirementStore` given;
-        `administration` bounds who may (`BoundedAdministration()` when not given).
+        `policies=True` lets administrators require more of a use case without a deploy —
+        `auth.policies` — stored on the context's store, or on the `AccessPolicyStore` given;
+        `administration` bounds who may (`DelegatedAdministration()` when not given).
 
             AccessControl(providers=jwt).providers            ->  (jwt,)
             AccessControl(providers=[jwt, api_keys]).providers  ->  (jwt, api_keys)
@@ -154,7 +157,7 @@ class AccessControl[P: Permission]:
         self.enabled = enabled
         self.clock = clock
         self.publisher = publisher
-        self.declarations = Declarations()
+        self.declarations = DeclarationRegistry()
         self.checks: list[Rule] = []
         """What `every_call` registered — asked on every call of every bus guarded."""
         self.record_rules: dict[type, list[RecordRule]] = {}
@@ -162,19 +165,19 @@ class AccessControl[P: Permission]:
         self.field_rules: dict[type, list[FieldRule]] = {}
         """Which fields of each aggregate a caller reads and changes — `field_rule`."""
         self._decisions = Decisions(self)
-        self._wiring = Wiring(self)
-        self._runtime: RuntimeRequirements | None = None
-        self._runtime_check: Rule | None = None
-        """The `every_call` check of `runtime` — swapped by identity in a copy `using` makes."""
-        if runtime:
-            self._runtime = RuntimeRequirements(
+        self._guards = GuardRegistry(self)
+        self._policies: RuntimePolicies | None = None
+        self._policy_check: Rule | None = None
+        """The `every_call` check of `policies` — swapped by identity in a copy `using` makes."""
+        if policies:
+            self._policies = RuntimePolicies(
                 self,
-                KeyValueAddedRequirements() if runtime is True else runtime,
+                KeyValueAccessPolicies() if policies is True else policies,
                 policy=administration,
                 publisher=publisher,
             )
-            self._runtime_check = Rule(RUNTIME_CHECK, self._runtime.check)
-            self.checks.append(self._runtime_check)
+            self._policy_check = Rule(POLICY_CHECK, self._policies.check)
+            self.checks.append(self._policy_check)
 
     @classmethod
     def of(cls, bus: "UseFramework") -> "AccessControl[Any] | None":
@@ -218,7 +221,7 @@ class AccessControl[P: Permission]:
 
     def requires(
         self,
-        *requirements: P | str | Requirement,
+        *requirements: P | str | AccessRequirement,
         when_denied: WhenDenied = WhenDenied.RAISE,
     ):
         """Every requirement listed, and every other `requires` stacked on the same class, is
@@ -255,7 +258,9 @@ class AccessControl[P: Permission]:
 
         return declared
 
-    def by_field(self, field: str, permissions: Mapping[Any, P | Requirement]) -> ByField:
+    def by_field(
+        self, field: str, permissions: Mapping[Any, P | AccessRequirement]
+    ) -> ByField:
         """A requirement the Command's own `field` chooses — for `requires`: a value it does not
         name is refused; asked with no Command (`may_run`, a catalog), it is one among them.
         A value may name any requirement: a permission, a role, a rule, an `any_of`.
@@ -284,7 +289,7 @@ class AccessControl[P: Permission]:
         """
         return AssuranceRequirement(tuple(acr), frozenset(methods), max_age)
 
-    def any_of(self, *requirements: P | Requirement) -> AnyOf:
+    def any_of(self, *requirements: P | AccessRequirement) -> AnyOf:
         """A requirement met by one of `requirements` — permissions, roles, rules — for
         `requires`, `allows` and `check`.
 
@@ -330,24 +335,24 @@ class AccessControl[P: Permission]:
         return Rule(name, check)
 
     @property
-    def runtime(self) -> RuntimeRequirements:
+    def policies(self) -> RuntimePolicies:
         """What administrators require of a use case at runtime, beside its code's declaration
         — `require`, `release`, `required` — asked on every call as the `every_call` check
-        `requirements added at runtime`. Only with `AccessControl(runtime=True)`.
+        `access policies`. Only with `AccessControl(policies=True)`.
 
-            auth.runtime.require(CommandRefund, BillingPermission.APPROVE, tenant="bo")
+            auth.policies.require(CommandRefund, BillingPermission.APPROVE, tenant="bo")
         """
-        if self._runtime is None:
+        if self._policies is None:
             raise exceptions.ProgrammingError(
-                "requirements are added at runtime with AccessControl(runtime=True)"
+                "access policies are added at runtime with AccessControl(policies=True)"
             )
-        return self._runtime
+        return self._policies
 
     def record_rule(
         self,
         aggregate: type,
         condition: RecordCondition = None,
-        granted_by: P | str | Requirement | None = None,
+        granted_by: P | str | AccessRequirement | None = None,
         name: str = "",
         within: Iterable[type] = (),
     ) -> RecordRule:
@@ -394,8 +399,8 @@ class AccessControl[P: Permission]:
     def field_rule(
         self,
         aggregate: type,
-        read: Callable[[Any], Mapping[Any, P | str | Requirement]] | None = None,
-        write: Callable[[Any], Mapping[Any, P | str | Requirement]] | None = None,
+        read: Callable[[Any], Mapping[Any, P | str | AccessRequirement]] | None = None,
+        write: Callable[[Any], Mapping[Any, P | str | AccessRequirement]] | None = None,
     ) -> FieldRule:
         """Which fields of `aggregate` a caller reads and changes: each field read through the
         entity, with what it takes. A caller that does not meet it never sees the field — an
@@ -463,7 +468,7 @@ class AccessControl[P: Permission]:
         `bus`, the one the call runs on; without it, of the first bus this object guards. A
         credential refused is told to the publisher (`CredentialRefused`)."""
         return authentication.authenticate(
-            self.providers, credentials, bus, self._wiring.roots, self.publisher
+            self.providers, credentials, bus, self._guards.roots, self.publisher
         )
 
     def challenges(self, refusal: exceptions.Unauthenticated | None = None) -> list[str]:
@@ -487,7 +492,7 @@ class AccessControl[P: Permission]:
 
     # Deciding
 
-    def allows(self, requirement: P | str | Requirement, resource: Any = None) -> bool:
+    def allows(self, requirement: P | str | AccessRequirement, resource: Any = None) -> bool:
         """Whether the identity in play meets `requirement` — a permission, a role, a rule,
         `any_of`… — on `resource`, when given. What a handler asks before an optional step.
         Nobody meets none: a rule is never asked for an anonymous caller, as in `requires`.
@@ -502,7 +507,7 @@ class AccessControl[P: Permission]:
         """Whether the identity in play holds one of `roles` — `allows(role(...))`, said short."""
         return self.allows(self.role(*roles))
 
-    def check(self, requirement: P | str | Requirement, resource: Any = None) -> None:
+    def check(self, requirement: P | str | AccessRequirement, resource: Any = None) -> None:
         """`allows`, raising `PermissionDenied` — or `Unauthenticated` for nobody — when not.
 
         self.auth.check(BillingPermission.ISSUE_INVOICE)    # holds it  ->  None
@@ -532,7 +537,7 @@ class AccessControl[P: Permission]:
         """
         return RecordRules(self, self._decisions).scope_of(aggregate)
 
-    # Wiring
+    # GuardRegistry
 
     def refusal_of(
         self,
@@ -550,7 +555,7 @@ class AccessControl[P: Permission]:
         Context: a bus another `AccessControl` guards is answered by that one, and a bus nobody
         guards runs anything — `None`.
         """
-        return self._wiring.find_refusal(bus, command, identity, dto)
+        return self._guards.find_refusal(bus, command, identity, dto)
 
     def may_run(
         self,
@@ -570,7 +575,7 @@ class AccessControl[P: Permission]:
     def using(self, providers: AuthProvider | Sequence[AuthProvider]) -> "AccessControl[P]":
         """This object with other providers — the same declarations, `enabled` and publisher, a
         copy of the `every_call` checks (one added to either is the other's no more), the
-        requirements added at runtime judged by the copy:
+        access policies judged by the copy:
         what a test puts on a `fresh()` bus, so the rules of production are checked against
         providers of its own.
 
@@ -584,12 +589,10 @@ class AccessControl[P: Permission]:
         other.checks = list(self.checks)
         other.record_rules = self.record_rules
         other.field_rules = self.field_rules
-        if self._runtime is not None:
-            other._runtime = self._runtime.with_access(other)
-            other._runtime_check = Rule(RUNTIME_CHECK, other._runtime.check)
-            other.checks = rewire_checks(
-                self.checks, self._runtime_check, other._runtime_check
-            )
+        if self._policies is not None:
+            other._policies = self._policies.with_access(other)
+            other._policy_check = Rule(POLICY_CHECK, other._policies.check)
+            other.checks = rewire_checks(self.checks, self._policy_check, other._policy_check)
         return other
 
     def on(
@@ -605,10 +608,10 @@ class AccessControl[P: Permission]:
 
         `replaces` names the `AccessControl` guarding the bus now — what `fresh()` repeats from
         the bus it was made of — and this one takes its place there: its guard and its `auth`.
-        Guarding the same target twice warns and guards it once; a disabled object is wired
+        ActiveAccessControl the same target twice warns and guards it once; a disabled object is wired
         all the same, with a warning, and checks nothing.
         """
-        self._wiring.guard(target, replaces)
+        self._guards.guard(target, replaces)
 
     # Describing — read without building a bus nor closing a collection
 
@@ -616,7 +619,7 @@ class AccessControl[P: Permission]:
         """The dotted name of every Command of every bus this object guards — what a screen
         offers to require more of."""
         return set(
-            description.find_declared_use_cases(self.declarations, list(self._wiring.buses))
+            description.find_declared_use_cases(self.declarations, list(self._guards.buses))
         )
 
     def requirements_of(
@@ -629,7 +632,7 @@ class AccessControl[P: Permission]:
             auth.requirements_of(QueryHealth)          ->  None    # declared nothing
         """
         return description.find_requirements(
-            self.declarations, list(self._wiring.buses), cls, bus
+            self.declarations, list(self._guards.buses), cls, bus
         )
 
     def verify(self) -> list[str]:
@@ -644,8 +647,8 @@ class AccessControl[P: Permission]:
         """
         return description.find_problems(
             self.declarations,
-            list(self._wiring.buses),
-            self._wiring.hooks,
+            list(self._guards.buses),
+            self._guards.hooks,
             self.enabled,
             self.record_rules,
             self.field_rules,
@@ -662,8 +665,8 @@ class AccessControl[P: Permission]:
         """
         return description.describe(
             self.declarations,
-            list(self._wiring.buses),
-            self._wiring.hooks,
+            list(self._guards.buses),
+            self._guards.hooks,
             self.enabled,
             self.providers,
             self.checks,

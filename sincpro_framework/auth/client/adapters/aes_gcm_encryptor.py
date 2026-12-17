@@ -1,9 +1,9 @@
-"""`AesGcmSealer`: what a shared store holds of a secret — a token cached on Redis, a stored
+"""`AesGcmEncryptor`: what a shared store holds of a secret — a token cached on Redis, a stored
 refresh token — encrypted with AES-256-GCM, so a store that leaks leaks no credential. The `[jwt]`
 extra (`cryptography`).
 
-    TokenCache(sealer=AesGcmSealer(settings.cache_key))          32 bytes, or their base64
-    KeyValueOAuthGrants(sealer=AesGcmSealer(settings.cache_key))
+    TokenCache(encryptor=AesGcmEncryptor(settings.cache_key))          32 bytes, or their base64
+    KeyValueOAuthGrants(encryptor=AesGcmEncryptor(settings.cache_key))
 
 Context: each value gets a random nonce; one encrypted with another key, or changed, does not decrypt —
 `ValueError`, which a cache counts as a miss and fetches again.
@@ -27,14 +27,14 @@ except ImportError as error:  # pragma: no cover
 VERSION = b"\x01"
 
 
-class AesGcmSealer:
+class AesGcmEncryptor:
     """AES-256-GCM with one key — `encrypt` and `decrypt`."""
 
     def __init__(self, key: Any) -> None:
         """`key` is 32 bytes, or their base64 as text or a pydantic `Secret`."""
         raw = key if isinstance(key, bytes) else self._decode_key(reveal_secret(key))
         if len(raw) != 32:
-            raise exceptions.ProgrammingError("AesGcmSealer needs a 32-byte key")
+            raise exceptions.ProgrammingError("AesGcmEncryptor needs a 32-byte key")
         self._aead = AESGCM(raw)
 
     @staticmethod
@@ -42,7 +42,9 @@ class AesGcmSealer:
         try:
             return base64.b64decode(text, validate=True)
         except (binascii.Error, ValueError) as error:
-            raise exceptions.ProgrammingError("AesGcmSealer's key is not base64") from error
+            raise exceptions.ProgrammingError(
+                "AesGcmEncryptor's key is not base64"
+            ) from error
 
     @staticmethod
     def new_key() -> str:

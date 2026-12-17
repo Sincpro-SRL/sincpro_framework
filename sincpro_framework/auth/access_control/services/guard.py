@@ -12,11 +12,12 @@ every use case, declared or open — the project's own interceptor, in the guard
 """
 
 from collections.abc import Callable, Generator, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
 
 from sincpro_framework.auth.access_control.domain.access import Access
+from sincpro_framework.auth.access_control.domain.tenant_selection import tenant_selections
 from sincpro_framework.auth.access_control.services.data_access import (
     FieldRules,
     RecordRules,
@@ -31,8 +32,13 @@ from sincpro_framework.auth.common.domain.permissions import (
     WhenDenied,
     command_name,
 )
+from sincpro_framework.auth.common.domain.resolver import resolved_in
+from sincpro_framework.auth.common.infrastructure.permission_versions import (
+    cached_permission_versions,
+)
 from sincpro_framework.auth.common.infrastructure.security_context import (
     as_access_control,
+    as_identity,
     current_identity,
 )
 from sincpro_framework.context import (
@@ -74,16 +80,13 @@ def _tenant_refusal(identity: Identity, context: Any) -> exceptions.PermissionDe
     other = next((one for one in named if one not in (None, identity.tenant)), None)
     if other is None:
         return None
-    return exceptions.PermissionDenied(
-        identity.subject,
-        ContextKey.TENANT_ID,
-        f"acts in tenant {identity.tenant!r}, the call names {other!r}",
+    return exceptions.PermissionDenied.in_other_tenant(
+        identity.subject, identity.tenant, other
     )
 
 
 def _bind_identity_to_context(identity: Identity, context: Any) -> None:
-    """Who acts and where, as the identity a provider verified says — never as the caller's
-    headers say.
+    """Who acts, as the identity a provider verified says — never as the caller's headers say.
 
     Context: the context is a dict a caller writes (`baggage`, `sincpro-context`); what a draft,
     a cached answer, an audit trail or a project's query keys on (`Owner.BY_TENANT_AND_USER`)
@@ -91,9 +94,8 @@ def _bind_identity_to_context(identity: Identity, context: Any) -> None:
 
     1. Nobody verified: what the caller sent about who acts and where is dropped — an
        anonymous caller never owns the draft, the cached answer or the write of whom it names.
-    2. `user_id`: unsaid, the identity's subject; sent by the caller, a person's subject in
-       its place — a service acts for whom its call names.
-    Final: an identity of a tenant acts in it — `tenant_id` unsaid is its tenant.
+    Final: `user_id`: unsaid, the identity's subject; sent by the caller, a person's subject in
+    its place — a service acts for whom its call names.
     """
     if identity.is_anonymous:
         for key in ACTOR_KEYS:
@@ -107,6 +109,10 @@ def _bind_identity_to_context(identity: Identity, context: Any) -> None:
         and said_by_caller(context, ContextKey.USER_ID)
     ):
         context.set(ContextKey.USER_ID, identity.subject)
+
+
+def _bind_tenant_to_context(identity: Identity, context: Any) -> None:
+    """An identity of a tenant acts in it: `tenant_id` unsaid is its tenant."""
     if identity.tenant is not None and context.get(ContextKey.TENANT_ID) is None:
         context.set(ContextKey.TENANT_ID, identity.tenant)
 
@@ -167,20 +173,47 @@ class BusGuard:
             )
         return by_handler[handler]
 
+    def _act_in_tenant(self, command: type, identity: Identity, context: Any) -> Identity:
+        """`identity` in the tenant this call acts in, with what it holds there — what every
+        decision below is taken for.
+
+        1. Something selects the tenants of this bus (`TenantSelection` — `Tenancy.on(bus)`): its
+           answer, or its refusal.
+        2. Nothing does: an identity of a tenant in that one alone — `PermissionDenied` when its
+           caller names another —, one of no tenant where its caller says.
+        Final: resolved in it (`resolved_in`) — what the code enters by itself changes nothing of
+        who acts.
+        """
+        if identity.is_anonymous:
+            return identity
+        selection = tenant_selections.get(self.bus)
+        if selection is not None:
+            tenant = selection.select(command, identity, context)
+        else:
+            refusal = _tenant_refusal(identity, context)
+            if refusal is not None:
+                raise refusal
+            tenant = (
+                context.get(ContextKey.TENANT_ID)
+                if said_by_caller(context, ContextKey.TENANT_ID)
+                else None
+            )
+            _bind_tenant_to_context(identity, context)
+        if tenant is None:
+            return identity
+        with cached_permission_versions():
+            return resolved_in(identity, tenant)
+
     def _refusals(
         self, command: type, identity: Identity, dto: Any, context: Any
     ) -> Iterator[tuple[exceptions.AuthError, WhenDenied]]:
         """Every reason `identity` may not run `command`, in the order the guard asks them, each
         with what its refusal does — asked lazily, so the first stops the rest.
 
-        1. A tenant the caller named that is not the identity's own: always raised.
-        2. What the handler declared, asked of the providers: as it says (`when_denied`).
+        1. What the handler declared, asked of the providers: as it says (`when_denied`).
         Final: the `every_call` checks, open or declared: always raised — `SKIP` speaks for
         the declaration only, never for the project's interceptor.
         """
-        tenant = _tenant_refusal(identity, context)
-        if tenant is not None:
-            yield tenant, WhenDenied.RAISE
         declaration = self.find_declaration(command)
         if declaration is not None:
             refused = self.decisions.evaluate_declaration(
@@ -202,9 +235,17 @@ class BusGuard:
         Nothing of the context is changed."""
         if not self.access.enabled:
             return None
-        context = self.bus.current_context()
-        found = next(self._refusals(command, identity, dto, context), None)
-        return None if found is None else found[0]
+        with self.bus.current_context().scoped({}) as context:
+            try:
+                acting = self._act_in_tenant(command, identity, context)
+            except exceptions.ClientError as refused:
+                if isinstance(refused, exceptions.AuthError):
+                    return refused
+                return exceptions.PermissionDenied(
+                    identity.subject, ContextKey.TENANT_ID, str(refused)
+                )
+            found = next(self._refusals(command, acting, dto, context), None)
+            return None if found is None else found[0]
 
     @contextmanager
     def _data_access(self, identity: Identity, command: type) -> Generator[None]:
@@ -233,12 +274,13 @@ class BusGuard:
     def __call__(self, dto: Any, call_next: Callable[[Any], Any]) -> Any:
         """Decide whether the identity in play may run the use case `dto` enters, and run it.
 
-        1. Who acts and where: the identity in play over what its caller sent
+        1. Who acts: the identity in play over what its caller sent
            (`_bind_identity_to_context`) — a fact the use case records names its `actor`, and
            nobody verified owns nothing the caller named. Disabled, an anonymous caller's
            context is left as it came.
-        2. Disabled: it runs.
-        3. The first refusal (`_refusals`): skipped (`None`) when its declaration said
+        2. Disabled: it runs, in the identity's tenant.
+        3. Where: the tenant of the call, and what the identity holds there (`_act_in_tenant`).
+        4. The first refusal (`_refusals`): skipped (`None`) when its declaration said
            `WhenDenied.SKIP`, else raised.
         Final: it runs, this `AccessControl` in play, with the records and fields the identity
         may touch applied (`_data_access`).
@@ -248,14 +290,21 @@ class BusGuard:
         if self.access.enabled or not identity.is_anonymous:
             _bind_identity_to_context(identity, context)
         if not self.access.enabled:
+            _bind_tenant_to_context(identity, context)
             return call_next(dto)
         command = type(dto)
-        found = next(self._refusals(command, identity, dto, context), None)
-        if found is not None:
-            _reject(self.decisions, found[0], found[1], identity, command.__name__)
-            return None
-        with as_access_control(self.access), self._data_access(identity, command):
-            return call_next(dto)
+        try:
+            acting = self._act_in_tenant(command, identity, context)
+        except exceptions.AuthError as refused:
+            _reject(self.decisions, refused, WhenDenied.RAISE, identity, command.__name__)
+            raise
+        with nullcontext() if acting is identity else as_identity(acting):
+            found = next(self._refusals(command, acting, dto, context), None)
+            if found is not None:
+                _reject(self.decisions, found[0], found[1], acting, command.__name__)
+                return None
+            with as_access_control(self.access), self._data_access(acting, command):
+                return call_next(dto)
 
 
 class HookGuard:

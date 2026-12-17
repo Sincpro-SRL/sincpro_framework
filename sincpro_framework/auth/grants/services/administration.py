@@ -10,7 +10,7 @@ runtime is `RoleAdministration`'s.
 
 Context: a role is named as an administrator names it — exactly, else the tenant's own role of
 that name (`EffectiveCatalog.resolve_key`) — and the project's own rules (`ChangeRules`) are
-checked first. Who acts is the identity in play, and `policy` (`BoundedAdministration` by
+checked first. Who acts is the identity in play, and `policy` (`DelegatedAdministration` by
 default) bounds them: the system and a superadmin may do anything; anyone else only in their own
 tenant, never on themselves, and only assign — or take away — what `AssignmentAuthority` allows.
 Entitlements are what a tenant bought: the platform's to say. Every change is checked against the
@@ -24,12 +24,12 @@ never held together, two levels of one privilege: `InvalidGrant` (400), nothing 
 
 from datetime import datetime
 
-from sincpro_framework.auth.common.adapters.locks import AdministrationLocks
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.domain.administration import (
+from sincpro_framework.auth.administration.adapters.locks import AdministrationLocks
+from sincpro_framework.auth.administration.domain.policy import (
     AdministrationPolicy,
-    BoundedAdministration,
+    DelegatedAdministration,
 )
+from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.events import SUBJECT, TENANT, EventPublisher
 from sincpro_framework.auth.common.domain.identity import Identity
 from sincpro_framework.auth.common.domain.revocations import Revocations, tenant_subject
@@ -72,7 +72,7 @@ class GrantAdministration:
         self.store = store
         self.revocations = revocations
         self.publisher = publisher
-        self.policy = policy or BoundedAdministration()
+        self.policy = policy or DelegatedAdministration()
         self.authority = AssignmentAuthority(self.policy)
         self.locks = locks or AdministrationLocks()
         self.rules = rules or ChangeRules()

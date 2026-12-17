@@ -174,7 +174,7 @@ class OidcDiscovery:
 
     def invalidate(self, issuer: str) -> None:
         """Drop `issuer`'s cached document — the next call fetches it again."""
-        self.cache.forget(("oidc-discovery", issuer), self._codec)
+        self.cache.invalidate(("oidc-discovery", issuer), self._codec)
 
 
 _PROCESS_DISCOVERY: list[OidcDiscovery] = []

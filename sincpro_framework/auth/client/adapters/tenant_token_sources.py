@@ -5,7 +5,7 @@ and never another tenant's.
     TenantTokenSources(lambda tenant: StaticToken(registry.siat_token_of(tenant), ...) or None)
 
 Context: the tenant is the request's, else the identity's in play. A tenant with no credential is
-`NoCredentialsFor` (403) — never a default token: that is how one tenant's invoices end up signed
+`MissingCredentials` (403) — never a default token: that is how one tenant's invoices end up signed
 with another's. Sources resolved by a function are cached per tenant, the least recently used
 evicted past `max_tenants`, keyed by the tenant — never by a token. Two threads resolving one
 tenant at once end up with the same source: the first stored wins.
@@ -44,7 +44,7 @@ class TenantTokenSources(TokenSource):
         return acting_tenant(request.identity)
 
     def source_for_tenant(self, tenant: str | None) -> TokenSource:
-        """The tenant's source — `NoCredentialsFor` when it has none, `ProgrammingError` when no
+        """The tenant's source — `MissingCredentials` when it has none, `ProgrammingError` when no
         tenant is known at all.
 
         1. A table: the tenant's entry.
@@ -61,7 +61,7 @@ class TenantTokenSources(TokenSource):
         if isinstance(self._resolve, Mapping):
             found = self._resolve.get(tenant)
             if found is None:
-                raise exceptions.NoCredentialsFor(tenant, self.name)
+                raise exceptions.MissingCredentials(tenant, self.name)
             return found
         with self._lock:
             found = self._sources.get(tenant)
@@ -70,7 +70,7 @@ class TenantTokenSources(TokenSource):
                 return found
         resolved = self._resolve(tenant)
         if resolved is None:
-            raise exceptions.NoCredentialsFor(tenant, self.name)
+            raise exceptions.MissingCredentials(tenant, self.name)
         with self._lock:
             found = self._sources.setdefault(tenant, resolved)
             self._sources.move_to_end(tenant)

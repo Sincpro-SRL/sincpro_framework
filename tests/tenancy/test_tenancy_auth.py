@@ -15,7 +15,7 @@ from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.auth import (
     AccessControl,
     Identity,
-    InMemoryAddedRequirements,
+    InMemoryAccessPolicies,
     PermissionDenied,
     Unauthenticated,
     security,
@@ -35,7 +35,7 @@ from sincpro_framework.tenancy import (
 )
 from tests.auth.test_grants import P as GrantP
 from tests.auth.test_grants import catalog
-from tests.auth.test_runtime_requirements import (
+from tests.auth.test_runtime_policies import (
     APPROVE,
     Answer,
     CommandApprovePayment,
@@ -52,12 +52,12 @@ def _run(bus: UseFramework, dto: Any, identity: Identity, context: dict) -> Answ
 
 
 def test_a_token_of_no_tenant_meets_the_requirements_of_the_tenant_it_acts_in():
-    auth = AccessControl[P](runtime=InMemoryAddedRequirements())
+    auth = AccessControl[P](policies=InMemoryAccessPolicies())
     bus = billing(auth)
     with security.as_identity(
         Identity.user("user:root-bo", tenant="bo", roles={"cash.supervisor@bo"})
     ):
-        auth.runtime.require(APPROVE, auth.role("cash.supervisor@bo"), tenant="bo")
+        auth.policies.require(APPROVE, auth.role("cash.supervisor@bo"), tenant="bo")
     of_several = Identity.user("user:multi", permissions={P.READ})
 
     with pytest.raises(PermissionDenied, match="cash.supervisor@bo"):
