@@ -63,7 +63,7 @@ names its door: `auth.server` verifies what arrives, `auth.client` presents what
 | `describe()` / `verify()` / `requirements_of()` | introspection, test-time checks | function | `AccessControl` methods |
 | `JwtProvider` / `TrustedIssuer` / `ClaimMapping.keycloak()` / `.entra()` / `.google()` / `SharedSecrets` | bearer JWTs of the issuers trusted; claims → identity; HMAC keys (stdlib) | adapter / config | `sincpro_framework.auth.server` |
 | `Jwks` / `PublicKeys` / `JwtProvider.from_issuer` | public keys by OIDC discovery, cached, rotated — `[jwt]`, imported on first use | adapter | `sincpro_framework.auth.server` |
-| `IntrospectionProvider` | opaque tokens (RFC 7662), cached by digest | adapter | `sincpro_framework.auth.server` |
+| `IntrospectionProvider` | opaque tokens (RFC 7662), cached by digest; `skip_jwts=False` asks the issuer about JWTs too, in place of `JwtProvider` — at each call (`cache_for=timedelta(0)`) or every so often; `stale_if_error=` while it does not respond | adapter | `sincpro_framework.auth.server` |
 | `SignatureProvider` | a webhook signed with HMAC, verified | adapter | `sincpro_framework.auth.server` |
 | `RequestSigner` | a request this service signs | adapter | `sincpro_framework.auth.client` |
 | `HexDigest` / `TimestampedSignature` | the HMAC styles both sides share | config | same |
@@ -325,7 +325,13 @@ put it on the identity in the provider or an `IdentityResolver`.
 
 **Security to weigh — tell the user, never decide for them:** an identity whose token carries no
 tenant (a Keycloak user with no tenant claim) acts in whatever tenant its call names. If the
-service is multi-tenant, say so and offer the claims transformation that sets `Identity.tenant`.
+service is multi-tenant, say so and offer `Tenancy(memberships=...)`, which judges it, or the
+claims transformation that sets `Identity.tenant`.
+
+The tenant is settled before anything is authorized, and the provider's resolvers run again for it:
+a resolver of the project's that grants per tenant reads `acting_tenant(identity)`. Who chooses the
+tenant, and how soon a token stops working, case by case:
+`docs/application_components/identity/choosing.md`.
 
 ## Hooks
 

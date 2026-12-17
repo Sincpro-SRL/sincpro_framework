@@ -2,7 +2,8 @@
 
 Authentication resolves who made a call. Authorization determines whether that identity may execute a particular operation. Application policy may also limit rows, fields and state transitions. Establish these at their respective boundaries, then test the real entrypoint and the use case.
 
-Use [inbound authentication](authentication.md) for credentials a service accepts, [OAuth clients](oauth-client.md) for credentials it presents, [grants](grants.md) to resolve role-backed permissions, [accounts](accounts.md) for identities owned by the service, and [tenancy](tenancy.md) for company scope.
+Use [inbound authentication](authentication.md) for credentials a service accepts, [OAuth clients](oauth-client.md) for credentials it presents, [grants](grants.md) to resolve role-backed permissions, [accounts](accounts.md) for identities owned by the service, and [tenancy](tenancy.md) for company scope. Not sure which of them your case needs? Start at
+[how callers stay signed in and which tenant they work in](choosing.md).
 
 <a id="authorizing-an-operation"></a>
 

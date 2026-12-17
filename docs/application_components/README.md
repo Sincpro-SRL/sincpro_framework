@@ -89,6 +89,7 @@ and the specific component's guarantees.
 | [OAuth and outbound credentials](identity/oauth-client.md) | The service calls an API that needs a token. |
 | [Grants, roles and permissions](identity/grants.md) | Permissions are granted through roles. |
 | [Accounts owned by the service](identity/accounts.md) | The service keeps its own users and credentials. |
+| [How callers stay signed in, and in which tenant](identity/choosing.md) | You are deciding between stateless, revocable and provider-checked tokens, or who chooses the tenant. |
 | [Sessions](identity/sessions.md) | A client presents an opaque session on later calls. |
 | [Tenancy](identity/tenancy.md) | Records and calls are scoped to a tenant. |
 | [Cache and idempotency](reliability/cache-idempotency.md) | A result is reused or a write must not repeat. |

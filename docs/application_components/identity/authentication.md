@@ -220,6 +220,10 @@ assert opaque.authenticate(bearer("an-opaque-token")).subject == "user:4c1d"
 assert http.count(introspect) == 1               # the second answer came from the cache
 ```
 
+It answers for JWTs too with `skip_jwts=False`, in place of `JwtProvider`: at each call with
+`cache_for=timedelta(0)`, every so often otherwise. `stale_if_error` says how much longer the last
+answer counts while the issuer does not respond. [When to use each](choosing.md#how-soon-a-token-stops-working).
+
 ### Webhooks: a signature over the body
 
 ```python

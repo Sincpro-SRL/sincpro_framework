@@ -72,6 +72,20 @@ for reference data), `bus.cache`, idempotency records and drafts (tenant and use
 | one deployment per customer | `Tenancy(identifiers=[ByDeployment()])` |
 | a company and its branches | `Tenant(parent=...)` + `Tenancy(hierarchy=True)` — a caller's choice brings its active branches; the code's is exact (`with_tenant(t, branches=True)` for the subtree) |
 
+**Who chooses the tenant** — one order: the code (`with_tenant`) > what the call names (context,
+then identifiers) > what was chosen before > the credential's tenant. Judged by the memberships at
+every call, and settled before auth decides: permissions are the ones held in the tenant chosen.
+
+| Case | Use |
+|---|---|
+| the token's tenant is the only one (default) | `IdentityTenant.FIXED`: another named is refused, never ignored |
+| the client names another of the person's per call (selector, tabs) | `Tenancy(memberships=, identity_tenant=IdentityTenant.DEFAULT)`; by caller: `identity_tenant=lambda who: ...` |
+| the client cannot name it, sessions of a `TokenIssuer` | `Tenancy(sessions=issuer)` + `SwitchTenant` / `self.tenancy.switch_session(t)` |
+| … sessions of Keycloak, Entra, Auth0 | `Tenancy(active_tenants=KeyValueActiveTenants())`; `by=RememberedBy.SUBJECT` for every device; an `ActiveTenants` of the project's (`find`, `save`) for its own table |
+| a tenancy of the project's own | an adapter injected and called in the use case; or `select_tenants(bus, selection)` (auth's `TenantSelection`) so the guard judges permissions there |
+
+`docs/application_components/identity/choosing.md` — each case, runnable.
+
 Where the tenant comes from when the context names none: `Tenancy(identifiers=[ByHeader(),
 BySubdomain("app.sincpro.com"), ByDeployment()])`, or a `TenantIdentifier` of the project's own;
 they read `security.credentials` (every wire). A tenant's configuration:

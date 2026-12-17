@@ -87,13 +87,15 @@ state such as drafts and interactions for the same scope.
 
 ## Tenant resolution
 
-First what the context already names, then the identifiers in order:
+The code first, then what the call names — its context, then the identifiers in order —, then what
+the caller chose before, then the credential's own tenant. [Which one fits your case, and
+why](choosing.md#which-tenant-a-call-works-in). What a call can name a tenant with:
 
 | Who | How |
 |||
 | a frontend | its tenant selector writes `tenant_id` (or `tenant_ids`) in the `sincpro-context` header it sends back — what `to_client()` gave it |
 | a service | `baggage: tenant_id=acme`, or the whole context through `remote_execution` |
-| a token | auth binds the identity's tenant (`ClaimMapping(tenant="org_id")`) and refuses another named for it; `Tenancy(memberships=IdentityMemberships())` makes the token the only word — a token of no tenant names none |
+| a token | the identity's tenant (`ClaimMapping(tenant="org_id")`): the only one its calls work in, or where they start with `identity_tenant=IdentityTenant.DEFAULT`; `Tenancy(memberships=IdentityMemberships())` makes the token the only word — a token of no tenant names none |
 | a queue | the producer's context in the message's headers; an event names its own tenant — a caller's word, or the producer's with `QueueOptions(trust_context=True)` |
 | the code | `with self.tenancy.with_tenant(t):`, `bus.context({"tenant_id": t})`, a cron's run per tenant |
 | a header | `ByHeader("x-tenant-id")` — a mobile app, a script, a partner's integration |
@@ -121,7 +123,9 @@ another tenant. An identifier of the project's own says which it is with `ignore
 | the caller's session | `self.tenancy.switch_session(t)`, or the built-in `SwitchTenant` | it is switched again |
 
 The session is the one to switch when the choice must outlive the call and the client cannot be
-asked to send it. `Tenancy(sessions=issuer)` is what moves it:
+asked to send it. `Tenancy(sessions=issuer)` moves the sessions of a `TokenIssuer`;
+`Tenancy(active_tenants=KeyValueActiveTenants())` stores the choice for sessions somebody else
+issues, Keycloak or Entra. The use case is the same:
 
 ```python
 tenancy = Tenancy(memberships=memberships, catalog=catalog, sessions=issuer)
