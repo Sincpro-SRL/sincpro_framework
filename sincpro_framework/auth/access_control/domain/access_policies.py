@@ -2,9 +2,9 @@
 for every tenant (the platform's) or for one tenant (that tenant's): every permission named and,
 when roles are named, one of them.
 
-    AddedRequirement(command="billing.services.approve.CommandApprovePayment",
+    AccessPolicy(command="billing.services.approve.CommandApprovePayment",
                      permissions=frozenset({"billing.payment.approve"}))          every tenant
-    AddedRequirement(command="...CommandApprovePayment", tenant="bo",
+    AccessPolicy(command="...CommandApprovePayment", tenant="bo",
                      roles=frozenset({"cash.supervisor@bo"}))                      tenant bo only
 
 Context: a use case is named by its Command's dotted name — what `describe()` lists — so two
@@ -15,11 +15,11 @@ code declares holds whatever is added here.
 
 from pydantic import ConfigDict
 
-from sincpro_framework.auth.common.domain.documents import ScopedDocuments
+from sincpro_framework.auth.administration.domain.versioned_store import VersionedStore
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 
-class AddedRequirement(DataTransferObject):
+class AccessPolicy(DataTransferObject):
     """What a use case requires besides its code's declaration."""
 
     model_config = ConfigDict(frozen=True)
@@ -34,31 +34,31 @@ class AddedRequirement(DataTransferObject):
     """One of them, when any is named."""
 
 
-class AddedRequirements(DataTransferObject):
+class AccessPolicies(DataTransferObject):
     """The requirements added for one scope, and the version they were written under."""
 
     model_config = ConfigDict(frozen=True)
 
     version: int = 0
-    requirements: tuple[AddedRequirement, ...] = ()
+    requirements: tuple[AccessPolicy, ...] = ()
 
-    def find(self, command: str) -> AddedRequirement | None:
+    def find(self, command: str) -> AccessPolicy | None:
         """What is added to `command` here — `None` when nothing is."""
         return next((one for one in self.requirements if one.command == command), None)
 
-    def replace(self, added: AddedRequirement) -> "AddedRequirements":
+    def replace(self, added: AccessPolicy) -> "AccessPolicies":
         """The next version, with `added` new or in place of what its Command had."""
         others = tuple(one for one in self.requirements if one.command != added.command)
-        return AddedRequirements(version=self.version + 1, requirements=(*others, added))
+        return AccessPolicies(version=self.version + 1, requirements=(*others, added))
 
-    def remove(self, command: str) -> "AddedRequirements":
+    def remove(self, command: str) -> "AccessPolicies":
         """The next version, with nothing added to `command`."""
-        return AddedRequirements(
+        return AccessPolicies(
             version=self.version + 1,
             requirements=tuple(one for one in self.requirements if one.command != command),
         )
 
 
-class AddedRequirementStore(ScopedDocuments[AddedRequirements]):
-    """The port: the requirements added at runtime, one `AddedRequirements` per scope — `None`
+class AccessPolicyStore(VersionedStore[AccessPolicies]):
+    """The port: the access policies, one `AccessPolicies` per scope — `None`
     for every tenant, a tenant for its own."""

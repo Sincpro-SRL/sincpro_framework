@@ -14,7 +14,7 @@ defined at runtime, and what a caller holds resolved on every call — `Grants`,
 | `Category`, `Privilege`, `Role`, `GrantCatalog` | `ir.module.category`, `res.groups.privilege`, `res.groups` |
 | `Grants` — `assign`, `unassign`, `set_level`, `entitle`, `withdraw` | the users screen |
 | `Grants` — `define`, `remove`, `catalog`, `defined`, `problems` | groups created from the UI |
-| `Grants.resolve`, `GrantResolver` (`RoleMapping`, `ScopeCeiling`) | `all_group_ids`, resolved per call |
+| `Grants.resolve`, `GrantResolver` (`RoleMapping`, `ScopeLimit`) | `all_group_ids`, resolved per call |
 | `Assignment`, `SubjectGrants`, `GrantStore` (`KeyValueGrants`, `InMemoryGrants`; `DatabaseGrants` in `data_layer.orm`) | `group_ids` — what was assigned, never the closure |
 | `RoleDefinition`, `RoleDefinitions` (`KeyValueRoleDefinitions`, `InMemoryRoleDefinitions`) | a `res.groups` row |
 | `GrantChange`, `GrantAction` — what `Grants.allow` rules check | record rules on `res.users` |
@@ -63,7 +63,7 @@ from sincpro_framework.auth.grants.entrypoint.grants import Grants
 from sincpro_framework.auth.grants.services.grant_resolver import (
     GrantResolver,
     RoleMapping,
-    ScopeCeiling,
+    ScopeLimit,
 )
 
 __all__ = [
@@ -95,7 +95,7 @@ __all__ = [
     "RolePermissions",
     "RoleRemoved",
     "RoleUnassigned",
-    "ScopeCeiling",
+    "ScopeLimit",
     "SubjectGrants",
     "TenantEntitled",
 ]

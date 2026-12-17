@@ -24,7 +24,7 @@ server asking the authorization server as its client. `call_with_credentials`
 retries once on a 401 with a fresh credential; `requests_auth` and `httpx_auth` are the same for
 those libraries.
 
-Context: `PrivateKeyJwt`, `DpopProver` and `AesGcmSealer` need the `[jwt]` extra and are imported
+Context: `PrivateKeyJwt`, `DpopProver` and `AesGcmEncryptor` need the `[jwt]` extra and are imported
 when first asked for.
 """
 
@@ -61,10 +61,10 @@ from sincpro_framework.auth.client.adapters.token_cache import TokenCache
 from sincpro_framework.auth.client.adapters.token_endpoint import TokenEndpoint
 from sincpro_framework.auth.client.adapters.token_exchange import TokenExchange
 from sincpro_framework.auth.client.domain.outbound import (
+    Encryptor,
     OAuthGrant,
     OAuthGrantStore,
     OutgoingRequest,
-    Sealer,
     TokenSource,
 )
 from sincpro_framework.auth.client.domain.token_response import (
@@ -98,7 +98,7 @@ __all__ = [
     "PublicClient",
     "RefreshTokenSource",
     "RequestSigner",
-    "Sealer",
+    "Encryptor",
     "StaticToken",
     "TenantTokenSources",
     "TokenCache",
@@ -115,14 +115,14 @@ __all__ = [
 """Every name loaded with the package; the `[jwt]` extra's are in `_LAZY`, imported on first use."""
 
 _LAZY = {
-    "AesGcmSealer": "sincpro_framework.auth.client.adapters.aes_gcm_sealer",
+    "AesGcmEncryptor": "sincpro_framework.auth.client.adapters.aes_gcm_encryptor",
     "DpopProver": "sincpro_framework.auth.client.adapters.dpop_prover",
     "PrivateKeyJwt": "sincpro_framework.auth.client.adapters.private_key_jwt",
 }
 """Names of the `[jwt]` extra, by the module that holds them — loaded on first use."""
 
 if TYPE_CHECKING:
-    from sincpro_framework.auth.client.adapters.aes_gcm_sealer import AesGcmSealer
+    from sincpro_framework.auth.client.adapters.aes_gcm_encryptor import AesGcmEncryptor
     from sincpro_framework.auth.client.adapters.dpop_prover import DpopProver
     from sincpro_framework.auth.client.adapters.private_key_jwt import PrivateKeyJwt
 

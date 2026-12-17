@@ -19,8 +19,8 @@ it away; a weaker administrator never strips a stronger one. The system and a su
 without the catalog being consulted.
 """
 
+from sincpro_framework.auth.administration.domain.policy import AdministrationPolicy
 from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.domain.administration import AdministrationPolicy
 from sincpro_framework.auth.common.domain.identity import Identity
 from sincpro_framework.auth.grants.domain.catalog import EffectiveCatalog
 from sincpro_framework.auth.grants.domain.definitions import RoleDefinition

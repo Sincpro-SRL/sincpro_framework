@@ -1,11 +1,11 @@
 """Who may administer what — the policy every administration of auth asks before it writes:
 assigning a role, defining one, requiring more of a use case.
 
-    BoundedAdministration()                                   # the default
-    BoundedAdministration(superadmin="platform.grants.manage")
-    TrustedAdministration()                                   # every administrator trusted
+    DelegatedAdministration()                                   # the default
+    DelegatedAdministration(superadmin="platform.grants.manage")
+    UnrestrictedAdministration()                                   # every administrator trusted
 
-| Who acts | `BoundedAdministration` lets them |
+| Who acts | `DelegatedAdministration` lets them |
 |---|---|
 | the system (`security.as_system`), a holder of `superadmin` | anything, in any tenant, and what every tenant shares |
 | anyone else known | only in their own tenant, never on themselves, and only give or take what they hold |
@@ -81,7 +81,7 @@ class AdministrationPolicy(ABC):
             self._validate_holds(actor, action, permissions, roles)
 
 
-class BoundedAdministration(AdministrationPolicy):
+class DelegatedAdministration(AdministrationPolicy):
     """The system and a `superadmin` anything; anyone else in their own tenant, never on
     themselves, and only with what they hold."""
 
@@ -133,7 +133,7 @@ class BoundedAdministration(AdministrationPolicy):
             )
 
 
-class TrustedAdministration(AdministrationPolicy):
+class UnrestrictedAdministration(AdministrationPolicy):
     """Whoever is known may administer anything — the administrators are trusted, as Odoo trusts
     its access-rights group. Nobody known still administers nothing."""
 

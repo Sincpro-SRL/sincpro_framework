@@ -17,7 +17,7 @@ from sincpro_framework.auth import (
     CredentialsRejected,
     EndpointUnavailable,
     Identity,
-    NoCredentialsFor,
+    MissingCredentials,
     security,
 )
 from sincpro_framework.auth.client import (
@@ -192,7 +192,7 @@ def test_credentials_per_tenant_are_never_another_tenants() -> None:
     assert answer == {"authorization": "Bearer pe-token"}
     with pytest.raises(exceptions.PermissionDenied) as refused:
         sources.headers_for(API.model_copy(update={"tenant": "cl"}))
-    assert isinstance(refused.value, NoCredentialsFor) and refused.value.tenant == "cl"
+    assert isinstance(refused.value, MissingCredentials) and refused.value.tenant == "cl"
     with pytest.raises(exceptions.ProgrammingError, match="names no tenant"):
         sources.headers_for(API)
     resolved = TenantTokenSources(

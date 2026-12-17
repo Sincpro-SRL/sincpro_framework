@@ -7,12 +7,14 @@ scope, written by compare-and-swap.
     KeyValueRoleDefinitions(DatabaseKeyValue(...))    a table the project migrates
 """
 
-from sincpro_framework.auth.common.adapters.documents import KeyValueDocuments
+from sincpro_framework.auth.administration.adapters.versioned_stores import (
+    KeyValueVersionedStore,
+)
 from sincpro_framework.auth.grants.domain.definitions import DefinedRoles, RoleDefinitions
 from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore
 
 
-class KeyValueRoleDefinitions(KeyValueDocuments[DefinedRoles], RoleDefinitions):
+class KeyValueRoleDefinitions(KeyValueVersionedStore[DefinedRoles], RoleDefinitions):
     """The roles every replica shares — `<key>` for every tenant, `<key>:<tenant>` for one."""
 
     def __init__(

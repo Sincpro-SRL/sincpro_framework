@@ -2,25 +2,28 @@
 running context's when none is given (Redis), or `DatabaseKeyValue` on the project's own database
 — one key per scope: `<key>` for what every tenant shares, `<key>:<tenant>` for one.
 
-    roles = KeyValueDocuments(DefinedRoles, "sincpro:auth:roles")
+    roles = KeyValueVersionedStore(DefinedRoles, "sincpro:auth:roles")
     roles.read("bo")              ->  DefinedRoles(version=3, roles=(...))
     roles.write("bo", updated)    ->  False when another administrator wrote version 4 first
 
 Context: the first version is written with `add` and every one after with `replace` —
 compare-and-swap — so of two writers over one version exactly one is stored; the other reads
-again (`update_document`).
+again (`update_versioned`).
 """
 
 import threading
 from collections.abc import Callable
 
+from sincpro_framework.auth.administration.domain.versioned_store import (
+    Versioned,
+    VersionedStore,
+)
 from sincpro_framework.auth.common.adapters.key_value import KeyValueStoreMixin
-from sincpro_framework.auth.common.domain.documents import ScopedDocuments, Versioned
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 
-class InMemoryDocuments[D: Versioned](ScopedDocuments[D]):
+class InMemoryVersionedStore[D: Versioned](VersionedStore[D]):
     """The documents of this process — a test, a single replica."""
 
     def __init__(self, empty: Callable[[], D]) -> None:
@@ -42,7 +45,7 @@ class InMemoryDocuments[D: Versioned](ScopedDocuments[D]):
             return True
 
 
-class KeyValueDocuments[D: DataTransferObject](KeyValueStoreMixin, ScopedDocuments[D]):
+class KeyValueVersionedStore[D: DataTransferObject](KeyValueStoreMixin, VersionedStore[D]):
     """The documents every replica shares, one JSON document per scope — compare-and-swap."""
 
     warn_when_unshared = True

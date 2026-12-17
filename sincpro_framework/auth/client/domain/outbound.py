@@ -97,7 +97,7 @@ class TokenSource(ABC):
         return {"source": type(self).__name__, "name": self.name}
 
 
-class Sealer(Protocol):
+class Encryptor(Protocol):
     """Encrypts what a shared store holds of a secret — a token cached on Redis — and decrypts
     it."""
 

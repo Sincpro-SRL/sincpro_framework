@@ -1,1 +1,1 @@
-"""Where the requirements added at runtime are stored."""
+"""Where the access policies are stored."""

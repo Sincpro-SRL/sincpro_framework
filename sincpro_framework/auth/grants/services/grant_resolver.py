@@ -6,7 +6,7 @@ what they grant, gated by what the tenant bought and narrowed by the token's sco
         catalog,
         grants,                                        a GrantStore — the roles given here
         role_mapping=RoleMapping({"app:billing": "billing.clerk"}),
-        scope_ceiling=ScopeCeiling({"billing:read": ["billing.*.read"]}, first_party={"billing-web"}),
+        scope_limit=ScopeLimit({"billing:read": ["billing.*.read"]}, first_party={"billing-web"}),
         entitlements=True,
         revocations=revocations,
     )
@@ -58,11 +58,11 @@ class RoleMapping:
         return frozenset(found)
 
 
-class ScopeCeiling:
+class ScopeLimit:
     """What a token's scopes allow, as permission patterns — a client acting for a person never
     does more than its scopes say, whatever the person may.
 
-        ScopeCeiling({"billing:read": ["billing.*.read"], "billing:write": ["billing.*"]},
+        ScopeLimit({"billing:read": ["billing.*.read"], "billing:write": ["billing.*"]},
                      first_party={"billing-web"})
 
     Context: a first-party client — the service's own application — acts with everything its
@@ -97,7 +97,7 @@ class GrantResolver:
         catalog: CatalogSource,
         source: GrantSource | None = None,
         role_mapping: RoleMapping | None = None,
-        scope_ceiling: ScopeCeiling | None = None,
+        scope_limit: ScopeLimit | None = None,
         entitlements: bool = False,
         revocations: Revocations | None = None,
         cache: Cache | None = None,
@@ -108,7 +108,7 @@ class GrantResolver:
         self.catalog = catalog
         self.source = source
         self.role_mapping = role_mapping
-        self.scope_ceiling = scope_ceiling
+        self.scope_limit = scope_limit
         self.entitlements = entitlements
         self.revocations = revocations
         self.cache = cache or Cache(namespace="auth-grants")
@@ -183,7 +183,7 @@ class GrantResolver:
            platform identity, acting in no tenant, is entitled by no tenant and keeps them.
         4.1 An identity of no tenant acting in one keeps the roles it holds in no tenant
             (`_platform_grants`).
-        5. Restricted by the scope ceiling, when there is one.
+        5. Restricted by the scope limit, when there is one.
         Final: when 4 or 5 took a permission away, only the roles whose every grant is left —
         `auth.role(...)` never admits a client, or a tenant, the permissions refuse: a reports
         app scoped to `billing:read` acts as a clerk, never as the manager its person is.
@@ -208,8 +208,8 @@ class GrantResolver:
         platform_roles, platform_permissions = self._platform_grants(identity, tenant)
         roles, permissions = roles | platform_roles, permissions | platform_permissions
         granted = granted | platform_permissions
-        if self.scope_ceiling is not None:
-            permissions = self.scope_ceiling.restrict(permissions, identity)
+        if self.scope_limit is not None:
+            permissions = self.scope_limit.restrict(permissions, identity)
         if permissions != granted:
             roles = frozenset(
                 one for one in roles if catalog.permissions_of({one}) <= permissions

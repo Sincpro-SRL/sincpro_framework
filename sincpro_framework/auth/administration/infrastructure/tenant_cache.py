@@ -2,7 +2,7 @@
 read again once `check_interval` passed, built again only when a version moved: how a replica holds what
 an administrator changes at runtime without reading the store on every call.
 
-    catalogs = ScopedCache(read=versions_and_roles_of, build=catalog_of, fallback=code_catalog, ...)
+    catalogs = TenantCache(read=versions_and_roles_of, build=catalog_of, fallback=code_catalog, ...)
     catalogs.get("bo")      # built once; read again a second later, built again when a version moved
     catalogs.invalidate("bo")    # the writer's instance: the next get reads, the last value retained
 
@@ -41,7 +41,7 @@ class _Entry[T]:
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
-class ScopedCache[T]:
+class TenantCache[T]:
     """`build(read(scope))` per scope, cached between reads."""
 
     def __init__(

@@ -80,7 +80,7 @@ USE_CASE = "auth.use_case"
 
 
 @dataclass(kw_only=True)
-class RequirementAdded(DeliverableEventMixin, AuthEvent):
+class AccessPolicyAdded(DeliverableEventMixin, AuthEvent):
     """A use case requires more from now on — what was added at runtime, as it now stands."""
 
     name = "auth.requirement.v1.added"
@@ -97,7 +97,7 @@ class RequirementAdded(DeliverableEventMixin, AuthEvent):
 
 
 @dataclass(kw_only=True)
-class RequirementRemoved(DeliverableEventMixin, AuthEvent):
+class AccessPolicyRemoved(DeliverableEventMixin, AuthEvent):
     """What was added at runtime to a use case removed — its code's declaration holds alone."""
 
     name = "auth.requirement.v1.removed"

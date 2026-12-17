@@ -70,7 +70,7 @@ with httpx.Client(transport=transport, auth=httpx_auth(bank)) as client:
 ### A credential per tenant — never another's
 
 ```python
-from sincpro_framework.auth import Identity, NoCredentialsFor, security
+from sincpro_framework.auth import Identity, MissingCredentials, security
 from sincpro_framework.auth.client import TenantTokenSources
 
 siat_by_tenant = TenantTokenSources({
@@ -83,7 +83,7 @@ assert sent == {"apikey": "TokenApi token-of-002"}
 
 try:
     siat_by_tenant.headers_for(request.model_copy(update={"tenant": "bo-999"}))
-except NoCredentialsFor:
+except MissingCredentials:
     pass                                       # 403 — never a default token
 ```
 

@@ -13,9 +13,9 @@ administration screen calls, and the roles defined at runtime, every tenant's or
     def owners_give_admin(change: GrantChange) -> bool:
         return change.role != "billing.admin" or "billing.owner" in change.actor.roles
 
-Context: every change is bounded by who acts (`administration`, `BoundedAdministration()` when
+Context: every change is bounded by who acts (`administration`, `DelegatedAdministration()` when
 not given: the system and a superadmin may do anything; anyone else only in its own tenant, never
-on itself, and only gives or takes away what it holds — `TrustedAdministration()` is Odoo's
+on itself, and only gives or takes away what it holds — `UnrestrictedAdministration()` is Odoo's
 rule), checked against the project's own rules (`allow`), checked under the tenant's lease
 against what is stored now, written by compare-and-swap, and published. A tenant's own role is
 named `<key>@<tenant>` in the catalog, so it never meets a role of the code or of every tenant;
@@ -30,12 +30,12 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 from typing import Any
 
-from sincpro_framework.auth.common.adapters.locks import AdministrationLocks
-from sincpro_framework.auth.common.adapters.revocations import KeyValueRevocations
-from sincpro_framework.auth.common.domain.administration import (
+from sincpro_framework.auth.administration.adapters.locks import AdministrationLocks
+from sincpro_framework.auth.administration.domain.policy import (
     AdministrationPolicy,
-    BoundedAdministration,
+    DelegatedAdministration,
 )
+from sincpro_framework.auth.common.adapters.revocations import KeyValueRevocations
 from sincpro_framework.auth.common.domain.events import EventPublisher
 from sincpro_framework.auth.common.domain.identity import Identity
 from sincpro_framework.auth.common.domain.permissions import declared_permissions
@@ -54,7 +54,7 @@ from sincpro_framework.auth.grants.services.administration import GrantAdministr
 from sincpro_framework.auth.grants.services.grant_resolver import (
     GrantResolver,
     RoleMapping,
-    ScopeCeiling,
+    ScopeLimit,
 )
 from sincpro_framework.auth.grants.services.role_administration import RoleAdministration
 from sincpro_framework.auth.grants.services.tenant_catalogs import TenantCatalogs
@@ -74,7 +74,7 @@ class Grants:
         publisher: EventPublisher | None = None,
         administration: AdministrationPolicy | None = None,
         role_mapping: RoleMapping | None = None,
-        scope_ceiling: ScopeCeiling | None = None,
+        scope_limit: ScopeLimit | None = None,
         entitlements: bool = False,
         permissions: Iterable[str] | None = None,
         check_interval: timedelta = timedelta(seconds=1),
@@ -84,16 +84,16 @@ class Grants:
         `store` holds assignments, roles defined, revocations and leases — the running
         context's when not given; `assignments` / `revocations` / `definitions` replace one
         part (`DatabaseGrants`, a shared `KeyValueRevocations`). `publisher` is told every change;
-        `administration` bounds who may change what — `BoundedAdministration(superadmin=...)`
+        `administration` bounds who may change what — `DelegatedAdministration(superadmin=...)`
         names the permission of the platform's own administrators. `role_mapping`,
-        `scope_ceiling`, `entitlements` shape what an identity resolves to. `permissions` —
+        `scope_limit`, `entitlements` shape what an identity resolves to. `permissions` —
         what may be granted at runtime — defaults to every `Permission` the code declares, read
         when a role is defined. `check_interval` — how often a replica reads the roles defined
         at runtime again.
         """
         self.assignments = assignments or KeyValueGrants(store)
         self.revocations = revocations or KeyValueRevocations(store)
-        self.administration = administration or BoundedAdministration()
+        self.administration = administration or DelegatedAdministration()
         self.rules = ChangeRules()
         """What `allow` registered — checked against every change."""
         locks = AdministrationLocks(store)
@@ -111,7 +111,7 @@ class Grants:
             self._catalogs,
             self.assignments,
             role_mapping=role_mapping,
-            scope_ceiling=scope_ceiling,
+            scope_limit=scope_limit,
             entitlements=entitlements,
             revocations=self.revocations,
         )

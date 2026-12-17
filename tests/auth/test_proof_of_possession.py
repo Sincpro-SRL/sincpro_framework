@@ -14,7 +14,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from sincpro_framework.auth import Credentials, SharedSecrets, TrustedIssuer
 from sincpro_framework.auth.client import (
-    AesGcmSealer,
+    AesGcmEncryptor,
     ClientCredentials,
     DpopProver,
     KeyValueOAuthGrants,
@@ -313,13 +313,13 @@ def test_a_token_bound_to_a_certificate_needs_that_certificate() -> None:
 
 
 def test_what_a_shared_store_keeps_of_a_secret_is_sealed() -> None:
-    sealer = AesGcmSealer(AesGcmSealer.new_key())
-    sealed = sealer.encrypt(b"rt_secret")
-    assert b"rt_secret" not in sealed and sealer.decrypt(sealed) == b"rt_secret"
+    encryptor = AesGcmEncryptor(AesGcmEncryptor.new_key())
+    sealed = encryptor.encrypt(b"rt_secret")
+    assert b"rt_secret" not in sealed and encryptor.decrypt(sealed) == b"rt_secret"
     with pytest.raises(ValueError):
-        AesGcmSealer(AesGcmSealer.new_key()).decrypt(sealed)
+        AesGcmEncryptor(AesGcmEncryptor.new_key()).decrypt(sealed)
     store = InMemoryKeyValue()
-    grants = KeyValueOAuthGrants(store, sealer=sealer)
+    grants = KeyValueOAuthGrants(store, encryptor=encryptor)
     assert grants.compare_and_set("odoo", None, OAuthGrant(refresh_token="rt_secret"))
     assert all(b"rt_secret" not in value for value, _ in store._values.values())
     found = grants.get("odoo")
@@ -331,7 +331,7 @@ def test_what_a_shared_store_keeps_of_a_secret_is_sealed() -> None:
         client_secret="s3cret",
         token_endpoint=server.token_endpoint,
         http=server,
-        cache=TokenCache(cache_store, sealer=sealer),
+        cache=TokenCache(cache_store, encryptor=encryptor),
     )
     assert bank.headers_for(OutgoingRequest(url=API)) == {"authorization": "Bearer at-1"}
     assert all(b"at-1" not in value for value, _ in cache_store._values.values())

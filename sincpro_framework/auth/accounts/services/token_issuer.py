@@ -328,7 +328,7 @@ class TokenIssuer:
 
         Context: what `resolvers` see is what a verifier and every refresh see — the scopes
         chosen, the client (the identity's own when `client` is not given) and the session — so
-        a scope ceiling decides the same at sign-in and after. `audience` is the resource the
+        a scope limit decides the same at sign-in and after. `audience` is the resource the
         tokens are for (RFC 8707) — every refresh of the session carries it; the issuer's own
         when `None`.
 

@@ -1,5 +1,5 @@
 """What the services of access control read of the `AccessControl` above them — `Access` — and
-the declarations it holds — `Declarations`.
+the declarations it holds — `DeclarationRegistry`.
 
     declarations.add(IssueInvoice, AccessDeclaration(DeclarationKind.REQUIRES, (ISSUE,)))
     declarations.find(IssueInvoice)   ->  AccessDeclaration(DeclarationKind.REQUIRES, (ISSUE,))
@@ -25,7 +25,7 @@ from sincpro_framework.auth.common.domain.permissions import (
 from sincpro_framework.auth.common.domain.provider import AuthProvider
 
 
-class Declarations:
+class DeclarationRegistry:
     """Every declaration, by the class it marks — never written onto it — and the latest class
     declared under each name, which is how a replaced handler named by `module.Class` is found.
     Weak on both sides: a use case loaded again lets its old class go."""
@@ -104,7 +104,7 @@ class Access(Protocol):
     holds and what was declared."""
 
     enabled: bool
-    declarations: Declarations
+    declarations: DeclarationRegistry
     providers: tuple[AuthProvider, ...]
     clock: Callable[[], float]
     publisher: EventPublisher | None

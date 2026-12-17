@@ -9,7 +9,7 @@ these early changes nothing; it only sees less.
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from sincpro_framework.auth.access_control.domain.access import Declarations
+from sincpro_framework.auth.access_control.domain.access import DeclarationRegistry
 from sincpro_framework.auth.access_control.domain.data_access import FieldRule, RecordRule
 from sincpro_framework.auth.common.domain.permissions import (
     OPEN,
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 
 def find_declared_use_cases(
-    declarations: Declarations, buses: Iterable["UseFramework"]
+    declarations: DeclarationRegistry, buses: Iterable["UseFramework"]
 ) -> dict[str, AccessDeclaration | None]:
     """What each use case of `buses` declared, by its Command's dotted name — `None` for one
     that declared nothing; a replaced use case answers its replacement's."""
@@ -42,7 +42,7 @@ def find_declared_use_cases(
 
 
 def find_requirements(
-    declarations: Declarations,
+    declarations: DeclarationRegistry,
     buses: Iterable["UseFramework"],
     cls: type,
     bus: "UseFramework | None" = None,
@@ -130,7 +130,7 @@ def _defaults_over_restricted(aggregate: type, rules: Sequence[FieldRule]) -> li
 
 
 def find_problems(
-    declarations: Declarations,
+    declarations: DeclarationRegistry,
     buses: Iterable["UseFramework"],
     hooks: Iterable["Hooks"],
     enabled: bool,
@@ -197,7 +197,7 @@ def find_problems(
 
 
 def describe(
-    declarations: Declarations,
+    declarations: DeclarationRegistry,
     buses: Iterable["UseFramework"],
     hooks: Iterable["Hooks"],
     enabled: bool,

@@ -35,13 +35,13 @@ extra is asked for (`PublicKey`, `PrivateKey` here). JSON-RPC, REST, FastAPI, gR
 import importlib
 from typing import TYPE_CHECKING, Any
 
-from sincpro_framework.auth.access_control.adapters.added_requirements import (
-    InMemoryAddedRequirements,
-    KeyValueAddedRequirements,
+from sincpro_framework.auth.access_control.adapters.access_policies import (
+    InMemoryAccessPolicies,
+    KeyValueAccessPolicies,
 )
-from sincpro_framework.auth.access_control.domain.added_requirements import (
-    AddedRequirement,
-    AddedRequirementStore,
+from sincpro_framework.auth.access_control.domain.access_policies import (
+    AccessPolicy,
+    AccessPolicyStore,
 )
 from sincpro_framework.auth.access_control.domain.tenant_selection import (
     TenantSelection,
@@ -49,10 +49,15 @@ from sincpro_framework.auth.access_control.domain.tenant_selection import (
 )
 from sincpro_framework.auth.access_control.entrypoint.access_control import AccessControl
 from sincpro_framework.auth.access_control.entrypoint.asgi import IdentityMiddleware
-from sincpro_framework.auth.access_control.entrypoint.runtime_requirements import (
-    RuntimeRequirements,
+from sincpro_framework.auth.access_control.entrypoint.runtime_policies import (
+    RuntimePolicies,
 )
 from sincpro_framework.auth.access_control.entrypoint.security import security
+from sincpro_framework.auth.administration.domain.policy import (
+    AdministrationPolicy,
+    DelegatedAdministration,
+    UnrestrictedAdministration,
+)
 from sincpro_framework.auth.common.adapters.revocations import (
     InMemoryRevocations,
     KeyValueRevocations,
@@ -63,18 +68,13 @@ from sincpro_framework.auth.common.adapters.server_metadata import (
 )
 from sincpro_framework.auth.common.adapters.shared_secrets import SharedSecrets
 from sincpro_framework.auth.common.adapters.urllib_http import UrllibHttp
-from sincpro_framework.auth.common.domain.administration import (
-    AdministrationPolicy,
-    BoundedAdministration,
-    TrustedAdministration,
-)
 from sincpro_framework.auth.common.domain.events import (
+    AccessPolicyAdded,
+    AccessPolicyRemoved,
     AccessRefused,
     AuthEvent,
     CredentialRefused,
     EventPublisher,
-    RequirementAdded,
-    RequirementRemoved,
 )
 from sincpro_framework.auth.common.domain.exceptions import (
     AuthError,
@@ -83,7 +83,7 @@ from sincpro_framework.auth.common.domain.exceptions import (
     EndpointUnavailable,
     GrantRejected,
     InvalidGrant,
-    NoCredentialsFor,
+    MissingCredentials,
     OAuthError,
     OAuthErrorCode,
     PasswordRejected,
@@ -160,8 +160,8 @@ __all__ = [
     "AccessDescription",
     "AccessRefused",
     "CredentialRefused",
-    "AddedRequirement",
-    "AddedRequirementStore",
+    "AccessPolicy",
+    "AccessPolicyStore",
     "AdministrationPolicy",
     "AnyOf",
     "Assurance",
@@ -169,7 +169,7 @@ __all__ = [
     "AuthError",
     "AuthEvent",
     "AuthProvider",
-    "BoundedAdministration",
+    "DelegatedAdministration",
     "ByField",
     "CachingRevocations",
     "ClientAuthentication",
@@ -190,27 +190,27 @@ __all__ = [
     "IdentityMiddleware",
     "IdentityResolver",
     "JwsAlgorithm",
-    "InMemoryAddedRequirements",
+    "InMemoryAccessPolicies",
     "InMemoryRevocations",
     "InvalidGrant",
-    "KeyValueAddedRequirements",
+    "KeyValueAccessPolicies",
     "KeyValueRevocations",
-    "NoCredentialsFor",
+    "MissingCredentials",
     "OidcDiscovery",
     "PasswordRejected",
     "Permission",
     "PermissionDenied",
-    "RequirementAdded",
-    "RequirementRemoved",
+    "AccessPolicyAdded",
+    "AccessPolicyRemoved",
     "Revocations",
     "RevocationState",
     "RoleRequirement",
     "Rule",
-    "RuntimeRequirements",
+    "RuntimePolicies",
     "ServerMetadata",
     "SignatureScheme",
     "TimestampedSignature",
-    "TrustedAdministration",
+    "UnrestrictedAdministration",
     "Unauthenticated",
     "UrllibHttp",
     "ResourcePolicy",

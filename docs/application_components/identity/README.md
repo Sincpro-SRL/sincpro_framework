@@ -519,7 +519,7 @@ assert (refused.use_case, refused.actor, refused.requirement) == (
 ### Requirements added at runtime
 
 ```python
-from sincpro_framework.auth import InMemoryAddedRequirements
+from sincpro_framework.auth import InMemoryAccessPolicies
 
 
 class CommandRefund(DataTransferObject):
@@ -528,7 +528,7 @@ class CommandRefund(DataTransferObject):
 
 payments = UseFramework("payments", log_after_execution=False)
 payments_auth = AccessControl[BillingPermission](
-    runtime=InMemoryAddedRequirements(),            # True: on the context's store (Redis)
+    policies=InMemoryAccessPolicies(),            # True: on the context's store (Redis)
 )
 
 
@@ -543,7 +543,7 @@ payments_auth.on(payments)
 
 clerk = Identity.user("user:ana", tenant="bo", permissions={BillingPermission.READ_CREDIT})
 with security.as_system("support raises the bar for refunds in bo"):
-    payments_auth.runtime.require(CommandRefund, BillingPermission.APPROVE_PAYMENT, tenant="bo")
+    payments_auth.policies.require(CommandRefund, BillingPermission.APPROVE_PAYMENT, tenant="bo")
 
 with security.as_identity(clerk):
     try:
@@ -553,7 +553,7 @@ with security.as_identity(clerk):
 with security.as_identity(clerk.model_copy(update={"tenant": "pe"})):
     assert payments(CommandRefund(total=10), Answer).by == "user:ana"   # pe: the code's alone
 
-assert [one.permissions for one in payments_auth.runtime.required("bo")] == [
+assert [one.permissions for one in payments_auth.policies.required("bo")] == [
     {"billing.payment.approve"}]                                         # what a screen lists
 ```
 
