@@ -154,6 +154,12 @@ class PermissionDenied(AuthError):
         self.subject = subject
         self.requirement = requirement
 
+    @classmethod
+    def in_other_tenant(cls, subject: str, own: str, named: str) -> "PermissionDenied":
+        """The refusal of a call that names another tenant than the only one its credential
+        works in."""
+        return cls(subject, "tenant_id", f"acts in tenant {own!r}, the call names {named!r}")
+
     def refusal_body(self) -> dict[str, Any]:
         """The kind and the reason, and the `requirement` that was missing."""
         return {**super().refusal_body(), "requirement": self.requirement}

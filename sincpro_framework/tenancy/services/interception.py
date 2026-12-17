@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from sincpro_framework.auth import Identity
 from sincpro_framework.common.naming.registered_name import registered_name
 from sincpro_framework.context import use_context
 from sincpro_framework.observability import traces
@@ -124,24 +125,36 @@ class TenantInterceptor:
         with isolation.watched(self.discriminators, use_case, self.warned):
             return run()
 
-    def __call__(self, dto: Any, call_next: Callable[[Any], Any]) -> Any:
+    def _resolve(
+        self, command: type, context: Any, identity: Identity | None, entering: bool
+    ) -> None:
         """Context: a tenant the caller may not use is refused — unless the use case names its
-        own tenants (across them, once per tenant): then it runs without it.
+        own tenants (across them, once per tenant): then it runs without it."""
+        try:
+            self.resolution.resolved(context, identity=identity, entering=entering)
+        except exceptions.TenantNotAllowed as refusal:
+            declared = TenantDeclaration.of(self.bus.handler_of(command))
+            if declared is None or (declared.across is None and declared.each is None):
+                raise
+            self.resolution.dropped(context, refusal)
 
-        1. The tenant context resolved and validated.
+    def select(self, command: type, identity: Identity, context: Any) -> str | None:
+        """The tenant `identity` acts in when it runs `command` — auth's `TenantSelection`: what
+        the guard asks before it decides, so a permission is judged where the call works."""
+        self._resolve(command, context, identity, False)
+        return self.resolution.chosen(context)
+
+    def __call__(self, dto: Any, call_next: Callable[[Any], Any]) -> Any:
+        """One execution of the bus.
+
+        1. The tenant context resolved and validated — done already when a guard asked for it.
         2. An isolation inherited from another bounded context learns what this one partitions.
         3. Declared: run as the use case declared, what it declared on its span.
         Final: undeclared — inherited inside an execution that decided, else as the bus says.
         """
         use_case = registered_name(type(dto), self.bus.name)
         declared = TenantDeclaration.of(self.bus.handler_of(type(dto)))
-        context = use_context()
-        try:
-            self.resolution.resolved(context)
-        except exceptions.TenantNotAllowed as refusal:
-            if declared is None or (declared.across is None and declared.each is None):
-                raise
-            self.resolution.dropped(context, refusal)
+        self._resolve(type(dto), use_context(), None, True)
         with isolation.extended(self.discriminators):
             if declared is not None:
                 traces.annotate({"sincpro.tenancy": str(declared)})

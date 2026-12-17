@@ -32,11 +32,18 @@ The pieces, each usable alone:
 | `TenantAdded`, `TenantStatusChanged`, `TenantEnteredAcross` | what tenancy tells `Tenancy(publisher=...)`: a tenant's lifecycle, support let in by `cross_tenant` or a support access |
 | `SupportAccess`, `SupportAccesses` | someone of the platform let into a customer's tenant for a reason, until it ends — and where they are held; `SupportAccessOpened`, `SupportAccessClosed` told |
 | `TenantSessions` | where a member who leaves a tenant is signed out of it, and its session is moved to another — auth's `TokenIssuer` |
+| `ActiveTenants`, `KeyValueActiveTenants` | the tenant a person chose, remembered for sessions somebody else issues — a port and the shipped way |
+| `IdentityTenant` | whether the tenant of a credential is the only one its calls work in, or where they start |
 
 A project with a multi-tenancy of its own uses none of it: the execution context carries
 `tenant_id` and `tenant_ids` all the same, and data filters take any rule.
 """
 
+from sincpro_framework.tenancy.adapters.active_tenants import (
+    InMemoryActiveTenants,
+    KeyValueActiveTenants,
+    RememberedBy,
+)
 from sincpro_framework.tenancy.adapters.cached import CachedMemberships, CachedTenantCatalog
 from sincpro_framework.tenancy.adapters.grants import MembershipRoles
 from sincpro_framework.tenancy.adapters.identification import (
@@ -51,6 +58,7 @@ from sincpro_framework.tenancy.adapters.memory import (
     InMemoryTenantCatalog,
 )
 from sincpro_framework.tenancy.adapters.support import SupportAccesses
+from sincpro_framework.tenancy.domain.active_tenants import ActiveTenants
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.description import TenancyDescription
 from sincpro_framework.tenancy.domain.discriminator import (
@@ -72,6 +80,7 @@ from sincpro_framework.tenancy.domain.exceptions import (
     TenantRequired,
 )
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
+from sincpro_framework.tenancy.domain.identity_tenant import IdentityTenant
 from sincpro_framework.tenancy.domain.memberships import Membership, Memberships
 from sincpro_framework.tenancy.domain.sessions import TenantSessions
 from sincpro_framework.tenancy.domain.support import SupportAccess
@@ -106,6 +115,11 @@ from sincpro_framework.tenancy.services.per_tenant import PerTenant
 from sincpro_framework.tenancy.services.views import IsolatedRepository
 
 __all__ = [
+    "ActiveTenants",
+    "IdentityTenant",
+    "InMemoryActiveTenants",
+    "KeyValueActiveTenants",
+    "RememberedBy",
     "ByDeployment",
     "ByHeader",
     "ByHost",

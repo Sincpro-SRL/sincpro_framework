@@ -14,6 +14,12 @@ none, validated against what the caller may reach, widened to a company's branch
     caller names "acme", a support access open there  ->  active acme, entered with its reason
     caller names a tenant the catalog holds suspended ->  TenantNotAllowed
     caller names "acme", hierarchy on                 ->  acme and its active branches selected
+    nothing named, "globex" chosen before             ->  globex, remembered (`ActiveTenants`)
+    nothing named, a token of "acme"                  ->  acme
+    a token of "acme", the caller names "globex"      ->  refused, or globex: `IdentityTenant`
+
+**One order**, whichever way a tenant is said: the code (`with_tenant`), what the call names (its
+context, then the identifiers), what was chosen before, the credential's own, the only membership.
 
 Context: what a caller sends — through the context or an identifier — is judged against its
 memberships and widened to the branches under it; what the code says (`with_tenant`,
@@ -26,9 +32,10 @@ execution shares — the process's, a bus's: there the answer is given, never st
 """
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
+from sincpro_framework.auth import Identity, PermissionDenied
 from sincpro_framework.context import (
     ContextKey,
     EntrypointKind,
@@ -39,9 +46,14 @@ from sincpro_framework.context.domain.level import OWNED_LEVELS
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy.adapters.support import SupportAccesses
 from sincpro_framework.tenancy.domain import exceptions
+from sincpro_framework.tenancy.domain.active_tenants import ActiveTenants
 from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.tenancy.domain.events import EventPublisher, TenantEnteredAcross
 from sincpro_framework.tenancy.domain.identification import TenantIdentifier
+from sincpro_framework.tenancy.domain.identity_tenant import (
+    IdentityTenant,
+    IdentityTenantPolicy,
+)
 from sincpro_framework.tenancy.domain.memberships import Memberships
 from sincpro_framework.tenancy.domain.support import SupportAccess
 from sincpro_framework.tenancy.domain.tenant_context import TenantContext
@@ -53,6 +65,14 @@ type CrossTenant = Callable[[], bool]
 
 
 @dataclass(frozen=True)
+class Visited:
+    """The tenants a caller is let into without being their member, and how."""
+
+    across: tuple[str, ...]
+    supported: Mapping[str, SupportAccess]
+
+
+@dataclass(frozen=True)
 class Validated:
     """The tenant context this execution validated, for whom, and the catalog's record of each
     tenant — a typed key of the execution context: a nested call by the same subject in the same
@@ -61,6 +81,12 @@ class Validated:
     tenants: TenantContext
     subject: str | None
     records: Mapping[str, Tenant] = field(default_factory=dict, compare=False)
+    chosen: str | None = field(default=None, compare=False)
+    """The active tenant when it was chosen by the caller, or for it — the one its identity acts
+    in; `None` for one the code named."""
+    visited: "Visited | None" = field(default=None, compare=False)
+    """What is still to be recorded, when the caller was only judged: a guard asks before it
+    knows whether the call may run."""
 
 
 @dataclass(frozen=True)
@@ -84,7 +110,14 @@ class Resolution:
         hierarchy: bool = False,
         publisher: EventPublisher | None = None,
         support: SupportAccesses | None = None,
+        active_tenants: ActiveTenants | None = None,
+        identity_tenant: IdentityTenantPolicy = IdentityTenant.FIXED,
     ) -> None:
+        if identity_tenant is not IdentityTenant.FIXED and memberships is None:
+            raise exceptions.ProgrammingError(
+                "a caller names a tenant other than its credential's when its memberships say "
+                "so — Tenancy(memberships=..., identity_tenant=...)"
+            )
         if hierarchy and catalog is None:
             raise exceptions.ProgrammingError(
                 "a hierarchy is read from the catalog — Tenancy(catalog=..., hierarchy=True)"
@@ -99,6 +132,10 @@ class Resolution:
         self.support = support
         """The support accesses open now — what lets a caller into a tenant it is no member of,
         until each ends."""
+        self.active_tenants = active_tenants
+        """The tenant each person chose, remembered between calls."""
+        self.identity_tenant = identity_tenant
+        """What the tenant of a verified identity means."""
         self._warned_unvalidated = False
         """Whether a caller's tenant taken with nothing to validate it was logged already."""
 
@@ -294,6 +331,12 @@ class Resolution:
                 ),
             )
 
+    def _record_visited(self, context: Any, visited: Visited) -> None:
+        """What `visited` says recorded: tenants entered across, or by a support access."""
+        if visited.across:
+            self._record_across(context, visited.across)
+        self._record_supported(visited.supported)
+
     def judged(self, context: Any, tenants: Sequence[str]) -> None:
         """Context: `tenants` judged as the caller's word — what a validated switch names, read
         from the request (a DTO's company) — as an entrance judges them: `TenantNotAllowed` for
@@ -310,17 +353,54 @@ class Resolution:
             self._record_across(context, named.selected)
         self._record_supported(supported)
 
+    def fixed_tenant(self, identity: Identity | None) -> str | None:
+        """The only tenant the credential of `identity` works in — `None` when it has none, or
+        its tenant is where it starts (`IdentityTenant.DEFAULT`)."""
+        if identity is None or identity.tenant is None:
+            return None
+        policy = self.identity_tenant
+        meaning = policy if isinstance(policy, IdentityTenant) else policy(identity)
+        return identity.tenant if meaning is IdentityTenant.FIXED else None
+
+    def _remembered(self, context: Any, identity: Identity | None) -> str | None:
+        """The tenant the caller chose before — `None` without `active_tenants`, or a choice.
+        Nobody verified by auth, the caller is the context's `user_id`."""
+        if self.active_tenants is None:
+            return None
+        subject = context.get(ContextKey.USER_ID) if identity is None else identity.subject
+        session = None if identity is None else identity.session
+        return self.active_tenants.find(subject, session) if subject else None
+
+    def _refuse_leaving(
+        self, identity: Identity | None, fixed: str | None, named: Iterable[str]
+    ) -> None:
+        """`PermissionDenied` when one of `named` is not `fixed`, the only tenant the credential
+        works in."""
+        other = next((one for one in named if one != fixed), None)
+        if identity is not None and fixed is not None and other is not None:
+            raise PermissionDenied.in_other_tenant(identity.subject, fixed, other)
+
     def resolved(
-        self, context: Any, status: TenantStatus = TenantStatus.ACTIVE
+        self,
+        context: Any,
+        status: TenantStatus = TenantStatus.ACTIVE,
+        identity: Identity | None = None,
+        entering: bool = True,
     ) -> TenantContext:
         """Context: the tenant context of the execution, identified and validated — chosen for
         the caller when it belongs to one tenant only, widened to the branches of what it chose.
         `status` is a lifecycle state the code accepts besides active (`with_tenant(t,
-        status=...)`); what a caller names is always active.
+        status=...)`); what a caller names is always active. `identity` is who a guard verified;
+        `entering=False`, the tenants judged and nothing recorded: the call may yet be refused.
 
-        1. Validated already in this execution, by this subject, for these tenants: answered.
+        1. Validated already in this execution, by this subject, for these tenants: answered —
+           recorded now, when it was only judged.
         2. Nothing named: the identifiers, in order — the first that answers a tenant the
            catalog holds names it.
+        2.1 A credential that works in its own tenant alone, and another named: refused,
+            `PermissionDenied`.
+        2.2 Nothing named still: that only tenant; else what the caller chose before, judged as
+            if named now; else the credential's own.
         3. Named by the caller outside what it may select: `TenantNotAllowed` — a tenant the
            request names for nobody is left to the catalog, when there is one.
         4. Nothing named and one membership: that tenant, chosen for the caller.
@@ -335,12 +415,25 @@ class Resolution:
         """
         said = TenantContext.of(context)
         subject = context.get(ContextKey.USER_ID)
-        if context.get(Validated) == Validated(said, subject):
+        active_said = said_by_caller(context, ContextKey.TENANT_ID)
+        by_caller = active_said or said_by_caller(context, ContextKey.TENANT_IDS)
+        named = [said.active] if active_said and said.active else []
+        if said_by_caller(context, ContextKey.TENANT_IDS):
+            named += TenantContext.of(
+                {ContextKey.TENANT_IDS: context.get(ContextKey.TENANT_IDS)}
+            ).selected
+        fixed = self.fixed_tenant(identity)
+        validated = context.get(Validated)
+        unsaid_own = identity is not None and identity.tenant is not None and said.is_empty
+        if validated == Validated(said, subject) and not unsaid_own:
+            if validated.chosen is not None:
+                named.append(validated.chosen)
+            self._refuse_leaving(identity, fixed, named)
+            if entering and validated.visited is not None:
+                self._record_visited(context, validated.visited)
+                context.set(Validated, replace(validated, visited=None))
             return said
         tenants = said
-        by_caller = said_by_caller(context, ContextKey.TENANT_ID) or said_by_caller(
-            context, ContextKey.TENANT_IDS
-        )
         judged = by_caller
         known: dict[str, Tenant] = {}
         if tenants.is_empty and (identified := self._identified()) is not None:
@@ -348,6 +441,14 @@ class Resolution:
             judged = by_caller and (bool(subject) or self.catalog is None)
             tenants = TenantContext(tenant, (tenant,))
             known = {} if record is None else {tenant: record}
+            named = [tenant]
+        self._refuse_leaving(identity, fixed, named)
+        if tenants.is_empty:
+            remembered = None if fixed is not None else self._remembered(context, identity)
+            own = remembered or (None if identity is None else identity.tenant)
+            if own is not None:
+                tenants = TenantContext(own, (own,))
+                judged = by_caller = remembered is not None
         member_of = self._member_of(context)
         supported: dict[str, SupportAccess] = {}
         if member_of is not None:
@@ -363,16 +464,25 @@ class Resolution:
         )
         if by_caller:
             self._warn_unvalidated(tenants.active)
-        if judged and member_of is None and self.memberships is not None:
-            self._record_across(context, tenants.selected)
-        self._record_supported(supported)
+        across = judged and member_of is None and self.memberships is not None
+        visited = Visited(tuple(tenants.selected) if across else (), supported)
+        if entering:
+            self._record_visited(context, visited)
         if context.level not in OWNED_LEVELS:
             if tenants.active != said.active:
                 context.set(ContextKey.TENANT_ID, tenants.active)
             if tenants.selected != said.selected:
                 context.set(ContextKey.TENANT_IDS, list(tenants.selected))
-            context.set(Validated, Validated(tenants, subject, records))
+            chosen = tenants.active if by_caller else None
+            pending = None if entering or not (across or supported) else visited
+            context.set(Validated, Validated(tenants, subject, records, chosen, pending))
         return tenants
+
+    def chosen(self, context: Any) -> str | None:
+        """The active tenant this execution validated when its caller chose it, now or before, or
+        belongs to it alone — `None` for one the code named, or the credential's own."""
+        validated = context.get(Validated)
+        return validated.chosen if isinstance(validated, Validated) else None
 
     def dropped(self, context: Any, refusal: exceptions.TenantNotAllowed) -> TenantContext:
         """No tenant, for an execution that names its own tenants — across them, once per

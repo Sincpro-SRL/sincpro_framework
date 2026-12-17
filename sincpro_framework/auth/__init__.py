@@ -43,6 +43,10 @@ from sincpro_framework.auth.access_control.domain.added_requirements import (
     AddedRequirement,
     AddedRequirementStore,
 )
+from sincpro_framework.auth.access_control.domain.tenant_selection import (
+    TenantSelection,
+    select_tenants,
+)
 from sincpro_framework.auth.access_control.entrypoint.access_control import AccessControl
 from sincpro_framework.auth.access_control.entrypoint.asgi import IdentityMiddleware
 from sincpro_framework.auth.access_control.entrypoint.runtime_requirements import (
@@ -131,6 +135,7 @@ from sincpro_framework.auth.common.infrastructure.permission_versions import (
     CachingRevocations,
     cached_permission_versions,
 )
+from sincpro_framework.auth.common.infrastructure.security_context import acting_tenant
 from sincpro_framework.auth.common.infrastructure.signatures import (
     HexDigest,
     SignatureScheme,
@@ -139,6 +144,9 @@ from sincpro_framework.auth.common.infrastructure.signatures import (
 from sincpro_framework.auth.common.infrastructure.trusted_issuer import TrustedIssuer
 
 __all__ = [
+    "TenantSelection",
+    "acting_tenant",
+    "select_tenants",
     "OAuthError",
     "OAuthErrorCode",
     "TrustedIssuer",

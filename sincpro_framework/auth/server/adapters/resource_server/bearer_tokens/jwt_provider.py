@@ -77,8 +77,11 @@ class JwtProvider(AuthProvider):
         clock: Callable[[], float] = time.time,
         dpop: "DpopProofs | None" = None,
         publisher: EventPublisher | None = None,
+        session_resolvers: Sequence[IdentityResolver] = (),
     ) -> None:
-        """`issuers` trusted, by their `iss`; `resolvers` run on every identity; `revocations`
+        """`issuers` trusted, by their `iss`; `resolvers` run on every identity, and again when
+        its call chooses another tenant; `session_resolvers` run before them, once — what the
+        session holds on the server; `revocations`
         asked about every token; `resource` named in a 401 (RFC 9728); `clock` in seconds;
         `publisher` told a session an issuer signed out (`logout`). Two issuers of one name are a
         `ProgrammingError`."""
@@ -94,6 +97,7 @@ class JwtProvider(AuthProvider):
         self.clock = clock
         self.dpop = dpop
         self.publisher = publisher
+        self.session_resolvers = tuple(session_resolvers)
 
     @classmethod
     def for_token_issuer(
@@ -113,10 +117,8 @@ class JwtProvider(AuthProvider):
         """
         return cls(
             issuer.trusted_issuer(),
-            resolvers=(
-                *issuer.verification_resolvers(),
-                *(issuer.resolvers if resolvers is None else resolvers),
-            ),
+            resolvers=issuer.resolvers if resolvers is None else resolvers,
+            session_resolvers=issuer.verification_resolvers(),
             revocations=issuer.revocations,
             name=name,
             clock=issuer.clock,
@@ -318,6 +320,8 @@ class JwtProvider(AuthProvider):
         identity = issuer.mapping.identity(parsed.claims, provider=self.name)
         with cached_permission_versions():
             self._ensure_not_revoked(identity, parsed)
+            for resolver in self.session_resolvers:
+                identity = resolver.resolve(identity)
             return resolved(identity, self.resolvers)
 
     def logout(

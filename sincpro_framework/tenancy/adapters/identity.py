@@ -21,15 +21,15 @@ from sincpro_framework.tenancy.domain import exceptions
 from sincpro_framework.tenancy.domain.memberships import Membership, Memberships
 
 
-def session_in_play() -> tuple[str, str, str | None]:
-    """The session of the call in play, its subject and the tenant it works in —
-    `TenantNotAllowed` for a credential that opens none: an API key, a service's token."""
-    identity = security.identity
-    if identity.session is None:
+def session_in_play() -> str:
+    """The session of the call in play — `TenantNotAllowed` for a credential that opens none: an
+    API key, a service's token."""
+    session = security.identity.session
+    if session is None:
         raise exceptions.TenantNotAllowed(
             "this credential has no session to move to another tenant: sign in to have one"
         )
-    return identity.session, identity.subject, identity.tenant
+    return session
 
 
 class IdentityMemberships(Memberships):
