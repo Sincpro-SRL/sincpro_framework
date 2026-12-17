@@ -139,5 +139,5 @@ class TokenCache(KeyValueStoreMixin):
             return True
         if self.now() - cached.received_at < self.refetch_grace:
             return False
-        self._cache().forget(key, self._codec)
+        self._cache().invalidate(key, self._codec)
         return True

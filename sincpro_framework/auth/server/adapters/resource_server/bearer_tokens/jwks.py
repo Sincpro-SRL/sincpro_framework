@@ -161,7 +161,7 @@ class Jwks(KeySource):
                 "the JWKS could not be fetched again", url=redact_url(url), error=str(error)
             )
             return None
-        self.cache.forget(("jwks", url), self._codec)
+        self.cache.invalidate(("jwks", url), self._codec)
         document = self.cache.get_or_compute(
             ("jwks", url), lambda: fetched, self._policy, self._codec
         )

@@ -75,7 +75,7 @@ class KeyValueRefreshTokens(KeyValueStoreMixin, RefreshTokens):
             lives = timedelta(seconds=max(one["ends"] for one in sessions.values()) - now)
             return json.dumps(sessions, sort_keys=True).encode(), max(lives, MIN_TTL)
 
-        self.update(self._index_key(record.subject), indexed)
+        self.read_modify_write(self._index_key(record.subject), indexed)
 
     def save(self, record: RefreshRecord) -> None:
         """Under its digest, living until its session ends, and indexed under its subject by

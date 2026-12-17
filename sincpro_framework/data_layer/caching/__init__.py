@@ -82,6 +82,7 @@ from sincpro_framework.data_layer.caching.domain.validation import (
     Validation,
 )
 from sincpro_framework.data_layer.caching.entrypoint.facades import (
+    CacheDescription,
     CacheFacade,
     ConfiguredCache,
     IdempotencyFacade,
@@ -94,6 +95,7 @@ __all__ = [
     "NEVER",
     "AlreadyInProgress",
     "Cache",
+    "CacheDescription",
     "CacheFacade",
     "ConfiguredCache",
     "CacheObserver",

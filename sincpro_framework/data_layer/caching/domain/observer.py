@@ -9,12 +9,18 @@ from typing import Protocol
 
 
 class CacheOutcome(StrEnum):
-    """What a `Cache` or a `QueryCaching` call did — exactly one per call."""
+    """What a `Cache` or a `QueryCaching` call did — exactly one per call, after `BYPASSED`
+    when the process tier stood in."""
 
     HIT = "hit"
     """A cached value, fresh and valid, served as is."""
+    MISS = "miss"
+    """Read without computing (`get`), and nothing servable was there."""
+    STORED = "stored"
+    """A value computed elsewhere, stored (`set`)."""
     STALE = "stale"
-    """A cached value past its lifetime, served while another caller recomputes it."""
+    """A cached value past its lifetime, served while another caller recomputes it — or
+    read by a `get` inside its stale window."""
     COMPUTED = "computed"
     """Computed by this caller — missing, expiring or no longer valid — and cached."""
     COALESCED = "coalesced"

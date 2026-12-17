@@ -130,7 +130,7 @@ class Totp(KeyValueStoreMixin):
             return str(step).encode(), lives
 
         try:
-            self.update(f"{self.prefix}:{digest(subject)}", advanced)
+            self.read_modify_write(f"{self.prefix}:{digest(subject)}", advanced)
         except exceptions.Unauthenticated:
             return False
         return True

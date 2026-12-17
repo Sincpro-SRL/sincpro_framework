@@ -67,7 +67,7 @@ def bank_holidays(year: int) -> list[str]:                                # whil
 
 assert exchange_rate("USD", date(2026, 10, 24)) == exchange_rate("USD", date(2026, 10, 24))
 assert asked_rates == ["USD"]
-exchange_rate.forget("USD", date(2026, 10, 24))             # here and on every replica
+exchange_rate.invalidate("USD", date(2026, 10, 24))             # here and on every replica
 
 
 class SiatClient:                                           # an adapter: handed the facade,
@@ -75,7 +75,9 @@ class SiatClient:                                           # an adapter: handed
         self.products = cache.ttl(timedelta(hours=1))
 
     def products_of(self, nit: str) -> list[str]:
-        return self.products.get(("products", nit), lambda: self.soap(nit), JsonCodec(list[str]))
+        return self.products.get_or_compute(
+            ("products", nit), lambda: self.soap(nit), JsonCodec(list[str])
+        )
 
     def soap(self, nit: str) -> list[str]:
         return ["P-1"]
@@ -214,6 +216,56 @@ with refunds.context({"tenant_id": "acme", "user_id": "ana"}):
     refunds(CommandRefund(request_id="f-1", amount=5, dry_run=False))     # replayed
 assert refunded == [5]
 ```
+
+### Read what a background job computed
+
+Some values take minutes or cost money: a model call, a report. The request must answer now with
+what there is, and one job computes the value for every replica. `get` reads and computes
+nothing; `set` stores what was computed elsewhere. `get_or_compute` does not fit here: it would
+make the request wait for the job.
+
+```python
+class Merged(DataTransferObject):
+    text: str
+
+
+MERGED = JsonCodec(Merged)
+reports = UseFramework("reports", log_after_execution=False)
+merges = reports.cache.ttl(timedelta(days=30), owned_by=(), namespace="merges")
+held_off = reports.cache.ttl(timedelta(hours=6), owned_by=(), namespace="held-off")
+
+
+def text_of(key: str) -> str:                                # a request: never waits
+    merged = merges.get(key, MERGED)
+    return "the parts, one after another" if merged is None else merged.text
+
+
+def merge(key: str) -> None:                                 # the job, on any replica
+    if held_off.get(key) is not None:
+        return
+    merges.set(key, Merged(text="one text"), MERGED)
+
+
+assert text_of("k-1") == "the parts, one after another"
+merge("k-1")
+assert text_of("k-1") == "one text"
+held_off.set("k-2", "the provider refused it")                # not tried again for six hours
+merge("k-2")
+assert merges.get("k-2", MERGED) is None
+```
+
+- Two configured caches of one facade that use the same keys need a `namespace` each; without one
+  they share the value.
+- On a shared store, name the codec in `get` and `set` alike. Without one the value stays in this
+  process, and the log says so.
+- A cached `None` is told from nothing cached with `default=`.
+- `set` answers whether the value was stored: one larger than `max_bytes` is not.
+- While the store is down, both work on this process and nothing raises. `invalidate` does raise.
+- A `versioned` cache stamps the value with the version of the moment it is stored. When the job
+  began before the source moved, give `version_of`, or put the version in the key.
+
+`reports.cache.describe()` says where a bounded context caches now, whether replicas share it,
+whether its store is being bypassed, and which Queries it answers.
 
 ### Keep cache policy outside the query implementation
 
@@ -388,7 +440,7 @@ five_minutes = CachePolicy[Tenant](
 shared = catalogs.get_or_compute(
     ("catalog", "acme"), lambda: registry.resolve("acme"), five_minutes, JsonCodec(Tenant)
 )
-catalogs.forget(("catalog", "acme"), JsonCodec(Tenant))      # here and on every replica
+catalogs.invalidate(("catalog", "acme"), JsonCodec(Tenant))      # here and on every replica
 ```
 
 ### Select fixed or sliding expiry

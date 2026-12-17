@@ -132,8 +132,14 @@ with `tenants=` and `--every-tenant`) — one tenant that stops never stops the 
   order by it — never a child table per company, never picking the value by hand.
 - **A member who leaves** is `self.tenancy.leave(subject, tenant)` or `LeaveTenant`: with
   `Tenancy(sessions=issuer)` its sessions in that tenant are signed out at once
-  (`TokenIssuer.revoke_subject(subject, tenant=)`); a session switches tenant with
-  `issuer.refresh(token, tenant=...)`, checked against `TokenIssuer(memberships=...)`.
+  (`TokenIssuer.revoke_subject(subject, tenant=)`); and a person moves their
+  own session with `self.tenancy.switch_session(tenant)` or `SwitchTenant` — from the next call on,
+  with the token the client already has, whatever the client (`TokenIssuer.switch_tenant`; a
+  client that knows the tenants may use `issuer.refresh(token, tenant=...)`). Declare the use case
+  that answers `SwitchTenant` `@tenancy.without_tenant(reason=...)`, or a caller whose tenant was
+  suspended cannot choose another.
+- **A tenant is whatever has its own data and credential**: two systems of one company, each with
+  its key, are two tenants (`placement`, `settings`, `parent` = the company).
 - **The nearest declaration wins; no declaration inherits.** A nested use case runs isolated
   inside an isolated one; alone, it gets the bus's `when_undeclared`. One `Tenancy` per bounded
   context or one shared — both hold: a use case of another context, called inside an isolation,

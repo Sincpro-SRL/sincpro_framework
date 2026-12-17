@@ -265,7 +265,7 @@ def test_a_token_whose_session_kept_nothing_is_refused():
 
 
 class KeepsOnlyTheCredential(TokenIssuer):
-    def kept_claims(self, identity):
+    def session_attributes_for(self, identity):
         return {"credential": identity.claims["credential"]}
 
 

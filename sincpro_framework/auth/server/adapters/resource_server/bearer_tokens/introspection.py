@@ -157,7 +157,7 @@ class IntrospectionProvider(AuthProvider):
             and self.clock() - response["checked_at"]
             > self.inactive_cache_ttl.total_seconds()
         ):
-            self.cache.forget(key, self._codec)
+            self.cache.invalidate(key, self._codec)
             response = self.cache.get_or_compute(
                 key, lambda: self._introspect(token), self._policy, self._codec
             )

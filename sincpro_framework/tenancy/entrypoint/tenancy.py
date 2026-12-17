@@ -11,7 +11,8 @@ block, `self.tenancy` reaches it from a handler — the same use case behind eac
 | isolation | `@tenancy.isolated`, `@tenancy.isolated(when_missing=...)` | `with self.tenancy.isolated():`, `self.tenancy.repository(repo)`, `self.tenancy.criteria(X, c)` |
 | a tenant required | `@tenancy.required` | `with self.tenancy.required():` |
 | crossing tenants | `@tenancy.without_tenant(reason=...)` | `with self.tenancy.without_tenant(reason=...):` |
-| switching tenant | — | `with self.tenancy.with_tenant(t):`, `with_tenant(dto.company, validated=True)`, `with_tenants([...])` |
+| switching tenant, for a block | — | `with self.tenancy.with_tenant(t):`, `with_tenant(dto.company, validated=True)`, `with_tenants([...])` |
+| switching the caller's session | the built-in `SwitchTenant` | `self.tenancy.switch_session(t)` |
 | every tenant | `@tenancy.each_tenant` | `self.tenancy.each(run)` |
 | who may | — | `self.tenancy.allows(t)`, `.allowed`, `.active`, `.selected`, `.tenant()` |
 | a tenant's lifecycle, told | the built-in `PutTenant` | `self.tenancy.put_tenant(tenant)` |
@@ -53,6 +54,7 @@ from sincpro_framework.tenancy.services import (
     fan_out,
     isolation,
     lifecycle,
+    session_switch,
     support_access,
     switching,
     tenant_settings,
@@ -129,7 +131,8 @@ class Tenancy:
     Tenancy(catalog=..., hierarchy=True)            a company's branches selected with it
     Tenancy(catalog=..., publisher=Publisher(queue))   a tenant's changes and support access told
     Tenancy(memberships=..., support=SupportAccesses(store))   support let in for a reason, a while
-    Tenancy(memberships=..., sessions=issuer)       a member who leaves is signed out of it
+    Tenancy(memberships=..., sessions=issuer)       a member who leaves is signed out of it, and
+                                                    moves its session to another of its own
     """
 
     def __init__(
@@ -151,8 +154,8 @@ class Tenancy:
         for what is declared without saying; `publisher` where what happened to a tenant is
         told — added, its status changed, entered by someone of no membership there; `support`
         the support accesses that let a caller into a tenant for a reason, until each ends;
-        `sessions` where a member who leaves a tenant is signed out of it — auth's
-        `TokenIssuer`."""
+        `sessions` where a member who leaves a tenant is signed out of it, and where its session
+        is moved to another — auth's `TokenIssuer`."""
         self.resolution = Resolution(
             memberships, catalog, cross_tenant, identifiers, hierarchy, publisher, support
         )
@@ -303,6 +306,16 @@ class Tenancy:
                 "a member leaves the memberships — Tenancy(memberships=...)"
             )
         lifecycle.left(memberships, self.sessions, subject, tenant)
+
+    def switch_session(self, tenant: str) -> str | None:
+        """The caller's session moved to `tenant`, another of its own, from its next call on —
+        with the same credential, whatever client it is; the call in play ends where it began.
+        Answers the tenant it worked in. `TenantNotAllowed` for a tenant the caller may not work
+        in, one that is not served, or a credential with no session.
+
+            self.tenancy.switch_session("globex")   ->  "acme"
+        """
+        return session_switch.switched(self.resolution, self.sessions, tenant)
 
     def open_support_access(
         self, tenant: str, reason: str, lasting: timedelta = timedelta(minutes=30)

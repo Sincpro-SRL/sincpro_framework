@@ -60,20 +60,25 @@ class KeyValueStoreMixin:
             )
         return resolved
 
-    def update(
+    def read_modify_write(
         self,
         key: str,
-        change: Callable[[bytes | None], tuple[bytes, timedelta | None]],
-    ) -> None:
+        change: Callable[[bytes | None], tuple[bytes, timedelta | None] | None],
+    ) -> bool:
         """`change` applied to the value under `key` — `None` when there is none — and written
-        with the expiry it answers, by compare-and-set: retried when another writer won,
-        `ServiceUnavailableError` (503, try again) past `MAX_COMPARE_AND_SET_ATTEMPTS`."""
+        with the expiry it answers, only if nobody wrote it meanwhile: asked again over what
+        another writer left, `ServiceUnavailableError` (503, try again) past
+        `MAX_COMPARE_AND_SET_ATTEMPTS`. A change that answers `None` writes nothing: `False`.
+        """
         store = self.store()
         for _ in range(MAX_COMPARE_AND_SET_ATTEMPTS):
             current = store.get(key)
-            value, ttl = change(current)
+            changed = change(current)
+            if changed is None:
+                return False
+            value, ttl = changed
             if current is None and store.add(key, value, ttl):
-                return
+                return True
             if current is not None and store.replace(key, current, value, ttl):
-                return
+                return True
         raise ServiceUnavailableError(f"{key} is contended by other writers: try again")

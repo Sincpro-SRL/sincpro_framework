@@ -112,6 +112,43 @@ named in the context is. A host the catalog does not hold (`www`) names none, an
 identifier is asked; a header naming one it does not hold is refused — a typo never lands in
 another tenant. An identifier of the project's own says which it is with `ignores_unknown`.
 
+## Switching tenant
+
+| What changes | How | Until |
+|---|---|---|
+| a block of code | `with self.tenancy.with_tenant(t):` | the block ends |
+| one call, named by the caller | `tenant_id` in its context, a header, or `with_tenant(dto.company, validated=True)` | the call ends |
+| the caller's session | `self.tenancy.switch_session(t)`, or the built-in `SwitchTenant` | it is switched again |
+
+The session is the one to switch when the choice must outlive the call and the client cannot be
+asked to send it. `Tenancy(sessions=issuer)` is what moves it:
+
+```python
+tenancy = Tenancy(memberships=memberships, catalog=catalog, sessions=issuer)
+
+@accounts.feature([GetTenantContext, SwitchTenant])
+@tenancy.without_tenant(reason="a person choosing the company to work in")
+@auth.authenticated
+class MyTenants(TenantUseCases): ...
+
+accounts(GetTenantContext())                 # active, and allowed: what to choose from
+accounts(SwitchTenant(tenant="globex"))      # from the next call on, with the same token
+```
+
+`without_tenant` lets a caller whose company was suspended choose another; any other use case
+refuses them. The call that switches ends in the tenant it began.
+
+**A tenant is whatever has its own data and credential.** When a person holds two systems of one
+company, each with its own address and key, each system is a tenant: its address in `placement`,
+its options in `settings`, its company as `parent`. `per_tenant` then answers the client of the
+active one, and a credential rotated in the catalog is used from the next call:
+
+```python
+accounts.add_dependency("odoo", tenancy.per_tenant(odoo_of).routed())    # self.odoo
+```
+
+[What a session holds, and the tenant it works in](accounts.md#what-a-session-holds-and-the-tenant-it-works-in)
+
 ## Testing
 
 ```python

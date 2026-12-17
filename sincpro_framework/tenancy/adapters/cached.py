@@ -55,12 +55,12 @@ class CachedMemberships(Memberships):
     def join(self, subject: str, tenant: str, role: str | None = None) -> None:
         """Joined through the port; what the subject belongs to forgotten at once."""
         self.memberships.join(subject, tenant, role)
-        self.cache.forget(("tenancy.memberships", subject), self.codec)
+        self.cache.invalidate(("tenancy.memberships", subject), self.codec)
 
     def leave(self, subject: str, tenant: str) -> None:
         """Left through the port; what the subject belongs to forgotten at once."""
         self.memberships.leave(subject, tenant)
-        self.cache.forget(("tenancy.memberships", subject), self.codec)
+        self.cache.invalidate(("tenancy.memberships", subject), self.codec)
 
 
 class CachedTenantCatalog(TenantCatalog):
@@ -129,14 +129,14 @@ class CachedTenantCatalog(TenantCatalog):
         """
         held = self.catalog.get(tenant.id)
         self.catalog.put(tenant)
-        self.cache.forget(("tenancy.tenant", tenant.id), self.tenant_codec)
+        self.cache.invalidate(("tenancy.tenant", tenant.id), self.tenant_codec)
         for status in {tenant.status, *([held.status] if held is not None else [])}:
-            self.cache.forget(("tenancy.ids", status.value), self.ids_codec)
+            self.cache.invalidate(("tenancy.ids", status.value), self.ids_codec)
         walked: set[str] = set()
         for above in {tenant.parent, None if held is None else held.parent} - {None}:
-            self.cache.forget(("tenancy.children", above), self.ids_codec)
+            self.cache.invalidate(("tenancy.children", above), self.ids_codec)
             while above is not None and above not in walked:
                 walked.add(above)
-                self.cache.forget(("tenancy.descendants", above), self.tenants_codec)
+                self.cache.invalidate(("tenancy.descendants", above), self.tenants_codec)
                 found = self.catalog.get(above)
                 above = None if found is None else found.parent

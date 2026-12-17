@@ -31,7 +31,7 @@ The pieces, each usable alone:
 | `TenantUseCases` and its DTOs | the built-in use cases: the caller's tenant context, the catalog, the memberships |
 | `TenantAdded`, `TenantStatusChanged`, `TenantEnteredAcross` | what tenancy tells `Tenancy(publisher=...)`: a tenant's lifecycle, support let in by `cross_tenant` or a support access |
 | `SupportAccess`, `SupportAccesses` | someone of the platform let into a customer's tenant for a reason, until it ends — and where they are held; `SupportAccessOpened`, `SupportAccessClosed` told |
-| `TenantSessions` | where a member who leaves a tenant is signed out of it — auth's `TokenIssuer` |
+| `TenantSessions` | where a member who leaves a tenant is signed out of it, and its session is moved to another — auth's `TokenIssuer` |
 
 A project with a multi-tenancy of its own uses none of it: the execution context carries
 `tenant_id` and `tenant_ids` all the same, and data filters take any rule.
@@ -93,6 +93,8 @@ from sincpro_framework.tenancy.entrypoint.use_cases import (
     ResponseTenantContext,
     ResponseTenantMembers,
     ResponseTenants,
+    ResponseTenantSwitched,
+    SwitchTenant,
     TenantUseCases,
 )
 from sincpro_framework.tenancy.services.discrimination import (
@@ -127,6 +129,8 @@ __all__ = [
     "ResponseTenantContext",
     "ResponseTenantMembers",
     "ResponseTenants",
+    "ResponseTenantSwitched",
+    "SwitchTenant",
     "TenantUseCases",
     "IdentityMemberships",
     "InMemoryMemberships",
