@@ -529,6 +529,40 @@ class TokenIssuer:
                 subject, f"a member of {tenant}", f"{subject} is no member of {tenant}"
             )
 
+    def _require_session_attributes(self, what: str) -> SessionAttributes:
+        """The session attributes given — `ProgrammingError` without them: `what` is written
+        there."""
+        if self.session_attributes is None:
+            raise exceptions.ProgrammingError(
+                f"{what} needs session_attributes= — what a session holds on the server: "
+                "TokenIssuer(..., session_attributes=KeyValueSessionAttributes())"
+            )
+        return self.session_attributes
+
+    def _store_active_tenant(self, session: str, tenant: str, lives: timedelta) -> bool:
+        """`tenant` stored as the one `session` works in, its other attributes as they are —
+        `False` when the session ended."""
+        attributes = self._require_session_attributes("moving a session to another tenant")
+        return (
+            attributes.update(session, lambda held: {**held, ACTIVE_TENANT: tenant}, lives)
+            is not None
+        )
+
+    def _announce_switch(
+        self, record: RefreshRecord, previous: str | None, tenant: str
+    ) -> None:
+        """`TenantSwitched` told: the session of `record`, from `previous` to `tenant`."""
+        publish_event(
+            self.publisher,
+            TenantSwitched(
+                entity_type=SUBJECT,
+                entity_id=record.subject,
+                session=record.session,
+                previous=previous,
+                tenant=tenant,
+            ),
+        )
+
     def refresh(
         self,
         refresh_token: str,
@@ -638,39 +672,23 @@ class TokenIssuer:
             scope=granted,
         )
 
-    def _store_active_tenant(self, session: str, tenant: str, lives: timedelta) -> bool:
-        """`tenant` stored as the one `session` works in, its other attributes as they are —
-        `False` when the session ended."""
-        attributes = self._require_session_attributes("moving a session to another tenant")
-        return (
-            attributes.update(session, lambda held: {**held, ACTIVE_TENANT: tenant}, lives)
-            is not None
-        )
-
-    def _announce_switch(
-        self, record: RefreshRecord, previous: str | None, tenant: str
-    ) -> None:
-        """`TenantSwitched` told: the session of `record`, from `previous` to `tenant`."""
-        publish_event(
-            self.publisher,
-            TenantSwitched(
-                entity_type=SUBJECT,
-                entity_id=record.subject,
-                session=record.session,
-                previous=previous,
-                tenant=tenant,
+    def sessions_of(self, subject: str) -> list[RefreshRecord]:
+        """The sessions `subject` is signed in on — one each, its newest token; none it signed
+        out of, nor any begun before it signed out everywhere — oldest first."""
+        if self.refresh_tokens is None:
+            return []
+        revocations = self._require_revocations()
+        return sorted(
+            (
+                one
+                for one in self._newest_sessions(subject).values()
+                if revocations.state(subject, session=one.session).revocation_reason(
+                    one.authenticated_at
+                )
+                is None
             ),
+            key=lambda one: one.authenticated_at,
         )
-
-    def _require_session_attributes(self, what: str) -> SessionAttributes:
-        """The session attributes given — `ProgrammingError` without them: `what` is written
-        there."""
-        if self.session_attributes is None:
-            raise exceptions.ProgrammingError(
-                f"{what} needs session_attributes= — what a session holds on the server: "
-                "TokenIssuer(..., session_attributes=KeyValueSessionAttributes())"
-            )
-        return self.session_attributes
 
     def _live_session(self, session: str, subject: str) -> RefreshRecord:
         """The live session `session` of `subject` — `Unauthenticated` when it is none of
@@ -762,24 +780,6 @@ class TokenIssuer:
         session = parsed.claims.get("sid")
         if isinstance(session, str):
             self.revoke_session(session, str(parsed.claims.get("sub", "")))
-
-    def sessions_of(self, subject: str) -> list[RefreshRecord]:
-        """The sessions `subject` is signed in on — one each, its newest token; none it signed
-        out of, nor any begun before it signed out everywhere — oldest first."""
-        if self.refresh_tokens is None:
-            return []
-        revocations = self._require_revocations()
-        return sorted(
-            (
-                one
-                for one in self._newest_sessions(subject).values()
-                if revocations.state(subject, session=one.session).revocation_reason(
-                    one.authenticated_at
-                )
-                is None
-            ),
-            key=lambda one: one.authenticated_at,
-        )
 
     def revoke_subject(self, subject: str, tenant: str | None = None) -> None:
         """ "Sign out everywhere": every token of `subject` issued until now is refused — a
