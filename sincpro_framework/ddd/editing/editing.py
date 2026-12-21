@@ -198,8 +198,9 @@ def form_values(
                            "lines": [{"id": "l1", "version": 1, "qty": 2}]})
             ->  {"discount": "5", "lines": [{"id": "l1", "qty": 2}]}
 
-    1. What to leave out: every field the framework writes — at a nested level, all but the
-       record's own identity.
+    1. What to leave out: every field the framework writes and every computed one — derived
+       from the others, never a form's to write —; at a nested level, all but the record's own
+       identity.
     2. Each value, in order, its field's optional stripped:
        2.1 a field left out is skipped;
        2.2 a list of records — or the collection a reading answered, `{items, …}`, as its
@@ -209,9 +210,10 @@ def form_values(
        2.4 anything else left as it is.
     Final: the values a form edits, ready for `apply_values`.
     """
-    annotations = model_of(kind).annotations
+    model = model_of(kind)
+    annotations = model.annotations
     own_identity = _identity_of(kind) if nested else ""
-    left_out = model_of(kind).framework_fields - {own_identity}
+    left_out = (model.framework_fields | set(model.computed)) - {own_identity}
     written: dict[str, Any] = {}
     for name, value in values.items():
         if name in left_out:
