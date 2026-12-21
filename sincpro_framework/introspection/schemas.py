@@ -15,10 +15,25 @@ from functools import lru_cache
 from typing import Any
 
 from pydantic import BaseModel, TypeAdapter
-from pydantic.json_schema import DEFAULT_REF_TEMPLATE
+from pydantic.json_schema import DEFAULT_REF_TEMPLATE, GenerateJsonSchema
+from pydantic_core import core_schema
 
 from sincpro_framework.ddd.metamodel import contract_of
 from sincpro_framework.ddd.metamodel.services.contract import entities_in
+
+
+class ContractSchema(GenerateJsonSchema):
+    """What pydantic generates, and a decimal said to be one: its text carries
+    `"format": "decimal"`, as an entity's contract writes it. Without it a decimal reads like any
+    `float | str`, and a client cannot know that `"0.10"` is an amount."""
+
+    def decimal_schema(self, schema: core_schema.DecimalSchema) -> dict[str, Any]:
+        """The number-or-text pydantic writes, its text of `format: decimal`."""
+        written = super().decimal_schema(schema)
+        for one in written.get("anyOf", [written]):
+            if one.get("type") == "string":
+                one["format"] = "decimal"
+        return written
 
 
 @lru_cache(maxsize=None)
@@ -41,7 +56,8 @@ it was generated from."""
 def schema_of(annotation: Any, ref_template: str = DEFAULT_REF_TEMPLATE) -> dict[str, Any]:
     """The JSON Schema pydantic generates for `annotation` — generated once, a copy answered.
 
-        schema_of(CommandIssueInvoice)        ->  CommandIssueInvoice.model_json_schema()
+        schema_of(CommandIssueInvoice)        ->  CommandIssueInvoice.model_json_schema(), its
+                                                  decimals of `format: decimal`
         schema_of(list[Invoice])              ->  adapter(list[Invoice]).json_schema()
         schema_of(CommandIssueInvoice, "#/components/schemas/{model}")   its refs written so
 
@@ -68,7 +84,7 @@ def schema_of(annotation: Any, ref_template: str = DEFAULT_REF_TEMPLATE) -> dict
     if held is None or held[0] is not source:
         held = _generated[(annotation, ref_template)] = (
             source,
-            generate(ref_template=ref_template),
+            generate(ref_template=ref_template, schema_generator=ContractSchema),
         )
     return copy.deepcopy(held[1])
 

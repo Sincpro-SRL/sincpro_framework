@@ -62,6 +62,7 @@ flowchart LR
     Rpc --> Export
     Export --> Doc["billing.contract.json<br/>operations · models · bindings"]
     Doc --> TS["TypeScript client"]
+    Doc --> Python["Python client"]
     Doc --> Mobile["mobile app"]
 ```
 
@@ -149,7 +150,8 @@ meaning changes. For broker delivery, the occurrence id stays the same across at
 ## What it does not do
 
 - It does not compare versions or refuse an older client; only a DTO that does not fit fails.
-- It does not generate the client code; the TypeScript package and other generators read the file.
+- The export writes no client. The [Python client](python-client.md) and the TypeScript package are
+  generated from the file.
 - It does not publish operations the gateways do not expose, nor `@internal` ones.
 - Entity tags group operations by entity for a client's cache; they do not say every entity an
   operation writes.

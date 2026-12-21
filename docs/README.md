@@ -248,6 +248,7 @@ implementations selected at composition time.
 | [Cron](entrypoints/cron.md) | How does a schedule invoke an operation, and which replica runs a tick? |
 | [Workers](entrypoints/workers.md) | How are long-lived loops started and stopped? |
 | [Public catalogs and generated clients](entrypoints/contracts.md) | What contract does a deployment publish, and how is a client generated from it? |
+| [A Python client of a service](entrypoints/python-client.md) | How does a test, a script or another service call an API with typed Commands? |
 | [Live changes](entrypoints/changes.md) | How does a client learn that a view it read is stale? |
 | [Remote bounded contexts](entrypoints/remote-contexts.md) | How does a context run on another host with the same call? |
 | [Liveness and readiness](entrypoints/readiness.md) | Should the orchestrator restart the process or withdraw traffic? |
