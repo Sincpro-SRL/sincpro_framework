@@ -19,7 +19,11 @@ instead.
 
 Each channel is subscribed with `options` as FastStream takes them. Redis pub/sub and Kafka
 without a group hand every listener every message; on a RabbitMQ or SQS queue the listener
-competes with the service for each one, so give it a queue of its own bound to the exchange.
+competes with the service for each one, so give it a queue of its own, bound to the exchange
+the service publishes on:
+
+    own_queue = RabbitQueue("tests", routing_key="payments.PaymentApproved")
+    BrokerListener(RabbitBroker(url), [own_queue], {"exchange": "payments"})
 """
 
 import json
@@ -41,11 +45,12 @@ class BrokerListener:
     def __init__(
         self,
         broker: Any,
-        channels: Sequence[str],
+        channels: Sequence[Any],
         options: Mapping[str, Any] | None = None,
     ) -> None:
         """Subscribes to each channel on `broker` — before the broker starts, since a
-        broker serves the subscribers it has when it connects."""
+        broker serves the subscribers it has when it connects. A channel is its name, or what
+        FastStream takes for one: a `RabbitQueue`, a `StreamSub`."""
         self.broker = broker
         self.channels = list(channels)
         self.options = dict(options or {})
@@ -64,15 +69,17 @@ class BrokerListener:
             self._heard.append(HeardMessage(channel, Envelope.of(headers), body))
             self._arrived.notify_all()
 
-    def _subscribe(self, channel: str) -> None:
-        """One subscriber on `channel` that keeps every message as it came."""
+    def _subscribe(self, channel: Any) -> None:
+        """One subscriber on `channel` that keeps every message as it came, under the channel's
+        name."""
         from faststream import Context, StreamMessage  # pyright: ignore[reportMissingImports]
 
         listener = self
+        name = str(getattr(channel, "name", channel))
 
         @self.broker.subscriber(channel, **self.options)
         async def heard(message: StreamMessage = Context("message")) -> None:  # type: ignore[type-arg]
-            listener._keep(channel, message.headers, message.body)
+            listener._keep(name, message.headers, message.body)
 
     def heard(self, correlation_id: str | None = None) -> list[HeardMessage]:
         """What arrived so far, in order — under `correlation_id` only, when one is named."""

@@ -13,7 +13,7 @@ environment, an AI agent, and a test that drives a system of several services fr
 | A clean real database in every test | `TestDatabase`: the schema once; emptied or rolled back after each test |
 | What each use case did | `FlowRecorder` / `testing.flow`: a `FlowRecord` of `FlowStep`s |
 | Rules that must always hold | Invariants, checked after every test |
-| What a component holds | `bus.deps.<name>` for a dependency, `bus.store(StoreSection.X).contents()` for a store |
+| What a component holds | `bus.deps.<name>` for a dependency, `TestStore(bus.store(StoreSection.X)).contents()` for a store |
 | Regression | `flow.for_snapshot()` with a snapshot tool (syrupy) |
 | All of it from a browser, a QA run or an agent | `testing_routes(environment)`, `RemoteTestEnvironment(base_url)` |
 | N services, their databases, stores and broker, from outside them | `TestSystem.from_environment()`, `BrokerListener` |
@@ -37,8 +37,9 @@ mounts the testing routes:
 | `qa` | An environment kept for testing |
 | `staging` | The last stop before production, with data nobody depends on |
 
-`TestEnvironment.prepare()`, `testing_routes(...)` and `TestSystem.from_environment()` refuse,
-naming the variable, when it is not set or names anything else. No value names production, so a
+Everything that empties — `TestEnvironment`, `TestDatabase.empty()`, `TestStore.empty()`,
+`TestSystem.reset()` — and `testing_routes(...)` refuse, naming the variable, when it is not set
+or names anything else. No value names production, so a
 production deployment never mounts routes that reset it, even when a manifest is copied from QA
 by mistake. A project sets it where its tests start — its `Makefile`, its CI, or its conftest
 for a developer's machine:
@@ -113,7 +114,11 @@ What each test gets:
 
 1. **A clean database and clean stores.** Every test starts empty; the schema was built once for
    the session. Every store of every bus — drafts, interactions, sessions, cache, idempotency,
-   circuits — is emptied after it too, so no state of one test reaches the next.
+   circuits — is emptied after it too, and so is what this process holds in memory: every
+   `Cache` and every `InMemoryKeyValue`, whoever built them. A shared store no bus stands on —
+   the Redis a `Cache` of the project was built with — is named once,
+   `TestEnvironment(stores=[redis_store])`. One whose engine cannot list its keys (Memcached,
+   DynamoDB) is left as it is, and the log says so.
 2. **The seeds of its marker.** `@pytest.mark.seed("a", "b")` runs them in order before the test;
    what they created is `testing.created`. `testing.seed("c")` runs one more inside the test.
 3. **The flow.** `testing.flow` is every use case the test set going, seeds included, in the
@@ -152,7 +157,7 @@ def test_saving_writes_the_record_drops_the_draft_and_runs_one_update(testing, m
         members(CommandEditMember(id="M-1", action=EditAction.SAVE, version=…, origin_version=…))
 
     saving = testing.flow.of(CommandEditMember)[-1]
-    drafts = members.store(StoreSection.DRAFTS).contents()
+    drafts = TestStore(members.store(StoreSection.DRAFTS)).contents()
     assert [key for key in drafts if key.startswith(ContextKey.ENTITY_DRAFT_CONTEXT)] == []
     assert members.deps.repository.get(Member, "M-1").phone == "71111111"
     assert [one.sql for one in saving.statements if one.sql.startswith("UPDATE")] == [
@@ -167,13 +172,14 @@ def test_saving_writes_the_record_drops_the_draft_and_runs_one_update(testing, m
 | The SQL each use case ran | `step.statements`: `FlowStatement(sql, rows, milliseconds)`, parameters apart |
 | What each use case logged | `step.logs`: `FlowLog(level, event, fields)` |
 | Who ran it, as access resolved them | `step.context` |
-| Drafts, interactions, sessions, cache, idempotency, circuits | `bus.store(StoreSection.X).contents()` |
+| Drafts, interactions, sessions, cache, idempotency, circuits | `TestStore(bus.store(StoreSection.X)).contents()` |
 | The events a database stored for a flow | `TestSystem(...).stored_events(correlation_id)` |
 
 `contents()` answers every key a store holds, read back as JSON, under the same keys on every
 engine: a context by its name, an entry — a draft, an interaction — by its key
 (`ContextKey.ENTITY_DRAFT_CONTEXT…`, `ContextKey.INTERACTION_CONTEXT…`), and every other
-section as it is written. `empty()` deletes them. Both stand on `KeyValueStore.keys(prefix)`,
+section as it is written. `empty()` deletes them. Neither exists on the store itself: a use case
+that holds one finds no method that empties it. Both stand on `KeyValueStore.keys(prefix)`,
 which the in-memory, Redis/Valkey and database stores answer; Memcached and DynamoDB cannot list
 their keys and say so.
 
@@ -350,10 +356,11 @@ app.include_router(testing_routes(environment))
 | — | `service.exposure()`: all of it, by name, with each probe's docstring |
 
 Nothing else is reachable: a record, store or probe the service did not name answers 404, naming
-what it does expose. A test, a person or an AI agent reads `service.exposure()` and knows
-exactly what each service offers. A watched dependency is the same instance put back under its
-name by a recorder of its calls (`add_dependency(..., replaces=)`); the features call it as
-before. A feature that checks it with `isinstance` sees the recorder.
+what it does expose; one that fails inside the service answers 500 with its error. A test, a
+person or an AI agent reads `service.exposure()` and knows exactly what each service offers. A watched dependency is the same instance put back under its
+name by a recorder of its calls (`add_dependency(..., replaces=)`); to the
+features it is the dependency: its attributes, `isinstance`, `with`, `[]` answer as before. An
+argument that cannot be written as JSON is recorded by its type; it never breaks the call.
 
 ## A system of services, from outside
 
@@ -399,7 +406,7 @@ queue.stop()
 |---|---|
 | `system.services[name]` | A `RemoteTestEnvironment` on that service's testing routes: reset, seeds, flows, invariants, stores |
 | `system.databases[name]` | The framework's `Database` at that URL: `engine` for any query |
-| `system.stores[name]` | A `KeyValueContexts` on the framework's `RedisKeyValue`: `contents()`, `empty()` |
+| `system.stores[name]` | A `TestStore` of a `KeyValueContexts` on the framework's `RedisKeyValue`: `contents()`, `empty()`, `store` |
 | `system.listeners[name]` | A `BrokerListener`, added in code: it needs channels |
 | `system.flow(correlation_id)` | Every service's steps under it, one `FlowRecord`, in the order they started |
 | `system.stored_events(correlation_id)` | Every event every database stored under it — each event table found by its columns |
@@ -415,7 +422,13 @@ before the framework's `FastStreamQueue` starts it. `wait_for(name, correlation_
 returns the message the moment it arrives — a condition the subscriber wakes, not a loop that
 asks again — or raises `TimeoutError` naming what was heard instead. Redis pub/sub and Kafka
 without a group hand every listener every message; on a RabbitMQ or SQS queue the listener
-competes with the service, so give it a queue of its own bound to the exchange.
+competes with the service, so give it a queue of its own, bound to the exchange the service
+publishes on:
+
+```python
+own_queue = RabbitQueue("tests", routing_key="payments.PaymentApproved")
+BrokerListener(RabbitBroker(url), [own_queue], {"exchange": "payments"})
+```
 
 ## Extend it
 

@@ -32,14 +32,17 @@ knows exactly what each service offers (`GET /testing/exposure`), and the produc
 never imports the testing entrypoint, has none of it.
 
 A watched dependency is the same instance, put back under its name wrapped by a recorder of its
-calls (`add_dependency(..., replaces=)`): the features keep calling it as before. A feature that
-checks it with `isinstance` sees the wrapper.
+calls (`add_dependency(..., replaces=)`): the features keep using it as before.
 """
 
 import dataclasses
 import functools
+import math
 from collections.abc import Callable, Mapping, Sequence
+from datetime import date, time
+from enum import Enum
 from typing import TYPE_CHECKING, Any
+from weakref import WeakSet
 
 from sincpro_framework.context import StoreSection
 from sincpro_framework.testing import exceptions
@@ -49,45 +52,127 @@ if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
 
 
-def json_values(value: Any) -> Any:
+def json_values(value: Any, inside: tuple[int, ...] = ()) -> Any:
     """`value` as JSON values: a model by its dump, a dataclass field by field, a collection
-    element by element; anything else as its text."""
-    if value is None or isinstance(value, (str, int, float, bool)):
+    element by element; a moment in ISO 8601, bytes as text; anything else as its text. It
+    never fails and never reads the database: a value that cannot be written answers its type,
+    one that contains itself says so, and a relation SQLAlchemy has not loaded is left out.
+    `inside` are the values this one is written within."""
+    if isinstance(value, Enum):
+        return json_values(value.value, inside)
+    if value is None or isinstance(value, (str, bool, int)):
         return value
-    if hasattr(value, "model_dump"):
-        return value.model_dump(mode="json")
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {
-            one.name: json_values(getattr(value, one.name))
-            for one in dataclasses.fields(value)
-        }
-    if isinstance(value, Mapping):
-        return {str(key): json_values(one) for key, one in value.items()}
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return [json_values(one) for one in value]
-    return str(value)
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("utf-8", "backslashreplace")
+    if isinstance(value, (date, time)):
+        return value.isoformat()
+    if id(value) in inside:
+        return f"<{type(value).__name__} that contains itself>"
+    within = (*inside, id(value))
+    try:
+        if hasattr(value, "model_dump"):
+            return json_values(value.model_dump(mode="json"), within)
+        if dataclasses.is_dataclass(value) and not isinstance(value, type):
+            state = getattr(value, "_sa_instance_state", None)
+            unloaded = state.unloaded if state is not None else ()
+            return {
+                one.name: json_values(getattr(value, one.name), within)
+                for one in dataclasses.fields(value)
+                if one.name not in unloaded
+            }
+        if isinstance(value, Mapping):
+            return {str(key): json_values(one, within) for key, one in value.items()}
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return [json_values(one, within) for one in value]
+        return str(value)
+    except Exception:
+        return f"<{type(value).__name__}>"
+
+
+_NOT_FORWARDED = frozenset(
+    {
+        "__new__",
+        "__init__",
+        "__del__",
+        "__call__",
+        "__class__",
+        "__init_subclass__",
+        "__getattribute__",
+        "__getattr__",
+        "__setattr__",
+        "__delattr__",
+        "__reduce__",
+        "__reduce_ex__",
+        "__getstate__",
+        "__setstate__",
+        "__subclasshook__",
+        "__class_getitem__",
+        "__annotate__",
+        "__annotate_func__",
+    }
+)
+"""What Python asks of a class to build, copy or read its objects — the recorder's own."""
+
+
+def _forwarded(method: str) -> Callable[..., Any]:
+    """The special method `method`, asked of the dependency."""
+
+    def asked(self: "WatchedDependency", *args: Any, **kwargs: Any) -> Any:
+        return self._itself(getattr(self._dependency, method)(*args, **kwargs))
+
+    return asked
 
 
 class WatchedDependency:
-    """A dependency whose every call is recorded on the step that made it — itself to every
-    other use."""
+    """A dependency whose every call is recorded on the step that made it — the dependency
+    itself to every other use: its attributes are read and set on it, `isinstance` answers for
+    it, and `with`, `[]`, `len`, a loop work when they work on it."""
 
-    def __init__(self, dependency: Any, name: str, recorder: "FlowRecorder") -> None:
-        self._dependency = dependency
-        self._name = name
-        self._recorder = recorder
+    def __new__(cls, dependency: Any, name: str) -> "WatchedDependency":
+        """A subclass with the special methods of `dependency`'s type: Python looks those up on
+        the type, never through `__getattr__`."""
+        kind = type(dependency)
+        special = {
+            method: _forwarded(method)
+            for method in dir(kind)
+            if method.startswith("__")
+            and method not in _NOT_FORWARDED
+            and callable(getattr(kind, method))
+            and getattr(kind, method) is not getattr(object, method, None)
+        }
+        return object.__new__(type(cls.__name__, (cls,), special))
+
+    def __init__(self, dependency: Any, name: str) -> None:
+        for attribute, value in (
+            ("_dependency", dependency),
+            ("_name", name),
+            ("_recorders", WeakSet()),
+        ):
+            object.__setattr__(self, attribute, value)
+
+    @property
+    def __class__(self) -> type:  # type: ignore[override]
+        return type(self._dependency)
+
+    def _itself(self, answered: Any) -> Any:
+        """`answered`, or this recorder when the dependency answered itself — `with gateway as
+        opened`, a method that is chained — so what follows is recorded too."""
+        return self if answered is self._dependency else answered
 
     def _recorded(self, method: str, function: Callable[..., Any]) -> Callable[..., Any]:
         """`function`, recording each call as `method` before it runs."""
 
-        @functools.wraps(function)
+        @functools.wraps(function, updated=())
         def called(*args: Any, **kwargs: Any) -> Any:
             arguments = {
                 **({"args": json_values(args)} if args else {}),
                 **json_values(kwargs),
             }
-            self._recorder.called(self._name, method, arguments)
-            return function(*args, **kwargs)
+            for recorder in list(self._recorders):
+                recorder.called(self._name, method, arguments)
+            return self._itself(function(*args, **kwargs))
 
         return called
 
@@ -96,6 +181,12 @@ class WatchedDependency:
         if callable(found) and not attribute.startswith("_"):
             return self._recorded(attribute, found)
         return found
+
+    def __setattr__(self, attribute: str, value: Any) -> None:
+        setattr(self._dependency, attribute, value)
+
+    def __delattr__(self, attribute: str) -> None:
+        delattr(self._dependency, attribute)
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         return self._recorded("call", self._dependency)(*args, **kwargs)
@@ -135,7 +226,8 @@ class TestExposure:
 
     def instrument(self, recorder: "FlowRecorder") -> None:
         """Each watched dependency put back under its name, recording its calls on `recorder`
-        — once; refused, naming what the bus has, for a name it does not."""
+        — and on those of every other environment that watches it; refused, naming what the bus
+        has, for a name it does not."""
         for name in self.watched:
             registered = self.bus.dynamic_dep_registry.get(name)
             if registered is None:
@@ -143,17 +235,17 @@ class TestExposure:
                     f"{self.bus.name} has no dependency {name!r} to watch: it has "
                     f"{', '.join(sorted(self.bus.dynamic_dep_registry)) or 'none'}"
                 )
-            if isinstance(registered, WatchedDependency):
-                continue
-            self.bus.add_dependency(
-                name, WatchedDependency(registered, name, recorder), replaces=registered
-            )
+            if not isinstance(registered, WatchedDependency):
+                watched = WatchedDependency(registered, name)
+                self.bus.add_dependency(name, watched, replaces=registered)
+                registered = watched
+            registered._recorders.add(recorder)
 
     def record(self, entity: str, identity: str) -> Any:
         """The record `entity` `identity` as the bus's repository reads it — `None` when there
         is none; refused, naming what is readable, for an entity not exposed."""
         if entity not in self.readable:
-            raise exceptions.ProgrammingError(
+            raise exceptions.NotExposed(
                 f"{self.bus.name} does not expose {entity} to its tests: it exposes "
                 f"{', '.join(sorted(self.readable)) or 'no record'} "
                 "(TestExposure.records)"

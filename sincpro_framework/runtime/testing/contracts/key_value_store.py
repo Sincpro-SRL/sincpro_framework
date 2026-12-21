@@ -38,9 +38,10 @@ class KeyValueStoreContract:
         self,
     ) -> None:
         """`keys(prefix)` answers the keys that start with `prefix` — a `%`, `_`, `*` or `?` in
-        it taken as itself —, `keys()` every key; an engine that cannot list says so."""
+        it taken as itself, its case as written —, `keys()` every key; an engine that cannot list says so.
+        """
         store = self.make_store()
-        for key in ("cache:a", "cache:b", "drafts:a", "odd:x_y%*", "odd:xzy"):
+        for key in ("cache:a", "cache:b", "drafts:a", "odd:x_y%*", "odd:xzy", "CACHE:a"):
             store.set(key, b"1")
         if not self.lists_keys:
             try:
@@ -54,7 +55,14 @@ class KeyValueStoreContract:
             raise AssertionError(
                 f"a prefix's own % _ * matched more: {store.keys('odd:x_y%*')}"
             )
-        if sorted(store.keys()) != ["cache:a", "cache:b", "drafts:a", "odd:x_y%*", "odd:xzy"]:
+        if sorted(store.keys()) != [
+            "CACHE:a",
+            "cache:a",
+            "cache:b",
+            "drafts:a",
+            "odd:x_y%*",
+            "odd:xzy",
+        ]:
             raise AssertionError(f"keys() answered {store.keys()}")
 
     def test_a_value_set_is_got_back(self) -> None:

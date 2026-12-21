@@ -17,6 +17,7 @@ did — in a test, in a server a browser drives, in a QA environment, for an AI 
     recorder.py     FlowRecorder — every use case of every bus, by correlation
     seeds.py        Seeds — data sets through the project's use cases
     database.py     TestDatabase, Isolation — the schema once, nothing left after a test
+    stores.py       TestStore — what a store holds, and emptied; never on the store itself
     environment.py  TestEnvironment, RemoteTestEnvironment — all of it, here or over HTTP
     routes.py       testing_routes — the environment over HTTP, mounted by the project
     target.py       TestTarget by SINCPRO_TEST_TARGET — where tests run; never production
@@ -55,6 +56,7 @@ from sincpro_framework.testing.listener import BrokerListener
 from sincpro_framework.testing.recorder import FlowRecorder
 from sincpro_framework.testing.routes import testing_routes
 from sincpro_framework.testing.seeds import Seeds
+from sincpro_framework.testing.stores import TestStore
 from sincpro_framework.testing.system import TestSystem
 from sincpro_framework.testing.target import declared_test_target
 
@@ -88,6 +90,7 @@ __all__ = [
     "TestDatabase",
     "TestEnvironment",
     "TestExposure",
+    "TestStore",
     "TestSystem",
     "TestTarget",
     "declared_test_target",

@@ -20,7 +20,7 @@ stores straight — configured by the environment and refused against production
     system.listeners["events"].wait_for("payments.PaymentApproved", correlation_id)
 
 Context: nothing here is a connector of its own. A service is a `RemoteTestEnvironment`, a
-database the framework's `Database`, a store a `KeyValueContexts` on the framework's
+database the framework's `Database`, a store a `TestStore` of a `KeyValueContexts` on the framework's
 `RedisKeyValue` — what the services themselves run on, built from the same URLs —, so a test reads
 exactly what the services wrote. A flow crosses services by its `correlation_id`, which the
 framework hands on with every call and every message; each service records its own steps, and
@@ -38,6 +38,7 @@ from sincpro_framework.testing import exceptions
 from sincpro_framework.testing.domain import FlowRecord, StoredEvent, TestTarget
 from sincpro_framework.testing.environment import RemoteTestEnvironment
 from sincpro_framework.testing.listener import BrokerListener
+from sincpro_framework.testing.stores import TestStore
 from sincpro_framework.testing.target import declared_test_target
 
 if TYPE_CHECKING:
@@ -48,7 +49,16 @@ SERVICE_VARIABLES = "SINCPRO_TEST_SERVICE__"
 DATABASE_VARIABLES = "SINCPRO_TEST_DATABASE__"
 STORE_VARIABLES = "SINCPRO_TEST_STORE__"
 EVENT_COLUMNS = frozenset(
-    {"id", "name", "entity_type", "entity_id", "correlation_id", "causation_id", "payload"}
+    {
+        "id",
+        "name",
+        "entity_type",
+        "entity_id",
+        "correlation_id",
+        "causation_id",
+        "payload",
+        "created_at",
+    }
 )
 """What makes a table an event table (`template_table.event_table`) — every context's own name
 for it, found by its columns."""
@@ -92,11 +102,12 @@ class TestSystem:
     ) -> None:
         """Each by the name the tests read it under. `target` is where they run — what
         `declared_test_target()` answers; a `TestSystem` is never built for production.
-        A listener needs channels, so it is added in code, never read from the environment."""
+        Each store is read as a `TestStore`. A listener needs channels, so it is added in code, never read from the environment.
+        """
         self.target = target
         self.services = dict(services or {})
         self.databases = dict(databases or {})
-        self.stores = dict(stores or {})
+        self.stores = {name: TestStore(store) for name, store in (stores or {}).items()}
         self.listeners = dict(listeners or {})
 
     @classmethod
@@ -132,7 +143,8 @@ class TestSystem:
         """Where a run starts from: each service reset through its routes — its databases, its
         stores, its flows —, then every database and store named here emptied, those no
         service owns included, and every listener's messages forgotten. Each table emptied
-        keeps the migrations' bookkeeping."""
+        keeps the migrations' bookkeeping. Refused without `SINCPRO_TEST_TARGET`."""
+        declared_test_target()
         for service in self.services.values():
             service.reset()
         if self.databases:

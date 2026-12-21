@@ -128,8 +128,7 @@ class KeyValueStore(Protocol):
         return True
 
     def keys(self, prefix: str = "") -> list[str]:
-        """The live keys that start with `prefix` — what a test or a person debugging reads of
-        a store, and what emptying it deletes.
+        """The live keys that start with `prefix` — what a person debugging reads of a store.
 
             store.keys("sincpro:cache:")   ->  ["sincpro:cache:billing:rate:USD", …]
 
@@ -138,6 +137,6 @@ class KeyValueStore(Protocol):
         `KEYS`: a large store keeps answering everybody else meanwhile.
         """
         raise exceptions.ProgrammingError(
-            f"{type(self).__name__} cannot list its keys: read or empty this store with an "
-            "engine that can (InMemoryKeyValue, RedisKeyValue, DatabaseKeyValue)"
+            f"{type(self).__name__} cannot list its keys: an engine that can is needed "
+            "to read all it holds (InMemoryKeyValue, RedisKeyValue, DatabaseKeyValue)"
         )

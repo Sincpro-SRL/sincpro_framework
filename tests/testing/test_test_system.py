@@ -4,6 +4,7 @@ correlation, the events each database stored read straight — and never built f
 """
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -18,17 +19,21 @@ import pytest
 from sqlalchemy import select
 
 from sincpro_framework import exceptions
-from sincpro_framework.context import StoreSection
+from sincpro_framework.context import ContextStore, InMemoryContexts, StoreSection
+from sincpro_framework.data_layer.orm import Database
 from sincpro_framework.testing import (
     BrokerListener,
     FlowCall,
+    TestDatabase,
     TestEnvironment,
+    TestStore,
     TestSystem,
     TestTarget,
     declared_test_target,
 )
+from sincpro_framework.testing.stores import empty_process_memory
 
-from .services import CommandOpenAccount, account_table, member_table
+from .services import CommandOpenAccount, account_table, member_table, members_mapper
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -53,10 +58,10 @@ def _redis_server() -> str | None:
 
 @contextmanager
 def _serving(service: str, environment: dict[str, str]) -> Iterator[str]:
-    """`service` of `tests.testing.services` in a process of its own; its base URL."""
+    """`service` of `tests.testing.testing_entrypoints` in a process of its own; its base URL."""
     port = _free_port()
     process = subprocess.Popen(
-        [sys.executable, "-m", "tests.testing.services", service, str(port)],
+        [sys.executable, "-m", "tests.testing.testing_entrypoints", service, str(port)],
         cwd=ROOT,
         env={**os.environ, **environment},
     )
@@ -131,6 +136,48 @@ def test_a_test_environment_is_not_prepared_where_no_test_target_is_declared(mon
         TestEnvironment(buses=[]).prepare()
 
 
+def test_nothing_empties_anything_where_no_test_target_is_declared(monkeypatch, tmp_path):
+    contexts = InMemoryContexts()
+    contexts.save("tenant:acme", {"lang": "es"})
+    database = Database(f"sqlite:///{tmp_path / 'members.sqlite3'}")
+    system = TestSystem(TestTarget.QA, stores={"contexts": contexts})
+    monkeypatch.setenv("SINCPRO_TEST_TARGET", "production")
+
+    for emptying in (
+        TestEnvironment(buses=[]).reset,
+        TestEnvironment(buses=[]).begin_test,
+        TestStore(contexts).empty,
+        TestDatabase(database, members_mapper.metadata).empty,
+        empty_process_memory,
+        system.reset,
+    ):
+        with pytest.raises(exceptions.ProgrammingError, match="Production is never one"):
+            emptying()
+    assert contexts.load("tenant:acme") == {"lang": "es"}
+
+
+def test_what_production_runs_never_imports_the_testing_layer():
+    """The service's own module, and every module of the framework outside `testing`."""
+    code = (
+        "import sys, tests.testing.services, sincpro_framework.entrypoints;"
+        "print([name for name in sys.modules if name.startswith('sincpro_framework.testing')])"
+    )
+    ran = subprocess.run(
+        [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True
+    )
+    assert ran.stdout.strip().endswith("[]"), ran.stdout + ran.stderr
+    framework = ROOT / "sincpro_framework"
+    importing = [
+        str(path.relative_to(ROOT))
+        for path in framework.rglob("*.py")
+        if path.relative_to(framework).parts[0] != "testing"
+        and re.search(
+            r"^\s*(from|import) sincpro_framework\.testing\b", path.read_text(), re.MULTILINE
+        )
+    ]
+    assert importing == []
+
+
 def test_a_declared_target_is_read_whatever_its_case():
     assert declared_test_target({"SINCPRO_TEST_TARGET": " QA "}) is TestTarget.QA
 
@@ -194,8 +241,9 @@ def test_a_test_sees_what_each_service_exposes_and_nothing_it_does_not(two_servi
         lambda: billing.probe("delete_everything"),
         lambda: system.services["members"].record("members", "Member", "M-1"),
     ):
-        with pytest.raises(httpx.HTTPStatusError, match="404"):
+        with pytest.raises(httpx.HTTPStatusError, match="404") as refused:
             not_exposed()
+        assert "expose" in refused.value.__notes__[0]
 
 
 def test_a_reset_leaves_every_service_and_database_of_the_system_empty(two_services):
@@ -247,7 +295,9 @@ def test_a_test_waits_for_the_event_a_service_published_under_its_flow(two_servi
             system.listeners["events"].wait_for(
                 "billing.account.v1.closed", "registering-ana", timedelta(milliseconds=200)
             )
-        system.stores["valkey"].save("drafts:ana", {"name": "Ana"})
+        drafts = system.stores["valkey"].store
+        assert isinstance(drafts, ContextStore)
+        drafts.save("drafts:ana", {"name": "Ana"})
         assert system.stores["valkey"].contents()["drafts:ana"] == {"name": "Ana"}
         system.reset()
         assert system.stores["valkey"].contents() == {}

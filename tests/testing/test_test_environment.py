@@ -10,6 +10,7 @@ from sincpro_framework.context import StoreSection
 from sincpro_framework.testing import (
     Isolation,
     RemoteTestEnvironment,
+    TestStore,
     exceptions,
     testing_routes,
 )
@@ -140,11 +141,11 @@ def test_a_test_leaves_no_state_in_any_store_of_its_buses(tmp_path):
     environment.begin_test()
     drafts.save("tenant:acme", {"lang": "es"})
     drafts.key_value_store().set("members:rate:USD", b'{"rate": "6.96"}')
-    held = drafts.contents()
+    held = TestStore(drafts).contents()
     environment.end_test()
 
     assert held == {"tenant:acme": {"lang": "es"}, "members:rate:USD": {"rate": "6.96"}}
-    assert drafts.contents() == {}
+    assert TestStore(drafts).contents() == {}
 
 
 def test_a_running_server_is_reset_seeded_and_read_back_over_http(tmp_path):

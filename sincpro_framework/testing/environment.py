@@ -20,8 +20,9 @@ routes mounted (`testing_routes`): a QA environment, the server a browser test d
 
 Context: the stores are every bus's, per section (`bus.store(StoreSection.DRAFTS)`) — the cache,
 the idempotency records, the drafts, the interactions, the sessions, the circuits —, each one
-emptied once however many buses and sections share it: a test leaves no state behind in memory,
-in Valkey or in a table of its own. An invariant is a function of the project that answers what
+emptied once however many buses and sections share it; what any cache or in-memory store holds
+in this process; and the shared stores the project names (`stores=`), since a Redis no bus
+stands on cannot be known here. An invariant is a function of the project that answers what
 breaks one of its rules — empty, or `None`, when it holds. It runs as the system, after every test and on demand, so a
 use case that leaves data no other use case could have left is found by whichever test ran it.
 """
@@ -33,7 +34,9 @@ from typing import TYPE_CHECKING, Any
 from sincpro_framework.auth import security
 from sincpro_framework.context import ContextStore, StoreSection
 from sincpro_framework.context.entrypoint.resolution import process_store
+from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.registry import registry
+from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.testing import exceptions
 from sincpro_framework.testing.domain import (
     FlowCall,
@@ -46,6 +49,7 @@ from sincpro_framework.testing.domain import (
 from sincpro_framework.testing.exposure import TestExposure, json_values
 from sincpro_framework.testing.recorder import FlowRecorder
 from sincpro_framework.testing.seeds import Seeds
+from sincpro_framework.testing.stores import TestStore, empty_process_memory
 from sincpro_framework.testing.target import declared_test_target
 
 if TYPE_CHECKING:
@@ -70,9 +74,11 @@ class TestEnvironment:
         recorder: FlowRecorder | None = None,
         buses: "Sequence[UseFramework] | None" = None,
         exposures: Sequence[TestExposure] = (),
+        stores: Sequence[ContextStore | KeyValueStore] = (),
     ) -> None:
-        """`buses` are those whose stores a test empties — every bus of the `registry` when
-        none are named. `exposures` are what each bounded context exposes to tests that drive
+        """`buses` are those whose stores a test empties, beside the ones exposed — every bus of
+        the `registry` when none are named. `stores` are the shared ones no bus stands on: the
+        Redis a `Cache` or an `Idempotency` of the project was built with. `exposures` are what each bounded context exposes to tests that drive
         the service from outside: its watched dependencies, its records, its stores, its
         probes."""
         self.databases = list(databases)
@@ -81,10 +87,18 @@ class TestEnvironment:
         self.recorder = recorder or FlowRecorder()
         self.buses = None if buses is None else list(buses)
         self.exposures = {exposure.bus.name: exposure for exposure in exposures}
+        if len(self.exposures) != len(exposures):
+            raise exceptions.ProgrammingError(
+                "two exposures of one bus: declare all a bounded context exposes on one "
+                "TestExposure"
+            )
+        self.own_stores = list(stores)
+        self._cannot_be_listed: set[int] = set()
 
     def bus(self, name: str) -> "UseFramework":
-        """The bus named `name` — among those named here, else in the `registry`."""
-        for bus in self.buses or ():
+        """The bus named `name` — among those named here or exposed, else in the
+        `registry`."""
+        for bus in (*(self.buses or ()), *(one.bus for one in self.exposures.values())):
             if bus.name == name:
                 return bus
         return registry.get(name)
@@ -92,7 +106,8 @@ class TestEnvironment:
     def stores(self) -> list[ContextStore]:
         """Every store of the process and of the buses, per section, each once however many
         buses and sections share it."""
-        buses = registry.all() if self.buses is None else self.buses
+        named = registry.all() if self.buses is None else self.buses
+        buses = [*named, *(exposure.bus for exposure in self.exposures.values())]
         found: list[ContextStore] = []
         for section in (None, *StoreSection):
             for store in (*(bus.store(section) for bus in buses), process_store(section)):
@@ -104,7 +119,7 @@ class TestEnvironment:
         """What the bus named `bus` exposes; refused, naming those that expose something, for
         one that exposes nothing."""
         if bus not in self.exposures:
-            raise exceptions.ProgrammingError(
+            raise exceptions.NotExposed(
                 f"{bus} exposes nothing to its tests; these do: "
                 f"{', '.join(sorted(self.exposures)) or 'none'} (TestEnvironment(exposures=…))"
             )
@@ -114,12 +129,12 @@ class TestEnvironment:
         """What the store `section` of `bus` holds, by key — when `bus` exposes it."""
         exposure = self.exposure(bus)
         if section not in exposure.sections:
-            raise exceptions.ProgrammingError(
+            raise exceptions.NotExposed(
                 f"{bus} does not expose its {section.value} store; it exposes "
                 f"{', '.join(one.value for one in exposure.sections) or 'none'} "
                 "(TestExposure.stores)"
             )
-        return self.bus(bus).store(section).contents()
+        return TestStore(exposure.bus.store(section)).contents()
 
     def probe(self, name: str, arguments: Mapping[str, Any] | None = None) -> Any:
         """What the probe `name` of any exposure answers for `arguments`, as JSON values."""
@@ -127,19 +142,34 @@ class TestEnvironment:
             if name in exposure.probes:
                 return json_values(exposure.probes[name](**dict(arguments or {})))
         known = sorted(name for one in self.exposures.values() for name in one.probes)
-        raise exceptions.ProgrammingError(
+        raise exceptions.NotExposed(
             f"no probe {name!r} is exposed; these are: {', '.join(known) or 'none'}"
         )
 
     def _empty_stores(self) -> None:
-        for store in self.stores():
-            store.empty()
+        """What this process holds in memory, every store of the buses and the project's own
+        shared ones. One whose engine cannot list its keys is left as it is, and named in the
+        log once: a project on Memcached still has its tests."""
+        empty_process_memory()
+        for store in (*self.stores(), *self.own_stores):
+            try:
+                TestStore(store).empty()
+            except exceptions.ProgrammingError as error:
+                if id(store) not in self._cannot_be_listed:
+                    self._cannot_be_listed.add(id(store))
+                    logger.warning(f"a store is not emptied between tests: {error}")
 
     def prepare(self) -> None:
         """Every database's schema built — once, before anything runs — and the SQL run on
         each recorded on its step; refused unless `SINCPRO_TEST_TARGET` declares where the
         tests run, since from here on the databases are emptied."""
         declared_test_target()
+        probes = [name for one in self.exposures.values() for name in one.probes]
+        if repeated := sorted({name for name in probes if probes.count(name) > 1}):
+            raise exceptions.ProgrammingError(
+                f"two probes of one name: {', '.join(repeated)} — a test asks for a probe by "
+                "its name alone"
+            )
         for database in self.databases:
             database.prepare()
             self.recorder.watch(database.database.engine)
@@ -148,7 +178,8 @@ class TestEnvironment:
 
     def reset(self) -> None:
         """Every database and every store empty and no flow recorded — where a run starts
-        from."""
+        from. Refused without `SINCPRO_TEST_TARGET`."""
+        declared_test_target()
         for database in self.databases:
             database.empty()
         self._empty_stores()
@@ -180,7 +211,8 @@ class TestEnvironment:
 
     def begin_test(self) -> None:
         """A test starts: each database isolated, every store empty — whatever ran before left
-        there —, the flows recorded from zero."""
+        there —, the flows recorded from zero. Refused without `SINCPRO_TEST_TARGET`."""
+        declared_test_target()
         for database in self.databases:
             database.begin_test()
         self._empty_stores()
@@ -299,9 +331,15 @@ class RemoteTestEnvironment:
             )
         self._http = http
 
-    def _answered(self, method: str, path: str) -> Any:
-        response = self._http.request(method, f"{self.prefix}{path}")
-        response.raise_for_status()
+    def _answered(self, method: str, path: str, body: Any = None) -> Any:
+        """What the route answers; an error status raises `httpx.HTTPStatusError`, with what the
+        server said of it as its note."""
+        response = self._http.request(method, f"{self.prefix}{path}", json=body)
+        try:
+            response.raise_for_status()
+        except Exception as error:
+            error.add_note(response.text)
+            raise
         return response.json() if response.content else None
 
     def reset(self) -> None:
@@ -332,11 +370,7 @@ class RemoteTestEnvironment:
 
     def probe(self, name: str, arguments: Mapping[str, Any] | None = None) -> Any:
         """What the server's probe `name` answers for `arguments`."""
-        response = self._http.request(
-            "POST", f"{self.prefix}/probes/{name}", json=dict(arguments or {})
-        )
-        response.raise_for_status()
-        return response.json()
+        return self._answered("POST", f"/probes/{name}", dict(arguments or {}))
 
     def broken_invariants(self) -> dict[str, Any]:
         """The server's invariants that do not hold, and what breaks each."""

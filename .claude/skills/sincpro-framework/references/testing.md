@@ -91,10 +91,12 @@ def test_a_member_pays(testing, snapshot):
     assert testing.flow.for_snapshot() == snapshot      # regression (syrupy)
 ```
 
-- `SINCPRO_TEST_TARGET` (`local`, `ci`, `qa`, `staging`) must be set: `prepare()`, the routes
-  and `TestSystem` refuse without it, and no value names production.
+- `SINCPRO_TEST_TARGET` (`local`, `ci`, `qa`, `staging`) must be set: whatever
+  empties and the routes refuse without it, and no value names production.
 - Every test starts from an empty database (`Isolation.EMPTY_TABLES`, or `Isolation.ROLLBACK`
-  when everything runs on one connection in the test's process) and empty stores of every bus;
+  when everything runs on one connection in the test's process) and empty stores of every bus, every
+  `Cache` and in-memory store of the process (a shared Redis no bus stands on:
+  `TestEnvironment(stores=[…])`);
   invariants are checked after it — `@pytest.mark.without_invariants("name")` for a test that
   breaks one on purpose.
 - `testing.flow` / `FlowRecord`: each `FlowStep` carries the use case, its caller
@@ -103,7 +105,7 @@ def test_a_member_pays(testing, snapshot):
   it ran (`statements`) and what it logged (`logs`). `flow.of(Command)`, `flow.denied`,
   `flow.failed`, `testing.flow_of(correlation_id)`.
 - Every component is readable in a test: `bus.deps.repository` (the instance features get),
-  `bus.store(StoreSection.DRAFTS).contents()` — same keys on every engine, filter by
+  `TestStore(bus.store(StoreSection.DRAFTS)).contents()` — same keys on every engine, filter by
   `ContextKey.ENTITY_DRAFT_CONTEXT` / `ContextKey.INTERACTION_CONTEXT`.
 - Layout: `tests/e2e_backend/{environment.py, conftest.py, <context>/conftest.py,
   <context>/test_*.py, workflows/test_*.py}`; fixtures build on seeds, workflows build on

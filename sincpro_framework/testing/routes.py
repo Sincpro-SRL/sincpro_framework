@@ -18,14 +18,15 @@ agent, or a Python test of another process — mounted by the project in its tes
 Context: these routes reset and fill a database, so they are mounted on purpose and only where
 that is wanted — a local server, a QA environment — and refused without `SINCPRO_TEST_TARGET`.
 What they show of the service is only what its `TestExposure`s name: anything else answers 404,
-naming what is exposed. Building them starts recording the server's flows: a request that sends
+naming what is exposed; what fails inside one answers 500 with the error. Building them starts recording the server's flows: a request that sends
 `x-correlation-id` runs under it, so the caller reads back what it set going.
 """
 
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.context import StoreSection
-from sincpro_framework.testing.exceptions import ProgrammingError
+from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.testing.exceptions import NotExposed
 from sincpro_framework.testing.exposure import json_values
 from sincpro_framework.testing.target import declared_test_target
 
@@ -67,14 +68,19 @@ def testing_routes(environment: "TestEnvironment", prefix: str = "/testing") -> 
 
     @router.get("/flows/{correlation_id}")
     def flow(correlation_id: str) -> Any:
-        return jsonable_encoder(environment.flow(correlation_id).as_json())
+        return json_values(environment.flow(correlation_id).as_json())
 
     @router.get("/invariants")
     def invariants() -> Any:
-        return jsonable_encoder({"broken": environment.broken_invariants()})
+        return json_values({"broken": environment.broken_invariants()})
 
-    def refused(error: ProgrammingError) -> Any:
+    def refused(error: NotExposed) -> Any:
         return JSONResponse({"detail": str(error)}, status_code=404)
+
+    def failed(piece: str, error: Exception) -> Any:
+        logger.exception(f"{piece} failed for a test")
+        detail = f"{piece} failed: {type(error).__name__}: {error}"
+        return JSONResponse({"detail": detail}, status_code=500)
 
     @router.get("/exposure")
     def exposure() -> Any:
@@ -83,28 +89,29 @@ def testing_routes(environment: "TestEnvironment", prefix: str = "/testing") -> 
     @router.get("/stores/{bus}/{section}")
     def store(bus: str, section: StoreSection) -> Any:
         try:
-            contents = environment.exposed_store(bus, section)
-        except ProgrammingError as error:
+            return json_values(environment.exposed_store(bus, section))
+        except NotExposed as error:
             return refused(error)
-        return jsonable_encoder(
-            contents,
-            custom_encoder={bytes: lambda value: value.decode("utf-8", "backslashreplace")},
-        )
+        except Exception as error:
+            return failed(f"the {section.value} store of {bus}", error)
 
     @router.get("/records/{bus}/{entity}/{identity}")
     def record(bus: str, entity: str, identity: str) -> Any:
         try:
-            found = environment.exposure(bus).record(entity, identity)
-        except ProgrammingError as error:
+            return json_values(environment.exposure(bus).record(entity, identity))
+        except NotExposed as error:
             return refused(error)
-        return jsonable_encoder(json_values(found))
+        except Exception as error:
+            return failed(f"{entity} {identity} of {bus}", error)
 
     @router.post("/probes/{name}")
     def probe(name: str, arguments: dict[str, Any] = Body(default_factory=dict)) -> Any:
         try:
-            return jsonable_encoder(environment.probe(name, arguments))
-        except ProgrammingError as error:
+            return environment.probe(name, arguments)
+        except NotExposed as error:
             return refused(error)
+        except Exception as error:
+            return failed(f"the probe {name}", error)
 
     return router
 

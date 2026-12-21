@@ -32,7 +32,6 @@ on the one store:
     store_context_in(RedisKeyValue(redis), cache=MemcachedKeyValue(memcached))
 """
 
-import json
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
@@ -54,14 +53,6 @@ class Entry(DataTransferObject):
     """What the next save names as `expected`. Opaque, like an ETag: it never repeats for a key,
     and it is not a count of saves."""
     saved_at: datetime
-
-
-def _readable(value: bytes) -> Any:
-    """A stored value as a person reads it: JSON as what it says, anything else as its bytes."""
-    try:
-        return json.loads(value)
-    except ValueError:
-        return value
 
 
 class ContextStore(ABC):
@@ -162,33 +153,6 @@ class ContextStore(ABC):
         Not a context's entry: a cache is never what a flow *is*. The store its leases stand
         on, unless a store says otherwise."""
         return self.leases().store
-
-    def contents(self) -> dict[str, Any]:
-        """Everything saved here, by key — the contexts, the entries, the leases and every
-        section of the key-value store it stands on: what a test or a person debugging reads
-        to see what the components left. A value written as JSON reads as what it says.
-
-            pagos.store(StoreSection.INTERACTIONS).contents()
-                ->  {"sincpro:interaction:…:pagos.RevisarPago:P-1": {"state": {…}, …}, …}
-
-        Read from `key_value_store().keys()`: a store on an engine that cannot list its keys
-        says so.
-        """
-        store = self.key_value_store()
-        names = store.keys()
-        return {
-            name: _readable(value)
-            for name, value in zip(names, store.get_many(names), strict=True)
-            if value is not None
-        }
-
-    def empty(self) -> None:
-        """Delete everything saved here — where a test starts from, never something a running
-        service does: every key of the key-value store it stands on goes, only its own
-        prefix's on an engine that has one (`RedisKeyValue(redis, prefix="qa:")`)."""
-        store = self.key_value_store()
-        for name in store.keys():
-            store.delete(name)
 
 
 class StoreSection(StrEnum):
