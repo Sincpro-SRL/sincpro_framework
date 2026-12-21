@@ -240,6 +240,22 @@ it fail on every client. **Green**: write the Feature until it passes on every c
 not change. A run that is green on `direct` and red on `rest` means the rule holds and the wire
 answers differently.
 
+## What becomes a test case
+
+A test case is written for a behaviour whose failure would be an incident: money charged twice, an
+invoice the tax authority rejects, a caller who reaches what they may not, a record left half
+written. A rule that only restates a validation the DTO already enforces, or a registration the
+framework already guarantees, is not one. Few test cases over the critical paths, each through
+every entrypoint, are worth more than many tests that each mock a library.
+
+| Practice | Why |
+|---|---|
+| One id per behaviour, stable for its life: `<SUITE>-<NN>`, as `COB-01` | Tickets, pull requests and reports name it; renaming the test does not change it. |
+| The suite is the bounded context or the business capability: `collections`, `emission` | A run of one suite is a run of one part of the business. |
+| The ticket that asked for the behaviour in the docstring's prose, above the steps | The report carries the steps; the prose says where the requirement came from. |
+| Doubles at the adapter: `ScriptedHttp`, a cassette, an in-memory store, never `unittest.mock.patch` of `requests` or `httpx` | A patched library proves the call the code made, not that the code reads what the provider really answers. |
+| Data through the clients | The same test case runs in process, against Postgres and against a deployment. |
+
 ## Test levels and where each runs
 
 | Level | What it proves | What is outside | Marker | Runs |
@@ -358,6 +374,41 @@ it was taken. SOAP sends every operation of a service as a `POST` to the same UR
 answers requests that match in the order they were recorded, so a test case sends its operations
 in a fixed order.
 
+### An SDK's notebooks: payments and SIAT
+
+An SDK's Jupyter notebooks (`examples/*.ipynb`) are where an engineer explores a provider and where
+a consumer learns the SDK: every cell sends a Command to the SDK's bus against the provider's
+sandbox or pilot. They are executable documentation, and they run at the integration level:
+
+| Rule | Tool |
+|---|---|
+| A notebook reads its credentials from the environment (`.env`, `load_dotenv()` in its first cell); no cell holds a token, a key or an account | python-dotenv |
+| A notebook is committed without outputs, so no answer of a provider, token or personal data reaches git | [nbstripout](https://github.com/kynan/nbstripout) as a pre-commit hook |
+| Every notebook runs top to bottom on request, and a cell that raises fails the run | [nbmake](https://github.com/treebeardtech/nbmake): `pytest --nbmake examples/` |
+| What a notebook settles becomes a test case under `tests/`, with its assertion and a cassette | pytest, pytest-recording |
+
+```text
+sincpro_payments_sdk/
+  examples/
+    use_cases/bnb.ipynb      explores BNB QR against the sandbox; credentials from .env
+  tests/
+    qr/
+      test_bnb_qr.py         the test cases a notebook settled: @test_case + @pytest.mark.vcr
+      cassettes/test_bnb_qr/ the sandbox's answers, recorded
+  .env.example               BNB_ACCOUNT_ID, BNB_AUTH_ID, … — never real values
+  .pre-commit-config.yaml    nbstripout
+  Makefile                   test · test-record · test-notebooks
+```
+
+```text
+# Makefile
+test-notebooks:  # locally, with .env: every example against the sandbox, top to bottom
+	poetry run pytest --nbmake --nbmake-timeout=300 examples/
+```
+
+A notebook shows how the SDK is used and proves that the provider still answers; the test case
+proves the rule, in CI, without the provider. Neither replaces the other.
+
 ### One service with entrypoints: CAUOR
 
 The service publishes its use cases over REST for the web and MCP for the assistant. Its test
@@ -438,6 +489,25 @@ webServer: {
 The E2E tests set their data through the API, as the backend's test cases do through the
 clients. The backend's test cases are where a business rule is proven; Playwright proves that the
 screen reaches it.
+
+## Adopt it in a project
+
+The same steps for an SDK, a service, each of N services and the backend of a web project:
+
+1. **Development dependencies**: `pytest`, `pytest-recording` (an outside HTTP or SOAP service),
+   `nbmake` and `nbstripout` (an SDK with notebooks), and the framework's extras of the
+   entrypoints the project publishes (`fastapi`, `mcp`).
+2. **`tests/conftest.py`**: `pytest_plugins = ("sincpro_framework.test_cases.plugin",)`, the
+   credentials per role, and a `clients(...)` per bounded context.
+3. **`pyproject.toml`**: the `integration` and `acceptance` markers, `addopts` leaving them out, and
+   `junit_family = "xunit1"`.
+4. **`Makefile`**: `test` (the CI's, `--block-network`), `test-record`, `test-integration`,
+   `test-acceptance`, and `test-notebooks` when there are notebooks; the CI workflow calls
+   `make test` only.
+5. **`.env.example`** with every variable a level needs and no real value; `.env` in `.gitignore`.
+6. **`docker-compose.test.yml`** when a level needs a database or a broker.
+7. **The test cases** of the critical behaviours, each with its id, suite and steps, red before the
+   code that makes it green.
 
 ## Reference
 

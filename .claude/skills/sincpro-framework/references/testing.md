@@ -112,7 +112,12 @@ def test_the_counter_collects_the_oldest_dues_first(client: Client):
   `addopts = ["-m", "not integration and not acceptance"]` and skip with their reason when what
   they need is missing.
 - An outside HTTP/SOAP service is a recording in CI (pytest-recording / VCR.py, `--block-network`)
-  and real only in `make test-record`.
+  and real only in `make test-record`. Never `unittest.mock.patch` of `requests`/`httpx`.
+- Write test cases only for behaviours whose failure is an incident (money, tax, access, partial
+  writes); id `<SUITE>-<NN>`, stable for life; suite = bounded context or capability.
+- An SDK's notebooks (`examples/*.ipynb`) are executable documentation at the integration level:
+  credentials from `.env`, outputs stripped by nbstripout, run with `make test-notebooks`
+  (`pytest --nbmake examples/`). What a notebook settles becomes a test case under `tests/`.
 
 Specification, with the files of an SDK, a service, N services and backend + frontend:
 `docs/application_components/test-cases.md`.
