@@ -337,6 +337,27 @@ def test_two_probes_of_one_name_are_refused():
         proxy.contract()
 
 
+async def an_awaited_probe() -> int:
+    return 1
+
+
+def a_probe_of_anything(**given: Any) -> int:
+    return len(given)
+
+
+@pytest.mark.parametrize(
+    ("probe", "said"),
+    [(an_awaited_probe, "is async"), (a_probe_of_anything, "name each argument")],
+)
+def test_a_probe_no_client_could_call_is_refused_when_it_is_published(probe, said):
+    exposure = TestExposure(UseFramework("refusing", log_after_execution=False))
+    exposure.probe(probe)
+    proxy = TestingProxy(TestEnvironment(buses=[], exposures=[exposure]), "refusing")
+
+    with pytest.raises(exceptions.ProgrammingError, match=said):
+        proxy.contract()
+
+
 def test_the_same_service_writes_the_same_contract(tmp_path):
     (tmp_path / "other").mkdir()
     first, second = billing_proxy(tmp_path)[0], billing_proxy(tmp_path / "other")[0]
@@ -361,6 +382,39 @@ def test_it_answers_from_a_thread_of_its_own_and_frees_the_port(tmp_path):
 
     with socket.create_server(("127.0.0.1", port)):
         pass
+
+
+def test_a_grpc_service_is_tested_through_its_proxy_and_used_through_its_own_wire(tmp_path):
+    grpc = pytest.importorskip("grpc")
+    from google.protobuf.struct_pb2 import Struct
+
+    from sincpro_framework.entrypoints import Exposure, GrpcGateway
+
+    proxy, billing = billing_proxy(tmp_path)
+    module = client_module(proxy, tmp_path)
+    server = GrpcGateway({"billing": billing}, exposure=Exposure.CATALOG).server(
+        max_workers=2
+    )
+    port = server.add_insecure_port("127.0.0.1:0")
+    server.start()
+    try:
+        with proxy, grpc.insecure_channel(f"127.0.0.1:{port}") as channel:
+            client = module.BillingTestingClient(proxy.address)
+            created = client.seeds.an_invoice(total=70)
+            client.simulate.gateway_charge(answer=module.Receipt(number="G-1", amount=70))
+            charge = channel.unary_unary(
+                "/billing.v1.BillingService/Charge",
+                request_serializer=Struct.SerializeToString,
+                response_deserializer=Struct.FromString,
+            )
+            command = Struct()
+            command.update({"invoice_id": created.invoice})
+            charge(command, metadata=[("x-correlation-id", "over-grpc")])
+
+            step = client.wait_for(use_case="CommandCharge", correlation_id="over-grpc")
+            assert (step.outcome, step.calls[0].simulated) == ("completed", True)
+    finally:
+        server.stop(None).wait()
 
 
 def test_a_port_that_is_taken_fails_where_the_proxy_starts(tmp_path):

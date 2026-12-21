@@ -14,6 +14,7 @@ The same contract writes the same bytes, and nobody edits them.
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -120,6 +121,36 @@ def _grouped_method(
     ]
 
 
+@dataclass
+class _Group:
+    """The operations of a client that go under one name."""
+
+    kind: str
+    """The class they are methods of."""
+    named: Claimed
+    """The names its methods have taken."""
+    methods: list[str]
+
+    def source(self, about: str) -> list[str]:
+        """Its class, saying `about`."""
+        return [
+            f"class {self.kind}(OperationGroup):",
+            f'    """{about}"""',
+            "",
+            *self.methods,
+            "",
+        ]
+
+    def opened_as(self, name: str) -> list[str]:
+        """The property of the client that opens it."""
+        return [
+            "    @cached_property",
+            f"    def {name}(self) -> {self.kind}:",
+            f"        return {self.kind}(self)",
+            "",
+        ]
+
+
 def client_source(contract: Mapping[str, Any]) -> str:
     """The module of a contract's client.
 
@@ -149,7 +180,7 @@ def client_source(contract: Mapping[str, Any]) -> str:
         types.reserve(name)
     definitions = {**contract.get("$defs", {}), **contract.get("models", {})}
     methods: list[str] = []
-    groups: dict[str, tuple[str, Claimed, list[str]]] = {}
+    groups: dict[str, _Group] = {}
     named = Claimed(*dir(ServiceClient), "base_url", "headers", "http")
     for identity in sorted(bindings):
         operation = contract["operations"][identity]
@@ -159,11 +190,11 @@ def client_source(contract: Mapping[str, Any]) -> str:
             group = operation["group"]
             if group and group not in groups:
                 kind = types.names.claim(f"{class_name(group)}Operations")
-                claimed = Claimed(*dir(OperationGroup), "client")
-                groups[group] = (kind, claimed, [])
-            _, claimed, held = groups[group] if group else ("", named, methods)
-            held += _grouped_method(
-                claimed.claim(method_name(operation["member"])),
+                groups[group] = _Group(kind, Claimed(*dir(OperationGroup), "client"), [])
+            taken = groups[group].named if group else named
+            written = groups[group].methods if group else methods
+            written += _grouped_method(
+                taken.claim(method_name(operation["member"])),
                 identity,
                 operation,
                 bindings[identity],
@@ -182,26 +213,12 @@ def client_source(contract: Mapping[str, Any]) -> str:
             answer,
             definitions,
         )
+    by_name = sorted(groups.items())
     opened = [
-        line
-        for group, (kind, _, _) in sorted(groups.items())
-        for line in (
-            "    @cached_property",
-            f"    def {named.claim(snake(group))}(self) -> {kind}:",
-            f"        return {kind}(self)",
-            "",
-        )
+        line for name, group in by_name for line in group.opened_as(named.claim(snake(name)))
     ]
     grouped = [
-        line
-        for group, (kind, _, held) in sorted(groups.items())
-        for line in (
-            f"class {kind}(OperationGroup):",
-            f'    """`{group}`, of {context}."""',
-            "",
-            *held,
-            "",
-        )
+        line for name, group in by_name for line in group.source(f"`{name}`, of {context}.")
     ]
     elsewhere = sorted(set(contract["operations"]) - set(bindings))
     body = "\n".join(

@@ -40,7 +40,12 @@ type Arguments = Mapping[str, tuple[Any, Any]]
 
 def _signature(function: Callable[..., Any]) -> tuple[Arguments, Any]:
     """What `function` takes and what it answers, by its annotations — `Any` for what has
-    none."""
+    none; refused for one that is awaited, or that takes what has no name."""
+    if inspect.iscoroutinefunction(function):
+        raise exceptions.ProgrammingError(
+            f"{function.__name__} is async, and the testing proxy has no loop of the service's to "
+            "await it on: write it as a function that answers"
+        )
     try:
         signature = inspect.signature(function, eval_str=True)
     except NameError as error:
@@ -48,6 +53,12 @@ def _signature(function: Callable[..., Any]) -> tuple[Arguments, Any]:
             f"{function.__name__} is annotated with a type its module does not import while it "
             f"runs: {error}. Import it outside `if TYPE_CHECKING:`"
         ) from error
+    unnamed = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+    if any(one.kind in unnamed for one in signature.parameters.values()):
+        raise exceptions.ProgrammingError(
+            f"{function.__name__} takes *args or **kwargs: name each argument, so a client "
+            "generated for a test knows them"
+        )
     taken = {
         name: (
             Any if one.annotation is one.empty else one.annotation,
@@ -90,6 +101,51 @@ def _say_what_is_always_answered(contract: dict[str, Any]) -> None:
             schema["required"] = list(schema["properties"])
 
 
+def _command(name: str, arguments: Arguments, description: str) -> type[DataTransferObject]:
+    """The Command `name`, with a field per argument; refused when JSON cannot carry one."""
+    fields: dict[str, Any] = dict(arguments)
+    try:
+        return create_model(name, __base__=DataTransferObject, __doc__=description, **fields)
+    except PydanticSchemaGenerationError as error:
+        raise exceptions.ProgrammingError(
+            f"{name} takes an argument that cannot be sent as JSON: {error}"
+        ) from error
+
+
+def _written(run: Callable[..., Any], answer: Any, is_json: bool) -> Callable[..., Any]:
+    """`run`, what it answers ready for the gateway: as it is when `answer` types it, value by
+    value when `answer` says nothing of what it holds, untouched when it is JSON already."""
+    if is_json:
+        return lambda **given: JSONResponse(run(**given))
+    if answer is Any or answer in (dict, Mapping) or answer == dict[str, Any]:
+        return lambda **given: json_values(run(**given))
+    return run
+
+
+def _handler(
+    name: str,
+    command: type[DataTransferObject],
+    run: Callable[..., Any],
+    answer: Any,
+    description: str,
+) -> type[Feature]:
+    """The Feature that runs `run` with the arguments the test sent, and only with those. An error
+    of the caller's kind goes as it is; any other is told with its type and its message, which the
+    test needs to know what failed."""
+
+    def execute(self: Feature, dto: DataTransferObject) -> Any:
+        given = {one: getattr(dto, one) for one in dto.model_fields_set}
+        try:
+            return run(**given)
+        except ClientError:
+            raise
+        except Exception as error:
+            raise exceptions.OperationRaised(f"{type(error).__name__}: {error}") from error
+
+    execute.__annotations__ = {"dto": command, "return": answer}
+    return type(f"Run{name}", (Feature,), {"execute": execute, "__doc__": description})
+
+
 class TestingContext:
     """The bounded context a testing proxy publishes."""
 
@@ -114,9 +170,9 @@ class TestingContext:
         sent and only with those. An empty `group` is an operation of the context itself. What
         `run` answers is written as it is when `is_json` says it is JSON already.
 
-        1. Its Command, from `arguments`; its Feature, which answers `answer`.
-        2. An error of the caller's kind goes as it is; any other is told with its type and its
-           message, which the test needs to know what failed.
+        1. Two operations of one place are refused.
+        2. Its Command, from `arguments`, and its Feature, which answers `answer`.
+        Final: it is on the bus, reached by a POST, its place noted for the contract.
         """
         name = pascal(f"{group}_{member}")
         identity = f"{self.bus.name}.{name}"
@@ -124,35 +180,10 @@ class TestingContext:
             raise exceptions.ProgrammingError(
                 f"two operations of the testing proxy are {group}.{member}: name one otherwise"
             )
-        fields: dict[str, Any] = dict(arguments)
-        try:
-            command = create_model(
-                name, __base__=DataTransferObject, __doc__=description, **fields
-            )
-        except PydanticSchemaGenerationError as error:
-            raise exceptions.ProgrammingError(
-                f"{group}.{member} takes an argument that cannot be sent as JSON: {error}"
-            ) from error
-        # Nothing says what these hold, so each value is written as what it is.
-        is_loose = answer is Any or answer in (dict, Mapping) or answer == dict[str, Any]
-
-        def execute(self: Feature, dto: DataTransferObject) -> Any:
-            given = {one: getattr(dto, one) for one in dto.model_fields_set}
-            try:
-                answered = run(**given)
-            except ClientError:
-                raise
-            except Exception as error:
-                raise exceptions.OperationRaised(
-                    f"{type(error).__name__}: {error}"
-                ) from error
-            if is_json:
-                return JSONResponse(answered)
-            return json_values(answered) if is_loose else answered
-
-        execute.__annotations__ = {"dto": command, "return": answer}
-        handler = type(f"Run{name}", (Feature,), {"execute": execute, "__doc__": description})
-        self.bus.feature(command)(rest.post(f"/{group}/{member}".replace("//", "/"))(handler))
+        command = _command(name, arguments, description)
+        handler = _handler(name, command, _written(run, answer, is_json), answer, description)
+        path = f"/{group}/{member}" if group else f"/{member}"
+        self.bus.feature(command)(rest.post(path)(handler))
         self._places[identity] = (group, member)
 
     def publish_function(
