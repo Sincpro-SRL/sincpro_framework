@@ -109,6 +109,21 @@ class RedisKeyValue(ClientKeyValue):
 
             self.client.delete(self.prefix + key)
 
+    def keys(self, prefix: str = "") -> list[str]:
+        """`SCAN … MATCH <prefix>*` — never `KEYS`, which stops the server while it walks every
+        key —, the glob's own characters in `prefix` escaped, this store's prefix taken off.
+        Each key once: `SCAN` may answer one twice while the server rehashes.
+        """
+        pattern = "".join(
+            f"\\{one}" if one in "*?[]\\" else one for one in self.prefix + prefix
+        )
+        with self._reaching():
+            found = (
+                (key.decode() if isinstance(key, bytes) else key)[len(self.prefix) :]
+                for key in self.client.scan_iter(match=f"{pattern}*")
+            )
+            return list(dict.fromkeys(found))
+
     def take(self, key: str) -> bytes | None:
         """`GETDEL` — Redis 6.2 and every Valkey."""
         with self._reaching():

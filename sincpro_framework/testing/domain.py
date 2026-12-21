@@ -18,6 +18,54 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+from sincpro_framework.event_driven import Envelope
+
+
+class TestTarget(StrEnum):
+    """Where tests run — `SINCPRO_TEST_TARGET`, required by every testing route and every
+    `TestSystem`. Production is not one of them, so no value names it: a server that is not
+    told one of these never mounts the routes that reset its databases."""
+
+    __test__ = False
+
+    LOCAL = "local"
+    """A developer's machine."""
+    CI = "ci"
+    """A pipeline's run."""
+    QA = "qa"
+    """An environment kept for testing."""
+    STAGING = "staging"
+    """The last stop before production, with data nobody depends on."""
+
+
+@dataclass
+class StoredEvent:
+    """A domain event as a service's database stored it — read straight from its event
+    table."""
+
+    database: str
+    """The name the test environment gave the database it was read from."""
+    table: str
+    id: str
+    name: str
+    entity_type: str
+    entity_id: str
+    correlation_id: str | None
+    causation_id: str | None
+    actor: str | None
+    created_at: datetime
+    payload: dict[str, Any]
+
+
+@dataclass
+class HeardMessage:
+    """A message a `BrokerListener` heard on a channel, with the envelope it travelled in."""
+
+    channel: str
+    envelope: Envelope
+    body: Any
+    """The message as JSON, read back; its bytes when they are not JSON."""
+
 
 class StepOutcome(StrEnum):
     """How one use case of a flow ended."""
@@ -36,6 +84,49 @@ ACCESS_REFUSALS = frozenset({"permission_denied", "unauthenticated"})
 
 
 @dataclass
+class FlowStatement:
+    """One SQL statement a step ran on a watched database — never its values, which SQLAlchemy
+    binds apart from the statement."""
+
+    sql: str
+    rows: int
+    """The rows it returned or changed, as the driver counts them — `-1` when it does not."""
+    milliseconds: float
+    failure: str = ""
+    """The driver's error, when it refused the statement — `OperationalError: no such table: …`,
+    in the driver's own words, which may quote a value."""
+
+
+@dataclass
+class FlowLog:
+    """One line a step logged — the project's, the framework's (a circuit opening, a retry),
+    a library's that logs through structlog."""
+
+    level: str
+    event: str
+    fields: dict[str, Any] = field(default_factory=dict)
+    """Everything else the line carried: the logger's name, the bound values, where it was
+    logged."""
+
+
+@dataclass
+class FlowCall:
+    """One call a step made on a dependency its service exposes as watched
+    (`TestExposure.watch`) — which dependency, which method, with what."""
+
+    dependency: str
+    method: str
+    """The method called — `call` when the dependency is itself a function."""
+    arguments: dict[str, Any] = field(default_factory=dict)
+    """What it was called with, as JSON values: `args` by position, the rest by name."""
+    answer: Any = field(default=None, compare=False)
+    """What the dependency answered, as JSON values — `None` too while it has not. Two calls are
+    equal by what was called, so a test compares `FlowCall("notifier", "welcome", {…})`."""
+    failure: str = field(default="", compare=False)
+    """The type and message of the error it raised — empty when it answered."""
+
+
+@dataclass
 class FlowStep:
     """One execution of a use case inside a flow."""
 
@@ -51,8 +142,8 @@ class FlowStep:
     command: dict[str, Any]
     """The DTO it was handed, as JSON values."""
     context: dict[str, Any]
-    """What the flow carried when it started: user, tenant, language and whatever the project
-    put in its context."""
+    """What the context held: when it ended — who acted, as access resolved them, the tenant,
+    the language and whatever the project put there —, or when it started while it runs."""
     started_at: datetime
     outcome: StepOutcome = StepOutcome.INTERRUPTED
     finished_at: datetime | None = None
@@ -70,6 +161,14 @@ class FlowStep:
     """What every idempotent run did: `(namespace, outcome)` — `claimed`, `replayed`…"""
     measured: list[tuple[str, dict[str, str], float]] = field(default_factory=list)
     """Every other measurement taken while it ran: `(instrument, labels, value)`."""
+    statements: list[FlowStatement] = field(default_factory=list)
+    """The SQL it ran on the databases the recorder watches, in order — its own, not those of
+    the use cases it called."""
+    logs: list[FlowLog] = field(default_factory=list)
+    """What it logged while it ran, in order — its own, not those of the use cases it called."""
+    calls: list[FlowCall] = field(default_factory=list)
+    """The calls it made on the watched dependencies of its service, in order — its own, not
+    those of the use cases it called."""
 
     @property
     def denied(self) -> bool:
@@ -105,6 +204,29 @@ class FlowStep:
                 {"instrument": name, "labels": labels, "value": value}
                 for name, labels, value in self.measured
             ],
+            "statements": [
+                {
+                    "sql": one.sql,
+                    "rows": one.rows,
+                    "milliseconds": one.milliseconds,
+                    "failure": one.failure,
+                }
+                for one in self.statements
+            ],
+            "logs": [
+                {"level": one.level, "event": one.event, "fields": one.fields}
+                for one in self.logs
+            ],
+            "calls": [
+                {
+                    "dependency": one.dependency,
+                    "method": one.method,
+                    "arguments": one.arguments,
+                    "answer": one.answer,
+                    "failure": one.failure,
+                }
+                for one in self.calls
+            ],
             "started_at": self.started_at.isoformat(),
             "milliseconds": self.milliseconds,
         }
@@ -117,8 +239,10 @@ _MOMENT = re.compile(
     r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?([+-]\d{2}:?\d{2}|Z)?$"
 )
 _CHANGES_EVERY_RUN = frozenset(
-    {"execution_id", "causation_id", "correlation_id", "started_at", "milliseconds"}
+    {"execution_id", "causation_id", "correlation_id", "started_at", "milliseconds", "logs"}
 )
+"""Left out of a snapshot. The logs with them: a line carries its moment and the line number it
+was logged from, which an unrelated edit moves."""
 
 
 def masked(value: Any) -> Any:
@@ -199,5 +323,6 @@ class FlowRecord:
                 if key not in _CHANGES_EVERY_RUN
             }
             one["called_by"] = position.get(step.causation_id or "")
+            one["statements"] = [statement.sql for statement in step.statements]
             written.append(masked(one))
         return written

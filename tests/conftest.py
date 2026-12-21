@@ -5,9 +5,15 @@ fixture sets it up once for every package that asserts spans, and the function-s
 the exporter between tests to keep assertions isolated.
 """
 
+import os
+
 import pytest
 
 from .fixtures import *  # noqa
+
+os.environ.setdefault("SINCPRO_TEST_TARGET", "local")
+"""The framework's own suite runs where it is told, a developer's machine by default: what the
+test environment asks before it empties a database (`sincpro_framework.testing.target`)."""
 
 pytest_plugins = ("pytester",)
 """`pytester`: a pytest session of its own, for the tests of the testing plugin."""

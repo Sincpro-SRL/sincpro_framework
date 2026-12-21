@@ -91,17 +91,43 @@ def test_a_member_pays(testing, snapshot):
     assert testing.flow.for_snapshot() == snapshot      # regression (syrupy)
 ```
 
+- `SINCPRO_TEST_TARGET` (`local`, `ci`, `qa`, `staging`) must be set: whatever
+  empties and the routes refuse without it, and no value names production. On `qa` and `staging`
+  the routes also need `SINCPRO_TEST_TOKEN`, sent as `x-sincpro-test-token`
+  (`RemoteTestEnvironment(url, token=…)`; `TestSystem.from_environment()` reads it).
 - Every test starts from an empty database (`Isolation.EMPTY_TABLES`, or `Isolation.ROLLBACK`
-  when everything runs on one connection in the test's process); invariants are checked after
-  it — `@pytest.mark.without_invariants("name")` for a test that breaks one on purpose.
+  when everything runs on one connection in the test's process) and empty stores of every bus, every
+  `Cache` and in-memory store of the process (a shared Redis no bus stands on:
+  `TestEnvironment(stores=[…])`);
+  invariants are checked after it — `@pytest.mark.without_invariants("name")` for a test that
+  breaks one on purpose.
 - `testing.flow` / `FlowRecord`: each `FlowStep` carries the use case, its caller
-  (`causation_id`), its context, command, response, `outcome`, `failure_kind`, `denied`, and
-  `cache` / `idempotency` outcomes as `(namespace, outcome)`. `flow.of(Command)`,
-  `flow.denied`, `flow.failed`.
+  (`causation_id`), its context as it ended (who acted), command, response, `outcome`,
+  `failure_kind`, `denied`, `cache` / `idempotency` outcomes as `(namespace, outcome)`, the SQL
+  it ran (`statements`) and what it logged (`logs`). `flow.of(Command)`, `flow.denied`,
+  `flow.failed`, `testing.flow_of(correlation_id)`.
+- Every component is readable in a test: `bus.deps.repository` (the instance features get),
+  `TestStore(bus.store(StoreSection.DRAFTS)).contents()` — same keys on every engine, filter by
+  `ContextKey.ENTITY_DRAFT_CONTEXT` / `ContextKey.INTERACTION_CONTEXT`.
+- Layout: `tests/e2e_backend/{environment.py, conftest.py, <context>/conftest.py,
+  <context>/test_*.py, workflows/test_*.py}`; fixtures build on seeds, workflows build on
+  their own steps.
 - A running server (local for Playwright, QA): `app.include_router(testing_routes(environment))`
   where the project's settings allow it — `POST /testing/reset`, `POST /testing/seeds/{name}`,
-  `GET /testing/flows/{correlation_id}`, `GET /testing/invariants`. The caller sends
-  `x-correlation-id` and reads that flow back. From Python: `RemoteTestEnvironment(base_url)`.
+  `GET /testing/flows/{correlation_id}`, `GET /testing/invariants`,
+  `GET /testing/stores/{bus}/{section}`. The caller sends `x-correlation-id` and reads that flow
+  back. From Python: `RemoteTestEnvironment(base_url)`.
+- What a service shows a test driving it from outside is declared only in its testing
+  entrypoint (never imported by the production app): `TestExposure(bus)` with
+  `watch("notifier", hide=["password"])` (calls on `step.calls`, with `answer` and `failure`), `records([Account])`, `stores(StoreSection.CACHE)`,
+  `@exposure.probe`; `TestEnvironment(exposures=[…])`. Read with `service.exposure()`,
+  `service.record(bus, entity, id)`, `service.probe(name, arguments)`; anything not named is 404.
+  Never add testing methods to the bus or the service's API.
+- N services from outside: `TestSystem.from_environment()` reads `SINCPRO_TEST_SERVICE__<NAME>`,
+  `SINCPRO_TEST_DATABASE__<NAME>`, `SINCPRO_TEST_STORE__<NAME>`; `system.reset()`,
+  `system.flow(correlation_id)` across services, `system.stored_events(correlation_id)`,
+  `system.stores[name].contents()`. `BrokerListener(broker, channels)` before
+  `FastStreamQueue(broker).start()`; `wait_for(name, correlation_id, timeout)` returns on arrival.
 - No Gherkin layer and no wrapper around the buses.
 
 ## What to protect

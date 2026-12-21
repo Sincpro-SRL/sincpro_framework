@@ -39,6 +39,8 @@ KEYCLOAK = "https://auth.acme.bo/realms/acme"
 SECRET = "a shared secret of thirty-two by!"
 OTHER_SECRET = "another shared secret, 32 bytes!"
 NOW = time.time()
+"""Taken when the tests are collected: a token meant to be not yet valid is a day ahead of it,
+so it still is when a long suite reaches it."""
 
 
 def mint(
@@ -158,8 +160,8 @@ def test_entra_names_the_person_by_object_id_and_the_tenant_by_its_id() -> None:
         (mint(claims(), secret=OTHER_SECRET), "signature does not match"),
         (mint(claims(aud="another-api")), "another audience"),
         (mint(claims(exp=NOW - 61)), "expired"),
-        (mint(claims(nbf=NOW + 120)), "not valid yet"),
-        (mint(claims(iat=NOW + 120)), "issued in the future"),
+        (mint(claims(nbf=NOW + 86400)), "not valid yet"),
+        (mint(claims(iat=NOW + 86400)), "issued in the future"),
         (mint(claims(typ="ID")), "not an access token"),
         (mint(claims(typ="Refresh")), "not an access token"),
         (mint(claims(), header={"crit": ["exp"]}), "critical header"),

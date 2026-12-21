@@ -173,6 +173,11 @@ class InMemoryEntries(Entries):
         live.sort(key=lambda entry: entry.saved_at, reverse=True)
         return [entry.key for entry in live]
 
+    def live(self) -> dict[str, Entry]:
+        """Every live entry, by key."""
+        with self._lock:
+            return {key: entry for key in list(self._stored) if (entry := self._live(key))}
+
     def delete(self, key: str) -> None:
         """The version is remembered a TTL more: a tab holding the entry still loses."""
         with self._lock:
@@ -365,6 +370,16 @@ class KeyValueEntries(Entries):
         if found is None or found in SPENT:
             return None
         return Entry.model_validate_json(found)
+
+    def live(self) -> dict[str, Entry]:
+        """Every live entry, by key — found by the head each one keeps, so it needs a store
+        that lists its keys (`KeyValueStore.keys`)."""
+        heads = [
+            name.removeprefix(f"{self.prefix}:").removesuffix(":head")
+            for name in self.store.keys(f"{self.prefix}:")
+            if name.endswith(":head")
+        ]
+        return {key: entry for key in heads if (entry := self.get(key)) is not None}
 
     def listed(self, folder: str) -> list[str]:
         """The live entries of `folder`, the most recently saved first — of the last `LISTED`

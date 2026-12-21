@@ -13,6 +13,7 @@ import threading
 from datetime import timedelta
 
 from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.exceptions import ProgrammingError
 
 
 class KeyValueStoreContract:
@@ -20,6 +21,9 @@ class KeyValueStoreContract:
 
     racers = 16
     """How many threads race for `add` and `increment` — the atomicity half of the contract."""
+
+    lists_keys = True
+    """Whether the engine lists its keys (`keys`) — Memcached cannot; it must say so when asked."""
 
     def make_store(self) -> KeyValueStore:
         """Answer a new, empty store — keys from one test must not be seen by the next."""
@@ -29,6 +33,37 @@ class KeyValueStoreContract:
         """Let `seconds` pass for the store — a store with an injectable clock advances it;
         one that uses real time overrides this to sleep, or skips the expiry tests."""
         raise NotImplementedError("advance the store's clock, or sleep")
+
+    def test_keys_lists_what_is_under_a_prefix_and_nothing_that_only_looks_alike(
+        self,
+    ) -> None:
+        """`keys(prefix)` answers the keys that start with `prefix` — a `%`, `_`, `*` or `?` in
+        it taken as itself, its case as written —, `keys()` every key; an engine that cannot list says so.
+        """
+        store = self.make_store()
+        for key in ("cache:a", "cache:b", "drafts:a", "odd:x_y%*", "odd:xzy", "CACHE:a"):
+            store.set(key, b"1")
+        if not self.lists_keys:
+            try:
+                store.keys()
+            except ProgrammingError:
+                return
+            raise AssertionError("an engine that lists no keys did not say so")
+        if sorted(store.keys("cache:")) != ["cache:a", "cache:b"]:
+            raise AssertionError(f"keys('cache:') answered {store.keys('cache:')}")
+        if store.keys("odd:x_y%*") != ["odd:x_y%*"]:
+            raise AssertionError(
+                f"a prefix's own % _ * matched more: {store.keys('odd:x_y%*')}"
+            )
+        if sorted(store.keys()) != [
+            "CACHE:a",
+            "cache:a",
+            "cache:b",
+            "drafts:a",
+            "odd:x_y%*",
+            "odd:xzy",
+        ]:
+            raise AssertionError(f"keys() answered {store.keys()}")
 
     def test_a_value_set_is_got_back(self) -> None:
         """A value `set` is answered by `get` as the same bytes."""

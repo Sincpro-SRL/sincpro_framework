@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import MetaData, event, text
 
+from sincpro_framework.testing.target import declared_test_target
+
 if TYPE_CHECKING:
     from sincpro_framework.data_layer.migrations import Migrations
     from sincpro_framework.data_layer.orm import Database
@@ -105,7 +107,8 @@ class TestDatabase:
 
     def empty(self) -> None:
         """Every row of every table gone — on Postgres in one `TRUNCATE`, elsewhere children
-        first."""
+        first. Refused without `SINCPRO_TEST_TARGET`."""
+        declared_test_target()
         tables = self._tables_now()
         if not tables:
             return
