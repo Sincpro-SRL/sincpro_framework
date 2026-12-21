@@ -107,6 +107,18 @@ class FlowLog:
 
 
 @dataclass
+class FlowCall:
+    """One call a step made on a dependency its service exposes as watched
+    (`TestExposure.watch`) — which dependency, which method, with what."""
+
+    dependency: str
+    method: str
+    """The method called — `call` when the dependency is itself a function."""
+    arguments: dict[str, Any] = field(default_factory=dict)
+    """What it was called with, as JSON values: `args` by position, the rest by name."""
+
+
+@dataclass
 class FlowStep:
     """One execution of a use case inside a flow."""
 
@@ -146,6 +158,9 @@ class FlowStep:
     the use cases it called."""
     logs: list[FlowLog] = field(default_factory=list)
     """What it logged while it ran, in order — its own, not those of the use cases it called."""
+    calls: list[FlowCall] = field(default_factory=list)
+    """The calls it made on the watched dependencies of its service, in order — its own, not
+    those of the use cases it called."""
 
     @property
     def denied(self) -> bool:
@@ -188,6 +203,14 @@ class FlowStep:
             "logs": [
                 {"level": one.level, "event": one.event, "fields": one.fields}
                 for one in self.logs
+            ],
+            "calls": [
+                {
+                    "dependency": one.dependency,
+                    "method": one.method,
+                    "arguments": one.arguments,
+                }
+                for one in self.calls
             ],
             "started_at": self.started_at.isoformat(),
             "milliseconds": self.milliseconds,

@@ -17,6 +17,7 @@ environment, an AI agent, and a test that drives a system of several services fr
 | Regression | `flow.for_snapshot()` with a snapshot tool (syrupy) |
 | All of it from a browser, a QA run or an agent | `testing_routes(environment)`, `RemoteTestEnvironment(base_url)` |
 | N services, their databases, stores and broker, from outside them | `TestSystem.from_environment()`, `BrokerListener` |
+| What a service shows a test that drives it from outside | `TestExposure`, in the service's testing entrypoint only |
 | Never production | `SINCPRO_TEST_TARGET`: `local`, `ci`, `qa` or `staging` |
 
 Everything lives in `sincpro_framework.testing`. `TestDatabase` and `Isolation` need the
@@ -231,6 +232,7 @@ of a use case:
 | `measured` | Every other measurement taken inside it: `(instrument, labels, value)` |
 | `statements` | Every SQL statement it ran on a database of the environment, with its rows and time |
 | `logs` | Every line it logged through the framework's logger: level, event, fields |
+| `calls` | Every call it made on a dependency its service watches: `FlowCall(dependency, method, arguments)` |
 
 `flow.use_cases`, `flow.denied`, `flow.failed`, `flow.of(Command)`, `flow.correlation_ids` and
 `flow.as_json()` read it.
@@ -272,7 +274,10 @@ if settings.testing_routes:
 | `POST /testing/seeds/{name}` | Runs one; answers what it created |
 | `GET /testing/flows/{correlation_id}` | What each use case of that request did |
 | `GET /testing/invariants` | `{"broken": {…}}`: the rules that do not hold |
-| `GET /testing/stores/{bus}/{section}` | What a bus's store holds: `contents()`, by key |
+| `GET /testing/exposure` | What each bus exposes to tests, by name |
+| `GET /testing/stores/{bus}/{section}` | What an exposed store holds: `contents()`, by key |
+| `GET /testing/records/{bus}/{entity}/{id}` | An exposed record, as the bus's repository reads it |
+| `POST /testing/probes/{name}` | An exposed probe, its arguments as the JSON body |
 
 Building the routes starts recording the server's flows. A request that sends
 `x-correlation-id` runs under it, so the caller names the flow it reads back. A web app whose
@@ -306,6 +311,49 @@ assert qa.broken_invariants() == {}
 An AI agent that drives a browser and reads Redis or Postgres directly uses the same routes. A
 seed answers the ids it created, and a flow names each use case's command, cache namespaces and
 outcome. The agent knows what to look for and where.
+
+## What a service exposes to its tests
+
+A test that drives a service through its entrypoint has no bus: the service runs in another
+process. What the test may see of it is declared by the service, in its **testing entrypoint**
+— the app QA and CI run — and nowhere else. It is not part of the service's API and not a
+method of the bus, so nobody reaches for it in production code:
+
+```python
+# billing/entrypoints/testing.py — production never imports this module
+from billing.entrypoints.rest import production_app
+
+app, billing = production_app()
+exposure = TestExposure(billing)
+exposure.watch("payment_gateway", "notifier")        # every call recorded on the step that made it
+exposure.records([Account, Invoice])                 # readable by id through billing's repository
+exposure.stores(StoreSection.CACHE)                  # the cache's contents readable
+
+
+@exposure.probe
+def receipts_uploaded(prefix: str) -> list[str]:
+    """The receipts in the bucket under `prefix`."""
+    return billing.deps.storage.keys(prefix)
+
+
+environment = TestEnvironment(databases=[…], exposures=[exposure])
+environment.prepare()
+app.include_router(testing_routes(environment))
+```
+
+| Declared | A test reads |
+|---|---|
+| `watch(*dependencies)` | `step.calls` on each step of the flow: was it called, with what, by which use case |
+| `records(entities, repository="repository")` | `service.record(bus, "Account", id)`: the record as the bus's repository reads it |
+| `stores(*sections)` | `service.store(bus, StoreSection.CACHE)` |
+| `@exposure.probe` | `service.probe("receipts_uploaded", {"prefix": "2026/"})`: any question of the project's own |
+| — | `service.exposure()`: all of it, by name, with each probe's docstring |
+
+Nothing else is reachable: a record, store or probe the service did not name answers 404, naming
+what it does expose. A test, a person or an AI agent reads `service.exposure()` and knows
+exactly what each service offers. A watched dependency is the same instance put back under its
+name by a recorder of its calls (`add_dependency(..., replaces=)`); the features call it as
+before. A feature that checks it with `isinstance` sees the recorder.
 
 ## A system of services, from outside
 
@@ -341,6 +389,9 @@ assert opened.payload["member_name"] == "Ana"
 heard = system.listeners["events"].wait_for("billing.account.v1.opened", "registering-ana")
 assert system.stores["valkey"].contents() == {…}
 assert system.broken_invariants() == {}
+(opening,) = flow.of(CommandOpenAccount)
+assert opening.calls == [FlowCall("notifier", "welcome", {"member_name": "Ana"})]
+assert system.services["billing"].record("billing", "Account", account_id)["member_name"] == "Ana"
 queue.stop()
 ```
 

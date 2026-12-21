@@ -113,6 +113,12 @@ def test_a_member_pays(testing, snapshot):
   `GET /testing/flows/{correlation_id}`, `GET /testing/invariants`,
   `GET /testing/stores/{bus}/{section}`. The caller sends `x-correlation-id` and reads that flow
   back. From Python: `RemoteTestEnvironment(base_url)`.
+- What a service shows a test driving it from outside is declared only in its testing
+  entrypoint (never imported by the production app): `TestExposure(bus)` with
+  `watch("notifier")` (calls on `step.calls`), `records([Account])`, `stores(StoreSection.CACHE)`,
+  `@exposure.probe`; `TestEnvironment(exposures=[…])`. Read with `service.exposure()`,
+  `service.record(bus, entity, id)`, `service.probe(name, arguments)`; anything not named is 404.
+  Never add testing methods to the bus or the service's API.
 - N services from outside: `TestSystem.from_environment()` reads `SINCPRO_TEST_SERVICE__<NAME>`,
   `SINCPRO_TEST_DATABASE__<NAME>`, `SINCPRO_TEST_STORE__<NAME>`; `system.reset()`,
   `system.flow(correlation_id)` across services, `system.stored_events(correlation_id)`,

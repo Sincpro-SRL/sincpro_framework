@@ -39,6 +39,7 @@ from sincpro_framework.bus_pipeline.outcomes.listeners import (
 from sincpro_framework.context import use_context
 from sincpro_framework.observability.metrics import Instrument, Recorder, metrics
 from sincpro_framework.testing.domain import (
+    FlowCall,
     FlowLog,
     FlowRecord,
     FlowStatement,
@@ -117,6 +118,15 @@ class FlowRecorder:
         self._processors: list[Any] = []
         self._watched: list[Any] = []
         self._recording = False
+
+    def called(self, dependency: str, method: str, arguments: dict[str, Any]) -> None:
+        """A call on a watched dependency, kept on the step running in this thread — nothing
+        outside a use case, or while the recorder is stopped."""
+        if not self._recording:
+            return
+        step = self.step(_running_execution_id())
+        if step is not None:
+            step.calls.append(FlowCall(dependency, method, arguments))
 
     def step(self, execution_id: str) -> FlowStep | None:
         """The step of an execution — `None` when it was not recorded."""

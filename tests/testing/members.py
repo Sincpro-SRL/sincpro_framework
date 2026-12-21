@@ -8,9 +8,10 @@ from typing import Any
 from sqlalchemy import Column, Integer, MetaData, String, Table, insert, select, text
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework.context import StoreSection
 from sincpro_framework.data_layer.orm import Database
 from sincpro_framework.entrypoints.entrypoint.decorators import rest
-from sincpro_framework.testing import Seeds, TestEnvironment
+from sincpro_framework.testing import Seeds, TestEnvironment, TestExposure
 
 metadata = MetaData()
 members_table = Table(
@@ -97,10 +98,13 @@ def members_environment(
                 ).scalars()
             )
 
+    exposure = TestExposure(members)
+    exposure.stores(StoreSection.DRAFTS)
     environment = TestEnvironment(
         databases=[TestDatabase(database, metadata, isolation or Isolation.EMPTY_TABLES)],
         seeds=seeds,
         invariants=[nobody_owes_negative_dues],
         buses=[members],
+        exposures=[exposure],
     )
     return environment, database, members

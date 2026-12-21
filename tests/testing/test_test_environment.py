@@ -181,3 +181,14 @@ def test_a_running_server_is_reset_seeded_and_read_back_over_http(tmp_path):
         assert server.flow("registering-ana").steps == []
     finally:
         environment.recorder.stop()
+
+
+def test_a_service_watches_only_a_dependency_it_has_and_says_which_it_has(tmp_path):
+    from sincpro_framework.testing import TestExposure
+
+    environment, _, members = members_environment(tmp_path)
+    exposure = TestExposure(members)
+    exposure.watch("mailer")
+
+    with pytest.raises(exceptions.ProgrammingError, match="has no dependency 'mailer'"):
+        exposure.instrument(environment.recorder)

@@ -18,15 +18,17 @@ import pytest
 from sqlalchemy import select
 
 from sincpro_framework import exceptions
+from sincpro_framework.context import StoreSection
 from sincpro_framework.testing import (
     BrokerListener,
+    FlowCall,
     TestEnvironment,
     TestSystem,
     TestTarget,
     declared_test_target,
 )
 
-from .services import account_table, member_table
+from .services import CommandOpenAccount, account_table, member_table
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -159,6 +161,41 @@ def test_one_flow_across_two_services_is_read_whole_with_what_each_database_stor
     assert (opened.database, opened.name) == ("billing", "billing.account.v1.opened")
     assert opened.payload["member_name"] == "Ana"
     assert system.broken_invariants() == {}
+
+
+def test_a_test_sees_what_each_service_exposes_and_nothing_it_does_not(two_services):
+    system = TestSystem.from_environment(two_services)
+    system.reset()
+    billing = system.services["billing"]
+
+    registered = httpx.post(
+        f"{two_services['MEMBERS_URL']}/members/members",
+        json={"name": "Ana"},
+        headers={"x-correlation-id": "registering-ana"},
+    ).json()
+
+    (opening,) = system.flow("registering-ana").of(CommandOpenAccount)
+    assert billing.exposure() == {
+        "billing": {
+            "watched": ["notifier"],
+            "records": ["Account"],
+            "stores": ["cache"],
+            "probes": {"welcomes_sent": "Who the notifier welcomed, in order."},
+        }
+    }
+    assert opening.calls == [FlowCall("notifier", "welcome", {"member_name": "Ana"})]
+    assert (
+        billing.record("billing", "Account", registered["account_id"])["member_name"] == "Ana"
+    )
+    assert billing.probe("welcomes_sent")[-1] == "Ana"
+    for not_exposed in (
+        lambda: billing.record("billing", "Member", registered["member_id"]),
+        lambda: billing.store("billing", StoreSection.DRAFTS),
+        lambda: billing.probe("delete_everything"),
+        lambda: system.services["members"].record("members", "Member", "M-1"),
+    ):
+        with pytest.raises(httpx.HTTPStatusError, match="404"):
+            not_exposed()
 
 
 def test_a_reset_leaves_every_service_and_database_of_the_system_empty(two_services):

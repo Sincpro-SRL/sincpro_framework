@@ -34,13 +34,16 @@ from sincpro_framework.auth import security
 from sincpro_framework.context import ContextStore, StoreSection
 from sincpro_framework.context.entrypoint.resolution import process_store
 from sincpro_framework.registry import registry
+from sincpro_framework.testing import exceptions
 from sincpro_framework.testing.domain import (
+    FlowCall,
     FlowLog,
     FlowRecord,
     FlowStatement,
     FlowStep,
     StepOutcome,
 )
+from sincpro_framework.testing.exposure import TestExposure, json_values
 from sincpro_framework.testing.recorder import FlowRecorder
 from sincpro_framework.testing.seeds import Seeds
 from sincpro_framework.testing.target import declared_test_target
@@ -66,14 +69,18 @@ class TestEnvironment:
         invariants: Sequence[Invariant] = (),
         recorder: FlowRecorder | None = None,
         buses: "Sequence[UseFramework] | None" = None,
+        exposures: Sequence[TestExposure] = (),
     ) -> None:
         """`buses` are those whose stores a test empties — every bus of the `registry` when
-        none are named."""
+        none are named. `exposures` are what each bounded context exposes to tests that drive
+        the service from outside: its watched dependencies, its records, its stores, its
+        probes."""
         self.databases = list(databases)
         self.seeds = seeds or Seeds()
         self.invariants = list(invariants)
         self.recorder = recorder or FlowRecorder()
         self.buses = None if buses is None else list(buses)
+        self.exposures = {exposure.bus.name: exposure for exposure in exposures}
 
     def bus(self, name: str) -> "UseFramework":
         """The bus named `name` — among those named here, else in the `registry`."""
@@ -93,6 +100,37 @@ class TestEnvironment:
                     found.append(store)
         return found
 
+    def exposure(self, bus: str) -> TestExposure:
+        """What the bus named `bus` exposes; refused, naming those that expose something, for
+        one that exposes nothing."""
+        if bus not in self.exposures:
+            raise exceptions.ProgrammingError(
+                f"{bus} exposes nothing to its tests; these do: "
+                f"{', '.join(sorted(self.exposures)) or 'none'} (TestEnvironment(exposures=…))"
+            )
+        return self.exposures[bus]
+
+    def exposed_store(self, bus: str, section: StoreSection) -> dict[str, Any]:
+        """What the store `section` of `bus` holds, by key — when `bus` exposes it."""
+        exposure = self.exposure(bus)
+        if section not in exposure.sections:
+            raise exceptions.ProgrammingError(
+                f"{bus} does not expose its {section.value} store; it exposes "
+                f"{', '.join(one.value for one in exposure.sections) or 'none'} "
+                "(TestExposure.stores)"
+            )
+        return self.bus(bus).store(section).contents()
+
+    def probe(self, name: str, arguments: Mapping[str, Any] | None = None) -> Any:
+        """What the probe `name` of any exposure answers for `arguments`, as JSON values."""
+        for exposure in self.exposures.values():
+            if name in exposure.probes:
+                return json_values(exposure.probes[name](**dict(arguments or {})))
+        known = sorted(name for one in self.exposures.values() for name in one.probes)
+        raise exceptions.ProgrammingError(
+            f"no probe {name!r} is exposed; these are: {', '.join(known) or 'none'}"
+        )
+
     def _empty_stores(self) -> None:
         for store in self.stores():
             store.empty()
@@ -105,6 +143,8 @@ class TestEnvironment:
         for database in self.databases:
             database.prepare()
             self.recorder.watch(database.database.engine)
+        for exposure in self.exposures.values():
+            exposure.instrument(self.recorder)
 
     def reset(self) -> None:
         """Every database and every store empty and no flow recorded — where a run starts
@@ -203,6 +243,14 @@ def flow_from_json(written: Mapping[str, Any]) -> FlowRecord:
                 )
                 for line in one.get("logs", [])
             ],
+            calls=[
+                FlowCall(
+                    dependency=call["dependency"],
+                    method=call["method"],
+                    arguments=call.get("arguments") or {},
+                )
+                for call in one.get("calls", [])
+            ],
         )
         if started_at is not None and milliseconds is not None:
             step.finished_at = started_at + timedelta(milliseconds=milliseconds)
@@ -269,8 +317,26 @@ class RemoteTestEnvironment:
         return flow_from_json(self._answered("GET", f"/flows/{correlation_id}"))
 
     def store(self, bus: str, section: StoreSection) -> dict[str, Any]:
-        """What the server's bus `bus` holds in its store for `section`, by key."""
+        """What the server's bus `bus` holds in its store for `section`, by key — a store it
+        exposes."""
         return self._answered("GET", f"/stores/{bus}/{section}")
+
+    def exposure(self) -> dict[str, Any]:
+        """What each bounded context of the server exposes to its tests, by bus."""
+        return self._answered("GET", "/exposure")
+
+    def record(self, bus: str, entity: str, identity: str) -> Any:
+        """The record as the server's repository reads it, as JSON values — `None` when there
+        is none."""
+        return self._answered("GET", f"/records/{bus}/{entity}/{identity}")
+
+    def probe(self, name: str, arguments: Mapping[str, Any] | None = None) -> Any:
+        """What the server's probe `name` answers for `arguments`."""
+        response = self._http.request(
+            "POST", f"{self.prefix}/probes/{name}", json=dict(arguments or {})
+        )
+        response.raise_for_status()
+        return response.json()
 
     def broken_invariants(self) -> dict[str, Any]:
         """The server's invariants that do not hold, and what breaks each."""

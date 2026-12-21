@@ -22,6 +22,7 @@ did — in a test, in a server a browser drives, in a QA environment, for an AI 
     target.py       TestTarget by SINCPRO_TEST_TARGET — where tests run; never production
     system.py       TestSystem — N services, their databases and stores, from outside them
     listener.py     BrokerListener — a test's own ear on a broker, waiting for a message
+    exposure.py     TestExposure — what a service exposes to tests that drive it from outside
     plugin.py       the pytest plugin: the `testing` fixture, the `seed` and
                     `without_invariants` markers
 
@@ -34,6 +35,7 @@ imported when first asked for.
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.testing.domain import (
+    FlowCall,
     FlowLog,
     FlowRecord,
     FlowStatement,
@@ -48,6 +50,7 @@ from sincpro_framework.testing.environment import (
     TestEnvironment,
     flow_from_json,
 )
+from sincpro_framework.testing.exposure import TestExposure
 from sincpro_framework.testing.listener import BrokerListener
 from sincpro_framework.testing.recorder import FlowRecorder
 from sincpro_framework.testing.routes import testing_routes
@@ -70,6 +73,7 @@ def __getattr__(name: str) -> Any:
 
 __all__ = [
     "BrokerListener",
+    "FlowCall",
     "FlowLog",
     "FlowRecord",
     "FlowStatement",
@@ -83,6 +87,7 @@ __all__ = [
     "StoredEvent",
     "TestDatabase",
     "TestEnvironment",
+    "TestExposure",
     "TestSystem",
     "TestTarget",
     "declared_test_target",

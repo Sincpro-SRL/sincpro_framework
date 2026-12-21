@@ -1,27 +1,32 @@
 """`testing_routes`: a server's test environment over HTTP — for a browser test, a QA run, an AI
-agent, or a Python test of another process — mounted by the project, where it decides.
+agent, or a Python test of another process — mounted by the project in its testing entrypoint.
 
-    # entrypoints/rest.py — the project's
-    if settings.testing_routes:                         never in production
-        app.include_router(testing_routes(environment))
+    # entrypoints/testing.py — the app QA and CI run; the production app never imports it
+    app = production_app()
+    app.include_router(testing_routes(environment))
 
-    POST /testing/reset                    every table and store empty, no flow         204
-    GET  /testing/seeds                    the seeds there are                          ["three_members_with_dues", …]
-    POST /testing/seeds/{name}             run one; what it created                     {"maria": "0192…"}
-    GET  /testing/flows/{correlation_id}   what each use case of that request did       FlowRecord.as_json()
-    GET  /testing/invariants               the rules that do not hold                   {"broken": {}}
-    GET  /testing/stores/{bus}/{section}   what a bus's store holds for that section    {"sincpro:…": {…}}
+    POST /testing/reset                          every table and store empty, no flow     204
+    GET  /testing/seeds                          the seeds there are                      ["three_members_with_dues", …]
+    POST /testing/seeds/{name}                   run one; what it created                 {"maria": "0192…"}
+    GET  /testing/flows/{correlation_id}         what each use case of that request did   FlowRecord.as_json()
+    GET  /testing/invariants                     the rules that do not hold               {"broken": {}}
+    GET  /testing/exposure                       what each bus exposes, by name           {"billing": {"watched": […], …}}
+    GET  /testing/stores/{bus}/{section}         an exposed store's contents              {"sincpro:…": {…}}
+    GET  /testing/records/{bus}/{entity}/{id}    an exposed record, by its repository     {"id": …, "member_name": "Ana"}
+    POST /testing/probes/{name}                  an exposed probe, its arguments as JSON  what it answers
 
 Context: these routes reset and fill a database, so they are mounted on purpose and only where
-that is wanted — a local server, a QA environment. Building them starts recording the server's
-flows: a request that sends `x-correlation-id` runs under it, so the caller reads back what it
-set going — a Playwright test sets the header on its context, and every request of the screen
-lands in one flow.
+that is wanted — a local server, a QA environment — and refused without `SINCPRO_TEST_TARGET`.
+What they show of the service is only what its `TestExposure`s name: anything else answers 404,
+naming what is exposed. Building them starts recording the server's flows: a request that sends
+`x-correlation-id` runs under it, so the caller reads back what it set going.
 """
 
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.context import StoreSection
+from sincpro_framework.testing.exceptions import ProgrammingError
+from sincpro_framework.testing.exposure import json_values
 from sincpro_framework.testing.target import declared_test_target
 
 if TYPE_CHECKING:
@@ -33,10 +38,11 @@ def testing_routes(environment: "TestEnvironment", prefix: str = "/testing") -> 
     flows are recorded from now on. Refused unless `SINCPRO_TEST_TARGET` declares where the
     tests run: a server never told it is a test target never mounts routes that reset it."""
     try:
-        from fastapi import APIRouter, Response  # pyright: ignore[reportMissingImports]
+        from fastapi import APIRouter, Body, Response  # pyright: ignore[reportMissingImports]
         from fastapi.encoders import (  # pyright: ignore[reportMissingImports]
             jsonable_encoder,
         )
+        from fastapi.responses import JSONResponse  # pyright: ignore[reportMissingImports]
     except ImportError as error:
         raise ImportError(
             "the testing routes need FastAPI: pip install 'sincpro-framework[fastapi]'"
@@ -67,12 +73,38 @@ def testing_routes(environment: "TestEnvironment", prefix: str = "/testing") -> 
     def invariants() -> Any:
         return jsonable_encoder({"broken": environment.broken_invariants()})
 
+    def refused(error: ProgrammingError) -> Any:
+        return JSONResponse({"detail": str(error)}, status_code=404)
+
+    @router.get("/exposure")
+    def exposure() -> Any:
+        return {name: one.described() for name, one in environment.exposures.items()}
+
     @router.get("/stores/{bus}/{section}")
     def store(bus: str, section: StoreSection) -> Any:
+        try:
+            contents = environment.exposed_store(bus, section)
+        except ProgrammingError as error:
+            return refused(error)
         return jsonable_encoder(
-            environment.bus(bus).store(section).contents(),
+            contents,
             custom_encoder={bytes: lambda value: value.decode("utf-8", "backslashreplace")},
         )
+
+    @router.get("/records/{bus}/{entity}/{identity}")
+    def record(bus: str, entity: str, identity: str) -> Any:
+        try:
+            found = environment.exposure(bus).record(entity, identity)
+        except ProgrammingError as error:
+            return refused(error)
+        return jsonable_encoder(json_values(found))
+
+    @router.post("/probes/{name}")
+    def probe(name: str, arguments: dict[str, Any] = Body(default_factory=dict)) -> Any:
+        try:
+            return jsonable_encoder(environment.probe(name, arguments))
+        except ProgrammingError as error:
+            return refused(error)
 
     return router
 
