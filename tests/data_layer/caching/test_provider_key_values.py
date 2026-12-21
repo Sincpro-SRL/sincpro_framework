@@ -37,6 +37,8 @@ class TestRedisKeyValue(KeyValueStoreContract):
 
 
 class TestMemcachedKeyValue(KeyValueStoreContract):
+    lists_keys = False
+
     def make_store(self) -> KeyValueStore:
         return MemcachedKeyValue(MockMemcacheClient(), prefix="test:")
 
@@ -115,6 +117,8 @@ def _memcached_server() -> str | None:
     _memcached_server() is None, reason="no memcached at SINCPRO_TEST_MEMCACHED"
 )
 class TestMemcachedKeyValueOnAServer(KeyValueStoreContract):
+    lists_keys = False
+
     def make_store(self) -> KeyValueStore:
         client = PooledClient(_memcached_server() or "", max_pool_size=32)
         client.flush_all()

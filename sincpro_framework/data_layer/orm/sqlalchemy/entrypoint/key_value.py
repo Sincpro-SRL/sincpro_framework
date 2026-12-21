@@ -210,6 +210,20 @@ class DatabaseKeyValue(KeyValueStore):
             )
         return getattr(done, "rowcount", 0) == 1
 
+    def keys(self, prefix: str = "") -> list[str]:
+        """One `SELECT key … WHERE key LIKE '<prefix>%'` of the live rows — `%`, `_` and the
+        escape itself in `prefix` taken as they are."""
+        row = self.table.c
+        literal = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        with self.database.session() as session:
+            return list(
+                session.scalars(
+                    select(row.key)
+                    .where(row.key.like(f"{literal}%", escape="\\") & self._live())
+                    .order_by(row.key)
+                )
+            )
+
     def shared(self) -> bool:
         """Always: every replica reads the same database."""
         return True

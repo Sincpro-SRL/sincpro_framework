@@ -36,6 +36,29 @@ ACCESS_REFUSALS = frozenset({"permission_denied", "unauthenticated"})
 
 
 @dataclass
+class FlowStatement:
+    """One SQL statement a step ran on a watched database — never its values, which SQLAlchemy
+    binds apart from the statement."""
+
+    sql: str
+    rows: int
+    """The rows it returned or changed, as the driver counts them — `-1` when it does not."""
+    milliseconds: float
+
+
+@dataclass
+class FlowLog:
+    """One line a step logged — the project's, the framework's (a circuit opening, a retry),
+    a library's that logs through structlog."""
+
+    level: str
+    event: str
+    fields: dict[str, Any] = field(default_factory=dict)
+    """Everything else the line carried: the logger's name, the bound values, where it was
+    logged."""
+
+
+@dataclass
 class FlowStep:
     """One execution of a use case inside a flow."""
 
@@ -51,8 +74,8 @@ class FlowStep:
     command: dict[str, Any]
     """The DTO it was handed, as JSON values."""
     context: dict[str, Any]
-    """What the flow carried when it started: user, tenant, language and whatever the project
-    put in its context."""
+    """What the context held: when it ended — who acted, as access resolved them, the tenant,
+    the language and whatever the project put there —, or when it started while it runs."""
     started_at: datetime
     outcome: StepOutcome = StepOutcome.INTERRUPTED
     finished_at: datetime | None = None
@@ -70,6 +93,11 @@ class FlowStep:
     """What every idempotent run did: `(namespace, outcome)` — `claimed`, `replayed`…"""
     measured: list[tuple[str, dict[str, str], float]] = field(default_factory=list)
     """Every other measurement taken while it ran: `(instrument, labels, value)`."""
+    statements: list[FlowStatement] = field(default_factory=list)
+    """The SQL it ran on the databases the recorder watches, in order — its own, not those of
+    the use cases it called."""
+    logs: list[FlowLog] = field(default_factory=list)
+    """What it logged while it ran, in order — its own, not those of the use cases it called."""
 
     @property
     def denied(self) -> bool:
@@ -105,6 +133,14 @@ class FlowStep:
                 {"instrument": name, "labels": labels, "value": value}
                 for name, labels, value in self.measured
             ],
+            "statements": [
+                {"sql": one.sql, "rows": one.rows, "milliseconds": one.milliseconds}
+                for one in self.statements
+            ],
+            "logs": [
+                {"level": one.level, "event": one.event, "fields": one.fields}
+                for one in self.logs
+            ],
             "started_at": self.started_at.isoformat(),
             "milliseconds": self.milliseconds,
         }
@@ -117,8 +153,10 @@ _MOMENT = re.compile(
     r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?([+-]\d{2}:?\d{2}|Z)?$"
 )
 _CHANGES_EVERY_RUN = frozenset(
-    {"execution_id", "causation_id", "correlation_id", "started_at", "milliseconds"}
+    {"execution_id", "causation_id", "correlation_id", "started_at", "milliseconds", "logs"}
 )
+"""Left out of a snapshot. The logs with them: a line carries its moment and the line number it
+was logged from, which an unrelated edit moves."""
 
 
 def masked(value: Any) -> Any:
@@ -199,5 +237,6 @@ class FlowRecord:
                 if key not in _CHANGES_EVERY_RUN
             }
             one["called_by"] = position.get(step.causation_id or "")
+            one["statements"] = [statement.sql for statement in step.statements]
             written.append(masked(one))
         return written

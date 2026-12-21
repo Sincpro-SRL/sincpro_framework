@@ -1,26 +1,35 @@
 """`FlowRecorder`: every use case of every bus of the process, recorded by correlation, with
-what the cache, the idempotency and every other measured component did inside it.
+what the cache, the idempotency and every other measured component did inside it, the SQL it
+ran and what it logged.
 
     recorder = FlowRecorder()
     with recorder.recording():
         payments(CommandPayMonthlyDues(...))
     recorder.flow()                       everything recorded
     recorder.flow("c-0192a1…")            one request — the `x-correlation-id` it carried
+    recorder.watch(database.engine)       the SQL each step runs there, on its step
 
 Context: built on what every bus already announces, with no instrumentation of its own and no
 OpenTelemetry: the process's start, completion and failure listeners — every use case of every
 bus — and the process's metrics recorder, through which the cache's and the idempotency's
 outcomes already go. Each measurement is given to the use case running in its thread, read from
 the execution context. The recorder that was in place before keeps receiving every
-measurement: a service recording its flows still exports its metrics.
+measurement: a service recording its flows still exports its metrics. The logs the same way: a
+processor at the head of structlog's chain hands each line to the step running, and passes it on
+as it came. A line the logger's level filters is never seen — the step has what the service
+would have printed. The SQL from SQLAlchemy's own cursor events on the engines it is told to
+watch; SQLAlchemy is an extra, so it is imported only by `watch`.
 """
 
 import threading
+import time
 from collections import OrderedDict
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, MutableMapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
+
+import structlog
 
 from sincpro_framework.bus_pipeline.incomes.listeners import start_listeners
 from sincpro_framework.bus_pipeline.outcomes.listeners import (
@@ -29,13 +38,22 @@ from sincpro_framework.bus_pipeline.outcomes.listeners import (
 )
 from sincpro_framework.context import use_context
 from sincpro_framework.observability.metrics import Instrument, Recorder, metrics
-from sincpro_framework.testing.domain import FlowRecord, FlowStep, StepOutcome
+from sincpro_framework.testing.domain import (
+    FlowLog,
+    FlowRecord,
+    FlowStatement,
+    FlowStep,
+    StepOutcome,
+)
 
 CACHE_OUTCOMES = "sincpro.cache.outcomes"
 IDEMPOTENCY_OUTCOMES = "sincpro.idempotency.outcomes"
 NOT_A_STEP_OF_ITS_OWN = frozenset({"sincpro.use_case.duration", "sincpro.context.info"})
 """Measured for every use case or every bus already — the step's own duration and the bus's
 identity say them."""
+STATEMENTS_STARTED = "sincpro_testing_statements_started"
+"""Where a connection keeps when each of its open statements started — a list, because
+SQLAlchemy can run a statement inside another on the same connection."""
 
 
 def _running_execution_id() -> str:
@@ -96,6 +114,8 @@ class FlowRecorder:
         self._flows: OrderedDict[str, list[FlowStep]] = OrderedDict()
         self._steps: dict[str, FlowStep] = {}
         self._before: Recorder | None = None
+        self._processors: list[Any] = []
+        self._watched: list[Any] = []
         self._recording = False
 
     def step(self, execution_id: str) -> FlowStep | None:
@@ -138,6 +158,7 @@ class FlowRecorder:
             return
         step.outcome = StepOutcome.COMPLETED
         step.response = event.response
+        step.context = dict(event.context)
         step.finished_at = datetime.now(UTC)
 
     def _failed(self, event: Any) -> None:
@@ -146,9 +167,53 @@ class FlowRecorder:
         if step is None:
             return
         step.outcome = StepOutcome.FAILED
+        step.context = dict(event.context) or step.context
         step.failure_kind = event.kind
         step.failure = f"{event.error_type}: {event.error}"
         step.finished_at = datetime.now(UTC)
+
+    def _logged(
+        self, logger: Any, level: str, line: MutableMapping[str, Any]
+    ) -> MutableMapping[str, Any]:
+        """structlog's processor: the line on the step running in its thread, passed on as it
+        came."""
+        step = self.step(_running_execution_id())
+        if step is not None:
+            fields = {key: value for key, value in line.items() if key != "event"}
+            step.logs.append(
+                FlowLog(level=level, event=str(line.get("event", "")), fields=fields)
+            )
+        return line
+
+    def _statement_started(self, connection: Any, *arguments: Any) -> None:
+        """SQLAlchemy's `before_cursor_execute`: when the statement started."""
+        connection.info.setdefault(STATEMENTS_STARTED, []).append(time.perf_counter())
+
+    def _statement_ran(
+        self, connection: Any, cursor: Any, statement: str, *arguments: Any
+    ) -> None:
+        """SQLAlchemy's `after_cursor_execute`: the statement on the step running in its
+        thread — its text, the rows the driver counted, how long it took."""
+        started = connection.info.get(STATEMENTS_STARTED) or [time.perf_counter()]
+        took = (time.perf_counter() - started.pop()) * 1000
+        step = self.step(_running_execution_id()) if self._recording else None
+        if step is not None:
+            step.statements.append(
+                FlowStatement(
+                    sql=statement, rows=cursor.rowcount, milliseconds=round(took, 2)
+                )
+            )
+
+    def watch(self, engine: Any) -> None:
+        """Record the SQL each step runs on `engine` — a SQLAlchemy `Engine`, the one a
+        `Database` stands on. Watching one twice records it once."""
+        from sqlalchemy import event
+
+        if any(engine is watched for watched in self._watched):
+            return
+        self._watched.append(engine)
+        event.listen(engine, "before_cursor_execute", self._statement_started)
+        event.listen(engine, "after_cursor_execute", self._statement_ran)
 
     def start(self) -> None:
         """Record from now on — every bus of the process. Starting twice records once."""
@@ -161,6 +226,8 @@ class FlowRecorder:
         failure_listeners.subscribe(self._failed)
         self._before = metrics.recorder
         metrics.use(_Attributing(self, self._before))
+        self._processors = list(structlog.get_config()["processors"])
+        structlog.configure(processors=[self._logged, *self._processors])
 
     def stop(self) -> None:
         """Record nothing more; what was recorded stays readable."""
@@ -172,6 +239,8 @@ class FlowRecorder:
         completion_listeners.unsubscribe(self._completed)
         failure_listeners.unsubscribe(self._failed)
         metrics.use(self._before)
+        processors = structlog.get_config()["processors"]
+        structlog.configure(processors=[one for one in processors if one != self._logged])
 
     @contextmanager
     def recording(self) -> Generator["FlowRecorder"]:

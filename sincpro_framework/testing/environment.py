@@ -9,7 +9,8 @@ running for a browser, a QA run or an AI agent.
         invariants=[every_member_covers_their_dues],
     )
 
-    environment.reset()                          every table empty, no flow recorded
+    environment.reset()                          every table and every store empty, no flow
+                                                 recorded
     environment.seed("three_members_with_dues")  ->  {"maria": "0192…"}
     environment.flow("c-1")                      what each use case of a request did
     environment.broken_invariants()              ->  {} when every rule holds
@@ -17,8 +18,11 @@ running for a browser, a QA run or an AI agent.
 `RemoteTestEnvironment(base_url)` is the same, for a server already running with the testing
 routes mounted (`testing_routes`): a QA environment, the server a browser test drives.
 
-Context: an invariant is a function of the project that answers what breaks one of its rules —
-empty, or `None`, when it holds. It runs as the system, after every test and on demand, so a
+Context: the stores are every bus's, per section (`bus.store(StoreSection.DRAFTS)`) — the cache,
+the idempotency records, the drafts, the interactions, the sessions, the circuits —, each one
+emptied once however many buses and sections share it: a test leaves no state behind in memory,
+in Valkey or in a table of its own. An invariant is a function of the project that answers what
+breaks one of its rules — empty, or `None`, when it holds. It runs as the system, after every test and on demand, so a
 use case that leaves data no other use case could have left is found by whichever test ran it.
 """
 
@@ -27,12 +31,22 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.auth import security
-from sincpro_framework.testing.domain import FlowRecord, FlowStep, StepOutcome
+from sincpro_framework.context import ContextStore, StoreSection
+from sincpro_framework.context.entrypoint.resolution import process_store
+from sincpro_framework.registry import registry
+from sincpro_framework.testing.domain import (
+    FlowLog,
+    FlowRecord,
+    FlowStatement,
+    FlowStep,
+    StepOutcome,
+)
 from sincpro_framework.testing.recorder import FlowRecorder
 from sincpro_framework.testing.seeds import Seeds
 
 if TYPE_CHECKING:
     # Only its type: SQLAlchemy is an extra, imported by the project that builds one.
+    from sincpro_framework import UseFramework
     from sincpro_framework.testing.database import TestDatabase
 
 type Invariant = Callable[[], Any]
@@ -50,21 +64,51 @@ class TestEnvironment:
         seeds: Seeds | None = None,
         invariants: Sequence[Invariant] = (),
         recorder: FlowRecorder | None = None,
+        buses: "Sequence[UseFramework] | None" = None,
     ) -> None:
+        """`buses` are those whose stores a test empties — every bus of the `registry` when
+        none are named."""
         self.databases = list(databases)
         self.seeds = seeds or Seeds()
         self.invariants = list(invariants)
         self.recorder = recorder or FlowRecorder()
+        self.buses = None if buses is None else list(buses)
+
+    def bus(self, name: str) -> "UseFramework":
+        """The bus named `name` — among those named here, else in the `registry`."""
+        for bus in self.buses or ():
+            if bus.name == name:
+                return bus
+        return registry.get(name)
+
+    def stores(self) -> list[ContextStore]:
+        """Every store of the process and of the buses, per section, each once however many
+        buses and sections share it."""
+        buses = registry.all() if self.buses is None else self.buses
+        found: list[ContextStore] = []
+        for section in (None, *StoreSection):
+            for store in (*(bus.store(section) for bus in buses), process_store(section)):
+                if not any(store is known for known in found):
+                    found.append(store)
+        return found
+
+    def _empty_stores(self) -> None:
+        for store in self.stores():
+            store.empty()
 
     def prepare(self) -> None:
-        """Every database's schema built — once, before anything runs."""
+        """Every database's schema built — once, before anything runs — and the SQL run on
+        each recorded on its step."""
         for database in self.databases:
             database.prepare()
+            self.recorder.watch(database.database.engine)
 
     def reset(self) -> None:
-        """Every database empty and no flow recorded — where a run starts from."""
+        """Every database and every store empty and no flow recorded — where a run starts
+        from."""
         for database in self.databases:
             database.empty()
+        self._empty_stores()
         self.recorder.clear()
 
     def seed(self, name: str) -> dict[str, Any]:
@@ -92,21 +136,24 @@ class TestEnvironment:
         return broken
 
     def begin_test(self) -> None:
-        """A test starts: each database isolated, the flows recorded from zero."""
+        """A test starts: each database isolated, every store empty — whatever ran before left
+        there —, the flows recorded from zero."""
         for database in self.databases:
             database.begin_test()
+        self._empty_stores()
         self.recorder.clear()
         self.recorder.start()
 
     def end_test(self, leaving_out: Sequence[str] = ()) -> dict[str, Any]:
-        """A test ended: the invariants checked on what it left, then nothing left behind.
-        Answers the invariants it broke."""
+        """A test ended: the invariants checked on what it left, then nothing left behind —
+        no row, no stored state. Answers the invariants it broke."""
         self.recorder.stop()
         try:
             return self.broken_invariants(leaving_out)
         finally:
             for database in self.databases:
                 database.end_test()
+            self._empty_stores()
 
 
 def _moment(value: str | None) -> datetime | None:
@@ -138,6 +185,20 @@ def flow_from_json(written: Mapping[str, Any]) -> FlowRecord:
             measured=[
                 (measure["instrument"], measure["labels"], measure["value"])
                 for measure in one.get("measured", [])
+            ],
+            statements=[
+                FlowStatement(
+                    sql=statement["sql"],
+                    rows=statement["rows"],
+                    milliseconds=statement["milliseconds"],
+                )
+                for statement in one.get("statements", [])
+            ],
+            logs=[
+                FlowLog(
+                    level=line["level"], event=line["event"], fields=line.get("fields") or {}
+                )
+                for line in one.get("logs", [])
             ],
         )
         if started_at is not None and milliseconds is not None:
@@ -203,6 +264,10 @@ class RemoteTestEnvironment:
     def flow(self, correlation_id: str) -> FlowRecord:
         """What the server's use cases did under `correlation_id`."""
         return flow_from_json(self._answered("GET", f"/flows/{correlation_id}"))
+
+    def store(self, bus: str, section: StoreSection) -> dict[str, Any]:
+        """What the server's bus `bus` holds in its store for `section`, by key."""
+        return self._answered("GET", f"/stores/{bus}/{section}")
 
     def broken_invariants(self) -> dict[str, Any]:
         """The server's invariants that do not hold, and what breaks each."""

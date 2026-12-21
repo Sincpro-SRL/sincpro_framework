@@ -43,6 +43,7 @@ def members_context(database: Database) -> UseFramework:
     @rest.post("/members")
     class RegisterMember(Feature):
         def execute(self, dto: CommandRegisterMember) -> ResponseRegisterMember:
+            members.logger.info("registering a member", name=dto.name)
             with database.session() as session:
                 member_id = session.execute(
                     insert(members_table)
@@ -100,5 +101,6 @@ def members_environment(
         databases=[TestDatabase(database, metadata, isolation or Isolation.EMPTY_TABLES)],
         seeds=seeds,
         invariants=[nobody_owes_negative_dues],
+        buses=[members],
     )
     return environment, database, members

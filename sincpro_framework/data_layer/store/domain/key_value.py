@@ -126,3 +126,18 @@ class KeyValueStore(Protocol):
             InMemoryKeyValue().shared()     ->  False
         """
         return True
+
+    def keys(self, prefix: str = "") -> list[str]:
+        """The live keys that start with `prefix` — what a test or a person debugging reads of
+        a store, and what emptying it deletes.
+
+            store.keys("sincpro:cache:")   ->  ["sincpro:cache:billing:rate:USD", …]
+
+        Not abstract: an engine that cannot list its keys (Memcached) is still a store, and
+        says so only when it is asked to list them. Redis and Valkey answer with `SCAN`, never
+        `KEYS`: a large store keeps answering everybody else meanwhile.
+        """
+        raise exceptions.ProgrammingError(
+            f"{type(self).__name__} cannot list its keys: read or empty this store with an "
+            "engine that can (InMemoryKeyValue, RedisKeyValue, DatabaseKeyValue)"
+        )

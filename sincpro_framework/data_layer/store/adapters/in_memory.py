@@ -131,6 +131,16 @@ class InMemoryKeyValue(KeyValueStore):
         with self._lock:
             self._values.pop(key, None)
 
+    def keys(self, prefix: str = "") -> list[str]:
+        """The live keys under `prefix`, in the order they were last used — an expired one is
+        dropped as it is passed."""
+        with self._lock:
+            return [
+                key
+                for key in list(self._values)
+                if key.startswith(prefix) and self._live(key) is not None
+            ]
+
     def take(self, key: str) -> bytes | None:
         """Reads and drops under one hold of the lock; an expired value answers `None`."""
         with self._lock:

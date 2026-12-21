@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import insert, select
 
 from sincpro_framework.auth import security
+from sincpro_framework.context import StoreSection
 from sincpro_framework.testing import (
     Isolation,
     RemoteTestEnvironment,
@@ -114,6 +115,38 @@ def test_an_invariant_a_test_breaks_on_purpose_is_left_out(tmp_path):
     assert environment.end_test(leaving_out=["nobody_owes_negative_dues"]) == {}
 
 
+@pytest.mark.parametrize("url", ENGINES)
+def test_a_step_carries_the_sql_it_ran_and_what_it_logged(tmp_path, url):
+    environment, _, members = members_environment(tmp_path, url=url)
+    environment.prepare()
+
+    environment.begin_test()
+    members(CommandRegisterMember(name="Ana"), ResponseRegisterMember)
+    (registering,) = environment.flow().of(CommandRegisterMember)
+    environment.end_test()
+
+    (inserting,) = registering.statements
+    assert inserting.sql.startswith("INSERT INTO members")
+    assert "Ana" not in inserting.sql, "the values travel apart from the statement"
+    (logged,) = [line for line in registering.logs if line.event == "registering a member"]
+    assert (logged.level, logged.fields["name"]) == ("info", "Ana")
+
+
+def test_a_test_leaves_no_state_in_any_store_of_its_buses(tmp_path):
+    environment, _, members = members_environment(tmp_path)
+    environment.prepare()
+    drafts = members.store(StoreSection.DRAFTS)
+
+    environment.begin_test()
+    drafts.save("tenant:acme", {"lang": "es"})
+    drafts.key_value_store().set("members:rate:USD", b'{"rate": "6.96"}')
+    held = drafts.contents()
+    environment.end_test()
+
+    assert held == {"tenant:acme": {"lang": "es"}, "members:rate:USD": {"rate": "6.96"}}
+    assert drafts.contents() == {}
+
+
 def test_a_running_server_is_reset_seeded_and_read_back_over_http(tmp_path):
     from fastapi.testclient import TestClient
 
@@ -140,7 +173,10 @@ def test_a_running_server_is_reset_seeded_and_read_back_over_http(tmp_path):
             "dues_owed": 0,
         }
         assert server.broken_invariants() == {}
+        members.store(StoreSection.DRAFTS).save("tenant:acme", {"lang": "es"})
+        assert server.store("members", StoreSection.DRAFTS) == {"tenant:acme": {"lang": "es"}}
         server.reset()
+        assert server.store("members", StoreSection.DRAFTS) == {}
         assert members_named(database) == []
         assert server.flow("registering-ana").steps == []
     finally:

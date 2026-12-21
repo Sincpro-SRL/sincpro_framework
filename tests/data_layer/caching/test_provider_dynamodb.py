@@ -72,6 +72,8 @@ def a_table() -> None:
 
 
 class TestDynamoKeyValue(KeyValueStoreContract):
+    lists_keys = False
+
     def make_store(self) -> KeyValueStore:
         a_table()
         return DynamoKeyValue(

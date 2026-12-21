@@ -130,6 +130,22 @@ class InMemoryContexts(ContextStore):
         """The leases of this process: held across its threads, not across replicas."""
         return self._leases
 
+    def contents(self) -> dict[str, Any]:
+        """The contexts and the entries held in memory, and every key of the key-value store
+        beside them."""
+        with self._lock:
+            contexts = {key: dict(values) for key, (values, _) in self._stored.items()}
+        entries = {key: dict(entry.values) for key, entry in self._entries.live().items()}
+        return {**contexts, **entries, **super().contents()}
+
+    def empty(self) -> None:
+        """The contexts, the entries and the key-value store emptied; the versions stay, so a
+        later save never repeats one."""
+        with self._lock:
+            self._stored.clear()
+        self._entries.empty()
+        super().empty()
+
 
 class KeyValueContexts(ContextStore):
     """A context store on a `KeyValueStore` — Redis, Valkey, Memcached: every replica and

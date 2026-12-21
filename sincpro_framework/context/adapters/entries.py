@@ -173,6 +173,16 @@ class InMemoryEntries(Entries):
         live.sort(key=lambda entry: entry.saved_at, reverse=True)
         return [entry.key for entry in live]
 
+    def live(self) -> dict[str, Entry]:
+        """Every live entry, by key."""
+        with self._lock:
+            return {key: entry for key in list(self._stored) if (entry := self._live(key))}
+
+    def empty(self) -> None:
+        """Every entry dropped; the versions are remembered, so none is handed out again."""
+        with self._lock:
+            self._stored.clear()
+
     def delete(self, key: str) -> None:
         """The version is remembered a TTL more: a tab holding the entry still loses."""
         with self._lock:
