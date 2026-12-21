@@ -24,6 +24,18 @@ def _forget_declared_metric_labels():
 
 
 @pytest.fixture(autouse=True)
+def _channels_of_its_own():
+    """A transport is cached per address for the process. Every test hosts on a free port, and
+    the OS hands out a number a stopped host used before: the channel cached for that number,
+    still backing off its reconnect, would fail the new host's first calls
+    ("failed to connect to all addresses")."""
+    yield
+    from sincpro_framework.remote_execution.services.transports import transport_for
+
+    transport_for.cache_clear()
+
+
+@pytest.fixture(autouse=True)
 def _a_process_context_of_its_own():
     """The process level of the context belongs to the interpreter; what a test sets there —
     a default, a store, a shared root — must not reach the next one."""
