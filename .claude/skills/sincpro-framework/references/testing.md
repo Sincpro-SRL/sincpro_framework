@@ -91,17 +91,33 @@ def test_a_member_pays(testing, snapshot):
     assert testing.flow.for_snapshot() == snapshot      # regression (syrupy)
 ```
 
+- `SINCPRO_TEST_TARGET` (`local`, `ci`, `qa`, `staging`) must be set: `prepare()`, the routes
+  and `TestSystem` refuse without it, and no value names production.
 - Every test starts from an empty database (`Isolation.EMPTY_TABLES`, or `Isolation.ROLLBACK`
-  when everything runs on one connection in the test's process); invariants are checked after
-  it — `@pytest.mark.without_invariants("name")` for a test that breaks one on purpose.
+  when everything runs on one connection in the test's process) and empty stores of every bus;
+  invariants are checked after it — `@pytest.mark.without_invariants("name")` for a test that
+  breaks one on purpose.
 - `testing.flow` / `FlowRecord`: each `FlowStep` carries the use case, its caller
-  (`causation_id`), its context, command, response, `outcome`, `failure_kind`, `denied`, and
-  `cache` / `idempotency` outcomes as `(namespace, outcome)`. `flow.of(Command)`,
-  `flow.denied`, `flow.failed`.
+  (`causation_id`), its context as it ended (who acted), command, response, `outcome`,
+  `failure_kind`, `denied`, `cache` / `idempotency` outcomes as `(namespace, outcome)`, the SQL
+  it ran (`statements`) and what it logged (`logs`). `flow.of(Command)`, `flow.denied`,
+  `flow.failed`, `testing.flow_of(correlation_id)`.
+- Every component is readable in a test: `bus.deps.repository` (the instance features get),
+  `bus.store(StoreSection.DRAFTS).contents()` — same keys on every engine, filter by
+  `ContextKey.ENTITY_DRAFT_CONTEXT` / `ContextKey.INTERACTION_CONTEXT`.
+- Layout: `tests/e2e_backend/{environment.py, conftest.py, <context>/conftest.py,
+  <context>/test_*.py, workflows/test_*.py}`; fixtures build on seeds, workflows build on
+  their own steps.
 - A running server (local for Playwright, QA): `app.include_router(testing_routes(environment))`
   where the project's settings allow it — `POST /testing/reset`, `POST /testing/seeds/{name}`,
-  `GET /testing/flows/{correlation_id}`, `GET /testing/invariants`. The caller sends
-  `x-correlation-id` and reads that flow back. From Python: `RemoteTestEnvironment(base_url)`.
+  `GET /testing/flows/{correlation_id}`, `GET /testing/invariants`,
+  `GET /testing/stores/{bus}/{section}`. The caller sends `x-correlation-id` and reads that flow
+  back. From Python: `RemoteTestEnvironment(base_url)`.
+- N services from outside: `TestSystem.from_environment()` reads `SINCPRO_TEST_SERVICE__<NAME>`,
+  `SINCPRO_TEST_DATABASE__<NAME>`, `SINCPRO_TEST_STORE__<NAME>`; `system.reset()`,
+  `system.flow(correlation_id)` across services, `system.stored_events(correlation_id)`,
+  `system.stores[name].contents()`. `BrokerListener(broker, channels)` before
+  `FastStreamQueue(broker).start()`; `wait_for(name, correlation_id, timeout)` returns on arrival.
 - No Gherkin layer and no wrapper around the buses.
 
 ## What to protect

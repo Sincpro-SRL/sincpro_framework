@@ -1,0 +1,219 @@
+"""A system tested from outside it: two services, each its own process and database, reached by a
+`TestSystem` built from the environment — reset, seeded, its flow read across both by one
+correlation, the events each database stored read straight — and never built for production.
+"""
+
+import os
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from datetime import timedelta
+from pathlib import Path
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from sincpro_framework import exceptions
+from sincpro_framework.testing import (
+    BrokerListener,
+    TestEnvironment,
+    TestSystem,
+    TestTarget,
+    declared_test_target,
+)
+
+from .services import account_table, member_table
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def _redis_server() -> str | None:
+    """The Redis or Valkey at `SINCPRO_TEST_REDIS`, when one answers there."""
+    url = os.environ.get("SINCPRO_TEST_REDIS", "redis://localhost:6379/15")
+    host_and_port = url.split("://", 1)[1].split("/", 1)[0]
+    host, port = host_and_port.rsplit(":", 1)
+    try:
+        socket.create_connection((host, int(port)), timeout=0.2).close()
+    except OSError:
+        return None
+    return url
+
+
+@contextmanager
+def _serving(service: str, environment: dict[str, str]) -> Iterator[str]:
+    """`service` of `tests.testing.services` in a process of its own; its base URL."""
+    port = _free_port()
+    process = subprocess.Popen(
+        [sys.executable, "-m", "tests.testing.services", service, str(port)],
+        cwd=ROOT,
+        env={**os.environ, **environment},
+    )
+    url = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                httpx.get(f"{url}/testing/seeds", timeout=1).raise_for_status()
+                break
+            except httpx.HTTPError:
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError(f"{service} did not start") from None
+                time.sleep(0.1)
+        yield url
+    finally:
+        process.terminate()
+        process.wait(10)
+
+
+@pytest.fixture(scope="module")
+def two_services(tmp_path_factory) -> Iterator[dict[str, str]]:
+    """billing and members running, each in its own process on its own SQLite file, once for
+    the module — every test resets them; the environment a test process reaches them with.
+    billing publishes on the Redis at `SINCPRO_TEST_REDIS` when one answers there."""
+    folder = tmp_path_factory.mktemp("two_services")
+    billing_database = f"sqlite:///{folder / 'billing.sqlite3'}"
+    members_database = f"sqlite:///{folder / 'members.sqlite3'}"
+    billing_environment = {"SINCPRO_TEST_TARGET": "ci", "BILLING_DATABASE": billing_database}
+    broker = _redis_server()
+    if broker:
+        billing_environment["SINCPRO_TEST_BROKER"] = broker
+    with ExitStack() as running:
+        billing_url = running.enter_context(_serving("billing", billing_environment))
+        members_url = running.enter_context(
+            _serving(
+                "members",
+                {
+                    "SINCPRO_TEST_TARGET": "ci",
+                    "MEMBERS_DATABASE": members_database,
+                    "BILLING_ADDRESS": billing_url,
+                },
+            )
+        )
+        yield {
+            "SINCPRO_TEST_TARGET": "ci",
+            "SINCPRO_TEST_SERVICE__MEMBERS": f"{members_url}/testing",
+            "SINCPRO_TEST_SERVICE__BILLING": f"{billing_url}/testing",
+            "SINCPRO_TEST_DATABASE__MEMBERS": members_database,
+            "SINCPRO_TEST_DATABASE__BILLING": billing_database,
+            "MEMBERS_URL": members_url,
+        }
+
+
+# ---------------------------------------------------------------------------------------------
+# Never production
+# ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("declared", ["", "production", "prod"])
+def test_nothing_resets_a_system_that_is_not_declared_a_test_target(declared):
+    with pytest.raises(exceptions.ProgrammingError, match="SINCPRO_TEST_TARGET"):
+        declared_test_target({"SINCPRO_TEST_TARGET": declared})
+    with pytest.raises(exceptions.ProgrammingError, match="SINCPRO_TEST_TARGET"):
+        TestSystem.from_environment({"SINCPRO_TEST_TARGET": declared})
+
+
+def test_a_test_environment_is_not_prepared_where_no_test_target_is_declared(monkeypatch):
+    monkeypatch.delenv("SINCPRO_TEST_TARGET")
+
+    with pytest.raises(exceptions.ProgrammingError, match="SINCPRO_TEST_TARGET is not set"):
+        TestEnvironment(buses=[]).prepare()
+
+
+def test_a_declared_target_is_read_whatever_its_case():
+    assert declared_test_target({"SINCPRO_TEST_TARGET": " QA "}) is TestTarget.QA
+
+
+# ---------------------------------------------------------------------------------------------
+# Two services, from outside both
+# ---------------------------------------------------------------------------------------------
+
+
+def test_one_flow_across_two_services_is_read_whole_with_what_each_database_stored(
+    two_services,
+):
+    system = TestSystem.from_environment(two_services)
+    system.reset()
+
+    created = system.services["members"].seed("one_member")
+    httpx.post(
+        f"{two_services['MEMBERS_URL']}/members/members",
+        json={"name": "Ana"},
+        headers={"x-correlation-id": "registering-ana"},
+    ).raise_for_status()
+
+    flow = system.flow("registering-ana")
+    assert set(created) == {"maria"}
+    assert flow.use_cases == ["members.CommandRegisterMember", "billing.CommandOpenAccount"]
+    assert flow.steps[1].causation_id == flow.steps[0].execution_id
+    (opened,) = system.stored_events("registering-ana")
+    assert (opened.database, opened.name) == ("billing", "billing.account.v1.opened")
+    assert opened.payload["member_name"] == "Ana"
+    assert system.broken_invariants() == {}
+
+
+def test_a_reset_leaves_every_service_and_database_of_the_system_empty(two_services):
+    system = TestSystem.from_environment(two_services)
+    system.services["members"].seed("one_member")
+
+    system.reset()
+
+    with system.databases["members"].engine.connect() as connection:
+        assert connection.execute(select(member_table)).all() == []
+    with system.databases["billing"].engine.connect() as connection:
+        assert connection.execute(select(account_table)).all() == []
+    assert system.stored_events("registering-ana") == []
+
+
+# ---------------------------------------------------------------------------------------------
+# A broker and a store the services share
+# ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(
+    _redis_server() is None, reason="no Redis or Valkey at SINCPRO_TEST_REDIS"
+)
+def test_a_test_waits_for_the_event_a_service_published_under_its_flow(two_services):
+    from faststream.redis import RedisBroker
+
+    from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue
+
+    url = _redis_server() or ""
+    system = TestSystem.from_environment({**two_services, "SINCPRO_TEST_STORE__VALKEY": url})
+    broker = RedisBroker(url)
+    system.listeners["events"] = BrokerListener(broker, ["billing.account.v1.opened"])
+    queue = FastStreamQueue(broker).start()
+    try:
+        system.reset()
+        httpx.post(
+            f"{two_services['MEMBERS_URL']}/members/members",
+            json={"name": "Ana"},
+            headers={"x-correlation-id": "registering-ana"},
+        ).raise_for_status()
+
+        heard = system.listeners["events"].wait_for(
+            "billing.account.v1.opened", "registering-ana", timedelta(seconds=10)
+        )
+        assert heard.body["member_name"] == "Ana"
+        with pytest.raises(
+            TimeoutError, match="heard under registering-ana: billing.account.v1.opened"
+        ):
+            system.listeners["events"].wait_for(
+                "billing.account.v1.closed", "registering-ana", timedelta(milliseconds=200)
+            )
+        system.stores["valkey"].save("drafts:ana", {"name": "Ana"})
+        assert system.stores["valkey"].contents()["drafts:ana"] == {"name": "Ana"}
+        system.reset()
+        assert system.stores["valkey"].contents() == {}
+        assert system.listeners["events"].heard() == []
+    finally:
+        queue.stop()

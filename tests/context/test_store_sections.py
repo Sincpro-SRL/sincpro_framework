@@ -193,3 +193,28 @@ def test_a_scope_that_hid_what_it_inherited_saves_in_memory_and_never_fails():
         drafts = use_context().drafts()
 
     assert drafts is not None
+
+
+@pytest.fixture(params=["memory", "redis"])
+def any_context_store(request) -> InMemoryContexts | KeyValueContexts:
+    if request.param == "memory":
+        return InMemoryContexts()
+    return KeyValueContexts(RedisKeyValue(fakeredis.FakeRedis()))
+
+
+def test_what_a_store_holds_reads_the_same_on_any_engine_and_empties_whole(any_context_store):
+    """A test filters a store's contents by the keys the components write — a draft by its
+    key, a context by its name — whatever engine the store stands on."""
+    any_context_store.save("tenant:acme", {"lang": "es"})
+    any_context_store.save_entry(
+        "SINCPRO_ENTITY_DRAFT_CONTEXT:user=ana:billing.Invoice%3A7", {"total": 8}, 0
+    )
+    any_context_store.key_value_store().set("cache:rates:USD", b'{"rate": 6.96}')
+
+    assert any_context_store.contents() == {
+        "tenant:acme": {"lang": "es"},
+        "SINCPRO_ENTITY_DRAFT_CONTEXT:user=ana:billing.Invoice%3A7": {"total": 8},
+        "cache:rates:USD": {"rate": 6.96},
+    }
+    any_context_store.empty()
+    assert any_context_store.contents() == {}

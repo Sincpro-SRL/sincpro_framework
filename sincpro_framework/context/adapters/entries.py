@@ -376,6 +376,16 @@ class KeyValueEntries(Entries):
             return None
         return Entry.model_validate_json(found)
 
+    def live(self) -> dict[str, Entry]:
+        """Every live entry, by key — found by the head each one keeps, so it needs a store
+        that lists its keys (`KeyValueStore.keys`)."""
+        heads = [
+            name.removeprefix(f"{self.prefix}:").removesuffix(":head")
+            for name in self.store.keys(f"{self.prefix}:")
+            if name.endswith(":head")
+        ]
+        return {key: entry for key in heads if (entry := self.get(key)) is not None}
+
     def listed(self, folder: str) -> list[str]:
         """The live entries of `folder`, the most recently saved first — of the last `LISTED`
         named in it.

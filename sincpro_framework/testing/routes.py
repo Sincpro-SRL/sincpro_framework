@@ -22,6 +22,7 @@ lands in one flow.
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.context import StoreSection
+from sincpro_framework.testing.target import declared_test_target
 
 if TYPE_CHECKING:
     from sincpro_framework.testing.environment import TestEnvironment
@@ -29,7 +30,8 @@ if TYPE_CHECKING:
 
 def testing_routes(environment: "TestEnvironment", prefix: str = "/testing") -> Any:
     """A FastAPI `APIRouter` with the test environment's routes under `prefix`; the server's
-    flows are recorded from now on."""
+    flows are recorded from now on. Refused unless `SINCPRO_TEST_TARGET` declares where the
+    tests run: a server never told it is a test target never mounts routes that reset it."""
     try:
         from fastapi import APIRouter, Response  # pyright: ignore[reportMissingImports]
         from fastapi.encoders import (  # pyright: ignore[reportMissingImports]
@@ -40,6 +42,7 @@ def testing_routes(environment: "TestEnvironment", prefix: str = "/testing") -> 
             "the testing routes need FastAPI: pip install 'sincpro-framework[fastapi]'"
         ) from error
 
+    declared_test_target()
     environment.recorder.start()
     router = APIRouter(prefix=prefix, tags=["testing"])
 

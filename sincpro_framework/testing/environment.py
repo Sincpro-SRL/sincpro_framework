@@ -43,6 +43,7 @@ from sincpro_framework.testing.domain import (
 )
 from sincpro_framework.testing.recorder import FlowRecorder
 from sincpro_framework.testing.seeds import Seeds
+from sincpro_framework.testing.target import declared_test_target
 
 if TYPE_CHECKING:
     # Only its type: SQLAlchemy is an extra, imported by the project that builds one.
@@ -98,7 +99,9 @@ class TestEnvironment:
 
     def prepare(self) -> None:
         """Every database's schema built — once, before anything runs — and the SQL run on
-        each recorded on its step."""
+        each recorded on its step; refused unless `SINCPRO_TEST_TARGET` declares where the
+        tests run, since from here on the databases are emptied."""
+        declared_test_target()
         for database in self.databases:
             database.prepare()
             self.recorder.watch(database.database.engine)

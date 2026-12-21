@@ -178,6 +178,30 @@ class KeyValueContexts(ContextStore):
         self._entries = KeyValueEntries(store, entry_ttl, prefix=f"{prefix}:entries", now=now)
         self._leases = Leases(store, prefix=f"{prefix}:lease")
 
+    def contents(self) -> dict[str, Any]:
+        """What this store holds, read as `InMemoryContexts` answers it: each context and each
+        live entry by its own key, then every other key of the key-value store as it is
+        there — leases, caches, the sections of other components. The version counters and
+        the slots an entry is written in are how they are kept, not what they hold.
+
+            KeyValueContexts(RedisKeyValue(redis)).contents()
+                ->  {"tenant:acme": {"lang": "es"},
+                     "SINCPRO_ENTITY_DRAFT_CONTEXT:…:billing.Invoice%3A7": {…},
+                     "sincpro:context:lease:…": "…", "cache:rates:USD": {…}}
+        """
+        own, entries = f"{self.prefix}:", f"{self._entries.prefix}:"
+        read: dict[str, Any] = {}
+        for name, value in super().contents().items():
+            if name.startswith(entries) or (
+                name.startswith(own) and name.endswith(":version")
+            ):
+                continue
+            leased = name.startswith(self._leases.prefix)
+            read[name if leased else name.removeprefix(own)] = value
+        for key, entry in self._entries.live().items():
+            read[key] = dict(entry.values)
+        return read
+
     def _key(self, key: str) -> str:
         """`"tenant:acme"`  ->  `"sincpro:context:tenant:acme"` — under the prefix."""
         return f"{self.prefix}:{key}"
