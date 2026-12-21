@@ -104,12 +104,15 @@ def _read_before_commit(session: Session) -> None:
 
     1. What is pending flushed now — nothing when the session is clean — so the commit's own
        flush has nothing left to expire.
+    2. The mappers in the order of their names: the notes are weak and have none of their own,
+       and the same work runs the same statements in the same order every time.
     Final: each mapper's expired columns read in chunks (`_read_again`); nothing noted is no
     statement.
     """
     session.flush()
-    for mapper, (expired, identities) in _expired_by_mapper(session).items():
-        _read_again(session, mapper, expired, identities)
+    found = _expired_by_mapper(session)
+    for mapper in sorted(found, key=lambda one: str(one.class_)):
+        _read_again(session, mapper, *found[mapper])
 
 
 def read_before_commit(sessions: sessionmaker) -> None:

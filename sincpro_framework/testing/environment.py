@@ -27,6 +27,7 @@ breaks one of its rules — empty, or `None`, when it holds. It runs as the syst
 use case that leaves data no other use case could have left is found by whichever test ran it.
 """
 
+import gc
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 from functools import partial
@@ -110,6 +111,7 @@ class TestEnvironment:
             )
         self.own_stores = list(stores)
         self._cannot_be_listed: set[int] = set()
+        self._collection_paused = False
 
     def bus(self, name: str) -> "UseFramework":
         """The bus named `name` — among those named here or exposed, else in the
@@ -228,6 +230,21 @@ class TestEnvironment:
                     broken[invariant.__name__] = found
         return broken
 
+    def _pause_collection(self) -> None:
+        """Python's cyclic garbage collector off until the test ends. SQLAlchemy holds a record
+        weakly and reads it again once it is collected; when that happens depends on how much
+        the process allocated before, so the same test would run other SQL from one run to the
+        next."""
+        if gc.isenabled():
+            gc.disable()
+            self._collection_paused = True
+
+    def _resume_collection(self) -> None:
+        """The collector as the test found it: on, unless the project had it off."""
+        if self._collection_paused:
+            self._collection_paused = False
+            gc.enable()
+
     def begin_test(self) -> None:
         """A test starts: each database isolated, every store empty — whatever ran before left
         there —, the flows recorded from zero. A start that fails leaves every database as it was.
@@ -246,6 +263,7 @@ class TestEnvironment:
                 error.add_note(f"and a database was not left as it was: {unwinding!r}")
             raise
         self.recorder.clear()
+        self._pause_collection()
         self.recorder.start()
 
     def end_test(self, leaving_out: Sequence[str] = ()) -> dict[str, Any]:
@@ -253,6 +271,7 @@ class TestEnvironment:
         no row, no stored state, in every database and store even when one of them fails. Answers
         the invariants it broke."""
         self.recorder.stop()
+        self._resume_collection()
         try:
             return self.broken_invariants(leaving_out)
         finally:
@@ -289,6 +308,10 @@ def flow_from_json(written: Mapping[str, Any]) -> FlowRecord:
                 (measure["instrument"], measure["labels"], measure["value"])
                 for measure in one.get("measured", [])
             ],
+            units={
+                measure["instrument"]: measure.get("unit", "")
+                for measure in one.get("measured", [])
+            },
             statements=[
                 FlowStatement(
                     sql=statement["sql"],

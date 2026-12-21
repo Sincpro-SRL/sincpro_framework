@@ -93,6 +93,7 @@ class _Attributing(Recorder):
             step.idempotency.append((namespace, outcome))
         else:
             step.measured.append((instrument.name, dict(labels), value))
+            step.units[instrument.name] = instrument.unit
 
     def add(self, instrument: Instrument, value: float, labels: Mapping[str, str]) -> None:
         self._attributed(instrument, value, labels)
