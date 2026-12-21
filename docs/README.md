@@ -33,8 +33,8 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Survive retries, duplicates and failing dependencies | [Cache and idempotency](application_components/reliability/cache-idempotency.md), [circuit breakers](application_components/reliability/circuit-breaker.md), [rate limits](application_components/reliability/rate-limits.md), [leases](application_components/reliability/leases.md) |
 | See what a service does in production | [Observability](application_components/observability.md), [metrics](application_components/metrics.md), [execution signals](core/signals.md) |
 | Move a bounded context to its own service | [Remote bounded contexts](entrypoints/remote-contexts.md), [deploy a service](entrypoints/deployment.md) |
+| Test real flows: data from zero, a clean real database, what every component did, regression from tests, a browser, QA or an AI agent | [Test environment](application_components/test-environment.md) |
 | Deploy, probe and verify a service | [Deploy a service](entrypoints/deployment.md), [readiness](entrypoints/readiness.md), [verify a composed service](application_components/operate.md) |
-| Specify a behaviour as a test case and prove it on the bus, REST, JSON-RPC and MCP | [Test cases](application_components/test-cases.md) |
 | Generate a typed client from the deployed surface | [Public catalogs and generated clients](entrypoints/contracts.md) |
 | Change the framework or its documentation | [Maintain the documentation](core/documentation.md) |
 | Find the book, pattern or specification behind a component | [Industry sources](core/references.md#bibliography) |
@@ -229,7 +229,7 @@ implementations selected at composition time.
 | [Load use cases at runtime](application_components/runtime-use-cases.md) | How are use cases stored as source and swapped in as a new generation? |
 | [Bounded-context registry](application_components/registry.md) | How does a composition root collect and discover its contexts? |
 | [Verify a composed service](application_components/operate.md) | How is a composition proven before release? |
-| [Test cases](application_components/test-cases.md) | How is a behaviour specified once, proven through every entrypoint, and run at each test level? |
+| [Test environment](application_components/test-environment.md) | How is a real flow tested from zero, and how does a test, a browser, QA or an agent see what every component did? |
 | [Architecture map](application_components/architecture-map.md) | How is each context built, how do the contexts meet, and how many patterns answer each design question? |
 
 ### Entrypoints

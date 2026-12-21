@@ -10,7 +10,7 @@ import pytest
 from .fixtures import *  # noqa
 
 pytest_plugins = ("pytester",)
-"""`pytester`: a pytest session of its own, for the tests of a pytest plugin (`test_cases`)."""
+"""`pytester`: a pytest session of its own, for the tests of the testing plugin."""
 
 
 @pytest.fixture(autouse=True)

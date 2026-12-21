@@ -54,6 +54,56 @@ def test_no_import_cycles():
 `layer_violations` reads the source without importing it. A project that does not follow one of its
 rules passes that rule's name in `ignore=`.
 
+## Real flows — data from zero, the real database, what every component did
+
+A flow (sign up → confirm → sign in; pay → approve) is tested on the project's real database,
+with data set up through its own use cases, and asserted on what each use case did. Spec:
+`docs/application_components/test-environment.md`.
+
+```python
+# tests/environment.py — once
+seeds = Seeds()
+
+@seeds.seed
+def three_members_with_dues() -> dict[str, Any]:       # through the use cases, never inserts
+    maria = members(CommandRegisterMember(name="María"))
+    return {"maria": maria.id}
+
+environment = TestEnvironment(
+    databases=[TestDatabase(database, migrations)],     # or the tables' MetaData
+    seeds=seeds,
+    invariants=[every_member_covers_their_dues],        # answers what breaks the rule
+)
+
+# tests/conftest.py
+pytest_plugins = ("sincpro_framework.testing.plugin",)
+
+@pytest.fixture(scope="session")
+def test_environment():
+    return environment
+
+# a test — the buses called as production calls them
+@pytest.mark.seed("three_members_with_dues")
+def test_a_member_pays(testing, snapshot):
+    with security.as_identity(MARIA):
+        payments(CommandPayMonthlyDues(member_id=testing.created["maria"], months=["2026-09"]))
+    assert testing.flow.denied == []
+    assert testing.flow.for_snapshot() == snapshot      # regression (syrupy)
+```
+
+- Every test starts from an empty database (`Isolation.EMPTY_TABLES`, or `Isolation.ROLLBACK`
+  when everything runs on one connection in the test's process); invariants are checked after
+  it — `@pytest.mark.without_invariants("name")` for a test that breaks one on purpose.
+- `testing.flow` / `FlowRecord`: each `FlowStep` carries the use case, its caller
+  (`causation_id`), its context, command, response, `outcome`, `failure_kind`, `denied`, and
+  `cache` / `idempotency` outcomes as `(namespace, outcome)`. `flow.of(Command)`,
+  `flow.denied`, `flow.failed`.
+- A running server (local for Playwright, QA): `app.include_router(testing_routes(environment))`
+  where the project's settings allow it — `POST /testing/reset`, `POST /testing/seeds/{name}`,
+  `GET /testing/flows/{correlation_id}`, `GET /testing/invariants`. The caller sends
+  `x-correlation-id` and reads that flow back. From Python: `RemoteTestEnvironment(base_url)`.
+- No Gherkin layer and no wrapper around the buses.
+
 ## What to protect
 
 1. The business rule the Feature exists to enforce (same input twice returns the existing record;
@@ -70,57 +120,6 @@ rules passes that rule's name in `ignore=`.
 - Trivial getters, `model_dump()`, private helper call order.
 - Transport (routes, tool lists) unless the change is the transport — then snapshot
   `gateway.manifest()` (`sincpro-framework-entrypoints`).
-
-## Test cases — one behaviour, every entrypoint it is published on
-
-A requirement is a test case: its Given/When/Then in the test's docstring, its id and test suite in
-the `test_case` marker, and its clients derived from the gateways that publish what it sends. The
-same test then proves the rule on the bus, over REST (the requests the web makes), JSON-RPC and
-MCP — the same answer, the same caller, the same `ProblemError` on each:
-
-```python
-# tests/conftest.py
-pytest_plugins = ("sincpro_framework.test_cases.plugin",)
-
-# tests/domains/payments/test_counter.py
-from sincpro_framework.test_cases import Client, ProblemError, clients
-
-COLLECTING = clients([payments], [api, mcp], sends=[CommandCollect])   # direct · rest · mcp
-
-
-@pytest.mark.test_case(id="COB-01", suite="collections")
-@pytest.mark.parametrize("client", COLLECTING, ids=str)
-def test_the_counter_collects_the_oldest_dues_first(client: Client):
-    """Given a member with 3 dues owed
-    When the counter collects 2
-    Then the 2 oldest are covered"""
-    answer = client(CommandCollect(member_id="M-1", dues=2), ResponseCollect, counter_credentials)
-    assert answer.covered == 2
-    with pytest.raises(ProblemError) as raised:
-        client(CommandCollect(member_id="M-1", dues=4), ResponseCollect, counter_credentials)
-    assert raised.value.problem.kind is FailureKind.DOMAIN
-```
-
-- Write the test case first, from the requirement, and see it fail; then the code.
-- Set its data up through the clients (Commands in the Given), never by inserting rows or
-  hard-coding a code another system issued.
-- Select with pytest itself: `-m "test_case(suite='collections')"`, `-m "test_case(id='COB-01')"`,
-  `-k rest`. Report with `--junitxml`: each test carries `test_case`, `test_suite`, `test_steps`.
-- Test levels are markers, infrastructure is a Makefile target. `make test` (CI) needs nothing
-  outside the process; `integration` (real database, pilot environment) and `acceptance`
-  (`clients([], [api, mcp], base_url=BASE_URL)` at a deployed service) are left out by
-  `addopts = ["-m", "not integration and not acceptance"]` and skip with their reason when what
-  they need is missing.
-- An outside HTTP/SOAP service is a recording in CI (pytest-recording / VCR.py, `--block-network`)
-  and real only in `make test-record`. Never `unittest.mock.patch` of `requests`/`httpx`.
-- Write test cases only for behaviours whose failure is an incident (money, tax, access, partial
-  writes); id `<SUITE>-<NN>`, stable for life; suite = bounded context or capability.
-- An SDK's notebooks (`examples/*.ipynb`) are executable documentation at the integration level:
-  credentials from `.env`, outputs stripped by nbstripout, run with `make test-notebooks`
-  (`pytest --nbmake examples/`). What a notebook settles becomes a test case under `tests/`.
-
-Specification, with the files of an SDK, a service, N services and backend + frontend:
-`docs/application_components/test-cases.md`.
 
 ## Other doubles in `sincpro_framework.runtime.testing`
 

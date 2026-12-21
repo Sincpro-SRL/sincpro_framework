@@ -240,7 +240,7 @@ Anything that fits none of these: stop and ask. Do not invent a fourth kind of s
 | Crons, a process and its loops, migrations | `sincpro-framework-operations` |
 | DataFrames, runtime use cases, workflows | `sincpro-framework-analytics` |
 | Add fields to an entity you do not own: a module's extension, `Consolidated`, `CONTRACT`, `ExtensionContract` | `sincpro-framework-extensions` |
-| Test a use case | [references/testing.md](references/testing.md) |
+| Test a use case or a real flow | [references/testing.md](references/testing.md) |
 | Everything, one line each | [references/capability-map.md](references/capability-map.md) |
 
 ## Verify before calling it done
@@ -259,5 +259,5 @@ Run `pyright` too when the project uses it.
 - [references/bootstrap.md](references/bootstrap.md) — the skeleton, import order, and `DependencyContextType`
 - [references/module-structure.md](references/module-structure.md) — folder layout, repo variants, where a new file goes
 - [references/context-boundaries.md](references/context-boundaries.md) — dependency direction, `common/`, domain vs adapters
-- [references/testing.md](references/testing.md) — testing through the bus, doubles, test cases through every entrypoint and test levels, architecture checks
+- [references/testing.md](references/testing.md) — testing through the bus, real flows (seeds, test database, flow record, invariants, testing routes), doubles, architecture checks
 - [references/capability-map.md](references/capability-map.md) — one line per capability and its owner

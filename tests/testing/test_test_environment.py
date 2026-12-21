@@ -1,0 +1,147 @@
+"""The test environment on a real database: seeds set data up through the use cases, a test leaves
+nothing behind — emptied or rolled back — the invariants find what a test left broken, and a
+running server offers all of it over HTTP."""
+
+import pytest
+from sqlalchemy import insert, select
+
+from sincpro_framework.auth import security
+from sincpro_framework.testing import (
+    Isolation,
+    RemoteTestEnvironment,
+    exceptions,
+    testing_routes,
+)
+from tests.data_layer.orm.engines import POSTGRES_URL
+
+from .members import (
+    CommandRegisterMember,
+    ResponseRegisterMember,
+    bookkeeping_table,
+    members_environment,
+    members_named,
+    members_table,
+)
+
+ENGINES = [None, *([POSTGRES_URL] if POSTGRES_URL else [])]
+"""SQLite always; the Postgres of `SINCPRO_POSTGRES_URL` when one is given."""
+
+
+def test_a_seed_sets_data_up_through_the_use_cases_and_answers_what_it_created(tmp_path):
+    environment, database, _ = members_environment(tmp_path)
+    environment.prepare()
+
+    created = environment.seed("a_member_who_owes_negative_dues")
+
+    assert set(created) == {"maria", "juan", "luis"}
+    assert members_named(database) == ["María", "Juan", "Luis"]
+
+
+def test_a_seed_runs_as_the_system():
+    from sincpro_framework.testing import Seeds
+
+    seeds = Seeds()
+
+    @seeds.seed
+    def who_runs_it() -> dict[str, str]:
+        return {"subject": security.identity.subject}
+
+    assert seeds.run("who_runs_it") == {"subject": "system"}
+
+
+def test_a_seed_that_does_not_exist_names_the_ones_there_are(tmp_path):
+    environment, _, _ = members_environment(tmp_path)
+
+    try:
+        environment.seed("three_members")
+    except exceptions.ProgrammingError as error:
+        assert "a_member_who_owes_negative_dues, two_members" in str(error)
+    else:
+        raise AssertionError("an unknown seed ran")
+
+
+@pytest.mark.parametrize("url", ENGINES)
+def test_a_test_leaves_every_table_empty_but_the_migrations_bookkeeping(tmp_path, url):
+    environment, database, _ = members_environment(tmp_path, url=url)
+    environment.prepare()
+    with database.engine.begin() as connection:
+        connection.execute(insert(bookkeeping_table).values(version_num="0192a1"))
+
+    environment.begin_test()
+    environment.seed("two_members")
+    environment.end_test()
+
+    assert members_named(database) == []
+    with database.engine.connect() as connection:
+        assert connection.execute(select(bookkeeping_table)).all() == [("0192a1",)]
+
+
+@pytest.mark.parametrize("url", ENGINES)
+def test_rolled_back_a_commit_of_the_code_is_seen_inside_the_test_and_gone_after(
+    tmp_path, url
+):
+    environment, database, members = members_environment(tmp_path, Isolation.ROLLBACK, url)
+    environment.prepare()
+
+    environment.begin_test()
+    members(CommandRegisterMember(name="María"), ResponseRegisterMember)
+    with database.session() as session:
+        inside = list(session.execute(select(members_table.c.name)).scalars())
+    environment.end_test()
+
+    assert inside == ["María"]
+    assert members_named(database) == []
+
+
+def test_an_invariant_a_test_broke_is_named_with_what_breaks_it(tmp_path):
+    environment, _, _ = members_environment(tmp_path)
+    environment.prepare()
+
+    environment.begin_test()
+    environment.seed("a_member_who_owes_negative_dues")
+    broken = environment.end_test()
+
+    assert broken == {"nobody_owes_negative_dues": ["Luis"]}
+
+
+def test_an_invariant_a_test_breaks_on_purpose_is_left_out(tmp_path):
+    environment, _, _ = members_environment(tmp_path)
+    environment.prepare()
+
+    environment.begin_test()
+    environment.seed("a_member_who_owes_negative_dues")
+
+    assert environment.end_test(leaving_out=["nobody_owes_negative_dues"]) == {}
+
+
+def test_a_running_server_is_reset_seeded_and_read_back_over_http(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from sincpro_framework.entrypoints import FastApiGateway
+
+    environment, database, members = members_environment(tmp_path)
+    environment.prepare()
+    app = FastApiGateway([members]).app()
+    app.include_router(testing_routes(environment))
+    try:
+        server = RemoteTestEnvironment("http://testserver", http=TestClient(app))
+
+        created = server.seed("two_members")
+        TestClient(app).post(
+            "/members/members",
+            json={"name": "Ana"},
+            headers={"x-correlation-id": "registering-ana"},
+        )
+
+        assert set(created) == {"maria", "juan"}
+        assert server.flow("registering-ana").use_cases == ["members.CommandRegisterMember"]
+        assert server.flow("registering-ana").steps[0].command == {
+            "name": "Ana",
+            "dues_owed": 0,
+        }
+        assert server.broken_invariants() == {}
+        server.reset()
+        assert members_named(database) == []
+        assert server.flow("registering-ana").steps == []
+    finally:
+        environment.recorder.stop()
