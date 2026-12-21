@@ -19,6 +19,7 @@ stays in the Feature.
 | Consume messages from a broker | [Queue entrypoint](queue.md) |
 | Run work on a schedule or in a resident loop | [Cron](cron.md), [workers](workers.md) |
 | Generate a typed client or diff the published surface | [Public catalogs and generated clients](contracts.md) |
+| Call a service from Python: a test, a script, another service | [A Python client of a service](python-client.md) |
 | Let a screen know that what it read is stale | [Live changes](changes.md) |
 | Move a bounded context to another host | [Remote bounded contexts](remote-contexts.md) |
 | Deploy, name the release, probe and lay out the host | [Deploy a service](deployment.md), [readiness](readiness.md) |

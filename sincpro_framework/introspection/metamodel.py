@@ -74,7 +74,7 @@ from sincpro_framework.ddd.reads.reads import events_of, named_in_type, parquet_
 from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection.entity_tags import Role, only_reads
 from sincpro_framework.introspection.operations import OperationDescription, operations_of
-from sincpro_framework.introspection.schemas import adapter
+from sincpro_framework.introspection.schemas import ContractSchema, adapter
 from sincpro_framework.sincpro_abstractions import DryRunnable
 from sincpro_framework.use_bus import UseFramework
 
@@ -171,7 +171,7 @@ def _shapes(
         except Exception:
             continue
         described.append((entity, "validation", read))
-    keyed, top = TypeAdapter.json_schemas(described)
+    keyed, top = TypeAdapter.json_schemas(described, schema_generator=ContractSchema)
     definitions: dict[str, Any] = top.get("$defs", {})
     pointers = {name: f"{DEFINITIONS}{name}" for name in definitions}
     for (key, _), schema in keyed.items():
