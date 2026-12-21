@@ -119,6 +119,10 @@ class FlowRecorder:
         self._watched: list[Any] = []
         self._recording = False
 
+    def step(self, execution_id: str) -> FlowStep | None:
+        """The step of an execution — `None` when it was not recorded."""
+        return self._steps.get(execution_id)
+
     def called(self, dependency: str, method: str, arguments: dict[str, Any]) -> None:
         """A call on a watched dependency, kept on the step running in this thread — nothing
         outside a use case, or while the recorder is stopped."""
@@ -127,10 +131,6 @@ class FlowRecorder:
         step = self.step(_running_execution_id())
         if step is not None:
             step.calls.append(FlowCall(dependency, method, arguments))
-
-    def step(self, execution_id: str) -> FlowStep | None:
-        """The step of an execution — `None` when it was not recorded."""
-        return self._steps.get(execution_id)
 
     def _started(self, event: Any) -> None:
         """A use case began: its step, under its correlation — the caller read from the
