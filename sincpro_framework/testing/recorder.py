@@ -1,0 +1,198 @@
+"""`FlowRecorder`: every use case of every bus of the process, recorded by correlation, with
+what the cache, the idempotency and every other measured component did inside it.
+
+    recorder = FlowRecorder()
+    with recorder.recording():
+        payments(CommandPayMonthlyDues(...))
+    recorder.flow()                       everything recorded
+    recorder.flow("c-0192a1…")            one request — the `x-correlation-id` it carried
+
+Context: built on what every bus already announces, with no instrumentation of its own and no
+OpenTelemetry: the process's start, completion and failure listeners — every use case of every
+bus — and the process's metrics recorder, through which the cache's and the idempotency's
+outcomes already go. Each measurement is given to the use case running in its thread, read from
+the execution context. The recorder that was in place before keeps receiving every
+measurement: a service recording its flows still exports its metrics.
+"""
+
+import threading
+from collections import OrderedDict
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from typing import Any
+
+from sincpro_framework.bus_pipeline.incomes.listeners import start_listeners
+from sincpro_framework.bus_pipeline.outcomes.listeners import (
+    completion_listeners,
+    failure_listeners,
+)
+from sincpro_framework.context import use_context
+from sincpro_framework.observability.metrics import Instrument, Recorder, metrics
+from sincpro_framework.testing.domain import FlowRecord, FlowStep, StepOutcome
+
+CACHE_OUTCOMES = "sincpro.cache.outcomes"
+IDEMPOTENCY_OUTCOMES = "sincpro.idempotency.outcomes"
+NOT_A_STEP_OF_ITS_OWN = frozenset({"sincpro.use_case.duration", "sincpro.context.info"})
+"""Measured for every use case or every bus already — the step's own duration and the bus's
+identity say them."""
+
+
+def _running_execution_id() -> str:
+    """The execution running in this thread — empty outside a use case."""
+    try:
+        execution = use_context().execution
+    except Exception:
+        return ""
+    return execution.execution_id if execution is not None else ""
+
+
+class _Attributing(Recorder):
+    """The process's metrics recorder while flows are recorded: each measurement to the step
+    running in its thread, and to the recorder that was there before."""
+
+    def __init__(self, recorder: "FlowRecorder", before: Recorder | None) -> None:
+        self.recorder = recorder
+        self.before = before
+
+    def _attributed(
+        self, instrument: Instrument, value: float, labels: Mapping[str, str]
+    ) -> None:
+        """The measurement on the step running now — as a cache or idempotency outcome, or
+        as itself; nothing outside a use case."""
+        if instrument.name in NOT_A_STEP_OF_ITS_OWN:
+            return
+        step = self.recorder.step(_running_execution_id())
+        if step is None:
+            return
+        namespace = labels.get("sincpro.namespace", "-")
+        outcome = labels.get("sincpro.outcome", "")
+        if instrument.name == CACHE_OUTCOMES:
+            step.cache.append((namespace, outcome))
+        elif instrument.name == IDEMPOTENCY_OUTCOMES:
+            step.idempotency.append((namespace, outcome))
+        else:
+            step.measured.append((instrument.name, dict(labels), value))
+
+    def add(self, instrument: Instrument, value: float, labels: Mapping[str, str]) -> None:
+        self._attributed(instrument, value, labels)
+        if self.before is not None:
+            self.before.add(instrument, value, labels)
+
+    def record(self, instrument: Instrument, value: float, labels: Mapping[str, str]) -> None:
+        self._attributed(instrument, value, labels)
+        if self.before is not None:
+            self.before.record(instrument, value, labels)
+
+
+class FlowRecorder:
+    """The flows of the process, kept by correlation — the last `keep` of them."""
+
+    def __init__(self, keep: int = 1000) -> None:
+        """Nothing recorded yet. `keep` bounds what a long-running service holds: the oldest
+        correlation is forgotten when a newer one would make more."""
+        self.keep = keep
+        self._lock = threading.Lock()
+        self._flows: OrderedDict[str, list[FlowStep]] = OrderedDict()
+        self._steps: dict[str, FlowStep] = {}
+        self._before: Recorder | None = None
+        self._recording = False
+
+    def step(self, execution_id: str) -> FlowStep | None:
+        """The step of an execution — `None` when it was not recorded."""
+        return self._steps.get(execution_id)
+
+    def _started(self, event: Any) -> None:
+        """A use case began: its step, under its correlation — the caller read from the
+        execution context, which the event does not carry."""
+        try:
+            execution = use_context().execution
+        except Exception:
+            execution = None
+        caller = execution.causation_id if execution is not None else None
+        step = FlowStep(
+            use_case=event.use_case,
+            bus=event.bus,
+            level=event.level,
+            execution_id=event.execution_id,
+            causation_id=caller,
+            correlation_id=event.correlation_id or event.execution_id,
+            command=event.dto,
+            context=dict(event.context),
+            started_at=datetime.now(UTC),
+        )
+        with self._lock:
+            flow = self._flows.setdefault(step.correlation_id, [])
+            self._flows.move_to_end(step.correlation_id)
+            flow.append(step)
+            self._steps[step.execution_id] = step
+            while len(self._flows) > self.keep:
+                _, forgotten = self._flows.popitem(last=False)
+                for one in forgotten:
+                    self._steps.pop(one.execution_id, None)
+
+    def _completed(self, event: Any) -> None:
+        """A use case answered."""
+        step = self._steps.get(event.execution_id)
+        if step is None:
+            return
+        step.outcome = StepOutcome.COMPLETED
+        step.response = event.response
+        step.finished_at = datetime.now(UTC)
+
+    def _failed(self, event: Any) -> None:
+        """A failure was announced from a use case."""
+        step = self._steps.get(event.execution_id)
+        if step is None:
+            return
+        step.outcome = StepOutcome.FAILED
+        step.failure_kind = event.kind
+        step.failure = f"{event.error_type}: {event.error}"
+        step.finished_at = datetime.now(UTC)
+
+    def start(self) -> None:
+        """Record from now on — every bus of the process. Starting twice records once."""
+        with self._lock:
+            if self._recording:
+                return
+            self._recording = True
+        start_listeners.subscribe(self._started)
+        completion_listeners.subscribe(self._completed)
+        failure_listeners.subscribe(self._failed)
+        self._before = metrics.recorder
+        metrics.use(_Attributing(self, self._before))
+
+    def stop(self) -> None:
+        """Record nothing more; what was recorded stays readable."""
+        with self._lock:
+            if not self._recording:
+                return
+            self._recording = False
+        start_listeners.unsubscribe(self._started)
+        completion_listeners.unsubscribe(self._completed)
+        failure_listeners.unsubscribe(self._failed)
+        metrics.use(self._before)
+
+    @contextmanager
+    def recording(self) -> Generator["FlowRecorder"]:
+        """Record for the block."""
+        self.start()
+        try:
+            yield self
+        finally:
+            self.stop()
+
+    def clear(self) -> None:
+        """Forget every flow recorded."""
+        with self._lock:
+            self._flows.clear()
+            self._steps.clear()
+
+    def flow(self, correlation_id: str | None = None) -> FlowRecord:
+        """One correlation's flow — empty when it was not recorded — or, with none named,
+        every step recorded, in the order it started."""
+        with self._lock:
+            if correlation_id is not None:
+                return FlowRecord(list(self._flows.get(correlation_id, [])))
+            steps = [step for flow in self._flows.values() for step in flow]
+        return FlowRecord(sorted(steps, key=lambda step: step.started_at))

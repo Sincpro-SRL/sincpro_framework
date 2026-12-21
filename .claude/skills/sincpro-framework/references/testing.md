@@ -54,6 +54,56 @@ def test_no_import_cycles():
 `layer_violations` reads the source without importing it. A project that does not follow one of its
 rules passes that rule's name in `ignore=`.
 
+## Real flows — data from zero, the real database, what every component did
+
+A flow (sign up → confirm → sign in; pay → approve) is tested on the project's real database,
+with data set up through its own use cases, and asserted on what each use case did. Spec:
+`docs/application_components/test-environment.md`.
+
+```python
+# tests/environment.py — once
+seeds = Seeds()
+
+@seeds.seed
+def three_members_with_dues() -> dict[str, Any]:       # through the use cases, never inserts
+    maria = members(CommandRegisterMember(name="María"))
+    return {"maria": maria.id}
+
+environment = TestEnvironment(
+    databases=[TestDatabase(database, migrations)],     # or the tables' MetaData
+    seeds=seeds,
+    invariants=[every_member_covers_their_dues],        # answers what breaks the rule
+)
+
+# tests/conftest.py
+pytest_plugins = ("sincpro_framework.testing.plugin",)
+
+@pytest.fixture(scope="session")
+def test_environment():
+    return environment
+
+# a test — the buses called as production calls them
+@pytest.mark.seed("three_members_with_dues")
+def test_a_member_pays(testing, snapshot):
+    with security.as_identity(MARIA):
+        payments(CommandPayMonthlyDues(member_id=testing.created["maria"], months=["2026-09"]))
+    assert testing.flow.denied == []
+    assert testing.flow.for_snapshot() == snapshot      # regression (syrupy)
+```
+
+- Every test starts from an empty database (`Isolation.EMPTY_TABLES`, or `Isolation.ROLLBACK`
+  when everything runs on one connection in the test's process); invariants are checked after
+  it — `@pytest.mark.without_invariants("name")` for a test that breaks one on purpose.
+- `testing.flow` / `FlowRecord`: each `FlowStep` carries the use case, its caller
+  (`causation_id`), its context, command, response, `outcome`, `failure_kind`, `denied`, and
+  `cache` / `idempotency` outcomes as `(namespace, outcome)`. `flow.of(Command)`,
+  `flow.denied`, `flow.failed`.
+- A running server (local for Playwright, QA): `app.include_router(testing_routes(environment))`
+  where the project's settings allow it — `POST /testing/reset`, `POST /testing/seeds/{name}`,
+  `GET /testing/flows/{correlation_id}`, `GET /testing/invariants`. The caller sends
+  `x-correlation-id` and reads that flow back. From Python: `RemoteTestEnvironment(base_url)`.
+- No Gherkin layer and no wrapper around the buses.
+
 ## What to protect
 
 1. The business rule the Feature exists to enforce (same input twice returns the existing record;

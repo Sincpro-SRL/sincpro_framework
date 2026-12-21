@@ -1,0 +1,209 @@
+"""`TestEnvironment`: what a project's tests run against — its databases, its seeds, the rules
+that must always hold, and the record of every flow — in the tests' process or in a server
+running for a browser, a QA run or an AI agent.
+
+    # tests/environment.py — the project's, once
+    environment = TestEnvironment(
+        databases=[TestDatabase(database, migrations)],
+        seeds=seeds,
+        invariants=[every_member_covers_their_dues],
+    )
+
+    environment.reset()                          every table empty, no flow recorded
+    environment.seed("three_members_with_dues")  ->  {"maria": "0192…"}
+    environment.flow("c-1")                      what each use case of a request did
+    environment.broken_invariants()              ->  {} when every rule holds
+
+`RemoteTestEnvironment(base_url)` is the same, for a server already running with the testing
+routes mounted (`testing_routes`): a QA environment, the server a browser test drives.
+
+Context: an invariant is a function of the project that answers what breaks one of its rules —
+empty, or `None`, when it holds. It runs as the system, after every test and on demand, so a
+use case that leaves data no other use case could have left is found by whichever test ran it.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+from sincpro_framework.auth import security
+from sincpro_framework.testing.domain import FlowRecord, FlowStep, StepOutcome
+from sincpro_framework.testing.recorder import FlowRecorder
+from sincpro_framework.testing.seeds import Seeds
+
+if TYPE_CHECKING:
+    # Only its type: SQLAlchemy is an extra, imported by the project that builds one.
+    from sincpro_framework.testing.database import TestDatabase
+
+type Invariant = Callable[[], Any]
+"""A rule that must always hold: answers what breaks it — empty or `None` when nothing does."""
+
+
+class TestEnvironment:
+    """The project's databases, seeds and invariants, and the recorder of its flows."""
+
+    __test__ = False
+
+    def __init__(
+        self,
+        databases: "Sequence[TestDatabase]" = (),
+        seeds: Seeds | None = None,
+        invariants: Sequence[Invariant] = (),
+        recorder: FlowRecorder | None = None,
+    ) -> None:
+        self.databases = list(databases)
+        self.seeds = seeds or Seeds()
+        self.invariants = list(invariants)
+        self.recorder = recorder or FlowRecorder()
+
+    def prepare(self) -> None:
+        """Every database's schema built — once, before anything runs."""
+        for database in self.databases:
+            database.prepare()
+
+    def reset(self) -> None:
+        """Every database empty and no flow recorded — where a run starts from."""
+        for database in self.databases:
+            database.empty()
+        self.recorder.clear()
+
+    def seed(self, name: str) -> dict[str, Any]:
+        """Run one seed; answers what it created."""
+        return self.seeds.run(name)
+
+    def flow(self, correlation_id: str | None = None) -> FlowRecord:
+        """One correlation's flow, or everything recorded."""
+        return self.recorder.flow(correlation_id)
+
+    def broken_invariants(self, leaving_out: Sequence[str] = ()) -> dict[str, Any]:
+        """Each invariant that does not hold — by its name — and what breaks it.
+
+        environment.broken_invariants()
+            ->  {"every_member_covers_their_dues": {"M-1": ("2026-09", "2026-10")}}
+        """
+        broken: dict[str, Any] = {}
+        with security.as_system("checking the invariants"):
+            for invariant in self.invariants:
+                if invariant.__name__ in leaving_out:
+                    continue
+                found = invariant()
+                if found:
+                    broken[invariant.__name__] = found
+        return broken
+
+    def begin_test(self) -> None:
+        """A test starts: each database isolated, the flows recorded from zero."""
+        for database in self.databases:
+            database.begin_test()
+        self.recorder.clear()
+        self.recorder.start()
+
+    def end_test(self, leaving_out: Sequence[str] = ()) -> dict[str, Any]:
+        """A test ended: the invariants checked on what it left, then nothing left behind.
+        Answers the invariants it broke."""
+        self.recorder.stop()
+        try:
+            return self.broken_invariants(leaving_out)
+        finally:
+            for database in self.databases:
+                database.end_test()
+
+
+def _moment(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
+
+
+def flow_from_json(written: Mapping[str, Any]) -> FlowRecord:
+    """A flow as `FlowRecord.as_json` wrote it, read back — what a running server answered."""
+    steps = []
+    for one in written.get("steps", []):
+        started_at = _moment(one["started_at"])
+        milliseconds = one.get("milliseconds")
+        step = FlowStep(
+            use_case=one["use_case"],
+            bus=one["bus"],
+            level=one["level"],
+            execution_id=one["execution_id"],
+            causation_id=one.get("causation_id"),
+            correlation_id=one["correlation_id"],
+            command=one.get("command") or {},
+            context=one.get("context") or {},
+            started_at=started_at or datetime.min,
+            outcome=StepOutcome(one["outcome"]),
+            response=one.get("response"),
+            failure_kind=one.get("failure_kind", ""),
+            failure=one.get("failure", ""),
+            cache=[tuple(pair) for pair in one.get("cache", [])],
+            idempotency=[tuple(pair) for pair in one.get("idempotency", [])],
+            measured=[
+                (measure["instrument"], measure["labels"], measure["value"])
+                for measure in one.get("measured", [])
+            ],
+        )
+        if started_at is not None and milliseconds is not None:
+            step.finished_at = started_at + timedelta(milliseconds=milliseconds)
+        steps.append(step)
+    return FlowRecord(steps)
+
+
+class RemoteTestEnvironment:
+    """A server already running with the testing routes mounted, reached over HTTP.
+
+        qa = RemoteTestEnvironment("https://qa.cauor.bo")
+        qa.reset()
+        created = qa.seed("three_members_with_dues")
+        response = httpx.post(f"{qa.base_url}/api/payments", json=..., headers={
+            "x-correlation-id": "regression-pay-1"})
+        assert qa.flow("regression-pay-1").denied == []
+        assert qa.broken_invariants() == {}
+
+    Context: a request that sends `x-correlation-id` runs under it — the framework's own
+    propagation — so the caller names the flow it reads back.
+    """
+
+    __test__ = False
+
+    def __init__(
+        self,
+        base_url: str,
+        prefix: str = "/testing",
+        headers: Mapping[str, str] | None = None,
+        http: Any = None,
+    ) -> None:
+        """`http` is the client the routes are reached through — an `httpx.Client`, or a
+        Starlette `TestClient` of the app in this process; none, and one is opened at
+        `base_url`."""
+        self.base_url = base_url.rstrip("/")
+        self.prefix = prefix
+        if http is None:
+            try:
+                import httpx  # pyright: ignore[reportMissingImports]
+            except ImportError as error:
+                raise ImportError(
+                    "a remote test environment needs httpx: pip install httpx"
+                ) from error
+            http = httpx.Client(
+                base_url=self.base_url, headers=dict(headers or {}), timeout=60
+            )
+        self._http = http
+
+    def _answered(self, method: str, path: str) -> Any:
+        response = self._http.request(method, f"{self.prefix}{path}")
+        response.raise_for_status()
+        return response.json() if response.content else None
+
+    def reset(self) -> None:
+        """Every database of the server empty, no flow recorded."""
+        self._answered("POST", "/reset")
+
+    def seed(self, name: str) -> dict[str, Any]:
+        """Run one of the server's seeds; answers what it created."""
+        return self._answered("POST", f"/seeds/{name}")
+
+    def flow(self, correlation_id: str) -> FlowRecord:
+        """What the server's use cases did under `correlation_id`."""
+        return flow_from_json(self._answered("GET", f"/flows/{correlation_id}"))
+
+    def broken_invariants(self) -> dict[str, Any]:
+        """The server's invariants that do not hold, and what breaks each."""
+        return self._answered("GET", "/invariants")["broken"]
