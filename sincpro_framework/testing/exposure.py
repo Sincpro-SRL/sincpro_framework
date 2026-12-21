@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING, Any
 from weakref import WeakSet
 
 from sincpro_framework.context import StoreSection
+from sincpro_framework.ddd import RelationNotResolved
 from sincpro_framework.testing import exceptions
 from sincpro_framework.testing.domain import FlowCall
 
@@ -65,7 +66,7 @@ def json_values(value: Any, inside: tuple[int, ...] = ()) -> Any:
     """`value` as JSON values: a model by its dump, a dataclass field by field, a collection
     element by element; a moment in ISO 8601, bytes as text; anything else as its text. It
     never fails and never reads the database: a value that cannot be written answers its type,
-    one that contains itself says so, and a relation SQLAlchemy has not loaded is left out.
+    one that contains itself says so, and a relation nobody asked for is left out of its record.
     `inside` are the values this one is written within."""
     if isinstance(value, Enum):
         return json_values(value.value, inside)
@@ -86,11 +87,17 @@ def json_values(value: Any, inside: tuple[int, ...] = ()) -> Any:
         if dataclasses.is_dataclass(value) and not isinstance(value, type):
             state = getattr(value, "_sa_instance_state", None)
             unloaded = state.unloaded if state is not None else ()
-            return {
-                one.name: json_values(getattr(value, one.name), within)
-                for one in dataclasses.fields(value)
-                if one.name not in unloaded
-            }
+            fields: dict[str, Any] = {}
+            for one in dataclasses.fields(value):
+                if one.name in unloaded:
+                    continue
+                try:
+                    fields[one.name] = json_values(getattr(value, one.name), within)
+                except RelationNotResolved:
+                    continue
+                except Exception as error:
+                    fields[one.name] = f"<{type(error).__name__}>"
+            return fields
         if isinstance(value, Mapping):
             return {str(key): json_values(one, within) for key, one in value.items()}
         if isinstance(value, (list, tuple, set, frozenset)):

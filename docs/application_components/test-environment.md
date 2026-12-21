@@ -127,7 +127,11 @@ What each test gets:
    what they created is `testing.created`. `testing.seed("c")` runs one more inside the test.
 3. **The flow.** `testing.flow` is every use case the test set going, seeds included, in the
    order it started.
-4. **The invariants checked after it.** A test that leaves data no rule allows fails, naming the
+4. **The same SQL on every run.** Python's cyclic garbage collector is off during the test:
+   SQLAlchemy reads again a record that was collected, so with it on the same test could run one
+   more `SELECT` some of the times. A server's flow has no such hold: leave its SQL out of a
+   snapshot, `flow.for_snapshot(leaving_out=["statements"])`.
+5. **The invariants checked after it.** A test that leaves data no rule allows fails, naming the
    invariant and what breaks it. A test that breaks one on purpose names it:
    `@pytest.mark.without_invariants("every_member_covers_their_dues")`.
 
@@ -255,9 +259,10 @@ place keeps receiving every measurement.
 
 ## Regression
 
-`flow.for_snapshot()` is the flow without what changes on every run: identifiers and moments are
-masked, durations left out, and each step names its caller by position. Compared with a snapshot
-committed next to the test, a change in behaviour fails with a difference that names the step
+`flow.for_snapshot()` is the flow without what changes on every run: identifiers, moments, versions
+taken from the clock and tokens are masked, also inside a text; durations are left out, and each
+step names its caller by position. A field the project fills with something new on every run is
+named: `flow.for_snapshot(leaving_out=["temporary_code"])`. Compared with a snapshot committed next to the test, a change in behaviour fails with a difference that names the step
 and the component: the cache that is no longer used, a use case that now runs twice, a refusal.
 
 ```python
@@ -356,7 +361,7 @@ app.include_router(testing_routes(environment))
 |---|---|
 | `watch(*dependencies)` | `step.calls` on each step of the flow: was it called, with what, what it answered or raised, by which use case |
 | `watch("identity_provider", hide=["password"])` | The same, those arguments and fields as `<hidden>` |
-| `records(entities, repository="repository")` | `service.record(bus, "Account", id)`: the record as the bus's repository reads it |
+| `records(entities, repository="repository")` | `service.record(bus, "Account", id)`: the record as the bus's repository reads it, without its relations |
 | `stores(*sections)` | `service.store(bus, StoreSection.CACHE)` |
 | `@exposure.probe` | `service.probe("receipts_uploaded", {"prefix": "2026/"})`: any question of the project's own |
 | — | `service.exposure()`: all of it, by name, with each probe's docstring |

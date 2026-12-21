@@ -13,8 +13,9 @@ its answer or its failure, and what the cache and the idempotency did while it r
 """
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -161,6 +162,8 @@ class FlowStep:
     """What every idempotent run did: `(namespace, outcome)` — `claimed`, `replayed`…"""
     measured: list[tuple[str, dict[str, str], float]] = field(default_factory=list)
     """Every other measurement taken while it ran: `(instrument, labels, value)`."""
+    units: dict[str, str] = field(default_factory=dict)
+    """What each instrument of `measured` counts in, by its name — `s`, `BOB`, `{invoice}`."""
     statements: list[FlowStatement] = field(default_factory=list)
     """The SQL it ran on the databases the recorder watches, in order — its own, not those of
     the use cases it called."""
@@ -201,7 +204,12 @@ class FlowStep:
             "cache": [list(one) for one in self.cache],
             "idempotency": [list(one) for one in self.idempotency],
             "measured": [
-                {"instrument": name, "labels": labels, "value": value}
+                {
+                    "instrument": name,
+                    "labels": labels,
+                    "value": value,
+                    "unit": self.units.get(name, ""),
+                }
                 for name, labels, value in self.measured
             ],
             "statements": [
@@ -232,12 +240,20 @@ class FlowStep:
         }
 
 
+_TOKEN = re.compile(
+    r"\beyJ[\w-]+\.[\w-]+\.[\w-]*|(?<![A-Za-z0-9])(?:(?:rt|sid|ot|cs|cl)_)+[\w~-]{20,}"
+)
+"""A signed token (JWT), and the random ones the framework's auth issues, by their prefixes."""
 _IDENTIFIER = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^[0-9a-f]{32}$"
+    r"(?<![0-9A-Za-z])(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"|[0-9a-f]{32})(?![0-9A-Za-z])"
 )
 _MOMENT = re.compile(
-    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?([+-]\d{2}:?\d{2}|Z)?$"
+    r"(?<!\d)\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?([+-]\d{2}:?\d{2}|Z)?(?!\d)"
 )
+_NEAR = timedelta(days=1)
+"""How close to its step a number read as seconds or milliseconds of the clock is a moment."""
+_UNITS_OF_TIME = frozenset({"ns", "us", "ms", "s", "min", "h"})
 _CHANGES_EVERY_RUN = frozenset(
     {"execution_id", "causation_id", "correlation_id", "started_at", "milliseconds", "logs"}
 )
@@ -245,21 +261,49 @@ _CHANGES_EVERY_RUN = frozenset(
 was logged from, which an unrelated edit moves."""
 
 
-def masked(value: Any) -> Any:
-    """`value` with what changes on every run replaced: an identifier by `<id>`, a moment by
-    `<moment>` — inside lists and objects too.
+def _of_the_clock(value: int | float, near: datetime) -> bool:
+    """Whether `value` is the clock's around `near`, in seconds or in milliseconds — a draft's or
+    an interaction's version, a token's expiry."""
+    second, around = near.timestamp(), _NEAR.total_seconds()
+    return abs(value - second) < around or abs(value / 1000 - second) < around
+
+
+def masked(
+    value: Any, near: datetime | None = None, leaving_out: Collection[str] = ()
+) -> Any:
+    """`value` with what changes on every run replaced, wherever it is in a text and inside lists
+    and objects too: an identifier by `<id>`, a moment by `<moment>`, a token by `<token>`. With
+    `near`, a number that is the clock's around it is a moment too. The keys named in
+    `leaving_out` are not in it.
 
         masked({"id": "0192a1c4-…", "at": "2026-12-21T10:00:00", "name": "Ana"})
             ->  {"id": "<id>", "at": "<moment>", "name": "Ana"}
+        masked("interaction:Review:01a29a9b604872d694f5fc6dd17adcf4")
+            ->  "interaction:Review:<id>"
     """
     if isinstance(value, dict):
-        return {key: masked(one) for key, one in value.items()}
+        fields: dict[str, Any] = {}
+        for key, one in value.items():
+            if key in leaving_out:
+                continue
+            name, repeated = masked(key), 1
+            while name in fields:
+                repeated += 1
+                name = f"{masked(key)} {repeated}"
+            fields[name] = masked(one, near, leaving_out)
+        return fields
     if isinstance(value, list | tuple):
-        return [masked(one) for one in value]
-    if isinstance(value, str) and _IDENTIFIER.match(value):
-        return "<id>"
-    if isinstance(value, str) and _MOMENT.match(value):
-        return "<moment>"
+        return [masked(one, near, leaving_out) for one in value]
+    if isinstance(value, str):
+        for changing, written in (
+            (_TOKEN, "<token>"),
+            (_IDENTIFIER, "<id>"),
+            (_MOMENT, "<moment>"),
+        ):
+            value = changing.sub(written, value)
+        return value
+    if near is not None and isinstance(value, int | float) and not isinstance(value, bool):
+        return "<moment>" if _of_the_clock(value, near) else value
     return value
 
 
@@ -305,10 +349,14 @@ class FlowRecord:
             "steps": [step.as_json() for step in self.steps],
         }
 
-    def for_snapshot(self) -> list[dict[str, Any]]:
-        """The steps with what changes on every run left out or masked — ids, moments,
-        durations — and each step's caller named by its position, so the same behaviour gives
-        the same value on every run and a regression shows as a difference.
+    def for_snapshot(self, leaving_out: Collection[str] = ()) -> list[dict[str, Any]]:
+        """The steps with what changes on every run left out or masked — ids, moments, versions
+        taken from the clock, tokens, durations — and each step's caller named by its position,
+        so the same behaviour gives the same value on every run and a regression shows as a
+        difference. `leaving_out` names the fields the project itself fills with something new on
+        every run — a random code of its own —, at any depth; from a server's flow, the
+        `statements` too: SQLAlchemy reads again a record Python collected, and only a
+        `TestEnvironment` holds that still.
 
             [{"use_case": "payments.CommandPayMonthlyDues", "called_by": None,
               "outcome": "completed", "cache": [["rates", "computed"]], …},
@@ -324,5 +372,8 @@ class FlowRecord:
             }
             one["called_by"] = position.get(step.causation_id or "")
             one["statements"] = [statement.sql for statement in step.statements]
-            written.append(masked(one))
+            for measure in one["measured"]:
+                if measure["unit"] in _UNITS_OF_TIME:
+                    measure["value"] = "<duration>"
+            written.append(masked(one, step.started_at, leaving_out))
         return written

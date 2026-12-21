@@ -95,6 +95,8 @@ def test_a_member_pays(testing, snapshot):
   empties and the routes refuse without it, and no value names production. On `qa` and `staging`
   the routes also need `SINCPRO_TEST_TOKEN`, sent as `x-sincpro-test-token`
   (`RemoteTestEnvironment(url, token=…)`; `TestSystem.from_environment()` reads it).
+- `for_snapshot()` masks ids, moments, clock versions and tokens. Name what else is new on every
+  run: `for_snapshot(leaving_out=["temporary_code"])`; for a server's flow, `"statements"` too.
 - Every test starts from an empty database (`Isolation.EMPTY_TABLES`, or `Isolation.ROLLBACK`
   when everything runs on one connection in the test's process) and empty stores of every bus, every
   `Cache` and in-memory store of the process (a shared Redis no bus stands on:
