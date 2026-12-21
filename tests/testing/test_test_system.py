@@ -13,10 +13,21 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import (
+    JSON,
+    Column,
+    DateTime,
+    ForeignKey,
+    MetaData,
+    String,
+    Table,
+    insert,
+    select,
+)
 
 from sincpro_framework import exceptions
 from sincpro_framework.context import ContextStore, InMemoryContexts, StoreSection
@@ -47,10 +58,11 @@ def _free_port() -> int:
 def _redis_server() -> str | None:
     """The Redis or Valkey at `SINCPRO_TEST_REDIS`, when one answers there."""
     url = os.environ.get("SINCPRO_TEST_REDIS", "redis://localhost:6379/15")
-    host_and_port = url.split("://", 1)[1].split("/", 1)[0]
-    host, port = host_and_port.rsplit(":", 1)
+    address = urlsplit(url)
     try:
-        socket.create_connection((host, int(port)), timeout=0.2).close()
+        socket.create_connection(
+            (address.hostname or "localhost", address.port or 6379), timeout=0.2
+        ).close()
     except OSError:
         return None
     return url
@@ -176,6 +188,45 @@ def test_what_production_runs_never_imports_the_testing_layer():
         )
     ]
     assert importing == []
+
+
+def test_the_events_of_a_table_that_points_at_another_are_read(tmp_path):
+    database = Database(f"sqlite:///{tmp_path / 'events.sqlite3'}")
+    metadata = MetaData()
+    Table("account", metadata, Column("id", String, primary_key=True))
+    events = Table(
+        "account_event",
+        metadata,
+        Column("id", String, primary_key=True),
+        Column("name", String),
+        Column("entity_type", String),
+        Column("entity_id", ForeignKey("account.id")),
+        Column("correlation_id", String),
+        Column("causation_id", String),
+        Column("payload", JSON),
+        Column("created_at", DateTime),
+    )
+    metadata.create_all(database.engine)
+    with database.engine.begin() as connection:
+        connection.execute(insert(events).values(id="E-1", correlation_id="opening"))
+
+    system = TestSystem(TestTarget.CI, databases={"billing": database})
+
+    assert [event.id for event in system.stored_events("opening")] == ["E-1"]
+
+
+def test_a_system_closes_what_it_opened(tmp_path):
+    with TestSystem.from_environment(
+        {
+            "SINCPRO_TEST_TARGET": "ci",
+            "SINCPRO_TEST_SERVICE__BILLING": "http://127.0.0.1:1/testing",
+            "SINCPRO_TEST_DATABASE__BILLING": f"sqlite:///{tmp_path / 'one.sqlite3'}",
+            "SINCPRO_TEST_STORE__VALKEY": "redis://127.0.0.1:1/0",
+        }
+    ) as system:
+        assert not system.services["billing"]._http.is_closed
+
+    assert system.services["billing"]._http.is_closed
 
 
 def test_a_declared_target_is_read_whatever_its_case():

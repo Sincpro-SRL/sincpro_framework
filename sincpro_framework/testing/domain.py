@@ -92,6 +92,9 @@ class FlowStatement:
     rows: int
     """The rows it returned or changed, as the driver counts them — `-1` when it does not."""
     milliseconds: float
+    failure: str = ""
+    """The driver's error, when it refused the statement — `OperationalError: no such table: …`,
+    in the driver's own words, which may quote a value."""
 
 
 @dataclass
@@ -116,6 +119,11 @@ class FlowCall:
     """The method called — `call` when the dependency is itself a function."""
     arguments: dict[str, Any] = field(default_factory=dict)
     """What it was called with, as JSON values: `args` by position, the rest by name."""
+    answer: Any = field(default=None, compare=False)
+    """What the dependency answered, as JSON values — `None` too while it has not. Two calls are
+    equal by what was called, so a test compares `FlowCall("notifier", "welcome", {…})`."""
+    failure: str = field(default="", compare=False)
+    """The type and message of the error it raised — empty when it answered."""
 
 
 @dataclass
@@ -197,7 +205,12 @@ class FlowStep:
                 for name, labels, value in self.measured
             ],
             "statements": [
-                {"sql": one.sql, "rows": one.rows, "milliseconds": one.milliseconds}
+                {
+                    "sql": one.sql,
+                    "rows": one.rows,
+                    "milliseconds": one.milliseconds,
+                    "failure": one.failure,
+                }
                 for one in self.statements
             ],
             "logs": [
@@ -209,6 +222,8 @@ class FlowStep:
                     "dependency": one.dependency,
                     "method": one.method,
                     "arguments": one.arguments,
+                    "answer": one.answer,
+                    "failure": one.failure,
                 }
                 for one in self.calls
             ],

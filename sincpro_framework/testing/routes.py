@@ -17,18 +17,26 @@ agent, or a Python test of another process — mounted by the project in its tes
 
 Context: these routes reset and fill a database, so they are mounted on purpose and only where
 that is wanted — a local server, a QA environment — and refused without `SINCPRO_TEST_TARGET`.
+On `qa` and `staging` they are refused without `SINCPRO_TEST_TOKEN` too, and wherever it is set
+every request presents it in `x-sincpro-test-token`, or is answered 401.
 What they show of the service is only what its `TestExposure`s name: anything else answers 404,
-naming what is exposed; what fails inside one answers 500 with the error. Building them starts recording the server's flows: a request that sends
-`x-correlation-id` runs under it, so the caller reads back what it set going.
+naming what is exposed; what fails inside one answers 500 with the error. Building them starts
+recording the server's flows: a request that sends `x-correlation-id` runs under it, so the
+caller reads back what it set going.
 """
 
+import hmac
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.context import StoreSection
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.testing.exceptions import NotExposed
 from sincpro_framework.testing.exposure import json_values
-from sincpro_framework.testing.target import declared_test_target
+from sincpro_framework.testing.target import (
+    TEST_TOKEN_HEADER,
+    TEST_TOKEN_VARIABLE,
+    declared_test_token,
+)
 
 if TYPE_CHECKING:
     from sincpro_framework.testing.environment import TestEnvironment
@@ -37,9 +45,17 @@ if TYPE_CHECKING:
 def testing_routes(environment: "TestEnvironment", prefix: str = "/testing") -> Any:
     """A FastAPI `APIRouter` with the test environment's routes under `prefix`; the server's
     flows are recorded from now on. Refused unless `SINCPRO_TEST_TARGET` declares where the
-    tests run: a server never told it is a test target never mounts routes that reset it."""
+    tests run: a server never told it is a test target never mounts routes that reset it. On
+    `qa` and `staging`, refused without a `SINCPRO_TEST_TOKEN` too."""
     try:
-        from fastapi import APIRouter, Body, Response  # pyright: ignore[reportMissingImports]
+        from fastapi import (  # pyright: ignore[reportMissingImports]
+            APIRouter,
+            Body,
+            Depends,
+            Header,
+            HTTPException,
+            Response,
+        )
         from fastapi.encoders import (  # pyright: ignore[reportMissingImports]
             jsonable_encoder,
         )
@@ -49,9 +65,20 @@ def testing_routes(environment: "TestEnvironment", prefix: str = "/testing") -> 
             "the testing routes need FastAPI: pip install 'sincpro-framework[fastapi]'"
         ) from error
 
-    declared_test_target()
+    token = declared_test_token()
+
+    def presenting_the_token(presented: str = Header("", alias=TEST_TOKEN_HEADER)) -> None:
+        if token and not hmac.compare_digest(presented.encode(), token.encode()):
+            raise HTTPException(
+                401,
+                f"the testing routes take the server's {TEST_TOKEN_VARIABLE} in the "
+                f"{TEST_TOKEN_HEADER} header",
+            )
+
     environment.recorder.start()
-    router = APIRouter(prefix=prefix, tags=["testing"])
+    router = APIRouter(
+        prefix=prefix, tags=["testing"], dependencies=[Depends(presenting_the_token)]
+    )
 
     @router.post("/reset", status_code=204)
     def reset() -> Response:

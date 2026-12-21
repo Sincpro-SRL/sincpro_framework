@@ -43,6 +43,22 @@ def test_what_a_store_holds_reads_the_same_on_any_engine_and_empties_whole(new_s
     assert TestStore(store).contents() == {}
 
 
+@pytest.mark.parametrize("new_store", [InMemoryContexts, _redis_contexts])
+def test_changing_what_a_store_was_read_to_hold_does_not_change_the_store(new_store):
+    store = new_store()
+    store.save("tenant:acme", {"langs": ["es"]})
+    store.save_entry("DRAFT:invoice", {"lines": [1]}, 0)
+
+    contents = TestStore(store).contents()
+    contents["tenant:acme"]["langs"].append("en")
+    contents["DRAFT:invoice"]["lines"].append(2)
+
+    assert TestStore(store).contents() == {
+        "tenant:acme": {"langs": ["es"]},
+        "DRAFT:invoice": {"lines": [1]},
+    }
+
+
 def test_a_store_offers_nothing_that_empties_it():
     """Emptying is the testing layer's: a use case holding a store finds no such method."""
     for store in (InMemoryContexts(), _redis_contexts(), InMemoryKeyValue()):

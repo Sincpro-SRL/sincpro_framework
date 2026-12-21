@@ -92,7 +92,9 @@ def test_a_member_pays(testing, snapshot):
 ```
 
 - `SINCPRO_TEST_TARGET` (`local`, `ci`, `qa`, `staging`) must be set: whatever
-  empties and the routes refuse without it, and no value names production.
+  empties and the routes refuse without it, and no value names production. On `qa` and `staging`
+  the routes also need `SINCPRO_TEST_TOKEN`, sent as `x-sincpro-test-token`
+  (`RemoteTestEnvironment(url, token=…)`; `TestSystem.from_environment()` reads it).
 - Every test starts from an empty database (`Isolation.EMPTY_TABLES`, or `Isolation.ROLLBACK`
   when everything runs on one connection in the test's process) and empty stores of every bus, every
   `Cache` and in-memory store of the process (a shared Redis no bus stands on:
@@ -117,7 +119,7 @@ def test_a_member_pays(testing, snapshot):
   back. From Python: `RemoteTestEnvironment(base_url)`.
 - What a service shows a test driving it from outside is declared only in its testing
   entrypoint (never imported by the production app): `TestExposure(bus)` with
-  `watch("notifier")` (calls on `step.calls`), `records([Account])`, `stores(StoreSection.CACHE)`,
+  `watch("notifier", hide=["password"])` (calls on `step.calls`, with `answer` and `failure`), `records([Account])`, `stores(StoreSection.CACHE)`,
   `@exposure.probe`; `TestEnvironment(exposures=[…])`. Read with `service.exposure()`,
   `service.record(bus, entity, id)`, `service.probe(name, arguments)`; anything not named is 404.
   Never add testing methods to the bus or the service's API.

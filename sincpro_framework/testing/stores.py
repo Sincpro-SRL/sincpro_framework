@@ -17,6 +17,7 @@ in a module, the records a cache keeps decoded for `near`, the `InMemoryKeyValue
 code registers nothing for its tests to find.
 """
 
+import copy
 import gc
 import json
 from typing import Any
@@ -32,6 +33,15 @@ def _readable(value: bytes) -> Any:
     try:
         return json.loads(value)
     except ValueError:
+        return value
+
+
+def _copied(value: Any) -> Any:
+    """A copy a test may change without changing the store; what cannot be copied — a live object
+    a context holds — as it is."""
+    try:
+        return copy.deepcopy(value)
+    except Exception:
         return value
 
 
@@ -58,11 +68,13 @@ class TestStore:
     def _in_memory(self, store: InMemoryContexts) -> dict[str, Any]:
         """The contexts and the entries an `InMemoryContexts` holds beside its key-values."""
         contexts = {
-            key: values
+            key: {name: _copied(value) for name, value in values.items()}
             for key in list(store._stored)
             if (values := store.load(key)) is not None
         }
-        entries = {key: dict(entry.values) for key, entry in store._entries.live().items()}
+        entries = {
+            key: _copied(dict(entry.values)) for key, entry in store._entries.live().items()
+        }
         return {**contexts, **entries}
 
     def _over_key_values(

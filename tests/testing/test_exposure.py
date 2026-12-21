@@ -2,6 +2,7 @@
 to the features, whatever they do with it, and the routes tell what was not exposed from what
 failed."""
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,9 +11,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import StoreSection
+from sincpro_framework.context import ContextExecutor, StoreSection
 from sincpro_framework.testing import (
     FlowCall,
+    RemoteTestEnvironment,
     TestEnvironment,
     TestExposure,
     exceptions,
@@ -31,7 +33,11 @@ class Node:
 
 
 class Gateway:
-    """A client as projects write them: a session opened with `with`, an index, a setting."""
+    """A client as projects write them: a session opened with `with`, an index, a setting, an
+    error of its own it carries, a method that is awaited."""
+
+    class Declined(Exception):
+        """The payment was refused."""
 
     def __init__(self) -> None:
         self.mode = "live"
@@ -52,6 +58,15 @@ class Gateway:
     def send(self, value: Any) -> "Gateway":
         self.sent.append(value)
         return self
+
+    def decline(self) -> None:
+        raise self.Declined("no funds")
+
+    async def balance(self, account: str) -> dict[str, Any]:
+        return {"account": account, "amount": 8}
+
+    def login(self, user: str, password: str) -> dict[str, Any]:
+        return {"user": user, "session": {"password": password}}
 
 
 def sending(work: Any) -> tuple[UseFramework, Gateway, TestExposure]:
@@ -100,6 +115,57 @@ def test_a_watched_dependency_is_the_dependency_to_the_feature_that_uses_it():
         FlowCall("gateway", "send", {"args": ["a"]}),
         FlowCall("gateway", "send", {"args": ["b"]}),
     ]
+
+
+def test_a_feature_catches_the_error_a_watched_dependency_carries():
+    caught: list[str] = []
+
+    def work(gateway: Any) -> None:
+        try:
+            gateway.decline()
+        except gateway.Declined as error:
+            caught.append(str(error))
+
+    bus, _, exposure = sending(work)
+    (call,) = calls_of(TestEnvironment(buses=[bus], exposures=[exposure]), bus)
+
+    assert caught == ["no funds"]
+    assert (call.method, call.failure, call.answer) == ("decline", "Declined: no funds", None)
+
+
+def test_a_call_shows_what_the_dependency_answered_awaited_or_not():
+    answered: list[Any] = []
+
+    def work(gateway: Any) -> None:
+        gateway.send("a")
+        answered.append(asyncio.run(gateway.balance("A-1")))
+
+    bus, _, exposure = sending(work)
+    sent, asked = calls_of(TestEnvironment(buses=[bus], exposures=[exposure]), bus)
+
+    assert answered == [{"account": "A-1", "amount": 8}]
+    assert (sent.answer, asked.answer) == ("<Gateway>", {"account": "A-1", "amount": 8})
+
+
+def test_a_flow_does_not_show_what_the_service_hides():
+    bus, _, exposure = sending(lambda gateway: gateway.login("ana", "hunter2"))
+    exposure.watch("gateway", hide=["password"])
+
+    (call,) = calls_of(TestEnvironment(buses=[bus], exposures=[exposure]), bus)
+
+    assert call.arguments == {"args": ["ana", "<hidden>"]}
+    assert call.answer == {"user": "ana", "session": {"password": "<hidden>"}}
+
+
+def test_a_call_made_in_a_thread_that_carries_the_context_is_of_the_same_step():
+    def work(gateway: Any) -> None:
+        with ContextExecutor() as threads:
+            threads.submit(gateway.send, 1).result()
+
+    bus, _, exposure = sending(work)
+
+    (call,) = calls_of(TestEnvironment(buses=[bus], exposures=[exposure]), bus)
+    assert call == FlowCall("gateway", "send", {"args": [1]})
 
 
 def test_an_argument_that_cannot_be_written_never_breaks_the_use_case():
@@ -167,6 +233,39 @@ def test_a_flow_is_answered_whatever_its_steps_logged(routes):
 
     assert answered.status_code == 200
     assert answered.json()["steps"][0]["logs"][0]["fields"]["raw"] == "\\xff\\xfe"
+
+
+@pytest.mark.parametrize("target", ["qa", "staging"])
+def test_the_routes_of_a_shared_server_are_refused_without_a_token(monkeypatch, target):
+    monkeypatch.setenv("SINCPRO_TEST_TARGET", target)
+    monkeypatch.delenv("SINCPRO_TEST_TOKEN", raising=False)
+
+    with pytest.raises(exceptions.ProgrammingError, match="SINCPRO_TEST_TOKEN is not set"):
+        testing_routes(TestEnvironment(buses=[]))
+
+
+def test_only_who_presents_the_token_empties_a_shared_server(monkeypatch):
+    monkeypatch.setenv("SINCPRO_TEST_TARGET", "qa")
+    monkeypatch.setenv("SINCPRO_TEST_TOKEN", "the-token")
+    bus = UseFramework("shared", log_after_execution=False)
+    environment = TestEnvironment(buses=[bus])
+    app = FastAPI()
+    app.include_router(testing_routes(environment))
+    environment.recorder.stop()
+    client = TestClient(app)
+    contexts = bus.store(StoreSection.CACHE).key_value_store()
+    contexts.set("cache:USD", b"1")
+
+    refused = [
+        client.post("/testing/reset").status_code,
+        client.post("/testing/reset", headers={"x-sincpro-test-token": "no"}).status_code,
+        client.get("/testing/exposure").status_code,
+    ]
+
+    assert refused == [401, 401, 401]
+    assert contexts.get("cache:USD") == b"1"
+    RemoteTestEnvironment("", http=client, token="the-token").reset()
+    assert contexts.get("cache:USD") is None
 
 
 def test_a_probe_that_fails_is_told_from_one_that_is_not_exposed(routes):

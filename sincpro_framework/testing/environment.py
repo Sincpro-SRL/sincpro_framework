@@ -27,8 +27,9 @@ breaks one of its rules — empty, or `None`, when it holds. It runs as the syst
 use case that leaves data no other use case could have left is found by whichever test ran it.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.auth import security
@@ -50,7 +51,7 @@ from sincpro_framework.testing.exposure import TestExposure, json_values
 from sincpro_framework.testing.recorder import FlowRecorder
 from sincpro_framework.testing.seeds import Seeds
 from sincpro_framework.testing.stores import TestStore, empty_process_memory
-from sincpro_framework.testing.target import declared_test_target
+from sincpro_framework.testing.target import TEST_TOKEN_HEADER, declared_test_target
 
 if TYPE_CHECKING:
     # Only its type: SQLAlchemy is an extra, imported by the project that builds one.
@@ -59,6 +60,21 @@ if TYPE_CHECKING:
 
 type Invariant = Callable[[], Any]
 """A rule that must always hold: answers what breaks it — empty or `None` when nothing does."""
+
+
+def _every_one(cleanups: Iterable[Callable[[], Any]]) -> None:
+    """Run every one, whichever fails: a database that is down leaves no other dirty. The error
+    is raised after the last — all of them, as a group, when there are several."""
+    errors: list[Exception] = []
+    for cleanup in cleanups:
+        try:
+            cleanup()
+        except Exception as error:
+            errors.append(error)
+    if len(errors) == 1:
+        raise errors[0]
+    if errors:
+        raise ExceptionGroup("several databases or stores were not cleaned", errors)
 
 
 class TestEnvironment:
@@ -78,9 +94,9 @@ class TestEnvironment:
     ) -> None:
         """`buses` are those whose stores a test empties, beside the ones exposed — every bus of
         the `registry` when none are named. `stores` are the shared ones no bus stands on: the
-        Redis a `Cache` or an `Idempotency` of the project was built with. `exposures` are what each bounded context exposes to tests that drive
-        the service from outside: its watched dependencies, its records, its stores, its
-        probes."""
+        Redis a `Cache` or an `Idempotency` of the project was built with. `exposures` are what
+        each bounded context exposes to tests that drive the service from outside: its watched
+        dependencies, its records, its stores, its probes."""
         self.databases = list(databases)
         self.seeds = seeds or Seeds()
         self.invariants = list(invariants)
@@ -146,18 +162,23 @@ class TestEnvironment:
             f"no probe {name!r} is exposed; these are: {', '.join(known) or 'none'}"
         )
 
-    def _empty_stores(self) -> None:
-        """What this process holds in memory, every store of the buses and the project's own
-        shared ones. One whose engine cannot list its keys is left as it is, and named in the
-        log once: a project on Memcached still has its tests."""
-        empty_process_memory()
-        for store in (*self.stores(), *self.own_stores):
-            try:
-                TestStore(store).empty()
-            except exceptions.ProgrammingError as error:
-                if id(store) not in self._cannot_be_listed:
-                    self._cannot_be_listed.add(id(store))
-                    logger.warning(f"a store is not emptied between tests: {error}")
+    def _empty_store(self, store: ContextStore | KeyValueStore) -> None:
+        """One store empty. One whose engine cannot list its keys is left as it is, and named in
+        the log once: a project on Memcached still has its tests."""
+        try:
+            TestStore(store).empty()
+        except exceptions.ProgrammingError as error:
+            if id(store) not in self._cannot_be_listed:
+                self._cannot_be_listed.add(id(store))
+                logger.warning(f"a store is not emptied between tests: {error}")
+
+    def _emptying_stores(self) -> list[Callable[[], Any]]:
+        """What empties the memory of this process, every store of the buses and the project's
+        own shared ones, each on its own."""
+        return [
+            empty_process_memory,
+            *(partial(self._empty_store, one) for one in (*self.stores(), *self.own_stores)),
+        ]
 
     def prepare(self) -> None:
         """Every database's schema built — once, before anything runs — and the SQL run on
@@ -180,10 +201,8 @@ class TestEnvironment:
         """Every database and every store empty and no flow recorded — where a run starts
         from. Refused without `SINCPRO_TEST_TARGET`."""
         declared_test_target()
-        for database in self.databases:
-            database.empty()
-        self._empty_stores()
         self.recorder.clear()
+        _every_one([*(one.empty for one in self.databases), *self._emptying_stores()])
 
     def seed(self, name: str) -> dict[str, Any]:
         """Run one seed; answers what it created."""
@@ -211,24 +230,33 @@ class TestEnvironment:
 
     def begin_test(self) -> None:
         """A test starts: each database isolated, every store empty — whatever ran before left
-        there —, the flows recorded from zero. Refused without `SINCPRO_TEST_TARGET`."""
+        there —, the flows recorded from zero. A start that fails leaves every database as it was.
+        Refused without `SINCPRO_TEST_TARGET`."""
         declared_test_target()
-        for database in self.databases:
-            database.begin_test()
-        self._empty_stores()
+        begun: "list[TestDatabase]" = []
+        try:
+            for database in self.databases:
+                database.begin_test()
+                begun.append(database)
+            _every_one(self._emptying_stores())
+        except Exception as error:
+            try:
+                _every_one(one.end_test for one in begun)
+            except Exception as unwinding:
+                error.add_note(f"and a database was not left as it was: {unwinding!r}")
+            raise
         self.recorder.clear()
         self.recorder.start()
 
     def end_test(self, leaving_out: Sequence[str] = ()) -> dict[str, Any]:
         """A test ended: the invariants checked on what it left, then nothing left behind —
-        no row, no stored state. Answers the invariants it broke."""
+        no row, no stored state, in every database and store even when one of them fails. Answers
+        the invariants it broke."""
         self.recorder.stop()
         try:
             return self.broken_invariants(leaving_out)
         finally:
-            for database in self.databases:
-                database.end_test()
-            self._empty_stores()
+            _every_one([*(one.end_test for one in self.databases), *self._emptying_stores()])
 
 
 def _moment(value: str | None) -> datetime | None:
@@ -266,6 +294,7 @@ def flow_from_json(written: Mapping[str, Any]) -> FlowRecord:
                     sql=statement["sql"],
                     rows=statement["rows"],
                     milliseconds=statement["milliseconds"],
+                    failure=statement.get("failure", ""),
                 )
                 for statement in one.get("statements", [])
             ],
@@ -280,6 +309,8 @@ def flow_from_json(written: Mapping[str, Any]) -> FlowRecord:
                     dependency=call["dependency"],
                     method=call["method"],
                     arguments=call.get("arguments") or {},
+                    answer=call.get("answer"),
+                    failure=call.get("failure", ""),
                 )
                 for call in one.get("calls", [])
             ],
@@ -313,12 +344,16 @@ class RemoteTestEnvironment:
         prefix: str = "/testing",
         headers: Mapping[str, str] | None = None,
         http: Any = None,
+        token: str = "",
     ) -> None:
-        """`http` is the client the routes are reached through — an `httpx.Client`, or a
+        """`token` is the server's `SINCPRO_TEST_TOKEN`, which one on `qa` or `staging` asks for.
+        `http` is the client the routes are reached through — an `httpx.Client`, or a
         Starlette `TestClient` of the app in this process; none, and one is opened at
         `base_url`."""
         self.base_url = base_url.rstrip("/")
         self.prefix = prefix
+        self._presented = {TEST_TOKEN_HEADER: token} if token else None
+        self._opened_its_client = http is None
         if http is None:
             try:
                 import httpx  # pyright: ignore[reportMissingImports]
@@ -334,13 +369,20 @@ class RemoteTestEnvironment:
     def _answered(self, method: str, path: str, body: Any = None) -> Any:
         """What the route answers; an error status raises `httpx.HTTPStatusError`, with what the
         server said of it as its note."""
-        response = self._http.request(method, f"{self.prefix}{path}", json=body)
+        response = self._http.request(
+            method, f"{self.prefix}{path}", json=body, headers=self._presented
+        )
         try:
             response.raise_for_status()
         except Exception as error:
             error.add_note(response.text)
             raise
         return response.json() if response.content else None
+
+    def close(self) -> None:
+        """Close the client it opened — never one it was handed."""
+        if self._opened_its_client:
+            self._http.close()
 
     def reset(self) -> None:
         """Every database of the server empty, no flow recorded."""

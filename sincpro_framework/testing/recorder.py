@@ -46,6 +46,7 @@ from sincpro_framework.testing.domain import (
     FlowStep,
     StepOutcome,
 )
+from sincpro_framework.testing.exposure import json_values
 
 CACHE_OUTCOMES = "sincpro.cache.outcomes"
 IDEMPOTENCY_OUTCOMES = "sincpro.idempotency.outcomes"
@@ -123,14 +124,18 @@ class FlowRecorder:
         """The step of an execution — `None` when it was not recorded."""
         return self._steps.get(execution_id)
 
-    def called(self, dependency: str, method: str, arguments: dict[str, Any]) -> None:
-        """A call on a watched dependency, kept on the step running in this thread — nothing
-        outside a use case, or while the recorder is stopped."""
-        if not self._recording:
-            return
-        step = self.step(_running_execution_id())
-        if step is not None:
-            step.calls.append(FlowCall(dependency, method, arguments))
+    def called(
+        self, dependency: str, method: str, arguments: dict[str, Any]
+    ) -> FlowCall | None:
+        """A call on a watched dependency, on the step running in this thread — answered, so
+        what it answers or raises is written on it; `None` outside a use case, or while the
+        recorder is stopped."""
+        step = self.step(_running_execution_id()) if self._recording else None
+        if step is None:
+            return None
+        call = FlowCall(dependency, method, arguments)
+        step.calls.append(call)
+        return call
 
     def _started(self, event: Any) -> None:
         """A use case began: its step, under its correlation — the caller read from the
@@ -185,11 +190,12 @@ class FlowRecorder:
     def _logged(
         self, logger: Any, level: str, line: MutableMapping[str, Any]
     ) -> MutableMapping[str, Any]:
-        """structlog's processor: the line on the step running in its thread, passed on as it
-        came."""
-        step = self.step(_running_execution_id())
+        """structlog's processor: the line on the step running in its thread, its fields as JSON
+        values, passed on as it came. A logger bound while flows were recorded still has this
+        processor after `stop`, and it records nothing then."""
+        step = self.step(_running_execution_id()) if self._recording else None
         if step is not None:
-            fields = {key: value for key, value in line.items() if key != "event"}
+            fields = json_values({key: one for key, one in line.items() if key != "event"})
             step.logs.append(
                 FlowLog(level=level, event=str(line.get("event", "")), fields=fields)
             )
@@ -214,6 +220,31 @@ class FlowRecorder:
                 )
             )
 
+    def _statement_failed(self, failed: Any) -> None:
+        """SQLAlchemy's `handle_error`: a statement the driver refused, on the step running in
+        its thread, with the driver's error. An error that is no statement's — a connection that
+        did not open, a commit — is not one."""
+        if failed.statement is None:
+            return
+        connection = failed.connection
+        started = (
+            connection.info.get(STATEMENTS_STARTED)
+            if connection is not None and not connection.closed and not connection.invalidated
+            else None
+        )
+        took = (time.perf_counter() - started.pop()) * 1000 if started else 0.0
+        step = self.step(_running_execution_id()) if self._recording else None
+        if step is not None:
+            error = failed.original_exception
+            step.statements.append(
+                FlowStatement(
+                    sql=failed.statement,
+                    rows=-1,
+                    milliseconds=round(took, 2),
+                    failure=f"{type(error).__name__}: {error}",
+                )
+            )
+
     def watch(self, engine: Any) -> None:
         """Record the SQL each step runs on `engine` — a SQLAlchemy `Engine`, the one a
         `Database` stands on. Watching one twice records it once."""
@@ -224,6 +255,7 @@ class FlowRecorder:
         self._watched.append(engine)
         event.listen(engine, "before_cursor_execute", self._statement_started)
         event.listen(engine, "after_cursor_execute", self._statement_ran)
+        event.listen(engine, "handle_error", self._statement_failed)
 
     def start(self) -> None:
         """Record from now on — every bus of the process. Starting twice records once."""

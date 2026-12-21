@@ -37,8 +37,10 @@ calls (`add_dependency(..., replaces=)`): the features keep using it as before.
 
 import dataclasses
 import functools
+import inspect
 import math
-from collections.abc import Callable, Mapping, Sequence
+import re
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from datetime import date, time
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -46,10 +48,17 @@ from weakref import WeakSet
 
 from sincpro_framework.context import StoreSection
 from sincpro_framework.testing import exceptions
+from sincpro_framework.testing.domain import FlowCall
 
 if TYPE_CHECKING:
     from sincpro_framework.testing.recorder import FlowRecorder
     from sincpro_framework.use_bus import UseFramework
+
+
+HIDDEN = "<hidden>"
+"""What is written in place of a value the service hides from its flows."""
+_ADDRESS = re.compile(r" at 0x[0-9a-fA-F]+")
+"""Where an object without a text of its own lives in memory: another on every run."""
 
 
 def json_values(value: Any, inside: tuple[int, ...] = ()) -> Any:
@@ -86,9 +95,29 @@ def json_values(value: Any, inside: tuple[int, ...] = ()) -> Any:
             return {str(key): json_values(one, within) for key, one in value.items()}
         if isinstance(value, (list, tuple, set, frozenset)):
             return [json_values(one, within) for one in value]
-        return str(value)
+        return _ADDRESS.sub("", str(value))
     except Exception:
         return f"<{type(value).__name__}>"
+
+
+def _hiding(written: Any, hidden: frozenset[str]) -> Any:
+    """JSON values with every value under a name of `hidden` replaced, at any depth."""
+    if isinstance(written, dict):
+        return {
+            key: HIDDEN if key in hidden else _hiding(one, hidden)
+            for key, one in written.items()
+        }
+    if isinstance(written, list):
+        return [_hiding(one, hidden) for one in written]
+    return written
+
+
+def _names_by_position(function: Callable[..., Any]) -> list[str]:
+    """The name of each argument `function` takes by position — none when it does not say."""
+    try:
+        return list(inspect.signature(function).parameters)
+    except (TypeError, ValueError):
+        return []
 
 
 _NOT_FORWARDED = frozenset(
@@ -130,7 +159,9 @@ class WatchedDependency:
     itself to every other use: its attributes are read and set on it, `isinstance` answers for
     it, and `with`, `[]`, `len`, a loop work when they work on it."""
 
-    def __new__(cls, dependency: Any, name: str) -> "WatchedDependency":
+    def __new__(
+        cls, dependency: Any, name: str, hidden: frozenset[str] = frozenset()
+    ) -> "WatchedDependency":
         """A subclass with the special methods of `dependency`'s type: Python looks those up on
         the type, never through `__getattr__`."""
         kind = type(dependency)
@@ -144,10 +175,13 @@ class WatchedDependency:
         }
         return object.__new__(type(cls.__name__, (cls,), special))
 
-    def __init__(self, dependency: Any, name: str) -> None:
+    def __init__(
+        self, dependency: Any, name: str, hidden: frozenset[str] = frozenset()
+    ) -> None:
         for attribute, value in (
             ("_dependency", dependency),
             ("_name", name),
+            ("_hidden", hidden),
             ("_recorders", WeakSet()),
         ):
             object.__setattr__(self, attribute, value)
@@ -161,24 +195,72 @@ class WatchedDependency:
         opened`, a method that is chained — so what follows is recorded too."""
         return self if answered is self._dependency else answered
 
+    def _arguments(
+        self, function: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any]
+    ) -> dict[str, Any]:
+        """What `function` is called with, as JSON values, without what the service hides."""
+        written = _hiding(json_values(kwargs), self._hidden)
+        if not args:
+            return written
+        by_position = _hiding(json_values(args), self._hidden)
+        if self._hidden:
+            for position, name in enumerate(_names_by_position(function)[: len(args)]):
+                if name in self._hidden:
+                    by_position[position] = HIDDEN
+        return {"args": by_position, **written}
+
+    def _answered(self, calls: Sequence[FlowCall], answered: Any) -> Any:
+        """`answered` written on each recorded call, and handed on."""
+        if calls:
+            written = (
+                f"<{type(answered).__name__}>"
+                if answered is self._dependency
+                else _hiding(json_values(answered), self._hidden)
+            )
+            for call in calls:
+                call.answer = written
+        return self._itself(answered)
+
+    def _failed(self, calls: Sequence[FlowCall], error: BaseException) -> None:
+        """The error a call raised, written on each recorded call."""
+        for call in calls:
+            call.failure = f"{type(error).__name__}: {json_values(error)}"
+
     def _recorded(self, method: str, function: Callable[..., Any]) -> Callable[..., Any]:
-        """`function`, recording each call as `method` before it runs."""
+        """`function`, recording each call as `method` before it runs, and what it answered or
+        raised once it ends — an `async` one, once it is awaited."""
+
+        async def awaited(running: Coroutine[Any, Any, Any], calls: list[FlowCall]) -> Any:
+            try:
+                answered = await running
+            except BaseException as error:
+                self._failed(calls, error)
+                raise
+            return self._answered(calls, answered)
 
         @functools.wraps(function, updated=())
         def called(*args: Any, **kwargs: Any) -> Any:
-            arguments = {
-                **({"args": json_values(args)} if args else {}),
-                **json_values(kwargs),
-            }
-            for recorder in list(self._recorders):
-                recorder.called(self._name, method, arguments)
-            return self._itself(function(*args, **kwargs))
+            arguments = self._arguments(function, args, kwargs)
+            calls = [
+                call
+                for recorder in list(self._recorders)
+                if (call := recorder.called(self._name, method, arguments)) is not None
+            ]
+            try:
+                answered = function(*args, **kwargs)
+            except BaseException as error:
+                self._failed(calls, error)
+                raise
+            if inspect.iscoroutine(answered):
+                return awaited(answered, calls)
+            return self._answered(calls, answered)
 
         return called
 
     def __getattr__(self, attribute: str) -> Any:
         found = getattr(self._dependency, attribute)
-        if callable(found) and not attribute.startswith("_"):
+        # A class it carries — `except gateway.Declined` — is used as the class it is.
+        if callable(found) and not isinstance(found, type) and not attribute.startswith("_"):
             return self._recorded(attribute, found)
         return found
 
@@ -200,14 +282,22 @@ class TestExposure:
     def __init__(self, bus: "UseFramework") -> None:
         self.bus = bus
         self.watched: list[str] = []
+        self.hidden: dict[str, frozenset[str]] = {}
         self.readable: dict[str, tuple[type, str]] = {}
         self.sections: list[StoreSection] = []
         self.probes: dict[str, Callable[..., Any]] = {}
 
-    def watch(self, *dependencies: str) -> None:
+    def watch(self, *dependencies: str, hide: Sequence[str] = ()) -> None:
         """Record every call made on these dependencies of the bus — by the name each was
-        added under — on the step that made it."""
+        added under — on the step that made it. `hide` names the arguments and the fields, at
+        any depth, whose values the flow does not show.
+
+            exposure.watch("identity_provider", hide=["password"])
+                ->  FlowCall("identity_provider", "login", {"args": ["ana", "<hidden>"]})
+        """
         self.watched.extend(dependencies)
+        for name in dependencies:
+            self.hidden[name] = self.hidden.get(name, frozenset()) | frozenset(hide)
 
     def records(self, entities: Sequence[type], repository: str = "repository") -> None:
         """Make these entities readable by id through the bus's dependency `repository`."""
@@ -236,9 +326,12 @@ class TestExposure:
                     f"{', '.join(sorted(self.bus.dynamic_dep_registry)) or 'none'}"
                 )
             if not isinstance(registered, WatchedDependency):
-                watched = WatchedDependency(registered, name)
+                watched = WatchedDependency(registered, name, self.hidden[name])
                 self.bus.add_dependency(name, watched, replaces=registered)
                 registered = watched
+            else:
+                hidden = registered._hidden | self.hidden[name]
+                object.__setattr__(registered, "_hidden", hidden)
             registered._recorders.add(recorder)
 
     def record(self, entity: str, identity: str) -> Any:

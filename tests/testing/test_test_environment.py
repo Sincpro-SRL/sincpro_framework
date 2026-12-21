@@ -3,13 +3,18 @@ nothing behind — emptied or rolled back — the invariants find what a test le
 running server offers all of it over HTTP."""
 
 import pytest
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, text
+from sqlalchemy.exc import DBAPIError
 
+from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.auth import security
-from sincpro_framework.context import StoreSection
+from sincpro_framework.context import InMemoryContexts, StoreSection
 from sincpro_framework.testing import (
+    FlowRecorder,
     Isolation,
     RemoteTestEnvironment,
+    TestDatabase,
+    TestEnvironment,
     TestStore,
     exceptions,
     testing_routes,
@@ -114,6 +119,75 @@ def test_an_invariant_a_test_breaks_on_purpose_is_left_out(tmp_path):
     environment.seed("a_member_who_owes_negative_dues")
 
     assert environment.end_test(leaving_out=["nobody_owes_negative_dues"]) == {}
+
+
+class DatabaseDown(TestDatabase):
+    """A database that fails where it is told to, beside others that do not."""
+
+    def __init__(self, failing: str = "") -> None:
+        self.failing = failing
+        self.asked: list[str] = []
+
+    def _asked(self, what: str) -> None:
+        self.asked.append(what)
+        if what == self.failing:
+            raise ConnectionError("the database is down")
+
+    def begin_test(self) -> None:
+        self._asked("begin")
+
+    def end_test(self) -> None:
+        self._asked("end")
+
+
+def test_a_database_that_cannot_be_cleaned_leaves_no_other_and_no_store_dirty():
+    down, up, contexts = DatabaseDown("end"), DatabaseDown(), InMemoryContexts()
+    environment = TestEnvironment(databases=[down, up], buses=[], stores=[contexts])
+    environment.begin_test()
+    contexts.save("tenant:acme", {"lang": "es"})
+
+    with pytest.raises(ConnectionError, match="the database is down"):
+        environment.end_test()
+
+    assert up.asked == ["begin", "end"]
+    assert TestStore(contexts).contents() == {}
+
+
+def test_a_test_that_cannot_start_leaves_the_databases_it_began_as_they_were():
+    up, down = DatabaseDown(), DatabaseDown("begin")
+
+    with pytest.raises(ConnectionError, match="the database is down"):
+        TestEnvironment(databases=[up, down], buses=[]).begin_test()
+
+    assert up.asked == ["begin", "end"]
+
+
+@pytest.mark.parametrize("url", ENGINES)
+def test_a_statement_the_database_refused_is_on_its_step_with_the_error(tmp_path, url):
+    _, database, _ = members_environment(tmp_path, url=url)
+    failing = UseFramework("failing", log_after_execution=False)
+
+    class CommandReadNothing(DataTransferObject):
+        pass
+
+    @failing.feature(CommandReadNothing)
+    class ReadNothing(Feature):
+        def execute(self, dto: CommandReadNothing) -> None:
+            with database.engine.connect() as connection:
+                with pytest.raises(DBAPIError):
+                    connection.execute(text("SELECT * FROM no_such_table"))
+                connection.rollback()
+                connection.execute(text("SELECT 1"))
+
+    recorder = FlowRecorder()
+    recorder.watch(database.engine)
+    with recorder.recording():
+        failing(CommandReadNothing())
+
+    refused, ran = recorder.flow().of(CommandReadNothing)[0].statements
+    assert (refused.sql, refused.rows) == ("SELECT * FROM no_such_table", -1)
+    assert "no_such_table" in refused.failure
+    assert (ran.sql, ran.failure) == ("SELECT 1", "")
 
 
 @pytest.mark.parametrize("url", ENGINES)

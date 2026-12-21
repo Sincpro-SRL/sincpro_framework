@@ -7,6 +7,7 @@ stores straight — configured by the environment and refused against production
     SINCPRO_TEST_SERVICE__MEMBERS=https://members.qa/testing
     SINCPRO_TEST_DATABASE__PAYMENTS=postgresql+psycopg://…/payments
     SINCPRO_TEST_STORE__VALKEY=redis://valkey.qa:6379/0
+    SINCPRO_TEST_TOKEN=…                                            what those routes ask for
 
     system = TestSystem.from_environment()
     system.reset()                                      every service, database and store empty
@@ -29,7 +30,7 @@ service's step as its `causation_id`, so who caused what holds across clocks tha
 """
 
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.context import ContextStore, KeyValueContexts
@@ -39,7 +40,7 @@ from sincpro_framework.testing.domain import FlowRecord, StoredEvent, TestTarget
 from sincpro_framework.testing.environment import RemoteTestEnvironment
 from sincpro_framework.testing.listener import BrokerListener
 from sincpro_framework.testing.stores import TestStore
-from sincpro_framework.testing.target import declared_test_target
+from sincpro_framework.testing.target import TEST_TOKEN_VARIABLE, declared_test_target
 
 if TYPE_CHECKING:
     # Only its type: SQLAlchemy is an extra, imported when a database is named.
@@ -75,7 +76,7 @@ def _named(environment: Mapping[str, str], prefix: str) -> dict[str, str]:
     }
 
 
-def _store_at(name: str, url: str) -> ContextStore:
+def _store_at(name: str, url: str) -> RedisKeyValue:
     """The store at `url` as the services read it: Redis or Valkey."""
     if not url.startswith(STORE_SCHEMES):
         raise exceptions.ProgrammingError(
@@ -83,7 +84,7 @@ def _store_at(name: str, url: str) -> ContextStore:
             f"({', '.join(STORE_SCHEMES)}); another engine is named in code, "
             "TestSystem(stores={…})"
         )
-    return KeyValueContexts(RedisKeyValue.from_url(url))
+    return RedisKeyValue.from_url(url)
 
 
 class TestSystem:
@@ -102,13 +103,15 @@ class TestSystem:
     ) -> None:
         """Each by the name the tests read it under. `target` is where they run — what
         `declared_test_target()` answers; a `TestSystem` is never built for production.
-        Each store is read as a `TestStore`. A listener needs channels, so it is added in code, never read from the environment.
+        Each store is read as a `TestStore`. A listener needs channels, so it is added in code,
+        never read from the environment.
         """
         self.target = target
         self.services = dict(services or {})
         self.databases = dict(databases or {})
         self.stores = {name: TestStore(store) for name, store in (stores or {}).items()}
         self.listeners = dict(listeners or {})
+        self._closing: list[Callable[[], Any]] = []
 
     @classmethod
     def from_environment(cls, environment: Mapping[str, str] = os.environ) -> "TestSystem":
@@ -118,6 +121,9 @@ class TestSystem:
             SINCPRO_TEST_SERVICE__<NAME>=<the base URL of its testing routes>
             SINCPRO_TEST_DATABASE__<NAME>=<a SQLAlchemy URL>
             SINCPRO_TEST_STORE__<NAME>=<redis://, rediss:// or unix://>
+            SINCPRO_TEST_TOKEN=<what the services' testing routes ask for>
+
+        What it opens, `close()` closes, or the end of a `with`.
         """
         target = declared_test_target(environment)
         databases: "dict[str, Database]" = {}
@@ -126,18 +132,38 @@ class TestSystem:
             from sincpro_framework.data_layer.orm import Database
 
             databases = {name: Database(url) for name, url in named_databases.items()}
-        return cls(
+        reached = {
+            name: _store_at(name, url)
+            for name, url in _named(environment, STORE_VARIABLES).items()
+        }
+        token = environment.get(TEST_TOKEN_VARIABLE, "").strip()
+        system = cls(
             target,
             services={
-                name: RemoteTestEnvironment(url, prefix="")
+                name: RemoteTestEnvironment(url, prefix="", token=token)
                 for name, url in _named(environment, SERVICE_VARIABLES).items()
             },
             databases=databases,
-            stores={
-                name: _store_at(name, url)
-                for name, url in _named(environment, STORE_VARIABLES).items()
-            },
+            stores={name: KeyValueContexts(store) for name, store in reached.items()},
         )
+        system._closing = [
+            *(service.close for service in system.services.values()),
+            *(database.engine.dispose for database in databases.values()),
+            *(store.client.close for store in reached.values()),
+        ]
+        return system
+
+    def __enter__(self) -> "TestSystem":
+        return self
+
+    def __exit__(self, *raised: Any) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Close the connections `from_environment` opened; what was handed to it is whoever's
+        opened it."""
+        for closing in self._closing:
+            closing()
 
     def reset(self) -> None:
         """Where a run starts from: each service reset through its routes — its databases, its
@@ -196,7 +222,8 @@ class TestSystem:
             reflected = MetaData()
             reflected.reflect(database.engine, only=tables)
             with database.engine.connect() as connection:
-                for table in reflected.sorted_tables:
+                # By name: reflecting a table brings those its foreign keys point at.
+                for table in (reflected.tables[name] for name in tables):
                     rows = connection.execute(
                         select(table)
                         .where(table.c.correlation_id == correlation_id)

@@ -39,15 +39,19 @@ mounts the testing routes:
 
 Everything that empties — `TestEnvironment`, `TestDatabase.empty()`, `TestStore.empty()`,
 `TestSystem.reset()` — and `testing_routes(...)` refuse, naming the variable, when it is not set
-or names anything else. No value names production, so a
-production deployment never mounts routes that reset it, even when a manifest is copied from QA
-by mistake. A project sets it where its tests start — its `Makefile`, its CI, or its conftest
+or names anything else. No value names production. The variable says what a process was told: a
+deployment that copies a whole QA manifest copies it too, so the app production runs is the one
+that never imports the testing entrypoint. A project sets it where its tests start — its `Makefile`, its CI, or its conftest
 for a developer's machine:
 
 ```python
 # tests/conftest.py
 os.environ.setdefault("SINCPRO_TEST_TARGET", "local")
 ```
+
+On `qa` and `staging`, where others reach the server, `testing_routes(...)` also refuses without
+`SINCPRO_TEST_TOKEN`. Every request to the routes presents it in the `x-sincpro-test-token`
+header, or answers 401. On `local` and `ci` it is optional, and asked for when it is set.
 
 ## Set it up once
 
@@ -169,7 +173,7 @@ def test_saving_writes_the_record_drops_the_draft_and_runs_one_update(testing, m
 | To read | Through |
 |---|---|
 | A record, a query of its own | `bus.deps.repository`: `get`, `fetch_all`, `context()` for its session |
-| The SQL each use case ran | `step.statements`: `FlowStatement(sql, rows, milliseconds)`, parameters apart |
+| The SQL each use case ran | `step.statements`: `FlowStatement(sql, rows, milliseconds, failure)`, parameters apart |
 | What each use case logged | `step.logs`: `FlowLog(level, event, fields)` |
 | Who ran it, as access resolved them | `step.context` |
 | Drafts, interactions, sessions, cache, idempotency, circuits | `TestStore(bus.store(StoreSection.X)).contents()` |
@@ -236,9 +240,9 @@ of a use case:
 | `failure_kind`, `failure`, `denied` | The `FailureKind`, the error, and whether access refused it |
 | `cache`, `idempotency` | `(namespace, outcome)` of every cache call and idempotent run inside it |
 | `measured` | Every other measurement taken inside it: `(instrument, labels, value)` |
-| `statements` | Every SQL statement it ran on a database of the environment, with its rows and time |
+| `statements` | Every SQL statement it ran on a database of the environment, with its rows and time; one the database refused, with the driver's error in `failure` |
 | `logs` | Every line it logged through the framework's logger: level, event, fields |
-| `calls` | Every call it made on a dependency its service watches: `FlowCall(dependency, method, arguments)` |
+| `calls` | Every call it made on a dependency its service watches: `FlowCall(dependency, method, arguments, answer, failure)` |
 
 `flow.use_cases`, `flow.denied`, `flow.failed`, `flow.of(Command)`, `flow.correlation_ids` and
 `flow.as_json()` read it.
@@ -294,6 +298,7 @@ what the backend did behind them:
 
 ```ts
 test("a member pays a month", async ({ page, request }) => {
+  // on qa and staging, each /testing request sends the x-sincpro-test-token header
   await request.post("/testing/reset");
   const created = await (await request.post("/testing/seeds/three_members_with_dues")).json();
   await page.setExtraHTTPHeaders({ "x-correlation-id": "pays-a-month" });
@@ -306,7 +311,7 @@ test("a member pays a month", async ({ page, request }) => {
 A Python regression run against a QA environment uses `RemoteTestEnvironment`:
 
 ```python
-qa = RemoteTestEnvironment("https://qa.example.bo")
+qa = RemoteTestEnvironment("https://qa.example.bo", token=os.environ["SINCPRO_TEST_TOKEN"])
 qa.reset()
 created = qa.seed("three_members_with_dues")
 httpx.post(f"{qa.base_url}/api/payments", json={...}, headers={"x-correlation-id": "qa-pay-1"})
@@ -349,7 +354,8 @@ app.include_router(testing_routes(environment))
 
 | Declared | A test reads |
 |---|---|
-| `watch(*dependencies)` | `step.calls` on each step of the flow: was it called, with what, by which use case |
+| `watch(*dependencies)` | `step.calls` on each step of the flow: was it called, with what, what it answered or raised, by which use case |
+| `watch("identity_provider", hide=["password"])` | The same, those arguments and fields as `<hidden>` |
 | `records(entities, repository="repository")` | `service.record(bus, "Account", id)`: the record as the bus's repository reads it |
 | `stores(*sections)` | `service.store(bus, StoreSection.CACHE)` |
 | `@exposure.probe` | `service.probe("receipts_uploaded", {"prefix": "2026/"})`: any question of the project's own |
@@ -361,6 +367,11 @@ person or an AI agent reads `service.exposure()` and knows exactly what each ser
 name by a recorder of its calls (`add_dependency(..., replaces=)`); to the
 features it is the dependency: its attributes, `isinstance`, `with`, `[]` answer as before. An
 argument that cannot be written as JSON is recorded by its type; it never breaks the call.
+
+Two `FlowCall`s are equal by what was called; `call.answer` and `call.failure` are read apart. A
+flow shows every argument as it was sent: name in `hide` what QA must not read. A call made in a
+thread belongs to its step when the thread carries the context, as `ContextExecutor` and
+`ContextThread` do; one from a bare `threading.Thread` is on no step.
 
 ## A system of services, from outside
 
@@ -375,6 +386,7 @@ SINCPRO_TEST_SERVICE__BILLING=https://billing.qa.example.bo/testing
 SINCPRO_TEST_DATABASE__MEMBERS=postgresql+psycopg://…/members           a SQLAlchemy URL
 SINCPRO_TEST_DATABASE__BILLING=postgresql+psycopg://…/billing
 SINCPRO_TEST_STORE__VALKEY=redis://valkey.qa:6379/0                     Redis or Valkey
+SINCPRO_TEST_TOKEN=…                                                    what those routes ask for
 ```
 
 ```python
@@ -400,6 +412,7 @@ assert system.broken_invariants() == {}
 assert opening.calls == [FlowCall("notifier", "welcome", {"member_name": "Ana"})]
 assert system.services["billing"].record("billing", "Account", account_id)["member_name"] == "Ana"
 queue.stop()
+system.close()                                          # or: with TestSystem.from_environment() as system
 ```
 
 | Piece | What it is |
