@@ -1,18 +1,22 @@
 """`TestSystem`: the services of a system under test and the infrastructure they share, reached
-from a test's own process — the services through their testing routes, the databases and the
+from a test's own process — the services through their testing proxies, the databases and the
 stores straight — configured by the environment and refused against production.
 
     SINCPRO_TEST_TARGET=qa
-    SINCPRO_TEST_SERVICE__PAYMENTS=https://payments.qa/testing      its testing routes
-    SINCPRO_TEST_SERVICE__MEMBERS=https://members.qa/testing
+    SINCPRO_TEST_SERVICE__PAYMENTS=http://payments.qa:9900         its testing proxy
+    SINCPRO_TEST_SERVICE__MEMBERS=http://members.qa:9900
     SINCPRO_TEST_DATABASE__PAYMENTS=postgresql+psycopg://…/payments
     SINCPRO_TEST_STORE__VALKEY=redis://valkey.qa:6379/0
-    SINCPRO_TEST_TOKEN=…                                            what those routes ask for
+    SINCPRO_TEST_TOKEN=…                                            what those proxies ask for
+    SINCPRO_TEST_RUN=…                                              the run, shared by its processes
 
     system = TestSystem.from_environment()
+    system.hold("nightly regression")                   no other run on these services meanwhile
     system.reset()                                      every service, database and store empty
-    system.services["payments"].seed("three_members_with_dues")
+    payments = system.services["payments"].client(PaymentsTestingClient)       generated, typed
+    payments.seeds.three_members_with_dues()
     …the test calls the services through their clients, sending x-correlation-id…
+    system.services["payments"].wait_for("CommandConfirm", correlation_id)
     system.flow(correlation_id)                         every service's steps, one flow
     system.stored_events(correlation_id)                what every database stored under it
     system.stores["valkey"].contents()                  what Valkey holds
@@ -31,16 +35,24 @@ service's step as its `causation_id`, so who caused what holds across clocks tha
 
 import os
 from collections.abc import Callable, Mapping
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from sincpro_framework.context import ContextStore, KeyValueContexts
 from sincpro_framework.data_layer.store import RedisKeyValue
-from sincpro_framework.testing import exceptions
-from sincpro_framework.testing.domain import FlowRecord, StoredEvent, TestTarget
-from sincpro_framework.testing.environment import RemoteTestEnvironment
-from sincpro_framework.testing.listener import BrokerListener
-from sincpro_framework.testing.stores import TestStore
-from sincpro_framework.testing.target import TEST_TOKEN_VARIABLE, declared_test_target
+from sincpro_framework.testing.adapters.broker_listener import BrokerListener
+from sincpro_framework.testing.adapters.remote_environment import RemoteTestEnvironment
+from sincpro_framework.testing.adapters.stores import TestStore
+from sincpro_framework.testing.domain import exceptions
+from sincpro_framework.testing.domain.flows import FlowRecord
+from sincpro_framework.testing.domain.messages import StoredEvent
+from sincpro_framework.testing.domain.targets import TestTarget
+from sincpro_framework.testing.infrastructure.configuration import (
+    TEST_TOKEN_VARIABLE,
+    declared_test_run,
+    declared_test_target,
+)
 
 if TYPE_CHECKING:
     # Only its type: SQLAlchemy is an extra, imported when a database is named.
@@ -49,20 +61,6 @@ if TYPE_CHECKING:
 SERVICE_VARIABLES = "SINCPRO_TEST_SERVICE__"
 DATABASE_VARIABLES = "SINCPRO_TEST_DATABASE__"
 STORE_VARIABLES = "SINCPRO_TEST_STORE__"
-EVENT_COLUMNS = frozenset(
-    {
-        "id",
-        "name",
-        "entity_type",
-        "entity_id",
-        "correlation_id",
-        "causation_id",
-        "payload",
-        "created_at",
-    }
-)
-"""What makes a table an event table (`template_table.event_table`) — every context's own name
-for it, found by its columns."""
 STORE_SCHEMES = ("redis://", "rediss://", "unix://")
 
 
@@ -112,16 +110,30 @@ class TestSystem:
         self.stores = {name: TestStore(store) for name, store in (stores or {}).items()}
         self.listeners = dict(listeners or {})
         self._closing: list[Callable[[], Any]] = []
+        self._held: list[RemoteTestEnvironment] = []
+
+    def release(self) -> None:
+        """Let other runs in."""
+        while self._held:
+            self._held.pop().release()
+
+    def close(self) -> None:
+        """Let other runs in, and close the connections `from_environment` opened; what was
+        handed to it is whoever's opened it."""
+        self.release()
+        for closing in self._closing:
+            closing()
 
     @classmethod
     def from_environment(cls, environment: Mapping[str, str] = os.environ) -> "TestSystem":
-        """The system `environment` declares — its target, each service's testing routes, each
+        """The system `environment` declares — its target, each service's testing proxy, each
         database and each store by URL; refused when it declares no test target.
 
-            SINCPRO_TEST_SERVICE__<NAME>=<the base URL of its testing routes>
+            SINCPRO_TEST_SERVICE__<NAME>=<the base URL of its testing proxy>
             SINCPRO_TEST_DATABASE__<NAME>=<a SQLAlchemy URL>
             SINCPRO_TEST_STORE__<NAME>=<redis://, rediss:// or unix://>
-            SINCPRO_TEST_TOKEN=<what the services' testing routes ask for>
+            SINCPRO_TEST_TOKEN=<what the services' testing proxies ask for>
+            SINCPRO_TEST_RUN=<the run this process is part of; one of its own when not set>
 
         What it opens, `close()` closes, or the end of a `with`.
         """
@@ -137,10 +149,11 @@ class TestSystem:
             for name, url in _named(environment, STORE_VARIABLES).items()
         }
         token = environment.get(TEST_TOKEN_VARIABLE, "").strip()
+        run = declared_test_run(environment) or uuid4().hex
         system = cls(
             target,
             services={
-                name: RemoteTestEnvironment(url, prefix="", token=token)
+                name: RemoteTestEnvironment(url, token=token, run=run)
                 for name, url in _named(environment, SERVICE_VARIABLES).items()
             },
             databases=databases,
@@ -159,14 +172,24 @@ class TestSystem:
     def __exit__(self, *raised: Any) -> None:
         self.close()
 
-    def close(self) -> None:
-        """Close the connections `from_environment` opened; what was handed to it is whoever's
-        opened it."""
-        for closing in self._closing:
-            closing()
+    def hold(self, holder: str, lasts: timedelta = timedelta(minutes=5)) -> None:
+        """Keep every other run out of every service until `release`, `close`, or `lasts` without
+        a call of this one; refused, naming who has it, while another run holds one of them — and
+        then it holds none.
+
+            system.hold("nightly regression")
+                ->  OperationFailed: … held by checkout smoke tests for 0:04:12 more
+        """
+        try:
+            for service in self.services.values():
+                service.hold(holder, lasts)
+                self._held.append(service)
+        except Exception:
+            self.release()
+            raise
 
     def reset(self) -> None:
-        """Where a run starts from: each service reset through its routes — its databases, its
+        """Where a run starts from: each service reset through its proxy — its databases, its
         stores, its flows —, then every database and store named here emptied, those no
         service owns included, and every listener's messages forgotten. Each table emptied
         keeps the migrations' bookkeeping. Refused without `SINCPRO_TEST_TARGET`."""
@@ -176,7 +199,7 @@ class TestSystem:
         if self.databases:
             from sqlalchemy import MetaData
 
-            from sincpro_framework.testing.database import TestDatabase
+            from sincpro_framework.testing.adapters.database import TestDatabase
 
             for database in self.databases.values():
                 TestDatabase(database, MetaData()).empty()
@@ -207,42 +230,11 @@ class TestSystem:
         each database, found by its columns — in the order they were stored."""
         if not self.databases:
             return []
-        from sqlalchemy import MetaData, inspect, select
+        from sincpro_framework.testing.adapters.stored_events import events_under
 
-        found: list[StoredEvent] = []
-        for database_name, database in self.databases.items():
-            inspector = inspect(database.engine)
-            tables = [
-                name
-                for name in inspector.get_table_names()
-                if EVENT_COLUMNS <= {column["name"] for column in inspector.get_columns(name)}
-            ]
-            if not tables:
-                continue
-            reflected = MetaData()
-            reflected.reflect(database.engine, only=tables)
-            with database.engine.connect() as connection:
-                # By name: reflecting a table brings those its foreign keys point at.
-                for table in (reflected.tables[name] for name in tables):
-                    rows = connection.execute(
-                        select(table)
-                        .where(table.c.correlation_id == correlation_id)
-                        .order_by(table.c.id)
-                    ).mappings()
-                    found.extend(
-                        StoredEvent(
-                            database=database_name,
-                            table=table.name,
-                            id=row["id"],
-                            name=row["name"],
-                            entity_type=row["entity_type"],
-                            entity_id=row["entity_id"],
-                            correlation_id=row["correlation_id"],
-                            causation_id=row["causation_id"],
-                            actor=row.get("actor"),
-                            created_at=row["created_at"],
-                            payload=row["payload"] or {},
-                        )
-                        for row in rows
-                    )
+        found = [
+            event
+            for name, database in self.databases.items()
+            for event in events_under(correlation_id, name, database)
+        ]
         return sorted(found, key=lambda event: event.id)

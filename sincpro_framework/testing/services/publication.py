@@ -1,0 +1,193 @@
+"""`TestingContext`: what tests may ask of a running service, published as a bounded context of its own.
+
+    context = TestingContext("payments")                  the bounded context `payments_testing`
+    context.publish_function("seeds", a_payment_waiting)  its arguments and its answer, typed
+    context.app()                                         its operations over HTTP, as JSON
+    context.contract()                                    what a Python or TypeScript client is
+                                                          generated from
+
+Context: every operation is one typed function — a seed, a probe, the reading of a record, the
+simulation of a dependency — turned into a Command and a Feature. So the framework's own gateway,
+its client contract and its client generators serve the tests as they serve the application:
+there is no second protocol and no second generator. The bounded context is the tests' own; the
+service's are not changed and publish nothing of this.
+
+An operation has a place, its `group` and its `member`, that the contract carries and a generated
+client keeps: `payments.seeds.a_payment_waiting(member="juan")`. Every one is a POST whose body is
+its arguments as JSON — one shape for an argument of any type.
+"""
+
+import inspect
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from fastapi.responses import JSONResponse
+from pydantic import PydanticSchemaGenerationError, create_model
+
+from sincpro_framework.common.naming import pascal
+from sincpro_framework.entrypoints import FastApiGateway, client_contracts
+from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints.services.client_contract import with_version
+from sincpro_framework.exceptions import ClientError
+from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
+from sincpro_framework.testing.domain import exceptions
+from sincpro_framework.testing.domain.json_values import json_values
+from sincpro_framework.use_bus import UseFramework
+
+type Arguments = Mapping[str, tuple[Any, Any]]
+"""Each argument of an operation by its name: its type and its default, `...` when it has none."""
+
+
+def _signature(function: Callable[..., Any]) -> tuple[Arguments, Any]:
+    """What `function` takes and what it answers, by its annotations — `Any` for what has
+    none."""
+    try:
+        signature = inspect.signature(function, eval_str=True)
+    except NameError as error:
+        raise exceptions.ProgrammingError(
+            f"{function.__name__} is annotated with a type its module does not import while it "
+            f"runs: {error}. Import it outside `if TYPE_CHECKING:`"
+        ) from error
+    taken = {
+        name: (
+            Any if one.annotation is one.empty else one.annotation,
+            ... if one.default is one.empty else one.default,
+        )
+        for name, one in signature.parameters.items()
+    }
+    unknown = signature.return_annotation is signature.empty
+    return taken, Any if unknown else signature.return_annotation
+
+
+def _definitions_in(schema: Any, definitions: Mapping[str, Any], found: set[str]) -> None:
+    """Every definition `schema` reaches, by name, added to `found`."""
+    if isinstance(schema, list):
+        for one in schema:
+            _definitions_in(one, definitions, found)
+    if not isinstance(schema, dict):
+        return
+    name = str(schema.get("$ref", "")).removeprefix("#/$defs/")
+    if name in definitions and name not in found:
+        found.add(name)
+        _definitions_in(definitions[name], definitions, found)
+    for one in schema.values():
+        _definitions_in(one, definitions, found)
+
+
+def _say_what_is_always_answered(contract: dict[str, Any]) -> None:
+    """Every field of what is only answered, required: a default is written like any other value,
+    so a client never asks whether `flow.steps` is there. What a test may send keeps its own.
+    """
+    definitions = contract["$defs"]
+    sent: set[str] = set()
+    answered: set[str] = set()
+    for operation in contract["operations"].values():
+        _definitions_in(operation["input"], definitions, sent)
+        _definitions_in(operation["output"], definitions, answered)
+    answers = [operation["output"] or {} for operation in contract["operations"].values()]
+    for schema in [*answers, *(definitions[name] for name in sorted(answered - sent))]:
+        if "properties" in schema:
+            schema["required"] = list(schema["properties"])
+
+
+class TestingContext:
+    """The bounded context a testing proxy publishes."""
+
+    __test__ = False
+
+    def __init__(self, service: str) -> None:
+        self.bus = UseFramework(f"{service}_testing", log_after_execution=False)
+        self._places: dict[str, tuple[str, str]] = {}
+        self._gateway: FastApiGateway | None = None
+
+    def publish(
+        self,
+        group: str,
+        member: str,
+        run: Callable[..., Any],
+        arguments: Arguments,
+        answer: Any,
+        description: str = "",
+        is_json: bool = False,
+    ) -> None:
+        """Publish `run` as the operation `member` of `group`, called with the arguments the test
+        sent and only with those. An empty `group` is an operation of the context itself. What
+        `run` answers is written as it is when `is_json` says it is JSON already.
+
+        1. Its Command, from `arguments`; its Feature, which answers `answer`.
+        2. An error of the caller's kind goes as it is; any other is told with its type and its
+           message, which the test needs to know what failed.
+        """
+        name = pascal(f"{group}_{member}")
+        identity = f"{self.bus.name}.{name}"
+        if identity in self._places:
+            raise exceptions.ProgrammingError(
+                f"two operations of the testing proxy are {group}.{member}: name one otherwise"
+            )
+        fields: dict[str, Any] = dict(arguments)
+        try:
+            command = create_model(
+                name, __base__=DataTransferObject, __doc__=description, **fields
+            )
+        except PydanticSchemaGenerationError as error:
+            raise exceptions.ProgrammingError(
+                f"{group}.{member} takes an argument that cannot be sent as JSON: {error}"
+            ) from error
+        # Nothing says what these hold, so each value is written as what it is.
+        is_loose = answer is Any or answer in (dict, Mapping) or answer == dict[str, Any]
+
+        def execute(self: Feature, dto: DataTransferObject) -> Any:
+            given = {one: getattr(dto, one) for one in dto.model_fields_set}
+            try:
+                answered = run(**given)
+            except ClientError:
+                raise
+            except Exception as error:
+                raise exceptions.OperationRaised(
+                    f"{type(error).__name__}: {error}"
+                ) from error
+            if is_json:
+                return JSONResponse(answered)
+            return json_values(answered) if is_loose else answered
+
+        execute.__annotations__ = {"dto": command, "return": answer}
+        handler = type(f"Run{name}", (Feature,), {"execute": execute, "__doc__": description})
+        self.bus.feature(command)(rest.post(f"/{group}/{member}".replace("//", "/"))(handler))
+        self._places[identity] = (group, member)
+
+    def publish_function(
+        self, group: str, function: Callable[..., Any], run: Callable[..., Any] | None = None
+    ) -> None:
+        """Publish `function` under its own name, with its arguments, its answer and its
+        docstring; `run`, when given, is what runs in its place."""
+        arguments, answer = _signature(function)
+        self.publish(
+            group,
+            function.__name__,
+            run or function,
+            arguments,
+            answer,
+            inspect.getdoc(function)
+            or f"{function.__name__.replace('_', ' ').capitalize()}.",
+        )
+
+    @property
+    def gateway(self) -> FastApiGateway:
+        """The gateway of the context, built once everything is published."""
+        if self._gateway is None:
+            self._gateway = FastApiGateway([self.bus], title=self.bus.name)
+        return self._gateway
+
+    def contract(self) -> dict[str, Any]:
+        """The client contract of the context, each operation with its place."""
+        contract = client_contracts(self.gateway)[self.bus.name]
+        _say_what_is_always_answered(contract)
+        for identity, (group, member) in self._places.items():
+            contract["operations"][identity].update(group=group, member=member)
+        return with_version(contract)
+
+    def app(self) -> Any:
+        """The operations over HTTP: an ASGI application, with its documentation at `/docs`."""
+        return self.gateway.app(
+            metrics_path=None, ready_path=None, contract_path=None, changes_path=None
+        )

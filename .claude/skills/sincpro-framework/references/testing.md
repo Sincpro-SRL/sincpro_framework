@@ -92,8 +92,8 @@ def test_a_member_pays(testing, snapshot):
 ```
 
 - `SINCPRO_TEST_TARGET` (`local`, `ci`, `qa`, `staging`) must be set: whatever
-  empties and the routes refuse without it, and no value names production. On `qa` and `staging`
-  the routes also need `SINCPRO_TEST_TOKEN`, sent as `x-sincpro-test-token`
+  empties and the proxy refuse without it, and no value names production. On `qa` and `staging`
+  the proxy also needs `SINCPRO_TEST_TOKEN`, sent as `x-sincpro-test-token`
   (`RemoteTestEnvironment(url, token=…)`; `TestSystem.from_environment()` reads it).
 - `for_snapshot()` masks ids, moments, clock versions and tokens. Name what else is new on every
   run: `for_snapshot(leaving_out=["temporary_code"])`; for a server's flow, `"statements"` too.
@@ -114,20 +114,27 @@ def test_a_member_pays(testing, snapshot):
 - Layout: `tests/e2e_backend/{environment.py, conftest.py, <context>/conftest.py,
   <context>/test_*.py, workflows/test_*.py}`; fixtures build on seeds, workflows build on
   their own steps.
-- A running server (local for Playwright, QA): `app.include_router(testing_routes(environment))`
-  where the project's settings allow it — `POST /testing/reset`, `POST /testing/seeds/{name}`,
-  `GET /testing/flows/{correlation_id}`, `GET /testing/invariants`,
-  `GET /testing/stores/{bus}/{section}`. The caller sends `x-correlation-id` and reads that flow
-  back. From Python: `RemoteTestEnvironment(base_url)`.
-- What a service shows a test driving it from outside is declared only in its testing
-  entrypoint (never imported by the production app): `TestExposure(bus)` with
-  `watch("notifier", hide=["password"])` (calls on `step.calls`, with `answer` and `failure`), `records([Account])`, `stores(StoreSection.CACHE)`,
-  `@exposure.probe`; `TestEnvironment(exposures=[…])`. Read with `service.exposure()`,
-  `service.record(bus, entity, id)`, `service.probe(name, arguments)`; anything not named is 404.
-  Never add testing methods to the bus or the service's API.
+- What a bounded context lets its tests touch: `TestExposure(bus)` with
+  `watch("gateway", hide=["password"], failures=[GatewayClosed])` (calls on `step.calls`, and
+  simulable), `records([Account])`, `stores(StoreSection.CACHE)`, `@exposure.probe`;
+  `TestEnvironment(exposures=[…])`. Never add testing methods to the bus or the service's API.
+- A dependency that fails or answers something else, until the test ends:
+  `testing.simulate(payments, "gateway", "charge", Simulation(failure=TimeoutError(), times=2))`;
+  also `answer=`, `delay=`, `call_through=True`.
+- A test in another process (Playwright, QA, a worker or gRPC service, any language):
+  `TestingProxy(environment, "payments", port=9900).start()` in the service's testing entrypoint,
+  never imported by production. A thread and port of its own in the same process, JSON over HTTP
+  whatever the application speaks. Typed clients are generated from its contract:
+  `python -m sincpro_framework.testing export-contract module:proxy contracts`, then
+  `python -m sincpro_framework.service_client …` or `sincpro-client generate …`. Then
+  `client.seeds.<name>(…)`, `client.records.<entity>(id=…, relations=[…])`, `client.probes`,
+  `client.stores`, `client.simulate.<dependency>_<method>(failure=…)`, `client.flow(…)`,
+  `client.wait_for(…)`. The test acts on the application itself, sending `x-correlation-id`.
+- Seeds take arguments with defaults and answer a DTO, so those clients know its fields.
 - N services from outside: `TestSystem.from_environment()` reads `SINCPRO_TEST_SERVICE__<NAME>`,
-  `SINCPRO_TEST_DATABASE__<NAME>`, `SINCPRO_TEST_STORE__<NAME>`; `system.reset()`,
-  `system.flow(correlation_id)` across services, `system.stored_events(correlation_id)`,
+  `SINCPRO_TEST_DATABASE__<NAME>`, `SINCPRO_TEST_STORE__<NAME>`; `system.hold("nightly")`,
+  `system.reset()`, `system.services[name].client(PaymentsTestingClient)`,
+  `system.services[name].wait_for(use_case, correlation_id)` (never `sleep`), `system.flow(correlation_id)` across services, `system.stored_events(correlation_id)`,
   `system.stores[name].contents()`. `BrokerListener(broker, channels)` before
   `FastStreamQueue(broker).start()`; `wait_for(name, correlation_id, timeout)` returns on arrival.
 - No Gherkin layer and no wrapper around the buses.

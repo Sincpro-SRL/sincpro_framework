@@ -46,6 +46,13 @@ def test_every_test_starts_from_an_empty_database(testing):
     assert testing.flow.steps == []
 
 
+@pytest.mark.seed("a_member")
+def test_what_a_seed_answers_as_a_dto_is_created_field_by_field(testing):
+    ana = testing.created["id"]
+    juan = testing.seed("a_member", name="Juan")
+    assert testing.created["id"] == juan.id != ana
+
+
 @pytest.mark.seed("a_member_who_owes_negative_dues")
 def test_one_that_breaks_an_invariant(testing):
     pass
@@ -67,7 +74,7 @@ def test_the_plugin_seeds_records_isolates_and_checks_the_invariants(
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "-q")
 
     # the body of the one that breaks it passed; the check after it is its error
-    result.assert_outcomes(passed=4, errors=1)
+    result.assert_outcomes(passed=5, errors=1)
     result.stdout.fnmatch_lines(
         ["*invariants broken by this test: {'nobody_owes_negative_dues':*Luis*"]
     )

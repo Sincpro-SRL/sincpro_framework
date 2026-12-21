@@ -2,6 +2,7 @@
 Command arrives as the caller set it, each answer comes back typed, and a failure says what the
 service said of it."""
 
+import copy
 import importlib.util
 import subprocess
 import sys
@@ -338,6 +339,28 @@ def test_a_contract_says_which_of_its_numbers_are_decimals(service):
 def test_an_operation_with_no_rest_route_is_named_and_has_no_method(generated):
     assert not hasattr(generated.BillingClient, "audit")
     assert "Not on REST, so not here: billing.CommandAudit" in (generated.__doc__ or "")
+
+
+def test_an_operation_goes_where_the_contract_places_it_and_takes_its_arguments_by_name(
+    service,
+):
+    contract = copy.deepcopy(service[1])
+    contract["operations"]["billing.CommandVoidInvoice"] |= {
+        "group": "invoices",
+        "member": "void",
+    }
+
+    source = client_source(contract)
+    module: dict[str, Any] = {"__name__": "placed_billing_client"}
+    exec(compile(source, "placed_billing_client.py", "exec"), module)
+    with TestClient(service[0].app()) as http:
+        billing = module["BillingClient"](http=http)
+        with pytest.raises(OperationFailed) as failed:
+            billing.invoices.void(number="F-404")
+
+    assert failed.value.problem.reason == "INVOICE_NOT_FOUND"
+    assert not hasattr(billing, "void_invoice")
+    assert module["BillingClient"].contract_version == contract["version"]
 
 
 def test_a_context_with_nothing_on_rest_is_refused_naming_its_wires():

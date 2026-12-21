@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Column, ForeignKey, Integer, MetaData, Text
 from sqlalchemy.orm import registry
 
@@ -26,13 +27,13 @@ from sincpro_framework.ddd import Entity, computed
 from sincpro_framework.observability.metrics import Instrument, InstrumentKind, metrics
 from sincpro_framework.testing import (
     FlowRecorder,
+    RemoteTestEnvironment,
     TestDatabase,
     TestEnvironment,
     TestExposure,
-    flow_from_json,
+    TestingProxy,
 )
-from sincpro_framework.testing.domain import masked
-from sincpro_framework.testing.exposure import json_values
+from sincpro_framework.testing.domain.masking import masked
 
 
 @dataclass
@@ -204,9 +205,15 @@ def test_the_collector_is_left_as_the_test_found_it():
 
 
 def test_a_flow_read_over_http_writes_the_same_snapshot(billing):
+    bus, recorder, _ = billing
+    environment = TestEnvironment(buses=[bus], recorder=recorder)
+    remote = RemoteTestEnvironment("", http=TestClient(TestingProxy(environment, "b").app()))
     flow = paid(billing)
 
-    assert flow_from_json(flow.as_json()).for_snapshot() == flow.for_snapshot()
+    read = remote.flow(flow.correlation_ids[0])
+
+    assert read.for_snapshot() == flow.for_snapshot()
+    recorder.stop()
 
 
 def test_what_only_looks_like_it_changes_stays():
@@ -229,12 +236,15 @@ def test_two_keys_that_are_ids_are_both_in_the_snapshot():
 
 
 def test_an_exposed_record_is_read_without_the_relations_nobody_asked_for(billing):
-    bus, _, held = billing
+    bus, recorder, held = billing
     paid(billing)
     exposure = TestExposure(bus)
     exposure.records([Invoice])
+    environment = TestEnvironment(buses=[bus], exposures=[exposure], recorder=recorder)
+    client = TestClient(TestingProxy(environment, "b").app())
 
-    record = json_values(exposure.record("Invoice", held[0].id))
+    record = client.post("/b_testing/records/invoice", json={"id": held[0].id}).json()
 
     assert (record["customer"], record["total"], record["doubled"]) == ("Ana", 100, 200)
     assert "payments" not in record
+    recorder.stop()

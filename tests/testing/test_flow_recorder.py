@@ -2,6 +2,8 @@
 idempotency did inside it, and how it ended — in the process, and for a REST request by the
 correlation id it sent."""
 
+from datetime import timedelta
+
 import pytest
 
 from sincpro_framework.runtime.testing import granting
@@ -158,3 +160,50 @@ def test_a_failure_inside_leaves_the_caller_interrupted_and_names_where_it_faile
         "orders.CommandPlaceOrder",
         "orders.CommandCheckStock",
     ]
+
+
+def test_waiting_for_a_use_case_ends_with_the_failure_inside_it():
+    from sincpro_framework import (
+        ApplicationService,
+        DataTransferObject,
+        Feature,
+        UseFramework,
+    )
+
+    class CommandCheckStock(DataTransferObject):
+        sku: str
+
+    class CommandPlaceOrder(DataTransferObject):
+        sku: str
+        goes_on_without_stock: bool = False
+
+    orders = UseFramework("orders", log_after_execution=False)
+
+    @orders.feature(CommandCheckStock)
+    class CheckStock(Feature):
+        def execute(self, dto: CommandCheckStock) -> None:
+            raise LookupError(f"{dto.sku} is not stocked")
+
+    @orders.app_service(CommandPlaceOrder)
+    class PlaceOrder(ApplicationService):
+        def execute(self, dto: CommandPlaceOrder) -> None:
+            try:
+                self.feature_bus.execute(CommandCheckStock(sku=dto.sku))
+            except LookupError:
+                if not dto.goes_on_without_stock:
+                    raise
+
+    recorder = FlowRecorder()
+    with recorder.recording():
+        with orders.context({"correlation_id": "refused"}), pytest.raises(LookupError):
+            orders(CommandPlaceOrder(sku="X-1"))
+        with orders.context({"correlation_id": "goes on"}):
+            orders(CommandPlaceOrder(sku="X-1", goes_on_without_stock=True))
+
+    def ended(use_case: type, correlation_id: str) -> StepOutcome:
+        return recorder.wait_for(use_case.__name__, correlation_id, timedelta()).outcome
+
+    assert ended(CommandPlaceOrder, "refused") is StepOutcome.INTERRUPTED
+    assert ended(CommandCheckStock, "refused") is StepOutcome.FAILED
+    assert ended(CommandPlaceOrder, "goes on") is StepOutcome.COMPLETED
+    assert ended(CommandCheckStock, "goes on") is StepOutcome.INTERRUPTED

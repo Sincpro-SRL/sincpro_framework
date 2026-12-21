@@ -7,7 +7,9 @@ ran and what it logged.
         payments(CommandPayMonthlyDues(...))
     recorder.flow()                       everything recorded
     recorder.flow("c-0192a1…")            one request — the `x-correlation-id` it carried
+    recorder.wait_for("CommandConfirm", "c-0192a1…", timedelta(seconds=5))    the step, once it ends
     recorder.watch(database.engine)       the SQL each step runs there, on its step
+    recorder.ignore(bus)                  a bus that is no part of the service: none of its steps
 
 Context: built on what every bus already announces, with no instrumentation of its own and no
 OpenTelemetry: the process's start, completion and failure listeners — every use case of every
@@ -26,7 +28,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Generator, Mapping, MutableMapping
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
@@ -38,7 +40,8 @@ from sincpro_framework.bus_pipeline.outcomes.listeners import (
 )
 from sincpro_framework.context import use_context
 from sincpro_framework.observability.metrics import Instrument, Recorder, metrics
-from sincpro_framework.testing.domain import (
+from sincpro_framework.testing.domain import exceptions
+from sincpro_framework.testing.domain.flows import (
     FlowCall,
     FlowLog,
     FlowRecord,
@@ -46,13 +49,15 @@ from sincpro_framework.testing.domain import (
     FlowStep,
     StepOutcome,
 )
-from sincpro_framework.testing.exposure import json_values
+from sincpro_framework.testing.domain.json_values import json_values
 
 CACHE_OUTCOMES = "sincpro.cache.outcomes"
 IDEMPOTENCY_OUTCOMES = "sincpro.idempotency.outcomes"
-NOT_A_STEP_OF_ITS_OWN = frozenset({"sincpro.use_case.duration", "sincpro.context.info"})
-"""Measured for every use case or every bus already — the step's own duration and the bus's
-identity say them."""
+USE_CASE_DURATION = "sincpro.use_case.duration"
+"""Measured when a use case ends, however it does: that the step is over, not a measurement of
+its own."""
+BUS_IDENTITY = "sincpro.context.info"
+"""Measured for every bus: which one a step is of, it says already."""
 STATEMENTS_STARTED = "sincpro_testing_statements_started"
 """Where a connection keeps when each of its open statements started — a list, because
 SQLAlchemy can run a statement inside another on the same connection."""
@@ -80,10 +85,11 @@ class _Attributing(Recorder):
     ) -> None:
         """The measurement on the step running now — as a cache or idempotency outcome, or
         as itself; nothing outside a use case."""
-        if instrument.name in NOT_A_STEP_OF_ITS_OWN:
-            return
         step = self.recorder.step(_running_execution_id())
-        if step is None:
+        if step is None or instrument.name == BUS_IDENTITY:
+            return
+        if instrument.name == USE_CASE_DURATION:
+            self.recorder.left(step)
             return
         namespace = labels.get("sincpro.namespace", "-")
         outcome = labels.get("sincpro.outcome", "")
@@ -114,8 +120,11 @@ class FlowRecorder:
         correlation is forgotten when a newer one would make more."""
         self.keep = keep
         self._lock = threading.Lock()
+        self._ended = threading.Condition(self._lock)
+        self._ignored: set[str] = set()
         self._flows: OrderedDict[str, list[FlowStep]] = OrderedDict()
         self._steps: dict[str, FlowStep] = {}
+        self._left: set[str] = set()
         self._before: Recorder | None = None
         self._processors: list[Any] = []
         self._watched: list[Any] = []
@@ -141,6 +150,8 @@ class FlowRecorder:
     def _started(self, event: Any) -> None:
         """A use case began: its step, under its correlation — the caller read from the
         execution context, which the event does not carry."""
+        if event.bus in self._ignored:
+            return
         try:
             execution = use_context().execution
         except Exception:
@@ -166,6 +177,36 @@ class FlowRecorder:
                 _, forgotten = self._flows.popitem(last=False)
                 for one in forgotten:
                     self._steps.pop(one.execution_id, None)
+                    self._left.discard(one.execution_id)
+
+    def left(self, step: FlowStep) -> None:
+        """The use case of `step` is over. How it ended is announced after: its answer by itself,
+        a failure once, by the step it started in."""
+        self._left.add(step.execution_id)
+
+    def _callers(self, step: FlowStep) -> set[str]:
+        """The executions `step` was called in, up to the first one of this process."""
+        found: set[str] = set()
+        caller = self._steps.get(step.causation_id or "")
+        while caller is not None and caller.execution_id not in found:
+            found.add(caller.execution_id)
+            caller = self._steps.get(caller.causation_id or "")
+        return found
+
+    def _finished(self, step: FlowStep) -> None:
+        """The step ended: whoever waits for one looks again. With it end those that are over and
+        nobody announces: the callers its failure went through, and what failed inside it when it
+        answered all the same."""
+        with self._ended:
+            now = datetime.now(UTC)
+            step.finished_at = now
+            callers = self._callers(step)
+            for one in self._flows.get(step.correlation_id, []):
+                if one.finished_at is not None or one.execution_id not in self._left:
+                    continue
+                if one.execution_id in callers or step.execution_id in self._callers(one):
+                    one.finished_at = now
+            self._ended.notify_all()
 
     def _completed(self, event: Any) -> None:
         """A use case answered."""
@@ -175,7 +216,7 @@ class FlowRecorder:
         step.outcome = StepOutcome.COMPLETED
         step.response = event.response
         step.context = dict(event.context)
-        step.finished_at = datetime.now(UTC)
+        self._finished(step)
 
     def _failed(self, event: Any) -> None:
         """A failure was announced from a use case."""
@@ -186,7 +227,7 @@ class FlowRecorder:
         step.context = dict(event.context) or step.context
         step.failure_kind = event.kind
         step.failure = f"{event.error_type}: {event.error}"
-        step.finished_at = datetime.now(UTC)
+        self._finished(step)
 
     def _logged(
         self, logger: Any, level: str, line: MutableMapping[str, Any]
@@ -246,6 +287,10 @@ class FlowRecorder:
                 )
             )
 
+    def ignore(self, bus: str) -> None:
+        """Record none of the use cases of the bus named `bus`."""
+        self._ignored.add(bus)
+
     def watch(self, engine: Any) -> None:
         """Record the SQL each step runs on `engine` — a SQLAlchemy `Engine`, the one a
         `Database` stands on. Watching one twice records it once."""
@@ -299,6 +344,7 @@ class FlowRecorder:
         with self._lock:
             self._flows.clear()
             self._steps.clear()
+            self._left.clear()
 
     def flow(self, correlation_id: str | None = None) -> FlowRecord:
         """One correlation's flow — empty when it was not recorded — or, with none named,
@@ -308,3 +354,31 @@ class FlowRecorder:
                 return FlowRecord(list(self._flows.get(correlation_id, [])))
             steps = [step for flow in self._flows.values() for step in flow]
         return FlowRecord(sorted(steps, key=lambda step: step.started_at))
+
+    def wait_for(
+        self, use_case: str, correlation_id: str, timeout: timedelta = timedelta(seconds=5)
+    ) -> FlowStep:
+        """The first step of `use_case` — in full or its last segment — under `correlation_id`
+        that ended — completed, failed or interrupted —, the moment it does; `StepNotReached`, a `TimeoutError`
+        that names what ran, after `timeout`.
+
+            recorder.wait_for("CommandConfirmPayment", "c-41")   ->  FlowStep(outcome=COMPLETED, …)
+            recorder.wait_for("CommandRefund", "c-41")
+                ->  StepNotReached: no CommandRefund ended under c-41 within 5.0 s; under it ran:
+                    payments.CommandConfirmPayment (completed)
+        """
+        deadline = time.monotonic() + timeout.total_seconds()
+        with self._ended:
+            while True:
+                steps = self._flows.get(correlation_id, [])
+                for step in FlowRecord(steps).of(use_case):
+                    if step.finished_at is not None:
+                        return step
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    ran = ", ".join(f"{one.use_case} ({one.outcome})" for one in steps)
+                    raise exceptions.StepNotReached(
+                        f"no {use_case} ended under {correlation_id} within "
+                        f"{timeout.total_seconds()} s; under it ran: {ran or 'nothing'}"
+                    )
+                self._ended.wait(remaining)

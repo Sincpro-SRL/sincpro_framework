@@ -1,6 +1,5 @@
 """The test environment on a real database: seeds set data up through the use cases, a test leaves
-nothing behind — emptied or rolled back — the invariants find what a test left broken, and a
-running server offers all of it over HTTP."""
+nothing behind — emptied or rolled back — and the invariants find what a test left broken."""
 
 import pytest
 from sqlalchemy import insert, select, text
@@ -12,12 +11,10 @@ from sincpro_framework.context import InMemoryContexts, StoreSection
 from sincpro_framework.testing import (
     FlowRecorder,
     Isolation,
-    RemoteTestEnvironment,
     TestDatabase,
     TestEnvironment,
     TestStore,
     exceptions,
-    testing_routes,
 )
 from tests.data_layer.orm.engines import POSTGRES_URL
 
@@ -220,42 +217,6 @@ def test_a_test_leaves_no_state_in_any_store_of_its_buses(tmp_path):
 
     assert held == {"tenant:acme": {"lang": "es"}, "members:rate:USD": {"rate": "6.96"}}
     assert TestStore(drafts).contents() == {}
-
-
-def test_a_running_server_is_reset_seeded_and_read_back_over_http(tmp_path):
-    from fastapi.testclient import TestClient
-
-    from sincpro_framework.entrypoints import FastApiGateway
-
-    environment, database, members = members_environment(tmp_path)
-    environment.prepare()
-    app = FastApiGateway([members]).app()
-    app.include_router(testing_routes(environment))
-    try:
-        server = RemoteTestEnvironment("http://testserver", http=TestClient(app))
-
-        created = server.seed("two_members")
-        TestClient(app).post(
-            "/members/members",
-            json={"name": "Ana"},
-            headers={"x-correlation-id": "registering-ana"},
-        )
-
-        assert set(created) == {"maria", "juan"}
-        assert server.flow("registering-ana").use_cases == ["members.CommandRegisterMember"]
-        assert server.flow("registering-ana").steps[0].command == {
-            "name": "Ana",
-            "dues_owed": 0,
-        }
-        assert server.broken_invariants() == {}
-        members.store(StoreSection.DRAFTS).save("tenant:acme", {"lang": "es"})
-        assert server.store("members", StoreSection.DRAFTS) == {"tenant:acme": {"lang": "es"}}
-        server.reset()
-        assert server.store("members", StoreSection.DRAFTS) == {}
-        assert members_named(database) == []
-        assert server.flow("registering-ana").steps == []
-    finally:
-        environment.recorder.stop()
 
 
 def test_a_service_watches_only_a_dependency_it_has_and_says_which_it_has(tmp_path):

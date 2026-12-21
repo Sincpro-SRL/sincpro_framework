@@ -34,7 +34,7 @@ from datetime import timedelta
 from typing import Any
 
 from sincpro_framework.event_driven import Envelope
-from sincpro_framework.testing.domain import HeardMessage
+from sincpro_framework.testing.domain.messages import HeardMessage
 
 
 class BrokerListener:

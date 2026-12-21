@@ -76,6 +76,10 @@ def billing_context() -> UseFramework:
     return UseFramework("billing", log_after_execution=False)
 
 
+class MailServerDown(Exception):
+    """The mail server refused the message."""
+
+
 class Notifier:
     """billing's adapter to the outside world: the welcome it sends a new member — kept, as a
     mail server would."""

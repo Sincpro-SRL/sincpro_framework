@@ -15,14 +15,15 @@ environment, an AI agent, and a test that drives a system of several services fr
 | Rules that must always hold | Invariants, checked after every test |
 | What a component holds | `bus.deps.<name>` for a dependency, `TestStore(bus.store(StoreSection.X)).contents()` for a store |
 | Regression | `flow.for_snapshot()` with a snapshot tool (syrupy) |
-| All of it from a browser, a QA run or an agent | `testing_routes(environment)`, `RemoteTestEnvironment(base_url)` |
+| A dependency that refuses, does not answer, or answers late | `testing.simulate(...)` with a `Simulation` |
+| All of it from another process: a browser test, a QA run, an agent | `TestingProxy(environment, service, port)`, and the Python or TypeScript client generated from its contract |
 | N services, their databases, stores and broker, from outside them | `TestSystem.from_environment()`, `BrokerListener` |
-| What a service shows a test that drives it from outside | `TestExposure`, in the service's testing entrypoint only |
+| What a bounded context lets its tests see and simulate | `TestExposure(bus)` |
 | Never production | `SINCPRO_TEST_TARGET`: `local`, `ci`, `qa` or `staging` |
 
 Everything lives in `sincpro_framework.testing`. `TestDatabase` and `Isolation` need the
-`sqlalchemy` extra; `testing_routes` needs `fastapi`; `RemoteTestEnvironment` and `TestSystem`
-need `httpx`; `BrokerListener` needs `faststream`.
+`sqlalchemy` extra; `TestingProxy` needs `fastapi`, in the testing environment only;
+`RemoteTestEnvironment` and `TestSystem` need `httpx`; `BrokerListener` needs `faststream`.
 
 ## Where tests run: never production
 
@@ -38,8 +39,7 @@ mounts the testing routes:
 | `staging` | The last stop before production, with data nobody depends on |
 
 Everything that empties — `TestEnvironment`, `TestDatabase.empty()`, `TestStore.empty()`,
-`TestSystem.reset()` — and `testing_routes(...)` refuse, naming the variable, when it is not set
-or names anything else. No value names production. The variable says what a process was told: a
+`TestSystem.reset()` — and `TestingProxy` refuse, naming the variable, when it is not set or names anything else. No value names production. The variable says what a process was told: a
 deployment that copies a whole QA manifest copies it too, so the app production runs is the one
 that never imports the testing entrypoint. A project sets it where its tests start — its `Makefile`, its CI, or its conftest
 for a developer's machine:
@@ -49,9 +49,10 @@ for a developer's machine:
 os.environ.setdefault("SINCPRO_TEST_TARGET", "local")
 ```
 
-On `qa` and `staging`, where others reach the server, `testing_routes(...)` also refuses without
-`SINCPRO_TEST_TOKEN`. Every request to the routes presents it in the `x-sincpro-test-token`
-header, or answers 401. On `local` and `ci` it is optional, and asked for when it is set.
+On `qa` and `staging`, where others reach the server, `TestingProxy` also refuses to start without
+`SINCPRO_TEST_TOKEN`. Every request to it presents the token in the `x-sincpro-test-token` header,
+or answers 401. On `local` and `ci` the token is optional, and the proxy listens on this machine
+only.
 
 ## Set it up once
 
@@ -69,6 +70,7 @@ seeds = Seeds()
 
 @seeds.seed
 def three_members_with_dues() -> dict[str, Any]:
+    """Three members, each owing three months."""
     maria = members(CommandRegisterMember(name="María", code="MFAQ00123"))
     dues(CommandGenerateMonthlyDues(months=["2026-09", "2026-10", "2026-11"]))
     return {"maria": maria.id}
@@ -206,6 +208,24 @@ def a_payment_waiting_for_review() -> dict[str, Any]:
     return {**created, "payment": payment.id}
 ```
 
+A seed takes arguments with defaults, and answers a mapping or a DTO. With a DTO, the clients
+generated for a test in another process know its fields:
+
+```python
+class APaymentWaiting(DataTransferObject):
+    payment: str
+    treasurer: str
+
+
+@seeds.seed
+def a_payment_waiting(member_name: str = "María") -> APaymentWaiting:
+    """A payment a treasurer has to approve."""
+    ...
+
+
+testing.seed("a_payment_waiting", member_name="Juan")
+```
+
 A seed never inserts rows by hand: data the use cases did not write can hold what production
 never does, and a test passes on it.
 
@@ -273,110 +293,182 @@ def test_paying_a_month(testing, snapshot):          # syrupy's fixture
 
 `pytest --snapshot-update` writes the snapshot again when the change is the intended one.
 
-## A running server: browser tests, QA, AI agents
+## What a bounded context exposes
 
-The project mounts the environment's routes where it wants them, and never in production:
-
-```python
-if settings.testing_routes:
-    app.include_router(testing_routes(environment))     # refused without SINCPRO_TEST_TARGET
-```
-
-| Route | Does |
-|---|---|
-| `POST /testing/reset` | Every table and every store empty, no flow recorded |
-| `GET /testing/seeds` | The seeds there are |
-| `POST /testing/seeds/{name}` | Runs one; answers what it created |
-| `GET /testing/flows/{correlation_id}` | What each use case of that request did |
-| `GET /testing/invariants` | `{"broken": {…}}`: the rules that do not hold |
-| `GET /testing/exposure` | What each bus exposes to tests, by name |
-| `GET /testing/stores/{bus}/{section}` | What an exposed store holds: `contents()`, by key |
-| `GET /testing/records/{bus}/{entity}/{id}` | An exposed record, as the bus's repository reads it |
-| `POST /testing/probes/{name}` | An exposed probe, its arguments as the JSON body |
-
-Building the routes starts recording the server's flows. A request that sends
-`x-correlation-id` runs under it, so the caller names the flow it reads back. A web app whose
-own server calls the API passes the header on with the request.
-
-A Playwright test seeds through the API, drives the screens under one correlation id, and asserts
-what the backend did behind them:
-
-```ts
-test("a member pays a month", async ({ page, request }) => {
-  // on qa and staging, each /testing request sends the x-sincpro-test-token header
-  await request.post("/testing/reset");
-  const created = await (await request.post("/testing/seeds/three_members_with_dues")).json();
-  await page.setExtraHTTPHeaders({ "x-correlation-id": "pays-a-month" });
-  // … sign in as María, pay September …
-  const flow = await (await request.get("/testing/flows/pays-a-month")).json();
-  expect(flow.steps.filter((step) => step.denied)).toEqual([]);
-});
-```
-
-A Python regression run against a QA environment uses `RemoteTestEnvironment`:
+`TestExposure` declares what a test may see of a bounded context beyond its flows, and which of its
+dependencies a test may simulate. It is a testing component: the bus has no method for it, and
+production code never finds one.
 
 ```python
-qa = RemoteTestEnvironment("https://qa.example.bo", token=os.environ["SINCPRO_TEST_TOKEN"])
-qa.reset()
-created = qa.seed("three_members_with_dues")
-httpx.post(f"{qa.base_url}/api/payments", json={...}, headers={"x-correlation-id": "qa-pay-1"})
-assert qa.flow("qa-pay-1").denied == []
-assert qa.broken_invariants() == {}
-```
-
-An AI agent that drives a browser and reads Redis or Postgres directly uses the same routes. A
-seed answers the ids it created, and a flow names each use case's command, cache namespaces and
-outcome. The agent knows what to look for and where.
-
-## What a service exposes to its tests
-
-A test that drives a service through its entrypoint has no bus: the service runs in another
-process. What the test may see of it is declared by the service, in its **testing entrypoint**
-— the app QA and CI run — and nowhere else. It is not part of the service's API and not a
-method of the bus, so nobody reaches for it in production code:
-
-```python
-# billing/entrypoints/testing.py — production never imports this module
-from billing.entrypoints.rest import production_app
-
-app, billing = production_app()
 exposure = TestExposure(billing)
-exposure.watch("payment_gateway", "notifier")        # every call recorded on the step that made it
+exposure.watch("payment_gateway", "notifier", failures=[GatewayClosed])
 exposure.records([Account, Invoice])                 # readable by id through billing's repository
 exposure.stores(StoreSection.CACHE)                  # the cache's contents readable
 
 
 @exposure.probe
-def receipts_uploaded(prefix: str) -> list[str]:
+def receipts_uploaded(prefix: str = "") -> list[str]:
     """The receipts in the bucket under `prefix`."""
     return billing.deps.storage.keys(prefix)
 
 
-environment = TestEnvironment(databases=[…], exposures=[exposure])
-environment.prepare()
-app.include_router(testing_routes(environment))
+environment = TestEnvironment(databases=[…], seeds=seeds, exposures=[exposure])
 ```
 
-| Declared | A test reads |
+| Declared | A test gets |
 |---|---|
-| `watch(*dependencies)` | `step.calls` on each step of the flow: was it called, with what, what it answered or raised, by which use case |
+| `watch(*dependencies)` | `step.calls` on each step of the flow: was it called, with what, what it answered or raised, by which use case. And `simulate` on each of its methods |
 | `watch("identity_provider", hide=["password"])` | The same, those arguments and fields as `<hidden>` |
-| `records(entities, repository="repository")` | `service.record(bus, "Account", id)`: the record as the bus's repository reads it, without its relations |
-| `stores(*sections)` | `service.store(bus, StoreSection.CACHE)` |
-| `@exposure.probe` | `service.probe("receipts_uploaded", {"prefix": "2026/"})`: any question of the project's own |
-| — | `service.exposure()`: all of it, by name, with each probe's docstring |
+| `watch("payment_gateway", failures=[GatewayClosed])` | The errors of its own the dependency raises, named by a test in another process |
+| `records(entities, repository="repository")` | A record as the bus's repository reads it, with the relations asked for |
+| `stores(*sections)` | What each store holds, by key |
+| `@exposure.probe` | Any question of the project's own |
 
-Nothing else is reachable: a record, store or probe the service did not name answers 404, naming
-what it does expose; one that fails inside the service answers 500 with its error. A test, a
-person or an AI agent reads `service.exposure()` and knows exactly what each service offers. A watched dependency is the same instance put back under its
-name by a recorder of its calls (`add_dependency(..., replaces=)`); to the
-features it is the dependency: its attributes, `isinstance`, `with`, `[]` answer as before. An
-argument that cannot be written as JSON is recorded by its type; it never breaks the call.
+A watched dependency is the same instance put back under its name by a recorder of its calls
+(`add_dependency(..., replaces=)`); to the features it is the dependency: its attributes,
+`isinstance`, `with`, `[]` answer as before. An argument that cannot be written as JSON is recorded
+by its type; it never breaks the call.
 
-Two `FlowCall`s are equal by what was called; `call.answer` and `call.failure` are read apart. A
-flow shows every argument as it was sent: name in `hide` what QA must not read. A call made in a
-thread belongs to its step when the thread carries the context, as `ContextExecutor` and
+Two `FlowCall`s are equal by what was called; `call.answer`, `call.failure` and `call.simulated` are
+read apart. A flow shows every argument as it was sent: name in `hide` what QA must not read. A call
+made in a thread belongs to its step when the thread carries the context, as `ContextExecutor` and
 `ContextThread` do; one from a bare `threading.Thread` is on no step.
+
+## Simulate a dependency
+
+The other side of a flow — a payment gateway, a mail server — cannot be asked to fail. A
+`Simulation` stands in for one method of a watched dependency until the test ends:
+
+```python
+testing.simulate(payments, "payment_gateway", "charge", Simulation(failure=TimeoutError(), times=2))
+```
+
+| Simulation | The method |
+|---|---|
+| `Simulation(answer=Receipt(number="1"))` | Answers this; the real one is not reached |
+| `Simulation(failure=GatewayClosed("until monday"))` | Raises it |
+| `Simulation(failure=TimeoutError(), times=2)` | Fails twice, then works as always |
+| `Simulation(delay=timedelta(seconds=3), call_through=True)` | Runs, three seconds late |
+
+The service runs its own code up to that method, so its retries, its circuit breaker and its
+compensations are what the test proves. Simulations with `times` run first, in the order they were
+added; then the one without, if there is one; then the dependency itself. A reset and the end of the
+test clear them.
+
+## A test in another process: `TestingProxy`
+
+A browser test, a mobile test, a QA run or an AI agent runs outside the service, in any language. It
+**acts** through the application, as a user does. It **prepares and checks** through the
+`TestingProxy`: a second server in the same process, on a thread and a port of its own.
+
+```
+┌──────────── payments service: one process ────────────┐
+│  The application              TestingProxy            │
+│  REST, RPC, gRPC,             its own thread          │
+│  queue, cron                  its own port (9900)     │
+│        └───> buses, dependencies, stores <───┘        │
+└───────▲──────────────────────────▲────────────────────┘
+        │ acts                     │ prepares and checks
+   browser, app, client        test in Python or TypeScript
+```
+
+The service starts it in its **testing entrypoint**, which production never imports:
+
+```python
+# payments/entrypoints/testing.py
+proxy = TestingProxy(environment, "payments", port=9900)
+
+if __name__ == "__main__":
+    proxy.start()          # returns once it answers; raises OSError when the port is taken
+    run_worker()           # the application as always: REST, RPC, gRPC, a queue, a cron
+```
+
+It publishes what the environment declares and nothing else, as operations with typed arguments and
+answers:
+
+| Operation | Does |
+|---|---|
+| `reset()` | Every table and every store empty, no flow recorded, nothing simulated |
+| `seeds.<name>(...)` | Runs a seed with its arguments; answers what it created |
+| `flow(correlation_id)` | What each use case did under that `x-correlation-id` |
+| `wait_for(use_case, correlation_id)` | The step, the moment it ends: a message handled, a cron's tick |
+| `records.<entity>(id, relations)` | A record, or nothing; a relation that is not named is not on it |
+| `stores.<section>()` | What an exposed store holds |
+| `probes.<name>(...)` | An exposed probe |
+| `simulate.<dependency>_<method>(...)` | A `Simulation`, its answer typed as the method's |
+| `broken_invariants()` | The rules that do not hold |
+| `hold(...)`, `release(...)` | One run at a time |
+
+A name two bounded contexts of the service share is qualified by each: `records.billing_account`,
+`records.members_account`.
+
+### Its clients are generated
+
+```sh
+python -m sincpro_framework.testing export-contract payments.entrypoints.testing:proxy contracts
+python -m sincpro_framework.service_client contracts/payments_testing.contract.json --out clients
+npx sincpro-client generate contracts/payments_testing.contract.json --out src/payments_testing
+```
+
+A running proxy serves the same contract at `/client-contract.json`. The editor completes seeds,
+arguments and answers, and a wrong name is an error before the test runs:
+
+```python
+payments = RemoteTestEnvironment("http://127.0.0.1:9900").client(PaymentsTestingClient)
+
+created = payments.seeds.a_payment_waiting(member_name="Juan")
+payments.simulate.payment_gateway_charge(failure=PaymentGatewayFailure.GATEWAY_CLOSED, times=1)
+# … the test approves the payment through the application …
+payment = payments.records.payment(id=created.payment, relations=[PaymentRelation.MONTHS])
+```
+
+```ts
+const payments = clientOf(restOperations(restTransport({ base: "http://127.0.0.1:9900" })));
+
+const created = await payments.seeds.aPaymentWaiting({ member_name: "Juan" });
+await payments.simulate.paymentGatewayCharge({ failure: "gateway_closed", times: 1 });
+// … the browser approves the payment …
+const payment = await payments.records.payment({ id: created.payment, relations: ["months"] });
+```
+
+`RemoteTestEnvironment` has what every service offers — `reset`, `flow`, `wait_for`,
+`broken_invariants`, `hold` — and gives the service's own client. It refuses a client generated from
+another contract than the one the service publishes.
+
+A flow is found by its correlation: the test sends `x-correlation-id` with what it does on the
+application, and a web app whose own server calls the API passes the header on. An agent reads
+`/client-contract.json` and knows what each service offers; `curl` is enough to use it.
+
+### Why JSON over HTTP
+
+- **Every language speaks it already.** Python, TypeScript, a CI job, a browser and `curl` need no
+  library to reach it. gRPC needs a compiler and does not run in a browser; a message queue needs a
+  broker, and a test needs the answer now.
+- **It is not the application's protocol.** A gRPC service, a worker with no web application and a
+  cron are tested the same way, and what the application serves does not change.
+- **Its own thread and port, in the same process.** The buses, the wrapped dependencies and the
+  stores in memory exist only there: a proxy in another process would see only the database and the
+  broker. On a port of its own it can be closed to everyone, and is never mixed with the API.
+- **Nothing new to maintain.** It is a bounded context published by the framework's own REST
+  gateway, so the contract and both client generators are those of any service.
+
+Toxiproxy and WireMock are controlled this way — an HTTP API on a port apart from the traffic, with
+a reset —, and Spring Boot Actuator serves its management endpoints from the application's process on
+a port of their own.
+
+### Its limits
+
+- **One replica per service.** Flows and simulations are of one process. When a second one answers
+  at the same address, the Python client says so instead of mixing them.
+- **A server that forks** (gunicorn) starts the proxy in its worker: a thread is not carried into a
+  forked process. `CronProcess` runs its jobs in a process of its own, and the proxy starts inside it.
+- **A command or a one-off job** ends, and its proxy with it. What it left is checked in the database.
+- **A dependency bound to the application's event loop** cannot be called by a probe, which runs on
+  the proxy's thread.
+- **A reset does not empty a broker's queue.** A message still waiting can write into the clean
+  database: end a test with `wait_for`.
+- **A simulation is of the process, not of a request.** Two tests on one service at the same time
+  see each other's: `hold` it.
 
 ## A system of services, from outside
 
@@ -386,12 +478,13 @@ the environment:
 
 ```
 SINCPRO_TEST_TARGET=qa
-SINCPRO_TEST_SERVICE__MEMBERS=https://members.qa.example.bo/testing    its testing routes
-SINCPRO_TEST_SERVICE__BILLING=https://billing.qa.example.bo/testing
+SINCPRO_TEST_SERVICE__MEMBERS=http://members-testing:9900               its testing proxy
+SINCPRO_TEST_SERVICE__BILLING=http://billing-testing:9900
 SINCPRO_TEST_DATABASE__MEMBERS=postgresql+psycopg://…/members           a SQLAlchemy URL
 SINCPRO_TEST_DATABASE__BILLING=postgresql+psycopg://…/billing
 SINCPRO_TEST_STORE__VALKEY=redis://valkey.qa:6379/0                     Redis or Valkey
-SINCPRO_TEST_TOKEN=…                                                    what those routes ask for
+SINCPRO_TEST_TOKEN=…                                                    what those proxies ask for
+SINCPRO_TEST_RUN=…                                                      the run, shared by its processes
 ```
 
 ```python
@@ -400,11 +493,17 @@ broker = RedisBroker(os.environ["BROKER_URL"])
 system.listeners["events"] = BrokerListener(broker, ["billing.account.v1.opened"])
 queue = FastStreamQueue(broker).start()
 
+system.hold("nightly regression")                       # no other run on these services meanwhile
 system.reset()                                          # every service, database, store, listener
-system.services["members"].seed("one_member")
+members = system.services["members"].client(MembersTestingClient)
+billing = system.services["billing"].client(BillingTestingClient)
+
+members.seeds.a_member(name="Juan")
+billing.simulate.notifier_welcome(delay_seconds=0.5, call_through=True)
 httpx.post(f"{MEMBERS_URL}/members/members", json={"name": "Ana"},
            headers={"x-correlation-id": "registering-ana"})
 
+system.services["billing"].wait_for("CommandOpenAccount", "registering-ana")
 flow = system.flow("registering-ana")
 assert flow.use_cases == ["members.CommandRegisterMember", "billing.CommandOpenAccount"]
 assert flow.steps[1].causation_id == flow.steps[0].execution_id
@@ -415,19 +514,26 @@ assert system.stores["valkey"].contents() == {…}
 assert system.broken_invariants() == {}
 (opening,) = flow.of(CommandOpenAccount)
 assert opening.calls == [FlowCall("notifier", "welcome", {"member_name": "Ana"})]
-assert system.services["billing"].record("billing", "Account", account_id)["member_name"] == "Ana"
+assert billing.records.account(id=account_id).member_name == "Ana"
 queue.stop()
-system.close()                                          # or: with TestSystem.from_environment() as system
+system.close()                                          # releases the hold; or: with TestSystem.from_environment() as system
 ```
 
 | Piece | What it is |
 |---|---|
-| `system.services[name]` | A `RemoteTestEnvironment` on that service's testing routes: reset, seeds, flows, invariants, stores |
+| `system.services[name]` | A `RemoteTestEnvironment` on that service's proxy; `.client(BillingTestingClient)` is its generated client |
+| `system.hold(holder)` | This run alone on every service, until `release`, `close`, or five minutes without a call. Another run is refused with 409, naming who has it |
 | `system.databases[name]` | The framework's `Database` at that URL: `engine` for any query |
 | `system.stores[name]` | A `TestStore` of a `KeyValueContexts` on the framework's `RedisKeyValue`: `contents()`, `empty()`, `store` |
 | `system.listeners[name]` | A `BrokerListener`, added in code: it needs channels |
 | `system.flow(correlation_id)` | Every service's steps under it, one `FlowRecord`, in the order they started |
 | `system.stored_events(correlation_id)` | Every event every database stored under it — each event table found by its columns |
+
+Each service has a proxy of its own; there is none in the middle to keep up to date. Data across
+services is seeded in the test's order: what one seed answered is an argument of the next one, on
+another service. In Kubernetes the proxy is a second container port and a `Service` for it, only in
+the testing manifests. Test processes in several languages that share a hold declare the same
+`SINCPRO_TEST_RUN`, sent as `x-sincpro-test-run`.
 
 Nothing here is a connector of its own: a database is the framework's `Database`, a store its
 `KeyValueContexts`, a broker FastStream's, built from the same URLs the services use, so a test
@@ -453,8 +559,11 @@ BrokerListener(RabbitBroker(url), [own_queue], {"exchange": "payments"})
 - A project's own measurements land in each step's `measured`: every instrument declared with
   `metrics` is attributed to the use case that took it.
 - An invariant is any function that answers what breaks a rule; it runs as the system.
-- The routes are a FastAPI `APIRouter`: a project mounts it under its own prefix
-  (`testing_routes(environment, prefix="/qa")`) and guards it as it guards anything else.
+- `proxy.app()` is the ASGI application the proxy serves: a test in the same process calls it with a
+  Starlette `TestClient` (`RemoteTestEnvironment("", http=TestClient(proxy.app()))`), and a project
+  that needs another server gives it that.
+- An error of a dependency that needs more than a message is a function that builds it:
+  `watch("payment_gateway", failures=[insufficient_funds])`.
 
 ## Why
 

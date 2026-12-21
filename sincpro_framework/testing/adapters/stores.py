@@ -25,7 +25,7 @@ from typing import Any
 from sincpro_framework.context import ContextStore, InMemoryContexts, KeyValueContexts
 from sincpro_framework.data_layer.caching import Cache
 from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore
-from sincpro_framework.testing.target import declared_test_target
+from sincpro_framework.testing.infrastructure.configuration import declared_test_target
 
 
 def _readable(value: bytes) -> Any:

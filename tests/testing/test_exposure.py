@@ -1,24 +1,16 @@
 """What a service exposes to its tests, in one process: a watched dependency stays the dependency
-to the features, whatever they do with it, and the routes tell what was not exposed from what
-failed."""
+to the features, whatever they do with it."""
 
 import asyncio
 from dataclasses import dataclass
 from typing import Any
 
-import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import ContextExecutor, StoreSection
+from sincpro_framework.context import ContextExecutor
 from sincpro_framework.testing import (
     FlowCall,
-    RemoteTestEnvironment,
     TestEnvironment,
     TestExposure,
-    exceptions,
-    testing_routes,
 )
 
 
@@ -197,106 +189,3 @@ def test_every_environment_that_watches_a_dependency_records_its_calls():
     for _ in range(2):
         environment = TestEnvironment(buses=[bus], exposures=[exposure])
         assert len(calls_of(environment, bus)) == 1
-
-
-@pytest.fixture
-def routes():
-    """The testing routes of a context whose feature logs what no JSON holds."""
-    bus = UseFramework("routes", log_after_execution=False)
-
-    @bus.feature(CommandSend)
-    class Send(Feature):
-        def execute(self, dto: CommandSend) -> None:
-            bus.logger.info("sending", raw=b"\xff\xfe", thing=object())
-
-    exposure = TestExposure(bus)
-    exposure.stores(StoreSection.CACHE)
-
-    @exposure.probe
-    def broken() -> None:
-        raise exceptions.ProgrammingError("a defect of the service")
-
-    environment = TestEnvironment(exposures=[exposure], buses=[])
-    environment.prepare()
-    app = FastAPI()
-    app.include_router(testing_routes(environment))
-    yield environment, bus, TestClient(app)
-    environment.recorder.stop()
-
-
-def test_a_flow_is_answered_whatever_its_steps_logged(routes):
-    environment, bus, client = routes
-    bus(CommandSend())
-    (step,) = environment.flow().steps
-
-    answered = client.get(f"/testing/flows/{step.correlation_id}")
-
-    assert answered.status_code == 200
-    assert answered.json()["steps"][0]["logs"][0]["fields"]["raw"] == "\\xff\\xfe"
-
-
-@pytest.mark.parametrize("target", ["qa", "staging"])
-def test_the_routes_of_a_shared_server_are_refused_without_a_token(monkeypatch, target):
-    monkeypatch.setenv("SINCPRO_TEST_TARGET", target)
-    monkeypatch.delenv("SINCPRO_TEST_TOKEN", raising=False)
-
-    with pytest.raises(exceptions.ProgrammingError, match="SINCPRO_TEST_TOKEN is not set"):
-        testing_routes(TestEnvironment(buses=[]))
-
-
-def test_only_who_presents_the_token_empties_a_shared_server(monkeypatch):
-    monkeypatch.setenv("SINCPRO_TEST_TARGET", "qa")
-    monkeypatch.setenv("SINCPRO_TEST_TOKEN", "the-token")
-    bus = UseFramework("shared", log_after_execution=False)
-    environment = TestEnvironment(buses=[bus])
-    app = FastAPI()
-    app.include_router(testing_routes(environment))
-    environment.recorder.stop()
-    client = TestClient(app)
-    contexts = bus.store(StoreSection.CACHE).key_value_store()
-    contexts.set("cache:USD", b"1")
-
-    refused = [
-        client.post("/testing/reset").status_code,
-        client.post("/testing/reset", headers={"x-sincpro-test-token": "no"}).status_code,
-        client.get("/testing/exposure").status_code,
-    ]
-
-    assert refused == [401, 401, 401]
-    assert contexts.get("cache:USD") == b"1"
-    RemoteTestEnvironment("", http=client, token="the-token").reset()
-    assert contexts.get("cache:USD") is None
-
-
-def test_a_probe_that_fails_is_told_from_one_that_is_not_exposed(routes):
-    _, _, client = routes
-
-    failed, missing = client.post("/testing/probes/broken"), client.post(
-        "/testing/probes/none"
-    )
-
-    assert (failed.status_code, missing.status_code) == (500, 404)
-    assert "ProgrammingError: a defect of the service" in failed.json()["detail"]
-
-
-def test_a_bus_only_exposed_has_its_store_read_and_emptied(routes):
-    environment, bus, client = routes
-    bus.store(StoreSection.CACHE).key_value_store().set("cache:USD", b'"6.96"')
-
-    held = client.get("/testing/stores/routes/cache").json()
-    client.post("/testing/reset")
-
-    assert held == {"cache:USD": "6.96"}
-    assert client.get("/testing/stores/routes/cache").json() == {}
-
-
-def test_two_probes_of_one_name_are_refused():
-    exposures = [TestExposure(UseFramework(name)) for name in ("billing", "members")]
-    for exposure in exposures:
-
-        @exposure.probe
-        def sent() -> list[str]:
-            return []
-
-    with pytest.raises(exceptions.ProgrammingError, match="two probes of one name: sent"):
-        TestEnvironment(buses=[], exposures=exposures).prepare()
