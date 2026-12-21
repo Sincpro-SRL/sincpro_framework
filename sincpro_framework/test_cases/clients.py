@@ -21,8 +21,10 @@ buses imports this module with none of them.
 """
 
 import asyncio
+import contextvars
 import json
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
@@ -91,9 +93,10 @@ def told_problem(told: Mapping[str, Any]) -> Problem:
     Context: FastAPI tells the problem as the body, the catalog REST gateway under `error`, MCP
     as the tool's structured content and JSON-RPC as the error's `data`, where what the caller
     reads is `message`. An answer that is no problem at all — a route the wire did not know,
-    answered as plain text — is told as an internal failure naming it, so a test sees it.
+    answered as plain text, a kind a newer release added — is told as an internal failure naming
+    what came back, so a test sees it instead of a parsing error.
     """
-    if "kind" not in told:
+    if told.get("kind") not in {kind.value for kind in FailureKind}:
         told = {"kind": FailureKind.INTERNAL, "detail": f"not a problem: {dict(told)}"}
     members = set(Problem.model_fields) - {"extensions"}
     kind = FailureKind(told["kind"])
@@ -151,6 +154,21 @@ def http_client(app: Any, base_url: str | None) -> Any:
             "pip install 'sincpro-framework[fastapi]' httpx"
         ) from error
     return TestClient(app, raise_server_exceptions=False)
+
+
+def json_object_of(answer: Any) -> dict[str, Any]:
+    """The JSON object an HTTP answer carries — or its status and the start of its text when it
+    carries none: a proxy's HTML page, the 404 of a path that is wrong.
+
+        json_object_of(<502 "<h1>Bad Gateway</h1>">)  ->  {"status": 502, "text": "<h1>Bad Gateway</h1>"}
+    """
+    try:
+        body = answer.json()
+    except ValueError:
+        body = None
+    if isinstance(body, dict):
+        return body
+    return {"status": answer.status_code, "text": answer.text[:500]}
 
 
 @dataclass(frozen=True)
@@ -323,11 +341,9 @@ class RestClient:
                 "client whose gateway publishes it"
             )
         answer = self._sent(address, dto, credentials.headers if credentials else {})
-        body = answer.json() if answer.content else None
         if answer.is_success:
-            return answered_as(response, body)
-        if not isinstance(body, dict):
-            body = {"status": answer.status_code, "text": answer.text[:500]}
+            return answered_as(response, answer.json() if answer.content else None)
+        body = json_object_of(answer)
         told = body["error"] if isinstance(body.get("error"), dict) else body
         raise exceptions.ProblemError(self.kind, told_problem(told), told)
 
@@ -388,7 +404,7 @@ class RpcClient:
         1. The method the gateway publishes it as — refused when it publishes none.
         2. One request, its id counted per client, the credentials' headers with it.
         Final: its `result` answered as `response`; an `error` a `ProblemError` with the problem
-        its `data` tells.
+        its `data` tells — any other answer, a `ProblemError` naming what came back.
         """
         method = self._methods_now().get(type(dto))
         if method is None:
@@ -405,15 +421,28 @@ class RpcClient:
         }
         headers = credentials.headers if credentials else {}
         answer = self._http_now().post(self._path, json=request, headers=dict(headers))
-        body = answer.json() if answer.content else {}
-        if "error" not in body and answer.is_success:
-            return answered_as(response, body.get("result"))
-        error = body.get("error") or {"data": {"status": answer.status_code}}
-        told = error.get("data") or {}
+        body = json_object_of(answer)
+        if answer.is_success and "result" in body:
+            return answered_as(response, body["result"])
+        error = body.get("error")
+        told = (error.get("data") or error) if isinstance(error, dict) else body
         raise exceptions.ProblemError(self.kind, told_problem(told), told)
 
     def __str__(self) -> str:
         return str(self.kind)
+
+
+def run_to_completion(coroutine: Any) -> Any:
+    """The coroutine run to its result — on this thread, or beside an event loop already running
+    here (an async test), on a thread of its own with this context: the identity the call acts
+    as travels with it.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coroutine)
+    with ThreadPoolExecutor(max_workers=1) as beside:
+        return beside.submit(contextvars.copy_context().run, asyncio.run, coroutine).result()
 
 
 class McpClient:
@@ -507,7 +536,7 @@ class McpClient:
                         self.kind, problem, problem.body()
                     ) from error
             arguments = TypeAdapter(type(dto)).dump_python(dto, mode="json")
-            result = asyncio.run(self._called(target, tool, arguments))
+            result = run_to_completion(self._called(target, tool, arguments))
         told = result.structured_content or {}
         if result.is_error:
             if "kind" not in told:

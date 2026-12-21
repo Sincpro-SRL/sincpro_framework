@@ -257,7 +257,7 @@ is skipped with the reason, which the JUnit report records:
 # pyproject.toml
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["-m", "not integration and not acceptance", "--block-network"]
+addopts = ["-m", "not integration and not acceptance"]
 markers = [
     "integration: needs infrastructure or an outside service (make test-integration)",
     "acceptance: needs a deployed service at BASE_URL (make test-acceptance)",
@@ -265,14 +265,19 @@ markers = [
 junit_family = "xunit1"
 ```
 
-`--block-network` comes from pytest-recording: outside a recording, a test that reaches the
-network fails instead of depending on it. `junit_family = "xunit1"` is the JUnit schema that allows
+`junit_family = "xunit1"` is the JUnit schema that allows
 properties on a test, for tools that validate the schema strictly.
+
+`--block-network` and `--record-mode` come from pytest-recording, a development dependency of
+the project. `make test` blocks every socket, so a test that reaches the network without a
+cassette fails instead of depending on it; the other targets reach a database, a pilot or a
+deployed service, so they do not block. A cassette replays without the network, because
+pytest-recording's default record mode never records.
 
 ```text
 # Makefile — the CI calls `make test` only
 test:
-	poetry run pytest --junitxml=reports/junit.xml
+	poetry run pytest --block-network --junitxml=reports/junit.xml
 
 test-record:
 	poetry run pytest -m "vcr" --record-mode=rewrite
@@ -301,7 +306,8 @@ sincpro_siat_soap/
     unit/                    XML, signature, CUF, compression — no marker
     billing/
       test_emission.py       test cases: @test_case + @pytest.mark.vcr
-    cassettes/               the SOAP answers recorded from the pilot (pytest-recording)
+      cassettes/
+        test_emission/       the SOAP answers recorded from the pilot, one file per test
   .env.example               SIAT_TOKEN, SIAT_NIT, SIAT_SYSTEM_CODE — never real values
   Makefile                   test · test-record
 ```
@@ -338,7 +344,7 @@ def test_an_online_invoice_is_received(siat, token):
 ```text
 # Makefile
 test:            # CI: the cassettes answer; no token, no network
-	poetry run pytest --junitxml=reports/junit.xml
+	poetry run pytest --block-network --junitxml=reports/junit.xml
 
 test-record:     # locally, with .env: the pilot for real, the cassettes rewritten
 	poetry run pytest -m vcr --record-mode=rewrite
@@ -348,7 +354,9 @@ test-record:     # locally, with .env: the pilot for real, the cassettes rewritt
 and a failure there is the pilot answering differently. When it passes, the cassettes are rewritten
 and their diff shows what the tax authority changed. The codes a test case needs (CUIS, CUFD) come
 from the SDK's own Commands in its *Given*, so a recording never holds a code that expired before
-it was taken.
+it was taken. SOAP sends every operation of a service as a `POST` to the same URL, and a cassette
+answers requests that match in the order they were recorded, so a test case sends its operations
+in a fixed order.
 
 ### One service with entrypoints: CAUOR
 

@@ -7,6 +7,7 @@ outside the problem shape (#368); local and running_clients answering differentl
 answers differently from the bus fails here, naming its entrypoint.
 """
 
+import asyncio
 import socket
 import threading
 import time
@@ -26,6 +27,7 @@ from sincpro_framework.test_cases import (  # noqa: E402
     McpClient,
     ProblemError,
     RestClient,
+    RpcClient,
     clients,
 )
 
@@ -159,3 +161,54 @@ def test_clients_reach_a_service_already_running(running: str):
         with pytest.raises(ProblemError) as raised:
             client(CommandCollect(member_id="M-1", dues=OWED + 1), ResponseCollect, COUNTER)
         assert raised.value.problem.kind is FailureKind.DOMAIN, client
+
+
+def _answering(status: int, body: str, media_type: str):
+    """An app that answers every request with one status and body — a proxy's page, a service of
+    another release."""
+    from starlette.applications import Starlette
+    from starlette.responses import Response
+    from starlette.routing import Route
+
+    return Starlette(
+        routes=[
+            Route(
+                "/{path:path}",
+                lambda request: Response(body, status, media_type=media_type),
+                methods=["GET", "POST"],
+            )
+        ]
+    )
+
+
+def test_an_answer_that_is_no_problem_is_an_internal_problem_naming_it():
+    """A proxy's HTML page, a JSON-RPC path that is wrong, a failure kind of a newer release: the
+    test reads a `ProblemError` saying what came back, never a JSON decoding error."""
+    api, rpc, _ = gateways()
+    proxy_page = _answering(502, "<h1>502 Bad Gateway</h1>", "text/html")
+    newer_release = _answering(
+        409, '{"kind": "from_a_newer_release", "detail": "x"}', "application/json"
+    )
+
+    for client in (
+        RestClient(api, app=proxy_page),
+        RpcClient(rpc, path="/wrong"),
+        RestClient(api, app=newer_release),
+    ):
+        with pytest.raises(ProblemError) as raised:
+            client(CommandCollect(member_id="M-1", dues=1), ResponseCollect, COUNTER)
+        assert raised.value.problem.kind is FailureKind.INTERNAL, client
+        assert "not a problem" in (raised.value.problem.detail or ""), client
+
+
+def test_an_mcp_client_runs_inside_an_async_test():
+    """An async test already runs an event loop: the client's call runs beside it, as the same
+    caller."""
+    _, _, mcp = gateways()
+
+    async def an_async_test():
+        return McpClient(mcp)(
+            CommandCollect(member_id="M-1", dues=2), ResponseCollect, COUNTER
+        )
+
+    assert asyncio.run(an_async_test()) == ResponseCollect(covered=2, by="user:counter")
