@@ -23,7 +23,6 @@ components a service enables and which store backs each one.
 | Stop calling a dependency that keeps failing | [Circuit breakers](reliability/circuit-breaker.md) |
 | Follow a request in traces, logs, errors and metrics | [Observability](observability.md) |
 | Prove a composition before release | [Verify a composed service](operate.md) |
-| Specify a behaviour once and prove it through every entrypoint | [Test cases](test-cases.md) |
 | Read how each context is built and how the contexts meet | [Architecture map](architecture-map.md) |
 
 ## How components relate to the core
@@ -59,7 +58,7 @@ and the specific component's guarantees.
 | **Messaging** | [Events](events.md) separates domain facts from delivery. [Brokers](brokers.md) connect publishers and subscribers. [Conversations](conversations.md) composes record activity and messaging. |
 | **Coordination** | [Cache and idempotency](reliability/cache-idempotency.md), [leases](reliability/leases.md), [circuit breakers](reliability/circuit-breaker.md), [rate limits](reliability/rate-limits.md). |
 | **Observability** | [Observability](observability.md), [execution metrics](metrics.md), [span attributes](span-attributes.md). |
-| **Operational extensions** | [Analytics](analytics.md), [object storage](object-storage.md), [AWS](aws.md), [runtime use cases](runtime-use-cases.md), [registry](registry.md), [verification](operate.md), [test cases](test-cases.md) and the [architecture map](architecture-map.md). |
+| **Operational extensions** | [Analytics](analytics.md), [object storage](object-storage.md), [AWS](aws.md), [runtime use cases](runtime-use-cases.md), [registry](registry.md), [verification](operate.md) and the [architecture map](architecture-map.md). |
 
 <a id="choose-how-work-continues"></a>
 
@@ -106,7 +105,6 @@ and the specific component's guarantees.
 | [Load use cases at runtime](runtime-use-cases.md) | Use cases are stored as source and loaded without a redeploy. |
 | [Bounded-context registry](registry.md) | A composition root collects and discovers its contexts. |
 | [Verify a composed service](operate.md) | A composition must be proven before release. |
-| [Test cases](test-cases.md) | A behaviour must hold on the bus and on every wire it is published on, at each test level. |
 | [Architecture map](architecture-map.md) | A design review needs each context's use cases, aggregates, rules, events and integrations, and the patterns they use. |
 
 [Core](../core/README.md) · [Entrypoints](../entrypoints/README.md) · [Documentation home](../README.md)

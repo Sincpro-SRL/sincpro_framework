@@ -135,7 +135,6 @@ def _failing_line(error: Exception, path: Path) -> int:
         ROOT / "docs" / "entrypoints" / "deployment.md",
         ROOT / "docs" / "application_components" / "events.md",
         ROOT / "docs" / "application_components" / "operate.md",
-        ROOT / "docs" / "application_components" / "test-cases.md",
         ROOT / "docs" / "application_components" / "conversations.md",
         ROOT / "docs" / "application_components" / "interactions.md",
         ROOT / "docs" / "application_components" / "records.md",
@@ -171,10 +170,6 @@ def test_every_block_of_a_runnable_page_runs(page, tmp_path, monkeypatch):
         pytest.importorskip("grpc")
     if page == ROOT / "docs" / "entrypoints" / "queue.md":
         pytest.importorskip("faststream")
-    if page == ROOT / "docs" / "application_components" / "test-cases.md":
-        pytest.importorskip("fastapi")
-        pytest.importorskip("fastmcp")
-        pytest.importorskip("httpx")
     monkeypatch.chdir(tmp_path)
     blocks = PYTHON_BLOCK.findall(page.read_text())
     assert blocks, f"{page.name} has no python blocks"
