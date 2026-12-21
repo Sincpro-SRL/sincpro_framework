@@ -14,12 +14,14 @@ import pytest
 boto3 = pytest.importorskip("boto3")
 moto = pytest.importorskip("moto")
 
+from sincpro_framework import Feature, UseFramework  # noqa: E402
 from sincpro_framework.entrypoints import QueueGateway  # noqa: E402
 from sincpro_framework.entrypoints.adapters.queue import (  # noqa: E402
     QueueOptions,
     SqsBroker,
     queue_name,
 )
+from sincpro_framework.entrypoints.entrypoint.decorators import queue  # noqa: E402
 from sincpro_framework.event_driven import (  # noqa: E402
     HEADERS_ATTRIBUTE,
     Envelope,
@@ -121,24 +123,33 @@ def test_a_failing_command_is_visible_again_and_counted_until_the_redrive():
     assert int(message["Attributes"]["ApproximateReceiveCount"]) == 3
 
 
+class DatabaseAway(RuntimeError):
+    """A failure that tells when to come back: half a minute."""
+
+    retry_after = timedelta(seconds=30)
+
+
 def test_sqs_holds_a_retry_for_its_wait_and_the_consumer_never_waits():
-    ran: list[str] = []
+    """The retry is told to wait 30 s: a consumer that slept it would take 30 s; one that
+    leaves it to SQS answers at once, however busy the runner."""
+    bus = UseFramework("billing", log_after_execution=False)
+
+    @bus.feature(CommandIssueInvoice)
+    @queue.consumes(ISSUE_CHANNEL, producers=(SALES,), max_attempts=3)
+    class IssueInvoice(Feature):
+        def execute(self, dto: CommandIssueInvoice) -> None:
+            raise DatabaseAway("the database went away")
+
     broker = SqsBroker(wait=timedelta(0))
-    QueueGateway(
-        broker,
-        [billing_bus(ran)],
-        options=QueueOptions(retry_jitter=False),
-    ).build()
-    issue(0)  # the database went away: a retry, a second's wait
-    # Built before the clock starts: a cold client takes most of a second on a busy runner,
-    # and the message is visible again once its one second has passed.
+    QueueGateway(broker, [bus], options=QueueOptions(retry_jitter=False)).build()
+    issue(0)
     sqs, queue_url = boto3.client("sqs"), a_queue(queue_name(ISSUE_CHANNEL))
 
     started = time.monotonic()
     polled(broker)
     held = sqs.receive_message(QueueUrl=queue_url)
 
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < DatabaseAway.retry_after.total_seconds()
     assert "Messages" not in held  # invisible until its wait passes
 
 
