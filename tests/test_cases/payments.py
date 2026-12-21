@@ -1,5 +1,5 @@
-"""A payments context guarded by an `AccessControl`, published on every wire a scenario has a door
-for — what the scenarios of the doors run through.
+"""A payments context guarded by an `AccessControl`, published on every wire a test case has a
+client for — what the test cases of the clients run through.
 
     collect     a Command, refused past the dues owed — published on REST, JSON-RPC and MCP
     dues        a Query, read with `GET`, a field of its path and a list — REST and JSON-RPC
@@ -100,7 +100,7 @@ auth.on(payments)
 
 def gateways() -> list:
     """FastAPI and JSON-RPC publish `collect` and `dues`, MCP only `collect`, and none of them
-    `reverse` — a gateway for each door a scenario can run through."""
+    `reverse` — a gateway for each client a test case can run through."""
     api = FastApiGateway([payments], exposure=Exposure.DECLARED)
     api.route(CommandCollect, "POST /dues/collect")
     api.route(QueryDues, "GET /members/{member_id}/dues")

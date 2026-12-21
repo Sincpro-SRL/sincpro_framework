@@ -71,43 +71,51 @@ rules passes that rule's name in `ignore=`.
 - Transport (routes, tool lists) unless the change is the transport — then snapshot
   `gateway.manifest()` (`sincpro-framework-entrypoints`).
 
-## Scenarios — one behaviour, every door it is published on
+## Test cases — one behaviour, every entrypoint it is published on
 
-A requirement is a scenario: its Given/When/Then in the test's docstring, its id and suite in the
-`scenario` marker, and the doors derived from the gateways that publish what it sends. The same test
-then proves the rule on the bus, over REST (the path the web takes), JSON-RPC and MCP — the same
-answer, the same caller, the same `Refused` problem on each:
+A requirement is a test case: its Given/When/Then in the test's docstring, its id and test suite in
+the `test_case` marker, and its clients derived from the gateways that publish what it sends. The
+same test then proves the rule on the bus, over REST (the requests the web makes), JSON-RPC and
+MCP — the same answer, the same caller, the same `ProblemError` on each:
 
 ```python
-# conftest.py
-pytest_plugins = ("sincpro_framework.scenarios.plugin",)
+# tests/conftest.py
+pytest_plugins = ("sincpro_framework.test_cases.plugin",)
 
 # tests/domains/payments/test_counter.py
-from sincpro_framework.scenarios import Door, Refused, doors
+from sincpro_framework.test_cases import Client, ProblemError, clients
 
-COLLECTING = doors([payments], [api, mcp], sends=[CommandCollect])   # bus · rest · mcp
+COLLECTING = clients([payments], [api, mcp], sends=[CommandCollect])   # direct · rest · mcp
 
 
-@pytest.mark.scenario("COB-01", suite="collections")
-@pytest.mark.parametrize("door", COLLECTING, ids=str)
-def test_the_counter_collects_the_oldest_dues_first(door: Door):
+@pytest.mark.test_case(id="COB-01", suite="collections")
+@pytest.mark.parametrize("client", COLLECTING, ids=str)
+def test_the_counter_collects_the_oldest_dues_first(client: Client):
     """Given a member with 3 dues owed
     When the counter collects 2
     Then the 2 oldest are covered"""
-    answer = door(CommandCollect(member_id="M-1", dues=2), ResponseCollect, counter_credentials)
+    answer = client(CommandCollect(member_id="M-1", dues=2), ResponseCollect, counter_credentials)
     assert answer.covered == 2
-    with pytest.raises(Refused) as refused:
-        door(CommandCollect(member_id="M-1", dues=4), ResponseCollect, counter_credentials)
-    assert refused.value.problem.kind is FailureKind.DOMAIN
+    with pytest.raises(ProblemError) as raised:
+        client(CommandCollect(member_id="M-1", dues=4), ResponseCollect, counter_credentials)
+    assert raised.value.problem.kind is FailureKind.DOMAIN
 ```
 
-- Write the scenario first, from the requirement, and see it fail; then the code.
-- Set its data up through the doors (Commands in the Given), never by inserting rows — the same test
-  then runs against deployed services with `doors([], [api, rpc, mcp], sends=[...], remote=URL)`.
-- `pytest --scenario COB-01`, `--suite collections`, `--door rest` select; `--scenarios-report
-  scenarios.md` (or `.json`) writes the catalog: steps, suite, test, outcome per door.
+- Write the test case first, from the requirement, and see it fail; then the code.
+- Set its data up through the clients (Commands in the Given), never by inserting rows or
+  hard-coding a code another system issued.
+- Select with pytest itself: `-m "test_case(suite='collections')"`, `-m "test_case(id='COB-01')"`,
+  `-k rest`. Report with `--junitxml`: each test carries `test_case`, `test_suite`, `test_steps`.
+- Test levels are markers, infrastructure is a Makefile target. `make test` (CI) needs nothing
+  outside the process; `integration` (real database, pilot environment) and `acceptance`
+  (`clients([], [api, mcp], base_url=BASE_URL)` at a deployed service) are left out by
+  `addopts = ["-m", "not integration and not acceptance"]` and skip with their reason when what
+  they need is missing.
+- An outside HTTP/SOAP service is a recording in CI (pytest-recording / VCR.py, `--block-network`)
+  and real only in `make test-record`.
 
-Specification: `docs/application_components/scenarios.md`.
+Specification, with the files of an SDK, a service, N services and backend + frontend:
+`docs/application_components/test-cases.md`.
 
 ## Other doubles in `sincpro_framework.runtime.testing`
 
