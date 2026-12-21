@@ -34,6 +34,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | See what a service does in production | [Observability](application_components/observability.md), [metrics](application_components/metrics.md), [execution signals](core/signals.md) |
 | Move a bounded context to its own service | [Remote bounded contexts](entrypoints/remote-contexts.md), [deploy a service](entrypoints/deployment.md) |
 | Deploy, probe and verify a service | [Deploy a service](entrypoints/deployment.md), [readiness](entrypoints/readiness.md), [verify a composed service](application_components/operate.md) |
+| Specify a behaviour and prove it on the bus, REST, JSON-RPC and MCP | [Scenarios](application_components/scenarios.md) |
 | Generate a typed client from the deployed surface | [Public catalogs and generated clients](entrypoints/contracts.md) |
 | Change the framework or its documentation | [Maintain the documentation](core/documentation.md) |
 | Find the book, pattern or specification behind a component | [Industry sources](core/references.md#bibliography) |
@@ -228,6 +229,7 @@ implementations selected at composition time.
 | [Load use cases at runtime](application_components/runtime-use-cases.md) | How are use cases stored as source and swapped in as a new generation? |
 | [Bounded-context registry](application_components/registry.md) | How does a composition root collect and discover its contexts? |
 | [Verify a composed service](application_components/operate.md) | How is a composition proven before release? |
+| [Scenarios](application_components/scenarios.md) | How is a behaviour specified once and proven through every door it is published on? |
 | [Architecture map](application_components/architecture-map.md) | How is each context built, how do the contexts meet, and how many patterns answer each design question? |
 
 ### Entrypoints

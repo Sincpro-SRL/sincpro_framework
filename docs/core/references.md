@@ -98,6 +98,15 @@ it.
 | [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562), UUID version 7 | Time-ordered entity and event identifiers ([domain model](domain.md)). |
 | Martin Fowler, [Contract Test](https://martinfowler.com/bliki/ContractTest.html) and [Consumer-Driven Contracts](https://martinfowler.com/articles/consumerDrivenContracts.html) | `HostedContextContract`, `QueueContract` and the adapter contracts ([verify a composed service](../application_components/operate.md)). |
 
+### Behaviour and tests
+
+| Source | Where it shows in Sincpro |
+|---|---|
+| Martin Fowler, [GivenWhenThen](https://martinfowler.com/bliki/GivenWhenThen.html) | A scenario's steps, read from its test's docstring ([scenarios](../application_components/scenarios.md)). |
+| Gojko Adzic, [*Specification by Example*](https://gojko.net/books/specification-by-example/) (2011) | Scenarios as the documentation that stays true, listed as a catalog of test cases ([scenarios](../application_components/scenarios.md)). |
+| Martin Fowler, [TestDrivenDevelopment](https://martinfowler.com/bliki/TestDrivenDevelopment.html) | A scenario written and failing before the code that makes it pass ([scenarios](../application_components/scenarios.md)). |
+| Cucumber, [Gherkin reference](https://cucumber.io/docs/gherkin/reference/) | The keywords a scenario's steps start with, in English and in Spanish ([scenarios](../application_components/scenarios.md)). |
+
 ### Identity
 
 | Source | Where it shows in Sincpro |

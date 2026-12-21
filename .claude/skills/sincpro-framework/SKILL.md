@@ -259,5 +259,5 @@ Run `pyright` too when the project uses it.
 - [references/bootstrap.md](references/bootstrap.md) — the skeleton, import order, and `DependencyContextType`
 - [references/module-structure.md](references/module-structure.md) — folder layout, repo variants, where a new file goes
 - [references/context-boundaries.md](references/context-boundaries.md) — dependency direction, `common/`, domain vs adapters
-- [references/testing.md](references/testing.md) — testing through the bus, doubles, architecture checks
+- [references/testing.md](references/testing.md) — testing through the bus, doubles, scenarios through every door, architecture checks
 - [references/capability-map.md](references/capability-map.md) — one line per capability and its owner

@@ -9,6 +9,9 @@ import pytest
 
 from .fixtures import *  # noqa
 
+pytest_plugins = ("pytester",)
+"""`pytester`: a pytest session of its own, for the tests of a pytest plugin (`scenarios`)."""
+
 
 @pytest.fixture(autouse=True)
 def _forget_declared_metric_labels():
