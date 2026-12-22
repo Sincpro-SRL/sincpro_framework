@@ -78,8 +78,8 @@ class TestEnvironment:
         outside: its watched dependencies, its records, its stores, its probes."""
         warnings.warn(
             "sincpro_framework.testing.TestEnvironment is deprecated: use "
-            "sincpro_framework.test_environment.TestEnvironment (python -m "
-            "sincpro_framework.test_environment guide)",
+            "sincpro_framework.test_environment.TestEnvironment "
+            "(docs/application_components/test-environment.md)",
             DeprecationWarning,
             stacklevel=2,
         )

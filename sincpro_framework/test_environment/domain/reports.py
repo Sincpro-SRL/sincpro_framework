@@ -1,7 +1,6 @@
 """What the environment says of itself before the tests, and of a test run after it."""
 
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from pydantic import Field
@@ -95,13 +94,6 @@ class TestReport(DataTransferObject):
     @property
     def is_successful(self) -> bool:
         return not self.problems and not self.business_rule_violations
-
-    def write_to(self, folder: Path) -> Path:
-        """Write it as JSON in `folder`; answers the file."""
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{self.test_run.test_run_id}.json"
-        path.write_text(self.model_dump_json(indent=2), encoding="utf-8")
-        return path
 
     def summary(self) -> str:
         """The report in a few lines, for the output of a failed test."""

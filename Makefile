@@ -174,7 +174,7 @@ criteria-contract:
 
 test:
 	poetry run pytest tests -m "not realworld" $(COVERAGE_ARGS) --cov-report=term-missing --cov-report=xml --durations=20
-	@if [ -n "$$CI" ]; then $(MAKE) --no-print-directory test-latest-pydantic; fi
+	@if [ -n "$$CI" ]; then $(MAKE) --no-print-directory test-latest-pydantic test-environment-on-services; fi
 
 # The suite once more on the newest pydantic 2, installed apart over the lock (`--upgrade` replaces
 # what an earlier run left there): a pydantic release that breaks the framework fails here before
@@ -184,6 +184,20 @@ test-latest-pydantic:
 	@poetry run python -m pip install --quiet --disable-pip-version-check --target .latest-pydantic --upgrade "pydantic>=2,<3"
 	@echo "🧪 Suite on pydantic $$(PYTHONPATH=.latest-pydantic poetry run python -c 'import pydantic; print(pydantic.VERSION)')"
 	PYTHONPATH=.latest-pydantic poetry run pytest tests -m "not realworld" -q -p no:cacheprovider
+
+# The generated clients on a system as it is deployed: Redis, PostgreSQL and the TypeScript compiler.
+test-environment-on-services:
+	@npm install --silent --no-save --no-package-lock --prefix .typescript typescript@5.9.3
+	@docker run --detach --rm --name sincpro-test-redis --publish 127.0.0.1:56379:6379 redis:7-alpine > /dev/null
+	@docker run --detach --rm --name sincpro-test-postgres --env POSTGRES_PASSWORD=test --publish 127.0.0.1:55439:5432 postgres:16-alpine > /dev/null
+	@trap 'docker stop sincpro-test-redis sincpro-test-postgres > /dev/null' EXIT; \
+	for attempt in $$(seq 60); do \
+		docker exec sincpro-test-postgres pg_isready --host 127.0.0.1 --quiet && break; sleep 1; \
+	done; \
+	SINCPRO_REDIS_URL=redis://127.0.0.1:56379/0 \
+	SINCPRO_POSTGRES_URL=postgresql+psycopg://postgres:test@127.0.0.1:55439/postgres \
+	SINCPRO_TYPESCRIPT_COMPILER=$(CURDIR)/.typescript/node_modules/.bin/tsc \
+	poetry run pytest tests/test_environment/test_generated_clients.py -p no:cacheprovider
 
 test-realworld:
 	poetry run pytest tests/realworld -m "realworld and not stress" -p no:cacheprovider
@@ -213,5 +227,5 @@ test_one:
 clean-coverage:
 	rm -rf htmlcov coverage.xml .coverage .coverage.*
 
-.PHONY: install start clean criteria-parity criteria-contract test test-realworld test-stress test-all test-coverage test-coverage-open clean-coverage build format format-yaml format-all \
+.PHONY: install start clean criteria-parity criteria-contract test test-environment-on-services test-realworld test-stress test-all test-coverage test-coverage-open clean-coverage build format format-yaml format-all \
 	docs docs-init docs-view check-openwiki skills-install skills-update skills-validate

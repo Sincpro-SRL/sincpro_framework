@@ -39,7 +39,7 @@ def test_a_layer_imports_only_the_layers_below_it(layer, package):
     full_name = f"sincpro_framework.{package}"
     wrong = [
         f"{path.name} imports {imported}"
-        for path in (FRAMEWORK / package / layer).glob("*.py")
+        for path in (FRAMEWORK / package / layer).rglob("*.py")
         for node in ast.walk(ast.parse(path.read_text()))
         for imported in imported_by(node)
         if imported.startswith(".")

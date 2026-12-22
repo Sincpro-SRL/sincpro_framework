@@ -167,3 +167,4 @@ openwiki/.run.json
 # manually with `make docs`, never on CI, so it must never be committed.
 .github/workflows/openwiki-update.yml
 .latest-pydantic/
+.typescript/

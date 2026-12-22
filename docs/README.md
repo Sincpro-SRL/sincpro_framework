@@ -33,7 +33,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Survive retries, duplicates and failing dependencies | [Cache and idempotency](application_components/reliability/cache-idempotency.md), [circuit breakers](application_components/reliability/circuit-breaker.md), [rate limits](application_components/reliability/rate-limits.md), [leases](application_components/reliability/leases.md) |
 | See what a service does in production | [Observability](application_components/observability.md), [metrics](application_components/metrics.md), [execution signals](core/signals.md) |
 | Move a bounded context to its own service | [Remote bounded contexts](entrypoints/remote-contexts.md), [deploy a service](entrypoints/deployment.md) |
-| Test real flows: data from zero, a clean real database, what every component did, regression from tests, a browser, QA, an AI agent or a system of services from outside | [Test environment](application_components/test-environment.md) |
+| Test the real application: prepare data, patch a dependency for one test, read what ran — from pytest, a browser suite or on staging | [Test environment](application_components/test-environment.md) |
 | Deploy, probe and verify a service | [Deploy a service](entrypoints/deployment.md), [readiness](entrypoints/readiness.md), [verify a composed service](application_components/operate.md) |
 | Generate a typed client from the deployed surface | [Public catalogs and generated clients](entrypoints/contracts.md) |
 | Change the framework or its documentation | [Maintain the documentation](core/documentation.md) |
@@ -229,7 +229,8 @@ implementations selected at composition time.
 | [Load use cases at runtime](application_components/runtime-use-cases.md) | How are use cases stored as source and swapped in as a new generation? |
 | [Bounded-context registry](application_components/registry.md) | How does a composition root collect and discover its contexts? |
 | [Verify a composed service](application_components/operate.md) | How is a composition proven before release? |
-| [Test environment](application_components/test-environment.md) | How is a real flow tested from zero, and how does a test, a browser, QA, an agent or a test outside N services see what every component did — never in production? |
+| [Test environment](application_components/test-environment.md) | How does a test drive the real application, in this process, across replicas, or from TypeScript? |
+| [Flow records](application_components/flow-records.md) | How are named seeds, the record of a flow and systems of services used in a test? |
 | [Architecture map](application_components/architecture-map.md) | How is each context built, how do the contexts meet, and how many patterns answer each design question? |
 
 ### Entrypoints

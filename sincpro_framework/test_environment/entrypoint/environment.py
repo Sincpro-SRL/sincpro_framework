@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from sincpro_framework.context import carrying
+from sincpro_framework.test_environment.adapters.evidence_files import write_evidence
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.configuration import (
     TestEnvironmentConfiguration,
@@ -185,13 +186,13 @@ class TestEnvironment:
         except BaseException as error:
             report = self.finish_test_run()
             if evidence_folder is not None:
-                report.write_to(evidence_folder)
+                write_evidence(report, evidence_folder)
             error.add_note(report.summary())
             raise
         report = self.finish_test_run()
         if not report.is_successful:
             if evidence_folder is not None:
-                report.write_to(evidence_folder)
+                write_evidence(report, evidence_folder)
             raise exceptions.TestRunFailed(report.summary())
 
     def verify_business_rules(self) -> list[BusinessRuleViolation]:

@@ -7,7 +7,7 @@ contract — one module, and its types beside it.
 Context: a TypeScript test imports the module and is checked against its `.d.ts`; a JavaScript one imports the
 same module and runs it as it is. So there is one runtime and nothing to compile, and it needs no
 package: `fetch` is in Node, in Playwright and in a browser. What is the same for every
-application is `client_runtime.js` and `client_runtime.d.ts`. Methods are named as the language
+application is `javascript_runtime.js` and `javascript_runtime.d.ts`. Methods are named as the language
 names them (`chargePayment`); the fields of a DTO keep the names they travel with.
 """
 
@@ -19,7 +19,9 @@ from typing import Any
 
 from sincpro_framework.common.naming import pascal
 from sincpro_framework.service_client.names import Claimed, class_name
-from sincpro_framework.test_environment.services.python_client import operations_by_place
+from sincpro_framework.test_environment.adapters.generated_clients.python_client import (
+    operations_by_place,
+)
 
 IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*")
 PRIMITIVES = {
@@ -28,7 +30,7 @@ PRIMITIVES = {
     "number": "number",
     "boolean": "boolean",
 }
-RUNTIME = "sincpro_framework.test_environment.services"
+RUNTIME = "sincpro_framework.test_environment.adapters.generated_clients"
 NAMED_BY_THE_RUNTIME = re.compile(r"export (?:declare )?(?:class|const|type|interface) (\w+)")
 
 
@@ -172,7 +174,7 @@ def _runtime_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) 
     service = pascal(contract["service"])
     lines = [
         *_header(contract),
-        files(RUNTIME).joinpath("client_runtime.js").read_text("utf-8"),
+        files(RUNTIME).joinpath("javascript_runtime.js").read_text("utf-8"),
     ]
     for one in declared["datasets"]:
         lines += [
@@ -243,7 +245,7 @@ def _types_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) ->
     """
     declared = contract["test_environment"]
     service = pascal(contract["service"])
-    runtime = files(RUNTIME).joinpath("client_runtime.d.ts").read_text("utf-8")
+    runtime = files(RUNTIME).joinpath("javascript_runtime.d.ts").read_text("utf-8")
     datasets = {one["name"] for one in declared["datasets"]}
     types = TypeScriptTypes(contract, {*NAMED_BY_THE_RUNTIME.findall(runtime), *datasets})
     for (group, member), operation in operations.items():

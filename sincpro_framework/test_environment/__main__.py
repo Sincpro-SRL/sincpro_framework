@@ -1,16 +1,14 @@
-"""`python -m sincpro_framework.test_environment`: the clients of a test environment, and the guide.
+"""`python -m sincpro_framework.test_environment`: what a test environment publishes, and its clients.
 
 generate-client payments.entrypoints.test_environment:server --language typescript --output e2e/clients
 generate-client … --check       fails when what is written is not what the application publishes
 describe payments.entrypoints.test_environment:server      what a test sees, and what no client can call
-guide                           how to test one service, several, or a web
 """
 
 import argparse
 import contextlib
 import importlib
 import sys
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -48,15 +46,7 @@ def main(arguments: list[str] | None = None) -> int:
     generate.add_argument(
         "--check", action="store_true", help="write nothing: fail when it is outdated"
     )
-    commands.add_parser("guide", help="print how to test one service, several, or a web")
     given = parser.parse_args(arguments)
-    if given.command == "guide":
-        print(
-            files("sincpro_framework.test_environment")
-            .joinpath("guide.md")
-            .read_text("utf-8")
-        )
-        return 0
     module, _, name = given.server.partition(":")
     if not module or not name:
         parser.error(f"{given.server!r} names nothing: write it module:name")

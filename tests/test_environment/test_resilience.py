@@ -25,18 +25,19 @@ from sincpro_framework.test_environment import (
     TestEnvironmentServer,
     TestRunNotOpen,
 )
-from sincpro_framework.test_environment.domain.python_expression import (
-    evaluate,
-    parse_expression,
+from sincpro_framework.test_environment.adapters.generated_clients.javascript_client import (
+    javascript_client,
 )
+from sincpro_framework.test_environment.adapters.generated_clients.python_client import (
+    python_client,
+)
+from sincpro_framework.test_environment.domain.python_expression import ParsedExpression
 from sincpro_framework.test_environment.domain.reports import TestRun
 from sincpro_framework.test_environment.entrypoint.remote import (
     RemoteEnvironmentNotAnswering,
     RemoteTestEnvironment,
 )
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
-from sincpro_framework.test_environment.services.javascript_client import javascript_client
-from sincpro_framework.test_environment.services.python_client import python_client
 
 from .payments_application import CommandChargePayment, CommandCreatePayment, Payment
 
@@ -201,7 +202,7 @@ def test_an_execution_that_was_not_kept_is_a_problem_of_the_test(
 )
 def test_an_expression_makes_no_endless_number(source):
     with pytest.raises(InvalidMonkeyPatch, match="digits at most"):
-        evaluate(parse_expression(source), {}, {})
+        ParsedExpression.parse(source).evaluate({}, {})
 
 
 @pytest.mark.parametrize(
@@ -214,12 +215,12 @@ def test_an_expression_makes_no_endless_number(source):
     ],
 )
 def test_an_expression_computes_as_python_does(source, expected):
-    assert evaluate(parse_expression(source), {}, {}) == expected
+    assert ParsedExpression.parse(source).evaluate({}, {}) == expected
 
 
 def test_a_slice_is_refused_when_the_patch_is_applied():
     with pytest.raises(InvalidMonkeyPatch, match="Slice"):
-        parse_expression('lambda: "text"[0:1]')
+        ParsedExpression.parse('lambda: "text"[0:1]')
 
 
 def test_a_function_that_cannot_be_called_as_the_method_is_refused(environment, application):

@@ -22,6 +22,11 @@ from uuid import uuid4
 from pydantic import TypeAdapter, ValidationError
 
 from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.test_environment.adapters.introspection import (
+    DependencyDescription,
+    DependencyIntrospection,
+    MethodDescription,
+)
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.configuration import (
     TestEnvironmentConfiguration,
@@ -39,16 +44,8 @@ from sincpro_framework.test_environment.domain.monkey_patches import (
     ReturnResponse,
     SequentialBehaviors,
 )
-from sincpro_framework.test_environment.domain.python_expression import (
-    evaluate,
-    parse_expression,
-)
+from sincpro_framework.test_environment.domain.python_expression import ParsedExpression
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
-from sincpro_framework.test_environment.services.introspection import (
-    DependencyDescription,
-    DependencyIntrospection,
-    MethodDescription,
-)
 from sincpro_framework.testing.domain.json_values import json_values
 
 RESPONSE = TypeAdapter(Any)
@@ -191,11 +188,11 @@ class PatchedCall:
             case LogCall(level=level):
                 return self._logged(level.value, function, args, kwargs)
             case PythonExpression(source=source):
-                parsed = parse_expression(source)
+                parsed = ParsedExpression.parse(source)
                 taken = inspect.signature(function).bind(*args, **kwargs)
                 taken.apply_defaults()
                 by_position = zip(parsed.parameters, taken.arguments.values(), strict=False)
-                return evaluate(parsed, dict(by_position), given)
+                return parsed.evaluate(dict(by_position), given)
             case PythonFunction(source=source):
                 self.patching.refuse_whole_functions()
                 taken = inspect.signature(function).bind(*args, **kwargs)
@@ -368,7 +365,7 @@ class MonkeyPatching:
                 self.error(method.reference, str(name), message)
                 return replace(behavior, error=str(name))
             case PythonExpression(source=source):
-                self._check_parameters(method, parse_expression(source).parameters)
+                self._check_parameters(method, ParsedExpression.parse(source).parameters)
             case PythonFunction(source=source):
                 self.refuse_whole_functions()
                 taken = inspect.signature(_function_of(source, {}))

@@ -15,6 +15,7 @@ from uuid import uuid4
 from sqlalchemy import text
 
 from sincpro_framework.context import ContextKey, StoreSection
+from sincpro_framework.test_environment.adapters.introspection import DependencyIntrospection
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.configuration import (
     TestEnvironmentConfiguration,
@@ -33,7 +34,6 @@ from sincpro_framework.test_environment.domain.reports import (
 )
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
 from sincpro_framework.test_environment.services.execution_recording import ExecutionRecording
-from sincpro_framework.test_environment.services.introspection import DependencyIntrospection
 from sincpro_framework.test_environment.services.monkey_patching import MonkeyPatching
 from sincpro_framework.testing import Isolation, TestDatabase, TestStore
 from sincpro_framework.testing.adapters.stored_events import events_under

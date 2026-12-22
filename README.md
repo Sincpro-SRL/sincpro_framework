@@ -954,37 +954,26 @@ def execute(self, dto):
 
 ### Testing Real Flows — One Service, Several, or a Web
 
-`sincpro_framework.test_environment` drives a test by Plan, Do, Check, Act: typed datasets, monkey
-patches for one test alone, executions by bounded context, and clients for Python, TypeScript and
-JavaScript — [guide](sincpro_framework/test_environment/guide.md), or `python -m
-sincpro_framework.test_environment guide`.
-
-Before it, `sincpro_framework.testing` runs a flow on the real database, from empty, and tells the test what every
-use case did — who acted, what it called, what it stored:
+`sincpro_framework.test_environment` drives a test by Plan, Do, Check, Act on the real application:
 
 ```python
-@pytest.mark.seed("an_order_waiting")
-def test_an_approved_order_is_charged(testing):
-    shop(CommandApproveOrder(order_id=testing.created["order_id"]))
-    assert testing.flow.only(CommandApproveOrder).calls == [
-        FlowCall("payment_gateway", "charge", {"amount": 100})
-    ]
-
-
-def test_registering_opens_an_account(system):              # each service in its own process
-    system.http("members").post("/members", json={"name": "Ana"}).raise_for_status()
-    assert system.flow().outline == ["members.CommandRegister", "  billing.CommandOpenAccount"]
+def test_a_payment_the_bank_does_not_answer_stays_pending(environment):
+    payment = environment.data.populate(PendingPaymentDataset(amount=150))            # Plan
+    gateway = environment.get_dependency(PaymentGateway)
+    environment.proxy.apply_monkey_patch(
+        MonkeyPatch(method=gateway.charge_payment, behavior=RaiseError(ErrorKind.TIMEOUT))
+    )
+    with pytest.raises(TimeoutError):                                                 # Do
+        payments(CommandChargePayment(payment_id=payment.payment_id))
+    executions = environment.proxy.executions.payments                                # Check
+    assert executions.count_executions(CommandChargePayment) == 1
+    # Act: the patch removed, the rules verified, the data cleaned — by the fixture
 ```
 
-The same system runs a browser suite, in any language, with one command: `python -m
-sincpro_framework.testing run tests.system:processes -- npx playwright test`. The guide comes with the
-package, with every file to write, for a person or an AI agent:
-
-```bash
-python -m sincpro_framework.testing guide
-```
-
-Specification: [Test environment](docs/application_components/test-environment.md).
+The patch reaches that test alone, in every replica and worker. A client for Python, TypeScript or
+JavaScript is generated from the application. Specification:
+[Test environment](docs/application_components/test-environment.md); named seeds, the record of a flow
+and systems of services: [Flow records](docs/application_components/flow-records.md).
 
 ### Swapping a Dependency in a Test
 

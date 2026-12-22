@@ -11,13 +11,13 @@ from collections.abc import Callable
 from typing import Any
 
 from sincpro_framework.common.naming import snake
+from sincpro_framework.test_environment.adapters.introspection import first_paragraph
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.datasets import Dataset
 from sincpro_framework.test_environment.domain.operations import TestEnvironmentOperations
 from sincpro_framework.test_environment.services.environment_operations import (
     EnvironmentOperations,
 )
-from sincpro_framework.test_environment.services.introspection import first_paragraph
 from sincpro_framework.testing.services.publication import TestingContext
 
 DATASETS = "datasets"

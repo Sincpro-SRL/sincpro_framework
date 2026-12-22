@@ -84,6 +84,13 @@ it.
 | [AsyncAPI](https://www.asyncapi.com/docs/reference/specification/latest) | The AsyncAPI 3.0 document `QueueGateway.asyncapi()` answers for its subscriptions. |
 | PostgreSQL, [locking clause `FOR UPDATE ... SKIP LOCKED`](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE) | Replicas running redelivery never claim the same stored event. |
 
+### Testing
+
+| Source | Where it shows in Sincpro |
+|---|---|
+| ASQ, [Plan-Do-Check-Act cycle](https://asq.org/quality-resources/pdca-cycle) | The cycle of each test run ([test environment](../application_components/test-environment.md)). |
+| Martin Fowler, [Test Double](https://martinfowler.com/bliki/TestDouble.html) | `MonkeyPatch`: one method of one dependency, for one test ([test environment](../application_components/test-environment.md)). |
+
 ### Wires and contracts
 
 | Source | Where it shows in Sincpro |

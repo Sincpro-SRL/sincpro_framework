@@ -24,6 +24,8 @@ from typing import Any
 
 import pytest
 
+from sincpro_framework.test_environment.adapters.evidence_files import write_evidence
+
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
@@ -63,7 +65,7 @@ def environment(
                 ready_test_environment.create_report().summary(),
             )
             if folder:
-                ready_test_environment.create_report().write_to(Path(folder))
+                write_evidence(ready_test_environment.create_report(), Path(folder))
 
 
 @pytest.hookimpl(hookwrapper=True)

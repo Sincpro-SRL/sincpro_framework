@@ -1,8 +1,8 @@
-"""`evaluate`: a lambda a client sent, read node by node and never handed to Python to execute.
+"""`ParsedExpression`: a lambda a client sent, read node by node and never handed to Python to execute.
 
-    parsed = parse_expression('lambda request: {"approved": request.amount < 100}')
+    parsed = ParsedExpression.parse('lambda request: {"approved": request.amount < 100}')
     parsed.parameters                      ->  ["request"]
-    evaluate(parsed, {"request": …}, {})   ->  {"approved": True}
+    parsed.evaluate({"request": …}, {})   ->  {"approved": True}
 
 Context: Python has no safe way to execute code it does not trust; what `eval` is denied by name is
 reached through an attribute. So nothing is executed: each node this module knows is computed here,
@@ -99,12 +99,6 @@ GIVEN_FUNCTIONS = ("raise_error", "write_log", "call_original")
 NUMBERS = (int, float, Decimal)
 
 
-@dataclass(frozen=True)
-class ParsedExpression:
-    parameters: list[str]
-    body: ast.expr
-
-
 def _refused(node: ast.AST) -> exceptions.InvalidMonkeyPatch:
     return exceptions.InvalidMonkeyPatch(
         f"a Python expression does not take {type(node).__name__}: it reads its arguments, "
@@ -170,37 +164,6 @@ def _check(node: ast.AST, names: set[str]) -> None:
             raise _refused(node)
 
 
-def parse_expression(source: str) -> ParsedExpression:
-    """The lambda `source` writes, every node of it known; refused, saying which is not."""
-    if len(source) > MAXIMUM_LENGTH:
-        raise exceptions.InvalidMonkeyPatch(
-            f"the expression is longer than {MAXIMUM_LENGTH} characters"
-        )
-    try:
-        written = ast.parse(source.strip(), mode="eval").body
-    except (SyntaxError, ValueError, RecursionError) as error:
-        raise exceptions.InvalidMonkeyPatch(
-            f"the expression is not Python: {error}. To raise, call raise_error(…): Python has no "
-            "raise inside a lambda"
-        ) from error
-    if not isinstance(written, ast.Lambda):
-        raise exceptions.InvalidMonkeyPatch(
-            "write the expression as a lambda: lambda request: …"
-        )
-    taken = written.args
-    if (
-        taken.vararg
-        or taken.kwarg
-        or taken.defaults
-        or taken.kw_defaults
-        or taken.posonlyargs
-    ):
-        raise exceptions.InvalidMonkeyPatch("a lambda names each parameter, with no default")
-    parameters = [one.arg for one in taken.args]
-    _check(written.body, set(parameters))
-    return ParsedExpression(parameters, written.body)
-
-
 def _field(value: Any, name: str) -> Any:
     """The field `name` of a DTO, a dataclass or a mapping; anything else has none."""
     if isinstance(value, Mapping) and name in value:
@@ -214,74 +177,116 @@ def _field(value: Any, name: str) -> Any:
     raise exceptions.InvalidMonkeyPatch(f"{type(value).__name__} has no field {name!r}")
 
 
-def evaluate(
-    parsed: ParsedExpression,
-    arguments: Mapping[str, Any],
-    functions: Mapping[str, Callable[..., Any]],
-) -> Any:
-    """What the lambda answers for `arguments`; `functions` are those the patch gives it."""
-    callable_functions = {**PLAIN_FUNCTIONS, **functions}
+@dataclass(frozen=True)
+class ParsedExpression:
+    """A lambda every node of which is known, and what it computes."""
 
-    def computed(node: ast.expr) -> Any:
-        match node:
-            case ast.Constant():
-                return node.value
-            case ast.Name():
-                return arguments[node.id]
-            case ast.Attribute():
-                return _field(computed(node.value), node.attr)
-            case ast.Subscript():
-                index = node.slice
-                if isinstance(index, ast.Slice):
-                    raise _refused(index)
-                held = computed(node.value)
-                if not isinstance(held, (Mapping, list, tuple, str)):
-                    raise _refused(node)
-                return held[computed(index)]
-            case ast.Call(func=ast.Name() as called):
-                return callable_functions[called.id](*[computed(one) for one in node.args])
-            case ast.Dict():
-                return {
-                    computed(key): computed(value)
-                    for key, value in zip(node.keys, node.values, strict=True)
-                    if key is not None
-                }
-            case ast.List():
-                return [computed(one) for one in node.elts]
-            case ast.Tuple():
-                return tuple(computed(one) for one in node.elts)
-            case ast.BoolOp():
-                stops_at = isinstance(node.op, ast.Or)
-                answered: Any = None
-                for one in node.values:
-                    answered = computed(one)
-                    if bool(answered) is stops_at:
-                        break
-                return answered
-            case ast.UnaryOp():
-                return OPERATIONS[type(node.op)](computed(node.operand))
-            case ast.BinOp():
-                left, right = computed(node.left), computed(node.right)
-                only_numbers = isinstance(left, NUMBERS) and isinstance(right, NUMBERS)
-                if isinstance(node.op, (ast.Mult, ast.Mod)) and not only_numbers:
-                    raise exceptions.InvalidMonkeyPatch(
-                        "only numbers are multiplied or divided"
+    parameters: list[str]
+    body: ast.expr
+
+    @classmethod
+    def parse(cls, source: str) -> "ParsedExpression":
+        """The lambda `source` writes, every node of it known; refused, saying which is not."""
+        if len(source) > MAXIMUM_LENGTH:
+            raise exceptions.InvalidMonkeyPatch(
+                f"the expression is longer than {MAXIMUM_LENGTH} characters"
+            )
+        try:
+            written = ast.parse(source.strip(), mode="eval").body
+        except (SyntaxError, ValueError, RecursionError) as error:
+            raise exceptions.InvalidMonkeyPatch(
+                f"the expression is not Python: {error}. To raise, call raise_error(…): Python has no "
+                "raise inside a lambda"
+            ) from error
+        if not isinstance(written, ast.Lambda):
+            raise exceptions.InvalidMonkeyPatch(
+                "write the expression as a lambda: lambda request: …"
+            )
+        taken = written.args
+        if (
+            taken.vararg
+            or taken.kwarg
+            or taken.defaults
+            or taken.kw_defaults
+            or taken.posonlyargs
+        ):
+            raise exceptions.InvalidMonkeyPatch(
+                "a lambda names each parameter, with no default"
+            )
+        parameters = [one.arg for one in taken.args]
+        _check(written.body, set(parameters))
+        return cls(parameters, written.body)
+
+    def evaluate(
+        self,
+        arguments: Mapping[str, Any],
+        functions: Mapping[str, Callable[..., Any]],
+    ) -> Any:
+        """What the lambda answers for `arguments`; `functions` are those the patch gives it."""
+        callable_functions = {**PLAIN_FUNCTIONS, **functions}
+
+        def computed(node: ast.expr) -> Any:
+            match node:
+                case ast.Constant():
+                    return node.value
+                case ast.Name():
+                    return arguments[node.id]
+                case ast.Attribute():
+                    return _field(computed(node.value), node.attr)
+                case ast.Subscript():
+                    index = node.slice
+                    if isinstance(index, ast.Slice):
+                        raise _refused(index)
+                    held = computed(node.value)
+                    if not isinstance(held, (Mapping, list, tuple, str)):
+                        raise _refused(node)
+                    return held[computed(index)]
+                case ast.Call(func=ast.Name() as called):
+                    return callable_functions[called.id](
+                        *[computed(one) for one in node.args]
                     )
-                return OPERATIONS[type(node.op)](left, right)
-            case ast.Compare():
-                left = computed(node.left)
-                for operation, compared in zip(node.ops, node.comparators, strict=True):
-                    right = computed(compared)
-                    if not OPERATIONS[type(operation)](left, right):
-                        return False
-                    left = right
-                return True
-            case ast.IfExp():
-                return computed(node.body if computed(node.test) else node.orelse)
-            case ast.JoinedStr():
-                return "".join(str(computed(one)) for one in node.values)
-            case ast.FormattedValue():
-                return CONVERSIONS[node.conversion](computed(node.value))
-        raise _refused(node)
+                case ast.Dict():
+                    return {
+                        computed(key): computed(value)
+                        for key, value in zip(node.keys, node.values, strict=True)
+                        if key is not None
+                    }
+                case ast.List():
+                    return [computed(one) for one in node.elts]
+                case ast.Tuple():
+                    return tuple(computed(one) for one in node.elts)
+                case ast.BoolOp():
+                    stops_at = isinstance(node.op, ast.Or)
+                    answered: Any = None
+                    for one in node.values:
+                        answered = computed(one)
+                        if bool(answered) is stops_at:
+                            break
+                    return answered
+                case ast.UnaryOp():
+                    return OPERATIONS[type(node.op)](computed(node.operand))
+                case ast.BinOp():
+                    left, right = computed(node.left), computed(node.right)
+                    only_numbers = isinstance(left, NUMBERS) and isinstance(right, NUMBERS)
+                    if isinstance(node.op, (ast.Mult, ast.Mod)) and not only_numbers:
+                        raise exceptions.InvalidMonkeyPatch(
+                            "only numbers are multiplied or divided"
+                        )
+                    return OPERATIONS[type(node.op)](left, right)
+                case ast.Compare():
+                    left = computed(node.left)
+                    for operation, compared in zip(node.ops, node.comparators, strict=True):
+                        right = computed(compared)
+                        if not OPERATIONS[type(operation)](left, right):
+                            return False
+                        left = right
+                    return True
+                case ast.IfExp():
+                    return computed(node.body if computed(node.test) else node.orelse)
+                case ast.JoinedStr():
+                    return "".join(str(computed(one)) for one in node.values)
+                case ast.FormattedValue():
+                    return CONVERSIONS[node.conversion](computed(node.value))
+            raise _refused(node)
 
-    return computed(parsed.body)
+        return computed(self.body)

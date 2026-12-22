@@ -12,9 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from sincpro_framework.common.naming import snake
+from sincpro_framework.test_environment.adapters.generated_clients.javascript_client import (
+    javascript_client,
+)
+from sincpro_framework.test_environment.adapters.generated_clients.python_client import (
+    python_client,
+)
 from sincpro_framework.test_environment.entrypoint.server import TestEnvironmentServer
-from sincpro_framework.test_environment.services.javascript_client import javascript_client
-from sincpro_framework.test_environment.services.python_client import python_client
 
 
 class ClientLanguage(StrEnum):

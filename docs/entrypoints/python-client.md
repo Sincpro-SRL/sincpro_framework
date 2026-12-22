@@ -45,7 +45,7 @@ underscore (`from` is `from_`) and travels by its own name.
 
 An operation the contract gives a place of its own is a method of that group, and takes its arguments
 by name instead of its Command: `payments.seeds.a_payment_waiting(member_name="Juan")`. The contract of
-a [testing proxy](../application_components/test-environment.md#a-test-in-another-process-testingproxy)
+a [testing proxy](../application_components/flow-records.md#a-test-in-another-process-testingproxy)
 places every operation.
 
 `BillingClient.contract_version` is the version of the contract the client was written from.
@@ -85,7 +85,8 @@ flow = RemoteTestEnvironment(MEMBERS_TESTING_URL).flow("registering-ana")
 assert flow.denied == []
 ```
 
-See [Test environment](../application_components/test-environment.md).
+See [Flow records](../application_components/flow-records.md) and the client of a
+[test environment](../application_components/test-environment.md#tests-in-another-process-or-language).
 
 ## What it does not do
 

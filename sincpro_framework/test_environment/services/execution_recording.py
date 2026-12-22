@@ -11,6 +11,7 @@ from typing import Any
 
 from sincpro_framework.context import use_context
 from sincpro_framework.sincpro_logger import logger
+from sincpro_framework.test_environment.adapters.introspection import DependencyIntrospection
 from sincpro_framework.test_environment.domain.executions import (
     DependencyCall,
     Execution,
@@ -21,7 +22,6 @@ from sincpro_framework.test_environment.domain.executions import (
     SqlStatement,
 )
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
-from sincpro_framework.test_environment.services.introspection import DependencyIntrospection
 from sincpro_framework.testing.domain.flows import FlowCall, FlowStep, StepOutcome
 from sincpro_framework.testing.domain.json_values import json_values
 from sincpro_framework.testing.services.recording import FlowRecorder

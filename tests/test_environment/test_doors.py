@@ -119,7 +119,6 @@ def test_the_command_line_describes_writes_and_checks_a_client(tmp_path, monkeyp
     assert main(["generate-client", server, *given, "--check"]) == 1
     assert main(["generate-client", server, *given]) == 0
     assert main(["generate-client", server, *given, "--check"]) == 0
-    assert main(["guide"]) == 0
 
 
 class Store:
