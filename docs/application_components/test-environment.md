@@ -7,7 +7,24 @@ use case touches — the database, the stores of the context, a broker — can b
 from the test. The same environment serves a pytest test, a server a browser test drives, a QA
 environment, an AI agent, and a test that drives a system of several services from outside.
 
-To write tests, start with the guide that comes with the package: `python -m
+> **New tests use `sincpro_framework.test_environment`**: Plan, Do, Check, Act, with typed
+> datasets, executions by bounded context, monkey patches that reach one test alone, staging that
+> keeps its data, and clients for Python, TypeScript and JavaScript. Its guide is
+> [guide.md](../../sincpro_framework/test_environment/guide.md), or `python -m
+> sincpro_framework.test_environment guide`. What this page describes — `Seeds`, `TestExposure`,
+> `flow`, `TestingProxy` — goes on working and is deprecated; `TestDatabase`, `TestSystem` and
+> `BrokerListener` serve both.
+
+| Before | Now |
+|---|---|
+| `Seeds`, `testing.seed("a_payment")` | `Dataset`, `environment.data.populate(PaymentDataset())` |
+| `testing.flow`, `recording()`, `flow.only(...)` | `environment.proxy.executions.<bounded_context>` |
+| `testing.simulate(...)`, `Simulation` | `environment.proxy.apply_monkey_patch(MonkeyPatch(...))` |
+| `TestExposure.watch`, `.records`, `.probe` | `environment.proxy.dependencies`, `additional_dependencies` |
+| `invariants` | `business_rules` |
+| `TestingProxy`, `RemoteTestEnvironment` | `TestEnvironmentServer` and the generated client |
+
+To write tests with the deprecated names, start with the guide that comes with the package: `python -m
 sincpro_framework.testing guide` ([guide.md](../../sincpro_framework/testing/guide.md)) has the files
 of one service, of several, and of a web with its services. This page is the specification.
 

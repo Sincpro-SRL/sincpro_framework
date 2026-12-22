@@ -167,13 +167,18 @@ class WatchedDependency:
 
         @functools.wraps(function, updated=())
         def called(*args: Any, **kwargs: Any) -> Any:
+            recorders = [
+                one for one in list(self._recorders) if one.is_recording_this_execution()
+            ]
+            simulation = self._simulations.next_of(method)
+            if not recorders and simulation is None:
+                return self._itself(function(*args, **kwargs))
             arguments = self._arguments(function, args, kwargs)
             calls = [
                 call
-                for recorder in list(self._recorders)
+                for recorder in recorders
                 if (call := recorder.called(self._name, method, arguments)) is not None
             ]
-            simulation = self._simulations.next_of(method)
             running = function
             if simulation is not None:
                 running = simulation.standing_for(function)

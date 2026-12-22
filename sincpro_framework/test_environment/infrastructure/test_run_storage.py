@@ -1,0 +1,225 @@
+"""`TestRunStorage`: everything a test run keeps — its executions, its patches, what is paused — in
+one `KeyValueStore`, each entry gone on its own when the run lasted too long.
+
+Context: production has none of this. Nothing here is imported by the framework, only by a testing
+entrypoint, and an execution that belongs to no test run is neither recorded nor patched. In one
+process the store is its memory; with several replicas or workers it is the Redis they share, so a
+patch applied through one of them holds in all.
+"""
+
+import json
+import threading
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from datetime import timedelta
+
+from pydantic import TypeAdapter
+
+from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore
+from sincpro_framework.test_environment.domain import exceptions
+from sincpro_framework.test_environment.domain.executions import Execution
+from sincpro_framework.test_environment.domain.monkey_patches import (
+    MethodReference,
+    PlacedMonkeyPatch,
+)
+from sincpro_framework.test_environment.domain.reports import TestRun
+
+PREFIX = "sincpro:test_environment"
+TURN_LASTS = timedelta(minutes=2)
+PLACED = TypeAdapter(PlacedMonkeyPatch)
+
+
+class TestRunStorage:
+    """What every test run of one environment keeps."""
+
+    __test__ = False
+
+    def __init__(
+        self,
+        store: KeyValueStore | None,
+        name: str,
+        duration: timedelta,
+        maximum_executions: int,
+    ) -> None:
+        self.store = store or InMemoryKeyValue()
+        self.prefix = f"{PREFIX}:{name}"
+        self.duration = duration
+        self.maximum_executions = maximum_executions
+        self._lock = threading.Lock()
+        self._counted: set[str] = set()
+
+    def _key(self, test_run_id: str, name: str) -> str:
+        return f"{self.prefix}:{test_run_id}:{name}"
+
+    def _write(self, test_run_id: str, name: str, value: bytes) -> None:
+        self.store.set(self._key(test_run_id, name), value, self.duration)
+
+    def _values(self, test_run_id: str, name: str) -> list[bytes]:
+        keys = self.store.keys(self._key(test_run_id, name))
+        return [one for one in self.store.get_many(sorted(keys)) if one is not None]
+
+    @contextmanager
+    def surviving(self) -> Generator[None]:
+        """What the runs keep outlives the block: the application's stores are emptied in it, and
+        this one may be among them."""
+        keys = self.store.keys(PREFIX)
+        held = dict(zip(keys, self.store.get_many(keys), strict=True))
+        try:
+            yield
+        finally:
+            for key, value in held.items():
+                if value is not None:
+                    self.store.set(key, value, self.duration)
+
+    @contextmanager
+    def in_turn(self, name: str) -> Generator[None]:
+        """One process at a time inside the block: replicas that start together would build the
+        same schema at once. A process that died in it gives its turn up after `TURN_LASTS`.
+        """
+        key = f"{self.prefix}:turn:{name}"
+        deadline = time.monotonic() + TURN_LASTS.total_seconds()
+        while not self.store.add(key, b"1", TURN_LASTS):
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"another process has not finished {name} in {TURN_LASTS}")
+            time.sleep(0.05)
+        try:
+            yield
+        finally:
+            self.store.delete(key)
+
+    # The test run
+
+    def open(self, test_run: TestRun, is_exclusive: bool) -> None:
+        """Begin a run; refused while another is open, when it is exclusive."""
+        encoded = test_run.model_dump_json().encode()
+        if is_exclusive:
+            key = f"{self.prefix}:exclusive"
+            if not self.store.add(key, encoded, self.duration):
+                other = TestRun.model_validate_json(self.store.get(key) or encoded)
+                raise exceptions.EnvironmentInUse(
+                    f"{other.holder or other.test_run_id} is testing on this environment, which "
+                    "is emptied before each test: one test at a time. End that one, or declare "
+                    "DataPolicy.PRESERVE_EXISTING_DATA to run several"
+                )
+        self._write(test_run.test_run_id, "run", encoded)
+
+    def test_run(self, test_run_id: str) -> TestRun:
+        found = self.store.get(self._key(test_run_id, "run"))
+        if found is None:
+            raise exceptions.TestRunNotOpen(
+                f"no test run {test_run_id!r} is open: it never began, it ended, or it lasted more "
+                f"than {self.duration}"
+            )
+        return TestRun.model_validate_json(found)
+
+    def is_open(self, test_run_id: str) -> bool:
+        return self.store.get(self._key(test_run_id, "run")) is not None
+
+    def has_room(self, test_run_id: str) -> bool:
+        """Whether this process still records executions of the run."""
+        with self._lock:
+            kept = sum(1 for one in self._counted if one.startswith(f"{test_run_id}:"))
+        return kept <= self.maximum_executions
+
+    def keep_known_violations(self, test_run_id: str, violations: list[str]) -> None:
+        self._write(test_run_id, "known_violations", json.dumps(violations).encode())
+
+    def known_violations(self, test_run_id: str) -> list[str]:
+        """The business rules already broken when the run began."""
+        return json.loads(self.store.get(self._key(test_run_id, "known_violations")) or b"[]")
+
+    def close(self, test_run_id: str) -> None:
+        """Forget everything of a run."""
+        exclusive = self.store.get(f"{self.prefix}:exclusive")
+        if exclusive and TestRun.model_validate_json(exclusive).test_run_id == test_run_id:
+            self.store.delete(f"{self.prefix}:exclusive")
+        for key in self.store.keys(f"{self.prefix}:{test_run_id}:"):
+            self.store.delete(key)
+        with self._lock:
+            self._counted = {one for one in self._counted if not one.startswith(test_run_id)}
+
+    def add_problem(self, test_run_id: str, problem: str) -> None:
+        number = self.store.increment(self._key(test_run_id, "problem_count"), self.duration)
+        self._write(test_run_id, f"problem:{number:06}", problem.encode())
+
+    def problems(self, test_run_id: str) -> list[str]:
+        return [one.decode() for one in self._values(test_run_id, "problem:")]
+
+    # Its executions
+
+    def save_execution(self, test_run_id: str, execution: Execution) -> None:
+        """Keep an execution as it stands; past the maximum, only that there were more."""
+        identity = f"{test_run_id}:{execution.execution_id}"
+        with self._lock:
+            is_new = identity not in self._counted
+            self._counted.add(identity)
+        if is_new:
+            count = self.store.increment(
+                self._key(test_run_id, "execution_count"), self.duration
+            )
+            if count == self.maximum_executions + 1:
+                self.add_problem(
+                    test_run_id,
+                    f"more than {self.maximum_executions} executions: the later ones are not kept",
+                )
+            if count > self.maximum_executions:
+                return
+        elif (
+            self.store.get(self._key(test_run_id, f"execution:{execution.execution_id}"))
+            is None
+        ):
+            return
+        self._write(
+            test_run_id,
+            f"execution:{execution.execution_id}",
+            execution.model_dump_json().encode(),
+        )
+
+    def executions(self, test_run_id: str) -> list[Execution]:
+        """Every execution of a run, in the order they started."""
+        found = [
+            Execution.model_validate_json(one)
+            for one in self._values(test_run_id, "execution:")
+        ]
+        return sorted(found, key=lambda one: (one.started_at, one.execution_id))
+
+    # Its patches
+
+    def place(self, test_run_id: str, patch: PlacedMonkeyPatch) -> None:
+        encoded = PLACED.dump_json(patch)
+        self._write(test_run_id, f"patch:{patch.reference}", encoded)
+        number = self.store.increment(self._key(test_run_id, "patch_count"), self.duration)
+        self._write(test_run_id, f"applied:{number:06}", encoded)
+
+    def placed(
+        self, test_run_id: str, reference: MethodReference
+    ) -> PlacedMonkeyPatch | None:
+        found = self.store.get(self._key(test_run_id, f"patch:{reference}"))
+        return PLACED.validate_json(found) if found is not None else None
+
+    def remove_patches(self, test_run_id: str) -> None:
+        for key in self.store.keys(self._key(test_run_id, "patch:")):
+            self.store.delete(key)
+
+    def applied(self, test_run_id: str) -> list[PlacedMonkeyPatch]:
+        """Every patch the run applied, those replaced or removed included."""
+        return [PLACED.validate_json(one) for one in self._values(test_run_id, "applied:")]
+
+    def count_patched_call(self, test_run_id: str, patch_id: str) -> int:
+        """One more call of a patch, counted across every process; answers which one it is."""
+        return self.store.increment(
+            self._key(test_run_id, f"calls:{patch_id}"), self.duration
+        )
+
+    def patched_calls(self, test_run_id: str, patch: PlacedMonkeyPatch) -> int:
+        counted = int(self.store.get(self._key(test_run_id, f"calls:{patch.patch_id}")) or 0)
+        return counted if patch.maximum_calls is None else min(counted, patch.maximum_calls)
+
+    # What is paused
+
+    def mark(self, test_run_id: str, name: str) -> None:
+        self._write(test_run_id, f"mark:{name}", b"1")
+
+    def is_marked(self, test_run_id: str, name: str) -> bool:
+        return self.store.get(self._key(test_run_id, f"mark:{name}")) is not None

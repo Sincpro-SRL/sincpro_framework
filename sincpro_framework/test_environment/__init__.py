@@ -1,0 +1,119 @@
+"""`sincpro_framework.test_environment`: the application under test, driven by Plan, Do, Check, Act.
+
+    TestEnvironment            the application in this process
+    TestEnvironmentServer      the same, for tests written in another process or language
+    RemoteTestEnvironment      what a generated Python client stands on
+    TestEnvironmentConfiguration, EnvironmentTarget, DataPolicy     declared once
+    Dataset                    the data a test starts from
+    MonkeyPatch and behaviors  what a dependency does instead of its own
+
+Context: nothing the framework runs in production imports this package, so production has none of it:
+no wrapper, no recording, no memory taken.
+"""
+
+from sincpro_framework.test_environment.domain.configuration import (
+    BusinessRule,
+    DataPolicy,
+    EnvironmentTarget,
+    TestEnvironmentConfiguration,
+)
+from sincpro_framework.test_environment.domain.datasets import Dataset
+from sincpro_framework.test_environment.domain.exceptions import (
+    EnvironmentInUse,
+    ExecutionNotFound,
+    ExistingDataIsPreserved,
+    InvalidConfiguration,
+    InvalidMonkeyPatch,
+    MonkeyPatchResponseMismatch,
+    PauseExpired,
+    TestRunFailed,
+    TestRunNotOpen,
+)
+from sincpro_framework.test_environment.domain.executions import (
+    DependencyCall,
+    Execution,
+    ExecutionContext,
+    ExecutionError,
+    ExecutionStatus,
+    LogEntry,
+    SqlStatement,
+)
+from sincpro_framework.test_environment.domain.monkey_patches import (
+    CallOriginal,
+    DelayResponse,
+    ErrorKind,
+    LogCall,
+    LogLevel,
+    MonkeyPatch,
+    PauseCall,
+    PythonExpression,
+    PythonFunction,
+    RaiseError,
+    ReturnResponse,
+    SequentialBehaviors,
+)
+from sincpro_framework.test_environment.domain.reports import (
+    AppliedMonkeyPatch,
+    BusinessRuleViolation,
+    ReadinessReport,
+    TestReport,
+    TestRun,
+)
+from sincpro_framework.test_environment.entrypoint.environment import (
+    TestDataManager,
+    TestEnvironment,
+)
+from sincpro_framework.test_environment.entrypoint.proxy import TestProxy
+from sincpro_framework.test_environment.entrypoint.remote import RemoteTestEnvironment
+from sincpro_framework.test_environment.entrypoint.server import TestEnvironmentServer
+from sincpro_framework.testing import Isolation, ServiceProcess, TestDatabase, TestSystem
+
+__all__ = [
+    "AppliedMonkeyPatch",
+    "BusinessRule",
+    "BusinessRuleViolation",
+    "CallOriginal",
+    "DataPolicy",
+    "Dataset",
+    "DelayResponse",
+    "DependencyCall",
+    "EnvironmentInUse",
+    "EnvironmentTarget",
+    "ErrorKind",
+    "Execution",
+    "ExecutionContext",
+    "ExecutionError",
+    "ExecutionNotFound",
+    "ExecutionStatus",
+    "ExistingDataIsPreserved",
+    "InvalidConfiguration",
+    "InvalidMonkeyPatch",
+    "Isolation",
+    "LogCall",
+    "LogEntry",
+    "LogLevel",
+    "MonkeyPatch",
+    "MonkeyPatchResponseMismatch",
+    "PauseCall",
+    "PauseExpired",
+    "PythonExpression",
+    "PythonFunction",
+    "RaiseError",
+    "ReadinessReport",
+    "RemoteTestEnvironment",
+    "ReturnResponse",
+    "SequentialBehaviors",
+    "ServiceProcess",
+    "SqlStatement",
+    "TestDataManager",
+    "TestDatabase",
+    "TestEnvironment",
+    "TestEnvironmentConfiguration",
+    "TestEnvironmentServer",
+    "TestProxy",
+    "TestReport",
+    "TestRun",
+    "TestRunFailed",
+    "TestRunNotOpen",
+    "TestSystem",
+]

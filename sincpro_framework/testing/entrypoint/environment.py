@@ -26,6 +26,7 @@ be known here. An invariant is a function of the project that answers what break
 case that leaves data no other use case could have left is found by whichever test ran it.
 """
 
+import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -75,6 +76,13 @@ class TestEnvironment:
         storage a test empties too, in memory or on this machine's disk: a bucket is refused.
         `exposures` are what each bounded context exposes to tests that drive the service from
         outside: its watched dependencies, its records, its stores, its probes."""
+        warnings.warn(
+            "sincpro_framework.testing.TestEnvironment is deprecated: use "
+            "sincpro_framework.test_environment.TestEnvironment (python -m "
+            "sincpro_framework.test_environment guide)",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         self.databases = list(databases)
         self.seeds = seeds or Seeds()
         self.invariants = list(invariants)

@@ -954,7 +954,12 @@ def execute(self, dto):
 
 ### Testing Real Flows — One Service, Several, or a Web
 
-`sincpro_framework.testing` runs a flow on the real database, from empty, and tells the test what every
+`sincpro_framework.test_environment` drives a test by Plan, Do, Check, Act: typed datasets, monkey
+patches for one test alone, executions by bounded context, and clients for Python, TypeScript and
+JavaScript — [guide](sincpro_framework/test_environment/guide.md), or `python -m
+sincpro_framework.test_environment guide`.
+
+Before it, `sincpro_framework.testing` runs a flow on the real database, from empty, and tells the test what every
 use case did — who acted, what it called, what it stored:
 
 ```python

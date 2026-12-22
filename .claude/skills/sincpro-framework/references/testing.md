@@ -15,6 +15,21 @@ result = billing(CommandIssueInvoice(customer_id="c-1", amount=100), ResponseIss
 IssueInvoice().execute(CommandIssueInvoice(...))
 ```
 
+## Prove a real flow: `sincpro_framework.test_environment`
+
+New tests of a real flow — in the process, in a browser, over several services, on staging — use the
+test environment: `python -m sincpro_framework.test_environment guide`.
+
+```python
+def test_a_payment_is_charged_once(environment):
+    payment = environment.data.populate(PendingPaymentDataset(amount=150))       # Plan
+    payments(CommandChargePayment(payment_id=payment.payment_id))                # Do
+    executions = environment.proxy.executions.payments                           # Check
+    assert executions.count_executions(CommandChargePayment) == 1
+```
+
+`Seeds`, `flow`, `TestExposure` and `TestingProxy`, further down, are its deprecated predecessors.
+
 ## Double an adapter for one test
 
 `override_dependencies` swaps a registered dependency on every handler of the bus for the length of

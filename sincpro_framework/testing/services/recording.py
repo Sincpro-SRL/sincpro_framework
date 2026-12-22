@@ -26,7 +26,7 @@ watch; SQLAlchemy is an extra, so it is imported only by `watch`.
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Generator, Mapping, MutableMapping
+from collections.abc import Callable, Generator, Mapping, MutableMapping
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -118,10 +118,19 @@ class _Attributing(Recorder):
 class FlowRecorder:
     """The flows of the process, kept by correlation — the last `keep` of them."""
 
-    def __init__(self, keep: int = 1000) -> None:
+    def __init__(
+        self,
+        keep: int = 1000,
+        records: Callable[[str], bool] | None = None,
+        changed: Callable[[FlowStep], None] | None = None,
+    ) -> None:
         """Nothing recorded yet. `keep` bounds what a long-running service holds: the oldest
-        correlation is forgotten when a newer one would make more."""
+        correlation is forgotten when a newer one would make more. `records` says which
+        correlations are recorded — every one when it is not given —, and `changed` is told of
+        each step when it starts, when it is over and when its end is announced."""
         self.keep = keep
+        self.records = records
+        self.changed = changed
         self._lock = threading.Lock()
         self._ended = threading.Condition(self._lock)
         self._ignored: set[str] = set()
@@ -136,6 +145,14 @@ class FlowRecorder:
     def step(self, execution_id: str) -> FlowStep | None:
         """The step of an execution — `None` when it was not recorded."""
         return self._steps.get(execution_id)
+
+    def is_recording_this_execution(self) -> bool:
+        """Whether a call made now, in this thread, would be written on a step."""
+        return self._recording and self.step(_running_execution_id()) is not None
+
+    def _tell(self, step: FlowStep) -> None:
+        if self.changed is not None:
+            self.changed(step)
 
     def called(
         self, dependency: str, method: str, arguments: dict[str, Any]
@@ -154,6 +171,10 @@ class FlowRecorder:
         """A use case began: its step, under its correlation — the caller read from the
         execution context, which the event does not carry."""
         if event.bus in self._ignored:
+            return
+        if self.records is not None and not self.records(
+            event.correlation_id or event.execution_id
+        ):
             return
         try:
             execution = use_context().execution
@@ -181,11 +202,17 @@ class FlowRecorder:
                 for one in forgotten:
                     self._steps.pop(one.execution_id, None)
                     self._left.pop(one.execution_id, None)
+        self._tell(step)
 
     def left(self, step: FlowStep) -> None:
         """The use case of `step` is over. How it ended is announced after: its answer by itself,
         a failure once, by the step it started in."""
         self._left[step.execution_id] = time.monotonic()
+        self._tell(step)
+
+    def is_over(self, step: FlowStep) -> bool:
+        """Whether the use case of `step` is over, its end announced or not."""
+        return step.finished_at is not None or step.execution_id in self._left
 
     def _callers(self, step: FlowStep) -> set[str]:
         """The executions `step` was called in, up to the first one of this process."""
@@ -219,6 +246,7 @@ class FlowRecorder:
                 if one.execution_id in callers or step.execution_id in self._callers(one):
                     one.finished_at = now
             self._ended.notify_all()
+        self._tell(step)
 
     def _completed(self, event: Any) -> None:
         """A use case answered."""
