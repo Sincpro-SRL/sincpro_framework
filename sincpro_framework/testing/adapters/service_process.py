@@ -33,7 +33,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 
 from sincpro_framework.testing.adapters.server_databases import ServerDatabases
@@ -216,14 +216,17 @@ class RunningProcess:
         """What it has written so far."""
         return self.log_path.read_text(encoding="utf-8", errors="replace")
 
-    def wait_until_it_listens(self) -> None:
+    def wait_until_it_listens(self, cancelled: Event) -> None:
         """Return once it listens on every port it was given — one given none, a worker, is taken
-        as started —; refused with the end of its log when it ends before, or does not in time.
+        as started —; refused with the end of its log when it ends before, or does not in time,
+        and as soon as the run is `cancelled`.
         """
         assert self._process is not None
         deadline = time.monotonic() + self.declared.starts_within.total_seconds()
         waiting = list(self._ports)
         while True:
+            if cancelled.is_set():
+                raise exceptions.ProgrammingError(f"{self.name} was starting: the run ended")
             waiting = [port for port in waiting if not _listens(port)]
             ended = self._process.poll()
             if ended is None and not waiting:
@@ -276,8 +279,9 @@ class RunningProcesses:
             process.stop()
         self._databases.close()
 
-    def start(self) -> None:
-        """Start them all, and return once all listen; when one does not, none is left."""
+    def start(self, cancelled: Event) -> None:
+        """Start them all, and return once all listen; when one does not, or the run is
+        `cancelled` meanwhile, none is left."""
         try:
             for process in self.processes.values():
                 if "{worker}" in process.declared.database:
@@ -285,7 +289,7 @@ class RunningProcesses:
             for process in self.processes.values():
                 process.start(self._known)
             for process in self.processes.values():
-                process.wait_until_it_listens()
+                process.wait_until_it_listens(cancelled)
         except BaseException:
             self.stop()
             raise

@@ -2,7 +2,10 @@
 
 import json
 import os
+import signal
+import subprocess
 import sys
+import time
 
 import pytest
 from sqlalchemy import create_engine, make_url, text
@@ -63,6 +66,45 @@ def test_a_suite_on_one_system_reads_it_the_same_way(tmp_path):
 def test_a_process_with_a_port_of_its_own_is_only_once():
     with pytest.raises(ProgrammingError, match="web asks for port 8123"):
         main(["run", "--systems", "2", f"{HERE}:fixed", "--", "true"])
+
+
+@pytest.mark.parametrize("systems", ["1", "2"])
+def test_a_run_cancelled_while_its_systems_start_leaves_none_running(tmp_path, systems):
+    """A pipeline that is cancelled, or Ctrl-C, before the services listen."""
+    never_listens = (
+        f"import os, pathlib, time; pathlib.Path({str(tmp_path)!r}, str(os.getpid())).touch(); "
+        "time.sleep(60)"
+    )
+    (tmp_path / "slow_system.py").write_text(
+        "from sincpro_framework.test_environment import ServiceProcess\n"
+        f"processes = {{'web': ServiceProcess({[sys.executable, '-c', never_listens, '{port}']!r})}}\n"
+    )
+    run = subprocess.Popen(
+        [
+            *(sys.executable, "-m", "sincpro_framework.test_environment", "run"),
+            *("--systems", systems, "slow_system:processes", "--", "true"),
+        ],
+        env={
+            **os.environ,
+            "PYTHONPATH": os.pathsep.join([str(tmp_path), *sys.path]),
+            "SINCPRO_TEST_TARGET": "local",
+        },
+    )
+
+    def started() -> list[int]:
+        return [int(one.name) for one in tmp_path.iterdir() if one.name.isdigit()]
+
+    deadline = time.monotonic() + 30
+    while len(started()) < int(systems) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert len(started()) == int(systems)
+
+    run.send_signal(signal.SIGTERM)
+
+    assert run.wait(15) == 128 + signal.SIGTERM
+    for process in started():
+        with pytest.raises(ProcessLookupError):
+            os.kill(process, 0)
 
 
 def test_the_number_of_systems_is_one_or_more():

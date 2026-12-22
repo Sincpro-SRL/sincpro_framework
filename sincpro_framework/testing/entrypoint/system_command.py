@@ -6,8 +6,9 @@ import signal
 import subprocess
 import sys
 from collections.abc import Generator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
+from threading import Event
 
 from sincpro_framework.testing.adapters.service_process import ServiceProcess, end_group
 from sincpro_framework.testing.domain import exceptions
@@ -21,19 +22,25 @@ SYSTEMS_VARIABLE = "SINCPRO_TEST_SYSTEMS"
 def _started(
     processes: Mapping[str, ServiceProcess], systems: int
 ) -> Generator[list[TestSystem]]:
-    """So many systems of `processes`, started together; when one does not start, none is left."""
-    with ThreadPoolExecutor(systems) as starting:
-        asked = [
-            starting.submit(TestSystem.start, processes, (), number)
-            for number in range(systems)
-        ]
-    started = [one.result() for one in asked if one.exception() is None]
+    """So many systems of `processes`, started together. None is left when one does not start, nor
+    when the run is cancelled, already started or not."""
+    cancelled = Event()
+    started: dict[int, TestSystem] = {}
+
+    def start(number: int) -> None:
+        started[number] = TestSystem.start(processes, (), number, cancelled)
+
+    starting = ThreadPoolExecutor(systems)
     try:
-        for one in asked:
+        for one in as_completed(
+            [starting.submit(start, number) for number in range(systems)]
+        ):
             one.result()
-        yield started
+        yield [started[number] for number in range(systems)]
     finally:
-        for system in started:
+        cancelled.set()
+        starting.shutdown()
+        for system in started.values():
             system.close()
 
 
