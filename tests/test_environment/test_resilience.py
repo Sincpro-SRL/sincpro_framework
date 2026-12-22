@@ -10,13 +10,16 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from sincpro_framework import UseFramework
+from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework.auth import AccessControl, Identity, security
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.test_environment import (
     DataPolicy,
+    Dataset,
     EnvironmentTarget,
     ExecutionNotFound,
+    ExecutionStatus,
     InvalidMonkeyPatch,
     MonkeyPatch,
     PythonFunction,
@@ -401,3 +404,86 @@ def test_replacements_are_forgotten_with_their_test(environment, application):
         )
         assert len(environment.operations.patching._replacements) == 1
     assert environment.operations.patching._replacements == {}
+
+
+class WhoCreatesData(DataTransferObject):
+    is_system: bool
+
+
+class WhoCreatesDataset(Dataset[WhoCreatesData]):
+    def create(self) -> WhoCreatesData:
+        return WhoCreatesData(is_system=security.identity.subject == "system")
+
+
+def test_datasets_and_business_rules_run_as_the_system_and_the_test_as_nobody():
+    """An application with permissions refuses an anonymous dataset, and hides rows from a rule."""
+    asked = []
+
+    def rule_reads_as_the_system() -> list[str]:
+        asked.append(security.identity.subject == "system")
+        return []
+
+    environment = TestEnvironment(
+        TestEnvironmentConfiguration(
+            target=EnvironmentTarget.LOCAL,
+            data_policy=DataPolicy.CLEAN_AFTER_EACH_TEST,
+            bounded_contexts=[UseFramework("guarded", log_after_execution=False)],
+            datasets=[WhoCreatesDataset],
+            business_rules=[rule_reads_as_the_system],
+        )
+    )
+    with environment.test_run():
+        assert environment.data.populate(WhoCreatesDataset()).is_system
+        assert security.identity.subject != "system"
+    environment.close()
+
+    assert asked and all(asked)
+
+
+class CommandAskTheBank(DataTransferObject):
+    pass
+
+
+class CommandAnswer(DataTransferObject):
+    pass
+
+
+def test_who_ran_a_use_case_is_known_when_the_context_it_called_fails():
+    """Who calls is known once its access was decided, after the use case started; and the failure is
+    announced by the use case it began in, never by its caller."""
+    access = AccessControl()
+    bank = UseFramework("bank", log_after_execution=False)
+    shop = UseFramework("shop", log_after_execution=False)
+    shop.add_dependency("bank", bank)
+
+    @bank.feature(CommandAnswer)
+    class Answer(Feature):
+        def execute(self, dto: CommandAnswer) -> None:
+            raise TimeoutError("no answer")
+
+    @shop.feature(CommandAskTheBank)
+    @access.authenticated
+    class AskTheBank(Feature):
+        bank: UseFramework
+
+        def execute(self, dto: CommandAskTheBank) -> None:
+            self.bank(CommandAnswer())
+
+    access.on(shop)
+    environment = TestEnvironment(
+        TestEnvironmentConfiguration(
+            target=EnvironmentTarget.LOCAL,
+            data_policy=DataPolicy.CLEAN_AFTER_EACH_TEST,
+            bounded_contexts=[shop, bank],
+        )
+    )
+    with environment.test_run():
+        with security.as_identity(Identity.user("ana")), pytest.raises(TimeoutError):
+            shop(CommandAskTheBank())
+
+        asking = environment.proxy.executions.shop.get_last_execution(CommandAskTheBank)
+        answering = environment.proxy.executions.bank.get_last_execution(CommandAnswer)
+        assert asking.status is ExecutionStatus.INTERRUPTED
+        assert asking.context.user_id == "ana"
+        assert answering.error is not None and answering.error.type == "TimeoutError"
+    environment.close()

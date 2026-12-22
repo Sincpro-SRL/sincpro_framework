@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import TypeAdapter
 
+from sincpro_framework.common.naming import snake
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.configuration import (
     TestEnvironmentConfiguration,
@@ -276,12 +277,13 @@ class DependencyIntrospection:
         return found
 
     def _found(self) -> dict[str, DependencyDescription]:
-        """By name — with its context's before it when two contexts use one name."""
+        """By name — with its context's before it, in snake_case as `executions` names it, when two
+        contexts use one name: `billing_api_gateway`."""
         registered = self._registered()
         names = [name for _, name, _ in registered]
         found: dict[str, DependencyDescription] = {}
         for context_name, name, instance in registered:
-            unique = name if names.count(name) == 1 else f"{context_name}_{name}"
+            unique = name if names.count(name) == 1 else f"{snake(context_name)}_{name}"
             description = DependencyDescription(unique, context_name, name, instance)
             description.methods = _methods(description)
             description.errors = _errors(instance, self.configuration.dependency_errors)

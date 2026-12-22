@@ -37,8 +37,10 @@ def _result_of(dataset: type[Dataset[Any]]) -> Any:
     )
 
 
-def _creating(dataset: type[Dataset[Any]]) -> Callable[..., Any]:
-    return lambda **given: dataset(**given).create()
+def _creating(
+    operations: EnvironmentOperations, dataset: type[Dataset[Any]]
+) -> Callable[..., Any]:
+    return lambda **given: operations.create_data(dataset(**given))
 
 
 def _synchronous(function: Callable[..., Any]) -> Callable[..., Any]:
@@ -71,7 +73,7 @@ def publish(context: TestingContext, operations: EnvironmentOperations) -> None:
         context.publish(
             DATASETS,
             snake(dataset.__name__),
-            _creating(dataset),
+            _creating(operations, dataset),
             fields,
             _result_of(dataset),
             inspect.getdoc(dataset) or "",

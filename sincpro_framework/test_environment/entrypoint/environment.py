@@ -67,9 +67,9 @@ class TestDataManager:
         self._current = current
 
     def populate[Result](self, dataset: Dataset[Result]) -> Result:
-        """Create a dataset; answers what it created."""
+        """Create a dataset, as the system; answers what it created."""
         with carrying({"correlation_id": self._current.test_run_id}):
-            return dataset.create()
+            return self._operations.create_data(dataset)
 
     def clean(self) -> None:
         """Every database, store and file empty; refused where the data is preserved."""

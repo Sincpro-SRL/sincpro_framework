@@ -14,12 +14,14 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+from sincpro_framework.auth import security
 from sincpro_framework.context import ContextKey, StoreSection
 from sincpro_framework.test_environment.adapters.introspection import DependencyIntrospection
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.configuration import (
     TestEnvironmentConfiguration,
 )
+from sincpro_framework.test_environment.domain.datasets import Dataset
 from sincpro_framework.test_environment.domain.executions import DependencyCall, Execution
 from sincpro_framework.test_environment.domain.monkey_patches import Behavior, MethodReference
 from sincpro_framework.test_environment.domain.operations import StoredSection
@@ -165,10 +167,18 @@ class EnvironmentOperations:
         ]
         return ReadinessReport(checks=checks)
 
+    def create_data[Result](self, dataset: Dataset[Result]) -> Result:
+        """What a dataset creates, as the system: no person's permissions decide what a test starts
+        from. One that acts as somebody says so inside, with `security.as_identity`."""
+        with security.as_system(f"creating {type(dataset).__name__}"):
+            return dataset.create()
+
     def _violations(self) -> list[BusinessRuleViolation]:
+        """Every rule broken now — read as the system: what a person may not see would hide it."""
         found = []
         for rule in self.configuration.business_rules:
-            broken = rule()
+            with security.as_system("verifying the business rules"):
+                broken = rule()
             if broken:
                 name = getattr(rule, "__name__", type(rule).__name__)
                 detail = json_values(broken)
