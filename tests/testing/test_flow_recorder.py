@@ -207,3 +207,25 @@ def test_waiting_for_a_use_case_ends_with_the_failure_inside_it():
     assert ended(CommandCheckStock, "refused") is StepOutcome.FAILED
     assert ended(CommandPlaceOrder, "goes on") is StepOutcome.COMPLETED
     assert ended(CommandCheckStock, "goes on") is StepOutcome.INTERRUPTED
+
+
+def test_waiting_for_a_use_case_whose_error_was_handled_ends():
+    from sincpro_framework import DataTransferObject, Feature, UseFramework
+
+    class CommandCheckStock(DataTransferObject):
+        sku: str
+
+    orders = UseFramework("orders", log_after_execution=False)
+    orders.add_global_error_handler(lambda error: None)
+
+    @orders.feature(CommandCheckStock)
+    class CheckStock(Feature):
+        def execute(self, dto: CommandCheckStock) -> None:
+            raise LookupError(f"{dto.sku} is not stocked")
+
+    recorder = FlowRecorder()
+    with recorder.recording(), orders.context({"correlation_id": "handled"}):
+        orders(CommandCheckStock(sku="X-1"))
+
+    step = recorder.wait_for("CommandCheckStock", "handled", timedelta(seconds=2))
+    assert step.outcome is StepOutcome.INTERRUPTED

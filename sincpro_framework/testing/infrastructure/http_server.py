@@ -18,6 +18,8 @@ from typing import Any
 
 STARTS_WITHIN = 30.0
 """How many seconds the server has to answer."""
+REQUESTS_END_WITHIN = 5
+"""How many seconds the requests in play have when it stops: one may be waiting for minutes."""
 
 
 class ThreadedHttpServer:
@@ -44,7 +46,12 @@ class ThreadedHttpServer:
         listening = socket.create_server((self.host, self.port))
         self.port = listening.getsockname()[1]
         # Its logging is the service's: uvicorn configures none.
-        configuration = uvicorn.Config(self.app, log_config=None, access_log=False)
+        configuration = uvicorn.Config(
+            self.app,
+            log_config=None,
+            access_log=False,
+            timeout_graceful_shutdown=REQUESTS_END_WITHIN,
+        )
         self._server = uvicorn.Server(configuration)
         failures: list[BaseException] = []
 
@@ -66,9 +73,11 @@ class ThreadedHttpServer:
             time.sleep(0.01)
 
     def stop(self) -> None:
-        """Stop serving; the port is free when it returns."""
+        """Stop serving; the port is free when it returns. Raises when the server does not end."""
         if self._server is None or self._thread is None:
             return
         self._server.should_exit = True
         self._thread.join(STARTS_WITHIN)
+        if self._thread.is_alive():
+            raise RuntimeError(f"the server at {self.address} did not stop")
         self._server = self._thread = None

@@ -33,6 +33,7 @@ from sincpro_framework.testing import (
     TestTarget,
     exceptions,
 )
+from sincpro_framework.testing.domain.holding import Hold
 
 from .generated import client_module
 
@@ -515,8 +516,6 @@ def test_one_run_at_a_time_holds_a_service(tmp_path):
 
 
 def test_a_hold_nobody_uses_ends_on_its_own():
-    from sincpro_framework.testing.domain.holding import Hold
-
     now = 0.0
     hold = Hold(clock=lambda: now)
     hold.take("nightly", "nightly regression", timedelta(seconds=60))
@@ -554,12 +553,61 @@ def test_a_system_one_of_whose_services_is_held_holds_none_of_them(tmp_path):
         proxy.stop()
 
 
+def test_of_two_runs_that_ask_at_once_only_one_holds_the_service():
+    hold = Hold()
+    together = threading.Barrier(8)
+    held: list[str] = []
+
+    def asking(run: str) -> None:
+        together.wait()
+        try:
+            hold.take(run, run, timedelta(minutes=1))
+            held.append(run)
+        except exceptions.EnvironmentHeld:
+            pass
+
+    askers = [threading.Thread(target=asking, args=(f"run-{one}",)) for one in range(8)]
+    for asker in askers:
+        asker.start()
+    for asker in askers:
+        asker.join()
+
+    assert len(held) == 1
+
+
+def test_a_second_start_is_refused_and_the_first_goes_on_recording(tmp_path):
+    proxy, billing = billing_proxy(tmp_path)
+    with proxy:
+        with pytest.raises(exceptions.ProgrammingError, match="already serves"):
+            proxy.start()
+        created = proxy.environment.seed("an_invoice")
+        billing(CommandCharge(invoice_id=created.invoice))
+        assert proxy.environment.flow().use_cases == ["billing.CommandCharge"]
+
+
+def test_an_argument_given_as_none_is_not_one_left_out(tmp_path):
+    exposure = TestExposure(UseFramework("labelling", log_after_execution=False))
+
+    @exposure.probe
+    def label(value: str | None = "fallback", self: str = "me") -> str:
+        """The label."""
+        return f"{value} {self}"
+
+    proxy = TestingProxy(TestEnvironment(buses=[], exposures=[exposure]), "labelling")
+    module = client_module(proxy, tmp_path)
+    with proxy:
+        client = module.LabellingTestingClient(proxy.address)
+        assert client.probes.label() == "fallback me"
+        assert client.probes.label(value=None, self_="you") == "None you"
+
+
 def test_two_replicas_behind_one_address_are_noticed(tmp_path):
     folders = [tmp_path / name for name in ("one", "two")]
     for folder in folders:
         folder.mkdir()
     proxies = [billing_proxy(folder)[0] for folder in folders]
     replicas = [TestClient(proxy.app()) for proxy in proxies]
+    module = client_module(proxies[0], tmp_path)
 
     class Balanced:
         """A load balancer: each request to the next replica."""
@@ -569,8 +617,9 @@ def test_two_replicas_behind_one_address_are_noticed(tmp_path):
             return replicas[-1].request(*args, **kwargs)
 
     service = RemoteTestEnvironment("", http=Balanced())
+    client = service.client(module.BillingTestingClient)
     with pytest.raises(exceptions.ProgrammingError, match="more than one replica"):
-        service.reset()
+        client.seeds.an_invoice()
     for proxy in proxies:
         proxy.stop()
 

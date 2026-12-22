@@ -206,13 +206,23 @@ class OperationGroup:
         command: type[DataTransferObject],
         given: Mapping[str, Any],
         answer: Any,
+        path_fields: Collection[str] = (),
+        json_fields: Collection[str] = (),
     ) -> Any:
-        """Run `operation` with the arguments `given`; one left at `None`, where `None` is how the
-        client says it was not given, does not travel and the service's default holds."""
+        """Run `operation` with the arguments `given`; one that is the Command's default was not
+        given: it does not travel, and the service's own holds."""
         fields = command.model_fields
         set_by_caller = {
             name: value
             for name, value in given.items()
-            if value is not None or fields[name].is_required()
+            if fields[name].is_required() or value != fields[name].default
         }
-        return self.client.call(operation, method, path, command(**set_by_caller), answer)
+        return self.client.call(
+            operation,
+            method,
+            path,
+            command(**set_by_caller),
+            answer,
+            path_fields,
+            json_fields,
+        )

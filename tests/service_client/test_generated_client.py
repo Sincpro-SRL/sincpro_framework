@@ -357,8 +357,9 @@ def test_an_operation_goes_where_the_contract_places_it_and_takes_its_arguments_
         billing = module["BillingClient"](http=http)
         with pytest.raises(OperationFailed) as failed:
             billing.invoices.void(number="F-404")
+        assert billing.invoices.void(number="F-1") is None
 
-    assert failed.value.problem.reason == "INVOICE_NOT_FOUND"
+    assert failed.value.problem.detail == "invoice F-404 does not exist: none given"
     assert not hasattr(billing, "void_invoice")
     assert module["BillingClient"].contract_version == contract["version"]
 

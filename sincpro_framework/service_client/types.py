@@ -49,11 +49,12 @@ RESERVED = (
     "DataTransferObject",
     "ServiceClient",
     "OperationGroup",
+    "self",
     "Criteria",
     "datetime",
     "uuid",
 )
-"""The names a generated module imports."""
+"""The names a generated module uses itself: what it imports, and the receiver of its methods."""
 
 
 def is_decimal(schema: Mapping[str, Any]) -> bool:

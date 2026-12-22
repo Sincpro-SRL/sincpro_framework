@@ -23,15 +23,26 @@ BELOW = {
 }
 
 
+def imported_by(node: ast.AST) -> list[str]:
+    """The modules `node` imports, a relative one with its dots: a layer names what it imports in
+    full."""
+    if isinstance(node, ast.Import):
+        return [one.name for one in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return ["." * node.level + (node.module or "")]
+    return []
+
+
 @pytest.mark.parametrize("layer", sorted(BELOW))
 def test_a_layer_imports_only_the_layers_below_it(layer):
     wrong = [
-        f"{path.name} imports {node.module}"
+        f"{path.name} imports {imported}"
         for path in (MODULE / layer).glob("*.py")
         for node in ast.walk(ast.parse(path.read_text()))
-        if isinstance(node, ast.ImportFrom)
-        and (node.module or "").startswith(f"{PACKAGE}.")
-        and (node.module or "").removeprefix(f"{PACKAGE}.").split(".")[0] not in BELOW[layer]
+        for imported in imported_by(node)
+        if imported.startswith(".")
+        or imported.startswith(f"{PACKAGE}.")
+        and imported.removeprefix(f"{PACKAGE}.").split(".")[0] not in BELOW[layer]
     ]
 
     assert wrong == []

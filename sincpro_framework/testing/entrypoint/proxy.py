@@ -35,6 +35,7 @@ and `simulate`. It starts only where `SINCPRO_TEST_TARGET` says tests run.
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sincpro_framework.testing.domain import exceptions
 from sincpro_framework.testing.domain.holding import Hold
 from sincpro_framework.testing.infrastructure.configuration import (
     CONTRACT_PATH,
@@ -141,6 +142,10 @@ class TestingProxy:
         Context: a thread is not carried into a forked process, so a server that forks its workers
         (gunicorn) starts it in the worker.
         """
+        if self._server is not None:
+            raise exceptions.ProgrammingError(
+                f"the testing proxy already serves {self.address}"
+            )
         host = self.host or listening_host(declared_test_target())
         server = ThreadedHttpServer(self.app(), host, self.port)
         try:

@@ -28,27 +28,33 @@ class Hold:
         self._lasts = 0.0
         self._until = 0.0
 
+    def _is_held_by(self, run: str) -> bool:
+        """Whether `run` holds the environment, and not nobody; refused, naming the holder, while
+        another run does. Asked with the lock taken."""
+        left = self._until - self._clock()
+        if not self._run or left <= 0:
+            return False
+        if run != self._run:
+            raise exceptions.EnvironmentHeld(
+                f"the test environment is held by {self._holder} for "
+                f"{timedelta(seconds=round(left))} more"
+            )
+        return True
+
     def check(self, run: str) -> None:
         """Let `run` through, renewing its hold; refused, naming the holder, while another run
         holds the environment."""
         with self._lock:
-            left = self._until - self._clock()
-            if not self._run or left <= 0:
-                return
-            if run != self._run:
-                raise exceptions.EnvironmentHeld(
-                    f"the test environment is held by {self._holder} for "
-                    f"{timedelta(seconds=round(left))} more"
-                )
-            self._until = self._clock() + self._lasts
+            if self._is_held_by(run):
+                self._until = self._clock() + self._lasts
 
     def take(self, run: str, holder: str, lasts: timedelta) -> None:
         """Hold the environment for `run`, under the name a person reads; refused while another
         run holds it."""
         if not run:
             raise exceptions.ProgrammingError("a hold names the run it is for")
-        self.check(run)
         with self._lock:
+            self._is_held_by(run)
             self._run, self._holder = run, holder
             self._lasts = lasts.total_seconds()
             self._until = self._clock() + self._lasts

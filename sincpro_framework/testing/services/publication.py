@@ -53,11 +53,11 @@ def _signature(function: Callable[..., Any]) -> tuple[Arguments, Any]:
             f"{function.__name__} is annotated with a type its module does not import while it "
             f"runs: {error}. Import it outside `if TYPE_CHECKING:`"
         ) from error
-    unnamed = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
-    if any(one.kind in unnamed for one in signature.parameters.values()):
+    named = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    if any(one.kind not in named for one in signature.parameters.values()):
         raise exceptions.ProgrammingError(
-            f"{function.__name__} takes *args or **kwargs: name each argument, so a client "
-            "generated for a test knows them"
+            f"{function.__name__} takes *args, **kwargs or an argument by position only: name "
+            "each argument, so a client generated for a test gives it"
         )
     taken = {
         name: (

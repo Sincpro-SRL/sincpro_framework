@@ -37,6 +37,40 @@ STANDARD_IMPORTS = (
 """What a generated module imports of the standard library, by what its source uses."""
 
 
+def _about(operation: Mapping[str, Any], binding: Mapping[str, Any]) -> str:
+    """What an operation says of itself, and that it is deprecated when it is."""
+    about = operation.get("description") or ""
+    if not (operation.get("deprecated") or binding.get("deprecated")):
+        return about
+    replacement = operation.get("replacement") or binding.get("replacement")
+    return f"{about}\n\nDeprecated{f': use {replacement}' if replacement else ''}.".strip()
+
+
+def _where_fields_travel(
+    operation: Mapping[str, Any], binding: Mapping[str, Any], definitions: Mapping[str, Any]
+) -> list[str]:
+    """The arguments that say which fields of a Command are not in the body: those of the path,
+    and those a URL carries as JSON because they are no plain value."""
+    path_fields = list(binding.get("path_fields", ()))
+    properties = (operation["input"] or {}).get("properties", {})
+    as_json = [
+        field
+        for field, schema in properties.items()
+        if field not in path_fields and not is_plain(schema, definitions)
+    ]
+    in_the_url = binding["method"].upper() in ("GET", "DELETE")
+    return [
+        *([f"path_fields={path_fields!r}"] if path_fields else []),
+        *([f"json_fields={as_json!r}"] if as_json and in_the_url else []),
+    ]
+
+
+def _returned(operation: Mapping[str, Any], answer: str) -> str:
+    """What a method returns: `answer`, or the bytes of a file."""
+    is_file = any(one != "json" for one in operation.get("formats") or ())
+    return f"{answer} | bytes" if is_file else answer
+
+
 def _method(
     name: str,
     identity: str,
@@ -47,36 +81,20 @@ def _method(
     definitions: Mapping[str, Any],
 ) -> list[str]:
     """One operation as a method: its Command in, its answer out, and how REST reaches it."""
-    method, path_fields = binding["method"].upper(), list(binding.get("path_fields", ()))
-    properties = (operation["input"] or {}).get("properties", {})
-    as_json = [
-        field
-        for field, schema in properties.items()
-        if field not in path_fields and not is_plain(schema, definitions)
-    ]
-    about = operation.get("description") or ""
-    if operation.get("deprecated") or binding.get("deprecated"):
-        replacement = operation.get("replacement") or binding.get("replacement")
-        about = (
-            f"{about}\n\nDeprecated{f': use {replacement}' if replacement else ''}.".strip()
-        )
     arguments = [
         repr(identity),
-        repr(method),
+        repr(binding["method"].upper()),
         repr(binding["path"]),
         "command",
-        "None" if answer == "None" else answer,
-        *([f"path_fields={path_fields!r}"] if path_fields else []),
-        *([f"json_fields={as_json!r}"] if as_json and method in ("GET", "DELETE") else []),
+        answer,
+        *_where_fields_travel(operation, binding, definitions),
         "headers=headers",
     ]
-    is_file = any(one != "json" for one in operation.get("formats") or ())
-    returned = f"{answer} | bytes" if is_file else answer
     return [
         f"    def {name}(",
         f"        self, command: {command}, headers: Mapping[str, str] | None = None",
-        f"    ) -> {returned}:",
-        *docstring(about, "        "),
+        f"    ) -> {_returned(operation, answer)}:",
+        *docstring(_about(operation, binding), "        "),
         "        return self.call(",
         *(f"            {one}," for one in arguments),
         "        )",
@@ -91,6 +109,7 @@ def _grouped_method(
     binding: Mapping[str, Any],
     command: str,
     answer: str,
+    definitions: Mapping[str, Any],
     parameters: list[tuple[str, str, str]],
     runner: str,
 ) -> list[str]:
@@ -107,13 +126,15 @@ def _grouped_method(
         command,
         f"{{{', '.join(f'{field!r}: {field}' for field, _, _ in parameters)}}}",
         answer,
+        *_where_fields_travel(operation, binding, definitions),
     ]
-    opening = [f"    def {name}(self) -> {answer}:"]
+    returned = _returned(operation, answer)
+    opening = [f"    def {name}(self) -> {returned}:"]
     if taken:
-        opening = [f"    def {name}(", "        self,", *taken, f"    ) -> {answer}:"]
+        opening = [f"    def {name}(", "        self,", *taken, f"    ) -> {returned}:"]
     return [
         *opening,
-        *docstring(operation.get("description") or "", "        "),
+        *docstring(_about(operation, binding), "        "),
         f"        return {runner}.run(",
         *(f"            {one}," for one in arguments),
         "        )",
@@ -200,6 +221,7 @@ def client_source(contract: Mapping[str, Any]) -> str:
                 bindings[identity],
                 command,
                 answer,
+                definitions,
                 types.parameters(command),
                 "self" if group else "OperationGroup(self)",
             )

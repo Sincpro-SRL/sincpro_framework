@@ -242,9 +242,9 @@ def test_an_exposed_record_is_read_without_the_relations_nobody_asked_for(billin
     exposure.records([Invoice])
     environment = TestEnvironment(buses=[bus], exposures=[exposure], recorder=recorder)
     client = TestClient(TestingProxy(environment, "b").app())
+    recorder.stop()
 
     record = client.post("/b_testing/records/invoice", json={"id": held[0].id}).json()
 
     assert (record["customer"], record["total"], record["doubled"]) == ("Ana", 100, 200)
     assert "payments" not in record
-    recorder.stop()

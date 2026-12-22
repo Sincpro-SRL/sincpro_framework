@@ -41,6 +41,7 @@ from uuid import uuid4
 
 from sincpro_framework.context import ContextStore, KeyValueContexts
 from sincpro_framework.data_layer.store import RedisKeyValue
+from sincpro_framework.service_client import OperationFailed
 from sincpro_framework.testing.adapters.broker_listener import BrokerListener
 from sincpro_framework.testing.adapters.remote_environment import RemoteTestEnvironment
 from sincpro_framework.testing.adapters.stores import TestStore
@@ -113,16 +114,26 @@ class TestSystem:
         self._held: list[RemoteTestEnvironment] = []
 
     def release(self) -> None:
-        """Let other runs in."""
-        while self._held:
-            self._held.pop().release()
+        """Let other runs in, on every service even when one does not answer: that one is still
+        held, for another `release`, and its error is raised after the last."""
+        errors: list[Exception] = []
+        for service in list(self._held):
+            try:
+                service.release()
+                self._held.remove(service)
+            except Exception as error:
+                errors.append(error)
+        if errors:
+            raise errors[0]
 
     def close(self) -> None:
         """Let other runs in, and close the connections `from_environment` opened; what was
         handed to it is whoever's opened it."""
-        self.release()
-        for closing in self._closing:
-            closing()
+        try:
+            self.release()
+        finally:
+            for closing in self._closing:
+                closing()
 
     @classmethod
     def from_environment(cls, environment: Mapping[str, str] = os.environ) -> "TestSystem":
@@ -182,10 +193,16 @@ class TestSystem:
         """
         try:
             for service in self.services.values():
-                service.hold(holder, lasts)
+                # Before it answers: one whose answer is lost may be held all the same.
                 self._held.append(service)
-        except Exception:
-            self.release()
+                service.hold(holder, lasts)
+        except Exception as error:
+            if isinstance(error, OperationFailed):
+                self._held.pop()
+            try:
+                self.release()
+            except Exception as releasing:
+                error.add_note(f"and a service was not released: {releasing!r}")
             raise
 
     def reset(self) -> None:

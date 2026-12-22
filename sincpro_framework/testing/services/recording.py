@@ -58,6 +58,9 @@ USE_CASE_DURATION = "sincpro.use_case.duration"
 its own."""
 BUS_IDENTITY = "sincpro.context.info"
 """Measured for every bus: which one a step is of, it says already."""
+ANNOUNCED_WITHIN = 0.25
+"""How many seconds after a use case is over its end is announced, at most: it is the next thing
+its thread does. One that nobody announced by then had its error answered by an error handler."""
 STATEMENTS_STARTED = "sincpro_testing_statements_started"
 """Where a connection keeps when each of its open statements started — a list, because
 SQLAlchemy can run a statement inside another on the same connection."""
@@ -124,7 +127,7 @@ class FlowRecorder:
         self._ignored: set[str] = set()
         self._flows: OrderedDict[str, list[FlowStep]] = OrderedDict()
         self._steps: dict[str, FlowStep] = {}
-        self._left: set[str] = set()
+        self._left: dict[str, float] = {}
         self._before: Recorder | None = None
         self._processors: list[Any] = []
         self._watched: list[Any] = []
@@ -177,12 +180,12 @@ class FlowRecorder:
                 _, forgotten = self._flows.popitem(last=False)
                 for one in forgotten:
                     self._steps.pop(one.execution_id, None)
-                    self._left.discard(one.execution_id)
+                    self._left.pop(one.execution_id, None)
 
     def left(self, step: FlowStep) -> None:
         """The use case of `step` is over. How it ended is announced after: its answer by itself,
         a failure once, by the step it started in."""
-        self._left.add(step.execution_id)
+        self._left[step.execution_id] = time.monotonic()
 
     def _callers(self, step: FlowStep) -> set[str]:
         """The executions `step` was called in, up to the first one of this process."""
@@ -193,6 +196,14 @@ class FlowRecorder:
             caller = self._steps.get(caller.causation_id or "")
         return found
 
+    def _was_handled(self, step: FlowStep) -> bool:
+        """Whether `step` and every caller of it are over and nobody announced its end in time:
+        its error was answered by an error handler of the bus."""
+        over = [self._left.get(one) for one in (step.execution_id, *self._callers(step))]
+        return all(
+            one is not None and time.monotonic() - one > ANNOUNCED_WITHIN for one in over
+        )
+
     def _finished(self, step: FlowStep) -> None:
         """The step ended: whoever waits for one looks again. With it end those that are over and
         nobody announces: the callers its failure went through, and what failed inside it when it
@@ -200,7 +211,8 @@ class FlowRecorder:
         with self._ended:
             now = datetime.now(UTC)
             step.finished_at = now
-            callers = self._callers(step)
+            failed = step.outcome is StepOutcome.FAILED
+            callers = self._callers(step) if failed else set()
             for one in self._flows.get(step.correlation_id, []):
                 if one.finished_at is not None or one.execution_id not in self._left:
                     continue
@@ -372,6 +384,8 @@ class FlowRecorder:
             while True:
                 steps = self._flows.get(correlation_id, [])
                 for step in FlowRecord(steps).of(use_case):
+                    if step.finished_at is None and self._was_handled(step):
+                        step.finished_at = datetime.now(UTC)
                     if step.finished_at is not None:
                         return step
                 remaining = deadline - time.monotonic()
@@ -381,4 +395,4 @@ class FlowRecorder:
                         f"no {use_case} ended under {correlation_id} within "
                         f"{timeout.total_seconds()} s; under it ran: {ran or 'nothing'}"
                     )
-                self._ended.wait(remaining)
+                self._ended.wait(min(remaining, ANNOUNCED_WITHIN))

@@ -31,7 +31,10 @@ from sincpro_framework.testing.infrastructure.configuration import (
 )
 
 ANSWERS_WITHIN = 60.0
-"""How many seconds an operation of the proxy has to answer, beside what a wait asks for."""
+"""How many seconds an operation of the proxy has to answer."""
+WAITS_AT_MOST = timedelta(seconds=20)
+"""How long one request waits for a step: a longer wait asks again, so none outlasts the time an
+answer has."""
 
 
 class _Nothing(DataTransferObject):
@@ -58,22 +61,30 @@ class _Releasing(DataTransferObject):
     run: str
 
 
-class _OneProcess(ServiceClient):
-    """A client that notices when another process answers."""
+class _OneProcess:
+    """The `httpx.Client` a service is reached through, noticing when another process answers: the
+    environment and the service's generated client share it."""
 
-    instance = ""
+    def __init__(self, http: Any) -> None:
+        self._http = http
+        self._instance = ""
 
-    def _answered(self, operation: str, response: Any, answer: Any) -> Any:
+    def request(self, method: str, url: str, **given: Any) -> Any:
+        """The request made, and its answer; refused when it is of another process than the
+        first one."""
+        response = self._http.request(method, url, **given)
         instance = response.headers.get(INSTANCE_HEADER, "")
-        if self.instance and instance and instance != self.instance:
+        if self._instance and instance and instance != self._instance:
             raise exceptions.ProgrammingError(
-                f"two processes answered at {self.base_url}: the service runs more than one "
-                "replica, or it was restarted. What a test sees of a service — its flows, its "
-                "simulations — is of one process: run one replica, or name each by its own "
-                "address"
+                f"two processes answered at {url}: the service runs more than one replica, or it "
+                "was restarted. What a test sees of a service — its flows, its simulations — is "
+                "of one process: run one replica, or name each by its own address"
             )
-        self.instance = instance or self.instance
-        return super()._answered(operation, response, answer)
+        self._instance = instance or self._instance
+        return response
+
+    def close(self) -> None:
+        self._http.close()
 
 
 class RemoteTestEnvironment:
@@ -99,12 +110,12 @@ class RemoteTestEnvironment:
                     "a remote test environment needs httpx: pip install httpx"
                 ) from error
             http = httpx.Client(timeout=ANSWERS_WITHIN)
-        self._http = http
+        self._http = _OneProcess(http)
         self._headers = {
             TEST_RUN_HEADER: self.run,
             **({TEST_TOKEN_HEADER: token} if token else {}),
         }
-        self._client = _OneProcess(base_url, self._headers, http)
+        self._client = ServiceClient(base_url, self._headers, self._http)
         self._contract: dict[str, Any] | None = None
 
     @property
@@ -162,17 +173,20 @@ class RemoteTestEnvironment:
         """The step of `use_case` under `correlation_id`, the moment it ends in the service — a
         queue's message handled, a cron's tick —; `StepNotReached`, a `TimeoutError` naming what
         ran instead, after `timeout`."""
+        this_time = min(timeout, WAITS_AT_MOST)
         waiting = _Waiting(
             use_case=use_case,
             correlation_id=correlation_id,
-            timeout_seconds=timeout.total_seconds(),
+            timeout_seconds=this_time.total_seconds(),
         )
         try:
             return self._run("wait_for", waiting, FlowStep)
         except OperationFailed as failed:
-            if failed.problem.reason == "STEP_NOT_REACHED":
+            if failed.problem.reason != "STEP_NOT_REACHED":
+                raise
+            if timeout <= this_time:
                 raise exceptions.StepNotReached(failed.problem.detail) from failed
-            raise
+        return self.wait_for(use_case, correlation_id, timeout - this_time)
 
     def broken_invariants(self) -> dict[str, Any]:
         """The service's invariants that do not hold, and what breaks each."""

@@ -151,6 +151,31 @@ def test_an_awaited_method_is_simulated_awaited(charging):
     assert asyncio.run(refunds()) == ["simulated", "refunded"]
 
 
+class Courier:
+    """A dependency that is called itself, and awaited."""
+
+    async def __call__(self, parcel: str) -> str:
+        return f"{parcel} delivered"
+
+
+def test_a_dependency_that_is_called_itself_is_simulated_as_call():
+    shipping = UseFramework("shipping", log_after_execution=False)
+    shipping.add_dependency("courier", Courier())
+    exposure = TestExposure(shipping)
+    exposure.watch("courier")
+    environment = TestEnvironment(buses=[shipping], exposures=[exposure])
+    environment.prepare()
+
+    assert list(exposure.methods("courier")) == ["call"]
+    environment.simulate(shipping, "courier", "call", Simulation(answer="lost", times=1))
+
+    async def delivering() -> list[str]:
+        courier = shipping.deps.courier
+        return [await courier("a box"), await courier("a box")]
+
+    assert asyncio.run(delivering()) == ["lost", "a box delivered"]
+
+
 def test_nothing_is_simulated_in_the_next_test(charging):
     charging.simulate("charge", Simulation(answer="simulated"))
     charging.environment.end_test()
@@ -167,6 +192,7 @@ def test_nothing_is_simulated_in_the_next_test(charging):
     ("dependency", "method", "told"),
     [
         ("gateway", "chrage", "has no method 'chrage': it has charge, refund"),
+        ("gateway", "__repr__", "has no method '__repr__'"),
         ("mailer", "send", "watches no dependency 'mailer': it watches gateway"),
     ],
 )

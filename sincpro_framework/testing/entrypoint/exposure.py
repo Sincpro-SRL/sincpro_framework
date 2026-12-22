@@ -137,26 +137,25 @@ class TestExposure:
         return found
 
     def methods(self, dependency: str) -> dict[str, Callable[..., Any]]:
-        """The public methods of a watched dependency, by name — `call`, when it is itself a
-        function."""
+        """The public methods of a watched dependency, by name — `call`, too, when it is called
+        itself."""
         itself = self.dependency(dependency)._dependency
         if inspect.isroutine(itself):
             return {"call": itself}
-        return {
+        found = {
             name: getattr(itself, name)
             for name, _ in inspect.getmembers_static(type(itself), _is_method)
             if not name.startswith("_")
         }
+        return {"call": itself, **found} if callable(itself) else found
 
     def simulate(self, dependency: str, method: str, simulation: Simulation) -> None:
         """What `method` of a watched dependency does from now until the test ends; refused for
-        a method it does not have."""
+        a method it does not have, or a private one, whose calls are not watched."""
         watched = self.dependency(dependency)
-        itself = watched._dependency
-        known = (
-            callable(itself) if method == "call" else callable(getattr(itself, method, None))
-        )
-        if not known:
+        found = getattr(watched._dependency, method, None)
+        is_public = callable(found) and not method.startswith("_")
+        if not is_public and method not in self.methods(dependency):
             raise exceptions.NotExposed(
                 f"{dependency} of {self.bus.name} has no method {method!r}: it has "
                 f"{', '.join(self.methods(dependency)) or 'none'}"

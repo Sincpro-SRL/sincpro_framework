@@ -51,10 +51,13 @@ from .services import CommandOpenAccount, account_table, member_table, members_m
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+def _free_ports(count: int) -> list[int]:
+    """As many ports nobody uses, each a different one: all bound at once before any is let go."""
+    probes = [socket.create_server(("127.0.0.1", 0)) for _ in range(count)]
+    ports = [probe.getsockname()[1] for probe in probes]
+    for probe in probes:
+        probe.close()
+    return ports
 
 
 def _redis_server() -> str | None:
@@ -74,7 +77,7 @@ def _redis_server() -> str | None:
 def _serving(service: str, environment: dict[str, str]) -> Iterator[tuple[str, str]]:
     """`service` of `tests.testing.testing_entrypoints` in a process of its own; its base URL and
     its testing proxy's."""
-    port, testing_port = _free_port(), _free_port()
+    port, testing_port = _free_ports(2)
     process = subprocess.Popen(
         [
             sys.executable,
@@ -249,9 +252,9 @@ def test_a_system_closes_what_it_opened(tmp_path):
             "SINCPRO_TEST_STORE__VALKEY": "redis://127.0.0.1:1/0",
         }
     ) as system:
-        assert not system.services["billing"]._http.is_closed
+        assert not system.services["billing"]._http._http.is_closed
 
-    assert system.services["billing"]._http.is_closed
+    assert system.services["billing"]._http._http.is_closed
 
 
 def test_a_declared_target_is_read_whatever_its_case():

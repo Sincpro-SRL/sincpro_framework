@@ -74,7 +74,10 @@ class Simulation:
             time.sleep(self.delay.total_seconds())
             return ended(*args, **kwargs)
 
-        return awaited if inspect.iscoroutinefunction(function) else called
+        is_awaited = any(
+            inspect.iscoroutinefunction(one) for one in (function, type(function).__call__)
+        )
+        return awaited if is_awaited else called
 
 
 class Simulations:

@@ -260,7 +260,7 @@ of a use case:
 | `execution_id`, `causation_id`, `correlation_id` | Which execution, the one that called it, the request it belongs to |
 | `context` | What the context held when it ended — who acted, as access resolved them, tenant, language, the project's own keys — or when it started, while it runs |
 | `command`, `response` | What it was handed and what it answered, as JSON values |
-| `outcome` | `completed`, `failed`, or `interrupted` (a failure inside went through it) |
+| `outcome` | `completed`, `failed`, or `interrupted`: a failure inside went through it, or an error handler of the bus answered its error |
 | `failure_kind`, `failure`, `denied` | The `FailureKind`, the error, and whether access refused it |
 | `cache`, `idempotency` | `(namespace, outcome)` of every cache call and idempotent run inside it |
 | `measured` | Every other measurement taken inside it: `(instrument, labels, value)` |
@@ -399,8 +399,9 @@ answers:
 | `broken_invariants()` | The rules that do not hold |
 | `hold(...)`, `release(...)` | One run at a time |
 
-A name two bounded contexts of the service share is qualified by each: `records.billing_account`,
-`records.members_account`.
+A record, store or dependency two bounded contexts of the service name alike is qualified by each:
+`records.billing_account`, `records.members_account`. A probe goes by its function's name, so two of
+one name are refused.
 
 ### Its clients are generated
 
@@ -426,7 +427,7 @@ payment = payments.records.payment(id=created.payment, relations=[PaymentRelatio
 const payments = clientOf(restOperations(restTransport({ base: "http://127.0.0.1:9900" })));
 
 const created = await payments.seeds.aPaymentWaiting({ member_name: "Juan" });
-await payments.simulate.paymentGatewayCharge({ failure: "gateway_closed", times: 1 });
+await payments.simulate.paymentGatewayCharge({ failure: "GatewayClosed", times: 1 });
 // … the browser approves the payment …
 const payment = await payments.records.payment({ id: created.payment, relations: ["months"] });
 ```
@@ -532,7 +533,8 @@ system.close()                                          # releases the hold; or:
 Each service has a proxy of its own; there is none in the middle to keep up to date. Data across
 services is seeded in the test's order: what one seed answered is an argument of the next one, on
 another service. In Kubernetes the proxy is a second container port and a `Service` for it, only in
-the testing manifests. Test processes in several languages that share a hold declare the same
+the testing manifests. The token travels with every request, so from outside the cluster the proxy is
+reached over HTTPS or a tunnel (`kubectl port-forward`), never over plain HTTP. Test processes in several languages that share a hold declare the same
 `SINCPRO_TEST_RUN`, sent as `x-sincpro-test-run`.
 
 Nothing here is a connector of its own: a database is the framework's `Database`, a store its
