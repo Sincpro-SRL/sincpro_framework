@@ -11,6 +11,7 @@ import {
   RaiseError,
   ReturnResponse,
   SequentialBehaviors,
+  summarizeReport,
 } from "./payments_test_environment.js";
 
 const environment = new PaymentsTestEnvironment({
@@ -30,9 +31,9 @@ test("the environment is ready", async () => {
 test("a payment the bank refuses is rejected", () =>
   environment.runTest("a payment the bank refuses", async () => {
     const payment = await environment.data.populate(new PendingPaymentDataset({ amount: 80 }));
-    const { paymentGateway, paymentQueries } = environment.proxy.dependencies;
+    const { payments, paymentQueries } = environment.proxy.dependencies;
     await environment.proxy.applyMonkeyPatch({
-      method: paymentGateway.chargePayment,
+      method: payments.paymentGateway.chargePayment,
       behavior: new ReturnResponse({ is_approved: false }),
       maximumCalls: 1,
     });
@@ -40,16 +41,19 @@ test("a payment the bank refuses is rejected", () =>
     assert.equal((await (await charge(payment.payment_id)).json()).status, "rejected");
     assert.equal(await paymentQueries.getPaymentStatus(payment.payment_id), "rejected");
     assert.equal(await environment.proxy.executions.payments.countExecutions("CommandChargePayment"), 1);
-    const [call] = await environment.proxy.getDependencyCalls(paymentGateway.chargePayment);
+    const [call] = await environment.proxy.getDependencyCalls(payments.paymentGateway.chargePayment);
     assert.equal(call.arguments.request.amount, 80);
     assert.equal(call.was_monkey_patched, true);
+    const summary = summarizeReport(await environment.createReport());
+    assert.match(summary, /payments\.CommandChargePayment completed by nobody/);
+    assert.match(summary, /payments\.payment_gateway\.charge_payment \(monkey patched\)/);
   }));
 
 test("the bank fails once and answers after", () =>
   environment.runTest("the bank fails once", async () => {
     const payment = await environment.data.populate(new PendingPaymentDataset());
     await environment.proxy.applyMonkeyPatch({
-      method: environment.proxy.dependencies.paymentGateway.chargePayment,
+      method: environment.proxy.dependencies.payments.paymentGateway.chargePayment,
       behavior: new SequentialBehaviors([new RaiseError(ErrorKind.Timeout), new CallOriginal()]),
     });
 
@@ -63,9 +67,22 @@ test("a patch nobody used fails the test", () =>
   assert.rejects(
     environment.runTest("nothing is charged", () =>
       environment.proxy.applyMonkeyPatch({
-        method: environment.proxy.dependencies.paymentGateway.chargePayment,
+        method: environment.proxy.dependencies.payments.paymentGateway.chargePayment,
         behavior: new RaiseError(PaymentGatewayError.InsufficientFunds),
       }),
     ),
     /never used/,
   ));
+
+test("what a refused use case must leave as it was", () =>
+  environment.runTest("nothing changes", async () => {
+    const payment = await environment.data.populate(new PendingPaymentDataset({ amount: 80 }));
+    const { payments, paymentQueries } = environment.proxy.dependencies;
+
+    assert.equal(await environment.data.verifyUnchanged(() => paymentQueries.getPaymentStatus(payment.payment_id)), "pending");
+    await assert.rejects(
+      environment.data.verifyUnchanged(() => charge(payment.payment_id)),
+      (error) => error.reason === "STORED_DATA_CHANGED" && /table payments?: 1 added or changed, 1 no longer/.test(error.message),
+    );
+    assert.equal(await environment.proxy.countDependencyCalls(payments.paymentGateway.chargePayment), 1);
+  }));

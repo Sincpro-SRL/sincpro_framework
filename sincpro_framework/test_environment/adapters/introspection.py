@@ -1,8 +1,9 @@
-"""What a test sees of the application: each dependency its bounded contexts register, under one
-name, with its methods, their types and the errors it raises.
+"""What a test sees of the application: each dependency its bounded contexts register, by context
+and name, with its methods, their types and the errors it raises.
 
     found = DependencyIntrospection(configuration)
-    found.dependencies["payment_gateway"].methods["charge_payment"].response   ->  ChargeResponse
+    found.dependencies["payments.payment_gateway"].methods["charge_payment"].response  ->  ChargeResponse
+    found.by_context["payments"]["payment_gateway"]                          ->  the same one
     found.reference_of(gateway.charge_payment)   ->  payments.payment_gateway.charge_payment
     found.untyped_methods()                      ->  what stops a client from being generated
 
@@ -16,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 
 from sincpro_framework.common.naming import snake
 from sincpro_framework.test_environment.domain import exceptions
@@ -72,7 +73,8 @@ class MethodDescription:
 
 @dataclass
 class DependencyDescription:
-    """One dependency, under the one name a test reads it by."""
+    """One dependency, under the name a test reads it by: `payments.payment_gateway`; without a
+    context for an additional one."""
 
     name: str
     bounded_context: str
@@ -178,10 +180,22 @@ def describe_method(
     )
 
 
+def _is_of_pydantic(instance: Any, name: str) -> bool:
+    """Whether a model has the method only for being one: `model_dump` says nothing of a
+    dependency."""
+    defined_by = next(one for one in type(instance).__mro__ if name in vars(one))
+    return defined_by.__module__.partition(".")[0] in ("pydantic", "pydantic_settings")
+
+
 def _methods(description: DependencyDescription) -> dict[str, MethodDescription]:
     found: dict[str, MethodDescription] = {}
     instance = description.instance
-    names = [name for name in dir(type(instance)) if not name.startswith("_")]
+    names = [
+        name
+        for name in dir(type(instance))
+        if not name.startswith("_")
+        and not (isinstance(instance, BaseModel) and _is_of_pydantic(instance, name))
+    ]
     candidates = {
         name: getattr(instance, name)
         for name in names
@@ -253,6 +267,12 @@ class DependencyIntrospection:
     def __init__(self, configuration: TestEnvironmentConfiguration) -> None:
         self.configuration = configuration
         self.dependencies = self._found()
+        self.by_context = self._by_context()
+        self.additional = {
+            one.registered_name: one
+            for one in self.dependencies.values()
+            if one.bounded_context == ADDITIONAL
+        }
 
     def _registered(self) -> list[tuple[str, str, Any]]:
         """Each dependency once: the first context that registers it is the one it is of."""
@@ -277,17 +297,35 @@ class DependencyIntrospection:
         return found
 
     def _found(self) -> dict[str, DependencyDescription]:
-        """By name — with its context's before it, in snake_case as `executions` names it, when two
-        contexts use one name: `billing_api_gateway`."""
-        registered = self._registered()
-        names = [name for _, name, _ in registered]
+        """By where a test reads it: its context, in snake_case as `executions` names it, and its
+        name — `payments.payment_gateway`."""
         found: dict[str, DependencyDescription] = {}
-        for context_name, name, instance in registered:
-            unique = name if names.count(name) == 1 else f"{snake(context_name)}_{name}"
-            description = DependencyDescription(unique, context_name, name, instance)
+        for context_name, name, instance in self._registered():
+            path = name if context_name == ADDITIONAL else f"{snake(context_name)}.{name}"
+            description = DependencyDescription(path, context_name, name, instance)
             description.methods = _methods(description)
             description.errors = _errors(instance, self.configuration.dependency_errors)
-            found[unique] = description
+            found[path] = description
+        return found
+
+    def _by_context(self) -> dict[str, dict[str, DependencyDescription]]:
+        """What each context registers, by the names it uses: one that several share is in each."""
+        described = {id(one.instance): one for one in self.dependencies.values()}
+        found = {
+            snake(context.name): {
+                name: described[id(_itself(instance))]
+                for name, instance in context.dynamic_dep_registry.items()
+                if name not in self.configuration.excluded_dependencies
+                and id(_itself(instance)) in described
+            }
+            for context in self.configuration.bounded_contexts
+        }
+        both = sorted(set(found) & set(self.configuration.additional_dependencies))
+        if both:
+            raise exceptions.InvalidConfiguration(
+                f"{', '.join(both)} is a bounded context and an additional dependency: "
+                "environment.proxy.dependencies reads both by name, give the second another"
+            )
         return found
 
     def _names(self) -> str:
@@ -351,7 +389,7 @@ class DependencyIntrospection:
         if implementing:
             raise exceptions.InvalidMonkeyPatch(
                 f"{name} is a method of {', '.join(one.name for one in implementing)}: read it "
-                "from one of them — environment.proxy.dependencies.<name>"
+                "from one of them — environment.proxy.dependencies.<bounded_context>.<name>"
             )
         raise exceptions.InvalidMonkeyPatch(
             f"{method!r} is no method of a dependency of this environment: there are {self._names()}"

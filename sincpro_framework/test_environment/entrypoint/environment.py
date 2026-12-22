@@ -13,18 +13,23 @@
 Context: pytest writes the `with` and the last step for every test (`sincpro_framework.test_environment.plugin`).
 """
 
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import Callable, Generator, Mapping
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Any
 
 from sincpro_framework.context import carrying
 from sincpro_framework.test_environment.adapters.evidence_files import write_evidence
+from sincpro_framework.test_environment.adapters.introspection import (
+    DependencyDescription,
+    DependencyIntrospection,
+)
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.configuration import (
     TestEnvironmentConfiguration,
 )
 from sincpro_framework.test_environment.domain.datasets import Dataset
+from sincpro_framework.test_environment.domain.operations import TestEnvironmentOperations
 from sincpro_framework.test_environment.domain.reports import (
     BusinessRuleViolation,
     ReadinessReport,
@@ -57,6 +62,27 @@ class CurrentRun:
         return self.test_run.test_run_id
 
 
+@contextmanager
+def data_unchanged(operations: TestEnvironmentOperations) -> Generator[None]:
+    """`StoredDataChanged` when a row or a file is not, after the block, as it was before it."""
+    before = operations.get_data_snapshot()
+
+    def verify() -> None:
+        changes = operations.get_data_changes(before)
+        if changes:
+            raise exceptions.StoredDataChanged("; ".join(changes))
+
+    try:
+        yield
+    except BaseException as error:
+        try:
+            verify()
+        except exceptions.StoredDataChanged as changed:
+            raise changed from error
+        raise
+    verify()
+
+
 class TestDataManager:
     """The data of a test: created before it, cleaned after."""
 
@@ -75,23 +101,79 @@ class TestDataManager:
         """Every database, store and file empty; refused where the data is preserved."""
         self._operations.clean_data()
 
+    def verify_unchanged(self) -> AbstractContextManager[None]:
+        """Every row and every file, after the block, as it was before it — what a use case that is
+        refused, or fails half way, must leave. What the block raises goes on when nothing changed.
 
-class Dependencies:
-    """The dependencies of the application, each under its name."""
+            with environment.data.verify_unchanged(), pytest.raises(PermissionDenied):
+                payments(CommandChargePayment(…))
+        """
+        return data_unchanged(self._operations)
 
-    def __init__(self, operations: EnvironmentOperations) -> None:
-        self._operations = operations
+
+class BoundedContextDependencies:
+    """The dependencies one bounded context registers, each under its name."""
+
+    def __init__(
+        self, bounded_context: str, found: Mapping[str, DependencyDescription]
+    ) -> None:
+        self._bounded_context = bounded_context
+        self._found = found
 
     def __getattr__(self, name: str) -> Any:
-        found = self.__dict__["_operations"].introspection.dependencies
+        found = self.__dict__.get("_found", {})
         if name not in found:
             raise AttributeError(
-                f"no dependency is named {name!r}: there are {', '.join(found)}"
+                f"{self.__dict__.get('_bounded_context')} has no dependency {name!r}: it has "
+                f"{', '.join(found) or 'none'}"
             )
         return found[name].instance
 
     def __dir__(self) -> list[str]:
-        return [*self._operations.introspection.dependencies]
+        return [*self._found]
+
+
+class Dependencies:
+    """The dependencies of the application by bounded context, as `executions` — and, by its name
+    alone, each additional one."""
+
+    def __init__(self, introspection: DependencyIntrospection) -> None:
+        self._introspection = introspection
+        self._contexts = {
+            name: BoundedContextDependencies(name, found)
+            for name, found in introspection.by_context.items()
+        }
+
+    def __getattr__(self, name: str) -> Any:
+        contexts = self.__dict__.get("_contexts", {})
+        if name in contexts:
+            return contexts[name]
+        additional = self.__dict__["_introspection"].additional
+        if name in additional:
+            return additional[name].instance
+        raise AttributeError(
+            f"no bounded context nor additional dependency is named {name!r}: there are "
+            f"{', '.join([*contexts, *additional])}"
+        )
+
+    def __dir__(self) -> list[str]:
+        return [*self._contexts, *self._introspection.additional]
+
+
+def note_the_end(
+    error: BaseException, finish: Callable[[], TestReport], evidence_folder: Path | None
+) -> None:
+    """End the run of a test that failed with `error`, its report noted on it. An end that fails too
+    is another note: what the test found is what is raised."""
+    try:
+        report = finish()
+        if evidence_folder is not None:
+            write_evidence(report, evidence_folder)
+        error.add_note(report.summary())
+    except Exception as failure:
+        error.add_note(
+            f"and the test run did not end well: {type(failure).__name__}: {failure}"
+        )
 
 
 class TestEnvironment:
@@ -110,7 +192,7 @@ class TestEnvironment:
         self.proxy = TestProxy(
             self.operations,
             self._current,
-            Dependencies(self.operations),
+            Dependencies(self.operations.introspection),
             ApplicationExecutions(self.operations, self._current, self.use_cases()),
             self.operations.introspection.reference_of,
             self.operations.apply_replacement,
@@ -184,10 +266,7 @@ class TestEnvironment:
             with carrying({"correlation_id": test_run.test_run_id}):
                 yield test_run
         except BaseException as error:
-            report = self.finish_test_run()
-            if evidence_folder is not None:
-                write_evidence(report, evidence_folder)
-            error.add_note(report.summary())
+            note_the_end(error, self.finish_test_run, evidence_folder)
             raise
         report = self.finish_test_run()
         if not report.is_successful:

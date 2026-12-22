@@ -143,6 +143,8 @@ export interface Dataset<Result> {
 export interface TestDataManager {
   populate<Result>(dataset: Dataset<Result>): Promise<Result>;
   clean(): Promise<void>;
+  /** Every row and every file, after `action`, as it was before it: `STORED_DATA_CHANGED` says what is not. */
+  verifyUnchanged<Result>(action: () => Promise<Result>): Promise<Result>;
 }
 
 /** The facade of the application under test. */
@@ -153,6 +155,8 @@ export interface TestProxy<Dependencies, Executions, UseCase extends string> {
   readonly cache: StoredValuesProxy;
   readonly sessions: StoredValuesProxy;
   readonly drafts: StoredValuesProxy;
+  /** The interactions people have open. */
+  readonly interactions: StoredValuesProxy;
   readonly domainEvents: DomainEventsProxy;
   applyMonkeyPatch<Response, DependencyError extends string>(
     monkeyPatch: MonkeyPatch<Response, DependencyError>,
@@ -168,6 +172,9 @@ export interface TestProxy<Dependencies, Executions, UseCase extends string> {
 export interface TestEnvironmentReadiness extends ReadinessReport {
   is_ready: boolean;
 }
+
+/** A report in a few lines, for the output of a failed test. */
+export declare const summarizeReport: (report: TestReport) => string;
 
 /** The application under test, in another process. */
 declare class RemoteTestEnvironment<Dependencies, Executions, UseCase extends string> {

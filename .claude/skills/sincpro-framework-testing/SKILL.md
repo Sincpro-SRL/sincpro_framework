@@ -31,7 +31,7 @@ All from `sincpro_framework.test_environment`.
 | `DataPolicy` | `CLEAN_AFTER_EACH_TEST` — one test at a time — or `PRESERVE_EXISTING_DATA`, the only one staging takes |
 | `Dataset[Result]` | Typed data a test starts from; `create` calls the application's use cases |
 | `TestEnvironment` | The application in this process: `data`, `proxy`, `get_dependency`, `test_run`, `check_readiness` |
-| `environment.proxy` | `dependencies`, `executions.<bounded_context>`, `context`, `cache`, `sessions`, `drafts`, `domain_events`, `apply_monkey_patch`, `get_dependency_calls` |
+| `environment.proxy` | `dependencies.<bounded_context>.<name>`, `executions.<bounded_context>`, `context`, `cache`, `sessions`, `drafts`, `interactions`, `domain_events`, `apply_monkey_patch`, `get_dependency_calls` |
 | `MonkeyPatch` | What one method does during one test, in every replica and worker |
 | `TestEnvironmentServer` | The environment served to another process or language |
 
@@ -105,6 +105,7 @@ def test_a_payment_the_bank_does_not_answer_stays_pending(environment: TestEnvir
 | An answer that depends on the arguments, from any language | `PythonExpression('lambda request: {"is_approved": request.amount < 100}')` |
 | Anything, in the test's own process | `replacement=function` |
 | Two things at the same moment | `PauseCall("charging")`, then `proxy.wait_until_paused` and `proxy.resume_call` |
+| Nothing stored by a refusal | `with environment.data.verify_unchanged(), pytest.raises(…):` |
 | To see the calls | `LogCall()`, or `proxy.get_dependency_calls(gateway.charge_payment)` with no patch |
 
 ## Another process, a browser, a worker

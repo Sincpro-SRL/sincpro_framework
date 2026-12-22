@@ -156,13 +156,13 @@ class RemoteCalls {
 }
 
 /** A method of a dependency: called, it runs in the application; given to a patch, it names itself. */
-const dependencyMethod = (calls, reference, member, parameters, notTransferable) => {
+const dependencyMethod = (calls, place, member, name, parameters, notTransferable) => {
   const method = async (...given) => {
     if (notTransferable) throw new TestEnvironmentError("NOT_TRANSFERABLE", notTransferable, 0);
-    const named = parameters.map((name, index) => [name, given[index]]);
-    return calls.call("dependencies", member, Object.fromEntries(named.filter(([, value]) => value !== undefined)));
+    const named = parameters.map((parameter, index) => [parameter, given[index]]);
+    return calls.call("dependencies", `${member}_${name}`, Object.fromEntries(named.filter(([, value]) => value !== undefined)));
   };
-  return Object.assign(method, { reference });
+  return Object.assign(method, { reference: { ...place, method: name } });
 };
 
 class BoundedContextExecutions {
@@ -308,6 +308,25 @@ class TestDataManager {
   async clean() {
     await this.calls.call("environment", "clean_data");
   }
+
+  async verifyUnchanged(action) {
+    const before = await this.calls.call("environment", "get_data_snapshot");
+    const verify = async (cause) => {
+      const changes = await this.calls.call("environment", "get_data_changes", { before });
+      if (changes.length > 0) {
+        throw Object.assign(new TestEnvironmentError("STORED_DATA_CHANGED", changes.join("; "), 0), { cause });
+      }
+    };
+    let answered;
+    try {
+      answered = await action();
+    } catch (error) {
+      await verify(error);
+      throw error;
+    }
+    await verify();
+    return answered;
+  }
 }
 
 class TestProxy {
@@ -328,6 +347,7 @@ class TestProxy {
     this.cache = new StoredValuesProxy(calls, "cache");
     this.sessions = new StoredValuesProxy(calls, "sessions");
     this.drafts = new StoredValuesProxy(calls, "drafts");
+    this.interactions = new StoredValuesProxy(calls, "interactions");
     this.domainEvents = new DomainEventsProxy(calls);
   }
 
@@ -382,6 +402,23 @@ class TestProxy {
     });
   }
 }
+
+/** A report in a few lines, for the output of a failed test. */
+export const summarizeReport = (report) =>
+  [
+    `test run ${report.test_run.test_run_id}`,
+    ...report.executions.flatMap((one) => [
+      `  ${one.bounded_context}.${one.use_case} ${one.status} by ${one.context.user_id ?? "nobody"}` +
+        (one.error ? ` — ${one.error.type}: ${one.error.message}` : ""),
+      ...one.dependency_calls.map(
+        (call) =>
+          `    ${call.dependency}.${call.method}${call.was_monkey_patched ? " (monkey patched)" : ""}` +
+          (call.error ? ` raised ${call.error}` : ""),
+      ),
+    ]),
+    ...report.problems.map((problem) => `  problem: ${problem}`),
+    ...report.business_rule_violations.map((one) => `  business rule broken: ${one.rule}: ${JSON.stringify(one.detail)}`),
+  ].join("\n");
 
 class RemoteTestEnvironment {
   constructor(address, alias, token, createDependencies, useCases, contractVersion) {
@@ -443,7 +480,8 @@ class RemoteTestEnvironment {
     try {
       answered = await test(testRun);
     } catch (error) {
-      await this.finishTestRun();
+      // An end that fails too does not hide what the test found.
+      await this.finishTestRun().catch((failure) => console.error(`the test run did not end well: ${failure}`));
       throw error;
     }
     const report = await this.finishTestRun();

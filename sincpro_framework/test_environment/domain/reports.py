@@ -1,5 +1,6 @@
 """What the environment says of itself before the tests, and of a test run after it."""
 
+from collections import Counter
 from datetime import datetime
 from typing import Any
 
@@ -74,6 +75,29 @@ class StoredDomainEvent(DataTransferObject):
 class BusinessRuleViolation(DataTransferObject):
     rule: str
     detail: Any = None
+
+
+class DataSnapshot(DataTransferObject):
+    """What every table and every file held at one moment, to compare it with another."""
+
+    contents: dict[str, list[str]] = Field(default_factory=dict)
+    """The digest of each row of a table, and of each file, by what holds them: `table payments`,
+    `file receipts/1.pdf`."""
+
+    def changes_since(self, before: "DataSnapshot") -> list[str]:
+        """What is not as it was, each place with how much came and went. A changed row is one
+        that went and one that came.
+
+            now.changes_since(before)   ->  ["table payments: 1 added or changed, 1 no longer as it was"]
+        """
+        found = []
+        for name in sorted({*before.contents, *self.contents}):
+            was = Counter(before.contents.get(name, ()))
+            now = Counter(self.contents.get(name, ()))
+            came, went = (now - was).total(), (was - now).total()
+            if came or went:
+                found.append(f"{name}: {came} added or changed, {went} no longer as it was")
+        return found
 
 
 class TestReport(DataTransferObject):

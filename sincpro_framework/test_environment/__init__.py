@@ -26,6 +26,7 @@ from sincpro_framework.test_environment.domain.exceptions import (
     InvalidMonkeyPatch,
     MonkeyPatchResponseMismatch,
     PauseExpired,
+    StoredDataChanged,
     TestRunFailed,
     TestRunNotOpen,
 )
@@ -105,6 +106,7 @@ __all__ = [
     "SequentialBehaviors",
     "ServiceProcess",
     "SqlStatement",
+    "StoredDataChanged",
     "TestDataManager",
     "TestDatabase",
     "TestEnvironment",

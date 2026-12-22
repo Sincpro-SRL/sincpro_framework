@@ -12,7 +12,7 @@ extends it with the names and types of one application; the test reads as it doe
 
 import inspect
 from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -31,7 +31,11 @@ from sincpro_framework.test_environment.domain.reports import (
     TestReport,
     TestRun,
 )
-from sincpro_framework.test_environment.entrypoint.environment import CurrentRun
+from sincpro_framework.test_environment.entrypoint.environment import (
+    CurrentRun,
+    data_unchanged,
+    note_the_end,
+)
 from sincpro_framework.test_environment.entrypoint.proxy import (
     ApplicationExecutions,
     TestProxy,
@@ -170,11 +174,25 @@ class RemoteDataset[Result](DataTransferObject):
 class RemoteDependency:
     """A dependency of the application, as its generated client writes it."""
 
-    bounded_context: ClassVar[str] = ""
-    registered_name: ClassVar[str] = ""
-
-    def __init__(self, calls: RemoteCalls) -> None:
+    def __init__(
+        self, calls: RemoteCalls, bounded_context: str, registered_name: str, member: str
+    ) -> None:
+        """`member` is what its methods are published under."""
         self._calls = calls
+        self._bounded_context = bounded_context
+        self._registered_name = registered_name
+        self._member = member
+
+    def _call(
+        self,
+        method: str,
+        given: Mapping[str, Any],
+        answer: Any,
+        omitted_when_none: tuple[str, ...] = (),
+    ) -> Any:
+        return self._calls.call(
+            "dependencies", f"{self._member}_{method}", given, answer, omitted_when_none
+        )
 
 
 class RemoteTestDataManager:
@@ -197,6 +215,10 @@ class RemoteTestDataManager:
         """Every database, store and file empty; refused where the data is preserved."""
         self._operations.clean_data()
 
+    def verify_unchanged(self) -> AbstractContextManager[None]:
+        """Every row and every file, after the block, as it was before it."""
+        return data_unchanged(self._operations)
+
 
 def reference_of(method: Callable[..., Any]) -> MethodReference:
     """Which method of the application a method of a generated client is."""
@@ -206,7 +228,7 @@ def reference_of(method: Callable[..., Any]) -> MethodReference:
             f"{method!r} is no method of a dependency: read it from "
             "environment.proxy.dependencies"
         )
-    return MethodReference(owner.bounded_context, owner.registered_name, method.__name__)
+    return MethodReference(owner._bounded_context, owner._registered_name, method.__name__)
 
 
 class RemoteTestEnvironment[Dependencies, Executions: ApplicationExecutions]:
@@ -304,10 +326,7 @@ class RemoteTestEnvironment[Dependencies, Executions: ApplicationExecutions]:
         try:
             yield test_run
         except BaseException as error:
-            report = self.finish_test_run()
-            if evidence_folder is not None:
-                write_evidence(report, evidence_folder)
-            error.add_note(report.summary())
+            note_the_end(error, self.finish_test_run, evidence_folder)
             raise
         report = self.finish_test_run()
         if not report.is_successful:

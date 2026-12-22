@@ -2,12 +2,12 @@
 its dependencies, its executions and what the framework keeps.
 
     proxy = environment.proxy
-    proxy.dependencies.payment_gateway.charge_payment(request)     the dependency, as the application has it
+    proxy.dependencies.payments.payment_gateway.charge_payment(…)  the dependency, as the application has it
     proxy.apply_monkey_patch(MonkeyPatch(method=…, behavior=…))    what one of its methods does instead
     proxy.get_dependency_calls(gateway.charge_payment)             what the use cases asked of it
     proxy.executions.payments.count_executions(CommandCharge)      what ran, by bounded context
     proxy.context.get_last_context()                               who and in what language
-    proxy.cache, proxy.sessions, proxy.drafts                      what the framework stores
+    proxy.cache, proxy.sessions, proxy.drafts, proxy.interactions  what the framework stores
     proxy.domain_events.get_events("payments.paid")                what was announced
 
 Context: the same facade serves a test in this process and one in another. In this one a dependency
@@ -217,7 +217,8 @@ class ContextProxy:
 
 
 class StoredValuesProxy:
-    """What the framework keeps of one kind: the cache, the sessions or the drafts."""
+    """What the framework keeps of one kind: the cache, the sessions, the drafts or the open
+    interactions."""
 
     def __init__(self, operations: TestEnvironmentOperations, section: StoredSection) -> None:
         self._operations = operations
@@ -279,6 +280,7 @@ class TestProxy[Dependencies, Executions: ApplicationExecutions]:
         self.cache = StoredValuesProxy(operations, StoredSection.CACHE)
         self.sessions = StoredValuesProxy(operations, StoredSection.SESSIONS)
         self.drafts = StoredValuesProxy(operations, StoredSection.DRAFTS)
+        self.interactions = StoredValuesProxy(operations, StoredSection.INTERACTIONS)
         self.domain_events = DomainEventsProxy(operations, current)
 
     def apply_monkey_patch(self, monkey_patch: MonkeyPatch[Any]) -> None:

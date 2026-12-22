@@ -19,6 +19,9 @@ from typing import Any
 
 from sincpro_framework.common.naming import pascal, snake
 from sincpro_framework.service_client.names import Claimed, class_name
+from sincpro_framework.test_environment.adapters.generated_clients.dependency_types import (
+    dependency_types,
+)
 from sincpro_framework.test_environment.adapters.generated_clients.python_client import (
     operations_by_place,
 )
@@ -186,36 +189,50 @@ def _runtime_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) 
             "}",
             "",
         ]
+    named = dependency_types(contract, operations)
+    built, written = {}, set()
     for one in declared["dependencies"]:
+        type_name = named[one["member"]]
+        place = {
+            "bounded_context": one["bounded_context"],
+            "dependency": one["registered_name"],
+        }
+        build = f"build{type_name}Dependency"
+        built[one["member"]] = (
+            f"{build}(calls, {json.dumps(place)}, {json.dumps(one['member'])})"
+        )
+        if type_name in written:
+            continue
+        written.add(type_name)
         errors = ", ".join(f"{pascal(error)}: {json.dumps(error)}" for error in one["errors"])
         lines += [
-            f"export const {class_name(one['name'])}Error = Object.freeze({{ {errors} }});",
+            f"export const {type_name}Error = Object.freeze({{ {errors} }});",
             "",
+            f"const {build} = (calls, place, member) => ({{",
         ]
-    lines.append("const createDependencies = (calls) => ({")
-    for one in declared["dependencies"]:
-        lines.append(f"  {camel_case(one['name'])}: {{")
         for method in one["methods"]:
-            reference = {
-                "bounded_context": one["bounded_context"],
-                "dependency": one["registered_name"],
-                "method": method["name"],
-            }
             operation = operations.get(("dependencies", method["member"]))
             parameters = list((operation or {}).get("input", {}).get("properties", {}))
             arguments = ", ".join(
                 json.dumps(value)
-                for value in (
-                    reference,
-                    method["member"],
-                    parameters,
-                    method["not_transferable"],
-                )
+                for value in (method["name"], parameters, method["not_transferable"])
             )
             lines.append(
-                f"    {camel_case(method['name'])}: dependencyMethod(calls, {arguments}),"
+                f"  {camel_case(method['name'])}: "
+                f"dependencyMethod(calls, place, member, {arguments}),"
             )
-        lines.append("  },")
+        lines += ["});", ""]
+    lines.append("const createDependencies = (calls) => ({")
+    for context, found in declared["dependencies_by_context"].items():
+        lines += [
+            f"  {camel_case(context)}: {{",
+            *(f"    {camel_case(name)}: {built[member]}," for name, member in found.items()),
+            "  },",
+        ]
+    lines += [
+        f"  {camel_case(name)}: {built[member]},"
+        for name, member in declared["additional_dependencies"].items()
+    ]
     use_cases = {
         context: [camel_case(snake(context)), found]
         for context, found in declared["use_cases"].items()
@@ -264,17 +281,21 @@ def _types_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) ->
             "}",
             "",
         ]
-    opened = []
+    named = dependency_types(contract, operations)
+    written = set()
     for one in declared["dependencies"]:
-        name, errors = class_name(one["name"]), f"{class_name(one['name'])}Error"
-        opened.append(f"  readonly {camel_case(one['name'])}: {name}Dependency;")
+        name = named[one["member"]]
+        errors = f"{name}Error"
+        if name in written:
+            continue
+        written.add(name)
         lines += [
-            f"/** What a monkey patch raises of `{one['name']}`. */",
+            f"/** What a monkey patch raises of `{one['registered_name']}`. */",
             f"export declare const {errors}: {{",
             *(f"  readonly {pascal(each)}: {json.dumps(each)};" for each in one["errors"]),
             "};",
             f"export type {errors} = (typeof {errors})[keyof typeof {errors}];",
-            f"/** `{one['name']}`, of {one['bounded_context']}. */",
+            f"/** What the application registers as `{one['registered_name']}`. */",
             f"export interface {name}Dependency {{",
         ]
         for method in one["methods"]:
@@ -296,6 +317,20 @@ def _types_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) ->
                 f"DependencyMethod<{parameters}, {answer}, {errors}>;"
             )
         lines += ["}", ""]
+    opened = []
+    for context, found in declared["dependencies_by_context"].items():
+        opened += [
+            f"  readonly {camel_case(context)}: {{",
+            *(
+                f"    readonly {camel_case(name)}: {named[member]}Dependency;"
+                for name, member in found.items()
+            ),
+            "  };",
+        ]
+    opened += [
+        f"  readonly {camel_case(name)}: {named[member]}Dependency;"
+        for name, member in declared["additional_dependencies"].items()
+    ]
     contexts = declared["use_cases"]
     lines += [
         f"export type {class_name(context)}UseCase = {_union(found)};"

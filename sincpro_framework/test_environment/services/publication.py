@@ -11,7 +11,10 @@ from collections.abc import Callable
 from typing import Any
 
 from sincpro_framework.common.naming import snake
-from sincpro_framework.test_environment.adapters.introspection import first_paragraph
+from sincpro_framework.test_environment.adapters.introspection import (
+    DependencyDescription,
+    first_paragraph,
+)
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.datasets import Dataset
 from sincpro_framework.test_environment.domain.operations import TestEnvironmentOperations
@@ -48,6 +51,11 @@ def _synchronous(function: Callable[..., Any]) -> Callable[..., Any]:
     import asyncio
 
     return lambda **given: asyncio.run(function(**given))
+
+
+def _member(dependency: DependencyDescription) -> str:
+    """What the methods of a dependency are published under: `payments_payment_gateway`."""
+    return dependency.name.replace(".", "_")
 
 
 def publish(context: TestingContext, operations: EnvironmentOperations) -> None:
@@ -88,7 +96,7 @@ def publish(context: TestingContext, operations: EnvironmentOperations) -> None:
             }
             context.publish(
                 DEPENDENCIES,
-                f"{dependency.name}_{name}",
+                f"{_member(dependency)}_{name}",
                 _synchronous(method.function) if method.is_asynchronous else method.function,
                 taken,
                 method.response,
@@ -106,14 +114,14 @@ def catalog(operations: EnvironmentOperations) -> dict[str, Any]:
         ],
         "dependencies": [
             {
-                "name": one.name,
+                "member": _member(one),
                 "bounded_context": one.bounded_context,
                 "registered_name": one.registered_name,
                 "errors": sorted(one.errors),
                 "methods": [
                     {
                         "name": name,
-                        "member": f"{one.name}_{name}",
+                        "member": f"{_member(one)}_{name}",
                         "not_transferable": method.not_transferable,
                         "description": first_paragraph(method.function),
                     }
@@ -121,7 +129,17 @@ def catalog(operations: EnvironmentOperations) -> dict[str, Any]:
                 ],
             }
             for one in introspection.dependencies.values()
+            if one.methods
         ],
+        "dependencies_by_context": {
+            context: {name: _member(one) for name, one in found.items() if one.methods}
+            for context, found in introspection.by_context.items()
+        },
+        "additional_dependencies": {
+            name: _member(one)
+            for name, one in introspection.additional.items()
+            if one.methods
+        },
         "use_cases": {
             context.name: sorted(name.rpartition(".")[2] for name in context.dto_registry)
             for context in operations.configuration.bounded_contexts

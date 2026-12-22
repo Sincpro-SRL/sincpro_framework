@@ -6,9 +6,11 @@
 4. `finish_test_run`     patches removed, rules verified, evidence gathered, data cleaned
 """
 
+import json
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
+from hashlib import sha256
 from typing import Any
 from uuid import uuid4
 
@@ -28,6 +30,7 @@ from sincpro_framework.test_environment.domain.operations import StoredSection
 from sincpro_framework.test_environment.domain.reports import (
     AppliedMonkeyPatch,
     BusinessRuleViolation,
+    DataSnapshot,
     ReadinessCheck,
     ReadinessReport,
     StoredDomainEvent,
@@ -50,6 +53,7 @@ KEYS_OF_SECTION = {
     StoredSection.CACHE: "cache:",
     StoredSection.SESSIONS: "session:",
     StoredSection.DRAFTS: f"{ContextKey.ENTITY_DRAFT_CONTEXT}:",
+    StoredSection.INTERACTIONS: f"{ContextKey.INTERACTION_CONTEXT}:",
 }
 """How the keys of a section begin: a project without a store of its own for each keeps them all in
 one."""
@@ -58,6 +62,14 @@ IDENTITY = re.compile(r"[A-Za-z0-9-]{16,64}")
 
 def is_of_section(key: str, section: StoredSection) -> bool:
     return key.startswith(KEYS_OF_SECTION[section])
+
+
+def _digest(stored: Any) -> str:
+    """What tells a row, or the bytes of a file, from another."""
+    written = (
+        stored if isinstance(stored, bytes) else json.dumps(json_values(stored)).encode()
+    )
+    return sha256(written).hexdigest()
 
 
 class EnvironmentOperations:
@@ -377,6 +389,29 @@ class EnvironmentOperations:
         """Every database, store and file empty; refused where the data is preserved."""
         self._refuse_when_preserved("the environment")
         self._clean_state.empty()
+
+    def get_data_snapshot(self) -> DataSnapshot:
+        """Every row and every file as they are now; refused where the data is preserved: it
+        would read everybody's, and others change it meanwhile."""
+        if not self.configuration.cleans_data:
+            raise exceptions.ExistingDataIsPreserved(
+                f"{self.configuration.target.value} preserves its data and others write to it: "
+                "check what the test itself created"
+            )
+        contents: dict[str, list[str]] = {}
+        for database in self.configuration.databases:
+            for table, rows in database.contents().items():
+                contents.setdefault(f"table {table}", []).extend(map(_digest, rows))
+        for files in self._clean_state.files:
+            for key in files.keys(""):
+                stored = files.get(key)
+                if stored is not None:
+                    contents.setdefault(f"file {key}", []).append(_digest(stored.data))
+        return DataSnapshot(contents=contents)
+
+    def get_data_changes(self, before: DataSnapshot) -> list[str]:
+        """What is not as `before` found it."""
+        return self.get_data_snapshot().changes_since(before)
 
     def create_report(self, test_run_id: str) -> TestReport:
         """The evidence of the test run so far."""
