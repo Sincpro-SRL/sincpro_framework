@@ -2,11 +2,13 @@
 own, apart from what the service serves.
 
     # payments/entrypoints/testing.py — what a test run starts; production never imports it
-    proxy = TestingProxy(environment, "payments", port=9900)
+    proxy = TestingProxy(environment, "payments")
 
     if __name__ == "__main__":
-        proxy.start()        # returns once it answers
-        run_worker()         # the application as always: REST, RPC, gRPC, a queue, a cron
+        proxy.serve(app)     # a web application, and the proxy beside it
+
+        proxy.start()        # anything else: returns once it answers
+        run_worker()         # the application as always: gRPC, a queue, a cron
 
     python -m sincpro_framework.testing export-contract payments.entrypoints.testing:proxy contracts
     python -m sincpro_framework.service_client contracts/payments_testing.contract.json --out tests/clients
@@ -28,8 +30,8 @@ of ours to reach it, only the client generated from its contract. It is not the 
 protocol, and changes nothing of it.
 
 What it publishes is what the environment declares and nothing else: `reset`, `flow`, `wait_for`,
-`broken_invariants`, `hold`, `release`, and by group its `seeds`, `probes`, `records`, `stores`,
-and `simulate`. It starts only where `SINCPRO_TEST_TARGET` says tests run.
+`stored_events`, `broken_invariants`, `hold`, `release`, and by group its `seeds`, `probes`,
+`records`, `stores` and `simulate`. It starts only where `SINCPRO_TEST_TARGET` says tests run.
 """
 
 from pathlib import Path
@@ -38,7 +40,11 @@ from typing import TYPE_CHECKING, Any
 from sincpro_framework.testing.domain import exceptions
 from sincpro_framework.testing.domain.holding import Hold
 from sincpro_framework.testing.infrastructure.configuration import (
+    APPLICATION_PORT_VARIABLE,
     CONTRACT_PATH,
+    DEFAULT_PROXY_PORT,
+    PROXY_PORT_VARIABLE,
+    declared_port,
     declared_test_target,
     declared_test_token,
     listening_host,
@@ -59,16 +65,20 @@ class TestingProxy:
         self,
         environment: "TestEnvironment",
         service: str,
-        port: int = 9900,
+        port: int | None = None,
         host: str | None = None,
     ) -> None:
         """`service` names it in its contract and in its client: `payments` is
-        `PaymentsTestingClient`. `port` is free and its own; `0` takes any. `host` is the
+        `PaymentsTestingClient`. `port` is free and its own: the one the test run that
+        started this process gave it (`SINCPRO_TEST_PROXY_PORT`), else 9900; `0` takes any.
+        `host` is the
         interface it listens on: this machine alone on `local` and `ci`, every one on `qa` and
         `staging`, unless one is named. Nothing is served until `start`."""
         self.environment = environment
         self.service = service
-        self.port = port
+        self.port = (
+            declared_port(PROXY_PORT_VARIABLE, DEFAULT_PROXY_PORT) if port is None else port
+        )
         self.host = host
         self.hold = Hold()
         self._context: "TestingContext | None" = None
@@ -76,8 +86,8 @@ class TestingProxy:
 
     @property
     def context(self) -> "TestingContext":
-        """The bounded context it publishes, built the first time it is asked for: the environment
-        prepared, its flows recorded. Refused where `SINCPRO_TEST_TARGET` declares no test
+        """The bounded context it publishes, built the first time it is asked for, with no
+        database touched. Refused where `SINCPRO_TEST_TARGET` declares no test
         target."""
         if self._context is None:
             from sincpro_framework.testing.entrypoint.published_operations import (
@@ -86,7 +96,7 @@ class TestingProxy:
             )
             from sincpro_framework.testing.services.publication import TestingContext
 
-            self.environment.prepare()
+            self.environment.instrument()
             context = TestingContext(self.service)
             self.environment.recorder.ignore(context.bus.name)
             publish_every_service_offers(context, self.environment, self.hold)
@@ -109,7 +119,8 @@ class TestingProxy:
 
     def app(self) -> Any:
         """What it serves, as an ASGI application: for a test in this process, or a project that
-        serves it its own way. Its flows are recorded from here on."""
+        serves it its own way. The environment is prepared — its databases' schema built — and
+        its flows recorded from here on."""
         from starlette.responses import Response
         from starlette.routing import Route
 
@@ -122,6 +133,7 @@ class TestingProxy:
         def contract(request: Any) -> Response:
             return Response(written, media_type="application/json")
 
+        self.environment.prepare()
         app = self.context.app()
         app.router.routes.insert(0, Route(CONTRACT_PATH, contract))
         self.environment.recorder.start()
@@ -162,6 +174,42 @@ class TestingProxy:
             self._server.stop()
             self._server = None
         self.environment.recorder.stop()
+
+    def serve(self, application: Any, port: int | None = None) -> None:
+        """Both doors of a service that is an ASGI application, until it is told to end:
+        `application` on `port` — the one the test run that started this process gave it
+        (`SINCPRO_TEST_APPLICATION_PORT`), else 8000 — and, once it answers, this proxy on its own.
+
+            if __name__ == "__main__":
+                proxy.serve(app)
+        """
+        import uvicorn
+
+        proxy = self
+
+        class BothDoors(uvicorn.Server):
+            """The application's server, which opens the proxy once it listens."""
+
+            async def startup(self, sockets: Any = None) -> None:
+                await super().startup(sockets)
+                if self.should_exit:
+                    return
+                try:
+                    proxy.start()
+                except BaseException:
+                    await self.shutdown(sockets)
+                    raise
+
+        host = self.host or listening_host(declared_test_target())
+        if port is None:
+            port = declared_port(APPLICATION_PORT_VARIABLE, 8000)
+        self.environment.prepare()  # what the application does as it starts finds its tables
+        try:
+            BothDoors(
+                uvicorn.Config(application, host=host, port=port, log_level="warning")
+            ).run()
+        finally:
+            self.stop()
 
     def __enter__(self) -> "TestingProxy":
         return self.start()

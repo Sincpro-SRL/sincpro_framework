@@ -20,6 +20,7 @@ from sincpro_framework.testing.adapters.stores import TestStore, empty_process_m
 from sincpro_framework.testing.domain import exceptions
 
 if TYPE_CHECKING:
+    from sincpro_framework.data_layer.object_storage import ObjectStorage, ObjectStore
     from sincpro_framework.testing.adapters.database import TestDatabase
     from sincpro_framework.use_bus import UseFramework
 
@@ -39,6 +40,37 @@ def _every_one(cleanups: Iterable[Callable[[], Any]]) -> None:
         raise ExceptionGroup("several databases or stores were not cleaned", errors)
 
 
+def _emptied_between_tests(files: "ObjectStorage | ObjectStore") -> "ObjectStore":
+    """The engine under `files`; refused when it is a bucket: what is in one may be everybody's,
+    and no variable can say it is not."""
+    from sincpro_framework.data_layer.object_storage import (
+        InMemoryObjectStore,
+        LocalObjectStore,
+        ObjectStorage,
+    )
+
+    store = files.store if isinstance(files, ObjectStorage) else files
+    if not isinstance(store, (InMemoryObjectStore, LocalObjectStore)):
+        raise exceptions.ProgrammingError(
+            f"{type(store).__name__} is not emptied between tests: run them on an "
+            "InMemoryObjectStore or a LocalObjectStore of their own"
+        )
+    return store
+
+
+def _empty_files(store: "ObjectStore") -> None:
+    """Every object gone — on disk with its folders, which would keep an object from being called
+    as one of them."""
+    from sincpro_framework.data_layer.object_storage import LocalObjectStore
+
+    for key in list(store.keys("")):
+        store.delete(key)
+    if isinstance(store, LocalObjectStore):
+        for folder in sorted(store.root.rglob("*/"), reverse=True):
+            if folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
+
+
 class CleanState:
     """What a service leaves behind, and how it is emptied."""
 
@@ -47,12 +79,15 @@ class CleanState:
         databases: "Sequence[TestDatabase]",
         buses: "Callable[[], Iterable[UseFramework]]",
         own_stores: Sequence[ContextStore | KeyValueStore],
+        files: "Sequence[ObjectStorage | ObjectStore]" = (),
     ) -> None:
         """`buses` answers those whose stores are emptied, asked each time: a bus may be
-        registered after this. `own_stores` are the ones no bus stands on."""
+        registered after this. `own_stores` are the ones no bus stands on; `files` the
+        object storage of the project."""
         self.databases = databases
         self.buses = buses
         self.own_stores = own_stores
+        self.files = [_emptied_between_tests(one) for one in files]
         self._cannot_be_listed: set[int] = set()
         self._collection_paused = False
 
@@ -83,6 +118,7 @@ class CleanState:
         return [
             empty_process_memory,
             *(partial(self._empty_store, one) for one in (*self.stores(), *self.own_stores)),
+            *(partial(_empty_files, one) for one in self.files),
         ]
 
     def empty(self) -> None:

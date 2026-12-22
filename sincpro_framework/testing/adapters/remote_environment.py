@@ -7,6 +7,8 @@
     billing.wait_for("CommandOpenAccount", "registering-ana")  ->  FlowStep, once it ended
     billing.broken_invariants()                              ->  {}
 
+    billing.call("seeds.an_account", member="Ana")            anything it publishes, by name
+
     accounts = billing.client(BillingTestingClient)          what only billing has: its seeds, its
     accounts.seeds.an_account(member="Ana")                  records, its probes, its dependencies
 
@@ -18,6 +20,8 @@ one publishes.
 from datetime import timedelta
 from typing import Any
 from uuid import uuid4
+
+from pydantic import ConfigDict
 
 from sincpro_framework.service_client import OperationFailed, ServiceClient
 from sincpro_framework.sincpro_abstractions import DataTransferObject
@@ -59,6 +63,12 @@ class _Holding(DataTransferObject):
 
 class _Releasing(DataTransferObject):
     run: str
+
+
+class _Given(DataTransferObject):
+    """The arguments of an operation only the service declares, as they are."""
+
+    model_config = ConfigDict(extra="allow")
 
 
 class _OneProcess:
@@ -133,15 +143,40 @@ class RemoteTestEnvironment:
         self._contract = contract
         return contract
 
+    def _published(self) -> dict[str, str]:
+        """Each operation the proxy publishes — `reset`, `seeds.an_account` — and its identity."""
+        return {
+            ".".join(filter(None, (one.get("group"), one.get("member")))): identity
+            for identity, one in self.contract()["operations"].items()
+        }
+
     def _run(self, member: str, command: DataTransferObject, answer: Any) -> Any:
         """One of the operations every proxy publishes, by its place in the contract."""
-        for identity, operation in self.contract()["operations"].items():
-            if (operation.get("group"), operation.get("member")) == ("", member):
-                path = self.contract()["bindings"]["rest"][identity]["path"]
-                return self._client.call(identity, "POST", path, command, answer)
-        raise exceptions.ProgrammingError(
-            f"what answers at {self.base_url} is no testing proxy: it has no {member!r}"
-        )
+        identity = self._published().get(member)
+        if identity is None:
+            raise exceptions.ProgrammingError(
+                f"what answers at {self.base_url} is no testing proxy: it has no {member!r}"
+            )
+        path = self.contract()["bindings"]["rest"][identity]["path"]
+        return self._client.call(identity, "POST", path, command, answer)
+
+    def call(self, operation: str, /, **arguments: Any) -> Any:
+        """Run what the service lets its tests do, by its name, with no client generated; answers
+        its JSON. One the service does not publish is refused, naming those it does.
+
+            billing.call("seeds.an_account", member_name="Ana")          ->  {"account": "…"}
+            billing.call("simulate.notifier_welcome", failure="MailServerDown", times=1)
+            billing.call("records.account", id=account)                  ->  {"member_name": "Ana"}
+
+        A generated client (`client`) does the same typed, for a suite that lives long.
+        """
+        published = self._published()
+        if operation not in published:
+            raise exceptions.NotExposed(
+                f"{operation} is nothing {self.base_url} publishes; it does: "
+                f"{', '.join(sorted(published))}"
+            )
+        return self._run(operation, _Given(**arguments), Any)
 
     def client[Client: ServiceClient](self, client: type[Client]) -> Client:
         """The service's own generated client, reaching the same proxy as the same run; refused
@@ -154,7 +189,8 @@ class RemoteTestEnvironment:
             raise exceptions.ProgrammingError(
                 f"{client.__name__} was generated from contract "
                 f"{client.contract_version[:12]} and {self.base_url} publishes "
-                f"{published[:12]}: export the contract and generate the client again"
+                f"{published[:12]}: generate the client again — "
+                "python -m sincpro_framework.testing client <module>:<proxy> <directory>"
             )
         return client(self.base_url, self._headers, self._http)
 

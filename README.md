@@ -227,6 +227,7 @@ reference for the matching release to review changes to persistence, event histo
     - [services/pay_with_card.py — an ApplicationService](#servicespay_with_cardpy--an-applicationservice-use-cases-that-succeed-together)
     - [Executing a use case](#executing-a-use-case--the-same-call-from-every-caller)
     - [Testing Dependency Consistency](#testing-dependency-consistency)
+    - [Testing Real Flows — One Service, Several, or a Web](#testing-real-flows--one-service-several-or-a-web)
     - [Handler Lifetime — one instance serves every execution](#handler-lifetime--one-instance-serves-every-execution)
     - [Swapping a Dependency in a Test](#swapping-a-dependency-in-a-test)
     - [Asserting What a Use Case Published](#asserting-what-a-use-case-published)
@@ -950,6 +951,35 @@ def execute(self, dto):
 ```
 
 `self.context` is safe: it is isolated per execution.
+
+### Testing Real Flows — One Service, Several, or a Web
+
+`sincpro_framework.testing` runs a flow on the real database, from empty, and tells the test what every
+use case did — who acted, what it called, what it stored:
+
+```python
+@pytest.mark.seed("an_order_waiting")
+def test_an_approved_order_is_charged(testing):
+    shop(CommandApproveOrder(order_id=testing.created["order_id"]))
+    assert testing.flow.only(CommandApproveOrder).calls == [
+        FlowCall("payment_gateway", "charge", {"amount": 100})
+    ]
+
+
+def test_registering_opens_an_account(system):              # each service in its own process
+    system.http("members").post("/members", json={"name": "Ana"}).raise_for_status()
+    assert system.flow().outline == ["members.CommandRegister", "  billing.CommandOpenAccount"]
+```
+
+The same system runs a browser suite, in any language, with one command: `python -m
+sincpro_framework.testing run tests.system:processes -- npx playwright test`. The guide comes with the
+package, with every file to write, for a person or an AI agent:
+
+```bash
+python -m sincpro_framework.testing guide
+```
+
+Specification: [Test environment](docs/application_components/test-environment.md).
 
 ### Swapping a Dependency in a Test
 

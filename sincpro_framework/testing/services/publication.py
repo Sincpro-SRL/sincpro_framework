@@ -32,6 +32,7 @@ from sincpro_framework.exceptions import ClientError
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
 from sincpro_framework.testing.domain import exceptions
 from sincpro_framework.testing.domain.json_values import json_values
+from sincpro_framework.testing.infrastructure.carried import carried_as_json, written_as_json
 from sincpro_framework.use_bus import UseFramework
 
 type Arguments = Mapping[str, tuple[Any, Any]]
@@ -122,6 +123,11 @@ def _written(run: Callable[..., Any], answer: Any, is_json: bool) -> Callable[..
     return run
 
 
+def _then(run: Callable[..., Any], write: Callable[[Any], Any]) -> Callable[..., Any]:
+    """`run`, what it answers handed to `write`."""
+    return lambda **given: write(run(**given))
+
+
 def _handler(
     name: str,
     command: type[DataTransferObject],
@@ -171,7 +177,8 @@ class TestingContext:
         `run` answers is written as it is when `is_json` says it is JSON already.
 
         1. Two operations of one place are refused.
-        2. Its Command, from `arguments`, and its Feature, which answers `answer`.
+        2. Its Command, from `arguments`, and its Feature, which answers `answer` — bytes, in
+           either, as base64 text (`carried_as_json`).
         Final: it is on the bus, reached by a POST, its place noted for the contract.
         """
         name = pascal(f"{group}_{member}")
@@ -180,7 +187,13 @@ class TestingContext:
             raise exceptions.ProgrammingError(
                 f"two operations of the testing proxy are {group}.{member}: name one otherwise"
             )
-        command = _command(name, arguments, description)
+        if not is_json and (writing := written_as_json(answer)) is not None:
+            answer, write = writing
+            run = _then(run, write)
+        sent = {
+            one: (carried_as_json(kind), start) for one, (kind, start) in arguments.items()
+        }
+        command = _command(name, sent, description)
         handler = _handler(name, command, _written(run, answer, is_json), answer, description)
         path = f"/{group}/{member}" if group else f"/{member}"
         self.bus.feature(command)(rest.post(path)(handler))

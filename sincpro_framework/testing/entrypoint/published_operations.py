@@ -22,6 +22,7 @@ from sincpro_framework.testing.adapters.stores import TestStore
 from sincpro_framework.testing.domain.flows import FlowRecord, FlowStep
 from sincpro_framework.testing.domain.holding import Hold
 from sincpro_framework.testing.domain.json_values import json_values
+from sincpro_framework.testing.domain.messages import StoredEvent
 from sincpro_framework.testing.entrypoint.environment import TestEnvironment
 from sincpro_framework.testing.entrypoint.exposure import TestExposure
 from sincpro_framework.testing.services.publication import TestingContext
@@ -51,6 +52,12 @@ def publish_every_service_offers(
         step = environment.wait_for(use_case, correlation_id, timeout)
         return TypeAdapter(FlowStep).validate_python(json_values(step))
 
+    def stored_events(correlation_id: str | None = None) -> list[StoredEvent]:
+        """The domain events its databases hold, in the order they were stored — of one
+        correlation, or all."""
+        written = json_values(environment.stored_events(correlation_id))
+        return TypeAdapter(list[StoredEvent]).validate_python(written)
+
     def broken_invariants() -> dict[str, Any]:
         """Each invariant that does not hold, and what breaks it."""
         return environment.broken_invariants()
@@ -64,7 +71,15 @@ def publish_every_service_offers(
         hold.release(run)
 
     hold_for.__name__ = "hold"
-    for operation in (reset, flow, wait_for, broken_invariants, hold_for, release):
+    for operation in (
+        reset,
+        flow,
+        wait_for,
+        stored_events,
+        broken_invariants,
+        hold_for,
+        release,
+    ):
         context.publish_function("", operation)
 
 
@@ -73,6 +88,11 @@ def _record(
 ) -> Any:
     """A record as JSON values, with the relations asked for."""
     return json_values(exposure.record(entity, id, relations))
+
+
+def _every_record(exposure: TestExposure, entity: str) -> Any:
+    """Every record as JSON values."""
+    return json_values(exposure.every(entity))
 
 
 def _publish_exposure(
@@ -97,6 +117,18 @@ def _publish_exposure(
             kind | None,
             f"The {entity} of an id, as {bus} reads it; nothing when there is none. A relation "
             "that is not named in `relations` is not on it.",
+            is_json=True,
+        )
+        every = f"every_{snake(entity)}"
+        if every in map(snake, exposure.readable):
+            continue  # an entity of that name is read by it
+        context.publish(
+            "records",
+            f"every_{placed('records', snake(entity))}",
+            partial(_every_record, exposure, entity),
+            {},
+            list[kind],
+            f"Every {entity} {bus} holds, without its relations.",
             is_json=True,
         )
     for section in dict.fromkeys(exposure.sections):

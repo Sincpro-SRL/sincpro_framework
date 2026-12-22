@@ -1,6 +1,9 @@
 """Testing real flows: data from zero, the project's real database, and what every component
 did — in a test, in a server a browser drives, in a QA environment, for an AI agent.
 
+**Start here: `python -m sincpro_framework.testing guide`** (`guide.md`, beside this file) — one
+service, several services, a web with its services, each with the files to write.
+
     environment = TestEnvironment(
         databases=[TestDatabase(database, migrations)], seeds=seeds, invariants=[...]
     )
@@ -14,7 +17,7 @@ did — in a test, in a server a browser drives, in a QA environment, for an AI 
         assert testing.flow.denied == []
 
     # payments/entrypoints/testing.py — for a test in another process, in any language
-    TestingProxy(environment, "payments", port=9900).start()
+    TestingProxy(environment, "payments").serve(app)
 
     domain/          flows.py         FlowRecord, FlowStep, StepOutcome — a flow as it ran
                      masking.py       what changes on every run, masked in a snapshot
@@ -29,6 +32,7 @@ did — in a test, in a server a browser drives, in a QA environment, for an AI 
                      stored_events.py the events a database stored under a correlation
                      watched_dependency.py   a dependency whose calls are recorded and simulated
                      broker_listener.py      BrokerListener — a test's own ear on a broker
+                     service_process.py      ServiceProcess — a service a test run starts
                      remote_environment.py   RemoteTestEnvironment — a service's, over its proxy
     infrastructure/  configuration.py the variables that say where tests run
                      http_server.py   a server on a thread of its own
@@ -42,8 +46,8 @@ did — in a test, in a server a browser drives, in a QA environment, for an AI 
                      proxy.py         TestingProxy — the environment, on a thread and a port
                      published_operations.py   what a proxy publishes
                      system.py        TestSystem — N services, from outside them
-                     plugin.py        the pytest plugin: the `testing` fixture, the `seed` and
-                                      `without_invariants` markers
+                     plugin.py        the pytest plugin: the `testing` and `system` fixtures,
+                                      the `seed` and `without_invariants` markers
 
 Context: a package of its own at the root — it knows the buses, the context, the metrics and
 the database, and none of them knows it. Doubles and adapter contracts stay in
@@ -55,6 +59,7 @@ from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.testing.adapters.broker_listener import BrokerListener
 from sincpro_framework.testing.adapters.remote_environment import RemoteTestEnvironment
+from sincpro_framework.testing.adapters.service_process import ServiceProcess
 from sincpro_framework.testing.adapters.stores import TestStore
 from sincpro_framework.testing.domain import exceptions
 from sincpro_framework.testing.domain.flows import (
@@ -101,6 +106,7 @@ __all__ = [
     "Isolation",
     "RemoteTestEnvironment",
     "Seeds",
+    "ServiceProcess",
     "Simulation",
     "StepOutcome",
     "StoredEvent",

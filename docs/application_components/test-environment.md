@@ -7,6 +7,10 @@ use case touches — the database, the stores of the context, a broker — can b
 from the test. The same environment serves a pytest test, a server a browser test drives, a QA
 environment, an AI agent, and a test that drives a system of several services from outside.
 
+To write tests, start with the guide that comes with the package: `python -m
+sincpro_framework.testing guide` ([guide.md](../../sincpro_framework/testing/guide.md)) has the files
+of one service, of several, and of a web with its services. This page is the specification.
+
 | You need | You use |
 |---|---|
 | Data from zero, by name | `Seeds`: functions that call the project's use cases |
@@ -17,7 +21,10 @@ environment, an AI agent, and a test that drives a system of several services fr
 | Regression | `flow.for_snapshot()` with a snapshot tool (syrupy) |
 | A dependency that refuses, does not answer, or answers late | `testing.simulate(...)` with a `Simulation` |
 | All of it from another process: a browser test, a QA run, an agent | `TestingProxy(environment, service, port)`, and the Python or TypeScript client generated from its contract |
-| N services, their databases, stores and broker, from outside them | `TestSystem.from_environment()`, `BrokerListener` |
+| N services in processes of their own, started and ended by the tests | `TestSystem.start({...})` with `ServiceProcess`, and the `system` fixture |
+| N services already running, their databases, stores and broker | `TestSystem.from_environment()`, `BrokerListener` |
+| A browser suite in any language on those services | `python -m sincpro_framework.testing run module:processes -- <command>` |
+| A use case that writes everything or nothing | `TestDatabase.refusing_writes("stock")` |
 | What a bounded context lets its tests see and simulate | `TestExposure(bus)` |
 | Never production | `SINCPRO_TEST_TARGET`: `local`, `ci`, `qa` or `staging` |
 
@@ -245,6 +252,12 @@ come to exist:
     while everything runs on that one connection in the test's process. On SQLite it applies
     SQLAlchemy's documented recipe so the driver honours transactions and savepoints.
 
+`database.refusing_writes("stock")` is a block in which every write to that table fails, after
+what the use case wrote before it: with `OperationalError`, or the `failure` given.
+
+Files are emptied too when the environment is told of them: `TestEnvironment(files=[storage])`, an
+`ObjectStorage` in memory or on this machine's disk. One on a bucket is refused.
+
 The tables of the migrations' bookkeeping (`alembic_version…`) are never emptied. The database is
 the one the project's settings point at in its tests: SQLite in a temporary folder, or a Postgres
 started for the run (for example with Testcontainers).
@@ -269,7 +282,12 @@ of a use case:
 | `calls` | Every call it made on a dependency its service watches: `FlowCall(dependency, method, arguments, answer, failure)` |
 
 `flow.use_cases`, `flow.denied`, `flow.failed`, `flow.of(Command)`, `flow.correlation_ids` and
-`flow.as_json()` read it.
+`flow.as_json()` read it. `flow.only(Command)` is its one step, refused with the whole flow when there
+is not exactly one; `step.actor` who acted; `flow.outline` who called whom:
+`["shop.CommandPlaceOrder", "  shipping.CommandShip"]`. `flow.writes` are the use cases that wrote. `print(flow)` draws all of it.
+`testing.stored_events()` are the domain events the databases hold and `testing.rows(table)` its rows.
+`with testing.recording() as flow:` is the flow of that block alone. `with testing.nothing_changes():`
+fails, naming the tables and the files, when the block changed any.
 
 The recorder builds this from what every bus already announces: the process's start, completion
 and failure listeners and the process's metrics recorder, through which the cache's and the
@@ -396,6 +414,8 @@ answers:
 | `stores.<section>()` | What an exposed store holds |
 | `probes.<name>(...)` | An exposed probe |
 | `simulate.<dependency>_<method>(...)` | A `Simulation`, its answer typed as the method's |
+| `records.every_<entity>()` | Every record of that entity |
+| `stored_events(correlation_id)` | The domain events its databases hold |
 | `broken_invariants()` | The rules that do not hold |
 | `hold(...)`, `release(...)` | One run at a time |
 
@@ -410,6 +430,11 @@ python -m sincpro_framework.testing export-contract payments.entrypoints.testing
 python -m sincpro_framework.service_client contracts/payments_testing.contract.json --out clients
 npx sincpro-client generate contracts/payments_testing.contract.json --out src/payments_testing
 ```
+
+For the Python client one command does both: `python -m sincpro_framework.testing client
+payments.entrypoints.testing:proxy clients`. None of them touches a database. With no client
+generated, `RemoteTestEnvironment.call("seeds.a_payment_waiting", member_name="Juan")` runs anything
+the proxy publishes by its name. `bytes`, in an argument or an answer, travel as base64 text.
 
 A running proxy serves the same contract at `/client-contract.json`. The editor completes seeds,
 arguments and answers, and a wrong name is an error before the test runs:
@@ -471,13 +496,46 @@ a port of their own.
 - **A simulation is of the process, not of a request.** Two tests on one service at the same time
   see each other's: `hold` it.
 
-## A system of services, from outside
+## A system of services
 
 When the system is several services, each its own process and database, the test runs in its
-own process and reaches each piece directly. `TestSystem.from_environment()` reads them from
-the environment:
+own process and reaches each piece directly. `TestSystem.start` runs them itself:
+
+```python
+with TestSystem.start({
+    "billing": ServiceProcess(
+        "tests.services.billing",
+        {"BILLING_DATABASE": "{database}"},
+        database="sqlite:///{folder}/billing.sqlite3",
+    ),
+    "web": ServiceProcess(["npm", "run", "start", "--", "--port", "{port}"], folder="../web"),
+}) as system:
+    system.http("billing").post("/accounts", json={"name": "Ana"})
+    system.flow()
+```
+
+A `ServiceProcess` is a Python module or any command line, and what it is told. `{port}`,
+`{testing_port}`, `{database}`, `{folder}` (temporary, of this run), `{billing}` (where that process
+answers) and `{billing.testing}` (its proxy) are replaced in its command, its environment and its
+database. A module is a testing entrypoint: `TestingProxy(environment, "billing").serve(app)` takes its
+two ports by itself. The system waits for the ports each process was given. One that does not start is an error
+with the end of its log. Every process, and those it started, end with the system.
+
+`system.http(name)` is an `httpx.Client` at that application whose calls carry the correlation of
+the test in play, so `system.flow()` and `system.stored_events()` need none; `reset()` begins
+another. `system.rows(name, table)` is what a table holds and `system.log(name)` what a process
+wrote. `invariants=[rule]` are the rules
+across services: each is asked with the system and answers what breaks it. In pytest, the project's `test_system` fixture answers the system and `system` is reset for each
+test, with the seeds its marker names (`@pytest.mark.seed("billing.an_account")`) already run.
+
+`python -m sincpro_framework.testing run tests.system:processes -- npx playwright test` starts the
+same system for a command in any language, which finds each application at
+`SINCPRO_TEST_ADDRESS__<NAME>`, and ends with that command's exit code.
+
+`TestSystem.from_environment()` reads services already running from the environment:
 
 ```
+SINCPRO_TEST_ADDRESS__MEMBERS=https://members.qa                        the application, for system.http
 SINCPRO_TEST_TARGET=qa
 SINCPRO_TEST_SERVICE__MEMBERS=http://members-testing:9900               its testing proxy
 SINCPRO_TEST_SERVICE__BILLING=http://billing-testing:9900

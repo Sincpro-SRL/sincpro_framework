@@ -36,6 +36,7 @@ from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.registry import registry
 from sincpro_framework.testing.domain import exceptions
 from sincpro_framework.testing.domain.flows import FlowRecord, FlowStep
+from sincpro_framework.testing.domain.messages import StoredEvent
 from sincpro_framework.testing.domain.seeds import Seeds
 from sincpro_framework.testing.domain.simulation import Simulation
 from sincpro_framework.testing.entrypoint.exposure import TestExposure
@@ -44,6 +45,7 @@ from sincpro_framework.testing.services.clean_state import CleanState
 from sincpro_framework.testing.services.recording import FlowRecorder
 
 if TYPE_CHECKING:
+    from sincpro_framework.data_layer.object_storage import ObjectStorage, ObjectStore
     from sincpro_framework.testing.adapters.database import TestDatabase
     from sincpro_framework.use_bus import UseFramework
 
@@ -65,12 +67,14 @@ class TestEnvironment:
         buses: "Sequence[UseFramework] | None" = None,
         exposures: Sequence[TestExposure] = (),
         stores: Sequence[ContextStore | KeyValueStore] = (),
+        files: "Sequence[ObjectStorage | ObjectStore]" = (),
     ) -> None:
         """`buses` are those whose stores a test empties, beside the ones exposed — every bus of
         the `registry` when none are named. `stores` are the shared ones no bus stands on: the
-        Redis a `Cache` or an `Idempotency` of the project was built with. `exposures` are what
-        each bounded context exposes to tests that drive the service from outside: its watched
-        dependencies, its records, its stores, its probes."""
+        Redis a `Cache` or an `Idempotency` of the project was built with. `files` is the object
+        storage a test empties too, in memory or on this machine's disk: a bucket is refused.
+        `exposures` are what each bounded context exposes to tests that drive the service from
+        outside: its watched dependencies, its records, its stores, its probes."""
         self.databases = list(databases)
         self.seeds = seeds or Seeds()
         self.invariants = list(invariants)
@@ -82,7 +86,9 @@ class TestEnvironment:
                 "two exposures of one bus: declare all a bounded context exposes on one "
                 "TestExposure"
             )
-        self.clean_state = CleanState(self.databases, self._cleaned_buses, list(stores))
+        self.clean_state = CleanState(
+            self.databases, self._cleaned_buses, list(stores), files
+        )
 
     def _cleaned_buses(self) -> "Iterable[UseFramework]":
         """The buses whose stores a test empties: those named, or every one registered, and
@@ -104,17 +110,22 @@ class TestEnvironment:
             )
         return self.exposures[bus]
 
+    def instrument(self) -> None:
+        """Every watched dependency watched, no database touched. Refused without
+        `SINCPRO_TEST_TARGET`."""
+        declared_test_target()
+        for exposure in self.exposures.values():
+            exposure.instrument(self.recorder)
+
     def prepare(self) -> None:
         """Every database's schema built — once, before anything runs —, the SQL run on each
         recorded on its step, and every watched dependency watched; refused unless
         `SINCPRO_TEST_TARGET` declares where the tests run, since from here on the databases are
         emptied."""
-        declared_test_target()
+        self.instrument()
         for database in self.databases:
             database.prepare()
             self.recorder.watch(database.database.engine)
-        for exposure in self.exposures.values():
-            exposure.instrument(self.recorder)
 
     def _stop_simulating(self) -> None:
         for exposure in self.exposures.values():
@@ -147,6 +158,49 @@ class TestEnvironment:
     def flow(self, correlation_id: str | None = None) -> FlowRecord:
         """One correlation's flow, or everything recorded."""
         return self.recorder.flow(correlation_id)
+
+    def database_with(self, table: str) -> "TestDatabase":
+        """The database `table` is in; refused, naming every table, when none has it."""
+        for database in self.databases:
+            if database.has(table):
+                return database
+        there_are = sorted(name for one in self.databases for name in one.contents())
+        raise exceptions.ProgrammingError(
+            f"no database of this environment has a table {table!r}: they have "
+            f"{', '.join(there_are) or 'none'}"
+        )
+
+    def stored_files(self) -> dict[str, bytes]:
+        """What its object storages hold (`files=`), by key; the key one before it holds too is
+        numbered, `proofs/one.txt (1)`."""
+        held: dict[str, bytes] = {}
+        for number, store in enumerate(self.clean_state.files):
+            for key in store.keys(""):
+                if (found := store.get(key)) is not None:
+                    held[key if key not in held else f"{key} ({number})"] = found.data
+        return held
+
+    def contents(self) -> dict[str, Any]:
+        """Everything its databases and its files hold: rows by table, bytes by key."""
+        held: dict[str, Any] = {}
+        for number, database in enumerate(self.databases):
+            for table, rows in database.contents().items():
+                held[table if table not in held else f"{table} ({number})"] = rows
+        return {**held, **{f"file {key}": data for key, data in self.stored_files().items()}}
+
+    def stored_events(self, correlation_id: str | None = None) -> list[StoredEvent]:
+        """The domain events its databases hold, in the order they were stored — of one
+        correlation, or all."""
+        if not self.databases:
+            return []
+        from sincpro_framework.testing.adapters.stored_events import events_under
+
+        found: list[StoredEvent] = []
+        for one in self.databases:
+            name = one.database.engine.url.database or ""
+            with one.reading() as connection:
+                found += events_under(correlation_id, name, connection)
+        return sorted(found, key=lambda event: event.id)
 
     def wait_for(
         self, use_case: str, correlation_id: str, timeout: timedelta = timedelta(seconds=5)

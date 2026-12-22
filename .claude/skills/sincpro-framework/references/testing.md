@@ -58,7 +58,12 @@ rules passes that rule's name in `ignore=`.
 
 A flow (sign up → confirm → sign in; pay → approve) is tested on the project's real database,
 with data set up through its own use cases, and asserted on what each use case did. Spec:
-`docs/application_components/test-environment.md`.
+`docs/application_components/test-environment.md`. Every file to write — one service, several, a web
+with its services — comes with the installed package; read it first:
+
+```sh
+python -m sincpro_framework.testing guide
+```
 
 ```python
 # tests/environment.py — once
@@ -131,7 +136,14 @@ def test_a_member_pays(testing, snapshot):
   `client.stores`, `client.simulate.<dependency>_<method>(failure=…)`, `client.flow(…)`,
   `client.wait_for(…)`. The test acts on the application itself, sending `x-correlation-id`.
 - Seeds take arguments with defaults and answer a DTO, so those clients know its fields.
-- N services from outside: `TestSystem.from_environment()` reads `SINCPRO_TEST_SERVICE__<NAME>`,
+- N services started by the tests: `TestSystem.start({name: ServiceProcess(...)})` behind the project's
+  `test_system` fixture; tests take `system`: `system.http(name)`, `system.flow().outline`,
+  `system.rows(name, table)`, `system.services[name].call("simulate.…")`. The same processes run a
+  Playwright suite: `python -m sincpro_framework.testing run tests.system:processes -- <command>`.
+- All or nothing: `with database.refusing_writes("stock"): …` on the `TestDatabase`. Files between
+  tests: `TestEnvironment(files=[storage])`.
+- `print(testing.flow)` draws what ran; `flow.only(Command).actor`, `testing.stored_events()`.
+- N services already running: `TestSystem.from_environment()` reads `SINCPRO_TEST_SERVICE__<NAME>`,
   `SINCPRO_TEST_DATABASE__<NAME>`, `SINCPRO_TEST_STORE__<NAME>`; `system.hold("nightly")`,
   `system.reset()`, `system.services[name].client(PaymentsTestingClient)`,
   `system.services[name].wait_for(use_case, correlation_id)` (never `sleep`), `system.flow(correlation_id)` across services, `system.stored_events(correlation_id)`,

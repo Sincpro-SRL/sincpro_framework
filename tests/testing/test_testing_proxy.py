@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import threading
+from base64 import b64decode, b64encode
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -273,6 +274,54 @@ def test_a_dependency_is_simulated_from_outside_with_the_type_it_answers(proxied
     client.reset()
     command = CommandCharge(invoice_id=client.seeds.an_invoice().invoice)
     assert billing(command, Receipt).number == "R-1"
+
+
+class Scan(DataTransferObject):
+    name: str
+    content: bytes
+
+
+class Printer:
+    """What prints a document answers bytes: some no text holds."""
+
+    def pdf(self, title: str) -> bytes:
+        return b"%PDF \xff" + title.encode()
+
+    def scan(self) -> Scan:
+        return Scan(name="real", content=b"\xff")
+
+
+def test_a_dependency_that_answers_bytes_is_simulated_and_a_probe_answers_them(tmp_path):
+    archive = UseFramework("archive", log_after_execution=False)
+    archive.add_dependency("printer", Printer())
+    exposure = TestExposure(archive)
+    exposure.watch("printer")
+
+    @exposure.probe
+    def printed(watermark: bytes = b"") -> bytes:
+        return archive.deps.printer.pdf("dues") + watermark
+
+    @exposure.probe
+    def scanned() -> Scan:
+        return archive.deps.printer.scan()
+
+    proxy = TestingProxy(TestEnvironment(buses=[archive], exposures=[exposure]), "archive")
+    remote = RemoteTestEnvironment("", http=TestClient(proxy.app()))
+    client = remote.client(client_module(proxy, tmp_path).ArchiveTestingClient)
+
+    real = client.probes.printed(watermark=b64encode(b"\xfe").decode())
+    assert b64decode(real) == b"%PDF \xffdues\xfe"
+    assert client.probes.scanned() == {"name": "real", "content": "/w=="}
+    client.simulate.printer_pdf(answer=b64encode(b"\x00\xff").decode())
+    assert b64decode(client.probes.printed()) == b"\x00\xff"
+    client.simulate.printer_scan(answer={"name": "simulated", "content": "/wA="})
+    assert archive.deps.printer.scan() == Scan(name="simulated", content=b"\xff\x00")
+    assert client.probes.scanned()["name"] == "simulated"
+    with pytest.raises(OperationFailed, match="base64"):
+        client.simulate.printer_pdf(answer="not base64!")
+    with pytest.raises(OperationFailed, match="base64 text, not as int"):
+        remote.call("simulate.printer_pdf", answer=123)
+    proxy.stop()
 
 
 def test_what_fails_in_an_operation_is_told_to_the_test(proxied):
