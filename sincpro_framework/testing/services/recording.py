@@ -206,7 +206,10 @@ class FlowRecorder:
 
     def left(self, step: FlowStep) -> None:
         """The use case of `step` is over. How it ended is announced after: its answer by itself,
-        a failure once, by the step it started in."""
+        a failure once, by the step it started in. Its context is read here, for a caller the
+        failure went through is announced by nobody, and who runs it is known after it starts.
+        """
+        step.context = {**step.context, **use_context().flow()}
         self._left[step.execution_id] = time.monotonic()
         self._tell(step)
 

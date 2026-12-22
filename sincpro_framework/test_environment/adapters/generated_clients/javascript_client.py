@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from importlib.resources import files
 from typing import Any
 
-from sincpro_framework.common.naming import pascal
+from sincpro_framework.common.naming import pascal, snake
 from sincpro_framework.service_client.names import Claimed, class_name
 from sincpro_framework.test_environment.adapters.generated_clients.python_client import (
     operations_by_place,
@@ -217,7 +217,7 @@ def _runtime_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) 
             )
         lines.append("  },")
     use_cases = {
-        context: [camel_case(context), found]
+        context: [camel_case(snake(context)), found]
         for context, found in declared["use_cases"].items()
     }
     lines += [
@@ -315,7 +315,7 @@ def _types_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) ->
         "}",
         f"export interface {service}Executions extends BoundedContextExecutions<{every_one}> {{",
         *(
-            f"  readonly {camel_case(context)}: "
+            f"  readonly {camel_case(snake(context))}: "
             f"BoundedContextExecutions<{class_name(context)}UseCase>;"
             for context in contexts
         ),

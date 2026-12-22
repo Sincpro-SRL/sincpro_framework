@@ -15,8 +15,13 @@ from sincpro_framework.test_environment import (
     RaiseError,
     TestEnvironment,
     TestEnvironmentConfiguration,
+    TestEnvironmentServer,
 )
 from sincpro_framework.test_environment.__main__ import main
+from sincpro_framework.test_environment.entrypoint.client_generation import (
+    ClientLanguage,
+    client_sources,
+)
 
 pytest_plugins = ("pytester",)
 ROOT = Path(__file__).parents[2]
@@ -127,7 +132,9 @@ class Store:
 
 
 def test_a_name_two_contexts_use_carries_its_context(monkeypatch):
-    contexts = [UseFramework(name, log_after_execution=False) for name in ("sales", "stock")]
+    contexts = [
+        UseFramework(name, log_after_execution=False) for name in ("my-sales", "stock")
+    ]
     for context in contexts:
         context.add_dependency("store", Store())
     environment = TestEnvironment(
@@ -138,13 +145,22 @@ def test_a_name_two_contexts_use_carries_its_context(monkeypatch):
         )
     )
 
-    assert dir(environment.proxy.dependencies) == ["sales_store", "stock_store"]
+    assert dir(environment.proxy.dependencies) == ["my_sales_store", "stock_store"]
+    assert environment.proxy.dependencies.my_sales_store.save("a") == "a"
     with environment.test_run():
-        with pytest.raises(InvalidMonkeyPatch, match="sales_store, stock_store"):
+        with pytest.raises(InvalidMonkeyPatch, match="my_sales_store, stock_store"):
             environment.proxy.apply_monkey_patch(
                 MonkeyPatch(method=Store.save, behavior=RaiseError("timeout"))
             )
     environment.close()
+
+    published = TestEnvironmentServer(environment, "shops").contract()
+    [module, types] = client_sources(published, ClientLanguage.TYPESCRIPT).values()
+    [python] = client_sources(published, ClientLanguage.PYTHON).values()
+    assert "readonly mySales: BoundedContextExecutions" in types
+    assert "readonly mySalesStore: " in types
+    assert '"mySales",' in module and "mySalesStore: {" in module
+    compile(python, "shops_test_environment.py", "exec")
 
 
 def test_production_loads_nothing_of_it():

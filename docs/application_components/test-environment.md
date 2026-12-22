@@ -153,7 +153,8 @@ class ChargePayment(Feature):
 ### The declaration
 
 A dataset creates data through the use cases that create it in production. A business rule answers what
-breaks it, and holds after every test.
+breaks it, and holds after every test. Both run as the system, so no permission refuses the data nor
+hides a row; a dataset that acts as a person says so with `security.as_identity`.
 
 ```python
 from sincpro_framework.test_environment import (
@@ -442,7 +443,7 @@ a secret of the test.
 
 | Member | Answers |
 |---|---|
-| `dependencies.<name>` | A dependency with its own methods; a name two contexts use is `<context>_<name>` |
+| `dependencies.<name>` | A dependency with its own methods; a name two contexts use is `<context>_<name>`, in snake_case |
 | `executions.<bounded_context>`, `executions` | `count_executions`, `was_executed`, `get_executions`, `get_last_execution`, `get_execution_order`, `wait_until_completed` |
 | `context` | `get_last_context()`, `get_value(name)` |
 | `cache`, `sessions`, `drafts` | `get_values()`, `clear()` |
