@@ -16,17 +16,28 @@ from datetime import timedelta
 
 from pydantic import TypeAdapter
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore
+from sincpro_framework.data_layer.store import (
+    InMemoryKeyValue,
+    KeyValueStore,
+    Leases,
+    LeaseTaken,
+)
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.executions import Execution
 from sincpro_framework.test_environment.domain.monkey_patches import (
     MethodReference,
     PlacedMonkeyPatch,
 )
-from sincpro_framework.test_environment.domain.reports import TestRun
+from sincpro_framework.test_environment.domain.reports import TestReport, TestRun
+from sincpro_framework.testing.adapters.stores import KEPT_BETWEEN_TESTS
 
-PREFIX = "sincpro:test_environment"
-TURN_LASTS = timedelta(minutes=2)
+TURN_LASTS = timedelta(seconds=30)
+"""How long a turn outlives the process that died in it; one that works goes on renewing it."""
+WAITS_FOR_ITS_TURN = timedelta(minutes=30)
+REPORT_IS_KEPT = timedelta(minutes=5)
+"""How long the report of a finished run can be asked for again, when its answer was lost."""
+TEST_RUNS_COUNTED = 20
+"""How many test runs this process counts the executions of; the oldest is forgotten first."""
 PLACED = TypeAdapter(PlacedMonkeyPatch)
 
 
@@ -43,11 +54,12 @@ class TestRunStorage:
         maximum_executions: int,
     ) -> None:
         self.store = store or InMemoryKeyValue()
-        self.prefix = f"{PREFIX}:{name}"
+        self.prefix = f"{KEPT_BETWEEN_TESTS}:{name}"
         self.duration = duration
         self.maximum_executions = maximum_executions
         self._lock = threading.Lock()
-        self._counted: set[str] = set()
+        self._turns = Leases(self.store, f"{self.prefix}:turn", remember_for=duration)
+        self._counted: dict[str, set[str]] = {}
 
     def _key(self, test_run_id: str, name: str) -> str:
         return f"{self.prefix}:{test_run_id}:{name}"
@@ -60,33 +72,22 @@ class TestRunStorage:
         return [one for one in self.store.get_many(sorted(keys)) if one is not None]
 
     @contextmanager
-    def surviving(self) -> Generator[None]:
-        """What the runs keep outlives the block: the application's stores are emptied in it, and
-        this one may be among them."""
-        keys = self.store.keys(PREFIX)
-        held = dict(zip(keys, self.store.get_many(keys), strict=True))
-        try:
-            yield
-        finally:
-            for key, value in held.items():
-                if value is not None:
-                    self.store.set(key, value, self.duration)
-
-    @contextmanager
     def in_turn(self, name: str) -> Generator[None]:
         """One process at a time inside the block: replicas that start together would build the
-        same schema at once. A process that died in it gives its turn up after `TURN_LASTS`.
-        """
-        key = f"{self.prefix}:turn:{name}"
-        deadline = time.monotonic() + TURN_LASTS.total_seconds()
-        while not self.store.add(key, b"1", TURN_LASTS):
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"another process has not finished {name} in {TURN_LASTS}")
+        same schema at once. The turn is renewed while the block runs, and lost by a process that
+        died in it."""
+        deadline = time.monotonic() + WAITS_FOR_ITS_TURN.total_seconds()
+        while True:
+            is_mine = False
+            try:
+                with self._turns.held(name, ttl=TURN_LASTS):
+                    is_mine = True
+                    yield
+                    return
+            except LeaseTaken:
+                if is_mine or time.monotonic() > deadline:
+                    raise
             time.sleep(0.05)
-        try:
-            yield
-        finally:
-            self.store.delete(key)
 
     # The test run
 
@@ -102,7 +103,32 @@ class TestRunStorage:
                     "is emptied before each test: one test at a time. End that one, or declare "
                     "DataPolicy.PRESERVE_EXISTING_DATA to run several"
                 )
-        self._write(test_run.test_run_id, "run", encoded)
+        try:
+            self._write(test_run.test_run_id, "run", encoded)
+        except BaseException:
+            if is_exclusive:
+                self.store.delete(f"{self.prefix}:exclusive")
+            raise
+
+    def is_exclusive_to(self, test_run_id: str) -> bool:
+        """Whether the environment is still this run's: one that lasted too long lost it, and what
+        is there now is another test's."""
+        held = self.store.get(f"{self.prefix}:exclusive")
+        return held is not None and (
+            TestRun.model_validate_json(held).test_run_id == test_run_id
+        )
+
+    def keep_report(self, report: TestReport) -> None:
+        """Let the report be asked for again once the run is forgotten."""
+        self.store.set(
+            f"{self.prefix}:report:{report.test_run.test_run_id}",
+            report.model_dump_json().encode(),
+            REPORT_IS_KEPT,
+        )
+
+    def kept_report(self, test_run_id: str) -> TestReport | None:
+        found = self.store.get(f"{self.prefix}:report:{test_run_id}")
+        return None if found is None else TestReport.model_validate_json(found)
 
     def test_run(self, test_run_id: str) -> TestRun:
         found = self.store.get(self._key(test_run_id, "run"))
@@ -119,8 +145,7 @@ class TestRunStorage:
     def has_room(self, test_run_id: str) -> bool:
         """Whether this process still records executions of the run."""
         with self._lock:
-            kept = sum(1 for one in self._counted if one.startswith(f"{test_run_id}:"))
-        return kept <= self.maximum_executions
+            return len(self._counted.get(test_run_id, ())) <= self.maximum_executions
 
     def keep_known_violations(self, test_run_id: str, violations: list[str]) -> None:
         self._write(test_run_id, "known_violations", json.dumps(violations).encode())
@@ -131,13 +156,12 @@ class TestRunStorage:
 
     def close(self, test_run_id: str) -> None:
         """Forget everything of a run."""
-        exclusive = self.store.get(f"{self.prefix}:exclusive")
-        if exclusive and TestRun.model_validate_json(exclusive).test_run_id == test_run_id:
+        if self.is_exclusive_to(test_run_id):
             self.store.delete(f"{self.prefix}:exclusive")
         for key in self.store.keys(f"{self.prefix}:{test_run_id}:"):
             self.store.delete(key)
         with self._lock:
-            self._counted = {one for one in self._counted if not one.startswith(test_run_id)}
+            self._counted.pop(test_run_id, None)
 
     def add_problem(self, test_run_id: str, problem: str) -> None:
         number = self.store.increment(self._key(test_run_id, "problem_count"), self.duration)
@@ -150,10 +174,12 @@ class TestRunStorage:
 
     def save_execution(self, test_run_id: str, execution: Execution) -> None:
         """Keep an execution as it stands; past the maximum, only that there were more."""
-        identity = f"{test_run_id}:{execution.execution_id}"
         with self._lock:
-            is_new = identity not in self._counted
-            self._counted.add(identity)
+            counted = self._counted.setdefault(test_run_id, set())
+            is_new = execution.execution_id not in counted
+            counted.add(execution.execution_id)
+            while len(self._counted) > TEST_RUNS_COUNTED:
+                self._counted.pop(next(iter(self._counted)))
         if is_new:
             count = self.store.increment(
                 self._key(test_run_id, "execution_count"), self.duration

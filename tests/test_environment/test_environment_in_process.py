@@ -542,7 +542,10 @@ def test_a_test_run_keeps_no_more_than_its_maximum(environment, application):
                     CommandCreatePayment(member_name="Ana", amount=1), ResponsePayment
                 )
             assert len(environment.proxy.executions.get_executions()) == 3
-    assert environment.operations.storage.store.keys() == []
+    # Only its report, a few minutes, and who built the schema last.
+    left = environment.operations.storage.store.keys()
+    assert all(":report:" in one or ":turn:last:" in one for one in left), left
+    assert not any(":execution" in one or ":patch" in one for one in left)
 
 
 def test_waiting_for_what_never_runs_says_what_did(environment):

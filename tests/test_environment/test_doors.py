@@ -34,6 +34,7 @@ def test_environment():
     return declare_environment(application)
 """
 TESTS = """
+import pytest
 from conftest import application
 from sincpro_framework.test_environment import CallOriginal, MonkeyPatch
 from tests.test_environment.payments_application import CommandChargePayment
@@ -57,6 +58,16 @@ def test_a_patch_nobody_used(environment):
     environment.proxy.apply_monkey_patch(
         MonkeyPatch(method=application.gateway.charge_payment, behavior=CallOriginal())
     )
+
+
+@pytest.fixture
+def a_broken_fixture(environment):
+    created(environment)
+    raise ValueError("the fixture failed")
+
+
+def test_whose_fixture_fails(a_broken_fixture):
+    pass
 """
 
 
@@ -70,12 +81,13 @@ def run_pytest(pytester, database, *arguments):
 def test_the_plugin_runs_each_test_in_the_environment_and_keeps_the_evidence(pytester):
     ran = run_pytest(pytester, pytester.path / "one.db", "--test-evidence=evidence")
 
-    ran.assert_outcomes(passed=2, failed=1, errors=1)
+    ran.assert_outcomes(passed=2, failed=1, errors=2)
     ran.stdout.fnmatch_lines(["*payments.CommandCreatePayment completed by nobody*"])
     ran.stdout.fnmatch_lines(["*never used*"])
     evidence = list((pytester.path / "evidence").glob("*.json"))
-    assert len(evidence) == 2
-    assert any("test_a_failing_one" in one.read_text() for one in evidence)
+    assert len(evidence) == 3
+    for name in ("test_a_failing_one", "test_whose_fixture_fails"):
+        assert any(name in one.read_text() for one in evidence)
 
 
 def test_no_test_runs_on_an_environment_that_is_not_ready(pytester):

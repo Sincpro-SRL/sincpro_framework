@@ -38,6 +38,20 @@ def camel_case(name: str) -> str:
     return found[:1].lower() + found[1:]
 
 
+def _parameter(
+    types: Any, properties: Mapping[str, Any], field: str, required: set[str]
+) -> str:
+    """A parameter of a method; one that may be left out before another that may not is given as
+    `undefined`: TypeScript leaves out only the last ones."""
+    written = types.written(properties[field])
+    if field in required:
+        return f"{field}: {written}"
+    names = list(properties)
+    if required.intersection(names[names.index(field) :]):
+        return f"{field}: {written} | undefined"
+    return f"{field}?: {written}"
+
+
 def _comment(text: str, indent: str = "") -> list[str]:
     said = text.strip().replace("*/", "* /")
     if not said:
@@ -270,9 +284,9 @@ def _types_module(contract: Mapping[str, Any], operations: Mapping[Any, Any]) ->
                 operation = operations["dependencies", method["member"]]
                 taken = operation["input"]
                 required = set(taken.get("required", ()))
+                properties = taken.get("properties", {})
                 parameters = ", ".join(
-                    f"{field}{'' if field in required else '?'}: {types.written(schema)}"
-                    for field, schema in taken.get("properties", {}).items()
+                    _parameter(types, properties, field, required) for field in properties
                 )
                 parameters, answer = f"[{parameters}]", types.written(operation["output"])
             lines.append(

@@ -165,6 +165,9 @@ class WatchedDependency:
                 raise
             return self._answered(calls, answered)
 
+        async def settled(running: Coroutine[Any, Any, Any]) -> Any:
+            return self._itself(await running)
+
         @functools.wraps(function, updated=())
         def called(*args: Any, **kwargs: Any) -> Any:
             recorders = [
@@ -172,7 +175,10 @@ class WatchedDependency:
             ]
             simulation = self._simulations.next_of(method)
             if not recorders and simulation is None:
-                return self._itself(function(*args, **kwargs))
+                answered = function(*args, **kwargs)
+                if inspect.iscoroutine(answered):
+                    return settled(answered)
+                return self._itself(answered)
             arguments = self._arguments(function, args, kwargs)
             calls = [
                 call

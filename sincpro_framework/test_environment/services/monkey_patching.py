@@ -82,6 +82,26 @@ def _function_of(source: str, given: Mapping[str, Callable[..., Any]]) -> Callab
     return found
 
 
+def _given_as(
+    parameters: Mapping[str, inspect.Parameter], arguments: Mapping[str, Any]
+) -> tuple[list[Any], dict[str, Any]]:
+    """The arguments of a call as a patch takes them, whichever way the caller wrote them: by
+    position, so a patch may name them as it likes, and by name what the method takes only so.
+    """
+    by_position: list[Any] = []
+    by_name: dict[str, Any] = {}
+    for name, one in parameters.items():
+        if one.kind is one.VAR_POSITIONAL:
+            by_position += arguments.get(name, ())
+        elif one.kind is one.VAR_KEYWORD:
+            by_name |= arguments.get(name, {})
+        elif one.kind is one.KEYWORD_ONLY:
+            by_name[name] = arguments[name]
+        else:
+            by_position.append(arguments[name])
+    return by_position, by_name
+
+
 def _single(behavior: Behavior, number: int) -> Any:
     """What the call `number`, from one, does."""
     if isinstance(behavior, SequentialBehaviors):
@@ -177,7 +197,11 @@ class PatchedCall:
                 by_position = zip(parsed.parameters, taken.arguments.values(), strict=False)
                 return evaluate(parsed, dict(by_position), given)
             case PythonFunction(source=source):
-                return _function_of(source, given)(*args, **kwargs)
+                self.patching.refuse_whole_functions()
+                taken = inspect.signature(function).bind(*args, **kwargs)
+                taken.apply_defaults()
+                by_place, by_name = _given_as(self.method.parameters, taken.arguments)
+                return _function_of(source, given)(*by_place, **by_name)
         return function(*args, **kwargs)
 
     def _as_declared(self, answered: Any) -> Any:
@@ -235,6 +259,15 @@ class DependencyPatches:
         return self.patching.patched_call(self.dependency, method)
 
 
+@dataclass(frozen=True)
+class NativeReplacement:
+    """A function of this process, forgotten with its test run or when the run could last no more."""
+
+    test_run_id: str
+    function: Callable[..., Any]
+    expires_at: float
+
+
 class MonkeyPatching:
     """The patches of every test run of one environment."""
 
@@ -249,7 +282,7 @@ class MonkeyPatching:
         self.introspection = introspection
         self.configuration = configuration
         self.current_test_run = current_test_run
-        self._replacements: dict[str, Callable[..., Any]] = {}
+        self._replacements: dict[str, NativeReplacement] = {}
 
     def of_dependency(self, dependency: DependencyDescription) -> DependencyPatches:
         return DependencyPatches(self, dependency)
@@ -294,6 +327,23 @@ class MonkeyPatching:
                 f"({', '.join(parameters)})"
             )
 
+    def _forget_replacements(self, test_run_id: str = "") -> None:
+        """Those of a test run, and those of any that could last no more."""
+        now = time.monotonic()
+        self._replacements = {
+            patch_id: one
+            for patch_id, one in self._replacements.items()
+            if one.test_run_id != test_run_id and one.expires_at > now
+        }
+
+    def refuse_whole_functions(self) -> None:
+        """Each process by its own configuration, whoever applied the patch."""
+        if not self.configuration.allows_python_functions:
+            raise exceptions.InvalidMonkeyPatch(
+                "this environment runs no whole Python function: declare "
+                "allows_python_functions, on local or ci alone, or write a PythonExpression"
+            )
+
     def _checked(self, method: MethodDescription, behavior: Any) -> Any:
         """`behavior` ready to be kept: refused now, not on the first call, when it cannot work.
 
@@ -320,14 +370,23 @@ class MonkeyPatching:
             case PythonExpression(source=source):
                 self._check_parameters(method, parse_expression(source).parameters)
             case PythonFunction(source=source):
-                if not self.configuration.allows_python_functions:
+                self.refuse_whole_functions()
+                taken = inspect.signature(_function_of(source, {}))
+                self._check_parameters(method, list(taken.parameters))
+                by_position, by_name = _given_as(
+                    method.parameters,
+                    {
+                        name: None
+                        for name, one in method.parameters.items()
+                        if one.kind not in (one.VAR_POSITIONAL, one.VAR_KEYWORD)
+                    },
+                )
+                try:
+                    taken.bind(*by_position, **by_name)
+                except TypeError as error:
                     raise exceptions.InvalidMonkeyPatch(
-                        "this environment runs no whole Python function: declare "
-                        "allows_python_functions, on local or ci alone, or write a "
-                        "PythonExpression"
-                    )
-                found = _function_of(source, {})
-                self._check_parameters(method, list(inspect.signature(found).parameters))
+                        f"the patch is not called as {method.reference} is: {error}"
+                    ) from error
             case SequentialBehaviors(behaviors=behaviors):
                 if not behaviors:
                     raise exceptions.InvalidMonkeyPatch("a sequence has one behavior or more")
@@ -369,7 +428,11 @@ class MonkeyPatching:
             applied_at=datetime.now(UTC).isoformat(),
         )
         if replacement is not None:
-            self._replacements[patch.patch_id] = replacement
+            self._forget_replacements()
+            expires_at = time.monotonic() + self.storage.duration.total_seconds()
+            self._replacements[patch.patch_id] = NativeReplacement(
+                test_run_id, replacement, expires_at
+            )
         self.storage.place(test_run_id, patch)
         logger.info(
             f"monkey patch applied: {reference} {patch.described}",
@@ -400,7 +463,7 @@ class MonkeyPatching:
                     "replacement was given to: use a behavior, which every process reads",
                 )
                 return None
-            return PatchedCall(self, test_run_id, method, None, replacement)
+            return PatchedCall(self, test_run_id, method, None, replacement.function)
         return PatchedCall(self, test_run_id, method, _single(patch.behavior, number), None)
 
     def waits_until_resumed(self, test_run_id: str, pause: PauseCall) -> Any:
@@ -420,6 +483,5 @@ class MonkeyPatching:
 
     def remove(self, test_run_id: str) -> None:
         """Every method back to its own. A replacement is forgotten with its patch."""
-        for patch in self.storage.applied(test_run_id):
-            self._replacements.pop(patch.patch_id, None)
+        self._forget_replacements(test_run_id)
         self.storage.remove_patches(test_run_id)

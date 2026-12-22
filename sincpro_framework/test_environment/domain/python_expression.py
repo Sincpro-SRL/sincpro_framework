@@ -45,19 +45,54 @@ OPERATIONS: dict[type[ast.AST], Callable[..., Any]] = {
     ast.Not: operator.not_,
     ast.USub: operator.neg,
 }
+CONVERSIONS: dict[int, Callable[[Any], str]] = {-1: str, 115: str, 114: repr, 97: ascii}
+"""What `!s`, `!r` and `!a` do to a value inside an f-string, by the number `ast` gives them."""
+MAXIMUM_DIGITS = 1000
+"""How large a number an expression makes: `int(Decimal("1e999999999"))` would never end."""
+
+
+def _within_limits(digits: int) -> None:
+    if abs(digits) > MAXIMUM_DIGITS:
+        raise exceptions.InvalidMonkeyPatch(
+            f"an expression makes numbers of {MAXIMUM_DIGITS} digits at most"
+        )
+
+
+def _decimal(value: Any = 0) -> Decimal:
+    made = Decimal(value)
+    if made.is_finite():
+        _within_limits(made.adjusted())
+    return made
+
+
+def _integer(value: Any = 0) -> int:
+    if isinstance(value, Decimal) and value.is_finite():
+        _within_limits(value.adjusted())
+    return int(value)
+
+
+def _rounded(value: Any, digits: int | None = None) -> Any:
+    if digits is None:
+        if isinstance(value, Decimal) and value.is_finite():
+            _within_limits(value.adjusted())
+        return round(value)
+    _within_limits(digits)
+    return round(value, digits)
+
+
 PLAIN_FUNCTIONS: dict[str, Callable[..., Any]] = {
     "len": len,
     "str": str,
-    "int": int,
+    "int": _integer,
     "float": float,
     "bool": bool,
-    "round": round,
+    "round": _rounded,
     "abs": abs,
     "min": min,
     "max": max,
     "sum": sum,
     "sorted": sorted,
-    "Decimal": Decimal,
+    "Decimal": _decimal,
 }
 GIVEN_FUNCTIONS = ("raise_error", "write_log", "call_original")
 """What the patch gives an expression, beside the plain functions."""
@@ -246,7 +281,7 @@ def evaluate(
             case ast.JoinedStr():
                 return "".join(str(computed(one)) for one in node.values)
             case ast.FormattedValue():
-                return computed(node.value)
+                return CONVERSIONS[node.conversion](computed(node.value))
         raise _refused(node)
 
     return computed(parsed.body)

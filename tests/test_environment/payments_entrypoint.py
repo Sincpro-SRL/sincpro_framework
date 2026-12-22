@@ -35,12 +35,16 @@ def main() -> None:
     application = build_application(os.environ["PAYMENTS_DATABASE"], outgoing)
     target = EnvironmentTarget(os.environ["SINCPRO_TEST_TARGET"])
     is_staging = target is EnvironmentTarget.STAGING
+    runs_functions = target in (
+        EnvironmentTarget.LOCAL,
+        EnvironmentTarget.CONTINUOUS_INTEGRATION,
+    )
     environment = declare_environment(
         application,
         target,
         DataPolicy.PRESERVE_EXISTING_DATA if is_staging else DataPolicy.CLEAN_AFTER_EACH_TEST,
         storage=RedisKeyValue.from_url(redis_url),
-        allows_python_functions=not is_staging,
+        allows_python_functions=runs_functions,
     )
     server = TestEnvironmentServer(environment, "payments")
     if is_web:

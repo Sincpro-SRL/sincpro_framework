@@ -70,7 +70,7 @@ def environment(
 def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[Any]
 ) -> Generator[None]:
-    """Remember that the body of a test failed, for its environment to say what ran."""
+    """Remember that a test failed, in its body or in a fixture, for its environment to say what ran."""
     yield
-    if call.when == "call" and call.excinfo is not None:
+    if call.when in ("setup", "call") and call.excinfo is not None:
         item.failed_call = call.excinfo  # type: ignore[attr-defined]

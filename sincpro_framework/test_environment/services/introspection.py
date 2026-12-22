@@ -105,9 +105,14 @@ def is_wrappable(instance: Any) -> bool:
 
 def _is_of_the_project(function: Callable[..., Any]) -> bool:
     """Whether the project wrote it: what a library leaves untyped is not its mistake."""
-    module = str(getattr(function, "__module__", "") or "")
+    package = str(getattr(function, "__module__", "") or "").partition(".")[0]
     path = getattr(getattr(function, "__code__", None), "co_filename", "")
-    return module.partition(".")[0] != "sincpro_framework" and "site-packages" not in path
+    return not (
+        inspect.isbuiltin(function)
+        or package == "sincpro_framework"
+        or package in sys.stdlib_module_names
+        or "site-packages" in path
+    )
 
 
 def _why_not_transferable(parameters: dict[str, inspect.Parameter], response: Any) -> str:
@@ -224,7 +229,9 @@ def _errors(
 
 def _implements(instance: Any, function: Any, name: str) -> bool:
     """Whether `function`, read from a class, is a method of `instance`."""
-    return any(vars(one).get(name) is function for one in type(instance).__mro__)
+    wanted = getattr(function, "__func__", function)
+    found = inspect.getattr_static(type(instance), name, None)
+    return getattr(found, "__func__", found) is wanted
 
 
 @dataclass

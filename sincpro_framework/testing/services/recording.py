@@ -240,13 +240,16 @@ class FlowRecorder:
             step.finished_at = now
             failed = step.outcome is StepOutcome.FAILED
             callers = self._callers(step) if failed else set()
+            ended = [step]
             for one in self._flows.get(step.correlation_id, []):
                 if one.finished_at is not None or one.execution_id not in self._left:
                     continue
                 if one.execution_id in callers or step.execution_id in self._callers(one):
                     one.finished_at = now
+                    ended.append(one)
             self._ended.notify_all()
-        self._tell(step)
+        for one in ended:
+            self._tell(one)
 
     def _completed(self, event: Any) -> None:
         """A use case answered."""

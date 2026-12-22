@@ -50,6 +50,8 @@ class ExecutionRecording:
     ) -> None:
         self.storage = storage
         self.introspection = introspection
+        self._not_kept: dict[str, str] = {}
+        """What could not be kept of each test run, until its storage answers again."""
         self.recorder = FlowRecorder(
             keep=TEST_RUNS_KEPT, records=self._is_recorded, changed=self._save
         )
@@ -142,6 +144,13 @@ class ExecutionRecording:
             finished_at=step.finished_at,
         )
 
+    def tell_what_was_not_kept(self, test_run_id: str) -> None:
+        """A problem of the run: a test that counts executions must not pass on lost evidence."""
+        problem = self._not_kept.get(test_run_id)
+        if problem is not None:
+            self.storage.add_problem(test_run_id, problem)
+            self._not_kept.pop(test_run_id, None)
+
     def _save(self, step: FlowStep) -> None:
         """Keep `step` as it stands. What goes wrong here is logged and never reaches the use
         case, which is the one under test."""
@@ -149,5 +158,10 @@ class ExecutionRecording:
             if not self.storage.is_open(step.correlation_id):
                 return  # what a finished test left running
             self.storage.save_execution(step.correlation_id, self._execution(step))
+            self.tell_what_was_not_kept(step.correlation_id)
         except Exception as error:
-            logger.warning(f"the execution of {step.use_case} was not kept: {error!r}")
+            problem = f"the execution of {step.use_case} was not kept: {error!r}"
+            logger.warning(problem)
+            self._not_kept[step.correlation_id] = problem
+            while len(self._not_kept) > TEST_RUNS_KEPT:
+                self._not_kept.pop(next(iter(self._not_kept)))

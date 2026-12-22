@@ -70,11 +70,12 @@ class BoundedContextExecutions[Name: str]:
         operations: TestEnvironmentOperations,
         current: CurrentTestRun,
         bounded_context: str | None,
-        use_cases: frozenset[str] = frozenset(),
+        use_cases: frozenset[str] | None = None,
     ) -> None:
         self._operations = operations
         self._current = current
         self._bounded_context = bounded_context
+        # `None`: nobody said which there are — a client written by hand —, so any name goes.
         self._use_cases = use_cases
 
     def _name(self, use_case: UseCase[Name] | None) -> str | None:
@@ -83,7 +84,7 @@ class BoundedContextExecutions[Name: str]:
         if use_case is None:
             return None
         name = use_case_name(use_case)
-        if self._use_cases and name not in self._use_cases:
+        if self._use_cases is not None and name not in self._use_cases:
             raise exceptions.ExecutionNotFound(
                 f"{self._bounded_context or 'no bounded context'} has no use case {name}: it has "
                 f"{', '.join(sorted(self._use_cases))}"
@@ -182,7 +183,7 @@ class ApplicationExecutions(BoundedContextExecutions[str]):
         use_cases: dict[str, frozenset[str]],
     ) -> None:
         every_one = frozenset(one for names in use_cases.values() for one in names)
-        super().__init__(operations, current, None, every_one)
+        super().__init__(operations, current, None, every_one if use_cases else None)
         self._contexts = {
             snake(name): BoundedContextExecutions(operations, current, name, names)
             for name, names in use_cases.items()

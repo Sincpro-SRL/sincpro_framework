@@ -78,11 +78,18 @@ def _method(
         zip(types.fields(name), operation["input"].get("properties", {}), strict=True)
     )
     given = ", ".join(f'"{wires[field]}": {field}' for field, _, _ in taken)
+    schemas = operation["input"].get("properties", {})
+    omitted = [
+        f'"{wires[field]}", '
+        for field, _, default in taken
+        if default == "None" and schemas[wires[field]].get("default") is not None
+    ]
+    left_out = f", omitted_when_none=({''.join(omitted).strip()})" if omitted else ""
     return [
         f"    def {method['name']}({', '.join(['self', *parameters])}) -> {answer}:",
         *about,
         f'        return self._calls.call("dependencies", "{method["member"]}", '
-        f"{{{given}}}, {answer})",
+        f"{{{given}}}, {answer}{left_out})",
         "",
     ]
 

@@ -189,6 +189,7 @@ TestEnvironmentConfiguration(
 - Nothing is emptied nor migrated: `data.clean()` is refused, and what a test created stays.
 - Several tests run at once. Each patch reaches its own test and nobody else who uses staging.
 - A business rule already broken when the test began is not the test's.
+- The identity of a test run is what gives it its patches: treat it as a secret of the test too.
 - `SINCPRO_TEST_TOKEN` is required. Whoever has it can call the published methods, so keep it as a
   secret, and `excluded_dependencies` for what a test must not touch.
 
@@ -196,7 +197,8 @@ TestEnvironmentConfiguration(
 
 Production imports nothing of this package: no wrapper, no recording, no memory. Where tests run, only the
 executions of an open test run are kept, `maximum_executions` of them, and everything is forgotten
-when the run ends — or after `test_run_duration` when nobody ended it.
+when the run ends — or after `test_run_duration` when nobody ended it. Its report alone can be asked
+for again during five minutes, in case the answer was lost on its way.
 
 `pytest --test-evidence=evidence` writes the report of each failed test: executions, SQL, logs,
 patches and who applied them.

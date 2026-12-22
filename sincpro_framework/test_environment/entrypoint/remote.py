@@ -53,6 +53,10 @@ class RemoteOperationFailed(Exception):
     """The application raised while it did what the test asked: its type and its message."""
 
 
+class RemoteEnvironmentNotAnswering(RemoteOperationFailed):
+    """The request, or its answer, was lost: what the application did is not known."""
+
+
 class RemoteCalls:
     """The HTTP requests to one test environment."""
 
@@ -85,16 +89,35 @@ class RemoteCalls:
         raised = RAISED_AS.get(str(told.get("reason")), RemoteOperationFailed)
         return raised("; ".join([detail, *errors]))
 
-    def call(self, group: str, member: str, given: Mapping[str, Any], answer: Any) -> Any:
+    def call(
+        self,
+        group: str,
+        member: str,
+        given: Mapping[str, Any],
+        answer: Any,
+        omitted_when_none: tuple[str, ...] = (),
+    ) -> Any:
         """The operation `member` of `group` run, inside the test run when one is open; its answer
-        read as `answer`."""
+        read as `answer`. `omitted_when_none` are the arguments whose default only the application
+        knows: left out, it gives its own."""
+        given = {
+            name: value
+            for name, value in given.items()
+            if value is not None or name not in omitted_when_none
+        }
         test_run = self.current.test_run
-        response = self.http.request(
-            "POST",
-            f"{self.address}/{self.alias}/{group}/{member}",
-            json=TypeAdapter(Any).dump_python(dict(given), mode="json", by_alias=True),
-            headers={**self.headers, **(test_run.request_headers if test_run else {})},
-        )
+        written = TypeAdapter(Any).dump_python(given, mode="json", by_alias=True)
+        try:
+            response = self.http.request(
+                "POST",
+                f"{self.address}/{self.alias}/{group}/{member}",
+                json=written,
+                headers={**self.headers, **(test_run.request_headers if test_run else {})},
+            )
+        except Exception as error:
+            raise RemoteEnvironmentNotAnswering(
+                f"{self.address} did not answer {member}: {type(error).__name__}: {error}"
+            ) from error
         if response.status_code >= 400:
             raise self._refused(response)
         if answer is None:
@@ -161,7 +184,9 @@ class RemoteTestDataManager:
         self._operations = operations
 
     def populate[Result](self, dataset: RemoteDataset[Result]) -> Result:
-        """Create a dataset in the application; answers what it created."""
+        """Create a dataset in the application; answers what it created. Refused outside a test
+        run: nobody would clean it."""
+        self._calls.current.test_run_id
         given = {name: getattr(dataset, name) for name in dataset.model_fields_set}
         return self._calls.call(
             "datasets", dataset.dataset_name, given, dataset.dataset_result
@@ -199,6 +224,7 @@ class RemoteTestEnvironment[Dependencies, Executions: ApplicationExecutions]:
         `SINCPRO_TEST_TOKEN`. `http` is an `httpx.Client`, or a Starlette `TestClient`; one is
         opened when none is given."""
         self._current = CurrentRun()
+        self._is_finish_unanswered = False
         self.calls = RemoteCalls(address, self.alias, token, self._current, http)
         self.operations: Any = RemoteOperations(self.calls)
         self.data = RemoteTestDataManager(self.calls, self.operations)
@@ -240,20 +266,29 @@ class RemoteTestEnvironment[Dependencies, Executions: ApplicationExecutions]:
         )
         return ReadinessReport(checks=[client, *self.operations.check_readiness().checks])
 
+    def finish_test_run(self) -> TestReport:
+        """End the test: evidence, patches removed, data cleaned. When the application does not
+        answer, the test run stays open here: finish it again, or start the next one, which does.
+        """
+        self._is_finish_unanswered = False
+        try:
+            return self.operations.finish_test_run(self._current.test_run_id)
+        except RemoteEnvironmentNotAnswering:
+            self._is_finish_unanswered = True
+            raise
+        finally:
+            if not self._is_finish_unanswered:
+                self._current.test_run = None
+
     def start_test_run(self, holder: str = "", test_run_id: str = "") -> TestRun:
         """Begin a test. For one test on several services, give the second one the identity the
         first one answered."""
+        if self._is_finish_unanswered:
+            self.finish_test_run()
         if self._current.test_run is not None:
             raise exceptions.EnvironmentInUse("a test run is still open here")
         self._current.test_run = self.operations.start_test_run(holder, test_run_id)
         return self.current_test_run
-
-    def finish_test_run(self) -> TestReport:
-        """End the test: evidence, patches removed, data cleaned."""
-        try:
-            return self.operations.finish_test_run(self._current.test_run_id)
-        finally:
-            self._current.test_run = None
 
     @contextmanager
     def test_run(

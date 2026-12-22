@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
-from sincpro_framework.context import StoreSection
+from sincpro_framework.context import ContextKey, StoreSection
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.configuration import (
     TestEnvironmentConfiguration,
@@ -35,7 +35,7 @@ from sincpro_framework.test_environment.infrastructure.test_run_storage import T
 from sincpro_framework.test_environment.services.execution_recording import ExecutionRecording
 from sincpro_framework.test_environment.services.introspection import DependencyIntrospection
 from sincpro_framework.test_environment.services.monkey_patching import MonkeyPatching
-from sincpro_framework.testing import TestDatabase, TestStore
+from sincpro_framework.testing import Isolation, TestDatabase, TestStore
 from sincpro_framework.testing.adapters.stored_events import events_under
 from sincpro_framework.testing.domain.json_values import json_values
 from sincpro_framework.testing.infrastructure.configuration import (
@@ -44,7 +44,18 @@ from sincpro_framework.testing.infrastructure.configuration import (
 )
 from sincpro_framework.testing.services.clean_state import CleanState
 
+KEYS_OF_SECTION = {
+    StoredSection.CACHE: "cache:",
+    StoredSection.SESSIONS: "session:",
+    StoredSection.DRAFTS: f"{ContextKey.ENTITY_DRAFT_CONTEXT}:",
+}
+"""How the keys of a section begin: a project without a store of its own for each keeps them all in
+one."""
 IDENTITY = re.compile(r"[A-Za-z0-9-]{16,64}")
+
+
+def is_of_section(key: str, section: StoredSection) -> bool:
+    return key.startswith(KEYS_OF_SECTION[section])
 
 
 class EnvironmentOperations:
@@ -164,6 +175,13 @@ class EnvironmentOperations:
                 found.append(BusinessRuleViolation(rule=name, detail=detail))
         return found
 
+    def _empty_what_was_there(self) -> None:
+        """The rows a test that died left behind; a database with `Isolation.ROLLBACK` is left as the
+        project filled it, and undone after the test."""
+        for database in self.configuration.databases:
+            if database.isolation is not Isolation.ROLLBACK:
+                database.empty()
+
     def start_test_run(self, holder: str = "", test_run_id: str = "") -> TestRun:
         """Begin a test: the data as the policy says, and what tells it apart from any other — a new
         identity, or `test_run_id`, that of the same test on another service. Refused while
@@ -182,8 +200,8 @@ class EnvironmentOperations:
         self.storage.open(test_run, is_exclusive=self.configuration.cleans_data)
         try:
             if self.configuration.cleans_data:
-                with self.storage.surviving():
-                    self._clean_state.begin()
+                self._empty_what_was_there()
+                self._clean_state.begin()
             else:
                 known = [one.model_dump_json() for one in self._violations()]
                 self.storage.keep_known_violations(test_run.test_run_id, known)
@@ -290,14 +308,13 @@ class EnvironmentOperations:
         return [TestStore(one) for one in found]
 
     def get_stored_values(self, section: StoredSection) -> dict[str, Any]:
-        """What the application keeps in a section, by key. The sections of a project that share
-        one store are told apart by their keys."""
+        """What the application keeps in a section, by key."""
         found: dict[str, Any] = {}
         for store in self._stores(section):
             found |= {
                 key: one
                 for key, one in store.contents().items()
-                if not key.startswith("sincpro:test_environment")
+                if is_of_section(key, section)
             }
         return json_values(found)
 
@@ -311,9 +328,10 @@ class EnvironmentOperations:
     def clear_stored_values(self, section: StoredSection) -> None:
         """Forget what a section keeps; refused where the data is preserved."""
         self._refuse_when_preserved(f"the {section.value}")
-        with self.storage.surviving():
-            for store in self._stores(section):
-                store.empty()
+        for store in self._stores(section):
+            for key in store.contents():
+                if is_of_section(key, section):
+                    store.delete(key)
 
     def verify_business_rules(self, test_run_id: str) -> list[BusinessRuleViolation]:
         """The rules broken now that were not when the test run began."""
@@ -348,11 +366,11 @@ class EnvironmentOperations:
     def clean_data(self) -> None:
         """Every database, store and file empty; refused where the data is preserved."""
         self._refuse_when_preserved("the environment")
-        with self.storage.surviving():
-            self._clean_state.empty()
+        self._clean_state.empty()
 
     def create_report(self, test_run_id: str) -> TestReport:
         """The evidence of the test run so far."""
+        self.recording.tell_what_was_not_kept(test_run_id)
         patches = self.get_monkey_patches(test_run_id)
         unused = [
             f"the monkey patch of {one.dependency}.{one.method} was never used: the test does not "
@@ -371,21 +389,33 @@ class EnvironmentOperations:
             problems=[*self.storage.problems(test_run_id), *unused],
         )
 
+    def _clean_after(self, test_run_id: str) -> None:
+        try:
+            if self.configuration.cleans_data and self.storage.is_exclusive_to(test_run_id):
+                self._clean_state.end()
+        finally:
+            self._clean_state.resume_collection()
+            self.storage.close(test_run_id)
+
     def finish_test_run(self, test_run_id: str) -> TestReport:
         """End a test, whatever happened in it.
 
         1. Its evidence is gathered, the business rules verified.
         2. Every patch is removed.
-        Final: the data is cleaned — or left, where it is preserved — and the run forgotten.
+        3. The data is cleaned — left, where it is preserved, and where the run lasted too long and
+           the environment is another test's by now.
+        Final: the run is forgotten, whichever of these failed. Asked again within a few minutes,
+        it answers the same report: the first answer may have been lost on its way.
         """
+        kept = self.storage.kept_report(test_run_id)
+        if kept is not None:
+            return kept
         try:
-            return self.create_report(test_run_id)
+            report = self.create_report(test_run_id)
+            self.storage.keep_report(report)
+            return report
         finally:
-            self.patching.remove(test_run_id)
             try:
-                if self.configuration.cleans_data:
-                    with self.storage.surviving():
-                        self._clean_state.end()
+                self.patching.remove(test_run_id)
             finally:
-                self._clean_state.resume_collection()
-                self.storage.close(test_run_id)
+                self._clean_after(test_run_id)

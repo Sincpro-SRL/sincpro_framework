@@ -87,6 +87,10 @@ export class SequentialBehaviors {
 
 const DEFAULT_TIMEOUT_MILLISECONDS = 10_000;
 const LOOKS_EVERY_MILLISECONDS = 50;
+const NOT_ANSWERED = "NOT_ANSWERED";
+const LAST_LOOK_MILLISECONDS = 1000;
+/** What a look may last: what is left of the wait, and a moment for the last one to answer. */
+const untilDeadline = (deadline) => AbortSignal.timeout(Math.max(deadline - Date.now(), LAST_LOOK_MILLISECONDS));
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 /** The HTTP requests to one test environment. */
@@ -109,9 +113,10 @@ class RemoteCalls {
     return { "x-correlation-id": this.testRunId };
   }
 
-  async call(group, member, given = {}) {
-    const response = await fetch(`${this.address}/${this.alias}/${group}/${member}`, {
+  async call(group, member, given = {}, signal = undefined) {
+    return this.request(`${this.address}/${this.alias}/${group}/${member}`, {
       method: "POST",
+      signal,
       headers: {
         "content-type": "application/json",
         ...this.headers,
@@ -119,15 +124,21 @@ class RemoteCalls {
       },
       body: JSON.stringify(given),
     });
-    return this.read(response);
   }
 
   async contract() {
-    return this.read(await fetch(`${this.address}/client-contract.json`, { headers: this.headers }));
+    return this.request(`${this.address}/client-contract.json`, { headers: this.headers });
   }
 
-  async read(response) {
-    const text = await response.text();
+  async request(address, options) {
+    let response;
+    let text;
+    try {
+      response = await fetch(address, options);
+      text = await response.text();
+    } catch (error) {
+      throw new TestEnvironmentError(NOT_ANSWERED, `${address} did not answer: ${error}`, 0);
+    }
     if (response.ok) return text === "" ? null : JSON.parse(text);
     let told = {};
     try {
@@ -161,19 +172,16 @@ class BoundedContextExecutions {
     this.useCases = useCases;
   }
 
-  async getExecutions(useCase = null) {
-    if (useCase !== null && this.useCases.length > 0 && !this.useCases.includes(useCase)) {
+  async getExecutions(useCase = null, signal = undefined) {
+    if (useCase !== null && !this.useCases.includes(useCase)) {
       throw new TestEnvironmentError(
         "EXECUTION_NOT_FOUND",
         `${this.boundedContext ?? "no bounded context"} has no use case ${useCase}: it has ${this.useCases.join(", ")}`,
         0,
       );
     }
-    return this.calls.call("environment", "get_executions", {
-      test_run_id: this.calls.testRunId,
-      bounded_context: this.boundedContext,
-      use_case: useCase,
-    });
+    const asked = { test_run_id: this.calls.testRunId, bounded_context: this.boundedContext, use_case: useCase };
+    return this.calls.call("environment", "get_executions", asked, signal);
   }
 
   async countExecutions(useCase) {
@@ -206,12 +214,15 @@ class BoundedContextExecutions {
     const { timeoutMilliseconds = DEFAULT_TIMEOUT_MILLISECONDS, numberOfExecutions = 1 } = options;
     const deadline = Date.now() + timeoutMilliseconds;
     for (;;) {
-      const over = (await this.getExecutions(useCase)).filter((one) => one.status !== "running");
+      const over = (await this.getExecutions(useCase, untilDeadline(deadline))).filter(
+        (one) => one.status !== "running",
+      );
       const found = over[numberOfExecutions - 1];
       if (found !== undefined) {
         if (found.status !== "interrupted") return found;
         await wait(LOOKS_EVERY_MILLISECONDS);
-        const again = (await this.getExecutions(useCase)).find((one) => one.execution_id === found.execution_id);
+        const later = await this.getExecutions(useCase, untilDeadline(deadline));
+        const again = later.find((one) => one.execution_id === found.execution_id);
         return again ?? found;
       }
       if (Date.now() > deadline) {
@@ -290,6 +301,7 @@ class TestDataManager {
   }
 
   async populate(dataset) {
+    this.calls.testRunId; // refused outside a test run: nobody would clean it
     return this.calls.call("datasets", dataset.constructor.datasetName, dataset.fields);
   }
 
@@ -351,7 +363,7 @@ class TestProxy {
   async waitUntilPaused(pauseName, timeoutMilliseconds = DEFAULT_TIMEOUT_MILLISECONDS) {
     const deadline = Date.now() + timeoutMilliseconds;
     const asked = { test_run_id: this.calls.testRunId, pause_name: pauseName };
-    while (!(await this.calls.call("environment", "is_call_paused", asked))) {
+    while (!(await this.calls.call("environment", "is_call_paused", asked, untilDeadline(deadline)))) {
       if (Date.now() > deadline) {
         throw new TestEnvironmentError(
           "PAUSE_EXPIRED",
@@ -375,6 +387,7 @@ class RemoteTestEnvironment {
   constructor(address, alias, token, createDependencies, useCases, contractVersion) {
     this.calls = new RemoteCalls(address, alias, token);
     this.contractVersion = contractVersion;
+    this.isFinishUnanswered = false;
     this.data = new TestDataManager(this.calls);
     this.proxy = new TestProxy(this.calls, createDependencies(this.calls), useCases);
   }
@@ -399,6 +412,7 @@ class RemoteTestEnvironment {
   }
 
   async startTestRun(options = {}) {
+    if (this.isFinishUnanswered) await this.finishTestRun();
     if (this.calls.testRun !== null) {
       throw new TestEnvironmentError("ENVIRONMENT_IN_USE", "a test run is still open here", 0);
     }
@@ -409,11 +423,16 @@ class RemoteTestEnvironment {
     return this.calls.testRun;
   }
 
+  /** When the application does not answer, the test run stays open here: finish it again, or start the next one, which does. */
   async finishTestRun() {
+    this.isFinishUnanswered = false;
     try {
       return await this.calls.call("environment", "finish_test_run", { test_run_id: this.calls.testRunId });
+    } catch (error) {
+      this.isFinishUnanswered = error.reason === NOT_ANSWERED;
+      throw error;
     } finally {
-      this.calls.testRun = null;
+      if (!this.isFinishUnanswered) this.calls.testRun = null;
     }
   }
 
