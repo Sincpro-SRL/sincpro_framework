@@ -369,8 +369,9 @@ click.
 - **A page the web renders on its server** does not carry the browser's `x-correlation-id` unless the
   web passes it on: `steps` holds what the browser itself called. One the web keeps (`revalidate`)
   may show the data of an earlier test.
-- **Next.js built as `standalone`** runs with `["node", "server.js"]` and `{"PORT": "{port}",
-  "HOSTNAME": "127.0.0.1"}`, once `.next/static` and `public` are copied beside it.
+- **Next.js built as `standalone`** runs with `["node", "server.js"]` and `{"PORT": "{port}"}`,
+  once `.next/static` and `public` are copied beside it. The `HOSTNAME` it listens on is already
+  `127.0.0.1`, in a container too.
 - **`exact: true`** in a role's name: without it, "Buy" is also "Buy again".
 - **A field by its role**, `getByRole("textbox", { name: "Full name" })`: `getByLabel` also finds the
   buttons that name it, as one that copies it. A state by `getByRole("status")`: its text may be

@@ -72,6 +72,27 @@ def test_a_process_is_told_where_the_others_answer_and_its_log_is_read(tmp_path)
         httpx.get(address)
 
 
+def test_a_web_server_listens_where_the_test_looks_for_it_not_on_the_machines_name(
+    monkeypatch,
+):
+    """A container names itself in `HOSTNAME`, and Next.js, among others, listens on it."""
+    monkeypatch.setenv("HOSTNAME", "ci-runner")
+    tells = python(
+        "import os, time; print(os.environ['HOSTNAME'], flush=True); time.sleep(60)"
+    )
+
+    with TestSystem.start(
+        {
+            "web": ServiceProcess(tells),
+            "told": ServiceProcess(tells, {"HOSTNAME": "0.0.0.0"}),
+        }
+    ) as system:
+        for name, listens_on in {"web": "127.0.0.1", "told": "0.0.0.0"}.items():
+            while not system.log(name).endswith("\n"):
+                time.sleep(0.05)
+            assert system.log(name).strip() == listens_on
+
+
 @pytest.mark.parametrize(
     ("code", "happened"),
     [

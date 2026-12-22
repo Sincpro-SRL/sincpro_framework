@@ -186,16 +186,18 @@ test-latest-pydantic:
 	PYTHONPATH=.latest-pydantic poetry run pytest tests -m "not realworld" -q -p no:cacheprovider
 
 # The generated clients on a system as it is deployed: Redis, PostgreSQL and the TypeScript compiler.
+# Docker chooses the ports and the names: two checkouts of one machine run it at once.
 test-environment-on-services:
 	@npm install --silent --no-save --no-package-lock --prefix .typescript typescript@5.9.3
-	@docker run --detach --rm --name sincpro-test-redis --publish 127.0.0.1:56379:6379 redis:7-alpine > /dev/null
-	@docker run --detach --rm --name sincpro-test-postgres --env POSTGRES_PASSWORD=test --publish 127.0.0.1:55439:5432 postgres:16-alpine > /dev/null
-	@trap 'docker stop sincpro-test-redis sincpro-test-postgres > /dev/null' EXIT; \
+	@set -e; \
+	redis=$$(docker run --detach --rm --publish 127.0.0.1::6379 redis:7-alpine); \
+	trap 'docker stop $$redis $$postgres > /dev/null' EXIT; \
+	postgres=$$(docker run --detach --rm --env POSTGRES_PASSWORD=test --publish 127.0.0.1::5432 postgres:16-alpine); \
 	for attempt in $$(seq 60); do \
-		docker exec sincpro-test-postgres pg_isready --host 127.0.0.1 --quiet && break; sleep 1; \
+		docker exec $$postgres pg_isready --host 127.0.0.1 --quiet && break; sleep 1; \
 	done; \
-	SINCPRO_REDIS_URL=redis://127.0.0.1:56379/0 \
-	SINCPRO_POSTGRES_URL=postgresql+psycopg://postgres:test@127.0.0.1:55439/postgres \
+	SINCPRO_REDIS_URL=redis://$$(docker port $$redis 6379)/0 \
+	SINCPRO_POSTGRES_URL=postgresql+psycopg://postgres:test@$$(docker port $$postgres 5432)/postgres \
 	SINCPRO_TYPESCRIPT_COMPILER=$(CURDIR)/.typescript/node_modules/.bin/tsc \
 	poetry run pytest tests/test_environment/test_generated_clients.py -p no:cacheprovider
 

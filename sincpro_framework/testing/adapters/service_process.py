@@ -59,9 +59,10 @@ class ServiceProcess:
     """The Python module it runs — `python -m <it>`, this test run's Python: a testing entrypoint
     unless it is told a `{port}` — or a command line, for what is written in any other language."""
     environment: Mapping[str, str] = field(default_factory=dict)
-    """What it is told beside the variables of this test run. Here and in the command, `{port}`,
-    `{testing_port}`, `{database}`, `{folder}`, `{<name>}` — another process's address — and
-    `{<name>.testing}` — its testing proxy's — are replaced."""
+    """What it is told beside the variables of this test run; `HOSTNAME` is `127.0.0.1`, where the
+    test looks for it, unless written here. Here and in the command, `{port}`, `{testing_port}`,
+    `{database}`, `{folder}`, `{<name>}` — another process's address — and `{<name>.testing}` —
+    its testing proxy's — are replaced."""
     database: str = ""
     """The SQLAlchemy URL of its database, for the test to read and to empty."""
     folder: str | Path = "."
@@ -175,6 +176,8 @@ class RunningProcess:
                 cwd=self.declared.folder,
                 env={
                     **os.environ,
+                    # In a container it is the machine's name, and Next.js listens on it.
+                    "HOSTNAME": HOST,
                     APPLICATION_PORT_VARIABLE: str(self.port),
                     PROXY_PORT_VARIABLE: str(self.testing_port),
                     **environment,
