@@ -107,7 +107,7 @@ and the specific component's guarantees.
 | [Bounded-context registry](registry.md) | A composition root collects and discovers its contexts. |
 | [Verify a composed service](operate.md) | A composition must be proven before release. |
 | [Test environment](test-environment.md) | A test drives the real application, from pytest, a browser suite or on staging. |
-| [Flow records](flow-records.md) | A test asserts on the record of a flow, or starts several services. |
+| [Flow records](flow-records.md) | Deprecated: a project still tests with `sincpro_framework.testing`. |
 | [Architecture map](architecture-map.md) | A design review needs each context's use cases, aggregates, rules, events and integrations, and the patterns they use. |
 
 [Core](../core/README.md) · [Entrypoints](../entrypoints/README.md) · [Documentation home](../README.md)

@@ -972,8 +972,8 @@ def test_a_payment_the_bank_does_not_answer_stays_pending(environment):
 
 The patch reaches that test alone, in every replica and worker. A client for Python, TypeScript or
 JavaScript is generated from the application. Specification:
-[Test environment](docs/application_components/test-environment.md); named seeds, the record of a flow
-and systems of services: [Flow records](docs/application_components/flow-records.md).
+[Test environment](docs/application_components/test-environment.md). Where each test goes, the browser's
+included, and a feature written test first: `python -m sincpro_framework.test_environment guide`.
 
 ### Swapping a Dependency in a Test
 

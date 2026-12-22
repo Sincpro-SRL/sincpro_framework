@@ -1,4 +1,5 @@
-"""How to test with this framework, and what a testing proxy's clients are made of:
+"""The older commands. `run` and `guide` are `python -m sincpro_framework.test_environment` now; the
+others write the clients of a `TestingProxy`:
 
     python -m sincpro_framework.testing guide                 how to write the tests: start here
     python -m sincpro_framework.testing run tests.system:processes -- npx playwright test
@@ -15,35 +16,10 @@ For a client or a contract nothing is served and no database is touched: the pro
 import argparse
 import contextlib
 import importlib
-import os
-import signal
-import subprocess
 import sys
-from collections.abc import Mapping, Sequence
 from importlib.resources import files
 
-from sincpro_framework.testing.adapters.service_process import ServiceProcess, end_group
-from sincpro_framework.testing.entrypoint.system import OF_A_SYSTEM, TestSystem
-
-
-def _run(processes: Mapping[str, ServiceProcess], told: Sequence[str]) -> int:
-    """The exit code of the command `told`, run while the system of `processes` is up: it finds
-    each by `SINCPRO_TEST_ADDRESS__<NAME>`, its testing proxy by `SINCPRO_TEST_SERVICE__<NAME>`
-    and its database by `SINCPRO_TEST_DATABASE__<NAME>`."""
-    # A pipeline cancels a run with it: the services, in sessions of their own, would outlive it.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
-    # The system is the one started here: a service named by the caller would be emptied too.
-    kept = {
-        name: value for name, value in os.environ.items() if not name.startswith(OF_A_SYSTEM)
-    }
-    with TestSystem.start(processes) as system:
-        command = subprocess.Popen(
-            told, env={**kept, **system.declared}, start_new_session=True
-        )
-        try:
-            return command.wait()
-        finally:
-            end_group(command)
+from sincpro_framework.testing.entrypoint.system_command import run_on_system
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -68,7 +44,11 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("guide", help="print how to test one service, several, or a web")
     arguments = parser.parse_args(argv)
     if arguments.command == "guide":
-        print(files("sincpro_framework.testing").joinpath("guide.md").read_text("utf-8"))
+        print(
+            files("sincpro_framework.test_environment")
+            .joinpath("guide.md")
+            .read_text("utf-8")
+        )
         return 0
     named = arguments.processes if arguments.command == "run" else arguments.proxy
     module, _, name = named.partition(":")
@@ -78,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
         told = arguments.told[1:] if arguments.told[:1] == ["--"] else arguments.told
         if not told:
             parser.error("no command to run: write it after --")
-        return _run(getattr(importlib.import_module(module), name), told)
+        return run_on_system(getattr(importlib.import_module(module), name), told)
     with contextlib.redirect_stdout(sys.stderr):
         written = getattr(importlib.import_module(module), name).export_contract(
             arguments.out_dir

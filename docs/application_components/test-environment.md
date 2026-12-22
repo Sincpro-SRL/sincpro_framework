@@ -337,6 +337,9 @@ environment.close()
 database.engine.dispose()
 ```
 
+**Where each test goes** — by bounded context, across them, in the browser — and a feature written test
+first: `python -m sincpro_framework.test_environment guide`, which comes with the package.
+
 <a id="with-pytest"></a>
 
 ## With pytest
@@ -410,8 +413,22 @@ test("a payment the bank refuses is rejected", async ({ page }) => {
 ```
 
 A request is part of a test when it carries `test_run.request_headers` (`environment.requestHeaders`).
-A test over several services opens the same run in each:
-`with payments.test_run() as run, store.test_run(test_run_id=run.test_run_id):`.
+
+A test over several services starts them with `TestSystem`, and one run covers them all — with what
+`system.http` calls:
+
+```text
+with TestSystem.start(processes) as system:
+    shop = system.open_environment("shop", ShopTestEnvironment)
+    shipping = system.open_environment("shipping", ShippingTestEnvironment)
+    with system.test_run("a paid order is shipped"):
+        order = shop.data.populate(PaidOrderDataset())
+        system.http("shop").post(f"/orders/{order.order_id}/ship")
+        shipping.proxy.executions.shipping.wait_until_completed("CommandShip")
+```
+
+`python -m sincpro_framework.test_environment run tests.system:processes -- npm run e2e` starts the same
+processes, runs a command on them — a Playwright suite — and ends them.
 
 `summarizeReport(await environment.finishTestRun())` is the evidence in a few lines: attached to a
 Playwright test (`testInfo.attach`), its report shows what the backend did beside what the screen showed.

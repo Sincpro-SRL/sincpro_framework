@@ -7,10 +7,22 @@ use case touches — the database, the stores of the context, a broker — can b
 from the test. The same environment serves a pytest test, a server a browser test drives, a QA
 environment, an AI agent, and a test that drives a system of several services from outside.
 
-This page specifies `sincpro_framework.testing`: named seeds, the flow record, the testing routes,
-and the systems of services that both testing packages start. A test that patches a dependency for
-itself alone, runs on a staging that keeps its data, or is written in TypeScript with typed data, uses
-the [test environment](test-environment.md).
+> **Deprecated.** This page specifies `sincpro_framework.testing`, for the projects that still use it. Its
+> names work and warn with what each one is now. A new test uses the
+> [test environment](test-environment.md): `python -m sincpro_framework.test_environment guide`.
+
+| Before | Now, from `sincpro_framework.test_environment` |
+|---|---|
+| `Seeds`, `testing.created` | `Dataset`, `environment.data.populate` — typed |
+| `testing.flow` | `environment.proxy.executions.<bounded_context>` |
+| `testing.simulate(…, Simulation(…))` | `environment.proxy.apply_monkey_patch(MonkeyPatch(…))` |
+| `testing.nothing_changes()` | `environment.data.verify_unchanged()` |
+| `invariants=` | `business_rules=` |
+| `TestExposure`, `watch` | Nothing: every dependency is there, `environment.proxy.dependencies` |
+| `TestingProxy`, `system.services[name].call(…)` | `TestEnvironmentServer`, `system.open_environment(name, <its client>)` |
+| `python -m sincpro_framework.testing run`, `guide` | `python -m sincpro_framework.test_environment run`, `guide` |
+
+`testing.refusing_writes` has no equivalent there yet.
 
 `python -m sincpro_framework.testing guide` prints every file to write for one service, for several,
 and for a web with its services.

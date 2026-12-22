@@ -1,19 +1,13 @@
 # Flow records — `sincpro_framework.testing`
 
-For a project that already tests with `Seeds`, `testing.flow`, `TestExposure` or `TestingProxy`, and for
-`TestSystem` and `BrokerListener`, which start and listen to services in both packages. A new suite starts
-with the test environment ([SKILL.md](../SKILL.md)).
+Deprecated: only for a project that already tests with `Seeds`, `testing.flow`, `TestExposure` or
+`TestingProxy`. Each name warns with what it is now. A new test, there too, uses the test environment ([SKILL.md](../SKILL.md)).
 
 ## Real flows — data from zero, the real database, what every component did
 
 A flow (sign up → confirm → sign in; pay → approve) is tested on the project's real database,
 with data set up through its own use cases, and asserted on what each use case did. Spec:
-`docs/application_components/flow-records.md`. Every file to write — one service, several, a web
-with its services — comes with the installed package; read it first:
-
-```sh
-python -m sincpro_framework.testing guide
-```
+`docs/application_components/flow-records.md`. What each name is now is at the top of it.
 
 ```python
 # tests/environment.py — once

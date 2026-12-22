@@ -17,7 +17,7 @@ language — over HTTP, on a port of its own, apart from what the application se
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.test_environment.entrypoint.environment import TestEnvironment
-from sincpro_framework.testing import TestingProxy
+from sincpro_framework.testing.entrypoint.proxy import TestingProxy
 
 if TYPE_CHECKING:
     from sincpro_framework.testing.services.publication import TestingContext

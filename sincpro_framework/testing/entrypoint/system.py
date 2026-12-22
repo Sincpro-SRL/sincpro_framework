@@ -156,6 +156,8 @@ class TestSystem:
         self._processes: RunningProcesses | None = None
         self._closing: list[Callable[[], Any]] = []
         self._held: list[RemoteTestEnvironment] = []
+        self._token = ""
+        """What the services' testing doors ask for."""
 
     def release(self) -> None:
         """Let other runs in, on every service even when one does not answer: that one is still
@@ -252,6 +254,7 @@ class TestSystem:
             invariants=invariants,
         )
         system.addresses = _named(environment, ADDRESS_VARIABLES)
+        system._token = token
         system._closing = [
             *(service.close for service in system.services.values()),
             *(database.engine.dispose for database in databases.values()),
