@@ -18,6 +18,7 @@ from sincpro_framework.test_environment import (
     InvalidConfiguration,
     InvalidMonkeyPatch,
     MonkeyPatch,
+    Outage,
     PauseCall,
     PythonExpression,
     RaiseError,
@@ -188,6 +189,22 @@ def test_a_patch_applied_through_one_replica_holds_in_the_other_and_in_the_worke
             True,
             True,
         ]
+
+
+def test_an_outage_and_a_rejected_table_hold_in_every_process(remote, client, system):
+    with remote.test_run() as test_run:
+        payment = remote.data.populate(client.PendingPaymentDataset())
+        with remote.data.verify_unchanged(), remote.data.reject_writes("payment"):
+            assert charge(system, "second", payment.payment_id, test_run).status_code >= 500
+
+        payments = remote.proxy.dependencies.payments
+        remote.proxy.apply_outage(Outage(payments, error=ErrorKind.TIMEOUT))
+        assert charge(system, "second", payment.payment_id, test_run).status_code >= 500
+        remote.proxy.remove_monkey_patches()
+        assert (
+            charge(system, "second", payment.payment_id, test_run).json()["status"] == "paid"
+        )
+        remote.proxy.executions.notifications.wait_until_completed("CommandNotifyMember")
 
 
 def test_a_call_paused_in_one_replica_is_resumed_through_the_other(remote, client, system):

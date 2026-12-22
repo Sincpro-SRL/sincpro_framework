@@ -30,6 +30,10 @@ export async function aPaymentIsRejected(address: string): Promise<void> {
   const [call] = await environment.proxy.getDependencyCalls(paymentGateway.chargePayment);
   const user: string | null = (await environment.proxy.context.getLastContext("CommandChargePayment")).user_id;
   const drafts: Record<string, unknown> = await environment.proxy.interactions.getValues();
+  await environment.proxy.applyOutage({ dependencies: payments, error: ErrorKind.Timeout });
+  await environment.proxy.applyOutage({ dependencies: paymentGateway, error: PaymentGatewayError.InsufficientFunds });
+  const rejected: string = await environment.data.rejectWrites("payment", async () => "done");
+  void rejected;
   const unchanged: number = await environment.data.verifyUnchanged(async () => 1);
   void [drafts, unchanged];
   void [count, status, call?.arguments, user];
@@ -40,6 +44,8 @@ export async function aPaymentIsRejected(address: string): Promise<void> {
   await environment.proxy.applyMonkeyPatch({ method: paymentGateway.chargePayment, behavior: new ReturnResponse({ approved: true }) });
   // @ts-expect-error the bank raises no such error
   await environment.proxy.applyMonkeyPatch({ method: paymentGateway.chargePayment, behavior: new RaiseError("NoMoney") });
+  // @ts-expect-error an outage says what it raises
+  await environment.proxy.applyOutage({ dependencies: payments });
   // @ts-expect-error payments has no such use case
   await environment.proxy.executions.payments.countExecutions("CommandNotifyMember");
   // @ts-expect-error the dataset has no such field

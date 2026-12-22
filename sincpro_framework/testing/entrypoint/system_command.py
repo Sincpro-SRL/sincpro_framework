@@ -1,28 +1,68 @@
 """`run_on_system`: a command — a Playwright suite, a script — run while the processes of a system are up."""
 
+import json
 import os
 import signal
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 from sincpro_framework.testing.adapters.service_process import ServiceProcess, end_group
+from sincpro_framework.testing.domain import exceptions
 from sincpro_framework.testing.entrypoint.system import OF_A_SYSTEM, TestSystem
 
+SYSTEMS_VARIABLE = "SINCPRO_TEST_SYSTEMS"
+"""Every system of the run, as JSON: a list of what each declares, in the order of its number."""
 
-def run_on_system(processes: Mapping[str, ServiceProcess], told: Sequence[str]) -> int:
+
+@contextmanager
+def _started(
+    processes: Mapping[str, ServiceProcess], systems: int
+) -> Generator[list[TestSystem]]:
+    """So many systems of `processes`, started together; when one does not start, none is left."""
+    with ThreadPoolExecutor(systems) as starting:
+        asked = [
+            starting.submit(TestSystem.start, processes, (), number)
+            for number in range(systems)
+        ]
+    started = [one.result() for one in asked if one.exception() is None]
+    try:
+        for one in asked:
+            one.result()
+        yield started
+    finally:
+        for system in started:
+            system.close()
+
+
+def run_on_system(
+    processes: Mapping[str, ServiceProcess], told: Sequence[str], systems: int = 1
+) -> int:
     """The exit code of the command `told`, run while the system of `processes` is up: it finds
     each by `SINCPRO_TEST_ADDRESS__<NAME>`, its testing proxy by `SINCPRO_TEST_SERVICE__<NAME>`
-    and its database by `SINCPRO_TEST_DATABASE__<NAME>`."""
+    and its database by `SINCPRO_TEST_DATABASE__<NAME>`. With several `systems`, those are of the
+    first one, and `SINCPRO_TEST_SYSTEMS` has every one: a worker of the suite takes that of its number.
+    """
+    for name, one in processes.items():
+        if systems > 1 and one.port:
+            raise exceptions.ProgrammingError(
+                f"{name} asks for port {one.port}, and only one of {systems} systems can have it: "
+                "leave its port free, and tell the others its address with {" + name + "}"
+            )
     # A pipeline cancels a run with it: the services, in sessions of their own, would outlive it.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
     # The system is the one started here: a service named by the caller would be emptied too.
     kept = {
         name: value for name, value in os.environ.items() if not name.startswith(OF_A_SYSTEM)
     }
-    with TestSystem.start(processes) as system:
+    with _started(processes, systems) as started:
+        every_one = json.dumps([one.declared for one in started])
         command = subprocess.Popen(
-            told, env={**kept, **system.declared}, start_new_session=True
+            told,
+            env={**kept, **started[0].declared, SYSTEMS_VARIABLE: every_one},
+            start_new_session=True,
         )
         try:
             return command.wait()

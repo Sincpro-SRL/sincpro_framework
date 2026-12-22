@@ -33,8 +33,10 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
+from sincpro_framework.testing.adapters.server_databases import ServerDatabases
 from sincpro_framework.testing.domain import exceptions
 from sincpro_framework.testing.infrastructure.configuration import (
     APPLICATION_PORT_VARIABLE,
@@ -44,6 +46,9 @@ from sincpro_framework.testing.infrastructure.configuration import (
 HOST = "127.0.0.1"
 STOPS_WITHIN = 10.0
 """How many seconds a process has to end once asked, before it is killed."""
+GIVEN: set[int] = set()
+"""The ports this run gave to a process."""
+GIVING = Lock()
 LINES_TOLD = 40
 """How many of the last lines of a log an error quotes."""
 ERROR_LINE = re.compile(r"[\w.]*(Error|Exception)\b.*:")
@@ -61,10 +66,12 @@ class ServiceProcess:
     environment: Mapping[str, str] = field(default_factory=dict)
     """What it is told beside the variables of this test run; `HOSTNAME` is `127.0.0.1`, where the
     test looks for it, unless written here. Here and in the command, `{port}`, `{testing_port}`,
-    `{database}`, `{folder}`, `{<name>}` — another process's address — and `{<name>.testing}` —
-    its testing proxy's — are replaced."""
+    `{database}`, `{folder}`, `{worker}` — the number of its system, from zero, when a suite
+    runs on several —, `{<name>}` — another process's address — and `{<name>.testing}` — its
+    testing proxy's — are replaced."""
     database: str = ""
-    """The SQLAlchemy URL of its database, for the test to read and to empty."""
+    """The SQLAlchemy URL of its database, for the test to read and to empty. One with `{worker}` in its
+    name is created on its PostgreSQL server, and dropped, with the system."""
     folder: str | Path = "."
     """Where it runs."""
     port: int = 0
@@ -75,13 +82,18 @@ class ServiceProcess:
 
 
 def _free_ports(count: int) -> list[int]:
-    """`count` ports nobody listens on, all different: asked for at once, for a port let go is
-    given again."""
-    with ExitStack() as held:
-        sockets = [held.enter_context(socket.socket()) for _ in range(count)]
-        for one in sockets:
+    """`count` ports nobody listens on, all different, and none of another system of this run: a port
+    let go is given again, and that one's process may not listen yet."""
+    found: list[int] = []
+    with GIVING, ExitStack() as held:
+        while len(found) < count:
+            one = held.enter_context(socket.socket())
             one.bind((HOST, 0))
-        return [one.getsockname()[1] for one in sockets]
+            port = one.getsockname()[1]
+            if port not in GIVEN:
+                found.append(port)
+        GIVEN.update(found)
+    return found
 
 
 def _listens(port: int) -> bool:
@@ -115,7 +127,12 @@ class RunningProcess:
     """One process of the system, from its start to its end."""
 
     def __init__(
-        self, name: str, declared: ServiceProcess, folder: Path, ports: tuple[int, int]
+        self,
+        name: str,
+        declared: ServiceProcess,
+        folder: Path,
+        ports: tuple[int, int],
+        worker: int = 0,
     ) -> None:
         """`folder` is the run's: the log of the process is there. `ports` are two free ones, for
         its application — unless it declares its own — and for its testing proxy. `name` is also part of a
@@ -133,6 +150,7 @@ class RunningProcess:
         self.log_path = folder / f"{name}.log"
         self.database = (
             declared.database.replace("{folder}", str(folder))
+            .replace("{worker}", str(worker))
             .replace("{port}", str(self.port))
             .replace("{testing_port}", str(self.testing_port))
         )
@@ -235,28 +253,35 @@ class RunningProcess:
 class RunningProcesses:
     """Every process of a system: started together, each told where the others answer."""
 
-    def __init__(self, declared: Mapping[str, ServiceProcess], folder: Path) -> None:
+    def __init__(
+        self, declared: Mapping[str, ServiceProcess], folder: Path, worker: int = 0
+    ) -> None:
         fixed = {process.port for process in declared.values()}
         free = [
             port for port in _free_ports(2 * len(declared) + len(fixed)) if port not in fixed
         ]
         self.processes = {
-            name: RunningProcess(name, process, folder, (free.pop(), free.pop()))
+            name: RunningProcess(name, process, folder, (free.pop(), free.pop()), worker)
             for name, process in declared.items()
         }
-        self._known = {"{folder}": str(folder)}
+        self._databases = ServerDatabases()
+        self._known = {"{folder}": str(folder), "{worker}": str(worker)}
         for name, process in self.processes.items():
             self._known[f"{{{name}}}"] = process.address
             self._known[f"{{{name}.testing}}"] = process.testing_address
 
     def stop(self) -> None:
-        """End them all."""
+        """End them all, and take away the databases created for them."""
         for process in self.processes.values():
             process.stop()
+        self._databases.close()
 
     def start(self) -> None:
         """Start them all, and return once all listen; when one does not, none is left."""
         try:
+            for process in self.processes.values():
+                if "{worker}" in process.declared.database:
+                    self._databases.create(process.database)
             for process in self.processes.values():
                 process.start(self._known)
             for process in self.processes.values():

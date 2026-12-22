@@ -126,6 +126,8 @@ def test_a_payment_the_bank_does_not_answer_stays_pending(environment: TestEnvir
 | Anything, in the test's own process | `replacement=function` |
 | Two things at the same moment | `PauseCall("charging")`, then `proxy.wait_until_paused` and `proxy.resume_call` |
 | Nothing stored by a refusal | `with environment.data.verify_unchanged(), pytest.raises(…):` |
+| Everything written, or nothing | `with environment.data.verify_unchanged(), environment.data.reject_writes("stock"), pytest.raises(OperationalError):` |
+| A service down | `environment.proxy.apply_outage(Outage(environment.proxy.dependencies.payments, error=ErrorKind.TIMEOUT))` |
 | To see the calls | `LogCall()`, or `proxy.get_dependency_calls(gateway.charge_payment)` with no patch |
 
 ## Another process, a browser, a worker
@@ -154,6 +156,8 @@ await environment.runTest("a refused payment", async () => {
 
 - The processes and the suite, in one command:
   `python -m sincpro_framework.test_environment run tests.system:processes -- npm --prefix ../frontend run e2e`.
+  In parallel, `run --systems 3`: a whole system for each worker, `{worker}` in the database's name, no
+  fixed `port`. In a web made with `@sincpro/web-framework`, write the tests with `browserTest` of its `/testing`.
 - Several services: `TestSystem.start(processes)`, `system.open_environment(name, <its client>)`, and one
   `system.test_run()` for all of them.
 - Replicas and workers share `storage=RedisKeyValue.from_url(...)`. A worker with only some of the

@@ -29,6 +29,7 @@ from sincpro_framework.test_environment.domain.configuration import (
     TestEnvironmentConfiguration,
 )
 from sincpro_framework.test_environment.domain.datasets import Dataset
+from sincpro_framework.test_environment.domain.monkey_patches import MethodReference
 from sincpro_framework.test_environment.domain.operations import TestEnvironmentOperations
 from sincpro_framework.test_environment.domain.reports import (
     BusinessRuleViolation,
@@ -83,6 +84,18 @@ def data_unchanged(operations: TestEnvironmentOperations) -> Generator[None]:
     verify()
 
 
+@contextmanager
+def writes_rejected(
+    operations: TestEnvironmentOperations, test_run_id: str, table: str
+) -> Generator[None]:
+    """A table that takes nothing of what the test run writes, inside the block."""
+    operations.reject_writes(test_run_id, table)
+    try:
+        yield
+    finally:
+        operations.accept_writes(test_run_id, table)
+
+
 class TestDataManager:
     """The data of a test: created before it, cleaned after."""
 
@@ -110,6 +123,16 @@ class TestDataManager:
         """
         return data_unchanged(self._operations)
 
+    def reject_writes(self, table: str) -> AbstractContextManager[None]:
+        """Every write of this test to `table` fails inside the block, after what the use case wrote
+        before it: how a test proves that everything is written, or nothing.
+
+            with environment.data.verify_unchanged(), environment.data.reject_writes("stock"):
+                with pytest.raises(OperationalError):
+                    shop(CommandApproveOrder(…))
+        """
+        return writes_rejected(self._operations, self._current.test_run_id, table)
+
 
 class BoundedContextDependencies:
     """The dependencies one bounded context registers, each under its name."""
@@ -131,6 +154,14 @@ class BoundedContextDependencies:
 
     def __dir__(self) -> list[str]:
         return [*self._found]
+
+    def references(self) -> list[MethodReference]:
+        """Every method of every dependency the context registers."""
+        return [
+            method.reference
+            for one in self._found.values()
+            for method in one.methods.values()
+        ]
 
 
 class Dependencies:
@@ -195,8 +226,15 @@ class TestEnvironment:
             Dependencies(self.operations.introspection),
             ApplicationExecutions(self.operations, self._current, self.use_cases()),
             self.operations.introspection.reference_of,
+            self._references_of,
             self.operations.apply_replacement,
         )
+
+    def _references_of(self, dependencies: Any) -> list[MethodReference]:
+        """The methods of a bounded context's dependencies, or of one dependency."""
+        if isinstance(dependencies, BoundedContextDependencies):
+            return dependencies.references()
+        return self.operations.introspection.references_of(dependencies)
 
     def use_cases(self) -> dict[str, frozenset[str]]:
         """The name of each use case, by bounded context."""

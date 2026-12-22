@@ -327,7 +327,21 @@ class TestDataManager {
     await verify();
     return answered;
   }
+
+  async rejectWrites(table, action) {
+    const asked = { test_run_id: this.calls.testRunId, table };
+    await this.calls.call("environment", "reject_writes", asked);
+    try {
+      return await action();
+    } finally {
+      await this.calls.call("environment", "accept_writes", asked);
+    }
+  }
 }
+
+/** The methods of a dependency, or of every one its bounded context has. */
+const referencesOf = (dependencies) =>
+  Object.values(dependencies).flatMap((one) => (one.reference ? [one.reference] : referencesOf(one)));
 
 class TestProxy {
   constructor(calls, dependencies, useCases) {
@@ -358,6 +372,15 @@ class TestProxy {
       behavior,
       maximum_calls: maximumCalls,
       must_be_used: mustBeUsed,
+    });
+  }
+
+  async applyOutage({ dependencies, error, message = "" }) {
+    await this.calls.call("environment", "apply_outage", {
+      test_run_id: this.calls.testRunId,
+      references: referencesOf(dependencies),
+      error,
+      message,
     });
   }
 

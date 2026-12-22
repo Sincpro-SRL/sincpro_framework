@@ -29,7 +29,11 @@ from sincpro_framework.test_environment.domain.executions import (
     DependencyCall,
     Execution,
 )
-from sincpro_framework.test_environment.domain.monkey_patches import Behavior, MethodReference
+from sincpro_framework.test_environment.domain.monkey_patches import (
+    Behavior,
+    MethodReference,
+    RaiseError,
+)
 from sincpro_framework.test_environment.domain.operations import StoredSection
 from sincpro_framework.test_environment.domain.reports import (
     AppliedMonkeyPatch,
@@ -44,6 +48,7 @@ from sincpro_framework.test_environment.domain.reports import (
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
 from sincpro_framework.test_environment.services.execution_recording import ExecutionRecording
 from sincpro_framework.test_environment.services.monkey_patching import MonkeyPatching
+from sincpro_framework.test_environment.services.write_rejection import WriteRejection
 from sincpro_framework.testing.adapters.database import Isolation, TestDatabase
 from sincpro_framework.testing.adapters.stored_events import events_under
 from sincpro_framework.testing.adapters.stores import TestStore
@@ -105,6 +110,9 @@ class EnvironmentOperations:
             self.introspection.wrap(
                 context, self.recording.recorder, self.patching.of_dependency
             )
+        self.rejecting = WriteRejection(
+            configuration.databases, self.storage, self.recording.current_test_run
+        )
         self._is_prepared = False
         self._clean_state = CleanState(
             databases=configuration.databases,
@@ -125,11 +133,13 @@ class EnvironmentOperations:
         for database in self.configuration.databases:
             self.recording.recorder.watch(database.database.engine)
         self.recording.recorder.start()
+        self.rejecting.start()
         self._is_prepared = True
 
     def close(self) -> None:
         """Record nothing more."""
         self.recording.recorder.stop()
+        self.rejecting.stop()
         self._is_prepared = False
 
     def _database_check(self, database: TestDatabase) -> list[ReadinessCheck]:
@@ -278,6 +288,27 @@ class EnvironmentOperations:
     ) -> None:
         """A patch that is a function of this process."""
         self._apply(test_run_id, reference, None, replacement, maximum_calls, must_be_used)
+
+    def apply_outage(
+        self,
+        test_run_id: str,
+        references: list[MethodReference],
+        error: str,
+        message: str = "",
+    ) -> None:
+        """Every one of these methods raising the same error."""
+        applied_by = self.storage.test_run(test_run_id).holder or test_run_id
+        failure = RaiseError(error, message)
+        self.patching.apply_outage(test_run_id, references, failure, applied_by)
+
+    def reject_writes(self, test_run_id: str, table: str) -> None:
+        """Every write of the test run to a table fails from here on, in every process."""
+        self.storage.test_run(test_run_id)
+        self.rejecting.reject(test_run_id, table)
+
+    def accept_writes(self, test_run_id: str, table: str) -> None:
+        """The table takes what is written again."""
+        self.rejecting.accept(test_run_id, table)
 
     def get_executions(
         self,
@@ -428,6 +459,10 @@ class EnvironmentOperations:
             "prove what it says"
             for one in patches
             if one.must_be_used and one.number_of_calls == 0
+        ]
+        unused += [
+            f"the outage of {one} was never met: the test does not prove what it says"
+            for one in self.patching.unmet_outages(test_run_id)
         ]
         return TestReport(
             test_run=self.storage.test_run(test_run_id),

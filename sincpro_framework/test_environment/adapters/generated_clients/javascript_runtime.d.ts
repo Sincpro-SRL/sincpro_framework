@@ -145,6 +145,15 @@ export interface TestDataManager {
   clean(): Promise<void>;
   /** Every row and every file, after `action`, as it was before it: `STORED_DATA_CHANGED` says what is not. */
   verifyUnchanged<Result>(action: () => Promise<Result>): Promise<Result>;
+  /** Every write of this test to `table` fails while `action` runs, in every process of the application. */
+  rejectWrites<Result>(table: string, action: () => Promise<Result>): Promise<Result>;
+}
+
+/** What is down: a bounded context's dependencies, or one of them, and what each of its methods raises. */
+export interface Outage {
+  readonly dependencies: object;
+  readonly error: string;
+  readonly message?: string;
 }
 
 /** The facade of the application under test. */
@@ -161,6 +170,9 @@ export interface TestProxy<Dependencies, Executions, UseCase extends string> {
   applyMonkeyPatch<Response, DependencyError extends string>(
     monkeyPatch: MonkeyPatch<Response, DependencyError>,
   ): Promise<void>;
+  /** A whole bounded context, or one dependency, down for this test alone: each of its methods raises. A test
+   *  in which nothing met it fails. */
+  applyOutage(outage: Outage): Promise<void>;
   removeMonkeyPatches(): Promise<void>;
   getMonkeyPatches(): Promise<AppliedMonkeyPatch[]>;
   getDependencyCalls(method: { readonly reference: MethodReference }): Promise<DependencyCall[]>;

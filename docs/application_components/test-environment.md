@@ -430,6 +430,11 @@ with TestSystem.start(processes) as system:
 `python -m sincpro_framework.test_environment run tests.system:processes -- npm run e2e` starts the same
 processes, runs a command on them — a Playwright suite — and ends them.
 
+`run --systems 3` starts three whole systems, for a suite of three workers: a test empties the backend it runs
+on, so two at a time need two. Each system has its own ports, folder and database — `{worker}` in the name of a
+PostgreSQL database creates it before and drops it after —, and `SINCPRO_TEST_SYSTEMS` lists what each one
+declares, as JSON, in the order of its number. The `SINCPRO_TEST_ADDRESS__…` variables are the first one's.
+
 `summarizeReport(await environment.finishTestRun())` is the evidence in a few lines: attached to a
 Playwright test (`testInfo.attach`), its report shows what the backend did beside what the screen showed.
 
@@ -480,6 +485,7 @@ a secret of the test.
 | `start_test_run()`, `finish_test_run()` | The same in two calls; `finish_test_run` answers a `TestReport` |
 | `data.populate(dataset)`, `data.clean()` | What the dataset creates; everything empty |
 | `data.verify_unchanged()` | A context manager: `StoredDataChanged` when a row or a file is not as it was before the block |
+| `data.reject_writes(table)` | A context manager: every write of the test to the table raises `OperationalError`, in every process; a table nothing was written to fails the test |
 | `get_dependency(type)` | The dependency of that type, typed |
 | `verify_business_rules()`, `create_report()` | The rules broken, the evidence so far |
 
@@ -493,6 +499,7 @@ a secret of the test.
 | `cache`, `sessions`, `drafts`, `interactions` | `get_values()`, `clear()` |
 | `domain_events` | `get_events(name)`, `count_events(name)` |
 | `apply_monkey_patch(patch)` | Nothing; `remove_monkey_patches()` and `get_monkey_patches()` beside it |
+| `apply_outage(Outage(dependencies, error=…))` | Nothing: every method of a bounded context, or of one dependency, raises until `remove_monkey_patches()`; an outage nothing met fails the test |
 | `get_dependency_calls(method)`, `count_dependency_calls(method)` | The calls the use cases made, with arguments, answer or error |
 | `wait_until_paused(name)`, `resume_call(name)` | The two ends of a `PauseCall` |
 

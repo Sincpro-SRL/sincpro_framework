@@ -65,6 +65,24 @@ test("the bank fails once and answers after", () =>
     assert.equal(notified.status, "completed");
   }));
 
+test("a context is down, and a table takes nothing", () =>
+  environment.runTest("a context is down", async () => {
+    const payment = await environment.data.populate(new PendingPaymentDataset());
+    await environment.data.verifyUnchanged(() =>
+      environment.data.rejectWrites("payment", async () => {
+        assert.equal((await charge(payment.payment_id)).ok, false);
+      }),
+    );
+    await environment.proxy.applyOutage({
+      dependencies: environment.proxy.dependencies.payments,
+      error: ErrorKind.ConnectionError,
+    });
+    assert.equal((await charge(payment.payment_id)).ok, false);
+    await environment.proxy.removeMonkeyPatches();
+    assert.equal((await charge(payment.payment_id)).ok, true);
+    await environment.proxy.executions.notifications.waitUntilCompleted("CommandNotifyMember");
+  }));
+
 test("a patch nobody used fails the test", () =>
   assert.rejects(
     environment.runTest("nothing is charged", () =>

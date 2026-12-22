@@ -401,6 +401,7 @@ class MonkeyPatching:
         maximum_calls: int | None,
         must_be_used: bool,
         applied_by: str,
+        outage: str = "",
     ) -> None:
         """Patch a method for a test run, from the next call on; refused, saying why, when it could
         not work. It takes the place of the patch the method had."""
@@ -423,6 +424,7 @@ class MonkeyPatching:
             must_be_used=must_be_used,
             applied_by=applied_by,
             applied_at=datetime.now(UTC).isoformat(),
+            outage=outage,
         )
         if replacement is not None:
             self._forget_replacements()
@@ -436,6 +438,37 @@ class MonkeyPatching:
             test_run_id=test_run_id,
             applied_by=applied_by,
         )
+
+    def apply_outage(
+        self,
+        test_run_id: str,
+        references: list[MethodReference],
+        failure: RaiseError,
+        applied_by: str,
+    ) -> None:
+        """Every method of `references` raises `failure`; refused whole, before any of them does, when
+        one of their dependencies does not raise it."""
+        if not references:
+            raise exceptions.InvalidMonkeyPatch(
+                "an outage is of environment.proxy.dependencies.<bounded_context>, or of one "
+                "dependency of it: there is no dependency in what was given"
+            )
+        for one in references:
+            self.error(one, str(failure.error), failure.message)
+        down = sorted({self.introspection.of_reference(one).name for one in references})
+        for one in references:
+            self.apply(
+                test_run_id, one, failure, None, None, False, applied_by, ", ".join(down)
+            )
+
+    def unmet_outages(self, test_run_id: str) -> list[str]:
+        """What went down and nothing called."""
+        calls: dict[str, int] = {}
+        for one in self.storage.applied(test_run_id):
+            if one.outage:
+                counted = self.storage.patched_calls(test_run_id, one)
+                calls[one.outage] = calls.get(one.outage, 0) + counted
+        return [outage for outage, number in calls.items() if number == 0]
 
     def patched_call(
         self, dependency: DependencyDescription, name: str

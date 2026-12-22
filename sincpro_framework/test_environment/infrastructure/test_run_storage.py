@@ -242,10 +242,18 @@ class TestRunStorage:
         counted = int(self.store.get(self._key(test_run_id, f"calls:{patch.patch_id}")) or 0)
         return counted if patch.maximum_calls is None else min(counted, patch.maximum_calls)
 
-    # What is paused
+    # What is paused, and the tables that reject what is written
 
     def mark(self, test_run_id: str, name: str) -> None:
         self._write(test_run_id, f"mark:{name}", b"1")
+
+    def unmark(self, test_run_id: str, name: str) -> None:
+        self.store.delete(self._key(test_run_id, f"mark:{name}"))
+
+    def marked(self, test_run_id: str, beginning: str) -> list[str]:
+        """The rest of the name of every mark that begins so."""
+        prefix = self._key(test_run_id, f"mark:{beginning}")
+        return [key.removeprefix(prefix) for key in self.store.keys(prefix)]
 
     def is_marked(self, test_run_id: str, name: str) -> bool:
         return self.store.get(self._key(test_run_id, f"mark:{name}")) is not None

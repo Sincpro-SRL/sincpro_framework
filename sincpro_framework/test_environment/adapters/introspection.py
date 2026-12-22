@@ -395,6 +395,15 @@ class DependencyIntrospection:
             f"{method!r} is no method of a dependency of this environment: there are {self._names()}"
         )
 
+    def references_of(self, dependency: Any) -> list[MethodReference]:
+        """Every method of a dependency, given itself; none when it is no dependency."""
+        return [
+            method.reference
+            for one in self.dependencies.values()
+            if one.instance is _itself(dependency)
+            for method in one.methods.values()
+        ]
+
     def untyped_methods(self) -> list[str]:
         """The methods of the project that do not say their types, each with what is missing."""
         return [

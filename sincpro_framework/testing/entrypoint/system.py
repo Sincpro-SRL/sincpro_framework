@@ -267,10 +267,13 @@ class TestSystem:
         cls,
         processes: Mapping[str, ServiceProcess],
         invariants: "Sequence[SystemInvariant]" = (),
+        worker: int = 0,
     ) -> "TestSystem":
         """The system made of `processes`, started here — together, on free ports, each told where
         the others answer — and ended by `close()` or the end of a `with`. One that does not
         start is an error with the end of its log, and leaves none running.
+
+        `worker` is its number among those of a suite in parallel: what `{worker}` says.
 
         1. Refused without `SINCPRO_TEST_TARGET`; every process inherits it.
         2. Each process that has a testing proxy is one of `services`; each with a
@@ -280,7 +283,7 @@ class TestSystem:
         """
         target = declared_test_target()
         folder = Path(tempfile.mkdtemp(prefix="sincpro-test-system-"))
-        running = RunningProcesses(processes, folder)
+        running = RunningProcesses(processes, folder, worker)
         try:
             running.start()
         except BaseException:
