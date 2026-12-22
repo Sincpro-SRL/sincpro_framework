@@ -35,6 +35,26 @@ All from `sincpro_framework.test_environment`.
 | `MonkeyPatch` | What one method does during one test, in every replica and worker |
 | `TestEnvironmentServer` | The environment served to another process or language |
 
+## Where each test goes
+
+`python -m sincpro_framework.test_environment guide` prints the folders, every file to write and a feature
+written test first. Read it before creating a suite.
+
+| Folder | What it proves |
+|---|---|
+| `backend/tests/<bounded_context>/` | Its use cases: most tests go here |
+| `backend/tests/flows/` | What crosses bounded contexts |
+| `frontend/e2e/<bounded_context>/` | What a person can finish, in the browser: few, only what is critical |
+| `frontend/e2e/clients/` | Generated; never edited |
+
+## A feature, test first
+
+1. Write the test from what must be true, run it, and read **why** it fails: the behaviour is missing — not
+   a name or a fixture.
+2. Write the least code that passes it.
+3. Refactor with the test untouched. Never weaken a test to make it pass: say so and ask.
+4. A bug starts with the test that shows it. Known and not fixed: `xfail(strict=True, reason=…)`.
+
 ## Recipe
 
 **1. Declare it once.** `tests/declared_environment.py`:
@@ -120,7 +140,7 @@ if __name__ == "__main__":
 
 ```bash
 python -m sincpro_framework.test_environment generate-client payments.entrypoints.test_environment:server \
-    --language typescript --output e2e/clients      # or python, javascript; --check in CI
+    --language typescript --output ../frontend/e2e/clients      # or python, javascript; --check in CI
 ```
 
 ```typescript
@@ -132,6 +152,10 @@ await environment.runTest("a refused payment", async () => {
 });
 ```
 
+- The processes and the suite, in one command:
+  `python -m sincpro_framework.test_environment run tests.system:processes -- npm --prefix ../frontend run e2e`.
+- Several services: `TestSystem.start(processes)`, `system.open_environment(name, <its client>)`, and one
+  `system.test_run()` for all of them.
 - Replicas and workers share `storage=RedisKeyValue.from_url(...)`. A worker with only some of the
   contexts gives the `name` its service has, and calls `server.start()`.
 - Staging: `EnvironmentTarget.STAGING`, `DataPolicy.PRESERVE_EXISTING_DATA`, `SINCPRO_TEST_TOKEN`, and
@@ -153,5 +177,5 @@ await environment.runTest("a refused payment", async () => {
 
 ## References
 
-- [references/flow-records.md](references/flow-records.md) — `Seeds`, `testing.flow`, `TestExposure`, `TestingProxy`, `TestSystem`, `BrokerListener`
+- [references/flow-records.md](references/flow-records.md) — deprecated: `Seeds`, `testing.flow`, `TestExposure`, `TestingProxy`
 - Framework repository: `docs/application_components/test-environment.md` (its example runs as a test)

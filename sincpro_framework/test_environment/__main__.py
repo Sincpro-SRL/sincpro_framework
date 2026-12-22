@@ -1,5 +1,8 @@
-"""`python -m sincpro_framework.test_environment`: what a test environment publishes, and its clients.
+"""`python -m sincpro_framework.test_environment`: how to test, the system a suite runs on, and the clients.
 
+guide                          how to write the tests: start here
+run tests.system:processes -- npm --prefix ../frontend run e2e
+                               the processes started, the command run on them, everything ended after it
 generate-client payments.entrypoints.test_environment:server --language typescript --output e2e/clients
 generate-client … --check       fails when what is written is not what the application publishes
 describe payments.entrypoints.test_environment:server      what a test sees, and what no client can call
@@ -9,6 +12,7 @@ import argparse
 import contextlib
 import importlib
 import sys
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -46,10 +50,33 @@ def main(arguments: list[str] | None = None) -> int:
     generate.add_argument(
         "--check", action="store_true", help="write nothing: fail when it is outdated"
     )
+    run = commands.add_parser(
+        "run", help="start a system, run a command on it — a Playwright suite —, and end it"
+    )
+    run.add_argument("processes", help="module:name of the mapping of ServiceProcess")
+    run.add_argument("told", nargs=argparse.REMAINDER, help="-- and the command")
+    commands.add_parser(
+        "guide", help="print how to test an application, and where each test goes"
+    )
     given = parser.parse_args(arguments)
-    module, _, name = given.server.partition(":")
+    if given.command == "guide":
+        print(
+            files("sincpro_framework.test_environment")
+            .joinpath("guide.md")
+            .read_text("utf-8")
+        )
+        return 0
+    named = given.processes if given.command == "run" else given.server
+    module, _, name = named.partition(":")
     if not module or not name:
-        parser.error(f"{given.server!r} names nothing: write it module:name")
+        parser.error(f"{named!r} names nothing: write it module:name")
+    if given.command == "run":
+        from sincpro_framework.testing.entrypoint.system_command import run_on_system
+
+        told = given.told[1:] if given.told[:1] == ["--"] else given.told
+        if not told:
+            parser.error("no command to run: write it after --")
+        return run_on_system(getattr(importlib.import_module(module), name), told)
     with contextlib.redirect_stdout(sys.stderr):
         from sincpro_framework.test_environment.entrypoint.client_generation import (
             ClientLanguage,

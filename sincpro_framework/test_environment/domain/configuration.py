@@ -23,7 +23,7 @@ from sincpro_framework.test_environment.domain.datasets import Dataset
 if TYPE_CHECKING:
     from sincpro_framework.data_layer.object_storage import ObjectStore
     from sincpro_framework.data_layer.store import KeyValueStore
-    from sincpro_framework.testing import TestDatabase
+    from sincpro_framework.testing.adapters.database import TestDatabase
     from sincpro_framework.use_bus import UseFramework
 
 type BusinessRule = Callable[[], Any]

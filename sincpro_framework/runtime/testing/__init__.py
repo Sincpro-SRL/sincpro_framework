@@ -4,7 +4,7 @@ by, and checks that verify the import graph, the layers and — for a team that 
 context's settings.
 
 To test whole flows — on the real database, across several services, through a browser — start with
-`python -m sincpro_framework.testing guide` instead: this package is for one unit at a time.
+`python -m sincpro_framework.test_environment guide` instead: this package is for one unit at a time.
 
     with override_dependencies(sales, partner_lookup=FakePartnerLookup()):    # a double
         sales(CommandCreateContact(name="Ana"))

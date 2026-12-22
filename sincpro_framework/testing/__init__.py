@@ -1,23 +1,8 @@
-"""Testing real flows: data from zero, the project's real database, and what every component
-did — in a test, in a server a browser drives, in a QA environment, for an AI agent.
+"""The implementation under `sincpro_framework.test_environment`, which is the door a project uses:
 
-**Start here: `python -m sincpro_framework.testing guide`** (`guide.md`, beside this file) — one
-service, several services, a web with its services, each with the files to write.
+    python -m sincpro_framework.test_environment guide
 
-    environment = TestEnvironment(
-        databases=[TestDatabase(database, migrations)], seeds=seeds, invariants=[...]
-    )
-
-    # tests/conftest.py
-    pytest_plugins = ("sincpro_framework.testing.plugin",)
-
-    @pytest.mark.seed("three_members_with_dues")
-    def test_a_member_pays(testing):
-        payments(CommandPayMonthlyDues(member_id=testing.created["maria"], ...))
-        assert testing.flow.denied == []
-
-    # payments/entrypoints/testing.py — for a test in another process, in any language
-    TestingProxy(environment, "payments").serve(app)
+Every name this package published still works and warns with what it is now. New code imports none.
 
     domain/          flows.py         FlowRecord, FlowStep, StepOutcome — a flow as it ran
                      masking.py       what changes on every run, masked in a snapshot
@@ -55,43 +40,82 @@ the database, and none of them knows it. Doubles and adapter contracts stay in
 imported when first asked for.
 """
 
+from importlib import import_module
 from typing import TYPE_CHECKING, Any
-
-from sincpro_framework.testing.adapters.broker_listener import BrokerListener
-from sincpro_framework.testing.adapters.remote_environment import RemoteTestEnvironment
-from sincpro_framework.testing.adapters.service_process import ServiceProcess
-from sincpro_framework.testing.adapters.stores import TestStore
-from sincpro_framework.testing.domain import exceptions
-from sincpro_framework.testing.domain.flows import (
-    FlowCall,
-    FlowLog,
-    FlowRecord,
-    FlowStatement,
-    FlowStep,
-    StepOutcome,
-)
-from sincpro_framework.testing.domain.messages import HeardMessage, StoredEvent
-from sincpro_framework.testing.domain.seeds import Seeds
-from sincpro_framework.testing.domain.simulation import Simulation
-from sincpro_framework.testing.domain.targets import TestTarget
-from sincpro_framework.testing.entrypoint.environment import TestEnvironment
-from sincpro_framework.testing.entrypoint.exposure import TestExposure
-from sincpro_framework.testing.entrypoint.proxy import TestingProxy
-from sincpro_framework.testing.entrypoint.system import TestSystem
-from sincpro_framework.testing.infrastructure.configuration import declared_test_target
-from sincpro_framework.testing.services.recording import FlowRecorder
+from warnings import warn
 
 if TYPE_CHECKING:
+    from sincpro_framework.testing.adapters.broker_listener import BrokerListener
     from sincpro_framework.testing.adapters.database import Isolation, TestDatabase
+    from sincpro_framework.testing.adapters.remote_environment import RemoteTestEnvironment
+    from sincpro_framework.testing.adapters.service_process import ServiceProcess
+    from sincpro_framework.testing.adapters.stores import TestStore
+    from sincpro_framework.testing.domain import exceptions
+    from sincpro_framework.testing.domain.flows import (
+        FlowCall,
+        FlowLog,
+        FlowRecord,
+        FlowStatement,
+        FlowStep,
+        StepOutcome,
+    )
+    from sincpro_framework.testing.domain.messages import HeardMessage, StoredEvent
+    from sincpro_framework.testing.domain.seeds import Seeds
+    from sincpro_framework.testing.domain.simulation import Simulation
+    from sincpro_framework.testing.domain.targets import TestTarget
+    from sincpro_framework.testing.entrypoint.environment import TestEnvironment
+    from sincpro_framework.testing.entrypoint.exposure import TestExposure
+    from sincpro_framework.testing.entrypoint.proxy import TestingProxy
+    from sincpro_framework.testing.entrypoint.system import TestSystem
+    from sincpro_framework.testing.infrastructure.configuration import declared_test_target
+    from sincpro_framework.testing.services.recording import FlowRecorder
+
+_DOOR = "sincpro_framework.test_environment"
+_EXECUTIONS = "environment.proxy.executions"
+_NOW = {
+    "BrokerListener": ("adapters.broker_listener", f"{_DOOR}.BrokerListener"),
+    "FlowCall": ("domain.flows", f"{_DOOR}.DependencyCall"),
+    "FlowLog": ("domain.flows", f"{_DOOR}.LogEntry"),
+    "FlowRecord": ("domain.flows", _EXECUTIONS),
+    "FlowRecorder": ("services.recording", _EXECUTIONS),
+    "FlowStatement": ("domain.flows", f"{_DOOR}.SqlStatement"),
+    "FlowStep": ("domain.flows", f"{_DOOR}.Execution"),
+    "HeardMessage": ("domain.messages", f"{_DOOR}.HeardMessage"),
+    "Isolation": ("adapters.database", f"{_DOOR}.Isolation"),
+    "RemoteTestEnvironment": (
+        "adapters.remote_environment",
+        f"{_DOOR}.RemoteTestEnvironment",
+    ),
+    "Seeds": ("domain.seeds", f"{_DOOR}.Dataset"),
+    "ServiceProcess": ("adapters.service_process", f"{_DOOR}.ServiceProcess"),
+    "Simulation": ("domain.simulation", f"{_DOOR}.MonkeyPatch"),
+    "StepOutcome": ("domain.flows", f"{_DOOR}.ExecutionStatus"),
+    "StoredEvent": ("domain.messages", "environment.proxy.domain_events"),
+    "TestDatabase": ("adapters.database", f"{_DOOR}.TestDatabase"),
+    "TestEnvironment": ("entrypoint.environment", f"{_DOOR}.TestEnvironment"),
+    "TestExposure": ("entrypoint.exposure", f"{_DOOR}.TestEnvironmentConfiguration"),
+    "TestStore": ("adapters.stores", "environment.proxy.cache, .sessions and .drafts"),
+    "TestSystem": ("entrypoint.system", f"{_DOOR}.TestSystem"),
+    "TestTarget": ("domain.targets", f"{_DOOR}.EnvironmentTarget"),
+    "TestingProxy": ("entrypoint.proxy", f"{_DOOR}.TestEnvironmentServer"),
+    "declared_test_target": ("infrastructure.configuration", f"{_DOOR}.EnvironmentTarget"),
+    "exceptions": ("domain.exceptions", f"the exceptions of {_DOOR}"),
+}
+"""Each name: the module it is in, and what a project uses now."""
 
 
 def __getattr__(name: str) -> Any:
-    """`TestDatabase` and `Isolation` load SQLAlchemy — only when a project asks for them."""
-    if name in ("TestDatabase", "Isolation"):
-        from sincpro_framework.testing.adapters import database
-
-        return getattr(database, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    """A name of this package, warning with what it is now."""
+    if name not in _NOW:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module, now = _NOW[name]
+    warn(
+        f"sincpro_framework.testing.{name} is deprecated: use {now}",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    found = import_module(f"{__name__}.{module}")
+    return found if name == "exceptions" else getattr(found, name)
 
 
 __all__ = [
