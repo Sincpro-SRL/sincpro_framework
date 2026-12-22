@@ -156,6 +156,8 @@ await environment.runTest("a refused payment", async () => {
 
 - The processes and the suite, in one command:
   `python -m sincpro_framework.test_environment run tests.system:processes -- npm --prefix ../frontend run e2e`.
+  In parallel, `run --systems 3`: a whole system for each worker, `{worker}` in the database's name, no
+  fixed `port`. In a web made with `@sincpro/web-framework`, write the tests with `browserTest` of its `/testing`.
 - Several services: `TestSystem.start(processes)`, `system.open_environment(name, <its client>)`, and one
   `system.test_run()` for all of them.
 - Replicas and workers share `storage=RedisKeyValue.from_url(...)`. A worker with only some of the

@@ -33,16 +33,6 @@ class WriteRejection:
         self.storage = storage
         self.current_test_run = current_test_run
 
-    def start(self) -> None:
-        for database in self.databases:
-            event.listen(database.database.engine, "before_cursor_execute", self._executing)
-
-    def stop(self) -> None:
-        for database in self.databases:
-            engine = database.database.engine
-            if event.contains(engine, "before_cursor_execute", self._executing):
-                event.remove(engine, "before_cursor_execute", self._executing)
-
     def _executing(
         self,
         _connection: Any,
@@ -60,6 +50,16 @@ class WriteRejection:
                 self.storage.mark(test_run_id, f"rejected:{table}")
                 failure = ConnectionError(f"writes to {table} are rejected by the test")
                 raise OperationalError(statement, parameters, failure)
+
+    def start(self) -> None:
+        for database in self.databases:
+            event.listen(database.database.engine, "before_cursor_execute", self._executing)
+
+    def stop(self) -> None:
+        for database in self.databases:
+            engine = database.database.engine
+            if event.contains(engine, "before_cursor_execute", self._executing):
+                event.remove(engine, "before_cursor_execute", self._executing)
 
     def reject(self, test_run_id: str, table: str) -> None:
         """Refused when no database has the table: nothing would ever be rejected."""

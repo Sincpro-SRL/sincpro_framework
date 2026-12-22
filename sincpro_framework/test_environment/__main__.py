@@ -53,6 +53,13 @@ def main(arguments: list[str] | None = None) -> int:
     run = commands.add_parser(
         "run", help="start a system, run a command on it — a Playwright suite —, and end it"
     )
+    run.add_argument(
+        "--systems",
+        type=int,
+        default=1,
+        metavar="N",
+        help="so many whole systems, one for each worker of the suite: SINCPRO_TEST_SYSTEMS",
+    )
     run.add_argument("processes", help="module:name of the mapping of ServiceProcess")
     run.add_argument("told", nargs=argparse.REMAINDER, help="-- and the command")
     commands.add_parser(
@@ -76,7 +83,11 @@ def main(arguments: list[str] | None = None) -> int:
         told = given.told[1:] if given.told[:1] == ["--"] else given.told
         if not told:
             parser.error("no command to run: write it after --")
-        return run_on_system(getattr(importlib.import_module(module), name), told)
+        if given.systems < 1:
+            parser.error("--systems is one or more")
+        return run_on_system(
+            getattr(importlib.import_module(module), name), told, given.systems
+        )
     with contextlib.redirect_stdout(sys.stderr):
         from sincpro_framework.test_environment.entrypoint.client_generation import (
             ClientLanguage,

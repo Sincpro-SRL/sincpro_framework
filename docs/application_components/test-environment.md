@@ -430,6 +430,11 @@ with TestSystem.start(processes) as system:
 `python -m sincpro_framework.test_environment run tests.system:processes -- npm run e2e` starts the same
 processes, runs a command on them — a Playwright suite — and ends them.
 
+`run --systems 3` starts three whole systems, for a suite of three workers: a test empties the backend it runs
+on, so two at a time need two. Each system has its own ports, folder and database — `{worker}` in the name of a
+PostgreSQL database creates it before and drops it after —, and `SINCPRO_TEST_SYSTEMS` lists what each one
+declares, as JSON, in the order of its number. The `SINCPRO_TEST_ADDRESS__…` variables are the first one's.
+
 `summarizeReport(await environment.finishTestRun())` is the evidence in a few lines: attached to a
 Playwright test (`testInfo.attach`), its report shows what the backend did beside what the screen showed.
 
