@@ -120,9 +120,14 @@ class TestReport(DataTransferObject):
         return not self.problems and not self.business_rule_violations
 
     def summary(self) -> str:
-        """The report in a few lines, for the output of a failed test."""
+        """The report in a few lines, for the output of a failed test: what the test did one by one,
+        what created its data as a number for each dataset — but for what failed in it."""
+        created = Counter(one.dataset for one in self.executions if one.dataset)
         lines = [f"test run {self.test_run.test_run_id}"]
+        lines += [f"  {name}: {count} executions" for name, count in created.items()]
         for one in self.executions:
+            if one.dataset and one.error is None:
+                continue
             error = f" — {one.error.type}: {one.error.message}" if one.error else ""
             user = one.context.user_id or "nobody"
             lines.append(

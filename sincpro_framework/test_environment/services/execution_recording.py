@@ -13,6 +13,7 @@ from sincpro_framework.context import use_context
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.test_environment.adapters.introspection import DependencyIntrospection
 from sincpro_framework.test_environment.domain.executions import (
+    DATASET_VALUE,
     DependencyCall,
     Execution,
     ExecutionContext,
@@ -105,12 +106,14 @@ class ExecutionRecording:
         else:
             status = ExecutionStatus(step.outcome.value)
         values = json_values(step.context)
+        dataset = _text(values.pop(DATASET_VALUE, None)) or ""
         return Execution(
             execution_id=step.execution_id,
             caused_by_execution_id=step.causation_id,
             correlation_id=step.correlation_id,
             bounded_context=step.bus,
             use_case=step.use_case.removeprefix(f"{step.bus}."),
+            dataset=dataset,
             status=status,
             command=json_values(step.command),
             response=json_values(step.response),

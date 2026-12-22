@@ -45,6 +45,8 @@ test("a payment the bank refuses is rejected", () =>
     assert.equal(call.arguments.request.amount, 80);
     assert.equal(call.was_monkey_patched, true);
     const summary = summarizeReport(await environment.createReport());
+    assert.match(summary, /PendingPaymentDataset: 1 executions/);
+    assert.doesNotMatch(summary, /CommandCreatePayment/);
     assert.match(summary, /payments\.CommandChargePayment completed by nobody/);
     assert.match(summary, /payments\.payment_gateway\.charge_payment \(monkey patched\)/);
   }));
