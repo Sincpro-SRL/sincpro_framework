@@ -12,6 +12,7 @@ from sincpro_framework.test_environment.domain.monkey_patches import Behavior, M
 from sincpro_framework.test_environment.domain.reports import (
     AppliedMonkeyPatch,
     BusinessRuleViolation,
+    DataSnapshot,
     ReadinessReport,
     StoredDomainEvent,
     TestReport,
@@ -25,6 +26,7 @@ class StoredSection(StrEnum):
     CACHE = "cache"
     SESSIONS = "sessions"
     DRAFTS = "drafts"
+    INTERACTIONS = "interactions"
 
 
 class TestEnvironmentOperations(Protocol):
@@ -39,6 +41,10 @@ class TestEnvironmentOperations(Protocol):
     def create_report(self, test_run_id: str) -> TestReport: ...
 
     def clean_data(self) -> None: ...
+
+    def get_data_snapshot(self) -> DataSnapshot: ...
+
+    def get_data_changes(self, before: DataSnapshot) -> list[str]: ...
 
     def verify_business_rules(self, test_run_id: str) -> list[BusinessRuleViolation]: ...
 

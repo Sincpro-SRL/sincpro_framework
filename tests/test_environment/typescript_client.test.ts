@@ -13,7 +13,8 @@ export async function aPaymentIsRejected(address: string): Promise<void> {
   const environment = new PaymentsTestEnvironment({ address });
   const payment = await environment.data.populate(new PendingPaymentDataset({ amount: 150 }));
   const memberName: string = payment.member_name;
-  const { paymentGateway, paymentQueries, repository } = environment.proxy.dependencies;
+  const { payments, paymentQueries } = environment.proxy.dependencies;
+  const { paymentGateway, repository } = payments;
   await environment.proxy.applyMonkeyPatch({
     method: paymentGateway.chargePayment,
     behavior: new ReturnResponse({ is_approved: false, authorization_code: memberName }),
@@ -28,8 +29,13 @@ export async function aPaymentIsRejected(address: string): Promise<void> {
   const status: "pending" | "paid" | "rejected" = await paymentQueries.getPaymentStatus(payment.payment_id);
   const [call] = await environment.proxy.getDependencyCalls(paymentGateway.chargePayment);
   const user: string | null = (await environment.proxy.context.getLastContext("CommandChargePayment")).user_id;
+  const drafts: Record<string, unknown> = await environment.proxy.interactions.getValues();
+  const unchanged: number = await environment.data.verifyUnchanged(async () => 1);
+  void [drafts, unchanged];
   void [count, status, call?.arguments, user];
 
+  // @ts-expect-error the gateway is of payments
+  void environment.proxy.dependencies.paymentGateway;
   // @ts-expect-error the bank does not answer this
   await environment.proxy.applyMonkeyPatch({ method: paymentGateway.chargePayment, behavior: new ReturnResponse({ approved: true }) });
   // @ts-expect-error the bank raises no such error

@@ -11,6 +11,9 @@ from typing import Any
 from sincpro_framework.common.naming import pascal, snake
 from sincpro_framework.service_client.names import Claimed, class_name, member_name
 from sincpro_framework.service_client.types import ContractTypes, docstring
+from sincpro_framework.test_environment.adapters.generated_clients.dependency_types import (
+    dependency_types,
+)
 
 HEADER = '''"""The test environment of {service}, generated from its contract ({version}) by
 `python -m sincpro_framework.test_environment generate-client`: never edited, written again whole.
@@ -88,8 +91,7 @@ def _method(
     return [
         f"    def {method['name']}({', '.join(['self', *parameters])}) -> {answer}:",
         *about,
-        f'        return self._calls.call("dependencies", "{method["member"]}", '
-        f"{{{given}}}, {answer}{left_out})",
+        f'        return self._call("{method["name"]}", ' f"{{{given}}}, {answer}{left_out})",
         "",
     ]
 
@@ -135,36 +137,63 @@ def python_client(contract: Mapping[str, Any]) -> str:
         for line in _dataset(types, one["name"], one, operations["datasets", one["member"]])
     ]
     dependencies: list[str] = []
-    opened: list[str] = []
+    named = dependency_types(contract, operations)
+    classes: dict[str, str] = {}
+    built: dict[str, str] = {}
     for one in declared["dependencies"]:
-        name = claimed.claim(f"{class_name(one['name'])}Dependency")
-        opened.append(f"        self.{one['name']} = {name}(calls)")
+        type_name = named[one["member"]]
+        is_written = type_name in classes
+        if not is_written:
+            classes[type_name] = claimed.claim(f"{type_name}Dependency")
+        name = classes[type_name]
+        built[one["member"]] = (
+            f'{name}(calls, "{one["bounded_context"]}", "{one["registered_name"]}", '
+            f'"{one["member"]}")'
+        )
+        if is_written:
+            continue
         errors = {member_name(error): error for error in one["errors"]}
         dependencies += [
-            f"class {class_name(one['name'])}Error(StrEnum):",
-            f'    """What a monkey patch raises of `{one["name"]}`."""',
+            f"class {type_name}Error(StrEnum):",
+            f'    """What a monkey patch raises of `{one["registered_name"]}`."""',
             "",
             *(f'    {member} = "{error}"' for member, error in errors.items()),
             "",
             "",
             f"class {name}(RemoteDependency):",
-            f'    """`{one["name"]}`, of {one["bounded_context"]}."""',
-            "",
-            f'    bounded_context = "{one["bounded_context"]}"',
-            f'    registered_name = "{one["registered_name"]}"',
+            f'    """What the application registers as `{one["registered_name"]}`."""',
             "",
             *(
                 line
                 for method in one["methods"]
                 for line in _method(
                     types,
-                    one["name"],
+                    type_name,
                     method,
                     operations.get(("dependencies", method["member"])),
                 )
             ),
             "",
         ]
+    contexts: list[str] = []
+    opened: list[str] = []
+    for context, found in declared["dependencies_by_context"].items():
+        context_class = claimed.claim(f"{class_name(context)}ContextDependencies")
+        opened.append(f"        self.{context} = {context_class}(calls)")
+        contexts += [
+            f"class {context_class}:",
+            f'    """The dependencies of {context}."""',
+            "",
+            "    def __init__(self, calls: RemoteCalls) -> None:",
+            *([f"        self.{name} = {built[member]}" for name, member in found.items()]),
+            *([] if found else ["        pass"]),
+            "",
+            "",
+        ]
+    opened += [
+        f"        self.{name} = {built[member]}"
+        for name, member in declared["additional_dependencies"].items()
+    ]
     use_cases = declared["use_cases"]
     names = [
         (
@@ -178,11 +207,12 @@ def python_client(contract: Mapping[str, Any]) -> str:
         *types.source(),
         *datasets,
         *dependencies,
+        *contexts,
         *names,
         "",
         "",
         f"class {service}Dependencies:",
-        '    """The dependencies of the application."""',
+        '    """The dependencies of the application, by bounded context."""',
         "",
         "    def __init__(self, calls: RemoteCalls) -> None:",
         *(opened or ["        pass"]),

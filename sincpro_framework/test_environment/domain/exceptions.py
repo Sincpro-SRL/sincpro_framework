@@ -45,6 +45,10 @@ class ExecutionNotFound(AssertionError):
     """The use case asked for did not run in this test run; the text lists those that did."""
 
 
+class StoredDataChanged(AssertionError):
+    """Something was stored, changed or removed where nothing had to; the text says where."""
+
+
 class TestRunFailed(AssertionError):
     """The test passed its own checks and the environment found something else wrong."""
 

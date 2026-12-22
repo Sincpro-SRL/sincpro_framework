@@ -146,7 +146,9 @@ def test_a_payment_goes_through_a_replica_and_the_worker_and_is_seen_whole(
         ]
         dependencies = remote.proxy.dependencies
         assert dependencies.payment_queries.get_payment_status(payment.payment_id) == "paid"
-        (call,) = remote.proxy.get_dependency_calls(dependencies.mail_sender.send_message)
+        (call,) = remote.proxy.get_dependency_calls(
+            dependencies.notifications.mail_sender.send_message
+        )
         assert call.arguments == {"recipient": payment.payment_id, "text": "paid"}
 
 
@@ -159,7 +161,7 @@ def test_a_patch_applied_through_one_replica_holds_in_the_other_and_in_the_worke
         second = remote.data.populate(client.PendingPaymentDataset(amount=500))
         remote.proxy.apply_monkey_patch(
             MonkeyPatch(
-                method=dependencies.payment_gateway.charge_payment,
+                method=dependencies.payments.payment_gateway.charge_payment,
                 behavior=PythonExpression(
                     'lambda request: {"is_approved": request.amount < 100}'
                 ),
@@ -167,7 +169,7 @@ def test_a_patch_applied_through_one_replica_holds_in_the_other_and_in_the_worke
         )
         remote.proxy.apply_monkey_patch(
             MonkeyPatch(
-                method=dependencies.mail_sender.send_message,
+                method=dependencies.notifications.mail_sender.send_message,
                 behavior=RaiseError(ErrorKind.CONNECTION_ERROR),
             )
         )
@@ -193,7 +195,7 @@ def test_a_call_paused_in_one_replica_is_resumed_through_the_other(remote, clien
         payment = remote.data.populate(client.PendingPaymentDataset())
         remote.proxy.apply_monkey_patch(
             MonkeyPatch(
-                method=remote.proxy.dependencies.payment_gateway.charge_payment,
+                method=remote.proxy.dependencies.payments.payment_gateway.charge_payment,
                 behavior=PauseCall("charging"),
             )
         )
@@ -213,7 +215,7 @@ def test_a_call_paused_in_one_replica_is_resumed_through_the_other(remote, clien
 
 
 def test_what_the_application_refuses_is_raised_here(remote, client, system):
-    gateway = remote.proxy.dependencies.payment_gateway
+    gateway = remote.proxy.dependencies.payments.payment_gateway
     with remote.test_run():
         with pytest.raises(InvalidMonkeyPatch, match="raises no 'NoMoney'"):
             remote.proxy.apply_monkey_patch(
@@ -259,7 +261,9 @@ def test_two_tests_at_once_on_staging_and_everybody_else_untouched(
             ]
             replicas[0].proxy.apply_monkey_patch(
                 MonkeyPatch(
-                    method=replicas[0].proxy.dependencies.payment_gateway.charge_payment,
+                    method=replicas[
+                        0
+                    ].proxy.dependencies.payments.payment_gateway.charge_payment,
                     behavior=RaiseError(ErrorKind.TIMEOUT),
                 )
             )

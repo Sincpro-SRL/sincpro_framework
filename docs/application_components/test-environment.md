@@ -247,6 +247,26 @@ with environment.test_run("the bank does not answer"):
 assert count_payments() == 0
 ```
 
+### Nothing changed
+
+A use case that is refused, or that fails half way, leaves every table and every file as they were:
+
+```python
+with environment.test_run("the bank does not answer, and nothing is stored"):
+    pending = environment.data.populate(PendingPaymentDataset())
+    environment.proxy.apply_monkey_patch(
+        MonkeyPatch(method=gateway.charge_payment, behavior=RaiseError(ErrorKind.TIMEOUT))
+    )
+    with environment.data.verify_unchanged():
+        try:
+            payments(CommandChargePayment(payment_id=pending.payment_id))
+        except TimeoutError:
+            pass
+```
+
+From TypeScript, `await environment.data.verifyUnchanged(async () => { … })`. It reads the whole
+database, so it is refused where existing data is preserved.
+
 ### What a patch answers
 
 ```python
@@ -375,7 +395,7 @@ test("a payment the bank refuses is rejected", async ({ page }) => {
   await environment.runTest("a refused payment", async () => {
     const payment = await environment.data.populate(new PendingPaymentDataset({ amount: 150 }));
     await environment.proxy.applyMonkeyPatch({
-      method: environment.proxy.dependencies.paymentGateway.chargePayment,
+      method: environment.proxy.dependencies.payments.paymentGateway.chargePayment,
       behavior: new ReturnResponse({ is_approved: false }),
     });
 
@@ -392,6 +412,12 @@ test("a payment the bank refuses is rejected", async ({ page }) => {
 A request is part of a test when it carries `test_run.request_headers` (`environment.requestHeaders`).
 A test over several services opens the same run in each:
 `with payments.test_run() as run, store.test_run(test_run_id=run.test_run_id):`.
+
+`summarizeReport(await environment.finishTestRun())` is the evidence in a few lines: attached to a
+Playwright test (`testInfo.attach`), its report shows what the backend did beside what the screen showed.
+
+When several contexts register the same class — a `repository` each —, a client writes its type once,
+`RepositoryDependency`. When they differ, each has its own, `PaymentsStoreDependency`.
 
 When the application does not answer the end of a run, the client keeps it open: finishing it again, or
 starting the next one, completes it and reads the same report.
@@ -436,6 +462,7 @@ a secret of the test.
 | `test_run(holder, evidence_folder)` | The context manager of one test; `TestRunFailed` when it passed and something is wrong |
 | `start_test_run()`, `finish_test_run()` | The same in two calls; `finish_test_run` answers a `TestReport` |
 | `data.populate(dataset)`, `data.clean()` | What the dataset creates; everything empty |
+| `data.verify_unchanged()` | A context manager: `StoredDataChanged` when a row or a file is not as it was before the block |
 | `get_dependency(type)` | The dependency of that type, typed |
 | `verify_business_rules()`, `create_report()` | The rules broken, the evidence so far |
 
@@ -443,10 +470,10 @@ a secret of the test.
 
 | Member | Answers |
 |---|---|
-| `dependencies.<name>` | A dependency with its own methods; a name two contexts use is `<context>_<name>`, in snake_case |
+| `dependencies.<bounded_context>.<name>` | A dependency with its own methods; the context is named as in `executions`. An additional one is `dependencies.<name>` |
 | `executions.<bounded_context>`, `executions` | `count_executions`, `was_executed`, `get_executions`, `get_last_execution`, `get_execution_order`, `wait_until_completed` |
 | `context` | `get_last_context()`, `get_value(name)` |
-| `cache`, `sessions`, `drafts` | `get_values()`, `clear()` |
+| `cache`, `sessions`, `drafts`, `interactions` | `get_values()`, `clear()` |
 | `domain_events` | `get_events(name)`, `count_events(name)` |
 | `apply_monkey_patch(patch)` | Nothing; `remove_monkey_patches()` and `get_monkey_patches()` beside it |
 | `get_dependency_calls(method)`, `count_dependency_calls(method)` | The calls the use cases made, with arguments, answer or error |
@@ -482,12 +509,13 @@ An `Execution` has its `command`, `response`, `error`, `context`, `sql_statement
 | `ExistingDataIsPreserved` | A cleaning was asked for where data is preserved |
 | `TestRunNotOpen`, `TestRunFailed` | There is no test run; the run ended with a problem |
 | `ExecutionNotFound`, `PauseExpired` | What was waited for did not come |
+| `StoredDataChanged` | Something was stored where nothing had to; the text names the tables and files |
 
 ## Extend it
 
 | To add | Do |
 |---|---|
-| A clock a test moves | Register the clock as a dependency — `ManualClock` in tests — and drive it from `proxy.dependencies.clock` |
+| A clock a test moves | Register the clock as a dependency — `ManualClock` in tests — and drive it from `proxy.dependencies.payments.clock` |
 | A question no use case answers | A class in `additional_dependencies` |
 | Another language | A module in `adapters/generated_clients/` that reads the same contract |
 

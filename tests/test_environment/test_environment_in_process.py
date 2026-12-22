@@ -4,6 +4,7 @@ import asyncio
 import threading
 from datetime import timedelta
 from time import perf_counter
+from unittest.mock import Mock
 
 import pytest
 
@@ -30,6 +31,7 @@ from sincpro_framework.test_environment import (
     RaiseError,
     ReturnResponse,
     SequentialBehaviors,
+    StoredDataChanged,
     TestEnvironmentConfiguration,
     TestRunFailed,
 )
@@ -84,7 +86,7 @@ def test_what_ran_is_read_by_bounded_context_and_across_all_of_them(environment,
         assert last.response["authorization_code"] == "REAL"
         assert any("UPDATE payment" in one.sql for one in last.sql_statements)
         assert environment.proxy.context.get_value("user_id", CommandChargePayment) == "ana"
-        gateway = environment.proxy.dependencies.payment_gateway
+        gateway = environment.proxy.dependencies.payments.payment_gateway
         (call,) = environment.proxy.get_dependency_calls(gateway.charge_payment)
         assert call.arguments["request"]["amount"] == 150
         assert call.arguments["request"]["token"] == "<hidden>"
@@ -141,7 +143,7 @@ def test_a_failure_says_its_type_and_the_one_it_went_through_is_not_running(
 @pytest.mark.parametrize("read", ["environment", "typed", "own object", "class"])
 def test_a_method_is_the_same_however_it_is_read(environment, application, read):
     method = {
-        "environment": lambda: environment.proxy.dependencies.payment_gateway.charge_payment,
+        "environment": lambda: environment.proxy.dependencies.payments.payment_gateway.charge_payment,
         "typed": lambda: environment.get_dependency(PaymentGateway).charge_payment,
         "own object": lambda: application.payments.deps.payment_gateway.charge_payment,
         "class": lambda: PaymentGateway.charge_payment,
@@ -448,6 +450,34 @@ def test_the_data_is_cleaned_after_each_test(environment):
             environment.proxy.dependencies.payment_queries.get_payment_status(payment_id)
 
 
+def test_what_changed_where_nothing_had_to_is_said(environment):
+    with environment.test_run():
+        payment_id = pending_payment(environment)
+        with environment.data.verify_unchanged(), pytest.raises(ZeroDivisionError):
+            raise ZeroDivisionError
+        with pytest.raises(StoredDataChanged, match="table payments?: 1 added or changed, 0"):
+            with environment.data.verify_unchanged():
+                pending_payment(environment)
+        with pytest.raises(StoredDataChanged) as changed:
+            with environment.data.verify_unchanged():
+                pending_payment(environment)
+                raise KeyError("half way")
+        assert isinstance(changed.value.__cause__, KeyError)
+        assert environment.proxy.dependencies.payment_queries.get_payment_status(payment_id)
+
+
+def test_an_end_that_fails_does_not_hide_what_the_test_found(environment, monkeypatch):
+    with monkeypatch.context() as patched, pytest.raises(AssertionError) as failed:
+        with environment.test_run():
+            patched.setattr(
+                environment.operations._clean_state, "end", Mock(side_effect=OSError("disk"))
+            )
+            raise AssertionError("what the test found")
+
+    assert str(failed.value) == "what the test found"
+    assert "the test run did not end well: OSError: disk" in failed.value.__notes__[-1]
+
+
 def test_a_broken_business_rule_fails_the_test(environment):
     with pytest.raises(TestRunFailed, match="no_payment_is_negative"):
         with environment.test_run():
@@ -484,7 +514,11 @@ def test_staging_keeps_every_row_and_its_old_mistakes_are_not_the_tests(staging,
     rows = staging.configuration.databases[0].rows
     with staging.test_run():
         pending_payment(staging)
-        for refused in (staging.data.clean, staging.proxy.cache.clear):
+        for refused in (
+            staging.data.clean,
+            staging.proxy.cache.clear,
+            staging.data.verify_unchanged().__enter__,
+        ):
             with pytest.raises(ExistingDataIsPreserved):
                 refused()
     assert [one["member_name"] for one in rows("payment")] == ["Real", "María"]
