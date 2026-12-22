@@ -6109,10 +6109,9 @@ typing = ["mypy (>=1.6,<2.0)", "traitlets (>=5.11.1)"]
 name = "time-machine"
 version = "3.6.0"
 description = "Travel through time in your tests."
-optional = true
+optional = false
 python-versions = ">=3.11"
-groups = ["main"]
-markers = "extra == \"testing\""
+groups = ["main", "dev"]
 files = [
     {file = "time_machine-3.6.0-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:d08cfae8b47cf680144d5befaade6d7e5e4782856b407277283ed944cbb4419d"},
     {file = "time_machine-3.6.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:56a8352426af637b1bf73f8dd0c218470b09934b62e16d7c8ac2bc96980792c8"},
@@ -6886,4 +6885,4 @@ testing = ["time-machine"]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "4522d9b8f698df78cecb6e78548d46288f0b0951b8764efe210839bae1d885c3"
+content-hash = "b29d64068f3ae936db151f9877c81cd5274f911326a000a80ea263797bddbd30"

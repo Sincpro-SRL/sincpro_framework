@@ -117,6 +117,7 @@ psycopg = {version = ">=3.2", extras = ["binary"]}
 pyjwt = {version = ">=2.10", extras = ["crypto"]}
 cryptography = ">=44"
 argon2-cffi = ">=23.1"
+time-machine = ">=3.2"
 requests = ">=2.32"
 httpx = ">=0.28"
 
