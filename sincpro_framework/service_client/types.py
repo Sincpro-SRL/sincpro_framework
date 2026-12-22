@@ -48,11 +48,13 @@ RESERVED = (
     "Decimal",
     "DataTransferObject",
     "ServiceClient",
+    "OperationGroup",
+    "self",
     "Criteria",
     "datetime",
     "uuid",
 )
-"""The names a generated module imports."""
+"""The names a generated module uses itself: what it imports, and the receiver of its methods."""
 
 
 def is_decimal(schema: Mapping[str, Any]) -> bool:
@@ -92,6 +94,7 @@ class ContractTypes:
         self._aliases: dict[str, list[str]] = {}
         self._classes: dict[str, list[str]] = {}
         self._members: dict[str, dict[str, str]] = {}
+        self._parameters: dict[str, list[tuple[str, str, str]]] = {}
 
     def reserve(self, name: str) -> None:
         """Keep `name` for the DTO of an operation, before any definition asks for it."""
@@ -172,6 +175,7 @@ class ContractTypes:
             *(wire for wire, one in schema["properties"].items() if "const" in one),
         }
         fields, renamed, taken = [], False, Claimed()
+        parameters: list[tuple[str, str, str]] = []
         for wire, one in schema["properties"].items():
             annotation = self.written(one, f"{name}{class_name(wire)}")
             field = "".join(letter if letter.isalnum() else "_" for letter in wire).lstrip(
@@ -192,11 +196,13 @@ class ContractTypes:
                 annotation = (
                     annotation if annotation.endswith("| None") else f"{annotation} | None"
                 )
+            parameters.append((field, annotation, default))
             if field != wire:
                 renamed = True
                 said = f"default={default}, " if optional else ""
                 default = f"Field({said}alias={json.dumps(wire)})"
             fields.append(f"    {field}: {annotation}" + (f" = {default}" if default else ""))
+        self._parameters[name] = parameters
         about = docstring(schema.get("description", ""), "    ")
         body = [*about, *([""] if about and fields else [])]
         if renamed:
@@ -208,7 +214,7 @@ class ContractTypes:
 
     def written(self, schema: Mapping[str, Any] | None, hint: str) -> str:
         """The annotation of `schema`; an object written where it is used becomes a class named
-        by its title, else by `hint`.
+        by its title, else by `hint` — the contract's own definition, when it is one written again.
 
             written({"type": "array", "items": {"$ref": "#/$defs/Line"}}, "…")   ->  "list[Line]"
             written({"anyOf": [{"type": "string"}, {"type": "null"}]}, "…")      ->  "str | None"
@@ -251,6 +257,9 @@ class ContractTypes:
                 self.written(values, f"{hint}Value") if isinstance(values, dict) else "Any"
             )
             return f"dict[str, {value}]"
+        titled = f"#/$defs/{schema.get('title')}"
+        if self.definitions.get(titled) == schema:
+            return self._reference(titled)
         same = json.dumps(schema, sort_keys=True)
         if same not in self._of_schema:
             name = self.names.claim(class_name(schema.get("title") or hint))
@@ -262,6 +271,11 @@ class ContractTypes:
         """The class of an operation's input, under the name it reserved."""
         self._class(name, {"properties": {}, **schema})
         return name
+
+    def parameters(self, name: str) -> list[tuple[str, str, str]]:
+        """The fields of a class already written, as the parameters of a function: name, type and
+        default — empty for a required one —, the required ones first."""
+        return sorted(self._parameters[name], key=lambda one: one[2] != "")
 
     def source(self) -> list[str]:
         """Every type, each group in its order — the enums first, since a default names one —

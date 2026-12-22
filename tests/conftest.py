@@ -13,7 +13,7 @@ from .fixtures import *  # noqa
 
 os.environ.setdefault("SINCPRO_TEST_TARGET", "local")
 """The framework's own suite runs where it is told, a developer's machine by default: what the
-test environment asks before it empties a database (`sincpro_framework.testing.target`)."""
+test environment asks before it empties a database (`sincpro_framework.testing.infrastructure.configuration`)."""
 
 pytest_plugins = ("pytester",)
 """`pytester`: a pytest session of its own, for the tests of the testing plugin."""

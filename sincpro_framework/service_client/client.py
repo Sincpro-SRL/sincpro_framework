@@ -14,7 +14,7 @@ was generated.
 
 import json
 from collections.abc import Collection, Mapping
-from typing import Any
+from typing import Any, ClassVar
 from urllib.parse import quote
 
 from pydantic import TypeAdapter
@@ -90,6 +90,9 @@ def _problem_of(status: int, body: bytes) -> Problem:
 
 class ServiceClient:
     """One service, reached at its base URL."""
+
+    contract_version: ClassVar[str] = ""
+    """The version of the contract a generated client was written from."""
 
     def __init__(
         self,
@@ -186,3 +189,40 @@ class ServiceClient:
                 f"{operation}: {self.base_url} took the call and did not answer: {error}"
             ) from error
         return self._answered(operation, response, answer)
+
+
+class OperationGroup:
+    """The operations of a generated client that go under one name — `payments.seeds` —, each
+    called with its arguments by name."""
+
+    def __init__(self, client: ServiceClient) -> None:
+        self.client = client
+
+    def run(
+        self,
+        operation: str,
+        method: str,
+        path: str,
+        command: type[DataTransferObject],
+        given: Mapping[str, Any],
+        answer: Any,
+        path_fields: Collection[str] = (),
+        json_fields: Collection[str] = (),
+    ) -> Any:
+        """Run `operation` with the arguments `given`; one that is the Command's default was not
+        given: it does not travel, and the service's own holds."""
+        fields = command.model_fields
+        set_by_caller = {
+            name: value
+            for name, value in given.items()
+            if fields[name].is_required() or value != fields[name].default
+        }
+        return self.client.call(
+            operation,
+            method,
+            path,
+            command(**set_by_caller),
+            answer,
+            path_fields,
+            json_fields,
+        )

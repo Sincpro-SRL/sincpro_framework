@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -30,7 +31,7 @@ from sqlalchemy import (
 )
 
 from sincpro_framework import exceptions
-from sincpro_framework.context import ContextStore, InMemoryContexts, StoreSection
+from sincpro_framework.context import ContextStore, InMemoryContexts
 from sincpro_framework.data_layer.orm import Database
 from sincpro_framework.testing import (
     BrokerListener,
@@ -42,17 +43,21 @@ from sincpro_framework.testing import (
     TestTarget,
     declared_test_target,
 )
-from sincpro_framework.testing.stores import empty_process_memory
+from sincpro_framework.testing.adapters.stores import empty_process_memory
 
+from .generated import generated_client
 from .services import CommandOpenAccount, account_table, member_table, members_mapper
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+def _free_ports(count: int) -> list[int]:
+    """As many ports nobody uses, each a different one: all bound at once before any is let go."""
+    probes = [socket.create_server(("127.0.0.1", 0)) for _ in range(count)]
+    ports = [probe.getsockname()[1] for probe in probes]
+    for probe in probes:
+        probe.close()
+    return ports
 
 
 def _redis_server() -> str | None:
@@ -69,26 +74,34 @@ def _redis_server() -> str | None:
 
 
 @contextmanager
-def _serving(service: str, environment: dict[str, str]) -> Iterator[str]:
-    """`service` of `tests.testing.testing_entrypoints` in a process of its own; its base URL."""
-    port = _free_port()
+def _serving(service: str, environment: dict[str, str]) -> Iterator[tuple[str, str]]:
+    """`service` of `tests.testing.testing_entrypoints` in a process of its own; its base URL and
+    its testing proxy's."""
+    port, testing_port = _free_ports(2)
     process = subprocess.Popen(
-        [sys.executable, "-m", "tests.testing.testing_entrypoints", service, str(port)],
+        [
+            sys.executable,
+            "-m",
+            "tests.testing.testing_entrypoints",
+            service,
+            str(port),
+            str(testing_port),
+        ],
         cwd=ROOT,
         env={**os.environ, **environment},
     )
-    url = f"http://127.0.0.1:{port}"
+    url, testing_url = f"http://127.0.0.1:{port}", f"http://127.0.0.1:{testing_port}"
     try:
         deadline = time.monotonic() + 30
         while True:
             try:
-                httpx.get(f"{url}/testing/seeds", timeout=1).raise_for_status()
+                httpx.get(f"{url}/healthz", timeout=1).raise_for_status()
                 break
             except httpx.HTTPError:
                 if process.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError(f"{service} did not start") from None
                 time.sleep(0.1)
-        yield url
+        yield url, testing_url
     finally:
         process.terminate()
         process.wait(10)
@@ -107,8 +120,10 @@ def two_services(tmp_path_factory) -> Iterator[dict[str, str]]:
     if broker:
         billing_environment["SINCPRO_TEST_BROKER"] = broker
     with ExitStack() as running:
-        billing_url = running.enter_context(_serving("billing", billing_environment))
-        members_url = running.enter_context(
+        billing_url, billing_testing_url = running.enter_context(
+            _serving("billing", billing_environment)
+        )
+        members_url, members_testing_url = running.enter_context(
             _serving(
                 "members",
                 {
@@ -120,12 +135,25 @@ def two_services(tmp_path_factory) -> Iterator[dict[str, str]]:
         )
         yield {
             "SINCPRO_TEST_TARGET": "ci",
-            "SINCPRO_TEST_SERVICE__MEMBERS": f"{members_url}/testing",
-            "SINCPRO_TEST_SERVICE__BILLING": f"{billing_url}/testing",
+            "SINCPRO_TEST_SERVICE__MEMBERS": members_testing_url,
+            "SINCPRO_TEST_SERVICE__BILLING": billing_testing_url,
             "SINCPRO_TEST_DATABASE__MEMBERS": members_database,
             "SINCPRO_TEST_DATABASE__BILLING": billing_database,
             "MEMBERS_URL": members_url,
         }
+
+
+@pytest.fixture(scope="module")
+def clients(two_services, tmp_path_factory) -> Any:
+    """The generated client of each service's testing proxy, from the contract it serves."""
+    folder = tmp_path_factory.mktemp("clients")
+    modules = {}
+    for service in ("members", "billing"):
+        contract = folder / f"{service}_testing.contract.json"
+        address = two_services[f"SINCPRO_TEST_SERVICE__{service.upper()}"]
+        contract.write_bytes(httpx.get(f"{address}/client-contract.json").content)
+        modules[service] = generated_client(contract, folder)
+    return modules
 
 
 # ---------------------------------------------------------------------------------------------
@@ -219,14 +247,14 @@ def test_a_system_closes_what_it_opened(tmp_path):
     with TestSystem.from_environment(
         {
             "SINCPRO_TEST_TARGET": "ci",
-            "SINCPRO_TEST_SERVICE__BILLING": "http://127.0.0.1:1/testing",
+            "SINCPRO_TEST_SERVICE__BILLING": "http://127.0.0.1:1",
             "SINCPRO_TEST_DATABASE__BILLING": f"sqlite:///{tmp_path / 'one.sqlite3'}",
             "SINCPRO_TEST_STORE__VALKEY": "redis://127.0.0.1:1/0",
         }
     ) as system:
-        assert not system.services["billing"]._http.is_closed
+        assert not system.services["billing"]._http._http.is_closed
 
-    assert system.services["billing"]._http.is_closed
+    assert system.services["billing"]._http._http.is_closed
 
 
 def test_a_declared_target_is_read_whatever_its_case():
@@ -238,21 +266,28 @@ def test_a_declared_target_is_read_whatever_its_case():
 # ---------------------------------------------------------------------------------------------
 
 
+def registering(two_services: dict[str, str], correlation_id: str) -> dict[str, str]:
+    """Ana registered through the application's own API, as a user does."""
+    response = httpx.post(
+        f"{two_services['MEMBERS_URL']}/members/members",
+        json={"name": "Ana"},
+        headers={"x-correlation-id": correlation_id},
+    )
+    return response.raise_for_status().json()
+
+
 def test_one_flow_across_two_services_is_read_whole_with_what_each_database_stored(
-    two_services,
+    two_services, clients
 ):
     system = TestSystem.from_environment(two_services)
     system.reset()
+    members = system.services["members"].client(clients["members"].MembersTestingClient)
 
-    created = system.services["members"].seed("one_member")
-    httpx.post(
-        f"{two_services['MEMBERS_URL']}/members/members",
-        json={"name": "Ana"},
-        headers={"x-correlation-id": "registering-ana"},
-    ).raise_for_status()
+    created = members.seeds.a_member(name="Juan")
+    registering(two_services, "registering-ana")
 
     flow = system.flow("registering-ana")
-    assert set(created) == {"maria"}
+    assert created.account
     assert flow.use_cases == ["members.CommandRegisterMember", "billing.CommandOpenAccount"]
     assert flow.steps[1].causation_id == flow.steps[0].execution_id
     (opened,) = system.stored_events("registering-ana")
@@ -261,45 +296,57 @@ def test_one_flow_across_two_services_is_read_whole_with_what_each_database_stor
     assert system.broken_invariants() == {}
 
 
-def test_a_test_sees_what_each_service_exposes_and_nothing_it_does_not(two_services):
+def test_a_test_reads_what_each_service_exposes(two_services, clients):
     system = TestSystem.from_environment(two_services)
     system.reset()
-    billing = system.services["billing"]
+    billing = system.services["billing"].client(clients["billing"].BillingTestingClient)
 
-    registered = httpx.post(
-        f"{two_services['MEMBERS_URL']}/members/members",
-        json={"name": "Ana"},
-        headers={"x-correlation-id": "registering-ana"},
-    ).json()
+    registered = registering(two_services, "registering-ana")
+    opening = system.services["billing"].wait_for("CommandOpenAccount", "registering-ana")
 
-    (opening,) = system.flow("registering-ana").of(CommandOpenAccount)
-    assert billing.exposure() == {
-        "billing": {
-            "watched": ["notifier"],
-            "records": ["Account"],
-            "stores": ["cache"],
-            "probes": {"welcomes_sent": "Who the notifier welcomed, in order."},
-        }
-    }
     assert opening.calls == [FlowCall("notifier", "welcome", {"member_name": "Ana"})]
-    assert (
-        billing.record("billing", "Account", registered["account_id"])["member_name"] == "Ana"
+    assert billing.records.account(id=registered["account_id"]).member_name == "Ana"
+    assert billing.probes.welcomes_sent()[-1] == "Ana"
+
+
+def test_a_failure_of_one_service_is_seen_through_the_other(two_services, clients):
+    """billing's mail server refuses the welcome: the user of members, who knows nothing of
+    billing's mail server, is told registering failed — and once it ends, it works again."""
+    system = TestSystem.from_environment(two_services)
+    system.reset()
+    module = clients["billing"]
+    billing = system.services["billing"].client(module.BillingTestingClient)
+
+    billing.simulate.notifier_welcome(
+        failure=module.NotifierFailure.MAIL_SERVER_DOWN, message="queue full", times=1
     )
-    assert billing.probe("welcomes_sent")[-1] == "Ana"
-    for not_exposed in (
-        lambda: billing.record("billing", "Member", registered["member_id"]),
-        lambda: billing.store("billing", StoreSection.DRAFTS),
-        lambda: billing.probe("delete_everything"),
-        lambda: system.services["members"].record("members", "Member", "M-1"),
-    ):
-        with pytest.raises(httpx.HTTPStatusError, match="404") as refused:
-            not_exposed()
-        assert "expose" in refused.value.__notes__[0]
+    with pytest.raises(httpx.HTTPStatusError):
+        registering(two_services, "refused")
+    registering(two_services, "accepted")
+
+    (refused,) = system.flow("refused").of(CommandOpenAccount)
+    (accepted,) = system.flow("accepted").of(CommandOpenAccount)
+    assert refused.calls[0].failure == "MailServerDown: queue full"
+    assert (refused.calls[0].simulated, accepted.calls[0].simulated) == (True, False)
+    assert accepted.outcome == "completed"
+
+
+def test_the_application_publishes_nothing_of_the_proxy(two_services):
+    """What a user of members reaches is what production serves: its port has no operation of the
+    proxy, and its proxy none of the application."""
+    application, proxy = (
+        two_services["MEMBERS_URL"],
+        two_services["SINCPRO_TEST_SERVICE__MEMBERS"],
+    )
+
+    assert httpx.post(f"{application}/members_testing/reset").status_code == 404
+    assert httpx.get(f"{application}/client-contract.json").status_code == 404
+    assert httpx.post(f"{proxy}/members/members", json={"name": "Ana"}).status_code == 404
 
 
 def test_a_reset_leaves_every_service_and_database_of_the_system_empty(two_services):
     system = TestSystem.from_environment(two_services)
-    system.services["members"].seed("one_member")
+    registering(two_services, "registering-ana")
 
     system.reset()
 

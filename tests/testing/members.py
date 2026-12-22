@@ -90,6 +90,10 @@ def members_environment(
         )
         return {**created, "luis": luis.id}
 
+    @seeds.seed
+    def a_member(name: str = "Ana") -> ResponseRegisterMember:
+        return members(CommandRegisterMember(name=name), ResponseRegisterMember)
+
     def nobody_owes_negative_dues() -> list[str]:
         with database.engine.connect() as connection:
             return list(

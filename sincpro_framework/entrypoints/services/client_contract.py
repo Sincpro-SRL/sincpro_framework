@@ -24,6 +24,10 @@ wire that does not publish an operation has no binding for it. The same gateways
 bytes: `version` is the fingerprint of the whole document, what a client compares its snapshot
 with; each model keeps the version of its own (`model_version`), what a read answers.
 
+An operation may carry its place in a generated client — `group` and `member`, `seeds` and
+`a_payment_waiting` for `payments.seeds.a_payment_waiting(…)` —, said by who publishes the
+contract (`sincpro_framework.testing`); without it, each generator names the method itself.
+
 The context's domain events are in it only when asked (`events=True`): an `events` section, by
 wire name, of every event of the whole bus — not only of what a gateway exposes, since an event
 is published apart from any wire (`metamodel_of`). A client generates their types from it; another
@@ -32,7 +36,7 @@ backend reads what it may subscribe to. Not asked, the document and its version 
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +82,16 @@ def _binding(entry: ManifestEntry, address: dict[str, Any]) -> dict[str, Any]:
         "sunset": entry.sunset.isoformat() if entry.sunset else None,
         "replacement": entry.replacement,
     }
+
+
+def with_version(content: Mapping[str, Any]) -> dict[str, Any]:
+    """A contract with its `version`, the fingerprint of everything else it says.
+
+    with_version({"alias": "billing", …})   ->  {"version": "9b1c…", "alias": "billing", …}
+    """
+    said = {name: value for name, value in content.items() if name != "version"}
+    written = json.dumps(said, sort_keys=True, separators=(",", ":"), default=str)
+    return {"version": hashlib.sha256(written.encode()).hexdigest(), **said}
 
 
 def client_contracts(
@@ -154,11 +168,7 @@ def client_contracts(
             "bindings": bindings,
             **({"events": metamodel["events"]} if "events" in metamodel else {}),
         }
-        written = json.dumps(content, sort_keys=True, separators=(",", ":"), default=str)
-        contracts[alias] = {
-            "version": hashlib.sha256(written.encode()).hexdigest(),
-            **content,
-        }
+        contracts[alias] = with_version(content)
     return contracts
 
 

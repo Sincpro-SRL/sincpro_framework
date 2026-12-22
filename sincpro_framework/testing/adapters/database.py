@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import MetaData, event, text
 
-from sincpro_framework.testing.target import declared_test_target
+from sincpro_framework.testing.infrastructure.configuration import declared_test_target
 
 if TYPE_CHECKING:
     from sincpro_framework.data_layer.migrations import Migrations
