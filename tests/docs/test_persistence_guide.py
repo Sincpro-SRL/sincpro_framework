@@ -62,6 +62,7 @@ RESOURCES = ROOT / "docs" / "entrypoints" / "resources.md"
 READINESS = ROOT / "docs" / "entrypoints" / "readiness.md"
 METRICS = ROOT / "docs" / "application_components" / "metrics.md"
 SPAN_ATTRIBUTES = ROOT / "docs" / "application_components" / "span-attributes.md"
+TEST_ENVIRONMENT = ROOT / "docs" / "application_components" / "test-environment.md"
 README = ROOT / "README.md"
 PYTHON_BLOCK = re.compile(r"```python\n(.*?)```", re.S)
 
@@ -87,6 +88,7 @@ def _failing_line(error: Exception, path: Path) -> int:
 @pytest.mark.parametrize(
     "page",
     [
+        TEST_ENVIRONMENT,
         GUIDE,
         HOOKS,
         RULES,
@@ -170,6 +172,9 @@ def test_every_block_of_a_runnable_page_runs(page, tmp_path, monkeypatch):
         pytest.importorskip("grpc")
     if page == ROOT / "docs" / "entrypoints" / "queue.md":
         pytest.importorskip("faststream")
+    if page == TEST_ENVIRONMENT:
+        pytest.importorskip("sqlalchemy")
+        monkeypatch.setenv("SINCPRO_TEST_TARGET", "local")
     monkeypatch.chdir(tmp_path)
     blocks = PYTHON_BLOCK.findall(page.read_text())
     assert blocks, f"{page.name} has no python blocks"

@@ -164,10 +164,10 @@ def test_nothing_empties_anything_where_no_test_target_is_declared(monkeypatch, 
 
 
 def test_what_production_runs_never_imports_the_testing_layer():
-    """The service's own module, and every module of the framework outside `testing`."""
+    """The service's own module, and every module of the framework outside `testing` and `test_environment`."""
     code = (
         "import sys, tests.testing.services, sincpro_framework.entrypoints;"
-        "print([name for name in sys.modules if name.startswith('sincpro_framework.testing')])"
+        "print([name for name in sys.modules if name.startswith(('sincpro_framework.testing', 'sincpro_framework.test_environment'))])"
     )
     ran = subprocess.run(
         [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True
@@ -177,9 +177,11 @@ def test_what_production_runs_never_imports_the_testing_layer():
     importing = [
         str(path.relative_to(ROOT))
         for path in framework.rglob("*.py")
-        if path.relative_to(framework).parts[0] != "testing"
+        if path.relative_to(framework).parts[0] not in ("testing", "test_environment")
         and re.search(
-            r"^\s*(from|import) sincpro_framework\.testing\b", path.read_text(), re.MULTILINE
+            r"^\s*(from|import) sincpro_framework\.(testing|test_environment)\b",
+            path.read_text(),
+            re.MULTILINE,
         )
     ]
     assert importing == []

@@ -277,6 +277,14 @@ class ContractTypes:
         default — empty for a required one —, the required ones first."""
         return sorted(self._parameters[name], key=lambda one: one[2] != "")
 
+    def forget(self, name: str) -> list[str]:
+        """Take the class `name` out of the module, for who writes it its own way: its lines."""
+        return self._classes.pop(name)
+
+    def fields(self, name: str) -> list[str]:
+        """The fields of a class already written, in the order its schema lists them."""
+        return [field for field, _, _ in self._parameters[name]]
+
     def source(self) -> list[str]:
         """Every type, each group in its order — the enums first, since a default names one —
         and by name, so one contract always writes the same bytes."""

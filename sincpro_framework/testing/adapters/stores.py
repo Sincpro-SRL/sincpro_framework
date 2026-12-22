@@ -27,6 +27,10 @@ from sincpro_framework.data_layer.caching import Cache
 from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore
 from sincpro_framework.testing.infrastructure.configuration import declared_test_target
 
+KEPT_BETWEEN_TESTS = "sincpro:test_environment"
+"""The keys no emptying deletes: what `sincpro_framework.test_environment` keeps of the test that is
+running, which may share its store with the application."""
+
 
 def _readable(value: bytes) -> Any:
     """A stored value as a person reads it: JSON as what it says, anything else as its bytes."""
@@ -47,7 +51,8 @@ def _copied(value: Any) -> Any:
 
 def _empty_key_values(store: KeyValueStore) -> None:
     for name in store.keys():
-        store.delete(name)
+        if KEPT_BETWEEN_TESTS not in name:
+            store.delete(name)
 
 
 class TestStore:
@@ -116,6 +121,13 @@ class TestStore:
         if isinstance(self.store, KeyValueContexts):
             return self._over_key_values(self.store, held)
         return held
+
+    def delete(self, key: str) -> None:
+        """What is under `key`, as `contents` names it, deleted: a context, an entry or a value."""
+        if isinstance(self.store, ContextStore):
+            self.store.delete(key)
+            self.store.delete_entry(key)
+        self._key_values().delete(key)
 
     def empty_keys(self) -> None:
         """What `empty` does, for who already asked where it runs."""

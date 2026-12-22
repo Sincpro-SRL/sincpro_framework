@@ -50,4 +50,5 @@ so read it only when the framework repo is at hand.
 | Runtime use cases (source on the bus) | `runtime/runtime_use_cases/` | `sincpro-framework-analytics` | `docs/application_components/runtime-use-cases.md` |
 | Extensions of an entity you do not own | `ddd/entity/extensions.py`, `data_layer/orm/sqlalchemy/services/extension_*.py` | `sincpro-framework-extensions` | `docs/core/persistence/extensions.md`, `docs/core/persistence/extensions.md` |
 | System shapes (one DB / DB per context / facts as state) | — | `sincpro-framework-persistence`, `sincpro-framework-domain-events` | `docs/core/persistence/README.md` |
+| Test environment: datasets, executions, monkey patches, generated clients | `test_environment/` | `sincpro-framework-testing` | `docs/application_components/test-environment.md` |
 | Testing utilities | `runtime/testing/` | [testing.md](testing.md) | `docs/application_components/operate.md` |
