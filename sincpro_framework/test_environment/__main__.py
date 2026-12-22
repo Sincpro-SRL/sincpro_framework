@@ -60,6 +60,12 @@ def main(arguments: list[str] | None = None) -> int:
         metavar="N",
         help="so many whole systems, one for each worker of the suite: SINCPRO_TEST_SYSTEMS",
     )
+    run.add_argument(
+        "--logs",
+        type=Path,
+        metavar="FOLDER",
+        help="keep what each process writes, live: FOLDER/<number of its system>/<name>.log",
+    )
     run.add_argument("processes", help="module:name of the mapping of ServiceProcess")
     run.add_argument("told", nargs=argparse.REMAINDER, help="-- and the command")
     commands.add_parser(
@@ -86,7 +92,7 @@ def main(arguments: list[str] | None = None) -> int:
         if given.systems < 1:
             parser.error("--systems is one or more")
         return run_on_system(
-            getattr(importlib.import_module(module), name), told, given.systems
+            getattr(importlib.import_module(module), name), told, given.systems, given.logs
         )
     with contextlib.redirect_stdout(sys.stderr):
         from sincpro_framework.test_environment.entrypoint.client_generation import (

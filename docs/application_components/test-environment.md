@@ -314,6 +314,22 @@ with environment.test_run("answers of the bank"):
         assert "is_approved" in str(error)
 ```
 
+### What day it is
+
+A due date, a session that ends, the close of a month: a test that waits for the day passes today and fails on
+the 31st. It says what time it is instead:
+
+```text
+environment.clock.travel_to(datetime(2027, 1, 31, 23, 50, tzinfo=ZoneInfo("America/La_Paz")))
+invoices(CommandCloseMonth())
+environment.clock.advance(timedelta(hours=8))      # the session is over
+```
+
+`datetime.now`, `date.today` and `time.time` go on from there in every process of the application, which reads it as
+each request and each use case begins; the real time is back when the test ends. `time.monotonic` is never moved, so
+no timeout is met by it. Two clocks are not the application's: the database server's — SQL that asks for `now()` —
+and the browser's, which Playwright moves with `page.clock`.
+
 ### What fails a test that passed
 
 ```python
@@ -435,6 +451,9 @@ on, so two at a time need two. Each system has its own ports, folder and databas
 PostgreSQL database creates it before and drops it after —, and `SINCPRO_TEST_SYSTEMS` lists what each one
 declares, as JSON, in the order of its number. The `SINCPRO_TEST_ADDRESS__…` variables are the first one's.
 
+`run --logs test-logs` keeps what each process writes, live and after the run: `test-logs/0/shop.log`, by the number
+of its system.
+
 `summarizeReport(await environment.finishTestRun())` is the evidence in a few lines: attached to a
 Playwright test (`testInfo.attach`), its report shows what the backend did beside what the screen showed.
 
@@ -474,6 +493,7 @@ a secret of the test.
 | `sensitive_fields` | Fields whose value is hidden in recorded calls |
 | `storage`, `name` | Where runs are kept, and what tells this application's apart |
 | `test_run_duration`, `maximum_executions` | One hour and 5000 executions unless given |
+| `allowed_hosts` | The machines a test may reach beside this one; going to any other is refused and fails the test. `frozenset()` allows none, `None` — unless given — all. What does not connect through Python's `socket` (libpq, gRPC) is not seen |
 | `allows_python_functions` | Whether a client may send whole functions; `LOCAL` and `CONTINUOUS_INTEGRATION` only |
 
 ### `TestEnvironment`
@@ -486,6 +506,7 @@ a secret of the test.
 | `data.populate(dataset)`, `data.clean()` | What the dataset creates; everything empty |
 | `data.verify_unchanged()` | A context manager: `StoredDataChanged` when a row or a file is not as it was before the block |
 | `data.reject_writes(table)` | A context manager: every write of the test to the table raises `OperationalError`, in every process; a table nothing was written to fails the test |
+| `clock.travel_to(moment)`, `clock.advance(duration)` | What time the application believes it is, in every process, until the test ends; the moment says its time zone. Needs `sincpro-framework[testing]` |
 | `get_dependency(type)` | The dependency of that type, typed |
 | `verify_business_rules()`, `create_report()` | The rules broken, the evidence so far |
 
@@ -539,7 +560,6 @@ An `Execution` has its `dataset` — empty for what the test did, a name for wha
 
 | To add | Do |
 |---|---|
-| A clock a test moves | Register the clock as a dependency — `ManualClock` in tests — and drive it from `proxy.dependencies.payments.clock` |
 | A question no use case answers | A class in `additional_dependencies` |
 | Another language | A module in `adapters/generated_clients/` that reads the same contract |
 

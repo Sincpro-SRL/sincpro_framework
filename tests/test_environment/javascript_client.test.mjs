@@ -83,6 +83,15 @@ test("a context is down, and a table takes nothing", () =>
     await environment.proxy.executions.notifications.waitUntilCompleted("CommandNotifyMember");
   }));
 
+test("the application is at the moment the test says", () =>
+  environment.runTest("the last night of the year", async () => {
+    const today = async () => (await (await fetch(`${process.env.PAYMENTS_ADDRESS}/today`)).json()).slice(0, 4);
+    await environment.clock.travelTo("2031-12-31T23:50:00Z");
+    assert.equal(await today(), "2031");
+    assert.equal((await environment.clock.advance(20 * 60_000)).getUTCFullYear(), 2032);
+    assert.equal(await today(), "2032");
+  }));
+
 test("a patch nobody used fails the test", () =>
   assert.rejects(
     environment.runTest("nothing is charged", () =>

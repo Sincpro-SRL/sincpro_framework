@@ -29,6 +29,7 @@ from sincpro_framework.test_environment.domain.monkey_patches import (
     PlacedMonkeyPatch,
 )
 from sincpro_framework.test_environment.domain.reports import TestReport, TestRun
+from sincpro_framework.test_environment.infrastructure.real_time import real_datetime
 from sincpro_framework.testing.adapters.stores import KEPT_BETWEEN_TESTS
 
 TURN_LASTS = timedelta(seconds=30)
@@ -53,7 +54,7 @@ class TestRunStorage:
         duration: timedelta,
         maximum_executions: int,
     ) -> None:
-        self.store = store or InMemoryKeyValue()
+        self.store = store or InMemoryKeyValue(now=real_datetime)
         self.prefix = f"{KEPT_BETWEEN_TESTS}:{name}"
         self.duration = duration
         self.maximum_executions = maximum_executions
@@ -191,6 +192,8 @@ class TestRunStorage:
                 )
             if count > self.maximum_executions:
                 return
+            # Not by when it started: a test may move the clock back, and replicas differ.
+            self._write(test_run_id, f"order:{execution.execution_id}", str(count).encode())
         elif (
             self.store.get(self._key(test_run_id, f"execution:{execution.execution_id}"))
             is None
@@ -208,7 +211,12 @@ class TestRunStorage:
             Execution.model_validate_json(one)
             for one in self._values(test_run_id, "execution:")
         ]
-        return sorted(found, key=lambda one: (one.started_at, one.execution_id))
+        prefix = self._key(test_run_id, "order:")
+        order = {
+            key.removeprefix(prefix): int(self.store.get(key) or 0)
+            for key in self.store.keys(prefix)
+        }
+        return sorted(found, key=lambda one: order.get(one.execution_id, 0))
 
     # Its patches
 
@@ -241,6 +249,18 @@ class TestRunStorage:
     def patched_calls(self, test_run_id: str, patch: PlacedMonkeyPatch) -> int:
         counted = int(self.store.get(self._key(test_run_id, f"calls:{patch.patch_id}")) or 0)
         return counted if patch.maximum_calls is None else min(counted, patch.maximum_calls)
+
+    # Its clock: one for the environment, for a process that is moved is moved for everybody
+
+    def keep_clock(self, offset: float) -> None:
+        """How many seconds away from the real time the application is."""
+        self.store.set(f"{self.prefix}:clock", repr(offset).encode(), self.duration)
+
+    def clock(self) -> float:
+        return float(self.store.get(f"{self.prefix}:clock") or 0)
+
+    def forget_clock(self) -> None:
+        self.store.delete(f"{self.prefix}:clock")
 
     # What is paused, and the tables that reject what is written
 

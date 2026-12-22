@@ -2,6 +2,7 @@
 test environment. The application imports nothing of `sincpro_framework.test_environment`."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -211,4 +212,7 @@ def production_app(application: Application) -> Any:
 
     app = FastApiGateway([application.payments]).app()
     app.get("/", response_class=HTMLResponse)(lambda: PAGE)
+    app.get("/today")(
+        lambda: datetime.now(UTC).isoformat()
+    )  # no use case: as a session is checked
     return app

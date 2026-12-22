@@ -92,6 +92,9 @@ class TestEnvironmentConfiguration:
     """How long a test run nobody ended is kept: its patches stop applying then."""
     maximum_executions: int = 5000
     """How many executions a test run keeps; the ones after are counted in its problems."""
+    allowed_hosts: frozenset[str] | None = None
+    """The machines a test may reach beside this one, by name or address; going to any other is refused and
+    fails the test: `frozenset()` keeps every test on this machine. `None` allows all of them."""
     allows_python_functions: bool = False
     """Whether a client outside the process may send whole Python functions. It is remote code
     execution, so only a trusted target accepts it."""

@@ -34,6 +34,8 @@ export async function aPaymentIsRejected(address: string): Promise<void> {
   await environment.proxy.applyOutage({ dependencies: paymentGateway, error: PaymentGatewayError.InsufficientFunds });
   const rejected: string = await environment.data.rejectWrites("payment", async () => "done");
   void rejected;
+  const later: Date = await environment.clock.advance(60_000);
+  await environment.clock.travelTo(later);
   const unchanged: number = await environment.data.verifyUnchanged(async () => 1);
   void [drafts, unchanged];
   void [count, status, call?.arguments, user];

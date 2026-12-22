@@ -45,6 +45,7 @@ pillow = {version = ">=11", optional = true}
 pyjwt = {version = ">=2.10", optional = true, extras = ["crypto"]}
 cryptography = {version = ">=44", optional = true}
 argon2-cffi = {version = ">=23.1", optional = true}
+time-machine = {version = ">=3.2", optional = true}
 
 [tool.poetry.extras]
 opentelemetry = [
@@ -71,6 +72,7 @@ aws = ["boto3"]
 images = ["pillow"]
 jwt = ["pyjwt", "cryptography"]
 argon2 = ["argon2-cffi"]
+testing = ["time-machine"]
 
 [tool.poetry.group.dev.dependencies]
 isort = "^9.0.1"

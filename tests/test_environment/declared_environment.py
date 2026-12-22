@@ -33,6 +33,7 @@ def declare_environment(
     data_policy: DataPolicy = DataPolicy.CLEAN_AFTER_EACH_TEST,
     storage: Any = None,
     allows_python_functions: bool = True,
+    allowed_hosts: frozenset[str] | None = None,
 ) -> TestEnvironment:
     def no_payment_is_negative() -> list[str]:
         with application.repository.context() as unit:
@@ -51,6 +52,7 @@ def declare_environment(
             },
             storage=storage,
             allows_python_functions=allows_python_functions,
+            allowed_hosts=allowed_hosts,
         )
     )
 

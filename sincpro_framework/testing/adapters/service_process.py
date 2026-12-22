@@ -133,8 +133,9 @@ class RunningProcess:
         folder: Path,
         ports: tuple[int, int],
         worker: int = 0,
+        logs: Path | None = None,
     ) -> None:
-        """`folder` is the run's: the log of the process is there. `ports` are two free ones, for
+        """`folder` is the run's: the log of the process is there, unless `logs` is another. `ports` are two free ones, for
         its application — unless it declares its own — and for its testing proxy. `name` is also part of a
         variable, `SINCPRO_TEST_ADDRESS__<NAME>`: one that would not read back is refused."""
         if not (name.isascii() and name.isidentifier() and name == name.lower()):
@@ -147,7 +148,7 @@ class RunningProcess:
         self.port = declared.port or free
         self.address = f"http://{HOST}:{self.port}"
         self.testing_address = f"http://{HOST}:{self.testing_port}"
-        self.log_path = folder / f"{name}.log"
+        self.log_path = (logs or folder) / f"{name}.log"
         self.database = (
             declared.database.replace("{folder}", str(folder))
             .replace("{worker}", str(worker))
@@ -257,14 +258,20 @@ class RunningProcesses:
     """Every process of a system: started together, each told where the others answer."""
 
     def __init__(
-        self, declared: Mapping[str, ServiceProcess], folder: Path, worker: int = 0
+        self,
+        declared: Mapping[str, ServiceProcess],
+        folder: Path,
+        worker: int = 0,
+        logs: Path | None = None,
     ) -> None:
         fixed = {process.port for process in declared.values()}
         free = [
             port for port in _free_ports(2 * len(declared) + len(fixed)) if port not in fixed
         ]
         self.processes = {
-            name: RunningProcess(name, process, folder, (free.pop(), free.pop()), worker)
+            name: RunningProcess(
+                name, process, folder, (free.pop(), free.pop()), worker, logs
+            )
             for name, process in declared.items()
         }
         self._databases = ServerDatabases()

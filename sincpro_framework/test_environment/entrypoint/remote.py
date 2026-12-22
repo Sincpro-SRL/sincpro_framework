@@ -33,6 +33,7 @@ from sincpro_framework.test_environment.domain.reports import (
 )
 from sincpro_framework.test_environment.entrypoint.environment import (
     CurrentRun,
+    TestClock,
     data_unchanged,
     note_the_end,
     writes_rejected,
@@ -275,6 +276,7 @@ class RemoteTestEnvironment[Dependencies, Executions: ApplicationExecutions]:
         self.calls = RemoteCalls(address, self.alias, token, self._current, http)
         self.operations: Any = RemoteOperations(self.calls)
         self.data = RemoteTestDataManager(self.calls, self.operations)
+        self.clock = TestClock(self.operations, self._current)
         executions: Any = ApplicationExecutions(
             self.operations, self._current, self.use_cases
         )

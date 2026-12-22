@@ -9,7 +9,7 @@
 import json
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Any
 from uuid import uuid4
@@ -46,8 +46,10 @@ from sincpro_framework.test_environment.domain.reports import (
     TestRun,
 )
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
+from sincpro_framework.test_environment.services.application_clock import ApplicationClock
 from sincpro_framework.test_environment.services.execution_recording import ExecutionRecording
 from sincpro_framework.test_environment.services.monkey_patching import MonkeyPatching
+from sincpro_framework.test_environment.services.network_isolation import NetworkIsolation
 from sincpro_framework.test_environment.services.write_rejection import WriteRejection
 from sincpro_framework.testing.adapters.database import Isolation, TestDatabase
 from sincpro_framework.testing.adapters.stored_events import events_under
@@ -102,7 +104,8 @@ class EnvironmentOperations:
             configuration.maximum_executions,
         )
         self.introspection = DependencyIntrospection(configuration)
-        self.recording = ExecutionRecording(self.storage, self.introspection)
+        clock = ApplicationClock(self.storage)
+        self.recording = ExecutionRecording(self.storage, self.introspection, clock)
         self.patching = MonkeyPatching(
             self.storage, self.introspection, configuration, self.recording.current_test_run
         )
@@ -113,6 +116,10 @@ class EnvironmentOperations:
         self.rejecting = WriteRejection(
             configuration.databases, self.storage, self.recording.current_test_run
         )
+        self.network = NetworkIsolation(
+            configuration.allowed_hosts, self.storage, self.recording.current_test_run
+        )
+        self.clock = clock
         self._is_prepared = False
         self._clean_state = CleanState(
             databases=configuration.databases,
@@ -134,12 +141,14 @@ class EnvironmentOperations:
             self.recording.recorder.watch(database.database.engine)
         self.recording.recorder.start()
         self.rejecting.start()
+        self.network.start()
         self._is_prepared = True
 
     def close(self) -> None:
         """Record nothing more."""
         self.recording.recorder.stop()
         self.rejecting.stop()
+        self.network.stop()
         self._is_prepared = False
 
     def _database_check(self, database: TestDatabase) -> list[ReadinessCheck]:
@@ -238,6 +247,7 @@ class EnvironmentOperations:
         self.storage.open(test_run, is_exclusive=self.configuration.cleans_data)
         try:
             if self.configuration.cleans_data:
+                self.clock.go_back()  # where a test that died left it
                 self._empty_what_was_there()
                 self._clean_state.begin()
             else:
@@ -309,6 +319,21 @@ class EnvironmentOperations:
     def accept_writes(self, test_run_id: str, table: str) -> None:
         """The table takes what is written again."""
         self.rejecting.accept(test_run_id, table)
+
+    def travel_to(self, test_run_id: str, moment: datetime) -> datetime:
+        """The application believes it is `moment` until the test ends, or it is moved again; answers
+        what it is now. Refused where the data is preserved: others are using it."""
+        self.storage.test_run(test_run_id)
+        if not self.configuration.cleans_data:
+            raise exceptions.ExistingDataIsPreserved(
+                f"{self.configuration.target.value} is used by others too: its clock is not moved"
+            )
+        return self.clock.travel_to(moment)
+
+    def advance_time(self, test_run_id: str, seconds: float) -> datetime:
+        """So many seconds later — or before, when negative — than the application believes it is."""
+        self.clock.follow()
+        return self.travel_to(test_run_id, datetime.now(UTC) + timedelta(seconds=seconds))
 
     def get_executions(
         self,
@@ -502,6 +527,10 @@ class EnvironmentOperations:
             return report
         finally:
             try:
+                if self.configuration.cleans_data and self.storage.is_exclusive_to(
+                    test_run_id
+                ):
+                    self.clock.go_back()
                 self.patching.remove(test_run_id)
             finally:
                 self._clean_after(test_run_id)

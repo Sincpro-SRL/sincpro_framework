@@ -23,6 +23,7 @@ from sincpro_framework.test_environment.domain.executions import (
     SqlStatement,
 )
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
+from sincpro_framework.test_environment.services.application_clock import ApplicationClock
 from sincpro_framework.testing.domain.flows import FlowCall, FlowStep, StepOutcome
 from sincpro_framework.testing.domain.json_values import json_values
 from sincpro_framework.testing.services.recording import FlowRecorder
@@ -47,9 +48,13 @@ class ExecutionRecording:
     """What records the executions of one environment, in one process."""
 
     def __init__(
-        self, storage: TestRunStorage, introspection: DependencyIntrospection
+        self,
+        storage: TestRunStorage,
+        introspection: DependencyIntrospection,
+        clock: ApplicationClock,
     ) -> None:
         self.storage = storage
+        self.clock = clock
         self.introspection = introspection
         self._not_kept: dict[str, str] = {}
         """What could not be kept of each test run, until its storage answers again."""
@@ -70,6 +75,8 @@ class ExecutionRecording:
         return found if found and self.storage.is_open(found) else ""
 
     def _is_recorded(self, correlation_id: str) -> bool:
+        """Asked as each use case begins, which is when this process learns what time it is."""
+        self.clock.follow()
         return self.storage.is_open(correlation_id) and self.storage.has_room(correlation_id)
 
     def _call(self, step: FlowStep, call: FlowCall) -> DependencyCall:

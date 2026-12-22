@@ -31,6 +31,7 @@ web = ServiceProcess(
 )
 processes = {"web": web}
 fixed = {"web": ServiceProcess([sys.executable, "-c", SERVES, "{port}"], port=8123)}
+speaking: dict[str, ServiceProcess] = {}
 HERE = "tests.test_environment.test_systems_in_parallel"
 ASKS_EVERY_ONE = """
 import json, os, sys, urllib.request
@@ -66,6 +67,21 @@ def test_a_suite_on_one_system_reads_it_the_same_way(tmp_path):
 def test_a_process_with_a_port_of_its_own_is_only_once():
     with pytest.raises(ProgrammingError, match="web asks for port 8123"):
         main(["run", "--systems", "2", f"{HERE}:fixed", "--", "true"])
+
+
+def test_what_each_process_wrote_is_there_after_a_run_that_failed(tmp_path, capfd):
+    speaks = f"print('the bank said no', flush=True)\n{SERVES}"
+    speaking["web"] = ServiceProcess(
+        [sys.executable, "-c", speaks, "{port}"], {**web.environment}
+    )
+    logs = tmp_path / "logs"
+    run = ["run", "--systems", "2", "--logs", str(logs), f"{HERE}:speaking", "--", "false"]
+
+    assert main(run) == 1
+
+    for number in ("0", "1"):
+        assert (logs / number / "web.log").read_text().startswith("the bank said no")
+    assert str(logs) in capfd.readouterr().err
 
 
 @pytest.mark.parametrize("systems", ["1", "2"])
