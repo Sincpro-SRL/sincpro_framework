@@ -311,14 +311,16 @@ def test_a_dependency_that_answers_bytes_is_simulated_and_a_probe_answers_them(t
 
     real = client.probes.printed(watermark=b64encode(b"\xfe").decode())
     assert b64decode(real) == b"%PDF \xffdues\xfe"
-    assert client.probes.scanned() == {"name": "real", "content": "\\xff"}
+    assert client.probes.scanned() == {"name": "real", "content": "/w=="}
     client.simulate.printer_pdf(answer=b64encode(b"\x00\xff").decode())
     assert b64decode(client.probes.printed()) == b"\x00\xff"
-    client.simulate.printer_scan(answer={"name": "simulated", "content": "text"})
-    assert archive.deps.printer.scan() == Scan(name="simulated", content=b"text")
+    client.simulate.printer_scan(answer={"name": "simulated", "content": "/wA="})
+    assert archive.deps.printer.scan() == Scan(name="simulated", content=b"\xff\x00")
     assert client.probes.scanned()["name"] == "simulated"
     with pytest.raises(OperationFailed, match="base64"):
         client.simulate.printer_pdf(answer="not base64!")
+    with pytest.raises(OperationFailed, match="base64 text, not as int"):
+        remote.call("simulate.printer_pdf", answer=123)
     proxy.stop()
 
 

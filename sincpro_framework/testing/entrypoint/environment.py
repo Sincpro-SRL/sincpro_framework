@@ -73,9 +73,8 @@ class TestEnvironment:
         the `registry` when none are named. `stores` are the shared ones no bus stands on: the
         Redis a `Cache` or an `Idempotency` of the project was built with. `files` is the object
         storage a test empties too, in memory or on this machine's disk: a bucket is refused.
-        `exposures` are what
-        each bounded context exposes to tests that drive the service from outside: its watched
-        dependencies, its records, its stores, its probes."""
+        `exposures` are what each bounded context exposes to tests that drive the service from
+        outside: its watched dependencies, its records, its stores, its probes."""
         self.databases = list(databases)
         self.seeds = seeds or Seeds()
         self.invariants = list(invariants)
@@ -172,13 +171,14 @@ class TestEnvironment:
         )
 
     def stored_files(self) -> dict[str, bytes]:
-        """What its object storages hold (`files=`), by key."""
-        return {
-            key: found.data
-            for store in self.clean_state.files
-            for key in store.keys("")
-            if (found := store.get(key)) is not None
-        }
+        """What its object storages hold (`files=`), by key; the key one before it holds too is
+        numbered, `proofs/one.txt (1)`."""
+        held: dict[str, bytes] = {}
+        for number, store in enumerate(self.clean_state.files):
+            for key in store.keys(""):
+                if (found := store.get(key)) is not None:
+                    held[key if key not in held else f"{key} ({number})"] = found.data
+        return held
 
     def contents(self) -> dict[str, Any]:
         """Everything its databases and its files hold: rows by table, bytes by key."""
@@ -195,13 +195,11 @@ class TestEnvironment:
             return []
         from sincpro_framework.testing.adapters.stored_events import events_under
 
-        found = [
-            event
-            for one in self.databases
-            for event in events_under(
-                correlation_id, one.database.engine.url.database or "", one.database
-            )
-        ]
+        found: list[StoredEvent] = []
+        for one in self.databases:
+            name = one.database.engine.url.database or ""
+            with one.reading() as connection:
+                found += events_under(correlation_id, name, connection)
         return sorted(found, key=lambda event: event.id)
 
     def wait_for(

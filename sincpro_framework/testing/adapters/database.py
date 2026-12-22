@@ -18,9 +18,8 @@ query only Postgres refuses. Two ways to leave nothing behind, both the project'
 The tables of the migrations' bookkeeping (`alembic_version…`) are never emptied.
 """
 
-import re
 from collections.abc import Generator, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -28,9 +27,12 @@ from sqlalchemy import MetaData, Table, event, select, text
 from sqlalchemy.exc import OperationalError
 
 from sincpro_framework.testing.domain import exceptions
+from sincpro_framework.testing.domain.writing_statements import writing_statement
 from sincpro_framework.testing.infrastructure.configuration import declared_test_target
 
 if TYPE_CHECKING:
+    from sqlalchemy import Connection
+
     from sincpro_framework.data_layer.migrations import Migrations
     from sincpro_framework.data_layer.orm import Database
 
@@ -133,18 +135,22 @@ class TestDatabase:
         """Whether `table` is one of its tables."""
         return table in self._tables_now()
 
+    @contextmanager
+    def reading(self) -> "Generator[Connection, None, None]":
+        """A connection that sees what the test wrote: its own transaction's when the isolation is
+        `ROLLBACK`, else a new one."""
+        if self._connection is not None:
+            yield self._connection
+            return
+        with self.database.engine.connect() as connection:
+            yield connection
+
     def rows(self, table: str) -> list[dict[str, Any]]:
-        """Every row of `table`, by its primary key — read in the test's own transaction when the
-        isolation is `ROLLBACK`."""
-        read = Table(
-            table, MetaData(), autoload_with=self._connection or self.database.engine
-        )
-        reading = select(read).order_by(*read.primary_key.columns)
-        with ExitStack() as opened:
-            connection = self._connection or opened.enter_context(
-                self.database.engine.connect()
-            )
-            return [dict(row) for row in connection.execute(reading).mappings()]
+        """Every row of `table`, by its primary key."""
+        with self.reading() as connection:
+            read = Table(table, MetaData(), autoload_with=connection)
+            found = connection.execute(select(read).order_by(*read.primary_key.columns))
+            return [dict(row) for row in found.mappings()]
 
     def contents(self) -> dict[str, list[dict[str, Any]]]:
         """Every row of every table but the migrations' bookkeeping, by table."""
@@ -162,10 +168,7 @@ class TestDatabase:
                 shop(CommandApproveOrder(order_id=order))
             assert order_status(order) == "waiting"
         """
-        writing = re.compile(
-            rf"\s*(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+([\w\"`]+\.)?[\"`]?{re.escape(table)}\b",
-            re.IGNORECASE,
-        )
+        writing = writing_statement(table)
 
         def refused(
             _connection: Any,

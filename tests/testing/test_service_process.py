@@ -1,6 +1,7 @@
 """The processes of a system as a test run starts them: told where each other answers, waited for,
 explained by their own log when they do not start, and never left running."""
 
+import json
 import os
 import socket
 import subprocess
@@ -15,6 +16,7 @@ import pytest
 from sincpro_framework import exceptions
 from sincpro_framework.testing import ServiceProcess, TestSystem
 from sincpro_framework.testing.__main__ import main
+from sincpro_framework.testing.adapters.service_process import RunningProcesses
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = "import http.server, os, sys; print('serving', flush=True); "
@@ -164,11 +166,17 @@ def test_a_run_that_is_cancelled_leaves_no_service_running(tmp_path):
         "from sincpro_framework.testing import ServiceProcess\n"
         f"processes = {{'web': ServiceProcess({[*web, '{port}']!r})}}\n"
     )
-    waits = f"import time; open({str(ready)!r}, 'w').close(); time.sleep(60)"
+    worker = tmp_path / "worker"
+    starts_a_worker = (
+        "import subprocess, sys; "
+        "worker = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"open({str(worker)!r}, 'w').write(str(worker.pid)); "
+        f"open({str(ready)!r}, 'w').close(); worker.wait()"
+    )
     run = subprocess.Popen(
         [
             *[sys.executable, "-m", "sincpro_framework.testing", "run"],
-            *["cancelled_system:processes", "--", *python(waits)],
+            *["cancelled_system:processes", "--", *python(starts_a_worker)],
         ],
         env={**os.environ, "PYTHONPATH": f"{tmp_path}:{ROOT}"},
     )
@@ -180,8 +188,39 @@ def test_a_run_that_is_cancelled_leaves_no_service_running(tmp_path):
 
     assert run.wait(15) == 143
     assert not is_running(int(pid.read_text()))
+    assert not is_running(int(worker.read_text()))
 
 
-def test_a_name_that_no_variable_would_read_back_is_refused():
+@pytest.mark.parametrize("name", ["Web-Shop", "straße"])
+def test_a_name_that_no_variable_would_read_back_is_refused(name):
     with pytest.raises(exceptions.ProgrammingError, match="write it in lower case"):
-        TestSystem.start({"Web-Shop": ServiceProcess(python(SERVES, "{port}"))})
+        TestSystem.start({name: ServiceProcess(python(SERVES, "{port}"))})
+
+
+def test_no_two_processes_of_a_system_are_given_one_port(tmp_path):
+    declared = {f"service_{number}": ServiceProcess("tests") for number in range(150)}
+    declared["web"] = ServiceProcess("tests", port=3000, database="postgresql://a:{port}/b")
+
+    processes = RunningProcesses(declared, tmp_path).processes.values()
+
+    ports = [port for one in processes for port in (one.port, one.testing_port)]
+    assert len(set(ports)) == len(ports) == 302
+    assert list(processes)[-1].database == "postgresql://a:3000/b"
+
+
+def test_a_run_hands_on_only_the_services_it_started(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(tmp_path)
+    (tmp_path / "one_web.py").write_text(
+        "from sincpro_framework.testing import ServiceProcess\n"
+        f"processes = {{'web': ServiceProcess({[*python(SERVES), '{port}']!r})}}\n"
+    )
+    monkeypatch.setenv("SINCPRO_TEST_SERVICE__SOMEBODY_ELSES", "http://127.0.0.1:1")
+    told = tmp_path / "told.json"
+    writes = f"import json, os; json.dump(dict(os.environ), open({str(told)!r}, 'w'))"
+
+    assert main(["run", "one_web:processes", "--", *python(writes)]) == 0
+
+    environment = json.loads(told.read_text())
+    assert "SINCPRO_TEST_SERVICE__SOMEBODY_ELSES" not in environment
+    assert environment["SINCPRO_TEST_ADDRESS__WEB"].startswith("http://127.0.0.1:")
+    assert environment["SINCPRO_TEST_RUN"]

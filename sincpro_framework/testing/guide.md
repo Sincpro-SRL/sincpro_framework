@@ -39,7 +39,7 @@ exposure.watch("payment_gateway", failures=[GatewayClosed])  # its calls recorde
 exposure.watch("files", hide=["content"])  # values a flow does not show: secrets, bytes
 
 environment = TestEnvironment(
-    databases=[TestDatabase(database, migrations)],  # or the tables' MetaData
+    databases=[TestDatabase(database, migrations)],  # or its tables' MetaData, one or a list
     seeds=seeds,
     invariants=[no_stock_is_negative],
     exposures=[exposure],
@@ -96,8 +96,8 @@ that ran, who acted, what it called and how it ended.
 | Nothing else changed since last time | `assert testing.flow.for_snapshot() == snapshot` |
 | A rule is broken on purpose | `@pytest.mark.without_invariants("no_stock_is_negative")` |
 
-A step also has `command`, `response`, `failure`, `failure_kind`, `context`, `statements` (its SQL),
-`cache`, `idempotency` and `logs`.
+A step also has `execution_id`, `causation_id` (its caller's), `command`, `response`, `failure`,
+`failure_kind`, `context`, `statements` (its SQL), `cache`, `idempotency` and `logs`.
 
 **The project already has a conftest.** Its fixture that empties the database can stay, but `testing`
 empties it too, before that fixture ends: a check it makes afterwards passes on nothing. Move that
@@ -122,7 +122,7 @@ exposure.watch("courier", failures=[CourierClosed])  # its calls recorded, and s
 exposure.records([Shipment])  # readable, one or all
 
 environment = TestEnvironment(
-    databases=[TestDatabase(database, migrations)],  # or the tables' MetaData
+    databases=[TestDatabase(database, migrations)],  # or its tables' MetaData, one or a list
     seeds=seeds,
     exposures=[exposure],
 )
@@ -264,7 +264,11 @@ export async function call(service: string, operation: string, given: object = {
   const proxy = process.env[`SINCPRO_TEST_SERVICE__${service.toUpperCase()}`];
   const response = await fetch(`${proxy}/${service}_testing/${operation.replace(".", "/")}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      "x-sincpro-test-run": process.env["SINCPRO_TEST_RUN"] ?? "",
+      "x-sincpro-test-token": process.env["SINCPRO_TEST_TOKEN"] ?? "", // qa and staging ask for it
+    },
     body: JSON.stringify(given),
   });
   const answer = await response.text();
@@ -272,7 +276,7 @@ export async function call(service: string, operation: string, given: object = {
   return answer === "" ? null : JSON.parse(answer);
 }
 
-const WRITING = /^\s*(insert|update|delete|merge)\b/i;
+const WRITING = /^(\s|--.*\n|\/\*[^]*?\*\/)*(with\b[^]*?[()]\s*)?(insert|update|delete|merge)\b/i;
 
 /** One person at a browser of their own: what they see, and what they made each service do. */
 export class Person {
@@ -305,7 +309,8 @@ export const test = base.extend<{ fromZero: void; person: () => Promise<Person> 
     { auto: true },
   ],
 
-  person: async ({ browser }, use) => {
+  /** Opens a person's browser. When the test fails, its report shows what each of them saw. */
+  person: async ({ browser }, use, testInfo) => {
     const opened: BrowserContext[] = [];
     await use(async () => {
       const correlationId = randomUUID();
@@ -315,7 +320,14 @@ export const test = base.extend<{ fromZero: void; person: () => Promise<Person> 
       opened.push(context);
       return new Person(await context.newPage(), correlationId);
     });
-    for (const context of opened) await context.close();
+    for (const [index, context] of opened.entries()) {
+      const [page] = context.pages();
+      if (page && testInfo.status !== testInfo.expectedStatus) {
+        const seen = { body: await page.screenshot(), contentType: "image/png" };
+        await testInfo.attach(`person ${index + 1} at ${page.url()}`, seen);
+      }
+      await context.close();
+    }
   },
 });
 
@@ -357,7 +369,12 @@ click.
 - **A page the web renders on its server** does not carry the browser's `x-correlation-id` unless the
   web passes it on: `steps` holds what the browser itself called. One the web keeps (`revalidate`)
   may show the data of an earlier test.
+- **Next.js built as `standalone`** runs with `["node", "server.js"]` and `{"PORT": "{port}",
+  "HOSTNAME": "127.0.0.1"}`, once `.next/static` and `public` are copied beside it.
 - **`exact: true`** in a role's name: without it, "Buy" is also "Buy again".
+- **A field by its role**, `getByRole("textbox", { name: "Full name" })`: `getByLabel` also finds the
+  buttons that name it, as one that copies it. A state by `getByRole("status")`: its text may be
+  there twice, once for a screen reader.
 - **Dates**: SQLite keeps no time zone. A flow that shows or compares moments runs on the engine of
   production.
 - **Migrations** written for Postgres may not run on SQLite: give `TestDatabase` the tables'

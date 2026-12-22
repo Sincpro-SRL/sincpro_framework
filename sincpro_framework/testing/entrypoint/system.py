@@ -90,8 +90,8 @@ ADDRESS_VARIABLES = "SINCPRO_TEST_ADDRESS__"
 SERVICE_VARIABLES = "SINCPRO_TEST_SERVICE__"
 DATABASE_VARIABLES = "SINCPRO_TEST_DATABASE__"
 STORE_VARIABLES = "SINCPRO_TEST_STORE__"
-INHERITED_VARIABLES = (TEST_TOKEN_VARIABLE, TEST_RUN_VARIABLE)
-"""What a system started here is told of this run, as the processes it starts are."""
+OF_A_SYSTEM = (ADDRESS_VARIABLES, SERVICE_VARIABLES, DATABASE_VARIABLES, STORE_VARIABLES)
+"""Every variable that names a part of a system."""
 STORE_SCHEMES = ("redis://", "rediss://", "unix://")
 
 
@@ -203,16 +203,12 @@ class TestSystem:
     def close(self) -> None:
         """Let other runs in, and close the connections `from_environment` opened; what was
         handed to it is whoever's opened it."""
-        try:
-            self.release()
-        finally:
-            self._begin_a_flow()
-            closing, self._closing = self._closing, []
-            with (
-                ExitStack() as every_one
-            ):  # each, even when another fails; the first one first
-                for one in reversed(closing):
-                    every_one.callback(one)
+        closing, self._closing = self._closing, []
+        with ExitStack() as every_one:  # each, even when another fails; the last one first
+            for one in reversed(closing):
+                every_one.callback(one)
+            every_one.callback(self._begin_a_flow)
+            every_one.callback(self.release)
 
     @classmethod
     def from_environment(
@@ -291,7 +287,8 @@ class TestSystem:
         declared = {
             **{f"{ADDRESS_VARIABLES}{one.name.upper()}": one.address for one in started},
             TEST_TARGET_VARIABLE: target.value,
-            **{one: os.environ[one] for one in INHERITED_VARIABLES if one in os.environ},
+            TEST_RUN_VARIABLE: declared_test_run() or uuid4().hex,
+            TEST_TOKEN_VARIABLE: os.environ.get(TEST_TOKEN_VARIABLE, ""),
             **{
                 f"{SERVICE_VARIABLES}{one.name.upper()}": one.testing_address
                 for one in started
@@ -402,9 +399,12 @@ class TestSystem:
             name: service.broken_invariants() for name, service in self.services.items()
         }
         broken["system"] = {
-            invariant.__name__: found
-            for invariant in self.invariants
-            if (found := invariant(self))
+            **broken.get("system", {}),  # a service may be called so
+            **{
+                invariant.__name__: found
+                for invariant in self.invariants
+                if (found := invariant(self))
+            },
         }
         return {name: found for name, found in broken.items() if found}
 
@@ -437,9 +437,8 @@ class TestSystem:
         from sincpro_framework.testing.adapters.stored_events import events_under
 
         correlation_id = correlation_id or self.correlation_id
-        found = [
-            event
-            for name, database in self.databases.items()
-            for event in events_under(correlation_id, name, database)
-        ]
+        found: list[StoredEvent] = []
+        for name, database in self.databases.items():
+            with database.engine.connect() as connection:
+                found += events_under(correlation_id, name, connection)
         return sorted(found, key=lambda event: event.id)

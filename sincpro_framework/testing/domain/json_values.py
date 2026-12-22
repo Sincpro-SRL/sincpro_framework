@@ -43,9 +43,8 @@ def json_values(value: Any, inside: tuple[int, ...] = ()) -> Any:
         if hasattr(value, "model_dump"):
             try:
                 return json_values(value.model_dump(mode="json"), within)
-            except ValueError:  # bytes no text holds, somewhere in it: field by field
-                fields_of = type(value).model_fields
-                return {one: json_values(getattr(value, one), within) for one in fields_of}
+            except ValueError:  # bytes no text holds, somewhere in it
+                return json_values(value.model_dump(), within)
         if dataclasses.is_dataclass(value) and not isinstance(value, type):
             state = getattr(value, "_sa_instance_state", None)
             unloaded = state.unloaded if state is not None else ()

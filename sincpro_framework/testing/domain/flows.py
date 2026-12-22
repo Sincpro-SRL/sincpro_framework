@@ -17,7 +17,6 @@ its answer or its failure, and what the cache and the idempotency did while it r
 """
 
 import json
-import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -25,8 +24,9 @@ from enum import StrEnum
 from typing import Any
 
 from sincpro_framework.testing.domain.masking import masked
+from sincpro_framework.testing.domain.writing_statements import writing_statement
 
-WRITING = re.compile(r"\s*(INSERT|UPDATE|DELETE|MERGE)\b", re.IGNORECASE)
+WRITING = writing_statement()
 _UNITS_OF_TIME = frozenset({"ns", "us", "ms", "s", "min", "h"})
 _CHANGES_EVERY_RUN = frozenset(
     {"execution_id", "causation_id", "correlation_id", "started_at", "milliseconds", "logs"}
@@ -279,11 +279,19 @@ class FlowRecord:
         return found[0]
 
     def _depths(self) -> list[int]:
-        """How deep each step is: under the one that called it, `0` when none of the flow did."""
-        depth_of: dict[str, int] = {}
-        for step in self.steps:
-            depth_of[step.execution_id] = depth_of.get(step.causation_id or "", -1) + 1
-        return [depth_of[step.execution_id] for step in self.steps]
+        """How deep each step is: under the one that called it, `0` when none of the flow did.
+        Whichever comes first: the clocks of two services do not agree."""
+        caller_of = {step.execution_id: step.causation_id for step in self.steps}
+
+        def callers(execution_id: str) -> int:
+            above: list[str] = []
+            caller = caller_of[execution_id]
+            while caller in caller_of and caller not in above:
+                above.append(caller)
+                caller = caller_of[caller]
+            return len(above)
+
+        return [callers(step.execution_id) for step in self.steps]
 
     @property
     def outline(self) -> list[str]:

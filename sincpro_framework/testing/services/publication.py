@@ -32,7 +32,7 @@ from sincpro_framework.exceptions import ClientError
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
 from sincpro_framework.testing.domain import exceptions
 from sincpro_framework.testing.domain.json_values import json_values
-from sincpro_framework.testing.services.carried import carried_as_json, written_as_json
+from sincpro_framework.testing.infrastructure.carried import carried_as_json, written_as_json
 from sincpro_framework.use_bus import UseFramework
 
 type Arguments = Mapping[str, tuple[Any, Any]]

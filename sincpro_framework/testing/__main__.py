@@ -22,8 +22,8 @@ import sys
 from collections.abc import Mapping, Sequence
 from importlib.resources import files
 
-from sincpro_framework.testing.adapters.service_process import ServiceProcess
-from sincpro_framework.testing.entrypoint.system import TestSystem
+from sincpro_framework.testing.adapters.service_process import ServiceProcess, end_group
+from sincpro_framework.testing.entrypoint.system import OF_A_SYSTEM, TestSystem
 
 
 def _run(processes: Mapping[str, ServiceProcess], told: Sequence[str]) -> int:
@@ -32,8 +32,18 @@ def _run(processes: Mapping[str, ServiceProcess], told: Sequence[str]) -> int:
     and its database by `SINCPRO_TEST_DATABASE__<NAME>`."""
     # A pipeline cancels a run with it: the services, in sessions of their own, would outlive it.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+    # The system is the one started here: a service named by the caller would be emptied too.
+    kept = {
+        name: value for name, value in os.environ.items() if not name.startswith(OF_A_SYSTEM)
+    }
     with TestSystem.start(processes) as system:
-        return subprocess.run(told, env={**os.environ, **system.declared}).returncode
+        command = subprocess.Popen(
+            told, env={**kept, **system.declared}, start_new_session=True
+        )
+        try:
+            return command.wait()
+        finally:
+            end_group(command)
 
 
 def main(argv: list[str] | None = None) -> int:

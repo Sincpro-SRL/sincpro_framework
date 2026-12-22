@@ -59,8 +59,16 @@ def _emptied_between_tests(files: "ObjectStorage | ObjectStore") -> "ObjectStore
 
 
 def _empty_files(store: "ObjectStore") -> None:
+    """Every object gone — on disk with its folders, which would keep an object from being called
+    as one of them."""
+    from sincpro_framework.data_layer.object_storage import LocalObjectStore
+
     for key in list(store.keys("")):
         store.delete(key)
+    if isinstance(store, LocalObjectStore):
+        for folder in sorted(store.root.rglob("*/"), reverse=True):
+            if folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
 
 
 class CleanState:

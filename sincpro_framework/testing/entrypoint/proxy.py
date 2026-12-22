@@ -192,12 +192,18 @@ class TestingProxy:
 
             async def startup(self, sockets: Any = None) -> None:
                 await super().startup(sockets)
-                if not self.should_exit:
+                if self.should_exit:
+                    return
+                try:
                     proxy.start()
+                except BaseException:
+                    await self.shutdown(sockets)
+                    raise
 
         host = self.host or listening_host(declared_test_target())
         if port is None:
             port = declared_port(APPLICATION_PORT_VARIABLE, 8000)
+        self.environment.prepare()  # what the application does as it starts finds its tables
         try:
             BothDoors(
                 uvicorn.Config(application, host=host, port=port, log_level="warning")

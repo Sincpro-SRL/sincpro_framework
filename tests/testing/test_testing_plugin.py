@@ -69,6 +69,12 @@ def test_what_one_action_did_is_read_apart(testing):
     with pytest.raises(AssertionError, match="something changed:(?s:.*)members: .*Eva"):
         with testing.nothing_changes():
             members(CommandRegisterMember(name="Eva"))
+    with pytest.raises(AssertionError, match="something changed"):
+        with testing.nothing_changes():
+            members(CommandRegisterMember(name="Iris"))
+            raise TimeoutError("after it wrote")
+    with pytest.raises(TimeoutError), testing.nothing_changes():
+        raise TimeoutError("before it wrote")
     with pytest.raises(ProgrammingError, match="no database .* 'member': they have members"):
         testing.rows("member")
 

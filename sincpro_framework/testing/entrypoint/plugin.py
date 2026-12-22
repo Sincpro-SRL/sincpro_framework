@@ -145,14 +145,16 @@ class TestRun:
                     shop(CommandApproveOrder(order_id=order))
         """
         before = self.environment.contents()
-        yield
-        after = self.environment.contents()
-        changed = [
-            f"{name}: {str(before.get(name))[:500]} -> {str(after.get(name))[:500]}"
-            for name in sorted({*before, *after})
-            if before.get(name) != after.get(name)
-        ]
-        assert not changed, "something changed:\n" + "\n".join(changed)
+        try:
+            yield
+        finally:  # what the block raises is the failure under test: checked all the same
+            after = self.environment.contents()
+            changed = [
+                f"{name}: {str(before.get(name))[:500]} -> {str(after.get(name))[:500]}"
+                for name in sorted({*before, *after})
+                if before.get(name) != after.get(name)
+            ]
+            assert not changed, "something changed:\n" + "\n".join(changed)
 
     def flow_of(self, correlation_id: str) -> FlowRecord:
         """One request's flow — the `x-correlation-id` it carried."""

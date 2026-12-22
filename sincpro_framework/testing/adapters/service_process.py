@@ -33,6 +33,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 from sincpro_framework.testing.domain import exceptions
 from sincpro_framework.testing.infrastructure.configuration import (
@@ -73,7 +74,8 @@ class ServiceProcess:
 
 
 def _free_ports(count: int) -> list[int]:
-    """`count` ports nobody listens on, all different."""
+    """`count` ports nobody listens on, all different: asked for at once, for a port let go is
+    given again."""
     with ExitStack() as held:
         sockets = [held.enter_context(socket.socket()) for _ in range(count)]
         for one in sockets:
@@ -89,24 +91,50 @@ def _listens(port: int) -> bool:
     return True
 
 
+def _signal_group(process: "subprocess.Popen[Any]", sent: signal.Signals) -> None:
+    try:
+        os.killpg(process.pid, sent)
+    except (ProcessLookupError, PermissionError):
+        pass  # none of them is left
+
+
+def end_group(process: "subprocess.Popen[Any]") -> None:
+    """End `process`, started in a session of its own, and every one it started; what does not end
+    in time is killed."""
+    _signal_group(process, signal.SIGTERM)
+    try:
+        process.wait(STOPS_WITHIN)
+    except subprocess.TimeoutExpired:
+        pass
+    _signal_group(process, signal.SIGKILL)
+    process.wait()
+
+
 class RunningProcess:
     """One process of the system, from its start to its end."""
 
-    def __init__(self, name: str, declared: ServiceProcess, folder: Path) -> None:
-        """`folder` is the run's: the log of the process is there. `name` is also part of a
+    def __init__(
+        self, name: str, declared: ServiceProcess, folder: Path, ports: tuple[int, int]
+    ) -> None:
+        """`folder` is the run's: the log of the process is there. `ports` are two free ones, for
+        its application — unless it declares its own — and for its testing proxy. `name` is also part of a
         variable, `SINCPRO_TEST_ADDRESS__<NAME>`: one that would not read back is refused."""
-        if not name.isidentifier() or name != name.lower():
+        if not (name.isascii() and name.isidentifier() and name == name.lower()):
             raise exceptions.ProgrammingError(
                 f"{name!r} names no process: write it in lower case, as shop or shop_worker"
             )
         self.name = name
         self.declared = declared
-        free, self.testing_port = _free_ports(2)
+        free, self.testing_port = ports
         self.port = declared.port or free
         self.address = f"http://{HOST}:{self.port}"
         self.testing_address = f"http://{HOST}:{self.testing_port}"
         self.log_path = folder / f"{name}.log"
-        self.database = declared.database.replace("{folder}", str(folder))
+        self.database = (
+            declared.database.replace("{folder}", str(folder))
+            .replace("{port}", str(self.port))
+            .replace("{testing_port}", str(self.testing_port))
+        )
         self._process: subprocess.Popen[bytes] | None = None
         python = isinstance(declared.command, str)
         self._command = (
@@ -194,34 +222,24 @@ class RunningProcess:
                 )
             time.sleep(0.05)
 
-    def _signal(self, sent: signal.Signals) -> None:
-        """`sent` to the process and to every one it started."""
-        assert self._process is not None
-        try:
-            os.killpg(self._process.pid, sent)
-        except (ProcessLookupError, PermissionError):
-            pass  # none of them is left
-
     def stop(self) -> None:
         """End it and every process it started; one that does not end in time is killed."""
-        if self._process is None:
-            return
-        self._signal(signal.SIGTERM)
-        try:
-            self._process.wait(STOPS_WITHIN)
-        except subprocess.TimeoutExpired:
-            pass
-        self._signal(signal.SIGKILL)
-        self._process.wait()
-        self._process = None
+        if self._process is not None:
+            end_group(self._process)
+            self._process = None
 
 
 class RunningProcesses:
     """Every process of a system: started together, each told where the others answer."""
 
     def __init__(self, declared: Mapping[str, ServiceProcess], folder: Path) -> None:
+        fixed = {process.port for process in declared.values()}
+        free = [
+            port for port in _free_ports(2 * len(declared) + len(fixed)) if port not in fixed
+        ]
         self.processes = {
-            name: RunningProcess(name, process, folder) for name, process in declared.items()
+            name: RunningProcess(name, process, folder, (free.pop(), free.pop()))
+            for name, process in declared.items()
         }
         self._known = {"{folder}": str(folder)}
         for name, process in self.processes.items():

@@ -119,6 +119,9 @@ def _publish_exposure(
             "that is not named in `relations` is not on it.",
             is_json=True,
         )
+        every = f"every_{snake(entity)}"
+        if every in map(snake, exposure.readable):
+            continue  # an entity of that name is read by it
         context.publish(
             "records",
             f"every_{placed('records', snake(entity))}",
