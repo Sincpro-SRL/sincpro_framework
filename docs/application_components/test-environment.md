@@ -480,6 +480,7 @@ a secret of the test.
 | `start_test_run()`, `finish_test_run()` | The same in two calls; `finish_test_run` answers a `TestReport` |
 | `data.populate(dataset)`, `data.clean()` | What the dataset creates; everything empty |
 | `data.verify_unchanged()` | A context manager: `StoredDataChanged` when a row or a file is not as it was before the block |
+| `data.reject_writes(table)` | A context manager: every write of the test to the table raises `OperationalError`, in every process; a table nothing was written to fails the test |
 | `get_dependency(type)` | The dependency of that type, typed |
 | `verify_business_rules()`, `create_report()` | The rules broken, the evidence so far |
 
@@ -493,6 +494,7 @@ a secret of the test.
 | `cache`, `sessions`, `drafts`, `interactions` | `get_values()`, `clear()` |
 | `domain_events` | `get_events(name)`, `count_events(name)` |
 | `apply_monkey_patch(patch)` | Nothing; `remove_monkey_patches()` and `get_monkey_patches()` beside it |
+| `apply_outage(Outage(dependencies, error=…))` | Nothing: every method of a bounded context, or of one dependency, raises until `remove_monkey_patches()`; an outage nothing met fails the test |
 | `get_dependency_calls(method)`, `count_dependency_calls(method)` | The calls the use cases made, with arguments, answer or error |
 | `wait_until_paused(name)`, `resume_call(name)` | The two ends of a `PauseCall` |
 

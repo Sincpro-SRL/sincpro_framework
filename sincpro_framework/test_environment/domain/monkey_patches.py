@@ -168,6 +168,20 @@ class MonkeyPatch[Response]:
 
 
 @dataclass(frozen=True)
+class Outage:
+    """Every method of a bounded context, or of one dependency, raising the same error: the service
+    behind it is down.
+
+        Outage(environment.proxy.dependencies.payments, error=ErrorKind.CONNECTION_ERROR)
+    """
+
+    dependencies: Any
+    """`environment.proxy.dependencies.<bounded_context>`, or one dependency of it."""
+    error: ErrorKind | str
+    message: str = ""
+
+
+@dataclass(frozen=True)
 class MethodReference:
     """Which method of which dependency of which bounded context."""
 
@@ -191,6 +205,8 @@ class PlacedMonkeyPatch:
     must_be_used: bool
     applied_by: str
     applied_at: str
+    outage: str = ""
+    """What went down with it, when it is one of the methods of an `Outage`."""
     problems: list[str] = field(default_factory=list)
 
     @property

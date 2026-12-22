@@ -35,6 +35,7 @@ from sincpro_framework.test_environment.entrypoint.environment import (
     CurrentRun,
     data_unchanged,
     note_the_end,
+    writes_rejected,
 )
 from sincpro_framework.test_environment.entrypoint.proxy import (
     ApplicationExecutions,
@@ -219,6 +220,10 @@ class RemoteTestDataManager:
         """Every row and every file, after the block, as it was before it."""
         return data_unchanged(self._operations)
 
+    def reject_writes(self, table: str) -> AbstractContextManager[None]:
+        """Every write of this test to `table` fails inside the block, in every process."""
+        return writes_rejected(self._operations, self._calls.current.test_run_id, table)
+
 
 def reference_of(method: Callable[..., Any]) -> MethodReference:
     """Which method of the application a method of a generated client is."""
@@ -229,6 +234,25 @@ def reference_of(method: Callable[..., Any]) -> MethodReference:
             "environment.proxy.dependencies"
         )
     return MethodReference(owner._bounded_context, owner._registered_name, method.__name__)
+
+
+def references_of(dependencies: Any) -> list[MethodReference]:
+    """The methods of a generated dependency, or of every one its bounded context has."""
+    found = (
+        [dependencies]
+        if isinstance(dependencies, RemoteDependency)
+        else [
+            one
+            for one in getattr(dependencies, "__dict__", {}).values()
+            if isinstance(one, RemoteDependency)
+        ]
+    )
+    return [
+        reference_of(getattr(one, name))
+        for one in found
+        for name, method in vars(type(one)).items()
+        if inspect.isfunction(method) and not name.startswith("_")
+    ]
 
 
 class RemoteTestEnvironment[Dependencies, Executions: ApplicationExecutions]:
@@ -255,7 +279,12 @@ class RemoteTestEnvironment[Dependencies, Executions: ApplicationExecutions]:
             self.operations, self._current, self.use_cases
         )
         self.proxy: TestProxy[Dependencies, Executions] = TestProxy(
-            self.operations, self._current, self._dependencies(), executions, reference_of
+            self.operations,
+            self._current,
+            self._dependencies(),
+            executions,
+            reference_of,
+            references_of,
         )
 
     def _dependencies(self) -> Dependencies:

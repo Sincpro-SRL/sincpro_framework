@@ -126,6 +126,8 @@ def test_a_payment_the_bank_does_not_answer_stays_pending(environment: TestEnvir
 | Anything, in the test's own process | `replacement=function` |
 | Two things at the same moment | `PauseCall("charging")`, then `proxy.wait_until_paused` and `proxy.resume_call` |
 | Nothing stored by a refusal | `with environment.data.verify_unchanged(), pytest.raises(…):` |
+| Everything written, or nothing | `with environment.data.verify_unchanged(), environment.data.reject_writes("stock"), pytest.raises(OperationalError):` |
+| A service down | `environment.proxy.apply_outage(Outage(environment.proxy.dependencies.payments, error=ErrorKind.TIMEOUT))` |
 | To see the calls | `LogCall()`, or `proxy.get_dependency_calls(gateway.charge_payment)` with no patch |
 
 ## Another process, a browser, a worker

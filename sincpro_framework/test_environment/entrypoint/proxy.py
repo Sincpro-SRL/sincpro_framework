@@ -30,6 +30,7 @@ from sincpro_framework.test_environment.domain.executions import (
 from sincpro_framework.test_environment.domain.monkey_patches import (
     MethodReference,
     MonkeyPatch,
+    Outage,
 )
 from sincpro_framework.test_environment.domain.operations import (
     StoredSection,
@@ -266,6 +267,7 @@ class TestProxy[Dependencies, Executions: ApplicationExecutions]:
         dependencies: Dependencies,
         executions: Executions,
         reference_of: Callable[[Callable[..., Any]], MethodReference],
+        references_of: Callable[[Any], list[MethodReference]],
         apply_replacement: Callable[..., None] | None = None,
     ) -> None:
         """`apply_replacement` patches a method with a function; only the environment of this
@@ -273,6 +275,7 @@ class TestProxy[Dependencies, Executions: ApplicationExecutions]:
         self._operations = operations
         self._current = current
         self._reference_of = reference_of
+        self._references_of = references_of
         self._apply_replacement = apply_replacement
         self.dependencies = dependencies
         self.executions = executions
@@ -311,6 +314,16 @@ class TestProxy[Dependencies, Executions: ApplicationExecutions]:
             monkey_patch.behavior,
             monkey_patch.maximum_calls,
             monkey_patch.must_be_used,
+        )
+
+    def apply_outage(self, outage: Outage) -> None:
+        """A whole bounded context, or one dependency, down for this test alone: each of its methods
+        raises, until `remove_monkey_patches`. A test in which nothing met it fails."""
+        self._operations.apply_outage(
+            self._current.test_run_id,
+            self._references_of(outage.dependencies),
+            str(outage.error),
+            outage.message,
         )
 
     def remove_monkey_patches(self) -> None:

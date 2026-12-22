@@ -137,6 +137,8 @@ A bug starts the same way: first the test that shows it. One known and not fixed
 |---|---|
 | It ran once, or never | `environment.proxy.executions.payments.count_executions(CommandChargePayment)` |
 | Nothing was stored | `with environment.data.verify_unchanged(): …` |
+| Everything is written, or nothing | `with environment.data.reject_writes("stock"): …` inside `verify_unchanged()` |
+| A service is down | `environment.proxy.apply_outage(Outage(environment.proxy.dependencies.payments, error=ErrorKind.TIMEOUT))` |
 | The second call works | `SequentialBehaviors([RaiseError(…), CallOriginal()])` |
 | Two people at the same moment | `PauseCall("charging")`, `proxy.wait_until_paused`, `proxy.resume_call` |
 | Something that ends later | `executions.notifications.wait_until_completed(CommandNotifyMember)` — never `sleep` |

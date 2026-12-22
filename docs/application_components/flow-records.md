@@ -17,12 +17,11 @@ environment, an AI agent, and a test that drives a system of several services fr
 | `testing.flow` | `environment.proxy.executions.<bounded_context>` |
 | `testing.simulate(…, Simulation(…))` | `environment.proxy.apply_monkey_patch(MonkeyPatch(…))` |
 | `testing.nothing_changes()` | `environment.data.verify_unchanged()` |
+| `testing.refusing_writes(table)` | `environment.data.reject_writes(table)` |
 | `invariants=` | `business_rules=` |
 | `TestExposure`, `watch` | Nothing: every dependency is there, `environment.proxy.dependencies` |
 | `TestingProxy`, `system.services[name].call(…)` | `TestEnvironmentServer`, `system.open_environment(name, <its client>)` |
 | `python -m sincpro_framework.testing run`, `guide` | `python -m sincpro_framework.test_environment run`, `guide` |
-
-`testing.refusing_writes` has no equivalent there yet.
 
 `python -m sincpro_framework.testing guide` prints every file to write for one service, for several,
 and for a web with its services.
