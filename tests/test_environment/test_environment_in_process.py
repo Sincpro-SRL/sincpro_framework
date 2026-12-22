@@ -466,6 +466,20 @@ def test_what_changed_where_nothing_had_to_is_said(environment):
         assert environment.proxy.dependencies.payment_queries.get_payment_status(payment_id)
 
 
+def test_what_created_the_data_is_told_apart_from_what_the_test_did(environment, application):
+    with environment.test_run():
+        payment_id = pending_payment(environment)
+        charge(application, payment_id)
+        created, charged, notified = environment.proxy.executions.get_executions()
+        summary = environment.create_report().summary()
+
+    assert created.dataset == "PendingPaymentDataset"
+    assert (charged.dataset, notified.dataset) == ("", "")
+    assert list(created.context.values) == list(charged.context.values)
+    assert "PendingPaymentDataset: 1 executions" in summary
+    assert "CommandCreatePayment" not in summary and "CommandChargePayment" in summary
+
+
 def test_an_end_that_fails_does_not_hide_what_the_test_found(environment, monkeypatch):
     with monkeypatch.context() as patched, pytest.raises(AssertionError) as failed:
         with environment.test_run():

@@ -57,6 +57,10 @@ class LogEntry(DataTransferObject):
     fields: dict[str, Any] = Field(default_factory=dict)
 
 
+DATASET_VALUE = "sincpro_test_dataset"
+"""The value of the context that names the dataset an execution creates."""
+
+
 class DependencyCall(DataTransferObject):
     """One call a use case made on one of its dependencies."""
 
@@ -79,6 +83,8 @@ class Execution(DataTransferObject):
     bounded_context: str
     use_case: str
     """The class of its Command."""
+    dataset: str = ""
+    """The dataset that was being created: this is what the test starts from, not what it did."""
     status: ExecutionStatus
     command: Any = None
     response: Any = None

@@ -479,7 +479,7 @@ a secret of the test.
 | `get_dependency_calls(method)`, `count_dependency_calls(method)` | The calls the use cases made, with arguments, answer or error |
 | `wait_until_paused(name)`, `resume_call(name)` | The two ends of a `PauseCall` |
 
-An `Execution` has its `command`, `response`, `error`, `context`, `sql_statements`, `log_entries`,
+An `Execution` has its `dataset` — empty for what the test did, a name for what created its data —, `command`, `response`, `error`, `context`, `sql_statements`, `log_entries`,
 `dependency_calls`, `cache_operations`, `status` and times.
 
 ### `MonkeyPatch`

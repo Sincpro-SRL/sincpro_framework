@@ -90,7 +90,7 @@ def test_the_plugin_runs_each_test_in_the_environment_and_keeps_the_evidence(pyt
     ran = run_pytest(pytester, pytester.path / "one.db", "--test-evidence=evidence")
 
     ran.assert_outcomes(passed=2, failed=1, errors=2)
-    ran.stdout.fnmatch_lines(["*payments.CommandCreatePayment completed by nobody*"])
+    ran.stdout.fnmatch_lines(["*PendingPaymentDataset: 1 executions*"])
     ran.stdout.fnmatch_lines(["*never used*"])
     evidence = list((pytester.path / "evidence").glob("*.json"))
     assert len(evidence) == 3

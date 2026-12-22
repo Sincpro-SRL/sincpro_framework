@@ -403,11 +403,15 @@ class TestProxy {
   }
 }
 
-/** A report in a few lines, for the output of a failed test. */
-export const summarizeReport = (report) =>
-  [
+/** A report in a few lines: what the test did one by one, what created its data as a number for each dataset. */
+export const summarizeReport = (report) => {
+  const created = new Map();
+  for (const { dataset } of report.executions) if (dataset) created.set(dataset, (created.get(dataset) ?? 0) + 1);
+  const done = report.executions.filter((one) => !one.dataset || one.error);
+  return [
     `test run ${report.test_run.test_run_id}`,
-    ...report.executions.flatMap((one) => [
+    ...[...created].map(([dataset, count]) => `  ${dataset}: ${count} executions`),
+    ...done.flatMap((one) => [
       `  ${one.bounded_context}.${one.use_case} ${one.status} by ${one.context.user_id ?? "nobody"}` +
         (one.error ? ` — ${one.error.type}: ${one.error.message}` : ""),
       ...one.dependency_calls.map(
@@ -419,6 +423,7 @@ export const summarizeReport = (report) =>
     ...report.problems.map((problem) => `  problem: ${problem}`),
     ...report.business_rule_violations.map((one) => `  business rule broken: ${one.rule}: ${JSON.stringify(one.detail)}`),
   ].join("\n");
+};
 
 class RemoteTestEnvironment {
   constructor(address, alias, token, createDependencies, useCases, contractVersion) {
