@@ -18,12 +18,16 @@ query only Postgres refuses. Two ways to leave nothing behind, both the project'
 The tables of the migrations' bookkeeping (`alembic_version…`) are never emptied.
 """
 
-from collections.abc import Sequence
+import re
+from collections.abc import Generator, Sequence
+from contextlib import ExitStack, contextmanager
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import MetaData, event, text
+from sqlalchemy import MetaData, Table, event, select, text
+from sqlalchemy.exc import OperationalError
 
+from sincpro_framework.testing.domain import exceptions
 from sincpro_framework.testing.infrastructure.configuration import declared_test_target
 
 if TYPE_CHECKING:
@@ -105,10 +109,8 @@ class TestDatabase:
             ]
         return self._tables
 
-    def empty(self) -> None:
-        """Every row of every table gone — on Postgres in one `TRUNCATE`, elsewhere children
-        first. Refused without `SINCPRO_TEST_TARGET`."""
-        declared_test_target()
+    def empty_tables(self) -> None:
+        """What `empty` does, for who already asked where it runs."""
         tables = self._tables_now()
         if not tables:
             return
@@ -120,6 +122,73 @@ class TestDatabase:
                 return
             for name in tables:
                 connection.execute(text(f"DELETE FROM {preparer.quote(name)}"))
+
+    def empty(self) -> None:
+        """Every row of every table gone — on Postgres in one `TRUNCATE`, elsewhere children
+        first. Refused without `SINCPRO_TEST_TARGET`."""
+        declared_test_target()
+        self.empty_tables()
+
+    def has(self, table: str) -> bool:
+        """Whether `table` is one of its tables."""
+        return table in self._tables_now()
+
+    def rows(self, table: str) -> list[dict[str, Any]]:
+        """Every row of `table`, by its primary key — read in the test's own transaction when the
+        isolation is `ROLLBACK`."""
+        read = Table(
+            table, MetaData(), autoload_with=self._connection or self.database.engine
+        )
+        reading = select(read).order_by(*read.primary_key.columns)
+        with ExitStack() as opened:
+            connection = self._connection or opened.enter_context(
+                self.database.engine.connect()
+            )
+            return [dict(row) for row in connection.execute(reading).mappings()]
+
+    def contents(self) -> dict[str, list[dict[str, Any]]]:
+        """Every row of every table but the migrations' bookkeeping, by table."""
+        return {table: self.rows(table) for table in self._tables_now()}
+
+    @contextmanager
+    def refusing_writes(
+        self, table: str, failure: BaseException | None = None
+    ) -> Generator[None, None, None]:
+        """Every write to `table` fails inside the block, after what the use case wrote before
+        it — how a test proves that a use case writes everything or nothing. `failure` is what is
+        raised; none, and it is the `OperationalError` a database that went away gives.
+
+            with orders.refusing_writes("stock"), pytest.raises(OperationalError):
+                shop(CommandApproveOrder(order_id=order))
+            assert order_status(order) == "waiting"
+        """
+        writing = re.compile(
+            rf"\s*(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+([\w\"`]+\.)?[\"`]?{re.escape(table)}\b",
+            re.IGNORECASE,
+        )
+
+        def refused(
+            _connection: Any,
+            _cursor: Any,
+            statement: str,
+            parameters: Any,
+            _context: Any,
+            _many: bool,
+        ) -> None:
+            if writing.match(statement):
+                raise failure or OperationalError(
+                    statement, parameters, ConnectionError(f"writes to {table} are refused")
+                )
+
+        if table not in self._tables_now():
+            raise exceptions.ProgrammingError(
+                f"{table} is no table of this database: {', '.join(sorted(self._tables_now()))}"
+            )
+        event.listen(self.database.engine, "before_cursor_execute", refused)
+        try:
+            yield
+        finally:
+            event.remove(self.database.engine, "before_cursor_execute", refused)
 
     def begin_test(self) -> None:
         """What a test starts from: with `ROLLBACK`, every session bound to one connection

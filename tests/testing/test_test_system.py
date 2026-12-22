@@ -8,9 +8,7 @@ import re
 import socket
 import subprocess
 import sys
-import time
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -36,6 +34,7 @@ from sincpro_framework.data_layer.orm import Database
 from sincpro_framework.testing import (
     BrokerListener,
     FlowCall,
+    ServiceProcess,
     TestDatabase,
     TestEnvironment,
     TestStore,
@@ -51,15 +50,6 @@ from .services import CommandOpenAccount, account_table, member_table, members_m
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _free_ports(count: int) -> list[int]:
-    """As many ports nobody uses, each a different one: all bound at once before any is let go."""
-    probes = [socket.create_server(("127.0.0.1", 0)) for _ in range(count)]
-    ports = [probe.getsockname()[1] for probe in probes]
-    for probe in probes:
-        probe.close()
-    return ports
-
-
 def _redis_server() -> str | None:
     """The Redis or Valkey at `SINCPRO_TEST_REDIS`, when one answers there."""
     url = os.environ.get("SINCPRO_TEST_REDIS", "redis://localhost:6379/15")
@@ -73,74 +63,51 @@ def _redis_server() -> str | None:
     return url
 
 
-@contextmanager
-def _serving(service: str, environment: dict[str, str]) -> Iterator[tuple[str, str]]:
-    """`service` of `tests.testing.testing_entrypoints` in a process of its own; its base URL and
-    its testing proxy's."""
-    port, testing_port = _free_ports(2)
-    process = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "tests.testing.testing_entrypoints",
-            service,
-            str(port),
-            str(testing_port),
-        ],
-        cwd=ROOT,
-        env={**os.environ, **environment},
-    )
-    url, testing_url = f"http://127.0.0.1:{port}", f"http://127.0.0.1:{testing_port}"
-    try:
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                httpx.get(f"{url}/healthz", timeout=1).raise_for_status()
-                break
-            except httpx.HTTPError:
-                if process.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError(f"{service} did not start") from None
-                time.sleep(0.1)
-        yield url, testing_url
-    finally:
-        process.terminate()
-        process.wait(10)
+@pytest.fixture(scope="module")
+def system_started() -> Iterator[TestSystem]:
+    """billing and members, each in its own process on its own SQLite file, once for the module —
+    every test resets them. billing publishes on the Redis at `SINCPRO_TEST_REDIS` when one
+    answers there."""
+    broker = _redis_server()
+    entrypoints = "tests.testing.testing_entrypoints"
+    with TestSystem.start(
+        {
+            "billing": ServiceProcess(
+                entrypoints,
+                {
+                    "TESTED_SERVICE": "billing",
+                    "BILLING_DATABASE": "{database}",
+                    **({"SINCPRO_TEST_BROKER": broker} if broker else {}),
+                },
+                database="sqlite:///{folder}/billing.sqlite3",
+                folder=ROOT,
+            ),
+            "members": ServiceProcess(
+                entrypoints,
+                {
+                    "TESTED_SERVICE": "members",
+                    "MEMBERS_DATABASE": "{database}",
+                    "BILLING_ADDRESS": "{billing}",
+                },
+                database="sqlite:///{folder}/members.sqlite3",
+                folder=ROOT,
+            ),
+        }
+    ) as system:
+        yield system
 
 
 @pytest.fixture(scope="module")
-def two_services(tmp_path_factory) -> Iterator[dict[str, str]]:
-    """billing and members running, each in its own process on its own SQLite file, once for
-    the module — every test resets them; the environment a test process reaches them with.
-    billing publishes on the Redis at `SINCPRO_TEST_REDIS` when one answers there."""
-    folder = tmp_path_factory.mktemp("two_services")
-    billing_database = f"sqlite:///{folder / 'billing.sqlite3'}"
-    members_database = f"sqlite:///{folder / 'members.sqlite3'}"
-    billing_environment = {"SINCPRO_TEST_TARGET": "ci", "BILLING_DATABASE": billing_database}
-    broker = _redis_server()
-    if broker:
-        billing_environment["SINCPRO_TEST_BROKER"] = broker
-    with ExitStack() as running:
-        billing_url, billing_testing_url = running.enter_context(
-            _serving("billing", billing_environment)
-        )
-        members_url, members_testing_url = running.enter_context(
-            _serving(
-                "members",
-                {
-                    "SINCPRO_TEST_TARGET": "ci",
-                    "MEMBERS_DATABASE": members_database,
-                    "BILLING_ADDRESS": billing_url,
-                },
-            )
-        )
-        yield {
-            "SINCPRO_TEST_TARGET": "ci",
-            "SINCPRO_TEST_SERVICE__MEMBERS": members_testing_url,
-            "SINCPRO_TEST_SERVICE__BILLING": billing_testing_url,
-            "SINCPRO_TEST_DATABASE__MEMBERS": members_database,
-            "SINCPRO_TEST_DATABASE__BILLING": billing_database,
-            "MEMBERS_URL": members_url,
-        }
+def two_services(system_started: TestSystem) -> dict[str, str]:
+    """The environment a test process reaches them with, when it did not start them."""
+    return {
+        "SINCPRO_TEST_TARGET": "ci",
+        "SINCPRO_TEST_SERVICE__MEMBERS": system_started.services["members"].base_url,
+        "SINCPRO_TEST_SERVICE__BILLING": system_started.services["billing"].base_url,
+        "SINCPRO_TEST_DATABASE__MEMBERS": str(system_started.databases["members"].engine.url),
+        "SINCPRO_TEST_DATABASE__BILLING": str(system_started.databases["billing"].engine.url),
+        "MEMBERS_URL": system_started.addresses["members"],
+    }
 
 
 @pytest.fixture(scope="module")
@@ -402,3 +369,141 @@ def test_a_test_waits_for_the_event_a_service_published_under_its_flow(two_servi
         assert system.listeners["events"].heard() == []
     finally:
         queue.stop()
+
+
+# ---------------------------------------------------------------------------------------------
+# Started by the test run, used with nothing generated
+# ---------------------------------------------------------------------------------------------
+
+
+def test_a_service_is_seeded_simulated_and_read_by_name(system_started, two_services):
+    system, billing = system_started, system_started.services["billing"]
+    system.reset()
+
+    account = billing.call("seeds.an_account", member_name="Juan")["account_id"]
+    billing.call("simulate.notifier_welcome", failure="MailServerDown", message="queue full")
+    with pytest.raises(httpx.HTTPStatusError):
+        registering(two_services, "refused")
+
+    assert billing.call("records.account", id=account)["member_name"] == "Juan"
+    every = billing.call("records.every_account")
+    assert {one["member_name"] for one in every} == {"Juan", "Ana"}
+    assert system.flow("refused").writes == ["billing.CommandOpenAccount"]
+    (opened,) = billing.call("stored_events", correlation_id="refused")
+    assert (opened["name"], opened["payload"]["member_name"]) == (
+        "billing.account.v1.opened",
+        "Ana",
+    )
+    assert [row["member_name"] for row in system.rows("billing", "account")] == [
+        "Juan",
+        "Ana",
+    ]
+    assert system.rows("members", "member") == []
+    assert str(system.flow("refused")).splitlines()[1:] == [
+        "  billing.CommandOpenAccount: failed — MailServerDown: queue full",
+        '    > notifier.welcome({"member_name": "Ana"}) simulated: MailServerDown: queue full',
+    ]
+    with pytest.raises(exceptions.ProgrammingError, match="seeds.an_account"):
+        billing.call("seeds.an_acount")
+
+
+def test_a_system_is_reset_where_the_target_was_declared_to_it(two_services, monkeypatch):
+    monkeypatch.delenv("SINCPRO_TEST_TARGET")
+
+    with TestSystem.from_environment(two_services) as system:
+        system.reset()
+        assert system.rows("members", "member") == []
+
+
+def test_a_test_calls_the_application_and_reads_what_that_caused(system_started):
+    system = system_started
+    system.reset()
+
+    system.http("members").post("/members/members", json={"name": "Ana"}).raise_for_status()
+
+    assert system.flow().outline == [
+        "members.CommandRegisterMember",
+        "  billing.CommandOpenAccount",
+    ]
+    assert [one.name for one in system.stored_events()] == ["billing.account.v1.opened"]
+    system.reset()
+    assert (system.flow().steps, system.stored_events()) == ([], [])
+    with pytest.raises(exceptions.ProgrammingError, match="it knows billing, members"):
+        system.http("member")
+    with pytest.raises(
+        exceptions.ProgrammingError, match="has no table 'members': it has member"
+    ):
+        system.rows("members", "members")
+
+
+def test_a_rule_that_holds_across_services_names_what_breaks_it(two_services):
+    """An account is opened by billing for a member who, in members, is not there."""
+
+    def every_account_has_its_member(system: TestSystem) -> set[str]:
+        members = {row["account_id"] for row in system.rows("members", "member")}
+        return {row["id"] for row in system.rows("billing", "account")} - members
+
+    with TestSystem.from_environment(two_services, [every_account_has_its_member]) as system:
+        system.reset()
+        system.seed("members.a_member")
+        assert system.broken_invariants() == {}
+
+        alone = system.seed("billing.an_account")["account_id"]
+
+        assert system.broken_invariants() == {
+            "system": {"every_account_has_its_member": {alone}}
+        }
+
+
+PLUGIN_TESTS = """
+import pytest
+
+from sincpro_framework.testing import TestSystem
+
+pytest_plugins = ("sincpro_framework.testing.plugin",)
+{fixture}
+
+
+def test_one(system):
+    system.services["billing"].call("seeds.an_account")
+    assert len(system.rows("billing", "account")) == 1
+
+
+def test_another_starts_from_zero(system):
+    assert system.rows("billing", "account") == []
+    assert system.created == {{}}
+
+
+@pytest.mark.seed("members.a_member")
+def test_a_marked_seed_ran_before_the_test(system):
+    assert [row["id"] for row in system.rows("members", "member")] == [system.created["member"]]
+
+
+@pytest.mark.seed("a_member")
+def test_a_seed_of_no_service(system):
+    pass
+"""
+
+
+def test_the_plugin_resets_the_system_before_each_test(
+    pytester: pytest.Pytester, two_services, monkeypatch
+):
+    for name, value in two_services.items():
+        monkeypatch.setenv(name, value)
+    fixture = """
+@pytest.fixture(scope="session")
+def test_system():
+    with TestSystem.from_environment() as system:
+        yield system
+"""
+    pytester.makeconftest(PLUGIN_TESTS.split("def test_one")[0].format(fixture=fixture))
+    pytester.makepyfile(
+        "import pytest\n\n\ndef test_one" + PLUGIN_TESTS.split("def test_one")[1].format()
+    )
+
+    result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "-q")
+
+    result.assert_outcomes(passed=3, errors=1)
+    result.stdout.fnmatch_lines(
+        ["*'a_member' names no seed of a system: write <service>.<seed>*"]
+    )

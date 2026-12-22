@@ -9,7 +9,8 @@ from sincpro_framework.testing.entrypoint.plugin import (
     TestRun,
     _prepared_test_environment,
     pytest_configure,
+    system,
     testing,
 )
 
-__all__ = ["TestRun", "_prepared_test_environment", "pytest_configure", "testing"]
+__all__ = ["TestRun", "_prepared_test_environment", "pytest_configure", "system", "testing"]

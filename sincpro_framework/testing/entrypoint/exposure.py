@@ -91,7 +91,8 @@ class TestExposure:
             )
 
     def records(self, entities: Sequence[type], repository: str = "repository") -> None:
-        """Make these entities readable by id through the bus's dependency `repository`."""
+        """Make these entities readable, one by its id or all of them, through the bus's
+        dependency `repository`."""
         for entity in entities:
             self.readable[entity.__name__] = (entity, repository)
 
@@ -176,6 +177,12 @@ class TestExposure:
             return []
         names = [one.name for one in dataclasses.fields(kind)]
         return [name for name in names if relation_attribute(kind, name) is not None]
+
+    def every(self, entity: str) -> list[Any]:
+        """Every record of `entity` as the bus's repository reads it — in its own order,
+        without its relations."""
+        kind, name = self.readable[entity]
+        return list(getattr(self.bus.deps, name).fetch_all(kind))
 
     def record(self, entity: str, identity: str, relations: Sequence[str] = ()) -> Any:
         """One record of `entity` as the bus's repository reads it — `None` when there is none —,

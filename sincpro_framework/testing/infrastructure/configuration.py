@@ -32,6 +32,11 @@ INSTANCE_HEADER = "x-sincpro-test-instance"
 """The header the proxy says which process answered in."""
 CONTRACT_PATH = "/client-contract.json"
 """Where the proxy serves the contract its clients are generated from."""
+APPLICATION_PORT_VARIABLE = "SINCPRO_TEST_APPLICATION_PORT"
+"""The port a process started by a test run serves its application on."""
+PROXY_PORT_VARIABLE = "SINCPRO_TEST_PROXY_PORT"
+"""The port it serves its testing proxy on."""
+DEFAULT_PROXY_PORT = 9900
 TARGETS_OTHERS_REACH = frozenset({TestTarget.QA, TestTarget.STAGING})
 """Where people and machines beside the one running the tests reach the server."""
 
@@ -74,6 +79,11 @@ def declared_test_token(environment: Mapping[str, str] = os.environ) -> str:
 def declared_test_run(environment: Mapping[str, str] = os.environ) -> str:
     """The run `environment` declares in `SINCPRO_TEST_RUN` — empty when it declares none."""
     return environment.get(TEST_RUN_VARIABLE, "").strip()
+
+
+def declared_port(variable: str, otherwise: int) -> int:
+    """The port `variable` declares, or `otherwise`."""
+    return int(os.environ.get(variable) or otherwise)
 
 
 def listening_host(target: TestTarget) -> str:

@@ -3,6 +3,10 @@
     flow.use_cases          ["payments.CommandPayMonthlyDues", "colegiados.CommandUpdateCoverage"]
     flow.denied             the steps access refused — permission or authentication
     flow.failed             every step that did not answer
+    flow.outline            ["shop.CommandPayOrder", "  billing.CommandIssueInvoice"]: who called whom
+    flow.writes             ["billing.CommandIssueInvoice"]: those that wrote
+    flow.only(CommandPay)   its one step: .actor, .command, .response, .calls, .statements
+    print(flow)             the whole flow as a tree, to see what there is to assert
     flow.steps[0].cache     [("rates", "hit")]
     flow.as_json()          the whole flow as JSON values — for a UI test, an AI agent, a file
     flow.for_snapshot()     the same, with what changes on every run masked — for regression
@@ -12,6 +16,8 @@ correlation a test started. A step is one execution of a use case: its context, 
 its answer or its failure, and what the cache and the idempotency did while it ran.
 """
 
+import json
+import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -20,6 +26,7 @@ from typing import Any
 
 from sincpro_framework.testing.domain.masking import masked
 
+WRITING = re.compile(r"\s*(INSERT|UPDATE|DELETE|MERGE)\b", re.IGNORECASE)
 _UNITS_OF_TIME = frozenset({"ns", "us", "ms", "s", "min", "h"})
 _CHANGES_EVERY_RUN = frozenset(
     {"execution_id", "causation_id", "correlation_id", "started_at", "milliseconds", "logs"}
@@ -34,10 +41,11 @@ class StepOutcome(StrEnum):
     COMPLETED = "completed"
     """It answered."""
     FAILED = "failed"
-    """It raised, and the failure was announced from it."""
+    """It raised, and the failure was announced from it — as when a call to another service
+    failed: each service announces its own."""
     INTERRUPTED = "interrupted"
-    """It did not answer: a use case it called failed and the failure went through it, or it is
-    still running."""
+    """It did not answer: a use case it called failed and the failure went through it, in
+    the same process, or it is still running."""
 
 
 ACCESS_REFUSALS = frozenset({"permission_denied", "unauthenticated"})
@@ -87,6 +95,14 @@ class FlowCall:
     """The type and message of the error it raised — empty when it answered."""
     simulated: bool = field(default=False, compare=False)
     """Whether a `Simulation` stood for the dependency in this call."""
+
+    def __str__(self) -> str:
+        """`notifier.welcome({"member_name": "Ana"}) simulated: MailServerDown: queue full`"""
+        given = json.dumps(self.arguments, ensure_ascii=False, default=str)
+        ended = f": {self.failure}" if self.failure else ""
+        return (
+            f"{self.dependency}.{self.method}({given}){' simulated' * self.simulated}{ended}"
+        )
 
 
 @dataclass
@@ -139,6 +155,11 @@ class FlowStep:
     def denied(self) -> bool:
         """Whether access refused it."""
         return self.failure_kind in ACCESS_REFUSALS
+
+    @property
+    def actor(self) -> str:
+        """Who acted, as access resolved them — empty when nobody was identified."""
+        return str(self.context.get("user_id") or "")
 
     @property
     def milliseconds(self) -> float | None:
@@ -225,6 +246,16 @@ class FlowRecord:
         return [step for step in self.steps if step.outcome is not StepOutcome.COMPLETED]
 
     @property
+    def writes(self) -> list[str]:
+        """The use cases that wrote on a watched database, in order — what an action changed,
+        without the reads around it."""
+        return [
+            step.use_case
+            for step in self.steps
+            if any(WRITING.match(one.sql) and not one.failure for one in step.statements)
+        ]
+
+    @property
     def correlation_ids(self) -> list[str]:
         """Each correlation of the flow, in the order it started."""
         return list(dict.fromkeys(step.correlation_id for step in self.steps))
@@ -237,6 +268,50 @@ class FlowRecord:
             for step in self.steps
             if name in (step.use_case, step.use_case.rsplit(".", 1)[-1])
         ]
+
+    def only(self, use_case: type | str) -> FlowStep:
+        """The one step of `use_case`; refused, with the whole flow, when there is none or there
+        are several."""
+        found = self.of(use_case)
+        if len(found) != 1:
+            name = use_case if isinstance(use_case, str) else use_case.__name__
+            raise AssertionError(f"{name} ran {len(found)} times, not once, in:\n{self}")
+        return found[0]
+
+    def _depths(self) -> list[int]:
+        """How deep each step is: under the one that called it, `0` when none of the flow did."""
+        depth_of: dict[str, int] = {}
+        for step in self.steps:
+            depth_of[step.execution_id] = depth_of.get(step.causation_id or "", -1) + 1
+        return [depth_of[step.execution_id] for step in self.steps]
+
+    @property
+    def outline(self) -> list[str]:
+        """Which use case called which, in order: each two spaces under its caller — what a test
+        compares to say who caused what, across services too.
+
+            ["shop.CommandPayOrder", "  billing.CommandIssueInvoice"]
+        """
+        return [
+            f"{'  ' * depth}{step.use_case}"
+            for step, depth in zip(self.steps, self._depths(), strict=True)
+        ]
+
+    def __str__(self) -> str:
+        """The flow as a person reads it: each use case under the one that called it, with who
+        acted and how it ended, and below it the calls it made.
+
+        members.CommandRegisterMember by ana: completed
+          billing.CommandOpenAccount by ana: failed — MailServerDown: queue full
+            > notifier.welcome({"member_name": "Ana"}) simulated: MailServerDown: queue full
+        """
+        lines: list[str] = []
+        for step, depth in zip(self.steps, self._depths(), strict=True):
+            by = f" by {step.actor}" if step.actor else ""
+            failure = f" — {step.failure}" if step.failure else ""
+            lines.append(f"{'  ' * depth}{step.use_case}{by}: {step.outcome}{failure}")
+            lines.extend(f"{'  ' * (depth + 1)}> {call}" for call in step.calls)
+        return "\n".join(lines) or "(no use case ran)"
 
     def as_json(self) -> dict[str, Any]:
         """The flow as JSON values: its correlations and its steps."""

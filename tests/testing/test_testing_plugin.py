@@ -24,6 +24,9 @@ def test_environment():
 
 TESTS = """
 import pytest
+from sqlalchemy.exc import OperationalError
+
+from sincpro_framework.exceptions import ProgrammingError
 
 from tests.testing.members import (
     CommandRegisterMember,
@@ -53,6 +56,23 @@ def test_what_a_seed_answers_as_a_dto_is_created_field_by_field(testing):
     assert testing.created["id"] == juan.id != ana
 
 
+@pytest.mark.seed("a_member")
+def test_what_one_action_did_is_read_apart(testing):
+    with pytest.raises(OperationalError), testing.recording() as registering:
+        with testing.nothing_changes(), testing.refusing_writes("members"):
+            members(CommandRegisterMember(name="Eva"))
+    assert registering.outline == ["members.CommandRegisterMember"]
+    assert registering.only(CommandRegisterMember).outcome == "failed"
+    assert len(testing.flow.steps) == 2
+
+    assert [row["name"] for row in testing.rows("members")] == ["Ana"]
+    with pytest.raises(AssertionError, match="something changed:(?s:.*)members: .*Eva"):
+        with testing.nothing_changes():
+            members(CommandRegisterMember(name="Eva"))
+    with pytest.raises(ProgrammingError, match="no database .* 'member': they have members"):
+        testing.rows("member")
+
+
 @pytest.mark.seed("a_member_who_owes_negative_dues")
 def test_one_that_breaks_an_invariant(testing):
     pass
@@ -74,7 +94,7 @@ def test_the_plugin_seeds_records_isolates_and_checks_the_invariants(
     result = pytester.runpytest_subprocess("-p", "no:cacheprovider", "-q")
 
     # the body of the one that breaks it passed; the check after it is its error
-    result.assert_outcomes(passed=5, errors=1)
+    result.assert_outcomes(passed=6, errors=1)
     result.stdout.fnmatch_lines(
         ["*invariants broken by this test: {'nobody_owes_negative_dues':*Luis*"]
     )

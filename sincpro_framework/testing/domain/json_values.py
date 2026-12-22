@@ -41,7 +41,11 @@ def json_values(value: Any, inside: tuple[int, ...] = ()) -> Any:
         if isinstance(value, EntityCollection):
             return {"items": [json_values(one, within) for one in value]}
         if hasattr(value, "model_dump"):
-            return json_values(value.model_dump(mode="json"), within)
+            try:
+                return json_values(value.model_dump(mode="json"), within)
+            except ValueError:  # bytes no text holds, somewhere in it: field by field
+                fields_of = type(value).model_fields
+                return {one: json_values(getattr(value, one), within) for one in fields_of}
         if dataclasses.is_dataclass(value) and not isinstance(value, type):
             state = getattr(value, "_sa_instance_state", None)
             unloaded = state.unloaded if state is not None else ()

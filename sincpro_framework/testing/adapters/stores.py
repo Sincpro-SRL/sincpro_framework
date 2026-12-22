@@ -117,15 +117,19 @@ class TestStore:
             return self._over_key_values(self.store, held)
         return held
 
-    def empty(self) -> None:
-        """Everything the store holds deleted — on Redis every key under its own prefix, every
-        key of that database when it has none. Refused without `SINCPRO_TEST_TARGET`."""
-        declared_test_target()
+    def empty_keys(self) -> None:
+        """What `empty` does, for who already asked where it runs."""
         _empty_key_values(self._key_values())
         if isinstance(self.store, InMemoryContexts):
             for key in self._in_memory(self.store):
                 self.store.delete(key)
                 self.store.delete_entry(key)
+
+    def empty(self) -> None:
+        """Everything the store holds deleted — on Redis every key under its own prefix, every
+        key of that database when it has none. Refused without `SINCPRO_TEST_TARGET`."""
+        declared_test_target()
+        self.empty_keys()
 
 
 def _and_its_subclasses(kind: type) -> set[type]:

@@ -3,6 +3,9 @@ that records what was published, an identity to act as, the contracts an adapter
 by, and checks that verify the import graph, the layers and — for a team that wants it — each
 context's settings.
 
+To test whole flows — on the real database, across several services, through a browser — start with
+`python -m sincpro_framework.testing guide` instead: this package is for one unit at a time.
+
     with override_dependencies(sales, partner_lookup=FakePartnerLookup()):    # a double
         sales(CommandCreateContact(name="Ana"))
 

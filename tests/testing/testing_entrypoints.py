@@ -2,13 +2,11 @@
 port of its own, the testing proxy with what the service lets its tests touch. Told where they run by
 the environment: `SINCPRO_TEST_TARGET`, the database URL, the other service's address.
 
-    python -m tests.testing.testing_entrypoints members <port> <testing port>
-                                                    MEMBERS_DATABASE, BILLING_ADDRESS
-    python -m tests.testing.testing_entrypoints billing <port> <testing port>
-                                                    BILLING_DATABASE, [SINCPRO_TEST_BROKER]
+    python -m tests.testing.testing_entrypoints    TESTED_SERVICE=members, MEMBERS_DATABASE, BILLING_ADDRESS
+    python -m tests.testing.testing_entrypoints    TESTED_SERVICE=billing, BILLING_DATABASE, [SINCPRO_TEST_BROKER]
 """
 
-import sys
+import os
 from typing import Any
 
 from sincpro_framework import DataTransferObject
@@ -42,7 +40,7 @@ class AMember(DataTransferObject):
     account: str
 
 
-def billing_testing(port: int) -> tuple[Any, TestingProxy]:
+def billing_testing(port: int | None = None) -> tuple[Any, TestingProxy]:
     """billing's app as production runs it, and its proxy: its notifier watched, its accounts
     readable, a probe of what the notifier sent."""
     app, billing, database = billing_production_app()
@@ -72,7 +70,7 @@ def billing_testing(port: int) -> tuple[Any, TestingProxy]:
     return app, TestingProxy(environment, "billing", port=port)
 
 
-def members_testing(port: int) -> tuple[Any, TestingProxy]:
+def members_testing(port: int | None = None) -> tuple[Any, TestingProxy]:
     """members' app as production runs it, and its proxy: its seeds."""
     app, members, database = members_production_app()
     seeds = Seeds()
@@ -92,11 +90,8 @@ def members_testing(port: int) -> tuple[Any, TestingProxy]:
 
 
 if __name__ == "__main__":
-    import uvicorn
-
-    service, port, testing_port = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-    application, proxy = {"billing": billing_testing, "members": members_testing}[service](
-        testing_port
-    )
-    proxy.start()
-    uvicorn.run(application, host="127.0.0.1", port=port, log_level="warning")
+    testing = {"billing": billing_testing, "members": members_testing}[
+        os.environ["TESTED_SERVICE"]
+    ]
+    application, proxy = testing()
+    proxy.serve(application)

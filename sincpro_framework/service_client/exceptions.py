@@ -20,9 +20,10 @@ class OperationFailed(ExternalServiceError):
     """
 
     def __init__(self, operation: str, problem: Problem) -> None:
+        refused = "".join(f"\n  {one.pointer}: {one.detail}" for one in problem.errors)
         super().__init__(
             f"{operation} answered {problem.status} {problem.reason}: "
-            f"{problem.detail or problem.title}"
+            f"{problem.detail or problem.title}{refused}"
         )
         self.operation = operation
         self.problem = problem
