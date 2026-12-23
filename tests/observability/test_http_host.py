@@ -105,9 +105,10 @@ def test_a_413_is_a_warning_and_a_500_an_error():
     ]
 
 
-def test_a_probe_path_is_written_only_when_it_fails(lines):
-    call(http.http_middleware(answering(200)), "/health")
-    call(http.http_middleware(answering(503)), "/health")
+@pytest.mark.parametrize("path", ["/health", "/healthz", "/readyz"])
+def test_a_probe_path_is_written_only_when_it_fails(lines, path):
+    call(http.http_middleware(answering(200)), path)
+    call(http.http_middleware(answering(503)), path)
 
     assert [one["http_status"] for one in lines] == [503]
 
@@ -169,6 +170,16 @@ def test_a_library_logs_through_the_root_in_the_framework_format(root_logging):
     [handler] = root_logging.handlers
     assert handler.formatter.__class__.__name__ == "ProcessorFormatter"
     assert root_logging.level == logging.INFO
+
+
+def test_a_library_logger_that_was_turned_off_stays_off(root_logging, monkeypatch):
+    access = logging.getLogger("uvicorn.access")
+    monkeypatch.setattr(access, "handlers", [])  # as `uvicorn --no-access-log` leaves it
+    monkeypatch.setattr(access, "propagate", False)
+
+    http.configure_process_logging("INFO")
+
+    assert not access.hasHandlers()
 
 
 def test_with_the_host_logging_the_root_is_left_to_the_host(root_logging, monkeypatch):
@@ -268,3 +279,14 @@ def test_a_probe_path_is_never_traced(lines, otel_setup):
 
 def test_httpx_is_traced_only_when_its_instrumentation_is_installed():
     assert http.instrument_httpx() is False  # not installed here: nothing to trace, no error
+
+
+def test_a_probe_that_breaks_while_answering_is_written(lines):
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        raise RuntimeError("the database went away")
+
+    with pytest.raises(RuntimeError):
+        call(http.http_middleware(app), "/readyz")
+
+    assert [line["http_path"] for line in lines] == ["/readyz"]
