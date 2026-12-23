@@ -15,6 +15,13 @@ class InvalidConfiguration(TestEnvironmentRefusal, ProgrammingError):
     """The configuration of the environment contradicts itself."""
 
 
+class OperationRaised(ClientError):
+    """What a test asked the application to do raised: the error's type and message, told to the test —
+    the one caller there is, who needs them to know what to fix."""
+
+    failure_kind = FailureKind.DOMAIN
+
+
 class ExistingDataIsPreserved(TestEnvironmentRefusal):
     """Emptying was asked of an environment whose data policy preserves what it holds."""
 

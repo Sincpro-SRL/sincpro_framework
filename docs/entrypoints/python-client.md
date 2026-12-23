@@ -43,11 +43,6 @@ A method is the Command's name without its role: `CommandOpenAccount` is `open_a
 `QueryListMembers` is `list_members`. A field whose name Python or the DTO already uses takes an
 underscore (`from` is `from_`) and travels by its own name.
 
-An operation the contract gives a place of its own is a method of that group, and takes its arguments
-by name instead of its Command: `payments.seeds.a_payment_waiting(member_name="Juan")`. The contract of
-a [testing proxy](../application_components/flow-records.md#a-test-in-another-process-testingproxy)
-places every operation.
-
 `BillingClient.contract_version` is the version of the contract the client was written from.
 
 **Only what the caller set is sent.** A field left out takes the default of the service that runs.
@@ -81,11 +76,9 @@ The client drives the service as any other caller, and the test names the flow i
 registered = members.register_member(
     CommandRegisterMember(name="Ana"), {"x-correlation-id": "registering-ana"}
 )
-flow = RemoteTestEnvironment(MEMBERS_TESTING_URL).flow("registering-ana")
-assert flow.denied == []
 ```
 
-See [Flow records](../application_components/flow-records.md) and the client of a
+To read what a request caused in the service, use the client of its
 [test environment](../application_components/test-environment.md#tests-in-another-process-or-language).
 
 ## What it does not do

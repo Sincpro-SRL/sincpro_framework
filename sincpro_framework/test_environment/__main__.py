@@ -84,7 +84,7 @@ def main(arguments: list[str] | None = None) -> int:
     if not module or not name:
         parser.error(f"{named!r} names nothing: write it module:name")
     if given.command == "run":
-        from sincpro_framework.testing.entrypoint.system_command import run_on_system
+        from sincpro_framework.test_environment.entrypoint.system_command import run_on_system
 
         told = given.told[1:] if given.told[:1] == ["--"] else given.told
         if not told:

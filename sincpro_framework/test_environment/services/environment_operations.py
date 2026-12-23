@@ -19,16 +19,20 @@ from sqlalchemy import text
 from sincpro_framework.auth import security
 from sincpro_framework.context import ContextKey, StoreSection, carrying
 from sincpro_framework.test_environment.adapters.introspection import DependencyIntrospection
+from sincpro_framework.test_environment.adapters.stored_events import events_under
+from sincpro_framework.test_environment.adapters.stores import TestStore
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.configuration import (
     TestEnvironmentConfiguration,
 )
+from sincpro_framework.test_environment.domain.databases import IsolatedDatabase, Isolation
 from sincpro_framework.test_environment.domain.datasets import Dataset
 from sincpro_framework.test_environment.domain.executions import (
     DATASET_VALUE,
     DependencyCall,
     Execution,
 )
+from sincpro_framework.test_environment.domain.json_values import json_values
 from sincpro_framework.test_environment.domain.monkey_patches import (
     Behavior,
     MethodReference,
@@ -45,21 +49,17 @@ from sincpro_framework.test_environment.domain.reports import (
     TestReport,
     TestRun,
 )
+from sincpro_framework.test_environment.infrastructure.configuration import (
+    TEST_TARGET_VARIABLE,
+    declared_test_target,
+)
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
 from sincpro_framework.test_environment.services.application_clock import ApplicationClock
+from sincpro_framework.test_environment.services.clean_state import CleanState
 from sincpro_framework.test_environment.services.execution_recording import ExecutionRecording
 from sincpro_framework.test_environment.services.monkey_patching import MonkeyPatching
 from sincpro_framework.test_environment.services.network_isolation import NetworkIsolation
 from sincpro_framework.test_environment.services.write_rejection import WriteRejection
-from sincpro_framework.testing.adapters.database import Isolation, TestDatabase
-from sincpro_framework.testing.adapters.stored_events import events_under
-from sincpro_framework.testing.adapters.stores import TestStore
-from sincpro_framework.testing.domain.json_values import json_values
-from sincpro_framework.testing.infrastructure.configuration import (
-    TEST_TARGET_VARIABLE,
-    declared_test_target,
-)
-from sincpro_framework.testing.services.clean_state import CleanState
 
 KEYS_OF_SECTION = {
     StoredSection.CACHE: "cache:",
@@ -124,7 +124,6 @@ class EnvironmentOperations:
         self._clean_state = CleanState(
             databases=configuration.databases,
             buses=lambda: configuration.bounded_contexts,
-            own_stores=(),
             files=configuration.object_storages if configuration.cleans_data else (),
         )
 
@@ -151,7 +150,7 @@ class EnvironmentOperations:
         self.network.stop()
         self._is_prepared = False
 
-    def _database_check(self, database: TestDatabase) -> list[ReadinessCheck]:
+    def _database_check(self, database: IsolatedDatabase) -> list[ReadinessCheck]:
         """Whether it answers, and whether its migrations are applied."""
         name = database.database.engine.url.database or "in memory"
         try:
