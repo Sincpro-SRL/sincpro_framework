@@ -279,3 +279,14 @@ def test_a_probe_path_is_never_traced(lines, otel_setup):
 
 def test_httpx_is_traced_only_when_its_instrumentation_is_installed():
     assert http.instrument_httpx() is False  # not installed here: nothing to trace, no error
+
+
+def test_a_probe_that_breaks_while_answering_is_written(lines):
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        raise RuntimeError("the database went away")
+
+    with pytest.raises(RuntimeError):
+        call(http.http_middleware(app), "/readyz")
+
+    assert [line["http_path"] for line in lines] == ["/readyz"]

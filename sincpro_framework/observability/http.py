@@ -109,7 +109,7 @@ def configure_process_logging(
     2. Each of `loggers` drops handlers of its own and propagates to the root: uvicorn installs
        its own, and a line would otherwise be written twice. One that was turned off — no
        handler, nothing propagated, as `uvicorn --no-access-log` leaves `uvicorn.access` —
-       stays off.
+       is left as it is.
     3. httpx is traced when its OpenTelemetry instrumentation is installed (`instrument_httpx`).
     Final: the root at `level`, nobody else's level lowered.
 
@@ -157,6 +157,8 @@ class _Answer:
     """The first bytes of a refusal's body — for `describe`."""
     error: Exception | None = None
     """What escaped before anything was answered."""
+    raised: bool = False
+    """Something escaped, answered already or not."""
 
 
 def _headers(scope: Scope) -> dict[str, str]:
@@ -195,7 +197,7 @@ class AccessLog:
         a refusal. A request that raised before answering is an error with its traceback,
         reported to the error tracker."""
         method, path, status = scope.get("method", ""), scope.get("path", ""), answer.status
-        if path in self.quiet_paths and status < 400:
+        if path in self.quiet_paths and status < 400 and not answer.raised:
             return
         said = f"{method} {path} {status}"
         fields: dict[str, Any] = {
@@ -243,6 +245,7 @@ class AccessLog:
         try:
             await self.app(scope, receive, capture)
         except Exception as error:
+            answer.raised = True
             if not answer.status:
                 answer.status, answer.error = 500, error
             raise
