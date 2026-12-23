@@ -15,6 +15,7 @@ Context: pytest writes the `with` and the last step for every test (`sincpro_fra
 
 from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -134,6 +135,30 @@ class TestDataManager:
         return writes_rejected(self._operations, self._current.test_run_id, table)
 
 
+class TestClock:
+    """The day and the hour of the application, for one test: every process goes on from the moment it
+    is told, and is back at the real one after the test."""
+
+    __test__ = False
+
+    def __init__(self, operations: TestEnvironmentOperations, current: CurrentRun) -> None:
+        self._operations = operations
+        self._current = current
+
+    def travel_to(self, moment: datetime) -> datetime:
+        """It is `moment`, which says its time zone. What was created before keeps its dates.
+
+        environment.clock.travel_to(datetime(2027, 1, 31, 23, 50, tzinfo=ZoneInfo("America/La_Paz")))
+        """
+        return self._operations.travel_to(self._current.test_run_id, moment)
+
+    def advance(self, duration: timedelta) -> datetime:
+        """So much later: a session that ends, a due date that passes."""
+        return self._operations.advance_time(
+            self._current.test_run_id, duration.total_seconds()
+        )
+
+
 class BoundedContextDependencies:
     """The dependencies one bounded context registers, each under its name."""
 
@@ -220,6 +245,7 @@ class TestEnvironment:
         self.operations = EnvironmentOperations(configuration)
         self._current = CurrentRun()
         self.data = TestDataManager(self.operations, self._current)
+        self.clock = TestClock(self.operations, self._current)
         self.proxy = TestProxy(
             self.operations,
             self._current,

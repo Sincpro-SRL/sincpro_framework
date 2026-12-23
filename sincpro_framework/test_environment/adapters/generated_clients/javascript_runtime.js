@@ -339,6 +339,22 @@ class TestDataManager {
   }
 }
 
+class TestClock {
+  constructor(calls) {
+    this.calls = calls;
+  }
+
+  async travelTo(moment) {
+    const asked = { test_run_id: this.calls.testRunId, moment: new Date(moment).toISOString() };
+    return new Date(await this.calls.call("environment", "travel_to", asked));
+  }
+
+  async advance(milliseconds) {
+    const asked = { test_run_id: this.calls.testRunId, seconds: milliseconds / 1000 };
+    return new Date(await this.calls.call("environment", "advance_time", asked));
+  }
+}
+
 /** The methods of a dependency, or of every one its bounded context has. */
 const referencesOf = (dependencies) =>
   Object.values(dependencies).flatMap((one) => (one.reference ? [one.reference] : referencesOf(one)));
@@ -454,6 +470,7 @@ class RemoteTestEnvironment {
     this.contractVersion = contractVersion;
     this.isFinishUnanswered = false;
     this.data = new TestDataManager(this.calls);
+    this.clock = new TestClock(this.calls);
     this.proxy = new TestProxy(this.calls, createDependencies(this.calls), useCases);
   }
 

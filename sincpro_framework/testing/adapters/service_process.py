@@ -33,7 +33,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 
 from sincpro_framework.testing.adapters.server_databases import ServerDatabases
@@ -133,8 +133,9 @@ class RunningProcess:
         folder: Path,
         ports: tuple[int, int],
         worker: int = 0,
+        logs: Path | None = None,
     ) -> None:
-        """`folder` is the run's: the log of the process is there. `ports` are two free ones, for
+        """`folder` is the run's: the log of the process is there, unless `logs` is another. `ports` are two free ones, for
         its application — unless it declares its own — and for its testing proxy. `name` is also part of a
         variable, `SINCPRO_TEST_ADDRESS__<NAME>`: one that would not read back is refused."""
         if not (name.isascii() and name.isidentifier() and name == name.lower()):
@@ -147,7 +148,7 @@ class RunningProcess:
         self.port = declared.port or free
         self.address = f"http://{HOST}:{self.port}"
         self.testing_address = f"http://{HOST}:{self.testing_port}"
-        self.log_path = folder / f"{name}.log"
+        self.log_path = (logs or folder) / f"{name}.log"
         self.database = (
             declared.database.replace("{folder}", str(folder))
             .replace("{worker}", str(worker))
@@ -216,14 +217,17 @@ class RunningProcess:
         """What it has written so far."""
         return self.log_path.read_text(encoding="utf-8", errors="replace")
 
-    def wait_until_it_listens(self) -> None:
+    def wait_until_it_listens(self, cancelled: Event) -> None:
         """Return once it listens on every port it was given — one given none, a worker, is taken
-        as started —; refused with the end of its log when it ends before, or does not in time.
+        as started —; refused with the end of its log when it ends before, or does not in time,
+        and as soon as the run is `cancelled`.
         """
         assert self._process is not None
         deadline = time.monotonic() + self.declared.starts_within.total_seconds()
         waiting = list(self._ports)
         while True:
+            if cancelled.is_set():
+                raise exceptions.ProgrammingError(f"{self.name} was starting: the run ended")
             waiting = [port for port in waiting if not _listens(port)]
             ended = self._process.poll()
             if ended is None and not waiting:
@@ -254,14 +258,20 @@ class RunningProcesses:
     """Every process of a system: started together, each told where the others answer."""
 
     def __init__(
-        self, declared: Mapping[str, ServiceProcess], folder: Path, worker: int = 0
+        self,
+        declared: Mapping[str, ServiceProcess],
+        folder: Path,
+        worker: int = 0,
+        logs: Path | None = None,
     ) -> None:
         fixed = {process.port for process in declared.values()}
         free = [
             port for port in _free_ports(2 * len(declared) + len(fixed)) if port not in fixed
         ]
         self.processes = {
-            name: RunningProcess(name, process, folder, (free.pop(), free.pop()), worker)
+            name: RunningProcess(
+                name, process, folder, (free.pop(), free.pop()), worker, logs
+            )
             for name, process in declared.items()
         }
         self._databases = ServerDatabases()
@@ -276,8 +286,10 @@ class RunningProcesses:
             process.stop()
         self._databases.close()
 
-    def start(self) -> None:
-        """Start them all, and return once all listen; when one does not, none is left."""
+    def start(self, cancelled: Event) -> None:
+        """Start them all, and return once all listen; when one does not, or the run is
+        `cancelled` meanwhile, none is left — and `cancelled` is set: the whole run is over.
+        """
         try:
             for process in self.processes.values():
                 if "{worker}" in process.declared.database:
@@ -285,7 +297,8 @@ class RunningProcesses:
             for process in self.processes.values():
                 process.start(self._known)
             for process in self.processes.values():
-                process.wait_until_it_listens()
+                process.wait_until_it_listens(cancelled)
         except BaseException:
+            cancelled.set()  # the systems that start beside it need not wait for this one to end
             self.stop()
             raise

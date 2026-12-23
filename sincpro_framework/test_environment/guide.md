@@ -142,6 +142,8 @@ A bug starts the same way: first the test that shows it. One known and not fixed
 | The second call works | `SequentialBehaviors([RaiseError(…), CallOriginal()])` |
 | Two people at the same moment | `PauseCall("charging")`, `proxy.wait_until_paused`, `proxy.resume_call` |
 | Something that ends later | `executions.notifications.wait_until_completed(CommandNotifyMember)` — never `sleep` |
+| What happens on a date, or once time passes | `environment.clock.travel_to(moment)`, `environment.clock.advance(timedelta(days=30))` — never `sleep`, never a date near today |
+| Nothing real is called | `allowed_hosts=frozenset()` in the configuration: a test that goes to another machine fails, and says which |
 | Who may do it | `with security.as_identity(ana), pytest.raises(PermissionDenied): …` |
 
 ---
@@ -249,6 +251,8 @@ python -m sincpro_framework.test_environment run --systems 3 tests.system:proces
   each system its own: it is created before the processes start, and dropped after them. One that was
   already there is used and not dropped.
 - Files too: `{"STORAGE_FOLDER": "{folder}/storage"}`.
+
+**When it fails**, `run --logs test-logs …` keeps what each process wrote: `test-logs/0/payments.log`, live while it runs.
 
 - **Run the built web**, not its development server: that one compiles on the first visit.
 - **A web that writes its API's address when it is built** — `rewrites()` in Next.js — calls that address

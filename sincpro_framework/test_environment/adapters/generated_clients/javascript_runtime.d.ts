@@ -149,6 +149,13 @@ export interface TestDataManager {
   rejectWrites<Result>(table: string, action: () => Promise<Result>): Promise<Result>;
 }
 
+/** The day and the hour of the application, for one test. The browser keeps its own: Playwright's `page.clock`. */
+export interface TestClock {
+  /** Every process goes on from `moment`, and is back at the real one after the test; answers what it is now. */
+  travelTo(moment: Date | string): Promise<Date>;
+  advance(milliseconds: number): Promise<Date>;
+}
+
 /** What is down: a bounded context's dependencies, or one of them, and what each of its methods raises. */
 export interface Outage {
   readonly dependencies: object;
@@ -191,6 +198,7 @@ export declare const summarizeReport: (report: TestReport) => string;
 /** The application under test, in another process. */
 declare class RemoteTestEnvironment<Dependencies, Executions, UseCase extends string> {
   readonly data: TestDataManager;
+  readonly clock: TestClock;
   readonly proxy: TestProxy<Dependencies, Executions, UseCase>;
   /** The headers that make a request part of this test. */
   get requestHeaders(): Record<string, string>;

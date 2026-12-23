@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -205,6 +206,33 @@ def test_an_outage_and_a_rejected_table_hold_in_every_process(remote, client, sy
             charge(system, "second", payment.payment_id, test_run).json()["status"] == "paid"
         )
         remote.proxy.executions.notifications.wait_until_completed("CommandNotifyMember")
+
+
+def test_every_process_is_at_the_moment_the_test_says(remote, client, system):
+    def today(replica: str) -> datetime:
+        answered = httpx.get(f"{addresses(system, replica)[0]}/today", timeout=30)
+        return datetime.fromisoformat(answered.json())
+
+    moment = datetime(2031, 12, 31, 23, 50, tzinfo=UTC)
+    before = datetime.now(UTC)
+    with remote.test_run() as test_run:
+        remote.clock.travel_to(moment)
+        assert [today(one).year for one in ("first", "second")] == [2031, 2031]
+        assert remote.clock.advance(timedelta(minutes=20)).year == 2032
+        assert [today(one).year for one in ("first", "second")] == [2032, 2032]
+
+        payment = remote.data.populate(client.PendingPaymentDataset())
+        charge(system, "second", payment.payment_id, test_run)
+        notified = remote.proxy.executions.notifications.wait_until_completed(
+            "CommandNotifyMember"
+        )
+        assert (
+            notified.started_at.year == 2032
+        )  # the worker, told by nobody but its next message
+        assert datetime.now(UTC) - before < timedelta(
+            minutes=5
+        )  # the test's own is the real one
+    assert [today(one).year for one in ("first", "second")] == [before.year, before.year]
 
 
 def test_a_call_paused_in_one_replica_is_resumed_through_the_other(remote, client, system):

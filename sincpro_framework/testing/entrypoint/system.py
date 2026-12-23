@@ -50,6 +50,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from datetime import timedelta
 from pathlib import Path
+from threading import Event
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -268,12 +269,16 @@ class TestSystem:
         processes: Mapping[str, ServiceProcess],
         invariants: "Sequence[SystemInvariant]" = (),
         worker: int = 0,
+        cancelled: Event | None = None,
+        logs: Path | None = None,
     ) -> "TestSystem":
         """The system made of `processes`, started here — together, on free ports, each told where
         the others answer — and ended by `close()` or the end of a `with`. One that does not
         start is an error with the end of its log, and leaves none running.
 
-        `worker` is its number among those of a suite in parallel: what `{worker}` says.
+        `worker` is its number among those of a suite in parallel: what `{worker}` says. Setting
+        `cancelled`, from another thread, ends it while it starts. What each process writes stays in
+        `logs`, a file each, when it is given.
 
         1. Refused without `SINCPRO_TEST_TARGET`; every process inherits it.
         2. Each process that has a testing proxy is one of `services`; each with a
@@ -283,9 +288,11 @@ class TestSystem:
         """
         target = declared_test_target()
         folder = Path(tempfile.mkdtemp(prefix="sincpro-test-system-"))
-        running = RunningProcesses(processes, folder, worker)
+        if logs is not None:
+            logs.mkdir(parents=True, exist_ok=True)
+        running = RunningProcesses(processes, folder, worker, logs)
         try:
-            running.start()
+            running.start(cancelled or Event())
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise

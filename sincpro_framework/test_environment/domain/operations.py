@@ -4,6 +4,7 @@ The environment of this process implements it, and so does the client of one in 
 `TestEnvironment` and `TestProxy` are written once, on this.
 """
 
+from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -79,6 +80,10 @@ class TestEnvironmentOperations(Protocol):
     def reject_writes(self, test_run_id: str, table: str) -> None: ...
 
     def accept_writes(self, test_run_id: str, table: str) -> None: ...
+
+    def travel_to(self, test_run_id: str, moment: datetime) -> datetime: ...
+
+    def advance_time(self, test_run_id: str, seconds: float) -> datetime: ...
 
     def remove_monkey_patches(self, test_run_id: str) -> None: ...
 
