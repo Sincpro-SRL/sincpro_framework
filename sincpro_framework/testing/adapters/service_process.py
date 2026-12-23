@@ -288,7 +288,8 @@ class RunningProcesses:
 
     def start(self, cancelled: Event) -> None:
         """Start them all, and return once all listen; when one does not, or the run is
-        `cancelled` meanwhile, none is left."""
+        `cancelled` meanwhile, none is left — and `cancelled` is set: the whole run is over.
+        """
         try:
             for process in self.processes.values():
                 if "{worker}" in process.declared.database:
@@ -298,5 +299,6 @@ class RunningProcesses:
             for process in self.processes.values():
                 process.wait_until_it_listens(cancelled)
         except BaseException:
+            cancelled.set()  # the systems that start beside it need not wait for this one to end
             self.stop()
             raise

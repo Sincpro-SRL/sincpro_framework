@@ -6,6 +6,8 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import suppress
+from threading import Event
 
 import pytest
 from sqlalchemy import create_engine, make_url, text
@@ -14,6 +16,7 @@ from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.test_environment import ServiceProcess
 from sincpro_framework.test_environment.__main__ import main
 from sincpro_framework.testing.adapters.server_databases import ServerDatabases
+from sincpro_framework.testing.adapters.service_process import RunningProcesses
 
 SERVES = (
     "import http.server, os, sys\n"
@@ -110,17 +113,38 @@ def test_a_run_cancelled_while_its_systems_start_leaves_none_running(tmp_path, s
     def started() -> list[int]:
         return [int(one.name) for one in tmp_path.iterdir() if one.name.isdigit()]
 
-    deadline = time.monotonic() + 30
-    while len(started()) < int(systems) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert len(started()) == int(systems)
+    try:
+        deadline = time.monotonic() + 30
+        while len(started()) < int(systems) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert len(started()) == int(systems)
 
-    run.send_signal(signal.SIGTERM)
+        run.send_signal(signal.SIGTERM)
 
-    assert run.wait(15) == 128 + signal.SIGTERM
-    for process in started():
-        with pytest.raises(ProcessLookupError):
-            os.kill(process, 0)
+        assert run.wait(15) == 128 + signal.SIGTERM
+        for process in started():
+            with pytest.raises(ProcessLookupError):
+                os.kill(process, 0)
+    finally:  # a test that fails leaves none running either
+        run.kill()
+        run.wait()
+        for process in started():
+            with suppress(ProcessLookupError):
+                os.kill(process, signal.SIGKILL)
+
+
+def test_a_system_that_does_not_start_ends_the_ones_beside_it_before_its_own_end(tmp_path):
+    ends = ServiceProcess([sys.executable, "-c", "raise SystemExit(3)", "{port}"])
+    cancelled = Event()
+    failing = RunningProcesses({"web": ends}, tmp_path)
+    when_it_stopped = []
+    stop = failing.stop
+    failing.stop = lambda: (when_it_stopped.append(cancelled.is_set()), stop())[1]  # type: ignore[method-assign]
+
+    with pytest.raises(ProgrammingError, match="web ended with 3"):
+        failing.start(cancelled)
+
+    assert when_it_stopped == [True]
 
 
 def test_the_number_of_systems_is_one_or_more():
