@@ -299,7 +299,7 @@ assert identity.release == "registry.example.com/sales/sincpro-billing:2.4.0"
 | `process.was_reported(error)` | Whether a bus already logged this error |
 | `process.record_error(error, layer="process")` | Reports a transport failure under the process release |
 | `http_middleware(app, quiet_paths, trust_incoming_trace, describe, body_bytes)` | One JSON access line and one server span per request (`sincpro_framework.observability.http`) |
-| `configure_process_logging(level)` | uvicorn, httpx and Starlette log in the framework's format, with trace ids |
+| `configure_process_logging(level)` | uvicorn, httpx and Starlette log in the framework's format, with trace ids; a logger turned off (`uvicorn --no-access-log`) stays off |
 | `trace_carrier()`, `within_trace(carrier)` | Write the running trace as W3C headers; run a block inside the trace they name |
 
 ### Keys on each signal

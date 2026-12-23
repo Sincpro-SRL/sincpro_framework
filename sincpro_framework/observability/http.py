@@ -13,7 +13,7 @@ trace ids; a refusal may carry fields of the host's own (`describe`), and a requ
 before answering is an error with its traceback, reported to the error tracker. The query
 string is never written: a credential may ride in it. The level follows the status — `info`,
 `warning` from 400, `error` from 500 — and a path the probes hit every few seconds
-(`/health`) is written only when it fails, and never traced.
+(`/healthz`, `/readyz`) is written only when it fails, and never traced.
 
 With the `[opentelemetry]` extra, the request runs inside a server span — a child of the
 `traceparent` it brought, unless the host says not to trust it (a gateway that starts traces of
@@ -41,9 +41,9 @@ type Receive = Callable[[], Awaitable[Message]]
 type Send = Callable[[Message], Awaitable[None]]
 type ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
-QUIET_PATHS = ("/health",)
-"""Paths written only when they fail — a probe hitting them every few seconds would bury the
-rest."""
+QUIET_PATHS = ("/health", "/healthz", "/readyz")
+"""Paths written only when they fail — the framework's own probes among them: hit every few
+seconds, they would bury the rest."""
 
 LIBRARY_LOGGERS = (
     "uvicorn",
@@ -107,7 +107,9 @@ def configure_process_logging(
        (`file`) — through the processors the framework configured: the same renderer, so a
        change of format reaches both, with the trace ids added.
     2. Each of `loggers` drops handlers of its own and propagates to the root: uvicorn installs
-       its own, and a line would otherwise be written twice.
+       its own, and a line would otherwise be written twice. One that was turned off — no
+       handler, nothing propagated, as `uvicorn --no-access-log` leaves `uvicorn.access` —
+       stays off.
     3. httpx is traced when its OpenTelemetry instrumentation is installed (`instrument_httpx`).
     Final: the root at `level`, nobody else's level lowered.
 
@@ -134,6 +136,8 @@ def configure_process_logging(
         root.setLevel(level)
     for name in loggers:
         library = logging.getLogger(name)
+        if not library.handlers and not library.propagate:
+            continue
         library.handlers = []
         library.propagate = True
     instrument_httpx()
