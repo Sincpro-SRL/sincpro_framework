@@ -42,7 +42,7 @@ from sincpro_framework.test_environment.entrypoint.proxy import (
     ApplicationExecutions,
     TestProxy,
 )
-from sincpro_framework.testing.infrastructure.configuration import (
+from sincpro_framework.test_environment.infrastructure.configuration import (
     CONTRACT_PATH,
     TEST_TOKEN_HEADER,
 )

@@ -13,9 +13,9 @@ from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 
 from sincpro_framework.test_environment.domain import exceptions
+from sincpro_framework.test_environment.domain.databases import IsolatedDatabase
+from sincpro_framework.test_environment.domain.writing_statements import writing_statement
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
-from sincpro_framework.testing.adapters.database import TestDatabase
-from sincpro_framework.testing.domain.writing_statements import writing_statement
 
 WRITES = writing_statement()
 
@@ -25,7 +25,7 @@ class WriteRejection:
 
     def __init__(
         self,
-        databases: Sequence[TestDatabase],
+        databases: Sequence[IsolatedDatabase],
         storage: TestRunStorage,
         current_test_run: Callable[[], str],
     ) -> None:

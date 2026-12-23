@@ -15,8 +15,8 @@ from sqlalchemy import create_engine, make_url, text
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.test_environment import ServiceProcess
 from sincpro_framework.test_environment.__main__ import main
-from sincpro_framework.testing.adapters.server_databases import ServerDatabases
-from sincpro_framework.testing.adapters.service_process import RunningProcesses
+from sincpro_framework.test_environment.adapters.server_databases import ServerDatabases
+from sincpro_framework.test_environment.adapters.service_process import RunningProcesses
 
 SERVES = (
     "import http.server, os, sys\n"

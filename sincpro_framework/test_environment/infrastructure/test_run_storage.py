@@ -29,8 +29,8 @@ from sincpro_framework.test_environment.domain.monkey_patches import (
     PlacedMonkeyPatch,
 )
 from sincpro_framework.test_environment.domain.reports import TestReport, TestRun
+from sincpro_framework.test_environment.infrastructure.configuration import KEPT_BETWEEN_TESTS
 from sincpro_framework.test_environment.infrastructure.real_time import real_datetime
-from sincpro_framework.testing.adapters.stores import KEPT_BETWEEN_TESTS
 
 TURN_LASTS = timedelta(seconds=30)
 """How long a turn outlives the process that died in it; one that works goes on renewing it."""

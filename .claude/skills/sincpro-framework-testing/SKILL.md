@@ -26,7 +26,7 @@ All from `sincpro_framework.test_environment`.
 
 | Term | What it is |
 |---|---|
-| `TestEnvironmentConfiguration` | The declaration: `target`, `data_policy`, `bounded_contexts`, `databases`, `datasets`, `business_rules`, `storage`, `additional_dependencies`, `excluded_dependencies` |
+| `TestEnvironmentConfiguration` | The declaration: `target`, `data_policy`, `bounded_contexts`, `databases`, `datasets`, `business_rules`, `storage`, `additional_dependencies`, `excluded_dependencies`, `allowed_hosts` |
 | `EnvironmentTarget` | `LOCAL`, `CONTINUOUS_INTEGRATION`, `QUALITY_ASSURANCE`, `STAGING`; must match `SINCPRO_TEST_TARGET` |
 | `DataPolicy` | `CLEAN_AFTER_EACH_TEST` — one test at a time — or `PRESERVE_EXISTING_DATA`, the only one staging takes |
 | `Dataset[Result]` | Typed data a test starts from; `create` calls the application's use cases |
@@ -128,6 +128,8 @@ def test_a_payment_the_bank_does_not_answer_stays_pending(environment: TestEnvir
 | Nothing stored by a refusal | `with environment.data.verify_unchanged(), pytest.raises(…):` |
 | Everything written, or nothing | `with environment.data.verify_unchanged(), environment.data.reject_writes("stock"), pytest.raises(OperationalError):` |
 | A service down | `environment.proxy.apply_outage(Outage(environment.proxy.dependencies.payments, error=ErrorKind.TIMEOUT))` |
+| Another day or hour | `environment.clock.travel_to(datetime(2027, 1, 31, 23, 50, tzinfo=…))`, `environment.clock.advance(timedelta(days=2))`; needs `sincpro-framework[testing]` |
+| No real call by mistake | `allowed_hosts=frozenset()` in the configuration: going to another machine fails the test |
 | To see the calls | `LogCall()`, or `proxy.get_dependency_calls(gateway.charge_payment)` with no patch |
 
 ## Another process, a browser, a worker
@@ -157,7 +159,7 @@ await environment.runTest("a refused payment", async () => {
 - The processes and the suite, in one command:
   `python -m sincpro_framework.test_environment run tests.system:processes -- npm --prefix ../frontend run e2e`.
   In parallel, `run --systems 3`: a whole system for each worker, `{worker}` in the database's name, no
-  fixed `port`. In a web made with `@sincpro/web-framework`, write the tests with `browserTest` of its `/testing`.
+  fixed `port`. `--logs test-logs` keeps what each process wrote. In a web made with `@sincpro/web-framework`, write the tests with `browserTest` of its `/testing`.
 - Several services: `TestSystem.start(processes)`, `system.open_environment(name, <its client>)`, and one
   `system.test_run()` for all of them.
 - Replicas and workers share `storage=RedisKeyValue.from_url(...)`. A worker with only some of the
@@ -181,5 +183,4 @@ await environment.runTest("a refused payment", async () => {
 
 ## References
 
-- [references/flow-records.md](references/flow-records.md) — deprecated: `Seeds`, `testing.flow`, `TestExposure`, `TestingProxy`
 - Framework repository: `docs/application_components/test-environment.md` (its example runs as a test)

@@ -230,7 +230,6 @@ implementations selected at composition time.
 | [Bounded-context registry](application_components/registry.md) | How does a composition root collect and discover its contexts? |
 | [Verify a composed service](application_components/operate.md) | How is a composition proven before release? |
 | [Test environment](application_components/test-environment.md) | How does a test drive the real application, in this process, across replicas, or from TypeScript? |
-| [Flow records](application_components/flow-records.md) | Deprecated: what `sincpro_framework.testing` was, for the projects that still use it |
 | [Architecture map](application_components/architecture-map.md) | How is each context built, how do the contexts meet, and how many patterns answer each design question? |
 
 ### Entrypoints

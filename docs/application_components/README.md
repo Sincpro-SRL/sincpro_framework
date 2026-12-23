@@ -59,7 +59,7 @@ and the specific component's guarantees.
 | **Messaging** | [Events](events.md) separates domain facts from delivery. [Brokers](brokers.md) connect publishers and subscribers. [Conversations](conversations.md) composes record activity and messaging. |
 | **Coordination** | [Cache and idempotency](reliability/cache-idempotency.md), [leases](reliability/leases.md), [circuit breakers](reliability/circuit-breaker.md), [rate limits](reliability/rate-limits.md). |
 | **Observability** | [Observability](observability.md), [execution metrics](metrics.md), [span attributes](span-attributes.md). |
-| **Operational extensions** | [Analytics](analytics.md), [object storage](object-storage.md), [AWS](aws.md), [runtime use cases](runtime-use-cases.md), [registry](registry.md), [verification](operate.md), the [test environment](test-environment.md), [flow records](flow-records.md) and the [architecture map](architecture-map.md). |
+| **Operational extensions** | [Analytics](analytics.md), [object storage](object-storage.md), [AWS](aws.md), [runtime use cases](runtime-use-cases.md), [registry](registry.md), [verification](operate.md), the [test environment](test-environment.md) and the [architecture map](architecture-map.md). |
 
 <a id="choose-how-work-continues"></a>
 
@@ -107,7 +107,6 @@ and the specific component's guarantees.
 | [Bounded-context registry](registry.md) | A composition root collects and discovers its contexts. |
 | [Verify a composed service](operate.md) | A composition must be proven before release. |
 | [Test environment](test-environment.md) | A test drives the real application, from pytest, a browser suite or on staging. |
-| [Flow records](flow-records.md) | Deprecated: a project still tests with `sincpro_framework.testing`. |
 | [Architecture map](architecture-map.md) | A design review needs each context's use cases, aggregates, rules, events and integrations, and the patterns they use. |
 
 [Core](../core/README.md) · [Entrypoints](../entrypoints/README.md) · [Documentation home](../README.md)

@@ -243,8 +243,8 @@ def test_a_client_writes_once_what_contexts_share_and_apart_what_differs():
 def test_production_loads_nothing_of_it():
     code = (
         "import sys, tests.test_environment.payments_application, sincpro_framework.entrypoints;"
-        "print([one for one in sys.modules if one.startswith(('sincpro_framework.testing',"
-        " 'sincpro_framework.test_environment'))])"
+        "print([one for one in sys.modules if one.startswith("
+        "'sincpro_framework.test_environment')])"
     )
     ran = subprocess.run(
         [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True

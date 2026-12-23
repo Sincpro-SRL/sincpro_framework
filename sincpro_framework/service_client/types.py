@@ -48,7 +48,6 @@ RESERVED = (
     "Decimal",
     "DataTransferObject",
     "ServiceClient",
-    "OperationGroup",
     "self",
     "Criteria",
     "datetime",

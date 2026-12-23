@@ -1,7 +1,7 @@
 """What tests in another process may ask of a test environment, published as operations: each dataset,
 each method of each dependency, and what the environment itself does.
 
-    publish(context, operations)     every operation on the testing context, typed
+    publish(context, operations)     every operation on the published context, typed
     catalog(operations)              what a client generator needs beside the operations: the
                                      datasets, the dependencies with their errors, the use cases
 """
@@ -21,7 +21,7 @@ from sincpro_framework.test_environment.domain.operations import TestEnvironment
 from sincpro_framework.test_environment.services.environment_operations import (
     EnvironmentOperations,
 )
-from sincpro_framework.testing.services.publication import TestingContext
+from sincpro_framework.test_environment.services.published_context import PublishedContext
 
 DATASETS = "datasets"
 DEPENDENCIES = "dependencies"
@@ -58,7 +58,7 @@ def _member(dependency: DependencyDescription) -> str:
     return dependency.name.replace(".", "_")
 
 
-def publish(context: TestingContext, operations: EnvironmentOperations) -> None:
+def publish(context: PublishedContext, operations: EnvironmentOperations) -> None:
     """Publish everything a test may ask.
 
     1. What the environment does: each operation of `TestEnvironmentOperations`.

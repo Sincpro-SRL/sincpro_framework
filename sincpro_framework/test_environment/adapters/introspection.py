@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, TypeAdapter
 
 from sincpro_framework.common.naming import snake
+from sincpro_framework.test_environment.adapters.recorded_dependency import RecordedDependency
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.configuration import (
     TestEnvironmentConfiguration,
@@ -28,8 +29,7 @@ from sincpro_framework.test_environment.domain.monkey_patches import (
     ErrorKind,
     MethodReference,
 )
-from sincpro_framework.testing.adapters.watched_dependency import WatchedDependency
-from sincpro_framework.testing.infrastructure.carried import carried_as_json
+from sincpro_framework.test_environment.infrastructure.carried import carried_as_json
 
 if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
@@ -88,7 +88,7 @@ class DependencyDescription:
 
 def _itself(instance: Any) -> Any:
     """The dependency under its wrapper."""
-    if isinstance(type(instance), type) and issubclass(type(instance), WatchedDependency):
+    if isinstance(type(instance), type) and issubclass(type(instance), RecordedDependency):
         return object.__getattribute__(instance, "_dependency")
     return instance
 
@@ -413,16 +413,17 @@ class DependencyIntrospection:
             if method.missing_types
         ]
 
-    def _wrapped(self, found: DependencyDescription, patches: Any) -> WatchedDependency:
+    def _wrapped(self, found: DependencyDescription, patches: Any) -> RecordedDependency:
         for context in self.configuration.bounded_contexts:
             for one in context.dynamic_dep_registry.values():
                 if one is not found.instance and _itself(one) is found.instance:
                     return one
-        wrapped = WatchedDependency(
-            found.instance, found.name, frozenset(self.configuration.sensitive_fields)
+        return RecordedDependency(
+            found.instance,
+            found.name,
+            patches(found),
+            frozenset(self.configuration.sensitive_fields),
         )
-        object.__setattr__(wrapped, "_simulations", patches(found))
-        return wrapped
 
     def wrap(self, context: "UseFramework", recorder: Any, patches: Any) -> None:
         """Put each dependency of `context` behind its wrapper: the same one in every context
@@ -439,7 +440,7 @@ class DependencyIntrospection:
                 context.add_dependency(name, wrapped, replaces=registered)
                 registered = wrapped
             else:
-                before = object.__getattribute__(registered, "_simulations")
+                before = object.__getattribute__(registered, "_patches")
                 both = PatchesInOrder([patches(found), before])
-                object.__setattr__(registered, "_simulations", both)
+                object.__setattr__(registered, "_patches", both)
             object.__getattribute__(registered, "_recorders").add(recorder)

@@ -18,12 +18,12 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.test_environment.domain import exceptions
+from sincpro_framework.test_environment.domain.databases import IsolatedDatabase
 from sincpro_framework.test_environment.domain.datasets import Dataset
 
 if TYPE_CHECKING:
     from sincpro_framework.data_layer.object_storage import ObjectStore
     from sincpro_framework.data_layer.store import KeyValueStore
-    from sincpro_framework.testing.adapters.database import TestDatabase
     from sincpro_framework.use_bus import UseFramework
 
 type BusinessRule = Callable[[], Any]
@@ -69,7 +69,7 @@ class TestEnvironmentConfiguration:
     target: EnvironmentTarget
     data_policy: DataPolicy
     bounded_contexts: "list[UseFramework[Any]]"
-    databases: "list[TestDatabase]" = field(default_factory=list)
+    databases: list[IsolatedDatabase] = field(default_factory=list)
     object_storages: "list[ObjectStore]" = field(default_factory=list)
     datasets: list[type[Dataset[Any]]] = field(default_factory=list)
     business_rules: list[BusinessRule] = field(default_factory=list)

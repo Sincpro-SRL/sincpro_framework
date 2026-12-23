@@ -1,6 +1,6 @@
 """`ExecutionRecording`: each use case of a test run kept as it runs, for every process to read.
 
-Context: the framework announces when a use case starts and ends; `FlowRecorder` already listens and
+Context: the framework announces when a use case starts and ends; `ExecutionRecorder` already listens and
 gathers its SQL, its logs and its calls. What this adds is which executions are kept — those of an
 open test run and no other — and where: in the storage of the environment, not in the memory of the
 process, so a use case that ran in a worker or in another replica is read like any other.
@@ -19,14 +19,15 @@ from sincpro_framework.test_environment.domain.executions import (
     ExecutionContext,
     ExecutionError,
     ExecutionStatus,
-    LogEntry,
-    SqlStatement,
+)
+from sincpro_framework.test_environment.domain.json_values import json_values
+from sincpro_framework.test_environment.domain.recorded_executions import (
+    RecordedCall,
+    RecordedExecution,
 )
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
 from sincpro_framework.test_environment.services.application_clock import ApplicationClock
-from sincpro_framework.testing.domain.flows import FlowCall, FlowStep, StepOutcome
-from sincpro_framework.testing.domain.json_values import json_values
-from sincpro_framework.testing.services.recording import FlowRecorder
+from sincpro_framework.test_environment.services.execution_recorder import ExecutionRecorder
 
 TEST_RUNS_KEPT = 20
 """How many test runs this process remembers beside the storage: what ties an execution to the
@@ -37,11 +38,11 @@ def _text(value: Any) -> str | None:
     return None if value is None else str(value)
 
 
-def _error_of(step: FlowStep) -> ExecutionError | None:
-    if not step.failure:
+def _error_of(recorded: RecordedExecution) -> ExecutionError | None:
+    if not recorded.failure:
         return None
-    error_type, _, message = step.failure.partition(": ")
-    return ExecutionError(type=error_type, message=message, kind=str(step.failure_kind))
+    error_type, _, message = recorded.failure.partition(": ")
+    return ExecutionError(type=error_type, message=message, kind=str(recorded.failure_kind))
 
 
 class ExecutionRecording:
@@ -58,7 +59,7 @@ class ExecutionRecording:
         self.introspection = introspection
         self._not_kept: dict[str, str] = {}
         """What could not be kept of each test run, until its storage answers again."""
-        self.recorder = FlowRecorder(
+        self.recorder = ExecutionRecorder(
             keep=TEST_RUNS_KEPT, records=self._is_recorded, changed=self._save
         )
 
@@ -79,7 +80,7 @@ class ExecutionRecording:
         self.clock.follow()
         return self.storage.is_open(correlation_id) and self.storage.has_room(correlation_id)
 
-    def _call(self, step: FlowStep, call: FlowCall) -> DependencyCall:
+    def _call(self, recorded: RecordedExecution, call: RecordedCall) -> DependencyCall:
         """The call with its arguments by name, those given by position included."""
         described = self.introspection.dependencies[call.dependency]
         given = {name: one for name, one in call.arguments.items() if name != "args"}
@@ -95,35 +96,37 @@ class ExecutionRecording:
         else:
             arguments = call.arguments
         return DependencyCall(
-            bounded_context=step.bus,
+            bounded_context=recorded.bounded_context,
             dependency=call.dependency,
             method=call.method,
             arguments=arguments,
             response=call.answer,
             error=call.failure,
-            was_monkey_patched=call.simulated,
+            was_monkey_patched=call.was_monkey_patched,
         )
 
-    def _execution(self, step: FlowStep) -> Execution:
-        """`step` as a test reads it. One that is over and whose end nobody announced is
+    def _execution(self, recorded: RecordedExecution) -> Execution:
+        """`recorded` as a test reads it. One that is over and whose end nobody announced is
         interrupted: the announcement, when there is one, comes right after and corrects it.
         """
-        if step.outcome is StepOutcome.INTERRUPTED and not self.recorder.is_over(step):
+        if recorded.status is ExecutionStatus.INTERRUPTED and not self.recorder.is_over(
+            recorded
+        ):
             status = ExecutionStatus.RUNNING
         else:
-            status = ExecutionStatus(step.outcome.value)
-        values = json_values(step.context)
+            status = recorded.status
+        values = json_values(recorded.context)
         dataset = _text(values.pop(DATASET_VALUE, None)) or ""
         return Execution(
-            execution_id=step.execution_id,
-            caused_by_execution_id=step.causation_id,
-            correlation_id=step.correlation_id,
-            bounded_context=step.bus,
-            use_case=step.use_case.removeprefix(f"{step.bus}."),
+            execution_id=recorded.execution_id,
+            caused_by_execution_id=recorded.causation_id,
+            correlation_id=recorded.correlation_id,
+            bounded_context=recorded.bounded_context,
+            use_case=recorded.use_case.removeprefix(f"{recorded.bounded_context}."),
             dataset=dataset,
             status=status,
-            command=json_values(step.command),
-            response=json_values(step.response),
+            command=json_values(recorded.command),
+            response=json_values(recorded.response),
             context=ExecutionContext(
                 user_id=_text(values.get("user_id")),
                 tenant_id=_text(values.get("tenant_id")),
@@ -131,27 +134,16 @@ class ExecutionRecording:
                 timezone=_text(values.get("timezone")),
                 values=values,
             ),
-            error=_error_of(step),
-            sql_statements=[
-                SqlStatement(
-                    sql=one.sql,
-                    row_count=one.rows,
-                    duration_milliseconds=one.milliseconds,
-                    error=one.failure,
-                )
-                for one in step.statements
-            ],
-            log_entries=[
-                LogEntry(level=one.level, message=one.event, fields=one.fields)
-                for one in step.logs
-            ],
-            dependency_calls=[self._call(step, one) for one in step.calls],
-            cache_operations=[f"{name}: {outcome}" for name, outcome in step.cache],
+            error=_error_of(recorded),
+            sql_statements=recorded.sql_statements,
+            log_entries=recorded.log_entries,
+            dependency_calls=[self._call(recorded, one) for one in recorded.calls],
+            cache_operations=[f"{name}: {outcome}" for name, outcome in recorded.cache],
             idempotency_operations=[
-                f"{name}: {outcome}" for name, outcome in step.idempotency
+                f"{name}: {outcome}" for name, outcome in recorded.idempotency
             ],
-            started_at=step.started_at,
-            finished_at=step.finished_at,
+            started_at=recorded.started_at,
+            finished_at=recorded.finished_at,
         )
 
     def tell_what_was_not_kept(self, test_run_id: str) -> None:
@@ -161,17 +153,17 @@ class ExecutionRecording:
             self.storage.add_problem(test_run_id, problem)
             self._not_kept.pop(test_run_id, None)
 
-    def _save(self, step: FlowStep) -> None:
-        """Keep `step` as it stands. What goes wrong here is logged and never reaches the use
+    def _save(self, recorded: RecordedExecution) -> None:
+        """Keep `recorded` as it stands. What goes wrong here is logged and never reaches the use
         case, which is the one under test."""
         try:
-            if not self.storage.is_open(step.correlation_id):
+            if not self.storage.is_open(recorded.correlation_id):
                 return  # what a finished test left running
-            self.storage.save_execution(step.correlation_id, self._execution(step))
-            self.tell_what_was_not_kept(step.correlation_id)
+            self.storage.save_execution(recorded.correlation_id, self._execution(recorded))
+            self.tell_what_was_not_kept(recorded.correlation_id)
         except Exception as error:
-            problem = f"the execution of {step.use_case} was not kept: {error!r}"
+            problem = f"the execution of {recorded.use_case} was not kept: {error!r}"
             logger.warning(problem)
-            self._not_kept[step.correlation_id] = problem
+            self._not_kept[recorded.correlation_id] = problem
             while len(self._not_kept) > TEST_RUNS_KEPT:
                 self._not_kept.pop(next(iter(self._not_kept)))

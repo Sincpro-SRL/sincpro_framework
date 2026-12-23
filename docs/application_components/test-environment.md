@@ -510,6 +510,27 @@ a secret of the test.
 | `get_dependency(type)` | The dependency of that type, typed |
 | `verify_business_rules()`, `create_report()` | The rules broken, the evidence so far |
 
+### `TestSystem`
+
+`TestSystem.start(processes)` starts the services; `TestSystem.from_environment()` reaches those already running,
+by the variables that `declared` has for the ones started here:
+
+| Variable | Says |
+|---|---|
+| `SINCPRO_TEST_ADDRESS__<NAME>` | Where the application answers its users |
+| `SINCPRO_TEST_SERVICE__<NAME>` | Where its test environment answers |
+| `SINCPRO_TEST_DATABASE__<NAME>`, `SINCPRO_TEST_STORE__<NAME>` | A SQLAlchemy URL; a Redis or Valkey one |
+| `SINCPRO_TEST_TOKEN` | What those test environments ask for |
+
+| Member | Answers |
+|---|---|
+| `open_environment(name, client_type)` | The test environment of a service, as its generated client types it |
+| `test_run(holder)` | The context manager of one test over every environment opened |
+| `http(name)` | An `httpx.Client` at the application; what it calls is part of the test |
+| `rows(name, table)`, `stored_events()` | What a database holds; the domain events every one stored for this test |
+| `stores`, `databases`, `listeners` | Read straight: `stores["valkey"].contents()`; a `BrokerListener` is added in code |
+| `log(name)`, `declared` | What a process started here wrote; the variables another process finds it by |
+
 ### `environment.proxy`
 
 | Member | Answers |
@@ -575,4 +596,4 @@ An `Execution` has its `dataset` — empty for what the test did, a name for wha
 
 Implementation: [`sincpro_framework/test_environment`](../../sincpro_framework/test_environment) ·
 Tests: [`tests/test_environment`](../../tests/test_environment) · See also
-[flow records](flow-records.md) and [verify a composed service](operate.md).
+[verify a composed service](operate.md).
