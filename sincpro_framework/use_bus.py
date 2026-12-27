@@ -195,13 +195,12 @@ class UseFramework(
         self.logger.add_context_source(self._context_for_logs)
 
         # Container
-        self._sp_container = ioc.FrameworkContainer(  # type: ignore[call-arg]
+        self._sp_container = ioc.FrameworkContainer(
             logger_bus=self.logger,
             observability=self.observability,
             incomes=self._incomes,
             outcomes=self._outcomes,
         )
-        self._sp_container.logger_bus = self.logger  # type: ignore[assignment]
 
         # Registry for dynamic dep injection
         self.dynamic_dep_registry: Dict[str, Any] = dict()

@@ -60,6 +60,7 @@ from collections.abc import Iterable as CollectionsIterable
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from enum import StrEnum
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -516,25 +517,71 @@ def _held_by_self(node: ast.expr) -> str | None:
     return None
 
 
+class _ClassIndex(ast.NodeVisitor):
+    """Every class a module's source defines, by its qualified name as Python writes it —
+    `Outer.Inner`, `composed.<locals>.Invoice` —; more than one when a name is defined again.
+    """
+
+    def __init__(self, module: ast.Module) -> None:
+        self.classes: dict[str, list[ast.ClassDef]] = {}
+        self._path: list[str] = []
+        self.visit(module)
+
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self._path += [node.name, "<locals>"]
+        self.generic_visit(node)
+        del self._path[-2:]
+
+    visit_FunctionDef = _visit_function
+    visit_AsyncFunctionDef = _visit_function
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self._path.append(node.name)
+        self.classes.setdefault(".".join(self._path), []).append(node)
+        self.generic_visit(node)
+        self._path.pop()
+
+
+@lru_cache(maxsize=256)
+def _classes_in(source: str) -> Mapping[str, list[ast.ClassDef]]:
+    """The classes of a module's source, parsed once however many of them a map reads —
+    `architecture_of` lets go of them when its map is written."""
+    return _ClassIndex(ast.parse(source)).classes
+
+
+def _first_line(node: ast.ClassDef) -> int:
+    """The line a class starts on, its first decorator's when it has one — as `inspect` counts."""
+    return node.decorator_list[0].lineno if node.decorator_list else node.lineno
+
+
+def _class_definition(owner: type) -> ast.ClassDef | None:
+    """The `ClassDef` of `owner` in its module's source; `None` when there is no source, or it
+    defines no class of that name.
+
+    1. The one class of that qualified name.
+    2. Several — a class defined again, or once per branch —: the one `inspect` says is running.
+    """
+    try:
+        source = inspect.getsource(sys.modules[owner.__module__])
+        candidates = _classes_in(source).get(owner.__qualname__, [])
+        if len(candidates) < 2:
+            return candidates[0] if candidates else None
+        line = inspect.getsourcelines(owner)[1]
+    except (KeyError, OSError, TypeError, SyntaxError):
+        return None
+    return next((one for one in candidates if _first_line(one) == line), None)
+
+
 def _class_tree(owner: type) -> ast.AST | None:
-    """The `ClassDef` of `owner`, parsed from its whole module so indentation never trips it —
-    found by name and first line; `None` when there is no source to read."""
+    """The `ClassDef` of `owner`, from its module parsed whole so indentation never trips it —
+    or its own source alone when the module does not name it; `None` with no source to read.
+    """
+    definition = _class_definition(owner)
+    if definition is not None:
+        return definition
     try:
-        lines, first = inspect.getsourcelines(owner)
-        module = ast.parse(inspect.getsource(inspect.getmodule(owner)))  # type: ignore[arg-type]
+        return ast.parse(textwrap.dedent(inspect.getsource(owner)))
     except (OSError, TypeError, SyntaxError):
-        try:
-            return ast.parse(textwrap.dedent(inspect.getsource(owner)))
-        except (OSError, TypeError, SyntaxError):
-            return None
-    for node in ast.walk(module):
-        if isinstance(node, ast.ClassDef) and node.name == owner.__name__:
-            starts = min([node.lineno, *(one.lineno for one in node.decorator_list)])
-            if starts == first or node.lineno == first:
-                return node
-    try:
-        return ast.parse(textwrap.dedent("".join(lines)))
-    except SyntaxError:
         return None
 
 
@@ -549,9 +596,10 @@ def _relative(path: Path, line: int) -> str:
 
 def _location(owner: type) -> str | None:
     """`path:line` of `owner`, relative to the working directory when under it."""
+    definition = _class_definition(owner) if isinstance(owner, type) else None
     try:
         path = Path(inspect.getsourcefile(owner) or "")
-        line = inspect.getsourcelines(owner)[1]
+        line = _first_line(definition) if definition else inspect.getsourcelines(owner)[1]
     except (OSError, TypeError):
         return None
     return _relative(path, line)
@@ -2476,6 +2524,7 @@ def architecture_of(targets: Any) -> dict[str, Any]:
     content["complexity"] = _complexity(
         contexts, edges, content["patterns"], content["problems"]
     )
+    _classes_in.cache_clear()
     written = json.dumps(content, sort_keys=True, separators=(",", ":"), default=str)
     return {"version": hashlib.sha256(written.encode()).hexdigest(), **content}
 
