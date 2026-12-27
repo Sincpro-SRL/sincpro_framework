@@ -126,6 +126,44 @@ def _on_another_thread(work) -> None:
         pool.submit(work).result()
 
 
+def test_a_write_another_thread_committed_survives_the_rollback_of_a_block_that_saved_it_before():
+    """A block that raises undoes its own writes, never the one another block committed on top
+    of them — what the database answers, where the second write waits for the first to end."""
+    hall, [seat, untouched] = a_hall("A1", "A2")
+
+    def bea_takes_it() -> None:
+        with hall.context() as unit:
+            held = seat_of(unit, seat)
+            held.holder = "bea"
+            unit.save(held)
+
+    with pytest.raises(Boom):
+        with hall.context() as unit:
+            for one in (seat, untouched):
+                held = seat_of(unit, one)
+                held.holder = "ana"
+                unit.save(held)
+            _on_another_thread(bea_takes_it)
+            raise Boom
+
+    assert seat_of(hall, seat).holder == "bea"
+    assert seat_of(hall, untouched).holder == ""  # nobody else wrote it: undone as ever
+
+
+def test_a_record_another_thread_deleted_is_not_brought_back_by_a_rollback():
+    hall, [seat] = a_hall("A1")
+
+    with pytest.raises(Boom):
+        with hall.context() as unit:
+            held = seat_of(unit, seat)
+            held.holder = "ana"
+            unit.save(held)
+            _on_another_thread(lambda: hall.remove(seat_of(hall, seat)))
+            raise Boom
+
+    assert hall.get(Seat, seat.id) is None
+
+
 def test_a_write_another_thread_committed_survives_the_block_that_only_read_it():
     """The block that only read the record puts back what it changed without saving — never
     what the other thread saved."""
