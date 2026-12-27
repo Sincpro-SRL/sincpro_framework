@@ -5,14 +5,24 @@ import re
 from types import NoneType, UnionType
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
-QUOTED_OR_QUALIFIED = re.compile(
+QUOTED_QUALIFIED_OR_ADDRESS = re.compile(
     r"""(?P<quoted>'[^']*'|"[^"]*")|\b(?:[A-Za-z_]\w*\.)+(?P<name>[A-Za-z_]\w*)"""
+    r"""|\ at\ 0x[0-9a-fA-F]+"""
 )
-"""A quoted text, left as it is — a `Literal`'s value, a forward reference —, or a dotted name."""
+"""A quoted text, left as it is — a `Literal`'s value, a forward reference —, a dotted name, or
+where an object of this process is in memory."""
 
 
 def _without_modules(text: str) -> str:
-    return QUOTED_OR_QUALIFIED.sub(lambda found: found["quoted"] or found["name"], text)
+    """`text` with each dotted name by its last part, and no address: the same text in every
+    process.
+
+        "billing.domain.Line"                          ->  "Line"
+        "AfterValidator(func=<function upper at 0x1>)"  ->  "AfterValidator(func=<function upper>)"
+    """
+    return QUOTED_QUALIFIED_OR_ADDRESS.sub(
+        lambda found: found["quoted"] or found["name"] or "", text
+    )
 
 
 def type_name(annotation: Any) -> str:

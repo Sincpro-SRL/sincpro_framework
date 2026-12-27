@@ -5,8 +5,13 @@ from collections.abc import Callable
 from decimal import Decimal
 
 import pytest
+from pydantic import AfterValidator
 
 from sincpro_framework.common.naming import type_name
+
+
+def upper(text: str) -> str:
+    return text.upper()
 
 
 class Review:
@@ -29,6 +34,10 @@ class Review:
         (Callable[[Review], typing.Optional[int]], "Callable[[Review], int | None]"),
         (Callable[..., Review], "Callable[..., Review]"),
         (typing.Annotated[typing.Optional[Review], "a.b"], "Annotated[Review | None, 'a.b']"),
+        (
+            typing.Annotated[str, AfterValidator(upper)],
+            "Annotated[str, AfterValidator(func=<function upper>)]",
+        ),
         (type(None) | int, "None | int"),
         (typing.Literal["a.b", "c"], "Literal['a.b', 'c']"),
     ],
