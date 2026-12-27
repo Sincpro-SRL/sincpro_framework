@@ -180,6 +180,33 @@ class MigrationSystem:
             problems.append(str(error))
         return problems
 
+    def edited_problems(self, statuses: dict[str, ChainStatus]) -> list[str]:
+        """The steps a store applied with another body than the one this code has.
+
+        Context: the manifest cannot tell — the body was hashed again, on a machine whose store
+        had not applied it. The store remembers the checksum the step had when it ran there. One
+        recorded with an algorithm this framework does not know is not compared.
+        """
+        problems: list[str] = []
+        for key, status in statuses.items():
+            context = self.contexts[status.chain.context]
+            recorded = context.engines[status.chain.store].checksums(status.chain)
+            edited = [
+                f"{step.id} ({step.message})"
+                for step in status.applied
+                if recorded.get(step.id, step.checksum) != step.checksum
+                and recorded[step.id].partition(":")[0] in DIGESTS
+                and not Manifest.matches(status.chain.folder / step.file, recorded[step.id])
+            ]
+            if edited:
+                problems.append(
+                    f"{key}: {', '.join(edited)} was applied with another body — put its body "
+                    "back and write a new step, rebuild this store, or, when it already holds "
+                    f"what the step leads to, run `resolve {status.chain.context} "
+                    f"{status.chain.store} --at {status.position.head}`"
+                )
+        return problems
+
     def refuse_unless_intact(self) -> None:
         """Refuses with every integrity problem at once — the code itself is wrong, so no
         store is touched.
@@ -214,12 +241,14 @@ class MigrationSystem:
         return MigrationStatus(statuses, [(step, step.key not in pending) for step in order])
 
     def check(self) -> list[str]:
-        """What CI refuses: every integrity problem, then the drift each up-to-date store's
-        engine reports — a store behind, ahead or dirty is not asked, its tables are not yet
-        where its steps lead.
+        """What CI refuses: every integrity problem, every step a store applied with another
+        body, then the drift each up-to-date store's engine reports — a store behind, ahead or
+        dirty is not asked, its tables are not yet where its steps lead.
         """
         problems = self.integrity_problems()
-        for key, status in self.status().chains.items():
+        statuses = self.status().chains
+        problems += self.edited_problems(statuses)
+        for key, status in statuses.items():
             if status.state == ChainState.UP_TO_DATE:
                 engine = self.contexts[status.chain.context].engines[status.chain.store]
                 problems += [f"{key}: {one}" for one in engine.drift(status.chain) or []]

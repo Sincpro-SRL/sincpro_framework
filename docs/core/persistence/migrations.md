@@ -108,13 +108,161 @@ assert migrations.status().chains["billing/main"].state == ChainState.BEHIND
 migrations.upgrade()
 ```
 
-### CI: `check` and `hash`
+### What `check` refuses
 
 ```python
 assert migrations.check() == []
 ```
 
+`check` answers sentences, and the command line exits with 1 when there is one. For each store that
+stands on its last step it compares the tables with what the code declares: columns and their
+types, indexes, keys, the defaults the store fills and the CHECK constraints. `revision` compares
+the same things, so the step it writes leaves nothing for `check` to report.
+
+A CHECK is compared by its name and by its condition. Give every CHECK a name: one without a name is
+not compared, because nothing tells which one of the store it is. An
+`Enum(..., native_enum=False, create_constraint=True)` brings one, and a new value of the
+enumeration changes its condition:
+
+```python
+from sqlalchemy import CheckConstraint, Enum
+
+
+def order_tables(*states: str, total: str = "total") -> MetaData:
+    metadata = MetaData()
+    Table(
+        "purchase_order",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column(total, Integer, CheckConstraint(f"{total} >= 0", name="ck_order_total"), nullable=False),
+        Column("state", Enum(*states, name="ck_order_state", native_enum=False, create_constraint=True)),
+    )
+    return metadata
+
+
+def purchases(tables: MetaData) -> Migrations:
+    context = ContextMigrations("purchases", Path("domains/purchases/entrypoints/migrations"))
+    context.store("main", AlembicEngine(tables, database))
+    return Migrations([context])
+
+
+orders = purchases(order_tables("draft", "done"))
+orders.revision("purchases", "main", "create purchase order")
+orders.upgrade()
+
+orders = purchases(order_tables("draft", "done", "void"))
+assert orders.check() == [
+    "purchases/main: constraint ck_order_state of purchase_order is not the one declared"
+]
+orders.revision("purchases", "main", "an order may be void")
+orders.upgrade()
+assert orders.check() == []
+```
+
+A default the store has and nobody declares is not reported. A step that adds a NOT NULL column
+gives a value to the rows there are, and the store keeps it.
+
+### Read a step before it runs
+
+`revision` writes what it compares, and a rename compares as a column that is gone and another that
+is new. `migrations.warnings(step)` reads the body, runs nothing and says what stands out: a table or
+a column it drops, a possible rename, a NOT NULL column that a table with rows would refuse. The
+command line prints them after `revision` and in `upgrade --plan`.
+
+```python
+orders = purchases(order_tables("draft", "done", "void", total="amount"))
+renamed = orders.revision("purchases", "main", "total is amount")
+
+assert orders.warnings(renamed) == [
+    "adds purchase_order.amount NOT NULL without a server_default: it fails when the table has rows",
+    "drops column purchase_order.total with everything it holds",
+    "drops purchase_order.total and adds purchase_order.amount: when it is a rename, "
+    "alter_column(new_column_name=...) keeps what the column holds",
+]
+```
+
+They are warnings: nothing is refused for them. Edit the body, then `hash` records it.
+
+### An applied step is never edited
+
+The manifest holds the checksum of every body, and `hash` renews it after an edit. Each store
+remembers the checksum a step had when it ran there. When a body was edited afterwards — hashed again
+on a machine whose store had not applied it — that store refuses the next `upgrade`, and `check`
+reports it:
+
+```python
+import pytest
+
+from sincpro_framework.data_layer.migrations import MigrationRefused
+
+body = migrations.chain("billing", "main").folder / create_invoice.file
+original = body.read_text()
+body.write_text(original.replace("sqlalchemy.Integer()", "sqlalchemy.BigInteger()"))
+migrations.hash(offline=True)
+
+with pytest.raises(MigrationRefused, match="was applied with another body"):
+    migrations.upgrade()
+```
+
+There are three ways out: put the body back and write a new step, rebuild the store, or, when
+someone looked at the store and it already holds what the step leads to, `resolve <context> <store>
+--at <step>`, which records the bodies this code has.
+
+```python
+body.write_text(original)
+migrations.hash(offline=True)
+assert migrations.check() == []
+```
+
+### A stored field whose formula changed
+
+A field with `@compute` is computed when its record is saved, so the rows already stored keep what the
+earlier formula answered. Read them page by page and save each page: a save computes every record and
+writes only the rows that changed. Run it once, after the release that brings the new formula.
+
+```python
+from dataclasses import dataclass
+from decimal import Decimal
+
+from sqlalchemy import Numeric
+from sqlalchemy.orm import registry
+
+from sincpro_framework.data_layer.orm import Repository, map_aggregates, template_table
+from sincpro_framework.ddd import Entity, compute
+
+
+@dataclass
+class Quote(Entity):
+    amount: Decimal = Decimal("0")
+    total: Decimal = Decimal("0")
+
+    @compute(lambda quote: quote.total, depends=lambda quote: quote.amount)
+    def total_of(self) -> Decimal:
+        return self.amount * Decimal("1.13")          # it was the amount alone
+
+
+quote_tables = MetaData()
+quote = template_table.entity_table(
+    "quote", quote_tables, Column("amount", Numeric(18, 2)), Column("total", Numeric(18, 2))
+)
+map_aggregates(registry(), {Quote: quote})
+quote_tables.create_all(database.engine)
+quotes = Repository(database)
+quotes.save(Quote(id="q-1", amount=Decimal("100")))
+with database.engine.begin() as connection:           # as the earlier release stored it
+    connection.execute(quote.update().values(total=quote.c.amount))
+
+for page in quotes.stream(Quote):
+    quotes.save(page)
+
+assert quotes.get(Quote, "q-1").total == Decimal("113")
+```
+
 ### Another store: write its engine
+
+An engine reads and records where its store stands, runs and reverts one step, and writes the body of
+a new one. The rest is optional: `drift` lets `check` compare the store with the code, `checksums` and
+`record_checksums` let it notice a body edited after it ran, and `warnings` reads a body before it runs.
 
 ```python
 import json
@@ -241,6 +389,25 @@ if __name__ == "__main__":
     raise SystemExit(command_line(migrations, tenants=tenant_migrations))
 ```
 
-## Proposed work
+## Why it works this way
 
-The issue tracks gaps in schema drift detection and generated migration review, including CHECK constraints, defaults and enum changes. When upgrading a populated database, compare the resulting schema and stored values against the expectations of the new release. [Issue #396](https://github.com/Sincpro-SRL/sincpro_framework/issues/396)
+- **One transaction per step.** A run that stops at the fourth step leaves the first three applied,
+  and the next `upgrade` goes on from there. A transaction over the whole run would hold every lock
+  until the last step ends.
+- **Nothing is reverted on its own.** A step that failed stops the run where it is; whether to go back
+  or to fix it forward depends on the data, and a person decides.
+- **The store remembers what it applied.** The code can be rewritten after a release; only the
+  store knows which body ran on it.
+- **PostgreSQL is asked how it writes a condition.** It stores `total BETWEEN 1 AND 5` as two
+  comparisons, so the declared CHECK is given to a temporary table and read back; the table never
+  outlives the comparison. SQLite keeps the text, and on any other database only the names of the
+  constraints are compared.
+
+## Common problems
+
+| What you see | What it means |
+| --- | --- |
+| `constraint … is not the one declared`, always | Two CHECKs of one table share a name, or a step wrote another condition: open the last step that names it |
+| `was applied with another body` | See [An applied step is never edited](#an-applied-step-is-never-edited) |
+| `is ahead` | The store stands on a step of a newer release or of another branch: downgrade with that release, or `resolve` it |
+| `is dirty` | A step failed part-way on a store without transactional changes: clean up what it left, then `resolve` |

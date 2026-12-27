@@ -14,16 +14,18 @@ from sincpro_framework.data_layer.migrations.domain.step import (
 @dataclass(frozen=True)
 class ChainStatus:
     """Where one chain stands: its store's position, the state that position means against the
-    steps the code knows, and the steps it has not applied yet.
+    steps the code knows, the steps it has not applied yet and the ones it has.
 
         ChainStatus(chain=billing/main, state=BEHIND, position=Position("0192…a1"),
-                    pending=(Step("0192…b7", message="add due_date"),))
+                    pending=(Step("0192…b7", message="add due_date"),),
+                    applied=(Step("0192…a1", message="baseline"),))
     """
 
     chain: Chain
     state: ChainState
     position: Position
     pending: tuple[Step, ...]
+    applied: tuple[Step, ...] = ()
 
     @classmethod
     def of(cls, chain: Chain, steps: Sequence[Step], position: Position) -> "ChainStatus":
@@ -38,9 +40,9 @@ class ChainStatus:
         Final: the state the position means (`ChainState.of`), and every other step pending.
         """
         ids = [step.id for step in steps]
-        applied = set(ids[: ids.index(position.head) + 1]) if position.head in ids else set()
-        pending = tuple(step for step in steps if step.id not in applied)
-        return cls(chain, ChainState.of(steps, position), position, pending)
+        count = ids.index(position.head) + 1 if position.head in ids else 0
+        state = ChainState.of(steps, position)
+        return cls(chain, state, position, tuple(steps[count:]), tuple(steps[:count]))
 
     def refusal(self) -> str:
         """The sentence that tells a human why this chain blocks a run and what to do — for an

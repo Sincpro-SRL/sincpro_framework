@@ -6,6 +6,7 @@ are small files in the context's folder, and `applied` records what ran, in orde
 
 import json
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -376,6 +377,87 @@ def test_hash_offline_takes_an_edit_to_an_applied_step_without_asking_any_store(
     fresh, _ = _project(tmp_path)  # the same files, over empty stores
     assert fresh.hash() == []
     assert json.loads((tmp_path / "common" / "meta_migration.json").read_text()) == manifest
+
+
+# ---------------------------------------------------------------------------------------------
+# A step edited after a store applied it
+# ---------------------------------------------------------------------------------------------
+
+
+def _edited_after_it_was_applied(tmp_path: Path):
+    """The step ran, its body was edited and hashed again on a machine that never applied it."""
+    migrations, engine = _project(tmp_path)
+    step = migrations.revision("common", "main", "create partner")
+    migrations.upgrade()
+    (migrations.chain("common", "main").folder / step.file).write_text("edited\n")
+    migrations.hash(offline=True)
+    return migrations, engine, step
+
+
+def test_a_store_that_applied_another_body_refuses_the_next_upgrade(tmp_path):
+    migrations, engine, step = _edited_after_it_was_applied(tmp_path)
+    migrations.revision("common", "main", "add tax id")
+
+    with pytest.raises(
+        exceptions.MigrationRefused, match="applied with another body"
+    ) as refused:
+        migrations.upgrade()
+
+    assert step.id in str(refused.value) and "resolve common main --at" in str(refused.value)
+    assert _keys(engine.applied) == ["common:create partner"]
+    [problem] = migrations.check()
+    assert problem in str(refused.value)
+
+
+def test_a_human_who_looked_at_the_store_accepts_the_bodies_of_this_code(tmp_path):
+    migrations, _, step = _edited_after_it_was_applied(tmp_path)
+
+    migrations.resolve("common", "main", at=step.id)
+
+    assert migrations.check() == []
+    assert migrations.upgrade() == []
+
+
+def test_a_store_rebuilt_with_the_edited_step_is_no_problem(tmp_path):
+    _edited_after_it_was_applied(tmp_path)
+    fresh, _ = _project(tmp_path)
+
+    fresh.upgrade()
+
+    assert fresh.check() == []
+
+
+def test_a_step_applied_before_checksums_were_recorded_takes_the_one_of_this_code(tmp_path):
+    migrations, engine = _project(tmp_path)
+    step = migrations.revision("common", "main", "create partner")
+    chain = migrations.chain("common", "main")
+    engine.record(chain, Position(step.id))  # as an earlier release left the store
+    assert engine.checksums(chain) == {}
+
+    migrations.upgrade()
+
+    assert engine.checksums(chain) == {step.id: step.checksum}
+
+
+def test_an_adopted_store_records_the_steps_it_already_holds(tmp_path):
+    migrations, engine = _project(tmp_path)
+    engine.drift = lambda chain: []
+    step = migrations.revision("common", "main", "create partner")
+
+    migrations.adopt("common", "main")
+
+    assert engine.checksums(migrations.chain("common", "main")) == {step.id: step.checksum}
+
+
+def test_a_checksum_recorded_by_a_newer_framework_is_not_compared(tmp_path):
+    migrations, engine = _project(tmp_path)
+    step = migrations.revision("common", "main", "create partner")
+    migrations.upgrade()
+    chain = migrations.chain("common", "main")
+
+    engine.record_checksums(chain, [replace(step, checksum="v9:of-a-later-release")])
+
+    assert migrations.check() == []
 
 
 def test_two_contexts_on_one_folder_are_refused(tmp_path):

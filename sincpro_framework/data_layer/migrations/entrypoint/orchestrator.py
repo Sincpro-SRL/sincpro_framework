@@ -83,6 +83,16 @@ class Migrations:
         """
         return self.moves.upgrade_plan(to)
 
+    def warnings(self, step: Step) -> list[str]:
+        """What someone should look at in a step's body before it runs, as its engine reads it —
+        `[]` when nothing stands out. Nothing is refused for it.
+
+            migrations.warnings(step)   ->  ["drops column invoice.total with everything it holds"]
+        """
+        return self.system.engine(step).warnings(
+            self.system.chain(step.context, step.store), step
+        )
+
     def upgrade(self, to: str | None = None) -> list[Step]:
         """Apply every pending step in timeline order — up to `to` when given — and answer what
         ran. Refused, before anything runs, as `upgrade_plan` says."""
@@ -170,8 +180,8 @@ class Migrations:
 
     def check(self) -> list[str]:
         """What CI refuses, as sentences: a store the code does not register, a chain that is not
-        linear, a body edited since it was hashed, a manifest whose sum is stale, a cycle or an
-        unknown `requires` — and, for each store that is up to date, what its engine reports as
+        linear, a body edited since it was hashed or since a store applied it, a manifest whose
+        sum is stale, a cycle or an unknown `requires` — and, for each store that is up to date, what its engine reports as
         drift. Empty when all is well. Where each store stands is `status`, not this: CI upgrades
         a fresh store, then checks.
 

@@ -67,7 +67,8 @@ class Moves:
 
         1. A non-transactional store: record it dirty where the step starts.
         2. Apply or revert the step; a failure is `MigrationFailed`, naming the step.
-        3. Final: record it clean where the step leaves it, and log what ran.
+        3. A non-transactional store: record it clean where the step leaves it.
+        Final: the store remembers the checksum of a step it applied, and what ran is logged.
         """
         engine = self.system.engine(step)
         chain = self.system.contexts[step.context].chain(step.store)
@@ -87,27 +88,43 @@ class Moves:
             ) from error
         if not engine.transactional:
             engine.record(chain, Position(end))
+        if forward:
+            engine.record_checksums(chain, [step])
         elapsed = (perf_counter() - started) * 1000
         self.system.logger.info(f"{verb} {step.key} ({step.message}) in {elapsed:.0f} ms")
 
     def upgrade_plan(self, to: str | None = None) -> list[Step]:
         """What `upgrade(to)` would apply, in order, running nothing.
 
-        1. Refused when the code is not intact, or a store is ahead or dirty.
+        1. Refused when the code is not intact, a store is ahead or dirty, or it applied a step
+           with another body.
         2. The timeline is cut after `to` — a step id or its start — or not at all.
         Final: the steps up to the cut that are not applied.
         """
         self.system.refuse_unless_intact()
         status = self.system.status()
         _refuse_unless_startable(status.chains)
+        edited = self.system.edited_problems(status.chains)
+        if edited:
+            raise exceptions.MigrationRefused("; ".join(edited))
         order = [step for step, _ in status.timeline]
         last = _index_of(order, to) if to is not None else len(order) - 1
         return [step for step, applied in status.timeline[: last + 1] if not applied]
 
     def upgrade(self, to: str | None = None) -> list[Step]:
         """Apply every pending step in timeline order — up to `to` when given — and answer what
-        ran. Refused, before anything runs, as `upgrade_plan` says."""
+        ran. Refused, before anything runs, as `upgrade_plan` says.
+
+        Context: a step the store applied before it remembered checksums takes the one its body
+        has now.
+        """
         pending = self.upgrade_plan(to)
+        for status in self.system.status().chains.values():
+            engine = self.system.contexts[status.chain.context].engines[status.chain.store]
+            recorded = engine.checksums(status.chain)
+            unrecorded = [step for step in status.applied if step.id not in recorded]
+            if unrecorded:
+                engine.record_checksums(status.chain, unrecorded)
         for step in pending:
             self._run(step, forward=True)
         return pending
@@ -157,14 +174,17 @@ class Moves:
         1. The context and its chain — refused when not registered.
         2. The chain's steps from the context's manifest.
         3. `at` resolved to one of them — refused, recording nothing, when it names none.
-        Final: the store recorded clean on that step.
+        Final: the store recorded clean on that step, holding every step up to it with the body
+        this code has.
         """
         registry = self.system.context(context)
         chain = registry.chain(store)
         entry = self.system.manifest(registry).stores.get(store)
         steps = entry.steps if entry else []
-        head = steps[_index_of(steps, at)].id if at is not None else None
+        held = steps[: _index_of(steps, at) + 1] if at is not None else []
+        head = held[-1].id if held else None
         registry.engines[store].record(chain, Position(head))
+        registry.engines[store].record_checksums(chain, held)
         self.system.logger.info(f"resolved {chain.key} at {head}")
 
     def adopt(self, context: str, store: str) -> Step:
@@ -210,5 +230,6 @@ class Moves:
                 f"{chain.key} does not hold what its steps lead to: {'; '.join(drift)}"
             )
         engine.record(chain, Position(last.id))
+        engine.record_checksums(chain, entry.steps)
         self.system.logger.info(f"adopted {chain.key} at {last.id} ({last.message})")
         return last

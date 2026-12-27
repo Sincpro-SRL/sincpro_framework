@@ -66,6 +66,19 @@ class MigrationEngine(ABC):
         """Told, when `Migrations` is built, which other engines migrate beside this one — so it
         can leave alone what they own. Most engines own their store alone and ignore it."""
 
+    def checksums(self, chain: Chain) -> dict[str, str]:
+        """The checksum each step's body had when the store applied it, by step id. Empty when
+        this engine does not record them: an edit to an applied step then goes unseen."""
+        return {}
+
+    def record_checksums(self, chain: Chain, steps: Sequence[Step]) -> None:
+        """Record in the store the checksum of steps it holds, in place of what it had for them."""
+
+    def warnings(self, chain: Chain, step: Step) -> list[str]:
+        """What someone should look at in a step's body before it runs: what it would lose, what
+        fails on a store with data. Nothing is refused for it."""
+        return []
+
     def drift(self, chain: Chain) -> list[str] | None:
         """What differs between the store and what the code declares; `None` when this engine
         cannot tell."""

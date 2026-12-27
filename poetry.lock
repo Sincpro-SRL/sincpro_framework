@@ -6885,4 +6885,4 @@ testing = ["time-machine"]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "b29d64068f3ae936db151f9877c81cd5274f911326a000a80ea263797bddbd30"
+content-hash = "94b7d24efef9fa69fdb931d9244153dfcc094835906492b748f32467da5a8c8d"

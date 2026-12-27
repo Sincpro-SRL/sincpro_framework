@@ -52,10 +52,10 @@ deep docs it names live in the framework repository, not in the package.
 | `ContextMigrations` | What one context migrates: its name, its folder, one engine per store | registry | `from sincpro_framework.data_layer.migrations import ContextMigrations` |
 | `Chain` | One (context × store): steps run in order, position stored in the store itself | DTO (frozen dataclass) | `from sincpro_framework.data_layer.migrations import Chain` |
 | `Step` | One migration: UUIDv7 `id`, `parent`, `requires` (`context/store/id`), `irreversible`, `checksum` | DTO (frozen dataclass) | `from sincpro_framework.data_layer.migrations import Step` |
-| `Migrations` | The composition root: every context merged into one timeline; `status`, `upgrade`, `downgrade`, `revision`, `hash`, `check`, `resolve`, `adopt`, `*_plan` | registry | `from sincpro_framework.data_layer.migrations import Migrations` |
+| `Migrations` | The composition root: every context merged into one timeline; `status`, `upgrade`, `downgrade`, `revision`, `hash`, `check`, `resolve`, `adopt`, `warnings`, `*_plan` | registry | `from sincpro_framework.data_layer.migrations import Migrations` |
 | Timeline | `migrations.status().timeline`: every step of every chain in run order, with whether it is applied | function | — |
 | `command_line` | The CLI the Makefile calls; exit 1 on refusal, failure or a `check` problem | function | `from sincpro_framework.data_layer.migrations import command_line` |
-| `MigrationEngine` | What a store implements: `position`, `record`, `apply`, `revert`, `scaffold`, optional `drift`, `transactional` | port (abstract) | `from sincpro_framework.data_layer.migrations import MigrationEngine` |
+| `MigrationEngine` | What a store implements: `position`, `record`, `apply`, `revert`, `scaffold`, `transactional`; optional `drift`, `checksums`/`record_checksums`, `warnings` | port (abstract) | `from sincpro_framework.data_layer.migrations import MigrationEngine` |
 | `AlembicEngine` | SQL stores: autogenerates from the context's `MetaData`, one version table per chain | adapter | `from sincpro_framework.data_layer.orm import AlembicEngine` (extra `[migrations]`) |
 | `InMemoryEngine` | A store in memory — tests and learning | adapter | `from sincpro_framework.data_layer.migrations import InMemoryEngine` |
 | `ChainState` / `ChainStatus` / `MigrationStatus` / `Position` | `UP_TO_DATE`/`BEHIND`/`AHEAD`/`DIRTY`; per-chain status; whole status; `head` + `dirty` | DTO | `from sincpro_framework.data_layer.migrations import ...` |
