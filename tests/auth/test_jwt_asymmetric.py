@@ -27,13 +27,21 @@ ISSUER = "https://auth.acme.bo/realms/acme"
 JWKS = f"{ISSUER}/protocol/openid-connect/certs"
 DISCOVERY = f"{ISSUER}/.well-known/openid-configuration"
 NOW = time.time()
+"""Taken when the tests are collected: a token meant to be valid lasts an hour, so it still is when a
+long suite reaches it."""
 RS = PrivateKey.generate("RS256", key_id="rs-1")
 ES = PrivateKey.generate("ES256", key_id="es-1")
 ED = PrivateKey.generate("EdDSA", key_id="ed-1")
 
 
 def mint(key: PrivateKey, header: dict[str, Any] | None = None, **claims: Any) -> str:
-    payload = {"iss": ISSUER, "aud": "billing-api", "sub": "4c1d", "exp": NOW + 300, **claims}
+    payload = {
+        "iss": ISSUER,
+        "aud": "billing-api",
+        "sub": "4c1d",
+        "exp": NOW + 3600,
+        **claims,
+    }
     head = {"alg": key.algorithm, "kid": key.key_id, **(header or {})}
     return jws.encode(head, payload, key.sign)
 
@@ -75,7 +83,7 @@ def test_an_hmac_token_signed_with_the_public_key_is_refused() -> None:
     public_pem = RS.public().jwk()["n"]
     forged = jws.encode(
         {"alg": "HS256", "kid": "rs-1"},
-        {"iss": ISSUER, "aud": "billing-api", "sub": "4c1d", "exp": NOW + 300},
+        {"iss": ISSUER, "aud": "billing-api", "sub": "4c1d", "exp": NOW + 3600},
         jws.HmacKey.from_secret("rs-1", public_pem).sign,
     )
     http = ScriptedHttp({JWKS: {"keys": [RS.jwk()]}})

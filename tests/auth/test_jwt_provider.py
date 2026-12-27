@@ -133,7 +133,7 @@ def test_entra_names_the_person_by_object_id_and_the_tenant_by_its_id() -> None:
             "sub": "pairwise",
             "oid": "obj-9",
             "tid": "t-1",
-            "exp": NOW + 60,
+            "exp": NOW + 3600,
             "scp": "Invoices.Read",
             "roles": ["Billing.Admin"],
             "idtyp": "app",
@@ -214,14 +214,14 @@ def test_each_issuer_is_checked_against_its_own_keys() -> None:
     )
     provider = JwtProvider([issuer(), own])
     mine = mint(
-        {"iss": "billing", "aud": "billing", "sub": "7", "exp": NOW + 60},
+        {"iss": "billing", "aud": "billing", "sub": "7", "exp": NOW + 3600},
         secret=OTHER_SECRET,
         kid="own",
     )
     assert provider.authenticate(bearer(mine)) is not None
     assert provider.authenticate(bearer(mint(claims()))) is not None
     forged = mint(
-        {"iss": "billing", "aud": "billing", "sub": "7", "exp": NOW + 60}, kid="2026-09"
+        {"iss": "billing", "aud": "billing", "sub": "7", "exp": NOW + 3600}, kid="2026-09"
     )
     with pytest.raises(exceptions.Unauthenticated):
         provider.authenticate(bearer(forged))
