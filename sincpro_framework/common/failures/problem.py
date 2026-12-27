@@ -261,6 +261,9 @@ HTTP_STATUS_OF: Mapping[exceptions.FailureKind, int] = {
 RETRYABLE_STEPS = frozenset({NextStep.RETRY_LATER, NextStep.REFRESH_AND_RETRY})
 """The next steps that send the request again without changing it by hand."""
 
+TRACE_ID = "__sincpro_trace_id__"
+"""Where the bus that reported a failure leaves, on its error, the trace it failed in."""
+
 
 def pointer(location: Sequence[Any]) -> str:
     """A validation error's location as a JSON pointer into the DTO (RFC 6901) — where the value
@@ -308,6 +311,9 @@ class Problem(DataTransferObject):
     """How long to wait first — `None` when waiting does not help."""
     errors: list[FieldError] = []
     """The fields of the request that did not validate."""
+    trace_id: str | None = None
+    """The trace it failed in: what a person reads to whoever looks into it, and the id its log
+    line and its span carry — `None` when no bus reported it, or nothing traces."""
     extensions: dict[str, Any] = {}
     """What the error chose to disclose besides — a missing permission, a step-up, a limit."""
 
@@ -371,7 +377,8 @@ def problem_of(error: Exception) -> Problem:
        the error's class when the caller may read the error, its kind otherwise.
     2. What the caller reads is the error's message only when it was written for the caller.
     3. A request that did not validate names each field; a retryable kind says how long to wait.
-    4. The error's `next_step` and `guidance`, when it declares them, take the kind's place.
+    4. The error's `next_step` and `guidance`, when it declares them, take the kind's place; the
+       trace is the one the bus that reported it left on the error (`TRACE_ID`).
     Final: the error's `refine_problem(problem)`, when it has one, changes anything else — what
     it answers is the problem when it is one.
     """
@@ -396,6 +403,7 @@ def problem_of(error: Exception) -> Problem:
             "next_step": step,
             "retryable": step in RETRYABLE_STEPS,
             "guidance": guidance if isinstance(guidance, str) else problem.guidance,
+            "trace_id": getattr(error, TRACE_ID, None),
         }
     )
     refine = getattr(error, "refine_problem", None)

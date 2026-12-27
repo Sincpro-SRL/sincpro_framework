@@ -59,8 +59,9 @@ def _dto_parameters(
 
 
 def told_to_the_model(problem: Problem) -> str:
-    """A failure as the text a model reads: what happened, what it may read of it, and what to do
-    next — the `Problem` whole is the result's structured content.
+    """A failure as the text a model reads: what happened, what it may read of it, what to do next
+    and the trace to name when it reports it — the `Problem` whole is the result's structured
+    content.
 
         told_to_the_model(problem_of(InvoiceNotFound("invoice F-9 does not exist")))
         ->  "Not found (INVOICE_NOT_FOUND): invoice F-9 does not exist
@@ -74,6 +75,8 @@ def told_to_the_model(problem: Problem) -> str:
     lines.append(f"Next step: {problem.next_step.value} — {problem.guidance}")
     if problem.retry_after is not None:
         lines.append(f"Retry after {problem.retry_after.total_seconds():g} seconds.")
+    if problem.trace_id is not None:
+        lines.append(f"Trace: {problem.trace_id}")
     return "\n".join(lines)
 
 

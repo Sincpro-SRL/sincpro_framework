@@ -440,6 +440,9 @@ def _parity_bus() -> UseFramework:
     return bus
 
 
+PARENT_TRACE = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+"""Two calls are two traces of their own: under one parent they answer the same `trace_id`."""
+
 PARITY_CASES: list[tuple[str, Any, dict[str, str]]] = [
     ("call", _call("billing.invoice", {"invoice_id": "F-1"}), {}),
     ("unauthenticated", _call("billing.issue_invoice", {"customer_id": 1}), {}),
@@ -473,7 +476,7 @@ def test_dispatch_answers_exactly_what_the_gateway_app_answers(
     gateway = RpcGateway({"billing": _parity_bus()}, max_batch_size=2, max_body_bytes=512)
     generated, own = TestClient(gateway.app()), TestClient(_own_app(gateway))
     content = payload if isinstance(payload, bytes) else None
-    sent = {"content-type": "application/json", **headers}
+    sent = {"content-type": "application/json", "traceparent": PARENT_TRACE, **headers}
 
     def post(client: TestClient) -> Any:
         if content is not None:

@@ -166,6 +166,21 @@ Why two probes: a database outage is a reason to stop routing traffic to the pod
 to restart it. Restarting every replica during an outage adds load and does not restore the
 database.
 
+### Process logs: one line and one span per request
+
+A bus traces and logs its use cases. A request that never reaches one — a 401 of the host, a 413
+of a body limit, a path that does not exist — is seen only by the process that serves it:
+
+```text
+from sincpro_framework.observability.http import configure_process_logging, http_middleware
+
+configure_process_logging("INFO")                # uvicorn and httpx in the framework's format
+application = http_middleware(gateway.app())     # one line and one server span per request
+```
+
+The host writes these two lines, once, around the outermost application: several gateways mounted
+in one process still leave one line per request.
+
 <a id="map-the-service"></a>
 
 ### Read the composed service before it takes traffic

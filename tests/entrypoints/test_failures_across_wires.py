@@ -20,13 +20,17 @@ from grpc_status import rpc_status
 from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.common.failures import GUIDANCE_OF, refined_failure_kind
+from sincpro_framework.common.failures import (
+    GUIDANCE_OF,
+    problem_of,
+    refined_failure_kind,
+)
 from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.entrypoints import GrpcGateway, RestGateway, RpcGateway
 from sincpro_framework.entrypoints.adapters.fastapi import install_problem_handlers
 from sincpro_framework.entrypoints.adapters.grpc.wire import scalar_to_struct
-from sincpro_framework.entrypoints.adapters.mcp.mcp import tool_function
+from sincpro_framework.entrypoints.adapters.mcp.mcp import told_to_the_model, tool_function
 from sincpro_framework.entrypoints.adapters.rpc.errors import (
     CONFLICT,
     DOMAIN_ERROR,
@@ -291,6 +295,58 @@ def test_one_failure_says_the_same_kind_next_step_guidance_and_wait_on_every_wir
         info.metadata["guidance"],
         retry.retry_delay.seconds,
     ) == (*expected[:3], 30)
+
+
+def test_one_failure_names_the_trace_it_is_found_by_on_every_wire(
+    grpc_call: Any, otel_setup: Any
+) -> None:
+    """What a person reads to whoever looks into it: the trace the failure's own log line and span
+    carry — the same member on every wire, an internal failure included."""
+
+    def failed_in() -> str:
+        """The trace of the failure just answered, read off its own span."""
+        [span] = otel_setup.get_finished_spans()
+        otel_setup.clear()
+        return format(span.get_span_context().trace_id, "032x")
+
+    rest = TestClient(RestGateway({"billing": _billing()}).app()).post(
+        "/billing/command-fail", json={"how": "internal"}
+    )
+    assert rest.json()["error"]["trace_id"] == failed_in()
+
+    rpc = _rpc_catalog().handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "billing.fail",
+            "params": {"how": "internal"},
+        }
+    )
+    assert isinstance(rpc, dict)
+    assert rpc["error"]["data"]["trace_id"] == failed_in()
+
+    with pytest.raises(grpc.RpcError) as failed:
+        grpc_call(scalar_to_struct({"how": "internal"}))
+    refused: Any = failed.value
+    status = rpc_status.from_call(refused)
+    assert status is not None
+    info = error_details_pb2.ErrorInfo()
+    assert status.details[0].Unpack(info)
+    assert info.metadata["trace_id"] == failed_in()
+
+    with pytest.raises(RuntimeError) as raised:
+        _billing()(CommandFail(how="internal"))
+    told = problem_of(raised.value)
+    assert told.trace_id == failed_in()
+    assert f"Trace: {told.trace_id}" in told_to_the_model(told)
+
+
+def test_a_failure_no_bus_reported_names_no_trace() -> None:
+    told = problem_of(RuntimeError("raised outside any bus"))
+
+    assert told.trace_id is None
+    assert "trace_id" not in told.body()
+    assert "Trace:" not in told_to_the_model(told)
 
 
 def test_one_refusal_is_told_in_the_language_the_caller_prefers_on_every_wire(

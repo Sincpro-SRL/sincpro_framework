@@ -168,6 +168,7 @@ def test_an_internal_failure_says_it_may_be_retried_and_nothing_of_the_inside(
     gateway: RpcGateway,
 ) -> None:
     error = _error(gateway, "billing.fail", {"how": "internal"})
+    error["data"].pop("trace_id", None)  # there when something traces: where to look, not why
 
     assert error == {
         "code": -32603,

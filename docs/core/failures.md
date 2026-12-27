@@ -32,9 +32,54 @@ classification to the protocol. HTTP, RPC and queue settlement have different re
 [Queue settlement](../entrypoints/queue.md#settlement) ·
 [Diagnose HTTP requests](../entrypoints/fastapi.md#diagnose-http)
 
+<a id="one-problem"></a>
+
+## One problem on every wire
+
+`problem_of(error)` turns any exception into a `Problem`: the kind, a stable `reason`, what the
+caller may read, the next step and the trace it failed in. Each entrypoint draws that same object
+in its own encoding, so a client learns one vocabulary.
+
+| Wire | Where the problem travels |
+|---|---|
+| FastAPI | The body, as `application/problem+json` (RFC 9457) |
+| REST | `error` in the body, with the status of its kind |
+| JSON-RPC | `error.data` |
+| gRPC | `google.rpc.Status`: `ErrorInfo.metadata`, `RetryInfo`, `BadRequest` |
+| MCP | A tool error: its text, and the problem as structured content |
+
+A client switches on `next_step` and `reason`, never on the text. A person reports `trace_id`: it
+is the one the failure's log line, span and GlitchTip event carry, so what they read leads to what
+happened. It is absent when nothing traces or no bus ran.
+
+An error changes its own problem by what it declares: `failure_kind`, `next_step`, `guidance`,
+`retry_after`, or `refine_problem(problem)` for anything else. Only the message of an error written
+for the caller is told; an unexpected exception says `INTERNAL` and its trace.
+
 ## Executable examples
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.
+
+### A failure as every wire tells it
+
+```python
+from sincpro_framework import NextStep, problem_of
+from sincpro_framework.exceptions import ClientError, FailureKind
+
+
+class InvoiceNotFound(ClientError):
+    failure_kind = FailureKind.NOT_FOUND
+    next_step = NextStep.FIX_REQUEST
+    guidance = "Check the number on the printed copy."
+
+
+told = problem_of(InvoiceNotFound("invoice F-9 does not exist"))
+assert (told.status, told.reason, told.next_step) == (404, "INVOICE_NOT_FOUND", "fix_request")
+assert told.guidance == "Check the number on the printed copy."
+
+crash = problem_of(RuntimeError("postgres://admin:password@database"))
+assert (crash.status, crash.reason, crash.detail) == (500, "INTERNAL", None)
+```
 
 ### Answering, or passing it on
 

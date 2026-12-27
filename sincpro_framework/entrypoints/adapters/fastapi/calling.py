@@ -31,7 +31,7 @@ from sincpro_framework.data_layer.caching import (
 )
 from sincpro_framework.ddd.query import ACCEPTED_FORMATS
 from sincpro_framework.entrypoints.adapters.fastapi import exceptions
-from sincpro_framework.entrypoints.adapters.fastapi.problems import BUSES_STATE, TRACE_STATE
+from sincpro_framework.entrypoints.adapters.fastapi.problems import BUSES_STATE
 from sincpro_framework.introspection.entity_tags import only_reads
 from sincpro_framework.observability import process
 from sincpro_framework.observability.tracing.propagation import trace_id_of
@@ -87,7 +87,7 @@ class RequestContext(DataTransferObject):
     @property
     def trace_id(self) -> str | None:
         """The trace id the caller's `traceparent` names — `None` when it sent none or a
-        malformed one; what a problem reports when the bus never opened a span."""
+        malformed one."""
         return trace_id_of(self.traceparent)
 
 
@@ -154,20 +154,17 @@ def run_on_bus(
     dto: Any,
     credentials: Credentials | None,
     context: RequestContext,
-    seen: dict[str, str | None],
 ) -> Any:
     """Run `dto` on `bus` as the request's caller — in the worker thread `call` hands it to.
 
-        run_on_bus(billing, CommandIssueInvoice(total=10), creds, context, seen)
+        run_on_bus(billing, CommandIssueInvoice(total=10), creds, context)
         ->  ResponseIssueInvoice(...)
-        run_on_bus(<bus raises>, dto, creds, context, seen)
-        ->  the error raised; seen == {"trace_id": "4bf92f35..."}
 
     1. Authenticate `credentials` by the bus's `AccessControl` — in this thread.
     2. The request's context keys (`Idempotency-Key`, correlation id) into the bus context.
     3. The trace: the host's span when its instrumentation opened one, else the caller's
        `traceparent`; no second root.
-    4. Final: `bus(dto)`; on failure, the trace it belongs to is recorded in `seen`.
+    4. Final: `bus(dto)`; its failure carries the trace it belongs to (`Problem.trace_id`).
     """
     with ExitStack() as stack:
         stack.enter_context(security.authenticated_as(bus, credentials))
@@ -188,11 +185,7 @@ def run_on_bus(
                 **({"tracestate": context.tracestate} if context.tracestate else {}),
             }
             stack.enter_context(bus.with_trace(carrier=carrier))
-        try:
-            return bus(dto)
-        except Exception:
-            seen["trace_id"] = process.trace_ids().get("trace_id") or context.trace_id
-            raise
+        return bus(dto)
 
 
 def bus_call(bus: UseFramework) -> Callable[..., Awaitable[BusCall]]:
@@ -201,8 +194,8 @@ def bus_call(bus: UseFramework) -> Callable[..., Awaitable[BusCall]]:
     process's (`SINCPRO_FRAMEWORK_ASYNC_THREADS`).
 
     Context: a hand-written route that called `bus(dto)` itself would run in the event loop,
-    lose the identity to a thread copy and skip the problem's trace id; through `call` it is
-    the generated route's path, component for component.
+    and lose the identity to a thread copy; through `call` it is the generated route's path,
+    component for component.
 
         call = Depends(bus_call(billing))         # in the route's signature
         await call(CommandIssueInvoice(total=10))  ->  the bus's answer, or its failure raised
@@ -213,8 +206,7 @@ def bus_call(bus: UseFramework) -> Callable[..., Awaitable[BusCall]]:
        2.1 the bus noted on the request state, so a 401 names its challenges;
        2.2 a use case that runs once, with no `Idempotency-Key` and a Command that does not
            identify itself — `IdempotencyKeyMissing`, before the bus;
-       2.3 `run_on_bus` on the bus's async threads;
-       2.4 on failure, the trace it belongs to stored on the request state.
+       2.3 `run_on_bus` on the bus's async threads.
     Final: `provide` — FastAPI calls it, the route gets `call`.
     """
 
@@ -232,9 +224,7 @@ def bus_call(bus: UseFramework) -> Callable[..., Awaitable[BusCall]]:
             1. The bus is noted on the request state — a 401 names its challenges.
             2. A use case that runs once, with no `Idempotency-Key` and a Command that does
                not identify itself, is refused before the bus (400).
-            3. `run_on_bus` on the bus's async threads.
-            4. Final: on failure, the trace it belongs to is stored on the request state, so the
-               problem answered names it.
+            3. Final: `run_on_bus` on the bus's async threads.
             """
             setattr(request.state, BUSES_STATE, [bus])
             if context.idempotency_key is None and requires_idempotency_key(bus, type(dto)):
@@ -242,14 +232,7 @@ def bus_call(bus: UseFramework) -> Callable[..., Awaitable[BusCall]]:
                     f"{type(dto).__name__} runs once per request: send an Idempotency-Key "
                     "header"
                 )
-            seen: dict[str, str | None] = {}
-            try:
-                return await on_async_thread(
-                    bus, run_on_bus, bus, dto, credentials, context, seen
-                )
-            finally:
-                if seen.get("trace_id"):
-                    setattr(request.state, TRACE_STATE, seen["trace_id"])
+            return await on_async_thread(bus, run_on_bus, bus, dto, credentials, context)
 
         return call
 
