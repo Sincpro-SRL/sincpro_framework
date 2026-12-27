@@ -172,7 +172,7 @@ def compare_default(
     own comparison — `None` — for the rest.
 
     Context: a step that adds a NOT NULL column to a table with rows gives them a default, and
-    the store keeps it. It fills only what a writer leaves out, so it is no difference; one that
+    it stays in the store. It fills only what a writer leaves out, so it is no difference; one that
     is declared and missing makes an insert fail.
     """
     return False if default is None else None

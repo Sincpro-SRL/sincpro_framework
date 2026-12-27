@@ -25,6 +25,7 @@ from sincpro_framework.common.failures import (
     said_to_the_caller,
 )
 from sincpro_framework.common.transport.grpc import (
+    DEADLINE_KEY,
     GRPC_MISSING,
     context_from_metadata,
     credentials_of,
@@ -33,7 +34,7 @@ from sincpro_framework.common.transport.grpc import (
     health_handler,
     is_past,
 )
-from sincpro_framework.context import ContextKey, EntrypointKind, use_context
+from sincpro_framework.context import EntrypointKind, use_context
 from sincpro_framework.entrypoints.adapters.grpc import exceptions, proto
 from sincpro_framework.entrypoints.adapters.grpc.proto import GrpcMethodSpec
 from sincpro_framework.entrypoints.domain.layers import CallFn, Scalar
@@ -299,7 +300,7 @@ def through_the_bus(
     credentials = credentials_of(context)
     deadline = deadline_of(context)
     if deadline is not None:
-        call_context[ContextKey.DEADLINE] = deadline
+        call_context[DEADLINE_KEY] = deadline
     if is_past(deadline):
         _abort(context, deadline_exceeded(domain))
     try:

@@ -37,6 +37,8 @@ except ImportError as error:  # pragma: no cover - depends on the installed extr
 CONTEXT_PREFIX = "sp-ctx-"
 HEADER_OF = {key: header for header, key in context_propagation.identity_headers.items()}
 SHUTDOWN_SIGNALS = (signal.SIGTERM, signal.SIGINT)
+DEADLINE_KEY = "deadline"
+"""The request context's key for the caller's deadline: epoch seconds, absent without one."""
 NO_DEADLINE = 1e9
 """Seconds past which `time_remaining()` means "no deadline" — grpcio answers ~9.2e18 then."""
 

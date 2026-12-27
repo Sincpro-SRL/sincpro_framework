@@ -61,7 +61,7 @@ def test_a_renamed_column_is_written_as_a_loss_and_said(tmp_path, database):
         "adds invoice.amount NOT NULL without a server_default: it fails when the table has rows",
         "drops column invoice.total with everything it holds",
         "drops invoice.total and adds invoice.amount: when it is a rename, "
-        "alter_column(new_column_name=...) keeps what the column holds",
+        "alter_column(new_column_name=...) preserves what the column holds",
     ]
 
 

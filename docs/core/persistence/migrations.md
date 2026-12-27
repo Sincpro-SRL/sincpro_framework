@@ -160,7 +160,7 @@ assert orders.check() == []
 ```
 
 A default the store has and nobody declares is not reported. A step that adds a NOT NULL column
-gives a value to the rows there are, and the store keeps it.
+gives a value to the rows there are, and it stays in the store.
 
 ### Read a step before it runs
 
@@ -177,7 +177,7 @@ assert orders.warnings(renamed) == [
     "adds purchase_order.amount NOT NULL without a server_default: it fails when the table has rows",
     "drops column purchase_order.total with everything it holds",
     "drops purchase_order.total and adds purchase_order.amount: when it is a rename, "
-    "alter_column(new_column_name=...) keeps what the column holds",
+    "alter_column(new_column_name=...) preserves what the column holds",
 ]
 ```
 

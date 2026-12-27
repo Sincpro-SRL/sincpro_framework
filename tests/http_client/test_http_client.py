@@ -7,10 +7,10 @@ so the same outage was `internal` in one and `unavailable` in the next.
 """
 
 import json
-import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
+from threading import Event
 from typing import Any
 
 import httpx
@@ -19,7 +19,7 @@ import pytest
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen
 from sincpro_framework.common.failures import RETRYABLE, Retry, refined_failure_kind
-from sincpro_framework.context import ContextKey, use_context
+from sincpro_framework.context.entrypoint.threads import call_cancelled
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.http_client import (
     HttpClient,
@@ -281,25 +281,21 @@ def test_an_open_circuit_answers_at_once_and_a_refusal_is_an_answer(
     assert len(bank.received) == 5  # the third try of the last call was never made
 
 
-def test_a_call_never_outlives_the_deadline_of_the_one_it_is_made_in(
-    client: Any, waited: list[float]
+def test_a_caller_that_stopped_waiting_is_not_retried_for(
+    client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bank = Bank(httpx.Response(503, headers={"Retry-After": "5"}), httpx.Response(200))
-    opened = client(bank)
+    bank = Bank(httpx.Response(503))
+    stopped = Event()
+    stopped.set()
 
-    with use_context().scoped({ContextKey.DEADLINE: time.time() + 2}):
+    given_up = call_cancelled.set(stopped)
+    try:
         with pytest.raises(HttpServiceUnavailable):
-            opened.get("/accounts/7")
-    assert max(bank.received[0].extensions["timeout"].values()) <= 2
-    assert waited == []
+            client(bank).get("/accounts/7")
+    finally:
+        call_cancelled.reset(given_up)
 
-    with use_context().scoped({ContextKey.DEADLINE: time.time() - 1}):
-        with pytest.raises(exceptions.ServiceUnavailableError):
-            opened.get("/accounts/7")
     assert len(bank.received) == 1
-
-    opened.get("/accounts/7")
-    assert bank.received[1].extensions["timeout"]["read"] == 10
 
 
 def test_a_url_without_a_scheme_is_the_developer_s() -> None:

@@ -91,6 +91,6 @@ def step_warnings(body: Path) -> list[str]:
         warnings.append(
             f"drops {table}.{', '.join(dropped[table])} and adds {table}."
             f"{', '.join(added[table])}: when it is a rename, "
-            "alter_column(new_column_name=...) keeps what the column holds"
+            "alter_column(new_column_name=...) preserves what the column holds"
         )
     return warnings

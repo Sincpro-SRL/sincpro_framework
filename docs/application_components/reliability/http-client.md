@@ -178,9 +178,9 @@ translates it.
 | `timeout` | 10 s | To connect, send, wait for each part of the answer, and for a free connection |
 | `limits`, `auth`, `headers`, `verify`, `transport`, … | `httpx`'s | Handed to `httpx.Client` as they are |
 
-**The caller's deadline wins.** Inside a call whose context carries `ContextKey.DEADLINE`, as a gRPC
-call does, every timeout is cut to the time left, a retry that would pass it is not made, and a call
-with no time left is not sent.
+**How long a call may take.** By default, a service that never answers holds the worker for about half
+a minute: three attempts of 10 seconds, and the waits between them. A call with less time says so, as in `httpx`: `bank.get("/accounts/7", timeout=2)`. Nobody waiting for the answer any
+more (`use_context().cancelled`) ends the retries.
 
 **A `Retry-After` is obeyed.** Its seconds, or its date, are waited in full. One longer than
 `retry.max_wait` is not waited: the failure is raised at once and carries it.
@@ -205,7 +205,7 @@ service's `Problem`:
 - It repeats no `POST` or `PATCH` without an `Idempotency-Key`, nor a body given as a stream or a
   multipart upload, which can be read once.
 - It bounds each wait, not the sum of them: a service that answers a byte every few seconds holds the
-  call. Give the call a deadline when that matters.
+  call.
 - A body read with `stream` after the answer started fails with `httpx`'s own errors.
 - It is synchronous, as use cases are. Asynchronous code uses `httpx.AsyncClient`.
 - It does not find services: the URL is configuration.

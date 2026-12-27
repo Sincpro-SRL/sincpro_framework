@@ -79,7 +79,7 @@ it approved) → `upgrade`. `requires` names steps of other chains that must run
   looked and the store already holds what the step leads to.
 - `migrations.warnings(step)` — printed by `revision` and by `upgrade --plan` — says what stands out
   in a body: a table or a column it drops, a possible rename (`alter_column(new_column_name=...)`
-  keeps the data), a NOT NULL column with no `server_default`. Nothing is refused for it.
+  preserves the data), a NOT NULL column with no `server_default`. Nothing is refused for it.
 - Give every CHECK a name: one without a name is not compared.
 - Autogenerate needs the store on the chain's last step (`upgrade` first). A table removed from the
   `MetaData` is not dropped for you — write the drop in the step.

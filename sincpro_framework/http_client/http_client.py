@@ -8,8 +8,7 @@ never does a write twice, and fails with the framework's own errors.
 Context: everything `httpx` has is here — `auth=`, `headers=`, `verify=`, `transport=`, `stream` —
 because it is one; every call goes through `send`, and that is all it changes:
 
-    a call ends          10 seconds unless `timeout=` says; never past the deadline of the call it
-                         is made in (`ContextKey.DEADLINE`)
+    a call ends          each wait within 10 seconds, unless `timeout=` says
     a failure is one     `ServiceUnavailableError` — not reached, or no answer to a read;
     of the framework's   `OutcomeUnknownError` — a write sent, and no answer; `HttpStatusError` —
                          it answered a failure
@@ -36,7 +35,7 @@ from sincpro_framework.common.failures import (
     declared_retry_after,
     refined_failure_kind,
 )
-from sincpro_framework.context import ContextKey, use_context
+from sincpro_framework.context import use_context
 from sincpro_framework.exceptions import FailureKind
 from sincpro_framework.http_client import exceptions
 from sincpro_framework.sincpro_logger import logger
@@ -172,7 +171,6 @@ class HttpClient(httpx.Client):
         request: httpx.Request,
         error: Exception,
         attempt: int,
-        deadline: float | None,
     ) -> timedelta | None:
         """How long to wait before sending `request` again after `error`; `None` to give up.
 
@@ -181,8 +179,8 @@ class HttpClient(httpx.Client):
            and it carries no `Idempotency-Key`.
         3. A failure of a kind that is not retried — an outcome nobody knows is, for a request
            that may be repeated.
-        4. A wait longer than `retry.max_wait` was asked for, or one that passes the deadline: the
-           caller is told now, with what the service asked.
+        4. A wait longer than `retry.max_wait` was asked for: the caller is told now, with what the
+           service asked.
         Final: the wait.
         """
         if retry is None or attempt >= retry.attempts or isinstance(error, CircuitOpen):
@@ -199,48 +197,24 @@ class HttpClient(httpx.Client):
         asked = declared_retry_after(error)
         if asked is not None and asked > retry.max_wait:
             return None
-        wait = retry.wait_before(attempt, asked)
-        if deadline is not None and time.time() + wait.total_seconds() >= deadline:
-            return None
-        return wait
-
-    def _until(self, request: httpx.Request, deadline: float) -> dict[str, Any]:
-        """The request's extensions with every timeout cut to the time left — or
-        `ServiceUnavailableError`, and nothing is sent, when none is."""
-        left = deadline - time.time()
-        if left <= 0:
-            raise exceptions.ServiceUnavailableError(
-                self._told(request, "was not sent: whoever asked stopped waiting")
-            )
-        limits = request.extensions.get("timeout") or {}
-        bounded = {
-            phase: left if limits.get(phase) is None else min(limits[phase], left)
-            for phase in ("connect", "read", "write", "pool")
-        }
-        return {**request.extensions, "timeout": bounded}
+        return retry.wait_before(attempt, asked)
 
     def send(self, request: httpx.Request, **options: Any) -> httpx.Response:
         """Every call of the client, whatever method made it (`httpx.Client.send`).
 
         1. A body that is a stream is read once, so it is sent once.
-        2. Its timeouts cut to the deadline of the call it is made in, when there is one.
-        3. One attempt, through the circuit (`_try_once`).
-        4. A failure worth it is run again after its wait (`_wait_before_retry`), logged.
+        2. One attempt, through the circuit (`_try_once`).
+        3. A failure worth it is run again after its wait (`_wait_before_retry`), logged.
         Final: the answer — or the last failure, raised; a refusal answered as it is with
         `raises_for_status=False`.
         """
-        deadline = use_context().get(ContextKey.DEADLINE)
-        extensions = request.extensions
         retry = self.retry if isinstance(request.stream, httpx.ByteStream) else None
         attempt = 1
         while True:
-            if deadline is not None:
-                request.extensions = extensions
-                request.extensions = self._until(request, deadline)
             try:
                 return self._try_once(request, options)
             except exceptions.ExternalServiceError as error:
-                wait = self._wait_before_retry(retry, request, error, attempt, deadline)
+                wait = self._wait_before_retry(retry, request, error, attempt)
                 if wait is None:
                     if isinstance(error, exceptions.HttpStatusError) and (
                         not self.raises_for_status

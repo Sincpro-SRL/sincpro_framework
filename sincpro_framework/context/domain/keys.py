@@ -10,7 +10,6 @@
     ContextKey.PREFERRED_LANGS  "preferred_langs"  the languages the caller prefers, best first
     ContextKey.TIMEZONE         "timezone"         the IANA zone the call reads dates on
     ContextKey.WEEK_STARTS_ON   "week_starts_on"   the weekday a week of the call begins on
-    ContextKey.DEADLINE         "deadline"         when whoever called stops waiting, epoch seconds
     ContextKey.PIPELINE_CONTEXT       the pipeline run a step belongs to, and its runs in the store
     ContextKey.ENTITY_DRAFT_CONTEXT   the drafts in the store
     CONTEXT_NODE                      the node in play, handed on when a store shares the context
@@ -69,9 +68,6 @@ class ContextKey(StrEnum):
     INTERACTION_INDEX = "SINCPRO_INTERACTION_INDEX"
     """In the store, the open interactions of one owner and class, each with the moment it is
     due — what a listing and a sweep read."""
-    DEADLINE = "deadline"
-    """When whoever called stops waiting, in epoch seconds — absent when they set none. A call made
-    inside this one never outlives it."""
     SKIP_CHECKS = "skip_checks"
     """Why the saves of this call skip the entities' `@check` rules — an import, a migration —
     as a sentence that is logged with who asked: `bus.context(skip_checks="legacy import")`.
