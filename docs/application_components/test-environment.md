@@ -415,7 +415,7 @@ test("a payment the bank refuses is rejected", async ({ page }) => {
     const payment = await environment.data.populate(new PendingPaymentDataset({ amount: 150 }));
     await environment.proxy.applyMonkeyPatch({
       method: environment.proxy.dependencies.payments.paymentGateway.chargePayment,
-      behavior: new ReturnResponse({ is_approved: false }),
+      behavior: new ReturnResponse({ is_approved: false, authorization_code: "" }),
     });
 
     await page.setExtraHTTPHeaders(environment.requestHeaders);

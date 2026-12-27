@@ -8,8 +8,9 @@ every definition it reaches, as the class, the enum or the alias it is.
         ->  "class CommandOpenAccount(DataTransferObject):\n    member_name: str\n…"
 
 Context: a field the service gives a default to is optional here, and says the default when it is a
-plain value; the client sends only what was set, so the service's own default always wins. The
-grammar of a criteria is the framework's, imported and never written again.
+plain value; the client sends only what was set, so the service's own default always wins. A field
+an answer always carries says its default too, so a test writes the answer it simulates with what
+matters to it. The grammar of a criteria is the framework's, imported and never written again.
 """
 
 import json
@@ -190,7 +191,9 @@ class ContractTypes:
                 field = f"{field}_"
             field = taken.claim(field)
             optional = wire not in required
-            default = self._default(one, annotation) if optional else ""
+            default = self._default(one, annotation)
+            if not optional and ("const" in one or default == "None"):
+                default = ""
             if default == "None" and annotation not in ("Any", "None"):
                 annotation = (
                     annotation if annotation.endswith("| None") else f"{annotation} | None"
@@ -198,7 +201,7 @@ class ContractTypes:
             parameters.append((field, annotation, default))
             if field != wire:
                 renamed = True
-                said = f"default={default}, " if optional else ""
+                said = f"default={default}, " if default else ""
                 default = f"Field({said}alias={json.dumps(wire)})"
             fields.append(f"    {field}: {annotation}" + (f" = {default}" if default else ""))
         self._parameters[name] = parameters

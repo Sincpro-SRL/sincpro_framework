@@ -16,7 +16,7 @@ from typing import Any, Literal
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
 from sincpro_framework.common.failures import Retry, problem_of
@@ -94,6 +94,7 @@ class QueryFindInvoices(ReadOnly):
 
 class ResponseFound(DataTransferObject):
     received: dict[str, Any]
+    truncated: bool = False
 
 
 class CommandVoidInvoice(DataTransferObject):
@@ -241,6 +242,14 @@ def test_what_the_caller_left_out_is_not_sent(service, generated):
 
     assert b"copies" not in sent[0]
     assert b"currency" not in sent[0]
+
+
+def test_a_default_is_said_and_what_tells_a_union_apart_never_left_out(generated):
+    """An answer always carries `truncated`, so its schema requires it: the class still says the
+    default. `kind` is a constant the caller writes: only what was set travels."""
+    assert generated.ResponseFound(received={}).truncated is False
+    with pytest.raises(ValidationError, match="kind"):
+        generated.ByCard(number="4111")
 
 
 def test_a_read_carries_its_fields_in_the_url(billing, generated):
