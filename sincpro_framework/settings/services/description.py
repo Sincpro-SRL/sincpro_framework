@@ -9,21 +9,13 @@
 For a person debugging a deployment, or an agent writing one. A secret's value is never shown.
 """
 
-from typing import Any, get_args
-
 from pydantic import Secret
 
+from sincpro_framework.common.naming import type_name
 from sincpro_framework.settings.domain.config import SincproConfig
 from sincpro_framework.settings.domain.description import SettingDescription
 
 MASKED = "**********"
-
-
-def _type_name(annotation: Any) -> str:
-    """`float`, `Secret[str] | None`, `Literal['INFO', 'DEBUG']` — the annotation as written."""
-    if isinstance(annotation, type) and not get_args(annotation):
-        return annotation.__name__
-    return repr(annotation).replace("typing.", "").replace("pydantic.types.", "")
 
 
 def _walk(
@@ -45,7 +37,7 @@ def _walk(
         shown = MASKED if isinstance(value, Secret) else value
         described.append(
             SettingDescription(
-                at, _type_name(field.annotation), shown, sources.get(at, "assigned")
+                at, type_name(field.annotation), shown, sources.get(at, "assigned")
             )
         )
     return described

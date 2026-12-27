@@ -183,7 +183,7 @@ test: test-suite
 endif
 
 test-suite:
-	poetry run pytest tests -m "not realworld" --numprocesses=$(WORKERS) --dist=loadfile $(COVERAGE_ARGS) --cov-report=term-missing --cov-report=xml --durations=20
+	poetry run pytest tests -m "not realworld" --numprocesses=$(WORKERS) --dist=loadfile $(COVERAGE_ARGS) --cov-report=term-missing --cov-report=xml --durations=20 -rs
 
 # The suite on what a service is deployed with: PostgreSQL, Redis, Memcached and the TypeScript
 # compiler. Docker chooses the ports and the names: two checkouts of one machine run it at once.
