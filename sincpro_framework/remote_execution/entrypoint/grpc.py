@@ -146,10 +146,15 @@ class OpenHostDoor:
 
     def server(self, max_workers: int = 10) -> Any:
         """A server of its own: the door and its health, nothing else — no public method, no
-        introspection, no reflection. Not started, no port."""
+        introspection, no reflection. Not started, no port.
+
+        Context: its port is its own. gRPC shares one by default (`SO_REUSEPORT`), and two hosts
+        on one port would each be handed some of the connections meant for the other."""
         for bus in self.contexts.values():
             bus.build_root_bus()
-        return self.mount(server(max_workers), health=True)
+        return self.mount(
+            server(max_workers, options=[("grpc.so_reuseport", 0)]), health=True
+        )
 
 
 def open_host(

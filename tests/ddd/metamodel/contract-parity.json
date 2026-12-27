@@ -358,7 +358,7 @@
           "title": {
             "default": "Order"
           },
-          "version": "ab551477174110f2a3fa01f5aa27d629f1e42d030a73be9028b13508a90996f3"
+          "version": "56615d8cdd109a077539ca5e67c609c3a4d093dfecf765c81ddf4c8725fcdacd"
         },
         "$defs": {
           "Buyer": {
@@ -542,7 +542,7 @@
               "title": {
                 "default": "Buyer"
               },
-              "version": "dada9ce936dd6ef31d612a30ff1dc020c1bb7e02f74b7ab10ada814d35fb36b7"
+              "version": "1c76888e8b3a499ba0950c1d2e4fef9ab482496185b84a09c858987b9fb52370"
             }
           },
           "OrderLine": {
@@ -1181,7 +1181,7 @@
           "title": {
             "default": "Buyer"
           },
-          "version": "dada9ce936dd6ef31d612a30ff1dc020c1bb7e02f74b7ab10ada814d35fb36b7"
+          "version": "1c76888e8b3a499ba0950c1d2e4fef9ab482496185b84a09c858987b9fb52370"
         }
       },
       "expected": {
@@ -1646,7 +1646,7 @@
           "title": {
             "default": "Delivery"
           },
-          "version": "882df2e4240a9e89ef350c631a7a297a2c4a90d4be516830ab6a85dd577660d0"
+          "version": "1151b6de110bffc5f9919bbcb878105febef1d3c0bf77daa1928020a69364c2c"
         }
       },
       "expected": {

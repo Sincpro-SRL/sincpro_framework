@@ -12,6 +12,7 @@ import threading
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -87,6 +88,44 @@ def test_the_fingerprint_changes_when_what_the_entity_declares_changes():
                 raise ddd_exceptions.InvalidValue("A sale names its customer")
 
     assert model_of(StrictSale).fingerprint != model_of(Sale).fingerprint
+
+
+REVIEWED = """
+from dataclasses import dataclass, field
+
+from sincpro_framework.ddd.entity import Entity
+
+
+@dataclass
+class Review:
+    note: str = ""
+
+
+@dataclass
+class Reviewed(Entity):
+    review: Review | None = None
+    history: list[Review] = field(default_factory=list)
+"""
+
+
+def _reviewed_in(module_name: str, monkeypatch: pytest.MonkeyPatch, source: str = REVIEWED):
+    module = ModuleType(module_name)
+    monkeypatch.setitem(sys.modules, module_name, module)
+    exec(source, module.__dict__)
+    return module.Reviewed
+
+
+def test_moving_a_class_to_another_module_announces_no_new_model(monkeypatch):
+    """A client compares versions to know its model is outdated: where a class lives is not
+    something it reads."""
+    before = _reviewed_in("shop.domain.revision", monkeypatch)
+    after = _reviewed_in("shop.domain.billing.revision", monkeypatch)
+    another = _reviewed_in(
+        "shop.domain.other", monkeypatch, REVIEWED.replace("list[Review]", "list[str]")
+    )
+
+    assert model_of(after).fingerprint == model_of(before).fingerprint
+    assert model_of(another).fingerprint != model_of(before).fingerprint
 
 
 def test_a_declaration_that_names_no_field_fails_when_it_is_compiled():

@@ -72,7 +72,9 @@ def store_context_in(
             RedisKeyValue(redis),
             notice_channel=RedisNoticeChannel(redis),
             cache=MemcachedKeyValue(memcached),                 the cache apart
-            interactions=DatabaseKeyValue(database, "interactions"),
+            interactions=DatabaseKeyValue(                       a table of the project's
+                database, template_table.key_value_table("interactions", metadata)
+            ),
         )
 
     What lives there: the process level (`process:<service>`, read by this service's replicas)

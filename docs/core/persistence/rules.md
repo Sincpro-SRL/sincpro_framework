@@ -269,6 +269,7 @@ class Order(Entity):
         sql=lambda t: (t.state == "confirmed") & t.delivery.is_(None),
         python=lacks_delivery,
         default=False,
+        metadata={"label": {"default": "Missing delivery", "es": "Falta la entrega"}},
     )
 
     @check(lambda o: [o.delivery, o.state])

@@ -107,6 +107,16 @@ def test_one_host_serves_several_contexts():
         host.stop(0)
 
 
+def test_two_hosts_never_share_one_port():
+    """Sharing it (`SO_REUSEPORT`, gRPC's default) would hand each connection to either of them."""
+    first = _ping("hosts-first").serve("127.0.0.1:0", Attach.THREAD)
+    try:
+        with pytest.raises(RuntimeError, match="[Bb]ind"):
+            _ping("hosts-second").serve(first.address, Attach.THREAD)
+    finally:
+        first.stop()
+
+
 def test_a_process_host_answers_from_its_own_process_by_import_path(hosted_module):
     host = serve_contexts(
         ["hosts_contexts:billing", "hosts_contexts:catalog"], "127.0.0.1:0", Attach.PROCESS

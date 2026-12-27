@@ -4,7 +4,6 @@ entity already declares, and readable by any JSON Schema validator.
 """
 
 import asyncio
-import importlib
 import json
 from dataclasses import dataclass, field
 from datetime import date
@@ -503,16 +502,6 @@ def test_the_contract_parity_file_is_what_the_framework_writes():
     ), "run `poetry run python -m tests.ddd.metamodel.test_contract` to write it"
 
 
-if __name__ == "__main__":
-    # Written from the module under its own name: a fingerprint names the classes it reads by
-    # their module, and the suite imports this one as `tests.ddd.metamodel.test_contract`.
-    published = importlib.import_module("tests.ddd.metamodel.test_contract")
-    published.CONTRACT_PARITY.write_text(
-        json.dumps(published.contract_parity(), indent=2, ensure_ascii=False) + "\n"
-    )
-    print(f"wrote {published.CONTRACT_PARITY}")
-
-
 def test_an_agent_reads_the_models_of_what_the_mcp_wire_exposes():
     fastmcp = pytest.importorskip("fastmcp")  # the [mcp] extra
 
@@ -613,3 +602,10 @@ def test_a_held_contract_says_what_the_store_said_last() -> None:
     assert contract_of(Ledger)["x-sincpro"]["identity"] == "code"
     description_of(Ledger, StoreFacts(identity="id"))
     assert contract_of(Ledger)["x-sincpro"]["identity"] == "id"
+
+
+if __name__ == "__main__":
+    CONTRACT_PARITY.write_text(
+        json.dumps(contract_parity(), indent=2, ensure_ascii=False) + "\n"
+    )
+    print(f"wrote {CONTRACT_PARITY}")

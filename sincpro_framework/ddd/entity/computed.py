@@ -24,7 +24,7 @@ anything SQLAlchemy offers, including a correlated subquery over another table.
 """
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -44,13 +44,15 @@ def computed(
     sql: Callable[[Any], Any] | None = None,
     python: Callable[[Any], Any] | None = None,
     default: Any = None,
+    metadata: Mapping[str, Any] | None = None,
 ) -> Any:
     """A dataclass field the entity computes rather than stores.
 
     `sql` is the expression over the table's columns; `python` is the same value over a record
     (`lambda self: …` or `Invoice.balance_of`); `default` is what a record that was never loaded
     holds. The field is read-only: it is not an `__init__` argument, and a store ignores a value
-    written to it.
+    written to it. `metadata` is what any field says of itself — its `label`, its `help`,
+    whether it is `groupable`.
 
     >>> computed(sql=lambda t: t.total - t.paid, default=0)
     """
@@ -59,7 +61,7 @@ def computed(
     return dataclasses.field(
         default=default,
         init=False,
-        metadata={COMPUTED: ComputedField(sql=sql, python=python)},
+        metadata={**(metadata or {}), COMPUTED: ComputedField(sql=sql, python=python)},
     )
 
 

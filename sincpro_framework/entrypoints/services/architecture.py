@@ -66,7 +66,7 @@ from typing import Any
 
 from sincpro_framework import exceptions
 from sincpro_framework.auth.access_control.entrypoint.access_control import AccessControl
-from sincpro_framework.common.naming import registered_name
+from sincpro_framework.common.naming import registered_name, type_name
 from sincpro_framework.conversations.entrypoint.entity_conversation import (
     ChangeMessage,
     EditMessage,
@@ -623,15 +623,6 @@ def _class_called(node: ast.expr) -> str | None:
     return None
 
 
-def _type_name(annotation: Any) -> str:
-    """How a field's type reads without its modules: `str`, `int | None`, `list[Line]`,
-    `EntityID[Project]`."""
-    if isinstance(annotation, type) and not getattr(annotation, "__args__", None):
-        return annotation.__name__
-    written = str(annotation).replace("typing.", "").replace("NoneType", "None")
-    return re.sub(r"\b(?:[A-Za-z_]\w*\.)+([A-Za-z_]\w*)", r"\1", written)
-
-
 def _shape(model: Any) -> dict[str, Any] | None:
     """A DTO's class name and its fields with their types — `None` for no class; a class with
     no fields is `{"class": "None"}` when it is `NoneType`."""
@@ -643,7 +634,7 @@ def _shape(model: Any) -> dict[str, Any] | None:
     return {
         "class": getattr(model, "__name__", str(model)),
         "fields": (
-            {name: _type_name(one.annotation) for name, one in fields.items()}
+            {name: type_name(one.annotation) for name, one in fields.items()}
             if isinstance(fields, Mapping)
             else {}
         ),
@@ -1772,7 +1763,7 @@ def _fields_of(entity: type) -> dict[str, dict[str, str | None]]:
     for one in fields(entity):
         if one.name in framework or one.name.startswith("_"):
             continue
-        told[one.name] = {"type": _type_name(one.type), "purpose": documented.get(one.name)}
+        told[one.name] = {"type": type_name(one.type), "purpose": documented.get(one.name)}
         if declared.get(one.name, entity.__name__) != entity.__name__:
             told[one.name]["declared_in"] = declared[one.name]
     return told
