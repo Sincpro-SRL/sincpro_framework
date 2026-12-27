@@ -14,7 +14,7 @@ export OPENWIKI_TELEMETRY_DISABLED
 export OPENAI_COMPATIBLE_API_KEY
 
 COVERAGE_MIN ?= 85
-COVERAGE_ARGS = --cov --cov-fail-under=$(COVERAGE_MIN)
+COVERAGE_ARGS = --cov --cov-fail-under=$(COVERAGE_MIN) --cov-report=term-missing --cov-report=xml
 
 .SILENT: configure-gemfury
 
@@ -176,14 +176,19 @@ criteria-contract:
 # PostgreSQL or Memcached does is tested and not skipped.
 WORKERS ?= 4
 
+# CI measures coverage once, from Python 3.14 on: before it, measuring branches doubles the time of
+# the suite, and every Python runs the same tests.
+MEASURES_COVERAGE = True
+
 ifdef CI
+MEASURES_COVERAGE = $(shell poetry run python -c 'import sys; print(sys.version_info >= (3, 14))')
 test: test-on-services test-latest-pydantic
 else
 test: test-suite
 endif
 
 test-suite:
-	poetry run pytest tests -m "not realworld" --numprocesses=$(WORKERS) --dist=loadfile $(COVERAGE_ARGS) --cov-report=term-missing --cov-report=xml --durations=20 -rs
+	poetry run pytest tests -m "not realworld" --numprocesses=$(WORKERS) --dist=loadfile $(if $(filter True,$(MEASURES_COVERAGE)),$(COVERAGE_ARGS)) --durations=20 -rs
 
 # The suite on what a service is deployed with: PostgreSQL, Redis, Memcached and the TypeScript
 # compiler. Docker chooses the ports and the names: two checkouts of one machine run it at once.

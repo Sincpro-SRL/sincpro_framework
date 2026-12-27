@@ -1647,8 +1647,8 @@ make clean-coverage       # remove .coverage, coverage.xml and htmlcov/
 ```
 
 `make test` fails when total coverage drops below `COVERAGE_MIN` (85% by default), so a
-regression breaks the build instead of passing silently. Raise the floor as coverage grows,
-or override it for a single run:
+regression breaks the build instead of passing silently. CI measures it once, on Python 3.14.
+Raise the floor as coverage grows, or override it for a single run:
 
 ```bash
 make test COVERAGE_MIN=90
