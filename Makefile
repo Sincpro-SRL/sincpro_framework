@@ -172,34 +172,52 @@ criteria-contract:
 		echo "   $(CRITERIA_TS) not found: copy criteria.schema.json, criteria-parity.json, criteria-resolution.json and contract-parity.json by hand"; \
 	fi
 
-test:
-	poetry run pytest tests -m "not realworld" $(COVERAGE_ARGS) --cov-report=term-missing --cov-report=xml --durations=20
-	@if [ -n "$$CI" ]; then $(MAKE) --no-print-directory test-latest-pydantic test-environment-on-services; fi
+# The suite, each file on one of WORKERS processes. In CI it runs on real servers, so what only
+# PostgreSQL or Memcached does is tested and not skipped.
+WORKERS ?= 4
 
-# The suite once more on the newest pydantic 2, installed apart over the lock (`--upgrade` replaces
-# what an earlier run left there): a pydantic release that breaks the framework fails here before
-# the lock moves to it. pydantic 2.14 broke EntityCollection[X] for months while the lock still
-# said 2.13 and the CI never saw it (#452). Run in CI by `make test`; locally, on demand.
-test-latest-pydantic:
-	@poetry run python -m pip install --quiet --disable-pip-version-check --target .latest-pydantic --upgrade "pydantic>=2,<3"
-	@echo "🧪 Suite on pydantic $$(PYTHONPATH=.latest-pydantic poetry run python -c 'import pydantic; print(pydantic.VERSION)')"
-	PYTHONPATH=.latest-pydantic poetry run pytest tests -m "not realworld" -q -p no:cacheprovider
+ifdef CI
+test: test-on-services test-latest-pydantic
+else
+test: test-suite
+endif
 
-# The generated clients on a system as it is deployed: Redis, PostgreSQL and the TypeScript compiler.
-# Docker chooses the ports and the names: two checkouts of one machine run it at once.
-test-environment-on-services:
+test-suite:
+	poetry run pytest tests -m "not realworld" --numprocesses=$(WORKERS) --dist=loadfile $(COVERAGE_ARGS) --cov-report=term-missing --cov-report=xml --durations=20
+
+# The suite on what a service is deployed with: PostgreSQL, Redis, Memcached and the TypeScript
+# compiler. Docker chooses the ports and the names: two checkouts of one machine run it at once.
+test-on-services:
 	@npm install --silent --no-save --no-package-lock --prefix .typescript typescript@5.9.3
 	@set -e; \
+	trap 'docker stop $$redis $$memcached $$postgres > /dev/null' EXIT; \
 	redis=$$(docker run --detach --rm --publish 127.0.0.1::6379 redis:7-alpine); \
-	trap 'docker stop $$redis $$postgres > /dev/null' EXIT; \
-	postgres=$$(docker run --detach --rm --env POSTGRES_PASSWORD=test --publish 127.0.0.1::5432 postgres:16-alpine); \
+	memcached=$$(docker run --detach --rm --publish 127.0.0.1::11211 memcached:1.6-alpine); \
+	postgres=$$(docker run --detach --rm --env POSTGRES_PASSWORD=test --publish 127.0.0.1::5432 postgres:16-alpine -c max_connections=300 -c fsync=off -c synchronous_commit=off); \
 	for attempt in $$(seq 60); do \
 		docker exec $$postgres pg_isready --host 127.0.0.1 --quiet && break; sleep 1; \
 	done; \
 	SINCPRO_REDIS_URL=redis://$$(docker port $$redis 6379)/0 \
+	SINCPRO_TEST_MEMCACHED=$$(docker port $$memcached 11211) \
 	SINCPRO_POSTGRES_URL=postgresql+psycopg://postgres:test@$$(docker port $$postgres 5432)/postgres \
 	SINCPRO_TYPESCRIPT_COMPILER=$(CURDIR)/.typescript/node_modules/.bin/tsc \
-	poetry run pytest tests/test_environment/test_generated_clients.py -p no:cacheprovider
+	$(MAKE) --no-print-directory test-suite
+
+# The suite once more on the newest pydantic 2, installed apart over the lock (`--upgrade` replaces
+# what an earlier run left there): a pydantic release that breaks the framework fails here before
+# the lock moves to it. pydantic 2.14 broke EntityCollection[X] for months while the lock still
+# said 2.13 and the CI never saw it (#452). A lock already on the newest one has nothing more to
+# run: the suite above was on it. Run in CI by `make test`; locally, on demand.
+test-latest-pydantic:
+	@poetry run python -m pip install --quiet --disable-pip-version-check --target .latest-pydantic --upgrade "pydantic>=2,<3"
+	@locked=$$(poetry run python -c 'import pydantic; print(pydantic.VERSION)'); \
+	latest=$$(PYTHONPATH=.latest-pydantic poetry run python -c 'import pydantic; print(pydantic.VERSION)'); \
+	if [ "$$latest" = "$$locked" ]; then \
+		echo "🧪 The lock is on the newest pydantic, $$latest"; \
+	else \
+		echo "🧪 Suite on pydantic $$latest"; \
+		PYTHONPATH=.latest-pydantic poetry run pytest tests -m "not realworld" --numprocesses=$(WORKERS) --dist=loadfile -q -p no:cacheprovider; \
+	fi
 
 test-realworld:
 	poetry run pytest tests/realworld -m "realworld and not stress" -p no:cacheprovider
@@ -229,5 +247,5 @@ test_one:
 clean-coverage:
 	rm -rf htmlcov coverage.xml .coverage .coverage.*
 
-.PHONY: install start clean criteria-parity criteria-contract test test-environment-on-services test-realworld test-stress test-all test-coverage test-coverage-open clean-coverage build format format-yaml format-all \
+.PHONY: install start clean criteria-parity criteria-contract test test-suite test-on-services test-latest-pydantic test-realworld test-stress test-all test-coverage test-coverage-open clean-coverage build format format-yaml format-all \
 	docs docs-init docs-view check-openwiki skills-install skills-update skills-validate

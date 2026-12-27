@@ -1636,7 +1636,8 @@ export SINCPRO_FRAMEWORK_CONFIG_FILE=/path/to/your/config.yml
 The `Makefile` is the single entry point — CI calls the same targets you run locally.
 
 ```bash
-make test                 # unit suites + coverage report in the terminal + coverage.xml
+make test                 # the suite over 4 processes (WORKERS=8 for more) + coverage in the terminal + coverage.xml
+make test-on-services     # the same on PostgreSQL, Redis and Memcached, started with Docker: what CI runs
 make test-realworld       # the ledger cases over a populated database (tests/realworld/)
 make test-stress          # the same at 25 000 entries, timed; SINCPRO_REALWORLD_ENTRIES and DATABASE_URL apply
 make test-coverage        # the above + HTML report in htmlcov/

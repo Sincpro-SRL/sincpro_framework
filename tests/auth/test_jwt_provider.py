@@ -39,8 +39,8 @@ KEYCLOAK = "https://auth.acme.bo/realms/acme"
 SECRET = "a shared secret of thirty-two by!"
 OTHER_SECRET = "another shared secret, 32 bytes!"
 NOW = time.time()
-"""Taken when the tests are collected: a token meant to be not yet valid is a day ahead of it,
-so it still is when a long suite reaches it."""
+"""Taken when the tests are collected: a token meant to be valid lasts an hour, and one not yet
+valid is a day ahead, so they still are when a long suite reaches them."""
 
 
 def mint(
@@ -62,7 +62,7 @@ def claims(**changed: Any) -> dict[str, Any]:
         "iss": KEYCLOAK,
         "aud": ["billing-api", "account"],
         "sub": "4c1d",
-        "exp": NOW + 300,
+        "exp": NOW + 3600,
         "iat": NOW,
         "auth_time": NOW - 60,
         "jti": "jti-1",
@@ -108,7 +108,7 @@ def test_a_keycloak_token_is_read_as_the_person_it_names() -> None:
         "jti-1",
     )
     assert identity.assurance.level == "1" and identity.assurance.methods == {"pwd", "otp"}
-    assert identity.expires_at == datetime.fromtimestamp(NOW + 300, UTC)
+    assert identity.expires_at == datetime.fromtimestamp(NOW + 3600, UTC)
     assert identity.claims["realm_access"] == {"roles": ["app:billing", "offline_access"]}
 
 
@@ -153,19 +153,35 @@ def test_entra_names_the_person_by_object_id_and_the_tenant_by_its_id() -> None:
 @pytest.mark.parametrize(
     ("token", "reason"),
     [
-        (mint(claims())[:-3] + "AAA", "signature does not match"),
-        (mint(claims(), alg="none", kid="2026-09").rsplit(".", 1)[0] + ".", "none"),
-        (mint(claims(), alg="HS512"), "HS512"),
-        (mint(claims(), kid="rotated-out"), "unknown key"),
-        (mint(claims(), secret=OTHER_SECRET), "signature does not match"),
-        (mint(claims(aud="another-api")), "another audience"),
-        (mint(claims(exp=NOW - 61)), "expired"),
-        (mint(claims(nbf=NOW + 86400)), "not valid yet"),
-        (mint(claims(iat=NOW + 86400)), "issued in the future"),
-        (mint(claims(typ="ID")), "not an access token"),
-        (mint(claims(typ="Refresh")), "not an access token"),
-        (mint(claims(), header={"crit": ["exp"]}), "critical header"),
-        (mint(claims(sub=None)), "lacks sub"),
+        pytest.param(
+            mint(claims())[:-3] + "AAA", "signature does not match", id="signature altered"
+        ),
+        pytest.param(
+            mint(claims(), alg="none", kid="2026-09").rsplit(".", 1)[0] + ".",
+            "none",
+            id="unsigned",
+        ),
+        pytest.param(mint(claims(), alg="HS512"), "HS512", id="algorithm not of the key"),
+        pytest.param(mint(claims(), kid="rotated-out"), "unknown key", id="unknown key"),
+        pytest.param(
+            mint(claims(), secret=OTHER_SECRET),
+            "signature does not match",
+            id="signed by another",
+        ),
+        pytest.param(
+            mint(claims(aud="another-api")), "another audience", id="another audience"
+        ),
+        pytest.param(mint(claims(exp=NOW - 61)), "expired", id="expired"),
+        pytest.param(mint(claims(nbf=NOW + 86400)), "not valid yet", id="not valid yet"),
+        pytest.param(
+            mint(claims(iat=NOW + 86400)), "issued in the future", id="issued in the future"
+        ),
+        pytest.param(mint(claims(typ="ID")), "not an access token", id="identity token"),
+        pytest.param(mint(claims(typ="Refresh")), "not an access token", id="refresh token"),
+        pytest.param(
+            mint(claims(), header={"crit": ["exp"]}), "critical header", id="critical header"
+        ),
+        pytest.param(mint(claims(sub=None)), "lacks sub", id="nobody named"),
     ],
 )
 def test_a_trusted_issuers_token_that_fails_is_refused_saying_why(

@@ -4,7 +4,6 @@ again every so often when no channel reaches the replica; heard by a replica tha
 it."""
 
 import asyncio
-import os
 import time
 from datetime import timedelta
 
@@ -33,8 +32,8 @@ from sincpro_framework.data_layer.store import (
 )
 from sincpro_framework.interactions import Interaction, InteractionCommand
 from sincpro_framework.runtime.testing import NoticeChannelContract
+from tests.data_layer.orm.engines import POSTGRES_URL
 
-POSTGRES_URL = os.environ.get("SINCPRO_POSTGRES_URL")
 TOPIC = "balance:billing:C-1"
 
 

@@ -122,6 +122,9 @@ argon2-cffi = ">=23.1"
 time-machine = ">=3.2"
 requests = ">=2.32"
 httpx = ">=0.28"
+pytest-xdist = ">=3.8"
+pytz = ">=2025.2"
+playwright = ">=1.55"
 
 
 [build-system]

@@ -73,7 +73,7 @@ def register() -> list[Member]:
     ]
 
 
-@pytest.fixture(params=["memory", *ENGINES], ids=lambda one: one.split(":")[0].split("+")[0])
+@pytest.fixture(params=["memory", *ENGINES])
 def bus(request) -> UseFramework:
     if request.param == "memory":
         repository = MemoryRepository()

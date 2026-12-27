@@ -15,6 +15,8 @@ checked against the engine, and the client package is held to the same file.
 """
 
 import json
+import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -33,6 +35,7 @@ from sincpro_framework.ddd.criteria.domain.values import (
 )
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
 SCHEMA = HERE / "criteria.schema.json"
 RESOLUTION = HERE / "criteria-resolution.json"
 
@@ -426,10 +429,28 @@ def test_an_example_of_the_schema_is_a_criteria_the_engine_reads(example: dict[s
     assert Criteria.model_validate(read.model_dump(mode="json")) == read
 
 
+@pytest.fixture(scope="module")
+def generated() -> dict[str, str]:
+    """What `make criteria-contract` writes, by file, in an interpreter of its own as it runs:
+    once a REST app wrote its document, pydantic leaves the description of a field on the schema
+    of the recursive model it holds (#296, pydantic/pydantic#14187)."""
+    asked = (
+        "import json; from tests.ddd.criteria.test_criteria_contract import contract_files; "
+        "print(json.dumps({path.name: text for path, text in contract_files().items()}))"
+    )
+    ran = subprocess.run(
+        [sys.executable, "-c", asked], capture_output=True, text=True, check=True, cwd=ROOT
+    )
+    answered: dict[str, str] = json.loads(ran.stdout)
+    return answered
+
+
 @pytest.mark.parametrize("path", [SCHEMA, RESOLUTION], ids=lambda path: path.name)
-def test_the_committed_contract_is_what_the_engine_generates(path: Path):
+def test_the_committed_contract_is_what_the_engine_generates(
+    path: Path, generated: dict[str, str]
+):
     """If this fails, run `make criteria-contract` and commit what it writes."""
-    assert path.read_text() == contract_files()[path]
+    assert path.read_text() == generated[path.name]
 
 
 def write_contract() -> list[Path]:
