@@ -11,6 +11,10 @@ needs to read the registries. Nobody owns this; everybody reads it.
     role_of(QueryGetIssue)                                ->  Role.GET: what it is for its entity
     metamodel_of(billing)["models"]["Invoice"]            ->  its contract: JSON Schema + x-sincpro
     export_metamodel(billing, "web/metamodel.json")       ->  its version, the file written
+
+What only the code says is read off a class's source, parsed and never run: `class_source` (where
+it is, its methods, which one a call reaches) and `source_facts` (what it reads, writes, sends and
+records).
 """
 
 from sincpro_framework.introspection.entity_tags import Role, entity_tags, role_of

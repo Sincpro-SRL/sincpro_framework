@@ -199,30 +199,48 @@ def _interaction(
     }
 
 
-def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
-    """One bounded context by priority.
-
-    1. Domain: its entities — fields, Active Record, the events each records, rules, hooks and
-       how many use cases of each kind serve it —, its event tables apart, and the entities of
-       other contexts its use cases are tagged with.
-    2. Use cases, under the entity each serves; an interaction as one entry.
-    3. Events: who records each, who handles it, whether it leaves the process.
-    4. Integrations: the contexts it calls and those calling it, with the Commands received.
-    5. Access: the gates by kind, the open use cases, those running as the system, the
-       `within` Commands.
-    6. Surface: how many use cases a gateway serves, the internal ones.
-    7. Health: its dispersion and the problems that name it.
-    Final: the view.
-    """
-    described = architecture["contexts"][context]
-    use_cases: Mapping[str, Mapping[str, Any]] = described["use_cases"]
-    operations_of: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
+def _interactions(
+    use_cases: Mapping[str, Mapping[str, Any]],
+) -> dict[str, list[tuple[str, Mapping[str, Any]]]]:
+    """The operations of each interaction by its name: a reader takes it as one use case."""
+    found: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
     for identity, one in use_cases.items():
         if one["kind"] == "interaction":
-            operations_of.setdefault(one.get("interaction") or identity, []).append(
-                (identity, one)
-            )
-    homes = {name: _home(_representative(ops)) for name, ops in operations_of.items()}
+            found.setdefault(one.get("interaction") or identity, []).append((identity, one))
+    return found
+
+
+def _writers(architecture: Mapping[str, Any], context: str) -> dict[str, set[str]]:
+    """The use cases that write each entity of `context`, of every context — another context's
+    under its own name."""
+    found: dict[str, set[str]] = {}
+    for home, other in architecture["contexts"].items():
+        for identity, one in other["use_cases"].items():
+            if _generated(one):
+                continue
+            if home == context:
+                told = one.get("interaction") or _local(identity, home)
+            else:
+                told = f"{home}.{one['interaction']}" if one.get("interaction") else identity
+            for model in one.get("writes_models") or ():
+                if model.get("context") == context:
+                    found.setdefault(model["entity"], set()).add(told)
+    return found
+
+
+def _domain(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
+    """The entities of a context — fields, Active Record, the events each records, rules, hooks,
+    who writes it and how many use cases of each kind serve it —, its event tables apart, and the
+    entities of other contexts its use cases are tagged with.
+
+    An interaction is one use case of each entity it is tagged with, however many operations it
+    has; one listed under another entity is named where it is (`use_cases_told_elsewhere`)."""
+    described = architecture["contexts"][context]
+    use_cases: Mapping[str, Mapping[str, Any]] = described["use_cases"]
+    homes = {
+        name: _home(_representative(operations))
+        for name, operations in _interactions(use_cases).items()
+    }
     kinds_by_entity: dict[str, Counter[str]] = {}
     elsewhere: dict[str, set[str]] = {}
     counted: set[tuple[str, str]] = set()
@@ -230,37 +248,16 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
         if _generated(one):
             continue
         told = one.get("interaction") or _local(identity, context)
-        home = homes.get(told) or _home(one)  # where section 2 lists it
+        home = homes.get(told) or _home(one)  # where the use cases list it
         for entity in one.get("entities") or ():
             if (entity, told) in counted:
-                continue  # an interaction is one use case, however many operations it has
+                continue
             counted.add((entity, told))
             kinds_by_entity.setdefault(entity, Counter())[one["kind"]] += 1
             if home != entity:
                 elsewhere.setdefault(entity, set()).add(f"{told} (under {home})")
-    own = {
-        name: entity
-        for name, entity in described["entities"].items()
-        if not entity.get("foreign") and not entity.get("event_log")
-    }
-    writers: dict[str, set[str]] = {}
-    for home, other in architecture["contexts"].items():
-        for identity, one in other["use_cases"].items():
-            if _generated(one):
-                continue
-            for model in one.get("writes_models") or ():
-                if model.get("context") == context:
-                    told = (
-                        one.get("interaction") or _local(identity, home)
-                        if home == context
-                        else (
-                            f"{home}.{one['interaction']}"
-                            if one.get("interaction")
-                            else identity
-                        )
-                    )  # another context's writer keeps its context's name
-                    writers.setdefault(model["entity"], set()).add(told)
-    domain = {
+    writers = _writers(architecture, context)
+    return {
         "entities": [
             {
                 "entity": name,
@@ -279,7 +276,8 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
                 "written_by": sorted(writers.get(name, ())),
                 "location": entity.get("location"),
             }
-            for name, entity in sorted(own.items())
+            for name, entity in sorted(described["entities"].items())
+            if not entity.get("foreign") and not entity.get("event_log")
         ],
         "event_logs": sorted(
             name for name, entity in described["entities"].items() if entity.get("event_log")
@@ -296,21 +294,28 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
             and (entity.get("use_cases") or entity.get("record_rules"))
         ],
     }
+
+
+def _by_entity(
+    use_cases: Mapping[str, Mapping[str, Any]], context: str
+) -> dict[str, list[dict[str, Any]]]:
+    """The use cases under the entity each serves, those of none last; an interaction as one
+    entry, after the rest."""
     grouped: dict[str, list[dict[str, Any]]] = {}
-    interactions: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
     for identity, one in use_cases.items():
-        if one["kind"] == "interaction":
-            interactions.setdefault(one.get("interaction") or identity, []).append(
-                (identity, one)
-            )
-        elif not _generated(one):
+        if one["kind"] != "interaction" and not _generated(one):
             grouped.setdefault(_home(one), []).append(_use_case(identity, one, context))
-    for name, operations in sorted(interactions.items()):
+    for name, operations in sorted(_interactions(use_cases).items()):
         grouped.setdefault(_home(_representative(operations)), []).append(
             _interaction(name, operations, context)
         )
     ordered = sorted(grouped, key=lambda entity: (entity == UNTAGGED, entity))
-    events = [
+    return {entity: grouped[entity] for entity in ordered}
+
+
+def _events(described: Mapping[str, Any], context: str) -> list[dict[str, Any]]:
+    """The events of a context: who records each, who handles it, whether it leaves the process."""
+    return [
         {
             "event": _event(wire),
             "wire": wire,
@@ -322,15 +327,42 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
         }
         for wire, event in described["events"].items()
     ]
-    outgoing = [one for one in architecture["integrations"] if one["from"] == context]
-    incoming = [one for one in architecture["integrations"] if one["to"] == context]
-    written = {identity: one for identity, one in use_cases.items() if not _generated(one)}
-    complexity = architecture.get("complexity", {}).get("by_context", {}).get(context, {})
-    problems = [one for one in architecture.get("problems", ()) if _concerns(one, context)]
-    within = [
+
+
+def _integrations(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
+    """The contexts it calls, with the use cases that do, and those calling it, with the Commands
+    it receives."""
+    return {
+        "outgoing": [
+            {
+                "to": one["to"],
+                "by": one["by"],
+                "receives": list(one.get("receives") or ()),
+                "use_cases": [_local(name, context) for name in one["use_cases"]],
+            }
+            for one in architecture["integrations"]
+            if one["from"] == context
+        ],
+        "incoming": [
+            {
+                "from": one["from"],
+                "by": one["by"],
+                "receives": [_local(name, context) for name in one.get("receives") or ()],
+            }
+            for one in architecture["integrations"]
+            if one["to"] == context
+        ],
+    }
+
+
+def _rules_within(architecture: Mapping[str, Any], context: str) -> list[dict[str, Any]]:
+    """The record rules that hold only inside some Commands, when the entity or one of those
+    Commands is of `context` — each with the context that owns its entity."""
+    use_cases = architecture["contexts"][context]["use_cases"]
+    return [
         {
             "entity": name,
-            "context": entity.get("context", home),  # the context that owns the entity
+            "context": entity.get("context", home),
             **_rule(rule, context),
             "only_inside": [
                 _local(command, context)
@@ -343,82 +375,92 @@ def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, An
         for rule in entity.get("record_rules", ())
         if any(home == context or one in use_cases for one in rule.get("within") or ())
     ]
-    exposed = [one for one in written.values() if "exposed" in one]
+
+
+def _access(written: Mapping[str, Mapping[str, Any]], context: str) -> dict[str, Any]:
+    """Who may call the use cases a context wrote: the gates by kind, those open to anyone, those
+    asking for a permission, those running as the system."""
+    gates = Counter(one["access_kind"] for one in written.values() if "access_kind" in one)
+    return {
+        "permission_checks": dict(sorted(gates.items())),
+        "open_to_anyone": sorted(
+            _local(identity, context)
+            for identity, one in written.items()
+            if one.get("access_kind") == "open"
+        ),
+        "requires_permission": {
+            _local(identity, context): str(one["access"])
+            for identity, one in sorted(written.items())
+            if one.get("access_kind") == "requires"
+        },
+        "as_system": sorted(
+            _local(identity, context)
+            for identity, one in written.items()
+            if one.get("as_system")
+        ),
+    }
+
+
+def _surface(written: Mapping[str, Mapping[str, Any]], context: str) -> dict[str, Any] | None:
+    """How many use cases a gateway serves, and the internal ones — an event handler is never
+    called from outside, so it is none —; `None` when no gateway was given."""
+    judged = {identity: one for identity, one in written.items() if "exposed" in one}
+    if not judged:
+        return None
+    return {
+        "exposed": sum(1 for one in judged.values() if one["exposed"]),
+        "internal": sorted(
+            _local(identity, context)
+            for identity, one in judged.items()
+            if not one["exposed"] and one["kind"] != "event_handler"
+        ),
+    }
+
+
+def _context_view(architecture: Mapping[str, Any], context: str) -> dict[str, Any]:
+    """One bounded context by priority.
+
+    1. Domain: its entities, its event tables, and the entities of others it serves.
+    2. Use cases, under the entity each serves; an interaction as one entry.
+    3. Events: who records each, who handles it, whether it leaves the process.
+    4. Integrations: the contexts it calls and those calling it, with the Commands received.
+    5. Access: the gates by kind, the open use cases, those running as the system, the
+       `within` Commands.
+    6. Surface: how many use cases a gateway serves, the internal ones.
+    7. Health: its dispersion and the problems that name it.
+    Final: the view.
+    """
+    described = architecture["contexts"][context]
+    use_cases: Mapping[str, Mapping[str, Any]] = described["use_cases"]
+    written = {identity: one for identity, one in use_cases.items() if not _generated(one)}
+    domain = _domain(architecture, context)
+    events = _events(described, context)
+    integrations = _integrations(architecture, context)
+    complexity = architecture.get("complexity", {}).get("by_context", {}).get(context, {})
+    problems = [one for one in architecture.get("problems", ()) if _concerns(one, context)]
     return {
         "level": "context",
         "context": context,
         "version": architecture.get("version"),
         "overview": {
-            "entities": len(own),
+            "entities": len(domain["entities"]),
             "use_cases": _counted(Counter(one["kind"] for one in written.values())),
             "generated_operations": len(use_cases) - len(written),
             "events": len(events),
-            "calls": sorted({one["to"] for one in outgoing}),
-            "called_by": sorted({one["from"] for one in incoming}),
+            "calls": sorted({one["to"] for one in integrations["outgoing"]}),
+            "called_by": sorted({one["from"] for one in integrations["incoming"]}),
             "dispersion": complexity.get("dispersion"),
             "problems": len(problems),
         },
         "domain": domain,
-        "use_cases": {entity: grouped[entity] for entity in ordered},
+        "use_cases": _by_entity(use_cases, context),
         "events": events,
-        "integrations": {
-            "outgoing": [
-                {
-                    "to": one["to"],
-                    "by": one["by"],
-                    "receives": list(one.get("receives") or ()),
-                    "use_cases": [_local(name, context) for name in one["use_cases"]],
-                }
-                for one in outgoing
-            ],
-            "incoming": [
-                {
-                    "from": one["from"],
-                    "by": one["by"],
-                    "receives": [_local(name, context) for name in one.get("receives") or ()],
-                }
-                for one in incoming
-            ],
-        },
+        "integrations": integrations,
         "access": {
-            "permission_checks": dict(
-                sorted(
-                    Counter(
-                        one["access_kind"] for one in written.values() if "access_kind" in one
-                    ).items()
-                )
-            ),
-            "open_to_anyone": sorted(
-                _local(identity, context)
-                for identity, one in written.items()
-                if one.get("access_kind") == "open"
-            ),
-            "requires_permission": {
-                _local(identity, context): str(one["access"])
-                for identity, one in sorted(written.items())
-                if one.get("access_kind") == "requires"
-            },
-            "as_system": sorted(
-                _local(identity, context)
-                for identity, one in written.items()
-                if one.get("as_system")
-            ),
-            "row_access_only_inside": within,
+            **_access(written, context),
+            "row_access_only_inside": _rules_within(architecture, context),
         },
-        "surface": (
-            {
-                "exposed": sum(1 for one in exposed if one["exposed"]),
-                "internal": sorted(
-                    _local(identity, context)
-                    for identity, one in written.items()
-                    if "exposed" in one
-                    and not one["exposed"]
-                    and one["kind"] != "event_handler"
-                ),
-            }
-            if exposed
-            else None
-        ),
+        "surface": _surface(written, context),
         "health": {
             "dispersion": complexity.get("dispersion"),
             "widest": complexity.get("widest"),

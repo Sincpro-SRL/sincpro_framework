@@ -23,7 +23,7 @@ up once per import, with one search per entity and kind of key per batch, never 
 """
 
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -626,36 +626,19 @@ class EntityImports[T](EntityReads[T]):
                     f"the {entity.__name__} {by} {key!r} names does not exist anymore", (by,)
                 )
 
-    def resolve(
+    def _search_keys(
         self,
         dto: Any,
         batch: list[ImportRecord],
         keys: dict[tuple[type, str, str], list[str]],
-    ) -> None:
-        """Every key of the batch turned into an identity: each record's own — finding the
-        stored record it updates — and each record it names.
-
-        1. The keys not known yet are searched, one search per entity and kind of key: the
-           records' own for this batch alone, the references kept in `keys` for the whole import,
-           and the `@key` of each child, which a child found by it takes as its `id`.
-        2. Each record, in the file's order:
-           2.1 found by the record above it in the batch with one of its keys — it updates that
-               one —, else by the first of its keys a stored record holds; two records holding a
-               key, or two keys naming different records, is refused;
-           2.2 `mode` refuses one that exists, or one that does not;
-           2.3 a new one takes the identity the file gives, or a new one; when the entity
-               references itself, its keys are kept so a record below finds it;
-           2.4 each record it names takes the identity its key names, or is refused naming it.
-        3. The stored records the batch updates, read in one search with the relations the file
-           writes and those their computations read.
-        Final: each record with its identity and outcome, or its failure.
-        """
+    ) -> dict[tuple[type, str, str], list[str]]:
+        """The identities the batch's own keys name, for this batch alone; those of the records it
+        references are added to `keys`, which lasts the whole import. One search per entity and
+        kind of key, for the keys not known yet."""
         entity, _ = declared_by(type(dto))
-        identity = identity_name(entity)
-        alive = [one for one in batch if one.failure is None]
         named: dict[str, set[str]] = {}
         asked: dict[tuple[type, str], set[str]] = {}
-        for one in alive:
+        for one in batch:
             for by, key in one.keys:
                 named.setdefault(by, set()).add(key)
             for lookup in one.lookups:
@@ -666,71 +649,124 @@ class EntityImports[T](EntityReads[T]):
             own.update(self.identities(dto, entity, by, sorted(wanted)))
         for (kind, by), wanted in asked.items():
             keys.update(self.identities(dto, kind, by, sorted(wanted)))
-        named_children: dict[type, dict[str, list[dict[str, Any]]]] = {}
-        for one in alive:
+        return own
+
+    def _identify_children(self, dto: Any, batch: list[ImportRecord]) -> None:
+        """Each child a stored record is found for by its `@key` takes that record's identity as
+        its own, in place of the key."""
+        entity, _ = declared_by(type(dto))
+        named: dict[type, dict[str, list[dict[str, Any]]]] = {}
+        for one in batch:
             for kind, child in children_in(entity, one.values):
                 if KEY in child and not child.get(identity_name(kind)):
-                    named_children.setdefault(kind, {}).setdefault(child[KEY], []).append(
-                        child
-                    )
-        for kind, by_key in named_children.items():
+                    named.setdefault(kind, {}).setdefault(child[KEY], []).append(child)
+        for kind, by_key in named.items():
             found = self.identities(dto, kind, KEY, sorted(by_key))
             for key, children in by_key.items():
                 ids = found.get((kind, KEY, key), [])
                 for child in children if len(ids) == 1 else []:
                     child[identity_name(kind)] = ids[0]
                     del child[KEY]
-        remembers = any(lookup.entity is entity for one in alive for lookup in one.lookups)
+
+    def _identify(
+        self,
+        dto: Any,
+        one: ImportRecord,
+        own: Mapping[tuple[type, str, str], list[str]],
+        seen: dict[tuple[str, str], ImportRecord],
+    ) -> None:
+        """One record's identity and outcome, or the `InvalidValue` it is refused with.
+
+        1. Found by the record above it in the batch with one of its keys — it updates that
+           one —, else by the first of its keys a stored record holds; two records holding a
+           key, or two keys naming different records, is refused.
+        2. `mode` refuses one that exists, or one that does not.
+        Final: the identity found; for a new one, the one the file gives, or a new one.
+        """
+        entity, _ = declared_by(type(dto))
+        one.repeats = next((seen[named] for named in one.keys if named in seen), None)
+        matched = one.repeats.identity if one.repeats is not None else ""
+        for by, key in [] if one.repeats is not None else one.keys:
+            found = own.get((entity, by, key), [])
+            if len(found) > 1:
+                raise exceptions.InvalidValue(
+                    f"{len(found)} {entity.__name__} have {by} {key!r}", (by,)
+                )
+            if found and matched and found[0] != matched:
+                raise exceptions.InvalidValue(
+                    f"{one.keys[0][0]} {one.keys[0][1]!r} names one {entity.__name__}, "
+                    f"and {by} {key!r} another",
+                    (by,),
+                )
+            matched = matched or (found[0] if found else "")
+        seen.update({named: one for named in one.keys})
+        one.new_key = one.repeats is None and any(
+            by == KEY and not own.get((entity, KEY, key)) for by, key in one.keys
+        )
+        naming = f"{one.keys[0][0]} {one.keys[0][1]!r}" if one.keys else "no key"
+        where = (one.keys[0][0],) if one.keys else ()
+        if matched and dto.mode == ImportMode.CREATE:
+            raise exceptions.InvalidValue(
+                f"a {entity.__name__} with {naming} exists already", where
+            )
+        if not matched and dto.mode == ImportMode.UPDATE:
+            raise exceptions.InvalidValue(f"no {entity.__name__} has {naming}", where)
+        given = dict(one.keys).get(identity_name(entity), "")
+        one.identity = matched or given or new_entity_id()
+        one.outcome = ImportOutcome.UPDATED if matched else ImportOutcome.CREATED
+
+    def _resolve_references(
+        self,
+        dto: Any,
+        one: ImportRecord,
+        keys: Mapping[tuple[type, str, str], list[str]],
+    ) -> None:
+        """Each record `one` names takes the identity its key names, or is refused naming it —
+        for no record with that key, or for several."""
+        entity, _ = declared_by(type(dto))
+        for lookup in one.lookups:
+            found = keys.get((lookup.entity, lookup.by, lookup.key), [])
+            if len(found) != 1:
+                where = ", stored or earlier in the file" if lookup.entity is entity else ""
+                raise exceptions.InvalidValue(
+                    f"{len(found) or 'no'} {lookup.entity.__name__} "
+                    f"{'have' if found else 'has'} {lookup.by} {lookup.key!r}{where}",
+                    lookup.path,
+                )
+            lookup.identity = found[0]
+
+    def resolve(
+        self,
+        dto: Any,
+        batch: list[ImportRecord],
+        keys: dict[tuple[type, str, str], list[str]],
+    ) -> None:
+        """Every key of the batch turned into an identity: each record's own — finding the
+        stored record it updates — and each record it names.
+
+        1. The keys not known yet are searched, one search per entity and kind of key: the
+           records' own for this batch alone, the references added to `keys` for the whole import,
+           and the `@key` of each child, which a child found by it takes as its `id`.
+        2. Each record, in the file's order: its identity and outcome (`_identify`), then the
+           records it names (`_resolve_references`). When the entity references itself, a new
+           record's keys are added to `keys`, so a record below finds it.
+        3. The stored records the batch updates, read in one search with the relations the file
+           writes and those their computations read.
+        Final: each record with its identity and outcome, or its failure.
+        """
+        entity, _ = declared_by(type(dto))
+        alive = [one for one in batch if one.failure is None]
+        own = self._search_keys(dto, alive, keys)
+        self._identify_children(dto, alive)
+        itself = any(lookup.entity is entity for one in alive for lookup in one.lookups)
         seen: dict[tuple[str, str], ImportRecord] = {}
         for one in alive:
             try:
-                one.repeats = next((seen[named] for named in one.keys if named in seen), None)
-                matched = one.repeats.identity if one.repeats is not None else ""
-                for by, key in [] if one.repeats is not None else one.keys:
-                    found = own.get((entity, by, key), [])
-                    if len(found) > 1:
-                        raise exceptions.InvalidValue(
-                            f"{len(found)} {entity.__name__} have {by} {key!r}", (by,)
-                        )
-                    if found and matched and found[0] != matched:
-                        raise exceptions.InvalidValue(
-                            f"{one.keys[0][0]} {one.keys[0][1]!r} names one {entity.__name__}, "
-                            f"and {by} {key!r} another",
-                            (by,),
-                        )
-                    matched = matched or (found[0] if found else "")
-                seen.update({named: one for named in one.keys})
-                one.new_key = one.repeats is None and any(
-                    by == KEY and not own.get((entity, KEY, key)) for by, key in one.keys
-                )
-                naming = f"{one.keys[0][0]} {one.keys[0][1]!r}" if one.keys else "no key"
-                where = (one.keys[0][0],) if one.keys else ()
-                if matched and dto.mode == ImportMode.CREATE:
-                    raise exceptions.InvalidValue(
-                        f"a {entity.__name__} with {naming} exists already", where
-                    )
-                if not matched and dto.mode == ImportMode.UPDATE:
-                    raise exceptions.InvalidValue(f"no {entity.__name__} has {naming}", where)
-                given = dict(one.keys).get(identity, "")
-                one.identity = matched or given or new_entity_id()
-                one.outcome = ImportOutcome.UPDATED if matched else ImportOutcome.CREATED
-                if remembers and not matched:
-                    for by, key in [*one.keys, (identity, one.identity)]:
+                self._identify(dto, one, own, seen)
+                if itself and one.outcome == ImportOutcome.CREATED:
+                    for by, key in [*one.keys, (identity_name(entity), one.identity)]:
                         keys[(entity, by, key)] = [one.identity]
-                for lookup in one.lookups:
-                    found = keys.get((lookup.entity, lookup.by, lookup.key), [])
-                    if len(found) != 1:
-                        where = (
-                            ", stored or earlier in the file"
-                            if lookup.entity is entity
-                            else ""
-                        )
-                        raise exceptions.InvalidValue(
-                            f"{len(found) or 'no'} {lookup.entity.__name__} "
-                            f"{'have' if found else 'has'} {lookup.by} {lookup.key!r}{where}",
-                            lookup.path,
-                        )
-                    lookup.identity = found[0]
+                self._resolve_references(dto, one, keys)
             except exceptions.InvalidValue as error:
                 one.failure = error
         self.read_stored(
