@@ -136,6 +136,33 @@ def test_a_proof_is_a_minute_long_and_used_once() -> None:
         guarded.authenticate(replayable)
 
 
+def proof_with(prover: DpopProver, access: str, **claims) -> Credentials:
+    """A request whose proof says `claims` instead; `None` leaves a claim out."""
+    request = dpop_request(access, prover)
+    said = {**jws.parse(request.headers["dpop"], what="proof").claims, **claims}
+    said = {name: value for name, value in said.items() if value is not None}
+    header = {"typ": "dpop+jwt", "alg": prover.key.algorithm, "jwk": prover.jwk}
+    proof = jws.encode(header, said, prover.key.sign)
+    return request.model_copy(update={"headers": {**request.headers, "dpop": proof}})
+
+
+def test_a_proof_without_an_id_is_refused_for_what_it_lacks_not_as_a_repeated_one() -> None:
+    prover = DpopProver()
+    access = token(cnf={"jkt": prover.thumbprint})
+    provider = resource(replay=InMemoryKeyValue())
+    for _ in range(2):
+        with pytest.raises(exceptions.Unauthenticated, match="without a jti"):
+            provider.authenticate(proof_with(prover, access, jti=None))
+
+
+@pytest.mark.parametrize("suffix", ["?page=2", "#totals", "?page=2#totals"])
+def test_the_url_of_a_proof_counts_without_its_query_nor_its_fragment(suffix: str) -> None:
+    prover = DpopProver()
+    access = token(cnf={"jkt": prover.thumbprint})
+    asked = proof_with(prover, access, htu=f"{API}/invoices{suffix}")
+    assert resource().authenticate(asked) is not None
+
+
 def test_required_proofs_refuse_a_plain_bearer_and_a_bound_token_needs_proofs_checked() -> (
     None
 ):

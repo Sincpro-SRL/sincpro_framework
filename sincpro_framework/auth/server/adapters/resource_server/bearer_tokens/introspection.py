@@ -22,7 +22,7 @@ service's client (401, 403) is its misconfiguration, never the caller's: `Endpoi
 import time
 from collections.abc import Callable, Iterable, Sequence
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.auth.common.adapters.server_metadata import (
     OidcDiscovery,
@@ -49,6 +49,10 @@ from sincpro_framework.auth.common.infrastructure.digests import digest
 from sincpro_framework.auth.common.infrastructure.permission_versions import (
     cached_permission_versions,
 )
+from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.token_binding import (
+    presented_token,
+    verify_binding,
+)
 from sincpro_framework.data_layer.caching import (
     Cache,
     CachePolicy,
@@ -58,6 +62,11 @@ from sincpro_framework.data_layer.caching import (
     TimeToLive,
 )
 from sincpro_framework.sincpro_logger import logger
+
+if TYPE_CHECKING:
+    from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.dpop_proofs import (
+        DpopProofs,
+    )
 
 
 class IntrospectionProvider(AuthProvider):
@@ -79,6 +88,7 @@ class IntrospectionProvider(AuthProvider):
         inactive_cache_ttl: timedelta = timedelta(seconds=10),
         stale_if_error: timedelta | None = None,
         skip_jwts: bool = True,
+        dpop: "DpopProofs | None" = None,
         name: str = "introspection",
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -86,7 +96,8 @@ class IntrospectionProvider(AuthProvider):
         `ProgrammingError`; `audience`, when given, must be named by the answer's `aud`;
         `cache_for` how long an answer counts, `timedelta(0)` to ask at each call;
         `stale_if_error` how much longer it counts while the endpoint does not answer — never
-        past the token's own expiry; `None`, refused at once."""
+        past the token's own expiry; `None`, refused at once; `dpop` checks the proof of a token
+        bound to a key, which is refused without it."""
         self.client = client
         self.issuer = issuer
         self.audiences = (
@@ -105,6 +116,7 @@ class IntrospectionProvider(AuthProvider):
         self.cache = cache or Cache(namespace="auth-introspection")
         self.inactive_cache_ttl = inactive_cache_ttl
         self.skip_jwts = skip_jwts
+        self.dpop = dpop
         self.name = name
         self.clock = clock
         self._policy: CachePolicy[dict[str, Any]] = CachePolicy(
@@ -195,16 +207,18 @@ class IntrospectionProvider(AuthProvider):
         """Who the opaque bearer token says is calling.
 
         1. No bearer — or a JWT, unless `skip_jwts=False`: `None`.
-        2. The answer, cached by digest; checked (`_validate_response`).
+        2. The answer, cached by digest; checked (`_validate_response`), and what it says the
+           token is bound to.
         3. Mapped to an identity; refused when revoked.
         Final: through every resolver.
         """
-        token = credentials.bearer
+        token = presented_token(credentials, self.dpop)
         if token is None or (self.skip_jwts and jws.looks_like_jws(token)):
             return None
         response = self._cached_introspection(token)
         self._validate_response(response)
         claims = {name: value for name, value in response.items() if name != "checked_at"}
+        verify_binding(credentials, token, claims, self.dpop)
         identity = self.mapping.identity(claims, provider=self.name)
         with cached_permission_versions():
             if self.revocations is not None:

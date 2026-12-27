@@ -321,6 +321,7 @@ class TokenIssuer:
         assurance: Assurance | None = None,
         client: str | None = None,
         audience: str | None = None,
+        session: str | None = None,
     ) -> IssuedTokens:
         """A new session for `identity` — just authenticated: an access token, and a refresh
         token when there is a refresh token store, which stores the identity as the sign-in gave
@@ -330,7 +331,7 @@ class TokenIssuer:
         chosen, the client (the identity's own when `client` is not given) and the session — so
         a scope limit decides the same at sign-in and after. `audience` is the resource the
         tokens are for (RFC 8707) — every refresh of the session carries it; the issuer's own
-        when `None`.
+        when `None`. `session` is the id the session takes when it was chosen beforehand.
 
         1. The session opened: its id, its lifetime (`lifetime_for`).
         2. The access token signed for the identity resolved.
@@ -340,7 +341,7 @@ class TokenIssuer:
         """
         chosen = frozenset(scopes)
         client = identity.client if client is None else client
-        session = random_token("sid_", 16)
+        session = session or random_token("sid_", 16)
         signed_in = identity.model_copy(
             update={"scopes": chosen, "client": client, "session": session}
         )

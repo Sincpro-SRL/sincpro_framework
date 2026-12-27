@@ -272,6 +272,10 @@ except Unauthenticated as refused:
     assert refused.reason == "this token must be sent as DPoP"
 ```
 
+An opaque token is bound the same way — the introspection answer carries the `cnf` — and is checked
+the same way: `IntrospectionProvider(..., dpop=DpopProofs(...))`. Without `dpop`, a token bound to a
+key is refused, because nothing could verify its proof.
+
 ### Decisions taken outside: policy engines
 
 ```python
