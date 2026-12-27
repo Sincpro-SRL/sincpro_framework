@@ -75,7 +75,7 @@ class RemoteCalls:
                 import httpx  # pyright: ignore[reportMissingImports]
             except ImportError as error:
                 raise ImportError(
-                    "a remote test environment needs httpx: pip install httpx"
+                    "a remote test environment needs httpx: pip install sincpro-framework[httpx]"
                 ) from error
             http = httpx.Client(timeout=ANSWERS_WITHIN)
         self.http = http

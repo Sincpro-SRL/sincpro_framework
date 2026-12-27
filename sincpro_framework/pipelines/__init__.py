@@ -32,8 +32,9 @@ What a project writes grows with what it needs, never before:
 The run is stored in the context's store, beside the drafts: there is no store of pipelines.
 """
 
+from sincpro_framework.common.failures import Retry
 from sincpro_framework.pipelines.domain.reads import FindRuns, GetRun, ResponseRuns
-from sincpro_framework.pipelines.domain.recipe import Await, Resume, Retry
+from sincpro_framework.pipelines.domain.recipe import Await, Resume
 from sincpro_framework.pipelines.domain.run import PipelineRun, PipelineState, StepStatus
 from sincpro_framework.pipelines.entrypoint.pipeline import Pipeline
 from sincpro_framework.pipelines.entrypoint.reads import PipelineReads

@@ -35,6 +35,7 @@ DRY_RUN = ROOT / "docs" / "application_components" / "dry-run.md"
 CIRCUIT_BREAKER = (
     ROOT / "docs" / "application_components" / "reliability" / "circuit-breaker.md"
 )
+HTTP_CLIENT = ROOT / "docs" / "application_components" / "reliability" / "http-client.md"
 RATE_LIMIT = ROOT / "docs" / "application_components" / "reliability" / "rate-limits.md"
 ASYNC_THREADS = ROOT / "docs" / "core" / "async.md"
 CRON = ROOT / "docs" / "entrypoints" / "cron.md"
@@ -107,6 +108,7 @@ def _failing_line(error: Exception, path: Path) -> int:
         SESSIONS,
         DRY_RUN,
         CIRCUIT_BREAKER,
+        HTTP_CLIENT,
         RATE_LIMIT,
         ASYNC_THREADS,
         CRON,

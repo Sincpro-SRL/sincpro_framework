@@ -1962,7 +1962,7 @@ version = "1.0.9"
 description = "A minimal low-level HTTP client."
 optional = false
 python-versions = ">=3.8"
-groups = ["dev"]
+groups = ["main", "dev"]
 files = [
     {file = "httpcore-1.0.9-py3-none-any.whl", hash = "sha256:2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55"},
     {file = "httpcore-1.0.9.tar.gz", hash = "sha256:6e34463af53fd2ab5d807f399a9b45ea31c3dfa2276f15a2c3f00afff6e176e8"},
@@ -2007,7 +2007,7 @@ version = "0.28.1"
 description = "The next generation HTTP client."
 optional = false
 python-versions = ">=3.8"
-groups = ["dev"]
+groups = ["main", "dev"]
 files = [
     {file = "httpx-0.28.1-py3-none-any.whl", hash = "sha256:d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad"},
     {file = "httpx-0.28.1.tar.gz", hash = "sha256:75e98c5f16b0f35b567856f597f06ff2270a374470a5c2392242528e3e3e42fc"},
@@ -6868,6 +6868,7 @@ duckdb = ["duckdb-engine", "sqlalchemy"]
 fastapi = ["fastapi", "uvicorn"]
 faststream = ["faststream"]
 grpc = ["grpcio", "grpcio-health-checking", "grpcio-reflection", "grpcio-status", "protobuf"]
+httpx = ["httpx"]
 images = ["pillow"]
 jwt = ["cryptography", "pyjwt"]
 mcp = ["fastmcp"]
@@ -6885,4 +6886,4 @@ testing = ["time-machine"]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "94b7d24efef9fa69fdb931d9244153dfcc094835906492b748f32467da5a8c8d"
+content-hash = "c829dfe09be5972e22fc5ad1e1002027b734d07e07b79fcaab87b4a5dc703b4a"

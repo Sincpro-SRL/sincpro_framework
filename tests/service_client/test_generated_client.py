@@ -7,7 +7,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from types import ModuleType
@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from pydantic import Field
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
+from sincpro_framework.common.failures import Retry, problem_of
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
@@ -37,6 +38,7 @@ from sincpro_framework.exceptions import (
     ProgrammingError,
     ServiceUnavailableError,
 )
+from sincpro_framework.http_client import HttpClient
 from sincpro_framework.service_client import OperationFailed
 from sincpro_framework.service_client.__main__ import main
 from sincpro_framework.service_client.generation import client_source
@@ -313,6 +315,37 @@ def test_a_call_that_did_not_run_is_told_from_one_that_may_have(generated, raise
         generated.BillingClient("http://billing", http=http).void_invoice(
             generated.CommandVoidInvoice(number="F-1")
         )
+
+
+def test_over_an_http_client_a_read_is_sent_again_and_a_write_is_not(generated):
+    """`HttpClient(raises_for_status=False)` as its `http`: the retries are the client's, and what
+    the service said of a failure is still read."""
+    received: list[str] = []
+
+    def busy(request: httpx.Request) -> httpx.Response:
+        received.append(request.method)
+        problem = problem_of(ServiceUnavailableError("the month is being closed"))
+        return httpx.Response(503, json=problem.model_dump(mode="json"))
+
+    client = generated.BillingClient(
+        "http://billing",
+        http=HttpClient(
+            "billing",
+            retry=Retry(attempts=2, max_wait=timedelta(milliseconds=1)),
+            raises_for_status=False,
+            transport=httpx.MockTransport(busy),
+        ),
+    )
+
+    with pytest.raises(OperationFailed) as read:
+        client.find_invoices(generated.QueryFindInvoices(customer="Ana"))
+    assert read.value.problem.reason == "UNAVAILABLE"  # read from it, not from its status
+    assert received == ["GET", "GET"]
+
+    received.clear()
+    with pytest.raises(OperationFailed):
+        client.issue_invoice(an_invoice(generated))
+    assert received == ["POST"]
 
 
 def test_a_call_carries_the_flow_it_is_made_in_and_its_own_headers_win(billing, generated):

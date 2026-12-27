@@ -30,6 +30,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Keep unfinished form values, or drive a workflow across calls | [Drafts](application_components/drafts.md), [interactions](application_components/interactions.md) |
 | Attach messages and activity to a record | [Record conversations](application_components/conversations.md), [record operations](application_components/records.md) |
 | Authenticate callers, authorize operations, isolate tenants | [Authentication and authorization](application_components/identity/README.md), [tenancy](application_components/identity/tenancy.md) |
+| Call another service over HTTP | [HTTP client](application_components/reliability/http-client.md), [Python client of a Sincpro service](entrypoints/python-client.md) |
 | Survive retries, duplicates and failing dependencies | [Cache and idempotency](application_components/reliability/cache-idempotency.md), [circuit breakers](application_components/reliability/circuit-breaker.md), [rate limits](application_components/reliability/rate-limits.md), [leases](application_components/reliability/leases.md) |
 | See what a service does in production | [Observability](application_components/observability.md), [metrics](application_components/metrics.md), [execution signals](core/signals.md) |
 | Move a bounded context to its own service | [Remote bounded contexts](entrypoints/remote-contexts.md), [deploy a service](entrypoints/deployment.md) |
@@ -217,6 +218,7 @@ implementations selected at composition time.
 | [Sessions](application_components/identity/sessions.md) | How does a client present the same opaque session on later calls? |
 | [Tenancy](application_components/identity/tenancy.md) | Which tenant operates in a call, and how are records scoped to it? |
 | [Cache and idempotency](application_components/reliability/cache-idempotency.md) | How is a result reused, and how does a retried write keep one effect? |
+| [Call another service over HTTP](application_components/reliability/http-client.md) | What does a failed call mean, and when is it sent again? |
 | [Circuit breakers](application_components/reliability/circuit-breaker.md) | When does the service stop calling a failing dependency? |
 | [Rate limiting](application_components/reliability/rate-limits.md) | How are inbound requests bounded and outbound calls paced? |
 | [Leases](application_components/reliability/leases.md) | How does one owner hold a key across replicas for a bounded time? |

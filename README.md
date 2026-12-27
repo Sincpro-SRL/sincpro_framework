@@ -114,7 +114,7 @@ an entrypoint when the service needs one.
 | **Multi-tenancy** | Tenant resolution, memberships, isolation on every read and write, per-tenant settings, numbering, migrations and crons | [Tenancy](docs/application_components/identity/tenancy.md) |
 | **Events** | Domain events recorded with the change, published on commit, delivered in order over Kafka, RabbitMQ, Redis or NATS | [Domain events](docs/application_components/events.md) · [Brokers](docs/application_components/brokers.md) |
 | **Long-running work** | Pipelines of steps with retries and approvals, interactions with versioned state, record conversations, live changes | [Pipelines](docs/application_components/pipelines.md) · [Interactions](docs/application_components/interactions.md) · [Conversations](docs/application_components/conversations.md) |
-| **Reliability** | Query caching with invalidation on commit, idempotency, rate limits, circuit breakers, leases — on memory, Redis/Valkey, Memcached or DynamoDB | [Cache and idempotency](docs/application_components/reliability/cache-idempotency.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md) |
+| **Reliability** | An HTTP client that retries only what may be repeated, query caching with invalidation on commit, idempotency, rate limits, circuit breakers, leases — on memory, Redis/Valkey, Memcached or DynamoDB | [Cache and idempotency](docs/application_components/reliability/cache-idempotency.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md) · [HTTP client](docs/application_components/reliability/http-client.md) |
 | **Entrypoints** | FastAPI/Starlette REST, JSON-RPC, gRPC, MCP, queues, crons, workers; published contracts and generated clients | [Entrypoints](docs/entrypoints/README.md) · [Contracts](docs/entrypoints/contracts.md) |
 | **Distribution** | Bounded contexts hosted by other services and called as if local, over gRPC or HTTP | [Remote bounded contexts](docs/entrypoints/remote-contexts.md) |
 | **Operations** | Migrations across contexts and stores, readiness, deployment, verification of a composed service | [Migrations](docs/core/persistence/migrations.md) · [Deploy a service](docs/entrypoints/deployment.md) · [Verify a service](docs/application_components/operate.md) |
@@ -511,7 +511,7 @@ records changes, and a live stream can tell authorized clients which views to re
 Retries of a write can reuse the first answer through idempotency. A rate limiter bounds
 incoming traffic or paces calls out, and a circuit breaker pauses calls to a failing dependency.
 The composition chooses the stores used to share coordination between replicas.
-[Cache and idempotency](docs/application_components/reliability/cache-idempotency.md) · [Rate limiting](docs/application_components/reliability/rate-limits.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md)
+[Cache and idempotency](docs/application_components/reliability/cache-idempotency.md) · [Rate limiting](docs/application_components/reliability/rate-limits.md) · [Circuit breakers](docs/application_components/reliability/circuit-breaker.md) · [HTTP client](docs/application_components/reliability/http-client.md)
 
 Object storage keeps file bytes behind a port. The application can create uploads, publish
 a URL for object access and clean up expired objects. AWS adapters implement ports for services
