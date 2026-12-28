@@ -444,7 +444,8 @@ def inferred_foreign_keys(
                               related_field="workspace_id"
 
     1. The table of every mapped class; nothing inferred for a class that is not mapped.
-    2. Each annotation of the class that is not one of its columns and points at a mapped
+    2. Each annotation of the class that is not one of its columns, was not declared or
+       inferred before — for this class or for one it extends — and points at a mapped
        class — one or a list of it.
     3. The foreign keys between the two tables: on the related table pointing here for a
        list, on this table pointing there for one.
@@ -459,8 +460,9 @@ def inferred_foreign_keys(
     if own is None:
         return {}
     inferred: dict[str, TableRelation] = {}
+    known = mapping_registry.relations_of(aggregate)
     for name, annotation in model_of(aggregate).annotations.items():
-        if name in own.c:
+        if name in own.c or name in known:
             continue
         related, many = related_class(annotation)
         if related is None or related not in tables:

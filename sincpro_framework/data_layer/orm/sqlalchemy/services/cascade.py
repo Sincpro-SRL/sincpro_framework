@@ -57,6 +57,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_before_comm
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.extension_typing import (
     HIDDEN,
+    classes_of_row,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
@@ -220,9 +221,8 @@ def _held_by_the_root(model: type, here: str, identity: str) -> bool:
     children of other roots, and writing or removing through it would touch theirs."""
     if here == identity:
         return True
-    mapper = sqlalchemy.inspect(model)
-    column = mapper.get_property(here).columns[0]
-    return unique_on(cast(Table, mapper.local_table), {column.name})
+    column = sqlalchemy.inspect(model).get_property(here).columns[0]
+    return unique_on(cast(Table, column.table), {column.name})
 
 
 def owned_by(model: type) -> list[Owned]:
@@ -362,9 +362,9 @@ def planned_removal(session: Session, records: list[Any]) -> Plan:
             ->  ProgrammingError("removing it would leave 1 Item of Order.items, …")
 
     1. The records are the first level.
-    2. Per level and per relation the level owns, one read of every stored child of the
-       whole level, by the foreign key alone — a relation's scope narrows what it shows, not
-       what depends on the root.
+    2. Per level and per relation the level owns — as the class read, or as an extension its row
+       may have beside —, one read of every stored child of the whole level, by the foreign key
+       alone — a relation's scope narrows what it shows, not what depends on the root.
     3. What the relation's `orphans` says: `REFUSE` raises naming it, `DETACH` sets the
        child's key to NULL, `DELETE` makes the child part of the next level.
        3.1 Every pair of a many-to-many of the level is unlinked: the pairs go with the
@@ -383,12 +383,18 @@ def planned_removal(session: Session, records: list[Any]) -> Plan:
         plan.removals.append(level)
         below: list[Any] = []
         for model, roots in _by_model(level).items():
-            for linked in linked_by(model):
+            pairs: dict[Linked, None] = {}
+            parts: dict[Owned, type] = {}
+            for entity in classes_of_row(model):  # an inherited relation is the same one
+                pairs.update(dict.fromkeys(linked_by(entity)))
+                for one in owned_by(entity):
+                    parts.setdefault(one, entity)
+            for linked in pairs:
                 this_key = linked.through.c[linked.this_key]
                 keys = [identity_of(root) for root in roots]
                 plan.unlinks.append(delete(linked.through).where(this_key.in_(keys)))
-            for owned in owned_by(model):
-                keys = {getattr(root, owned.here) for root in roots} - {None}
+            for owned, declared_by in parts.items():
+                keys = {getattr(root, owned.here, None) for root in roots} - {None}
                 if not keys:
                     continue
                 key = getattr(owned.related, owned.there)
@@ -396,7 +402,7 @@ def planned_removal(session: Session, records: list[Any]) -> Plan:
                     session, select(owned.related).where(key.in_(keys))
                 )
                 if children and owned.orphans is Orphans.REFUSE:
-                    raise _refused(owned, model, children, "removing it would leave")
+                    raise _refused(owned, declared_by, children, "removing it would leave")
                 for child in children:
                     if owned.orphans is Orphans.DETACH:
                         setattr(child, owned.there, None)
@@ -564,7 +570,8 @@ class _SaveWalk:
         self.plan = Plan()
         self.visited: set[int] = set()
         self.identities: dict[type, set[Any]] = {}
-        """The identities this save holds, by class: a child among them is no orphan."""
+        """The identities this save holds, by class: a child among them — read as its relation
+        says, or as what extends it — is no orphan."""
         self.moved: dict[int, Any] = {}
         """The roots whose parts are written, detached or removed, by instance."""
         self.replaced: dict[tuple[type, str], _Replaced] = {}
@@ -714,7 +721,10 @@ class _SaveWalk:
         pointing at the root that read them: one another writer moved to a root of this same
         batch is that root's now, not an orphan."""
         owned = replaced.owned
-        held = self.identities.get(owned.related, set())
+        held: set[Any] = set()
+        for entity, identities in self.identities.items():
+            if issubclass(entity, owned.related):
+                held |= identities
         gone_by_key = {
             key: read - held for key, read in replaced.read_by_key.items() if key is not None
         }

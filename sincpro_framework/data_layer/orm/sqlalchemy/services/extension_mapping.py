@@ -20,6 +20,9 @@ from sqlalchemy.orm import Mapper, column_property, registry
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.consolidation import Consolidated
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry import (
+    mapping_registry,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services import (
     extension_typing,
     extension_writing,
@@ -33,6 +36,8 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection im
 )
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.extensions import identity_of
+from sincpro_framework.ddd.entity.relations import Relation
+from sincpro_framework.ddd.metamodel import model_of
 
 SHARED_COLUMNS = frozenset({"id", "created_at", "updated_at", "version"})
 """What an entity and each of its extensions all have: written to each table, read from the core's."""
@@ -220,6 +225,8 @@ def map_consolidated(
         version_id_col=core_table.c.version,
         confirm_deleted_rows=False,  # an extension the record never had has no row to delete
     )
+    extension_typing.ROOT_OF[entity] = extension_typing.ROOT_OF[consolidation.core]
+    extension_typing.MADE_OF[entity] = (consolidation.core, *consolidation.extensions)
     extension_typing.CONSOLIDATED[entity] = [
         (
             table,
@@ -243,11 +250,27 @@ def map_consolidated(
             """After a consolidated record is inserted: the stored type of its row
             rewritten, now that every extension's row exists."""
             extension_writing.retype(
-                connection, consolidation.core, getattr(record, identity_name)
+                connection, consolidation.core, [getattr(record, identity_name)]
             )
 
         event.listen(mapper, "after_insert", typed_after_insert)
     return mapper
+
+
+def relations_consolidated(entity: type) -> dict[str, Relation]:
+    """The relations of an entity and its extensions that a consolidated class has a field for:
+    it reads and writes them as they do. Nothing for any other class.
+
+        relations_consolidated(OrderWhole)
+            ->  {"customer": Order's, "lines": Order's, "stops": OrderDelivery's}
+    """
+    declared = model_of(entity).annotations
+    return {
+        name: relation
+        for level in extension_typing.MADE_OF.get(entity, ())
+        for name, relation in mapping_registry.relations_of(level).items()
+        if name in declared
+    }
 
 
 def root_options(entity: type, table: Table, strict: Collection[type]) -> dict[str, Any]:
@@ -256,7 +279,8 @@ def root_options(entity: type, table: Table, strict: Collection[type]) -> dict[s
 
         root_options(Move, move_table, strict=())
             ->  {"polymorphic_on": "_extension_type", "polymorphic_identity": "billing.Move",
-                 "properties": {"_extension_type": column_property(ExtensionType(Move))}}
+                 "properties": {"_extension_type":
+                                    column_property(ExtensionType(move_table.c.id, Move))}}
 
     Noted on the way: Move is its own root, strict when `strict` names it, and its rows' type
     stored when its table has an `extension_type` column.
@@ -264,12 +288,13 @@ def root_options(entity: type, table: Table, strict: Collection[type]) -> dict[s
     The type never expires on a flush: a record is the class it was loaded as, and reading the
     type again before the commit would hold every locked row one more round trip.
     """
+    root_key = list(table.primary_key.columns)[0]
     options: dict[str, Any] = {
         "polymorphic_on": extension_typing.TYPE_ATTRIBUTE,
         "polymorphic_identity": identity_of(entity),
         "properties": {
             extension_typing.TYPE_ATTRIBUTE: column_property(
-                extension_typing.ExtensionType(entity), expire_on_flush=False
+                extension_typing.ExtensionType(root_key, entity), expire_on_flush=False
             )
         },
     }
@@ -315,6 +340,8 @@ def extension_options(
     """
     above = parent_table(mapper_registry, parent)
     root = extension_typing.ROOT_OF[parent]
+    root_table = parent_table(mapper_registry, root)
+    root_key = list(root_table.primary_key.columns)[0]
     shared = table is above
     options: dict[str, Any] = {
         "inherits": parent,
@@ -342,14 +369,17 @@ def extension_options(
             if not own and stored is not None
             else or_(*[table.c[name].isnot(None) for name in own])
         )
+        if own and table is not root_table:
+            proof = extension_typing.has_the_row_of(root_table, table, proof)
     else:
         refuse_a_table_that_does_not_extend(entity, table, parent, above)
         refuse_a_column_the_parents_have(entity, table, parent)
-        proof = extension_typing.has_the_row_of(parent_table(mapper_registry, root), table)
+        proof = extension_typing.has_the_row_of(root_table, table)
         if root not in strict:
             options["properties"] = {
                 extension_typing.TYPE_ATTRIBUTE: column_property(
-                    extension_typing.ExtensionType(root, within=entity), expire_on_flush=False
+                    extension_typing.ExtensionType(root_key, root, within=entity),
+                    expire_on_flush=False,
                 )
             }
     extension_typing.ROOT_OF[entity] = root

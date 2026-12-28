@@ -44,7 +44,7 @@ data_layer/orm/sqlalchemy/
   entrypoint/mapping.py             map_aggregates — a facade
   services/extension_mapping.py     how the mapper is told; uses / requires / clashing column; Consolidated
   services/extension_typing.py      ExtensionType: the SQL expression that says what a row is
-  services/extension_writing.py     the rows of an extension: give, remove, complete, reclassify
+  services/extension_writing.py     the rows of an extension: give, change, remove, complete, reclassify
 ```
 
 **Reading.** `search(Move)` returns each row as the most derived extension it has (`Move`,
@@ -53,7 +53,16 @@ per type found, not a join per extension. A core whose table has a nullable `ext
 column stores it instead, and the cost stops depending on how many extensions are installed.
 
 **Writing.** Saving the deepest class writes every table, the core's first, in one transaction.
-`Edit` written for the core creates and edits as the class the values need.
+`Edit` written for the core creates and edits as the class the values need. `update_all` over an
+extension or a consolidated class sets the fields of all its tables; `upsert` does not write a
+record of several tables — `save` does.
+
+**Relations.** An extension has the relations of what it extends, and may install its own; a
+consolidated class has each one it declares a field for. A filter crosses to an extension as to any
+other class (`Through(through="deliveries", …)`).
+
+**Removing.** `remove` and `remove_all`, given the core or any extension, remove the record: the
+rows and the owned parts every module has of it. No module's data can be taken away on its own.
 
 ## Mistakes an agent makes
 

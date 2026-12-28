@@ -18,14 +18,21 @@ Run these blocks in order in one Python module. The documentation tests execute 
 ### The core, written once
 
 ```python
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import ClassVar
 
 from sqlalchemy import Column, ForeignKey, MetaData, Numeric, Table, Text
 from sqlalchemy.orm import registry
 
-from sincpro_framework.data_layer.orm import Consolidated, Database, Repository, map_aggregates
+from sincpro_framework.data_layer.orm import (
+    Consolidated,
+    Database,
+    Orphans,
+    Repository,
+    TableRelation,
+    map_aggregates,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.ddd import Condition, Criteria, Entity
 
@@ -34,17 +41,33 @@ mapper_registry = registry(metadata=tables)
 
 
 @dataclass
+class Line(Entity):
+    move_id: str = ""
+    product: str = ""
+
+
+@dataclass
 class Move(Entity):
     CONTRACT: ClassVar[str] = "2.3"          # a major that breaks, a minor that adds
 
     number: str = ""
     total: Decimal = Decimal("0")
+    lines: list[Line] = field(default_factory=list)
 
 
 move_table = entity_table(
     "move", tables, Column("number", Text), Column("total", Numeric(12, 2), nullable=False)
 )
-map_aggregates(mapper_registry, {Move: move_table})
+line_table = entity_table(
+    "move_line", tables, Column("move_id", Text, ForeignKey("move.id")), Column("product", Text)
+)
+map_aggregates(
+    mapper_registry,
+    {Move: move_table, Line: line_table},
+    relations={
+        Move: {"lines": TableRelation.foreign_key(Line, "move_id", orphans=Orphans.DELETE)}
+    },
+)
 ```
 
 ### A module adds a delivery
@@ -139,15 +162,58 @@ class MoveBoth(Entity):
     total: Decimal = Decimal("0")
     route: str = ""
     cufd: str = ""
+    lines: list[Line] = field(default_factory=list)
 
 
 map_aggregates(mapper_registry, {MoveBoth: Consolidated(Move, MoveDelivery, MoveFiscal)})
-store.save(MoveBoth(id="C", number="F-C", route="R9", cufd="X1"))
+store.save(MoveBoth(id="C", number="F-C", route="R9", cufd="X1", lines=[Line(product="pen")]))
 
 both = store.get(MoveBoth, "C")
 
 assert both is not None and (both.route, both.cufd) == ("R9", "X1")
 ```
+
+### One record, whatever class it is read as
+
+A move read as the core, as one of its extensions or as the consolidated class is the same record.
+Its relations are the ones its core declares, plus the ones a module installs on its own extension;
+a consolidated class has every one it declares a field for.
+
+```python
+with store.context() as unit:
+    delivery = unit.get(MoveDelivery, "C")
+    assert [one.product for one in delivery.lines] == ["pen"]
+    delivery.lines = delivery.lines.append(Line(product="ink"))
+    unit.save(delivery)
+
+with store.context() as unit:
+    assert sorted(one.product for one in unit.get(MoveBoth, "C").lines) == ["ink", "pen"]
+```
+
+A write by criteria sets the fields of every table the class has, and answers how many records it
+changed:
+
+```python
+on_route = Criteria(selection=Condition(field="route", value="R9"))
+
+assert store.update_all(MoveDelivery, on_route, {"route": "R1", "total": Decimal("5")}) == 1
+
+both = store.get(MoveBoth, "C")
+assert (both.route, both.total, both.cufd) == ("R1", Decimal("5"), "X1")
+```
+
+Removing it, whatever class it was read as, takes the rows and the parts every module has of it.
+The core does not have to know which modules are installed:
+
+```python
+store.remove(store.get(Move, "C"))
+
+assert [store.get(one, "C") for one in (Move, MoveDelivery, MoveFiscal, MoveBoth)] == [None] * 4
+assert store.count(Line).value == 0
+```
+
+`remove_all` does the same with every record its filter matches: it removes the records, not one
+module's data of them.
 
 ### What the module proves in its own CI
 

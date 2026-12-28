@@ -100,20 +100,23 @@ def _read_again(
                                            SELECT … WHERE id IN (…500)
 
     A record already in the session is filled where a column of it is unloaded, and nothing it
-    holds is overwritten: the loading SQLAlchemy does for any row it already has.
+    holds is overwritten: the loading SQLAlchemy does for any row it already has. Each attribute
+    is asked of the class itself, which answers an inherited one as its own.
     """
+    entity = mapper.class_
     keys = [prop.key for prop in mapper.column_attrs if prop.key in expired]
     if not keys:
         return
     primary = [
-        mapper.get_property_by_column(column).class_attribute for column in mapper.primary_key
+        getattr(entity, mapper.get_property_by_column(column).key)
+        for column in mapper.primary_key
     ]
     single = len(primary) == 1
     key = primary[0] if single else tuple_(*primary)
-    only = load_only(*(mapper.attrs[name].class_attribute for name in keys))
+    only = load_only(*(getattr(entity, name) for name in keys))
     for chunk in batched(identities, CHUNK):
         ids = [identity[0] for identity in chunk] if single else list(chunk)
-        session.execute(select(mapper.class_).where(key.in_(ids)).options(only)).all()
+        session.execute(select(entity).where(key.in_(ids)).options(only)).all()
 
 
 def _read_expired(session: Session, states: Iterable[InstanceState[Any]]) -> None:

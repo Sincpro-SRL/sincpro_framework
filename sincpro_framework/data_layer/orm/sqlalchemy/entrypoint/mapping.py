@@ -17,6 +17,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services import (
     extension_mapping,
+    extension_typing,
     sql_translator,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.data_mapper import (
@@ -135,9 +136,13 @@ def map_aggregates(
     the classes whose answers nest them instead, each under the extension's key
     (`{"number": …, "delivery": {"route": …}}`).
 
+    An extension has the relations of the entity it extends — its lines, its customer — and may
+    declare its own, whose parts are then its rows'.
+
     A class mapped to `Consolidated(Core, ExtensionA, ExtensionB)` is one flat record of all of
     them, read through an outer join and written to each table, the core's first: the place where
-    sibling extensions become one object, declared by the module that knows them all.
+    sibling extensions become one object, declared by the module that knows them all. A field
+    named as a relation of any of them is that relation.
 
     A module that adds to an entity it does not own says what it reads and what it was written
     against. `uses={Move: ("total",)}` is checked once the call has mapped everything: a core that
@@ -170,7 +175,8 @@ def map_aggregates(
        the start here.
     6. The declared `relations` installed.
     Final: the relations the foreign keys say installed on every mapped class — this call's
-    and earlier ones' — never over a declared one.
+    and earlier ones' — never over a declared one, nor over one it takes from the entity it
+    extends or consolidates.
     """
     already = {mapper.class_ for mapper in mapper_registry.mappers}
     mapped_before = set(already)
@@ -206,9 +212,14 @@ def map_aggregates(
     for aggregate, declared in (relations or {}).items():
         install(aggregate, declared)
     # Every mapped class, not only this call's: a foreign key between a class mapped earlier
-    # and one mapped now is a relation on both, and both are seen on the second call.
-    for mapper in mapper_registry.mappers:
-        install(mapper.class_, inferred_foreign_keys(mapper_registry, mapper.class_))
+    # and one mapped now is a relation on both, and both are seen on the second call. Parents
+    # first and the consolidated last: what a class takes from others is declared by then.
+    mapped = [mapper.class_ for mapper in mapper_registry.mappers]
+    for aggregate in sorted(
+        mapped, key=lambda one: (one in extension_typing.MADE_OF, len(one.__mro__))
+    ):
+        install(aggregate, extension_mapping.relations_consolidated(aggregate))
+        install(aggregate, inferred_foreign_keys(mapper_registry, aggregate))
     # Compiled and described now, at boot: a declaration that cannot be read — a misspelled
     # field in a computation, a check over a field that is not there — fails here, naming the
     # class; and the metamodel learns what this store knows of each, which is what is published.

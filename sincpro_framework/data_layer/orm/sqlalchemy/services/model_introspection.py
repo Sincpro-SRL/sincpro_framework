@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from functools import cache
 from typing import Any, TypeGuard
 
-from sqlalchemy import UniqueConstraint, inspect
+from sqlalchemy import Column, inspect
 from sqlalchemy.exc import NoInspectionAvailable
 from sqlalchemy.sql.expression import TextualSelect
 
@@ -28,6 +28,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.event_mapping import (
 from sincpro_framework.data_layer.orm.sqlalchemy.services.extension_typing import (
     HIDDEN,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.services.upsert import unique_on
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_meta import (
     FieldMeta,
@@ -85,7 +86,7 @@ def _column_type(column: Any) -> Any:
     return python_type | None if getattr(column, "nullable", True) else python_type
 
 
-def _key_is_unique(entity: type, table: Any, key: str, identity: str) -> None:
+def _key_is_unique(entity: type, key: str, identity: str) -> None:
     """A `DEFAULT_GET_ID` other than the identity must be unique on disk: a `Get` reads one
     record by it, and two rows sharing a key would make it answer whichever came first.
 
@@ -94,18 +95,13 @@ def _key_is_unique(entity: type, table: Any, key: str, identity: str) -> None:
 
     Unique as the column says, or as a unique constraint or index on that column alone.
     """
-    if not key or key == identity or key not in table.c:
+    if not key or key == identity:
         return
-    column = table.c[key]
-    alone = {
-        tuple(one.columns.keys())
-        for one in (*table.constraints, *table.indexes)
-        if isinstance(one, UniqueConstraint) or getattr(one, "unique", False)
-    }
-    if column.primary_key or column.unique or (key,) in alone:
+    column = getattr(inspect(entity).column_attrs.get(key), "columns", [None])[0]
+    if not isinstance(column, Column) or unique_on(column.table, {column.name}):
         return
     raise exceptions.ProgrammingError(
-        f"{entity.__name__}.DEFAULT_GET_ID answers {key}, and {table.name}.{key} is not "
+        f"{entity.__name__}.DEFAULT_GET_ID answers {key}, and {column} is not "
         f"unique: a Get reads one record by it. Declare the column unique=True."
     )
 
@@ -281,7 +277,7 @@ class ModelIntrospection:
         """
         facts = ModelIntrospection.facts(entity)
         meta = description_of(entity, facts)
-        _key_is_unique(entity, inspect(entity).local_table, meta.get_id, facts.identity)
+        _key_is_unique(entity, meta.get_id, facts.identity)
         return meta
 
     @staticmethod

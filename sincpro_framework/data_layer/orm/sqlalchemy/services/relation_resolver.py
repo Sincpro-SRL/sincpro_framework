@@ -130,7 +130,7 @@ def _windowed(
     if clause is not None:
         inner = inner.where(clause)
     sub = inner.subquery()
-    alias = aliased(related, sub)
+    alias = aliased(related, sub, adapt_on_names=True)
     totals = [sub.c[TOTAL]] if count is not CountMode.NONE else []
     statement = select(alias, sub.c[PARENT_KEY], *totals).order_by(
         sub.c[PARENT_KEY], sub.c[POSITION]
@@ -193,7 +193,7 @@ def _laterally(
     if limit is not None:
         rows = rows.limit(limit + 1)
     children = rows.lateral(CHILDREN)
-    alias = aliased(related, children)
+    alias = aliased(related, children, adapt_on_names=True)
     joined: Any = parents
     totals: list[Any] = []
     if count is not CountMode.NONE:

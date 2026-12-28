@@ -20,6 +20,8 @@ from typing import Any
 from sqlalchemy import Column, String, Table, case, exists, literal, select
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.util import ClauseAdapter
+from sqlalchemy.sql.visitors import InternalTraversal
 from sqlalchemy.types import TypeEngine
 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import ENGINES
@@ -42,7 +44,8 @@ STORED_TYPE: dict[type, Column[Any]] = {}
 """Per root, the column that stores the type of its rows, when its table declares one."""
 
 ROOT_OF: dict[type, type] = {}
-"""The entity at the top of each mapped class's chain of extensions (itself, for a root)."""
+"""The entity at the top of each mapped class's chain of extensions: itself for a root, the one
+whose rows it is read from for a consolidated class."""
 
 PROOFS: dict[type, ColumnElement[bool]] = {}
 """Per extension, the condition that says a row of its root has it."""
@@ -54,12 +57,31 @@ CONSOLIDATED: dict[type, list[tuple[Table, Column[Any], tuple[str, ...], type]]]
 """By consolidated class: each extension's table, its key, the fields of the class it holds and
 the extension itself."""
 
+MADE_OF: dict[type, tuple[type, ...]] = {}
+"""By consolidated class: the entity and the extensions it is made of."""
 
-def has_the_row_of(root_table: Table, table: Table) -> ColumnElement[bool]:
-    """Whether the root's row has a row in the extension's own table."""
+
+def classes_of_row(entity: type) -> list[type]:
+    """Every class a row `entity` is read from may have: `entity` first, then the root and
+    whatever extends it, the deepest first.
+
+        classes_of_row(MoveDelivery)   ->  [MoveDelivery, Move, MoveTracking, MoveFiscal]
+        classes_of_row(MoveAll)        ->  [MoveAll, Move, MoveTracking, …]    a consolidated class
+        classes_of_row(Partner)        ->  [Partner]                           nothing extends it
+    """
+    root = ROOT_OF.get(entity, entity)
+    others = [root, *(one.entity for one in extensions.chain(root, root))]
+    return [entity, *(one for one in others if one is not entity)]
+
+
+def has_the_row_of(
+    root_table: Table, table: Table, *such_that: ColumnElement[bool]
+) -> ColumnElement[bool]:
+    """Whether the root's row has a row in the extension's own table — one that holds what
+    `such_that` says, when the table is shared by several extensions."""
     key = list(table.primary_key.columns)[0]
     root_key = list(root_table.primary_key.columns)[0]
-    return exists(select(literal(1)).where(key == root_key).correlate(root_table))
+    return exists(select(literal(1)).where(key == root_key, *such_that).correlate(root_table))
 
 
 def register(
@@ -79,27 +101,46 @@ Entities = type
 
 
 class ExtensionType(ColumnElement[Any]):
-    """The identity of the most derived class a row of `root` has."""
+    """The identity of the most derived class the row of `row_key` has.
+
+    ExtensionType(move.c.id, Move)                  a row of move
+    the same, read through aliased(Move)            the rows of the alias: SQLAlchemy puts the
+                                                    alias's key in `row_key`
+    """
 
     type: TypeEngine[Any] = String()
     inherit_cache: bool | None = True
-    _traverse_internals: list[Any] = []
+    _traverse_internals: list[Any] = [("row_key", InternalTraversal.dp_clauseelement)]
 
-    def __init__(self, root: Entities, within: Entities | None = None) -> None:
-        """`root` is the chain's top entity; `within` the class being read (the root when
-        not given) — only it and what extends it are candidates."""
+    def __init__(
+        self, row_key: ColumnElement[Any], root: Entities, within: Entities | None = None
+    ) -> None:
+        """`row_key` is the key column of the root's table; `root` the chain's top entity;
+        `within` the class being read (the root when not given) — only it and what extends it
+        are candidates."""
         super().__init__()
+        self.row_key: Any = row_key
         self.root = root
         self.within: Entities = within or root
 
+    def of_its_row(self, expression: ColumnElement[Any]) -> ColumnElement[Any]:
+        """An expression over the root's table, about the row of `row_key`: the same one, unless
+        the class is read through an alias or a subquery of the table."""
+        read_from = self.row_key.table
+        if isinstance(read_from, Table):
+            return expression
+        return ClauseAdapter(read_from).traverse(expression)
+
     def _gen_cache_key(self, anon_map: Any, bindparams: Any) -> tuple[Any, ...]:
-        """The statement-cache key: the classes, the root's mode (strict, stored) and the
-        identities registered now — so a compiled statement never outlives a new extension."""
+        """The statement-cache key: whose row it is, the classes, the root's mode (strict,
+        stored) and the identities registered now — so a compiled statement never outlives a new
+        extension."""
         # The statement is compiled from what is registered, so what is registered is part
         # of its identity: a module installed later never meets a stale compiled statement.
         known = tuple(one.identity for one in extensions.chain(self.root, self.root))
         return (
             self.__class__,
+            self.row_key._gen_cache_key(anon_map, bindparams),
             self.root.__qualname__,
             self.within.__qualname__,
             self.root in STRICT,
@@ -140,7 +181,8 @@ def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> 
     3. A stored type column: only the extensions sharing the root's table (no row of their
        own) are worked out; otherwise the stored value, when it names the class read or one
        below it.
-    Final: the class read itself, for a value of a class no longer installed.
+    Final: the class read itself, for a value of a class no longer installed — all of it about
+    the row the element names, whatever alias it is read through.
 
         select(Move) on a row in move and move_delivery   ->  'MoveDelivery'
     """
@@ -151,7 +193,7 @@ def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> 
         return compiler.process(literal(identity_of(within), String()), **kw)
     stored = STORED_TYPE.get(root)
     if stored is None:
-        return compiler.process(derived(root, within), **kw)
+        return compiler.process(element.of_its_row(derived(root, within)), **kw)
     # The table stores the type: only an extension with no row of its own is worked out. A value
     # of a class no longer installed, or outside what is read from, falls back to the level.
     below = extensions.chain(root, within)
@@ -165,4 +207,4 @@ def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> 
         (stored.in_([identity_of(within), *(one.identity for one in below)]), stored),
         else_=literal(identity_of(within), String()),
     )
-    return compiler.process(resolved, **kw)
+    return compiler.process(element.of_its_row(resolved), **kw)
