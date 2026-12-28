@@ -252,6 +252,8 @@ def test_a_credential_refused_at_the_door_is_told_naming_the_provider():
 
 KEYCLOAK = "https://auth.sincpro.bo/realms/erp"
 NOW = time.time()
+"""Taken when the tests are collected: a token meant to be valid lasts an hour, so it still is when a
+long suite reaches it."""
 
 
 def mint(claims: dict[str, Any]) -> str:
@@ -264,7 +266,7 @@ def logout_claims(**changed: Any) -> dict[str, Any]:
         "iss": KEYCLOAK,
         "aud": "erp-api",
         "iat": NOW,
-        "exp": NOW + 120,
+        "exp": NOW + 3600,
         "jti": "logout-1",
         "typ": "Logout",
         "sub": "4c1d",
@@ -290,7 +292,7 @@ def access_token(**changed: Any) -> Credentials:
         "iss": KEYCLOAK,
         "aud": "erp-api",
         "iat": NOW,
-        "exp": NOW + 300,
+        "exp": NOW + 3600,
         "jti": "access-1",
         "typ": "Bearer",
         "sub": "4c1d",

@@ -5,6 +5,7 @@ computed field unresolved (`None`) is saved without writing `None` over it."""
 from dataclasses import dataclass
 from decimal import Decimal
 
+from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import computed
 from sincpro_framework.ddd.editing.editing import form_values
 from sincpro_framework.ddd.entity import Entity
@@ -25,3 +26,23 @@ def test_a_form_reads_back_a_record_without_its_computed_fields():
     )
 
     assert written == {"total": "10", "paid": "4"}
+
+
+def test_a_computed_field_says_its_words_as_any_other():
+    """A client groups by it and filters by it, so it needs a label there too."""
+
+    @dataclass
+    class Issue(Entity):
+        closed: bool = computed(
+            python=lambda issue: False,
+            default=False,
+            metadata={
+                "label": {"default": "Closed", "es": "Cerrado"},
+                "help": {"default": "Whether anything is left to do"},
+            },
+        )
+
+    declared = MemoryRepository(Issue()).definition(Issue).fields["closed"]
+
+    assert declared.label == {"default": "Closed", "es": "Cerrado"}
+    assert declared.help == {"default": "Whether anything is left to do"}

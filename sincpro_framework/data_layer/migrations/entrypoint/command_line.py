@@ -119,11 +119,19 @@ def _print_status(status: MigrationStatus, indent: str = "") -> None:
         print(f"{indent}  {mark} {step.id}  {step.chain_key:<24} {step.message}")
 
 
-def _print_plan(verb: str, steps: Sequence[Step]) -> None:
-    """What a `--plan` would do: how many steps, then each in the order it would run."""
-    print(f"would {verb} {len(steps)} step(s)")
+def _print_plan(migrations: Migrations, steps: Sequence[Step]) -> None:
+    """What `upgrade --plan` would do: how many steps, then each in the order it would run with
+    what to look at in its body.
+
+        would apply 1 step(s)
+          0192b7…  billing/main             total is amount
+            ! drops column invoice.total with everything it holds
+    """
+    print(f"would apply {len(steps)} step(s)")
     for step in steps:
         print(f"  {step.id}  {step.chain_key:<24} {step.message}")
+        for warning in migrations.warnings(step):
+            print(f"    ! {warning}")
 
 
 def _dispatch_tenants(tenants: TenantMigrations, arguments: argparse.Namespace) -> int:
@@ -158,12 +166,15 @@ def _dispatch(migrations: Migrations, arguments: argparse.Namespace) -> int:
     if arguments.command == "status":
         _print_status(migrations.status())
     elif arguments.command == "upgrade" and arguments.plan:
-        _print_plan("apply", migrations.upgrade_plan(to=arguments.to))
+        _print_plan(migrations, migrations.upgrade_plan(to=arguments.to))
     elif arguments.command == "upgrade":
         applied = migrations.upgrade(to=arguments.to)
         print(f"applied {len(applied)} step(s)")
     elif arguments.command == "downgrade" and arguments.plan:
-        _print_plan("revert", migrations.downgrade_plan(to=arguments.to))
+        to_revert = migrations.downgrade_plan(to=arguments.to)
+        print(f"would revert {len(to_revert)} step(s)")
+        for step in to_revert:
+            print(f"  {step.id}  {step.chain_key:<24} {step.message}")
     elif arguments.command == "downgrade":
         reverted = migrations.downgrade(to=arguments.to)
         print(f"reverted {len(reverted)} step(s)")
@@ -176,6 +187,8 @@ def _dispatch(migrations: Migrations, arguments: argparse.Namespace) -> int:
             arguments.irreversible,
         )
         print(f"{step.key}  {step.file}")
+        for warning in migrations.warnings(step):
+            print(f"! {warning}", file=sys.stderr)
     elif arguments.command == "check":
         problems = migrations.check()
         for problem in problems:

@@ -109,7 +109,7 @@ class ServiceClient:
                 import httpx  # pyright: ignore[reportMissingImports]
             except ImportError as error:
                 raise ImportError(
-                    "a service client needs httpx: pip install httpx"
+                    "a service client needs httpx: pip install sincpro-framework[httpx]"
                 ) from error
             http = httpx.Client(timeout=30)
         self.base_url = base_url.rstrip("/")

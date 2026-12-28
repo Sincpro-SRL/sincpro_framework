@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Callable, TypeAlias, TypeVar, get_type_hints
 
 # dependency-injector 4.49 re-enables the GIL when imported on a free-threaded Python 3.14t, until
 # it declares free-threading support. Regular 3.12-3.14 are unaffected.
-from dependency_injector import containers, providers
+from dependency_injector import providers
 from dependency_injector.providers import Dict, Factory, Object, Singleton
 from sincpro_log.logger import LoggerProxy
 
@@ -32,43 +32,58 @@ DTORegistration: TypeAlias = "DTOClass | list[DTOClass]"
 # ---------------------------------------------------------------------------------------------
 
 
-class FrameworkContainer(containers.DeclarativeContainer):
+class FrameworkContainer:
     """Main container for the framework
 
     This container will initialize the
     main components of the framework at runtime.
+
+    Context: the providers are the container's own attributes, not a `DeclarativeContainer`'s:
+    `dependency_injector.containers` loads its wiring, and with it FastAPI, Starlette and
+    Werkzeug wherever they are installed — more than a third of the framework's import time,
+    paid by a worker or a cron that serves no HTTP.
     """
 
-    logger_bus: Object[LoggerProxy] = providers.Object()
-    observability: Object[Observability] = providers.Object()
-    incomes: Object[Incomes] = providers.Object()
-    outcomes: Object[Outcomes] = providers.Object()
-    injected_dependencies: Dict = providers.Dict()
-    dto_registry: Dict = Dict({})
-    replacements: Dict = providers.Dict({})
-    """DTO → the handlers it replaced, oldest first, as `module.Class`."""
+    def __init__(
+        self,
+        logger_bus: LoggerProxy,
+        observability: Observability,
+        incomes: Incomes,
+        outcomes: Outcomes,
+    ) -> None:
+        self.logger_bus = logger_bus
+        self.observability: Object[Observability] = providers.Object(observability)
+        self.incomes: Object[Incomes] = providers.Object(incomes)
+        self.outcomes: Object[Outcomes] = providers.Object(outcomes)
+        self.dto_registry: Dict = providers.Dict({})
+        self.replacements: Dict = providers.Dict({})
+        """DTO → the handlers it replaced, oldest first, as `module.Class`."""
 
-    # atomic layer
-    feature_registry: Dict = providers.Dict({})
-    feature_bus: Singleton[FeatureBus] = providers.Singleton(
-        FeatureBus, logger_bus, observability, incomes, outcomes  # type: ignore[arg-type]
-    )
+        # atomic layer
+        self.feature_registry: Dict = providers.Dict({})
+        self.feature_bus: Singleton[FeatureBus] = providers.Singleton(
+            FeatureBus, logger_bus, self.observability, self.incomes, self.outcomes
+        )
 
-    # orchestration layer
-    app_service_registry: Dict = providers.Dict({})
-    app_service_bus: Singleton[ApplicationServiceBus] = providers.Singleton(
-        ApplicationServiceBus, logger_bus, observability, incomes, outcomes  # type: ignore[arg-type]
-    )
+        # orchestration layer
+        self.app_service_registry: Dict = providers.Dict({})
+        self.app_service_bus: Singleton[ApplicationServiceBus] = providers.Singleton(
+            ApplicationServiceBus,
+            logger_bus,
+            self.observability,
+            self.incomes,
+            self.outcomes,
+        )
 
-    # Facade
-    framework_bus: Factory[FrameworkBus] = providers.Factory(
-        FrameworkBus,
-        feature_bus=feature_bus,
-        app_service_bus=app_service_bus,
-        logger_bus=logger_bus,  # type: ignore[arg-type]
-        observability=observability,  # type: ignore[arg-type]
-        outcomes=outcomes,  # type: ignore[arg-type]
-    )
+        # Facade
+        self.framework_bus: Factory[FrameworkBus] = providers.Factory(
+            FrameworkBus,
+            feature_bus=self.feature_bus,
+            app_service_bus=self.app_service_bus,
+            logger_bus=logger_bus,
+            observability=self.observability,
+            outcomes=self.outcomes,
+        )
 
 
 # ---------------------------------------------------------------------------------------------

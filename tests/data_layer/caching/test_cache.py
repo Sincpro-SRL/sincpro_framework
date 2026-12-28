@@ -234,6 +234,7 @@ def test_a_value_that_no_longer_holds_is_never_served_even_when_another_caller_l
 @pytest.mark.parametrize("tier", TIERS)
 def test_an_exception_is_never_kept_and_does_not_hold_the_key(tier):
     world = _world(tier)
+    policy = CachePolicy[Tenant](wait_for_others=timedelta(seconds=30))
     calls: list[int] = []
 
     def failing() -> Tenant:
@@ -242,12 +243,12 @@ def test_an_exception_is_never_kept_and_does_not_hold_the_key(tier):
 
     for _ in range(2):
         with pytest.raises(RuntimeError):
-            world.cache.get_or_compute(("tenant", "tok"), failing, codec=world.codec)
+            world.cache.get_or_compute(("tenant", "tok"), failing, policy, world.codec)
     started = time.monotonic()
-    assert _tenant(world, "tok").name == "tenant-of-tok"
+    assert _tenant(world, "tok", policy).name == "tenant-of-tok"
 
     assert len(calls) == 2
-    assert time.monotonic() - started < 0.5  # nobody waited on a leader that already failed
+    assert time.monotonic() - started < 15  # nobody waited on a leader that already failed
 
 
 @pytest.mark.parametrize("tier", ["memory", "redis"])
@@ -391,7 +392,8 @@ def test_a_check_that_held_is_trusted_again_for_another_window(tier):
 
 @pytest.mark.parametrize("tier", ["process", "memory"])
 def test_a_caller_waiting_on_a_leader_that_never_finishes_computes_itself(tier):
-    """A waiter never hangs: past `wait_for_others` it computes on its own."""
+    """A waiter never hangs: past `wait_for_others` — two seconds unless said — it computes on
+    its own."""
     world = _world(tier)
     policy = CachePolicy[Tenant](wait_for_others=timedelta(milliseconds=30))
     hashed = world.cache._key(("tenant", "tok"), world.codec)
@@ -401,7 +403,7 @@ def test_a_caller_waiting_on_a_leader_that_never_finishes_computes_itself(tier):
     answer = _tenant(world, "tok", policy)
 
     assert answer.name == "tenant-of-tok"
-    assert time.monotonic() - started < 1.0
+    assert time.monotonic() - started < 1.9
 
 
 def test_a_validation_that_settles_no_mark_answers_and_keeps_nothing():

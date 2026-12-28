@@ -201,8 +201,9 @@ def status_for(
     1. The kind (`common.failures.problem_of`) picks the code — a duplicate is
        ALREADY_EXISTS, the conflict it refines.
     2. `ErrorInfo` always: `reason` the stable UPPER_SNAKE a client switches on, `domain` the
-       served package, `metadata` the kind, the next step and its guidance — the `Problem` every
-       wire tells (`common.failures.problem_of`) — and an auth refusal's fields.
+       served package, `metadata` the kind, the next step, its guidance and the trace it failed
+       in — the `Problem` every wire tells (`common.failures.problem_of`) — and an auth
+       refusal's fields.
     3. Per kind: `BadRequest` per invalid field, `PreconditionFailure` for a rule the domain
        refused (its subject the Command), `RetryInfo` when retrying as it is will work.
     4. Final: the status, carried in `grpc-status-details-bin`; an auth refusal also answers
@@ -222,6 +223,8 @@ def status_for(
     info.metadata["kind"] = kind.value
     info.metadata["next_step"] = problem.next_step.value
     info.metadata["guidance"] = problem.guidance
+    if problem.trace_id is not None:
+        info.metadata["trace_id"] = problem.trace_id
     if isinstance(error, exceptions.AuthError):
         for key, value in error.refusal_body().items():
             info.metadata[key] = str(value)

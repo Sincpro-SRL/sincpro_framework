@@ -55,6 +55,8 @@ class MemoryUnit:
     before: dict[Key, Any] = field(default_factory=dict)
     last_write: dict[Key, int] = field(default_factory=dict)
     """The sequence number of each record's last write when the block first reached it."""
+    own_write: dict[Key, int] = field(default_factory=dict)
+    """The sequence number of the last write this block made on each record it wrote."""
     saved: set[Key] = field(default_factory=set)
     claimed: set[Key] = field(default_factory=set)
     after_commit: list[Callable[[], Any]] = field(default_factory=list)
@@ -72,8 +74,10 @@ class MemoryUnit:
 
     def moved_on(self, key: Key, last_write: Mapping[Key, int]) -> bool:
         """Whether another block — on another thread, in a transaction of its own — wrote the
-        record since this one first reached it: saved, replaced or deleted it."""
-        return last_write.get(key, 0) != self.last_write.get(key, 0)
+        record since this one last wrote it, or first reached it when it only read it: saved,
+        replaced or deleted it. What that block committed stands, however this one ends."""
+        known = self.own_write.get(key, self.last_write.get(key, 0))
+        return last_write.get(key, 0) != known
 
 
 def restored(stored: dict[type, dict[Any, Any]], key: Key, before: Any) -> None:

@@ -92,7 +92,7 @@ tenancy.discriminator(Account)
 tenancy.discriminator(Plan, shared=Shared.WHEN_EMPTY)
 
 
-@pytest.fixture(params=ENGINES, ids=lambda url: url.split(":")[0].split("+")[0])
+@pytest.fixture(params=ENGINES)
 def repository(request) -> Repository:
     return Repository(fresh(request.param, accounts.metadata))  # the database knows no tenant
 

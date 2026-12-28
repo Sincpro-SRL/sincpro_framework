@@ -50,6 +50,7 @@ covers those three: `bus.context(...)`, `@bus.interceptor(...)` / `replaces=`, a
 | `extend(module.attach)` | Install a module: a function (or an object's `attach`) that registers on the bus; before or after the build — after, it answers from the next execution | method | method of `UseFramework`; guide `docs/core/composition.md` |
 | `add_dependency(name, dep, replaces=old)` | Put another adapter in the place of a registered one; without `replaces`, a taken name raises `DependencyAlreadyRegistered` | method | method of `UseFramework` |
 | `describe` / `features` | What answers a Command and which interceptors wrap it | function | `from sincpro_framework.introspection import describe, features` |
+| `HttpClient(service, base_url, retry=…, circuit_breaker=None, raises_for_status=True, **httpx options)` | The client of one HTTP service, an `httpx.Client` (extra `[httpx]`): 10 s timeout, failures as `ServiceUnavailableError` / `OutcomeUnknownError` / `HttpStatusError` (`status`, `response`, `retry_after`), retry with backoff and jitter only for idempotent methods, an `Idempotency-Key` or a request never sent | class | `from sincpro_framework.http_client import HttpClient`; guide `docs/application_components/reliability/http-client.md` |
 | `CircuitBreaker(name, failures=5, open_for=30s)` | Stops calling a dependency that fails repeatedly: `with circuit:`, `@circuit` (functions, methods, coroutines, generators — guarded while iterated), `circuit.call(fn, ...)`, or handed to an adapter's constructor; open → `CircuitOpen` (`UNAVAILABLE` + `retry_after`, ≥ 1 s) without calling; `probe_for=` (default `open_for`) longer than the slowest call; state where the context stores its leases | component | `from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen`; guide `docs/application_components/reliability/circuit-breaker.md` |
 | `RateLimiter(name, limit, per, by=None, wait=0, enforce=True)` | At most `limit` calls every `per` (GCRA: a burst of `limit`, then one every `per/limit`): `with limiter:`, `@limiter` (functions, methods, coroutines), `limiter.call(fn, ...)`; in front of a use case inside an interceptor (`by="user_id"`: a count per caller), around a dependency's quota in its adapter (`wait=`: paced, not failed); past it → `RateLimited` (`EXHAUSTED` + `retry_after`, ≥ 1 s, 429 over REST) without calling; `enforce=False` only watches (`sincpro.rate_limiter.refusals`); state where the context stores its leases; a store that does not answer lets calls through | component | `from sincpro_framework.rate_limiter import RateLimiter, RateLimited`; guide `docs/application_components/reliability/rate-limits.md` |
 
@@ -301,6 +302,13 @@ resource: `@rest.resource("/purchases")` → `POST /purchases` (start), `GET /pu
 name as a string (`interactionSession`, `@sincpro/client-framework`). The atomic work stays in Features through `self.feature_bus`; another use case reads it with
 `BuyTicket.state_of(id)`. Not a `Pipeline` (no plan) and not drafts (no record). Depth:
 `docs/application_components/interactions.md`.
+
+**Calling an HTTP API** (`sincpro_framework.http_client`). An adapter takes an `HttpClient("bank", url)`
+in its constructor and calls it as any `httpx.Client`. Write no `except httpx.TimeoutException` and no
+retry loop: a failure already is the framework's error, and a `POST` is repeated only with an
+`Idempotency-Key` header. Catch `HttpStatusError` to translate a `status` the domain understands; let
+the rest go on. Tests hand it `transport=httpx.MockTransport(answers)`. Depth:
+`docs/application_components/reliability/http-client.md`.
 
 **Guarding a call out of the process** (`sincpro_framework.circuit_breaker`). An adapter that reaches
 SIAT, a gateway or another API takes a `CircuitBreaker("siat")` in its constructor (registered once in

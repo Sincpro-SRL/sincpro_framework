@@ -20,7 +20,7 @@ that cannot be fetched are `EndpointUnavailable` (503) — the caller's token di
 """
 
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -43,6 +43,10 @@ from sincpro_framework.auth.common.infrastructure.permission_versions import (
     cached_permission_versions,
 )
 from sincpro_framework.auth.common.infrastructure.trusted_issuer import TrustedIssuer
+from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.token_binding import (
+    presented_token,
+    verify_binding,
+)
 from sincpro_framework.auth.server.domain.resource_server.protected_resource import (
     ProtectedResource,
 )
@@ -267,30 +271,6 @@ class JwtProvider(AuthProvider):
         if refusal is not None:
             raise exceptions.Unauthenticated(refusal)
 
-    def token_of(self, credentials: Credentials) -> str | None:
-        """The token of `Authorization: Bearer …` — or `DPoP …` when proofs are checked."""
-        scheme, _, token = credentials.headers.get("authorization", "").partition(" ")
-        accepted = ("bearer", "dpop") if self.dpop is not None else ("bearer",)
-        return token.strip() or None if scheme.lower() in accepted else None
-
-    def _verify_binding(
-        self, credentials: Credentials, token: str, claims: Mapping[str, Any]
-    ) -> None:
-        """A token bound to a client certificate (RFC 8705, `cnf.x5t#S256`) is accepted only
-        over that certificate; one bound to a key only with its proof (RFC 9449, `DpopProofs`).
-        """
-        confirmation = claims.get("cnf")
-        pinned = confirmation.get("x5t#S256") if isinstance(confirmation, dict) else None
-        if pinned is not None and (
-            credentials.peer_certificate is None
-            or jws.certificate_thumbprint(credentials.peer_certificate) != pinned
-        ):
-            raise exceptions.Unauthenticated("token is bound to another client certificate")
-        if self.dpop is not None:
-            self.dpop.check(credentials, token, claims)
-        elif isinstance(confirmation, dict) and "jkt" in confirmation:
-            raise exceptions.Unauthenticated("a DPoP-bound token, and no proofs are checked")
-
     def authenticate(self, credentials: Credentials) -> Identity | None:
         """Who the bearer JWT says is calling.
 
@@ -307,7 +287,7 @@ class JwtProvider(AuthProvider):
         Final: the identity through every resolver — which ask no permission version the
         revocation check already read.
         """
-        token = self.token_of(credentials)
+        token = presented_token(credentials, self.dpop)
         if token is None or not jws.looks_like_jws(token):
             return None
         parsed = jws.parse(token)
@@ -316,7 +296,7 @@ class JwtProvider(AuthProvider):
             return None
         self._verify_signature(parsed, issuer, issuer.rules())
         self._verify_access_token(parsed, issuer)
-        self._verify_binding(credentials, token, parsed.claims)
+        verify_binding(credentials, token, parsed.claims, self.dpop)
         identity = issuer.mapping.identity(parsed.claims, provider=self.name)
         with cached_permission_versions():
             self._ensure_not_revoked(identity, parsed)

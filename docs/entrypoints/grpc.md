@@ -106,8 +106,9 @@ a message and a `google.rpc.Status` in `grpc-status-details-bin` that generated 
 Java, TypeScript and Python (`grpcio-status`) decode. The kind is the
 [classification every wire shares](../core/failures.md#failure-classification). `ErrorInfo` is
 always present: `reason` is the stable UPPER_SNAKE a client switches on, `domain` the served
-package, and `metadata` carries `kind`, `next_step` and `guidance`. `INTERNAL` carries
-`"Internal error"` and nothing of the exception: its text goes to the log.
+package, and `metadata` carries `kind`, `next_step`, `guidance` and, when the call is traced,
+`trace_id`. `INTERNAL` carries `"Internal error"` and nothing of the exception: its text goes to
+the log, under that trace.
 
 **Operable by default.** `grpc.health.v1.Health` answers per service. On SIGTERM or SIGINT,
 `run()` turns every service `NOT_SERVING` first, then drains in-flight calls for `grace`

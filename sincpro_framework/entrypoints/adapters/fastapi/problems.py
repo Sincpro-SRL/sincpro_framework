@@ -52,7 +52,6 @@ BODY_EXTENSION = "x-sincpro-request-body"
 them, put in place of FastAPI's by `problem_document`."""
 INSTALLED = "sincpro_problem_handlers"
 BUSES_STATE = "sincpro_buses"
-TRACE_STATE = "sincpro_trace_id"
 
 KIND_OF_STATUS: Mapping[int, exceptions.FailureKind] = {
     401: exceptions.FailureKind.UNAUTHENTICATED,
@@ -99,11 +98,8 @@ class Problem(BaseModel):
 
 
 def _trace_id(request: Request) -> str | None:
-    """The trace the failure belongs to: what the bus call saw, the caller's `traceparent`, or
-    the host's active span."""
-    seen = getattr(request.state, TRACE_STATE, None)
-    if seen:
-        return seen
+    """The trace of a failure no bus reported: the caller's `traceparent`, or the host's active
+    span — one a bus reported carries its own (`Problem.trace_id`)."""
     return trace_id_of(request.headers.get("traceparent")) or process.trace_ids().get(
         "trace_id"
     )

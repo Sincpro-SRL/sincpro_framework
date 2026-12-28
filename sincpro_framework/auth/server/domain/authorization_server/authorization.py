@@ -144,13 +144,18 @@ class PendingAuthorization(DataTransferObject):
 
 
 class AuthorizationCode(DataTransferObject):
-    """What a code stands for: the request it answers, and who signed in and how."""
+    """What a code stands for: the request it answers, and who signed in and how.
+
+    `session` is the one its exchange opens, chosen with the code — so a code presented again takes
+    it back even while its tokens are being issued; `None` in a code stored without it.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     request: AuthorizationRequest
     identity: Identity
     assurance: Assurance = Assurance()
+    session: str | None = None
 
     def verify_pkce(self, code_verifier: str | None) -> bool:
         """Whether `code_verifier` proves the request — RFC 7636 §4.6, in constant time.

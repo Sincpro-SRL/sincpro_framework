@@ -65,11 +65,9 @@ def test_a_check_that_raises_or_answers_false_says_why_it_is_not_ready():
 
 def test_a_check_that_does_not_answer_in_its_time_is_not_ready_and_checks_run_at_once():
     released = threading.Event()
-    checks = (
-        ReadinessChecks(timeout=QUICK)
-        .add("store", lambda: released.wait(5))
-        .add("service", lambda: released.wait(5))
-    )
+    checks = ReadinessChecks(timeout=QUICK)
+    for number in range(20):
+        checks.add(f"service {number}", lambda: released.wait(5))
 
     started = time.monotonic()
     report = checks.report()
@@ -78,7 +76,7 @@ def test_a_check_that_does_not_answer_in_its_time_is_not_ready_and_checks_run_at
 
     assert not report.ready
     assert {one.detail for one in report.checks} == {"did not answer within 0.2s"}
-    assert took < 2 * QUICK.total_seconds()  # at once: the slowest timeout, never their sum
+    assert took < 15 * QUICK.total_seconds()  # at once: the slowest timeout, never their sum
 
 
 def test_a_check_still_running_is_waited_on_again_never_started_twice():

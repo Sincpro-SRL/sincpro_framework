@@ -72,11 +72,21 @@ it approved) → `upgrade`. `requires` names steps of other chains that must run
   stores on the store's engine (`JsonText` → `sa.Text()`; `TypedJson` → `postgresql.JSONB(...)` on
   Postgres, `sa.JSON(...)` elsewhere); a type with no `impl` is mapped with `render_types`.
 - `upgrade`/`downgrade` refuse a body that changed since it was hashed; `hash` refuses an applied
-  step. An applied step is never edited — a new step changes what it did.
+  step. An applied step is never edited — a new step changes what it did. Each store remembers the
+  checksum a step had when it ran there: a body edited later, and hashed where it was not applied,
+  is refused by the next `upgrade` of that store and reported by `check`. The ways out: put the body
+  back and write a new step, rebuild the store, or `resolve <ctx> <store> --at <step>` when someone
+  looked and the store already holds what the step leads to.
+- `migrations.warnings(step)` — printed by `revision` and by `upgrade --plan` — says what stands out
+  in a body: a table or a column it drops, a possible rename (`alter_column(new_column_name=...)`
+  preserves the data), a NOT NULL column with no `server_default`. Nothing is refused for it.
+- Give every CHECK a name: one without a name is not compared.
 - Autogenerate needs the store on the chain's last step (`upgrade` first). A table removed from the
   `MetaData` is not dropped for you — write the drop in the step.
 - The checksum is of what a Python body does, not its layout: `make format` does not invalidate it.
-- Large backfills are **Commands on the bus**, run as a job — not steps.
+- Large backfills are **Commands on the bus**, run as a job — not steps. After the formula of a
+  `@compute` field changes, `for page in repository.stream(Invoice): repository.save(page)` computes
+  every stored row again and writes only the ones that changed.
 
 ## The timeline
 
@@ -116,14 +126,17 @@ restore the backup instead. `upgrade_plan`/`downgrade_plan` (`--plan`) answer be
 assert migrations.check() == []
 ```
 
-`check` is about the code: a step body edited since hashed; a non-linear chain; a store the code does
-not register; an unknown/circular `requires`; drift for an up-to-date store (`column partner.tax_id
-is declared but no step adds it`).
+`check` refuses a step body edited since it was hashed or since a store applied it; a non-linear
+chain; a store the code does not register; an unknown/circular `requires`; and, for an up-to-date
+store, drift: columns, types, indexes, keys, the defaults that are declared and the named CHECK
+constraints, with the values of an `Enum(native_enum=False, create_constraint=True)`. A default the
+store has and nobody declares is what a step left for the rows there were: it is not reported.
 
 ## Another store
 
 An engine is one abstract class (`MigrationEngine`): `position`, `record`, `apply`, `revert`,
-`scaffold`, optional `drift`, and `transactional`. A store without transactional DDL declares
+`scaffold`, and `transactional`; optional, `drift`, `checksums` with `record_checksums` (what each
+step's body was when it ran) and `warnings`. A store without transactional DDL declares
 `transactional = False` and never retries on its own.
 
 ## A database that already has its tables — `adopt`

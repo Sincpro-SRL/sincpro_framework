@@ -23,6 +23,7 @@ from sincpro_framework.test_environment import (
     PauseCall,
     PythonExpression,
     RaiseError,
+    ReturnResponse,
     ServiceProcess,
     TestEnvironmentServer,
     TestRunFailed,
@@ -257,6 +258,46 @@ def test_a_call_paused_in_one_replica_is_resumed_through_the_other(remote, clien
         charging.join()
         assert answers == ["paid"]
         remote.proxy.executions.notifications.wait_until_completed("CommandNotifyMember")
+
+
+@pytest.fixture(scope="module")
+def browser():
+    """The Chrome of this machine, driven by Playwright."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    with playwright.sync_playwright() as driver:
+        try:
+            chrome = driver.chromium.launch(channel="chrome")
+        except playwright.Error as error:
+            pytest.skip(f"there is no Chrome here: {error}")
+        yield chrome
+        chrome.close()
+
+
+def test_a_person_sees_the_rejection_the_bank_answered(remote, client, system, browser):
+    """From the button to the row: what the screen says is what was stored, with one call to the
+    bank and nobody notified."""
+    with remote.test_run("a payment the bank refuses") as test_run:
+        payment = remote.data.populate(client.PendingPaymentDataset(amount=80))
+        charge_payment = remote.proxy.dependencies.payments.payment_gateway.charge_payment
+        remote.proxy.apply_monkey_patch(
+            MonkeyPatch(
+                method=charge_payment,
+                behavior=ReturnResponse(client.ChargePaymentResponse(is_approved=False)),
+            )
+        )
+        person = browser.new_context(extra_http_headers=test_run.request_headers)
+        page = person.new_page()
+        page.goto(f"{addresses(system, 'second')[0]}/#{payment.payment_id}")
+        page.get_by_role("button", name="Charge").click()
+        page.get_by_role("status").filter(has_text="rejected").wait_for()
+        person.close()
+
+        queries = remote.proxy.dependencies.payment_queries
+        assert queries.get_payment_status(payment.payment_id) == "rejected"
+        assert len(remote.proxy.get_dependency_calls(charge_payment)) == 1
+        assert (
+            remote.proxy.executions.notifications.count_executions("CommandNotifyMember") == 0
+        )
 
 
 def test_what_the_application_refuses_is_raised_here(remote, client, system):

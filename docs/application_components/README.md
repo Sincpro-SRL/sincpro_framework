@@ -20,6 +20,7 @@ components a service enables and which store backs each one.
 | Attach a timeline of messages to a record | [Record conversations](conversations.md) |
 | Decide who is calling and what they may do | [Authentication and authorization](identity/README.md) |
 | Keep one effect when a caller retries | [Cache and idempotency](reliability/cache-idempotency.md) |
+| Call another service without waiting forever or doing a write twice | [HTTP client](reliability/http-client.md) |
 | Stop calling a dependency that keeps failing | [Circuit breakers](reliability/circuit-breaker.md) |
 | Follow a request in traces, logs, errors and metrics | [Observability](observability.md) |
 | Prove a composition before release | [Verify a composed service](operate.md) |
@@ -57,7 +58,7 @@ and the specific component's guarantees.
 | **Long-running work** | [Interactions](interactions.md) lets clients drive scoped, versioned state across calls. [Pipelines](pipelines.md) records ordered server-run steps. |
 | **Identity** | [Authentication and authorization](identity/README.md), [inbound authentication](identity/authentication.md), [OAuth clients](identity/oauth-client.md), [grants](identity/grants.md), [accounts](identity/accounts.md), [sessions](identity/sessions.md) and [tenancy](identity/tenancy.md). |
 | **Messaging** | [Events](events.md) separates domain facts from delivery. [Brokers](brokers.md) connect publishers and subscribers. [Conversations](conversations.md) composes record activity and messaging. |
-| **Coordination** | [Cache and idempotency](reliability/cache-idempotency.md), [leases](reliability/leases.md), [circuit breakers](reliability/circuit-breaker.md), [rate limits](reliability/rate-limits.md). |
+| **Coordination** | [Cache and idempotency](reliability/cache-idempotency.md), [leases](reliability/leases.md), [HTTP client](reliability/http-client.md), [circuit breakers](reliability/circuit-breaker.md), [rate limits](reliability/rate-limits.md). |
 | **Observability** | [Observability](observability.md), [execution metrics](metrics.md), [span attributes](span-attributes.md). |
 | **Operational extensions** | [Analytics](analytics.md), [object storage](object-storage.md), [AWS](aws.md), [runtime use cases](runtime-use-cases.md), [registry](registry.md), [verification](operate.md), the [test environment](test-environment.md) and the [architecture map](architecture-map.md). |
 
@@ -94,6 +95,7 @@ and the specific component's guarantees.
 | [Sessions](identity/sessions.md) | A client presents an opaque session on later calls. |
 | [Tenancy](identity/tenancy.md) | Records and calls are scoped to a tenant. |
 | [Cache and idempotency](reliability/cache-idempotency.md) | A result is reused or a write must not repeat. |
+| [Call another service over HTTP](reliability/http-client.md) | An adapter calls an HTTP API. |
 | [Circuit breakers](reliability/circuit-breaker.md) | A dependency fails repeatedly. |
 | [Rate limiting](reliability/rate-limits.md) | Callers or a provider quota must be bounded. |
 | [Leases](reliability/leases.md) | Exactly one replica must own a job for a while. |

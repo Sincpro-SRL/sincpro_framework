@@ -80,9 +80,10 @@ the `x-sincpro-context` extension.
 **Errors whose `data` is the contract.** A code alone is not a contract: codes above -32000 mean
 other things in other APIs. Every error's `data` carries the
 [`Problem`](../core/failures.md#failure-classification) every wire tells: `kind`, `reason`,
-`retryable`, `next_step` and `guidance`, plus what the error discloses (`message`, `errors`,
-`method`, `limit`). A client switches on `data.reason` and `data.next_step`. An internal failure
-answers `-32603` with reason `INTERNAL_ERROR` and nothing of the exception.
+`retryable`, `next_step` and `guidance`, the `trace_id` it failed in, plus what the error
+discloses (`message`, `errors`, `method`, `limit`). A client switches on `data.reason` and
+`data.next_step`. An internal failure answers `-32603` with reason `INTERNAL_ERROR`, the trace to
+look it up by, and nothing of the exception.
 
 **Notifications run, and are never answered.** A request without `id` runs the use case and
 answers nothing, even when it fails, as the specification requires. Alone it is HTTP 204. A
@@ -391,7 +392,7 @@ mounted at different paths.
 | `-32603` | Internal error | `internal` | Anything else; nothing of it is told |
 
 Every `data` carries `kind`, `reason`, `retryable`, `next_step` and `guidance`; `retry_after`
-(seconds) when waiting helps. The document publishes the catalogue once in
+(seconds) when waiting helps, `trace_id` when the call is traced. The document publishes the catalogue once in
 `components.errors` and the shape of `data` as `components.schemas.ErrorData`.
 
 ### Requests and answers

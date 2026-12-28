@@ -499,8 +499,7 @@ class MemoryRepository(
 
     def _touching(self, kind: type, identity: Any) -> Key:
         """A write is about to reach this record: the block in play remembers it as it was and
-        marks it saved. Answers its key — once written, the write sets the key's next sequence
-        number in `_last_write`."""
+        marks it saved. Answers its key — what `_wrote` takes once it is written."""
         key = (kind, identity)
         unit = self._unit_in_play()
         if unit is not None:
@@ -508,6 +507,16 @@ class MemoryRepository(
             unit.remember(key, self._stored.get(kind, {}).get(identity), last_write)
             unit.saved.add(key)
         return key
+
+    def _wrote(self, *keys: Key) -> None:
+        """One write reached these records: its sequence number is their last, and the block in
+        play knows it as its own — how it tells it from one another block makes later."""
+        sequence = next(self._writes)
+        unit = self._unit_in_play()
+        for key in keys:
+            self._last_write[key] = sequence
+            if unit is not None:
+                unit.own_write[key] = sequence
 
     def _read(self, record: Any) -> Any:
         """A record handed to the block in play is remembered as it was first, so what the block
@@ -589,7 +598,7 @@ class MemoryRepository(
         except BaseException:
             unit.ended = True
             for key, before in unit.before.items():
-                if key in unit.saved or not unit.moved_on(key, self._last_write):
+                if not unit.moved_on(key, self._last_write):
                     restored(self._stored, key, before)
                     self._last_write[key] = unit.last_write[key]
             self._row_locks.release(unit)
@@ -1552,7 +1561,7 @@ class MemoryRepository(
             self._stamp(record, held is None)
             record.version += 1
         stored[identity] = record
-        self._last_write[key] = next(self._writes)
+        self._wrote(key)
 
     def _store_recorded(self, records: list[Any]) -> None:
         """What the aggregates written recorded, stored beside them — read, never taken, and each
@@ -1601,7 +1610,7 @@ class MemoryRepository(
         """
         key = self._touching(type(record), identity_of(record))
         self._stored.setdefault(type(record), {}).pop(identity_of(record), None)
-        self._last_write[key] = next(self._writes)
+        self._wrote(key)
 
     def remove(self, record: Any) -> None:
         """Deletes one aggregate or several, archivable or not.
@@ -1694,7 +1703,7 @@ class MemoryRepository(
         promoted_key = self._touching(extension, identity)
         self._stored[type(record)].pop(identity, None)
         self._stored.setdefault(extension, {})[identity] = promoted
-        self._last_write[moved] = self._last_write[promoted_key] = next(self._writes)
+        self._wrote(moved, promoted_key)
 
     def reclassify(self, entity: type) -> int:
         """A store of objects holds the type of a record in the record: there is none to write."""
@@ -1800,7 +1809,7 @@ class MemoryRepository(
                 if isinstance(one, Entity):
                     one.version += 1
                     one.updated_at = now
-                self._last_write[key] = next(self._writes)
+                self._wrote(key)
         return len(rows)
 
     def remove_all(self, target: type, criteria: Criteria) -> int:
@@ -1951,7 +1960,7 @@ class MemoryRepository(
                     inserted.updated_at = inserted.updated_at or inserted.created_at
                 key = self._touching(model, identity_of(inserted))
                 self._stored.setdefault(model, {})[identity_of(inserted)] = inserted
-                self._last_write[key] = next(self._writes)
+                self._wrote(key)
                 written += 1
                 continue
             fixed = {meta.identity, "created_at", "version", "updated_at", *on}
@@ -1971,7 +1980,7 @@ class MemoryRepository(
             if isinstance(held, Entity):
                 held.version += 1
                 held.updated_at = utc_now()
-            self._last_write[key] = next(self._writes)
+            self._wrote(key)
             written += 1
         for one in latest.values():
             self._fire("after_save", one)

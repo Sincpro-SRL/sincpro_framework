@@ -135,6 +135,31 @@ def test_a_code_works_once_and_only_with_its_verifier_client_and_redirect():
         oauth.exchange_code(code, VERIFIER, client.client_id, CALLBACK)
 
 
+def test_a_code_presented_again_while_it_is_exchanged_takes_its_session_back(monkeypatch):
+    oauth = server()
+    client = oauth.register([CALLBACK]).client
+    code = signed_in(oauth, client.client_id)
+    issue = oauth.token_issuer.issue
+
+    def presented_again(*arguments, **options):
+        with refused(OAuthErrorCode.INVALID_GRANT):
+            oauth.exchange_code(code, VERIFIER, client.client_id, CALLBACK)
+        return issue(*arguments, **options)
+
+    monkeypatch.setattr(oauth.token_issuer, "issue", presented_again)
+
+    tokens = oauth.exchange_code(code, VERIFIER, client.client_id, CALLBACK)
+
+    bearer = {"authorization": f"Bearer {tokens.access_token.get_secret_value()}"}
+    with pytest.raises(Unauthenticated, match="revoked"):
+        JwtProvider.for_token_issuer(oauth.token_issuer).authenticate(
+            Credentials(transport="http", headers=bearer)
+        )
+    assert tokens.refresh_token is not None
+    with pytest.raises(Unauthenticated):
+        oauth.token_issuer.refresh(tokens.refresh_token.get_secret_value())
+
+
 def test_an_unknown_client_or_an_unregistered_redirect_is_refused_never_redirected():
     oauth = server()
     client = oauth.register([CALLBACK]).client

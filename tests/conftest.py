@@ -5,7 +5,11 @@ fixture sets it up once for every package that asserts spans, and the function-s
 the exporter between tests to keep assertions isolated.
 """
 
+import json
 import os
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import ExitStack
+from typing import Any
 
 import pytest
 
@@ -76,3 +80,31 @@ def otel_setup(otel_provider):
     """Clear the in-memory exporter before each test, then yield it for assertions."""
     otel_provider.clear()
     yield otel_provider
+
+
+@pytest.fixture
+def serve() -> Iterator[Callable[[Any], str]]:
+    """`serve(app)` -> its address: an application on a server of its own until the test ends.
+    What `TestClient` cannot do is read an answer while it is still being written: a stream of
+    changes heard one by one, each write made once the one before was heard."""
+    from sincpro_framework.test_environment.infrastructure.http_server import (
+        ThreadedHttpServer,
+    )
+
+    with ExitStack() as serving:
+
+        def served(app: Any) -> str:
+            server = ThreadedHttpServer(app, "127.0.0.1", 0)
+            server.start()
+            serving.callback(server.stop)
+            return server.address
+
+        yield served
+
+
+@pytest.fixture
+def notices_in() -> Callable[[Iterable[str]], Iterator[dict[str, str]]]:
+    """`notices_in(stream.iter_lines())` -> the topic and position of each notice, as it is told."""
+    return lambda lines: (
+        json.loads(line.removeprefix("data: ")) for line in lines if line.startswith("data: ")
+    )

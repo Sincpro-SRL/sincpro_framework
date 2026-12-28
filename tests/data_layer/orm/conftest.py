@@ -23,7 +23,7 @@ from .engines import ENGINES
 from .models import ROW_COUNT, Thing, a_thing, mapper_registry
 
 
-@pytest.fixture(params=ENGINES, ids=lambda url: url.split(":")[0].split("+")[0])
+@pytest.fixture(params=ENGINES)
 def engine_url(request) -> str:
     return request.param
 

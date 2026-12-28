@@ -550,3 +550,23 @@ def test_the_core_runs_with_every_extra_missing():
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip().endswith("ok")
+
+
+def test_importing_the_framework_loads_no_extra_that_happens_to_be_installed():
+    """A worker or a cron in an environment that has FastAPI, for the service beside it, never
+    pays for it: what serves HTTP loads its libraries when it is imported.
+
+    `opentelemetry` alone is the namespace whose presence is checked; its SDK is what costs.
+    """
+    costly = {*BLOCKED, "werkzeug", "opentelemetry.sdk"} - {"opentelemetry"}
+    program = "import sys, sincpro_framework; print(*sys.modules)"
+
+    imported = subprocess.run(
+        [sys.executable, "-c", program],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+
+    assert costly.isdisjoint(imported.stdout.split())

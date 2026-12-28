@@ -133,6 +133,9 @@ def _answer(channel: grpc.Channel, path: str, payload: dict[str, Any], **call: A
         return (error.code(), error.details(), status, trailing)
 
 
+PARENT_TRACE = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+"""Two calls are two traces of their own: under one parent they answer the same `trace_id`."""
+
 ISSUER = (("authorization", "Bearer t-issuer"), ("sp-ctx-tenant", "acme"))
 
 
@@ -149,8 +152,9 @@ ISSUER = (("authorization", "Bearer t-issuer"), ("sp-ctx-tenant", "acme"))
 def test_the_helper_answers_exactly_what_the_generated_method_answers(
     channel: grpc.Channel, payload: dict[str, Any], metadata: tuple[Any, ...]
 ) -> None:
-    generated = _answer(channel, GENERATED, payload, metadata=metadata)
-    hand_written = _answer(channel, HAND_WRITTEN, payload, metadata=metadata)
+    sent = (*metadata, ("traceparent", PARENT_TRACE))
+    generated = _answer(channel, GENERATED, payload, metadata=sent)
+    hand_written = _answer(channel, HAND_WRITTEN, payload, metadata=sent)
 
     assert generated == hand_written
     assert generated[0] != "ok" or generated[1] == {

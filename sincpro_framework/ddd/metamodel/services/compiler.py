@@ -13,6 +13,7 @@ import json
 from collections.abc import Mapping
 from typing import Any, cast
 
+from sincpro_framework.common.naming import type_name
 from sincpro_framework.ddd.criteria import Formulas
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.computed import computed_fields_of
@@ -158,7 +159,8 @@ def _fingerprint(declaration: Declaration) -> str:
     """The declaration's content hashed — the same text wherever the same code runs, another one
     the moment anything it declares changes.
 
-    Context: what is hashed is what a reader can see — names, types, what is computed from what,
+    Context: what is hashed is what a reader can see — names, types by their names and never the
+    modules they live in, what is computed from what,
     what is checked, the hints and their conditions, the defaults, the words, what an extension
     overlays, the formulas a client runs; a method's body is not otherwise, since a client never
     runs it.
@@ -167,7 +169,9 @@ def _fingerprint(declaration: Declaration) -> str:
     content: Mapping[str, Any] = {
         "name": declaration.name,
         "title": declaration.title,
-        "annotations": {name: str(one) for name, one in declaration.annotations.items()},
+        "annotations": {
+            name: type_name(one) for name, one in declaration.annotations.items()
+        },
         "framework_fields": sorted(declaration.framework_fields),
         "computations": [
             [one.field, list(one.depends), one.method, one.editable]

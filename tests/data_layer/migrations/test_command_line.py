@@ -67,7 +67,10 @@ def test_hash_offline_rehashes_an_applied_step_and_says_to_rebuild_its_store(
     assert command_line(migrations, ["hash", "--offline"]) == 0
     out = capsys.readouterr().out
     assert step.key in out and "rebuild" in out
-    assert command_line(migrations, ["check"]) == 0
+    assert command_line(migrations, ["check"]) == 1  # this store still holds the old body
+    assert (
+        command_line(_migrations(tmp_path), ["upgrade"]) == 0
+    )  # rebuilt, it takes the new one
 
 
 def test_every_command_a_makefile_calls(tmp_path, capsys):
@@ -131,3 +134,24 @@ def test_plan_prints_what_would_run_and_runs_nothing(tmp_path, capsys):
     assert command_line(migrations, ["downgrade", "--to", "base", "--plan"]) == 0
     assert "would revert 1 step(s)" in capsys.readouterr().out
     assert migrations.upgrade_plan() == []
+
+
+class CautiousEngine(InMemoryEngine):
+    """An engine that says what to look at in every step."""
+
+    def warnings(self, chain, step):
+        return [f"drops column partner.{step.message}"]
+
+
+def test_what_a_step_would_lose_is_said_when_it_is_written_and_before_it_runs(
+    tmp_path, capsys
+):
+    common = ContextMigrations("common", tmp_path / "common")
+    common.store("main", CautiousEngine())
+    migrations = Migrations([common])
+
+    assert command_line(migrations, ["revision", "common", "main", "-m", "legacy"]) == 0
+    assert "drops column partner.legacy" in capsys.readouterr().err
+
+    assert command_line(migrations, ["upgrade", "--plan"]) == 0
+    assert "drops column partner.legacy" in capsys.readouterr().out

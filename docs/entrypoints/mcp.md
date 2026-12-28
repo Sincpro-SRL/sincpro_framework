@@ -95,8 +95,8 @@ factory, so `uuid4` or `now` are evaluated per call.
 **Failures a model can act on.** A failure is a tool result with `isError: true`. Its text
 says what happened and the next step. Its structured content is the
 [`Problem`](../core/failures.md#failure-classification) every wire tells: `kind`, `reason`,
-`next_step`, `guidance`, `retryable`. An agent switches on `next_step`, not on prose. An
-internal failure says `INTERNAL` and nothing else; its traceback goes to the log.
+`next_step`, `guidance`, `retryable`, `trace_id`. An agent switches on `next_step`, not on prose.
+An internal failure says `INTERNAL` and the trace to report it by; its traceback goes to the log.
 
 **Models as a resource.** Each bounded context that has tools publishes `metamodel://<alias>`:
 the contract of every entity those tools reach, read on demand, so the agent learns field

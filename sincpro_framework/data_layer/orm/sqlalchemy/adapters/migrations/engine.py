@@ -34,6 +34,7 @@ from alembic.runtime.environment import (
     RenderItemFn,
 )
 from alembic.runtime.migration import MigrationContext
+from alembic.runtime.plugins import Plugin
 from alembic.script import Script
 from alembic.util import CommandError
 from sqlalchemy import (
@@ -53,7 +54,19 @@ from sqlalchemy.types import TypeEngine
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.migrations import Chain, MigrationEngine, Position, Step
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations import check_constraints
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.check_constraints import (
+    CHECK_CONSTRAINTS_PLUGIN,
+)
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.differences import (
+    sentences,
+)
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.step_warnings import (
+    step_warnings,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
+
+Plugin.setup_plugin_from_module(check_constraints, CHECK_CONSTRAINTS_PLUGIN)
 
 RenderTypes = Mapping[type[TypeEngine[Any]], TypeEngine[Any]]
 """A column type class — or a base of it — and the SQLAlchemy type a step writes for it."""
@@ -110,31 +123,59 @@ def only_tables_of(metadata: MetaData) -> IncludeNameFn:
     return include_name
 
 
+def _declares(table: Table, obj: Any, type_: str, name: str | None, mine: Table) -> bool:
+    """Whether another chain's `table` declares what the store has and `mine` does not: a column
+    or a named constraint or index by its name, and any index or constraint over a column only
+    that chain declares."""
+    if type_ == "column":
+        return name is not None and name in table.c
+    named = {one.name for one in (*table.indexes, *table.constraints) if one.name}
+    covered = {column.name for column in getattr(obj, "columns", ())}
+    theirs = {column.name for column in table.c} - {column.name for column in mine.c}
+    return name in named or not covered.isdisjoint(theirs)
+
+
 def declared_elsewhere(mine: MetaData, others: Sequence[MetaData]) -> IncludeObjectFn:
-    """Autogenerate and drift leave alone a column of a table they share with another chain, when
-    that chain declares it and this one does not.
+    """Autogenerate and drift leave alone what a table shared with another chain has, when that
+    chain declares it and this one does not: a column, an index, a constraint.
 
-        core chain        move(number, total)               an extension adds move.zone
-        extension chain   move(zone)                        the core owns move.number
+        core chain        move(number, total)       an extension adds move.zone and its index
+        extension chain   move(zone), ix_move_zone  the core owns move.number
 
-    Each chain compares only the columns it declares of a table another chain also declares: the
-    core's next step never drops `zone`, and the extension's first step never drops `number`. A
-    column nobody else declares is this chain's, and is dropped when it is no longer declared.
+    Each chain compares only what it declares of a table another chain also declares: the core's
+    next step never drops `zone` nor its index, and the extension's first step never drops
+    `number`. What nobody else declares is this chain's, and is dropped when it is no longer
+    declared.
     """
 
     def include_object(
         obj: Any, name: str | None, type_: str, reflected: bool, compare_to: Any
     ) -> bool:
-        """Skips only a reflected column this chain does not declare and another chain
+        """Skips only what the store has, this chain does not declare and another chain
         does; everything else is compared."""
-        if type_ != "column" or not reflected or compare_to is not None or name is None:
+        if type_ == "table" or not reflected or compare_to is not None:
             return True
-        table = obj.table.name
+        table = obj.table.key
         return not any(
-            table in other.tables and name in other.tables[table].c for other in others
+            table in other.tables
+            and _declares(other.tables[table], obj, type_, name, mine.tables[table])
+            for other in others
         )
 
     return include_object
+
+
+def compare_default(
+    context: Any, stored: Any, declared: Any, stored_default: Any, default: Any, written: Any
+) -> bool | None:
+    """Whether a default the store fills differs: `False` for one nobody declares, and Alembic's
+    own comparison — `None` — for the rest.
+
+    Context: a step that adds a NOT NULL column to a table with rows gives them a default, and
+    it stays in the store. It fills only what a writer leaves out, so it is no difference; one that
+    is declared and missing makes an insert fail.
+    """
+    return False if default is None else None
 
 
 def _written_as(
@@ -187,26 +228,19 @@ def rendering_types(render_types: RenderTypes) -> RenderItemFn:
     return render_item
 
 
-def _describe(difference: tuple) -> str:
-    """One Alembic difference as a sentence."""
-    kind = difference[0]
-    if kind == "add_table":
-        return f"table {difference[1].name} is declared but no step creates it"
-    if kind == "remove_table":
-        return f"table {difference[1].name} is in the store but not declared"
-    if kind == "add_column":
-        return f"column {difference[2]}.{difference[3].name} is declared but no step adds it"
-    if kind == "remove_column":
-        return f"column {difference[2]}.{difference[3].name} is in the store but not declared"
-    if kind in ("add_index", "remove_index"):
-        where = "declared but no step creates it" if kind == "add_index" else "not declared"
-        return f"index {difference[1].name} is {where}"
-    return str(difference)
-
-
 def _dirty_table(chain: Chain) -> Table:
     """`<version table>_dirty`: one row naming the head a non-transactional step failed on."""
     return Table(f"{version_table(chain)}_dirty", MetaData(), Column("head", String(64)))
+
+
+def _steps_table(chain: Chain) -> Table:
+    """`<version table>_steps`: the checksum each step's body had when this store applied it."""
+    return Table(
+        f"{version_table(chain)}_steps",
+        MetaData(),
+        Column("step", String(64), primary_key=True),
+        Column("checksum", String(128), nullable=False),
+    )
 
 
 class AlembicEngine(MigrationEngine):
@@ -253,21 +287,31 @@ class AlembicEngine(MigrationEngine):
             if isinstance(one, AlembicEngine) and one.database.engine.url == url
         ]
 
+    def _options(self, chain: Chain) -> dict[str, Any]:
+        """What Alembic compares and where it writes the chain's head — one set of options for
+        the step it writes and for the drift it reports, so a step always leaves no drift."""
+        return {
+            "version_table": version_table(chain),
+            "include_name": only_tables_of(self.metadata),
+            "include_object": declared_elsewhere(self.metadata, self.neighbours),
+            "compare_server_default": compare_default,
+            "autogenerate_plugins": ["alembic.autogenerate.*", CHECK_CONSTRAINTS_PLUGIN],
+        }
+
     def _config(self, chain: Chain, connection: Connection) -> Config:
         """An Alembic `Config` built in code — no `alembic.ini`: the framework's environment,
-        the chain's folder, its version table, and the rendering and column filters, all
-        over `connection` so the command runs in the caller's transaction."""
+        the chain's folder, what is compared and how a type is written, all over `connection`
+        so the command runs in the caller's transaction."""
         config = Config()
         config.set_main_option("script_location", str(ENVIRONMENT))
         config.set_main_option("version_locations", str(chain.folder))
         config.set_main_option("path_separator", "os")
         config.attributes["connection"] = connection
         config.attributes["metadata"] = self.metadata
-        config.attributes["version_table"] = version_table(chain)
-        config.attributes["render_item"] = rendering_types(self.render_types)
-        config.attributes["include_object"] = declared_elsewhere(
-            self.metadata, self.neighbours
-        )
+        config.attributes["options"] = {
+            **self._options(chain),
+            "render_item": rendering_types(self.render_types),
+        }
         return config
 
     def position(self, chain: Chain) -> Position:
@@ -324,6 +368,35 @@ class AlembicEngine(MigrationEngine):
                 if position.dirty:
                     connection.execute(insert(dirty).values(head=position.head))
 
+    def checksums(self, chain: Chain) -> dict[str, str]:
+        """Read from the chain's `_steps` table; empty while there is none."""
+        steps = _steps_table(chain)
+        with self.database.engine.connect() as connection:
+            if not inspect(connection).has_table(steps.name):
+                return {}
+            recorded = connection.execute(select(steps.c.step, steps.c.checksum))
+            return {step: checksum for step, checksum in recorded}
+
+    def record_checksums(self, chain: Chain, steps: Sequence[Step]) -> None:
+        """Written to the chain's `_steps` table, created when missing, in one transaction."""
+        if not steps:
+            return
+        table = _steps_table(chain)
+        with self.database.engine.begin() as connection:
+            table.create(connection, checkfirst=True)
+            connection.execute(
+                delete(table).where(table.c.step.in_([one.id for one in steps]))
+            )
+            connection.execute(
+                insert(table), [{"step": one.id, "checksum": one.checksum} for one in steps]
+            )
+
+    def warnings(self, chain: Chain, step: Step) -> list[str]:
+        """Read from the step's body, which does not run: a table or a column it drops, a rename
+        written as a drop and an add, a NOT NULL column with no value for the rows there are.
+        """
+        return step_warnings(chain.folder / step.file)
+
     def apply(self, chain: Chain, step: Step) -> None:
         """`alembic upgrade <step>` in one transaction — rolled back whole on a store with
         transactional DDL."""
@@ -364,19 +437,12 @@ class AlembicEngine(MigrationEngine):
         return Path(cast(Script, script).path)
 
     def drift(self, chain: Chain) -> list[str] | None:
-        """Alembic's `compare_metadata` over the context's own tables, each difference as a
-        sentence — never `None`: this engine can always tell.
+        """Alembic's `compare_metadata` over the context's own tables — columns, indexes, keys,
+        the defaults the store fills and the CHECK constraints —, each difference as a sentence.
+        Never `None`: this engine can always tell.
 
             ["column move.zone is declared but no step adds it"]
         """
         with self.database.engine.connect() as connection:
-            migration = MigrationContext.configure(
-                connection,
-                opts={
-                    "version_table": version_table(chain),
-                    "include_name": only_tables_of(self.metadata),
-                    "include_object": declared_elsewhere(self.metadata, self.neighbours),
-                },
-            )
-            differences = compare_metadata(migration, self.metadata)
-        return [_describe(one) for one in differences]
+            migration = MigrationContext.configure(connection, opts=self._options(chain))
+            return sentences(compare_metadata(migration, self.metadata), connection.dialect)

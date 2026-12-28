@@ -205,8 +205,8 @@ class TestSystem:
         folder = Path(tempfile.mkdtemp(prefix="sincpro-test-system-"))
         if logs is not None:
             logs.mkdir(parents=True, exist_ok=True)
-        running = RunningProcesses(processes, folder, worker, logs)
         try:
+            running = RunningProcesses(processes, folder, worker, logs)
             running.start(cancelled or Event())
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)

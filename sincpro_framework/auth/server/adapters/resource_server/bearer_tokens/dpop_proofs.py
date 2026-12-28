@@ -85,7 +85,7 @@ class DpopProofs:
         1. A bound token (`cnf.jkt`) sent as `Bearer`, or any token as `Bearer` when required.
         2. Sent as `DPoP`: exactly one proof, `dpop+jwt`, signed by the public key it carries.
         3. Its `htm` and `htu` are this request's; its `iat` within `max_age`; its `ath` this
-           token's; its `jti` not seen before (with `replay`).
+           token's; it has a `jti`, not seen before (with `replay`).
         Final: the proof's key is the one the token is bound to.
         """
         scheme = credentials.headers.get("authorization", "").partition(" ")[0].lower()
@@ -101,15 +101,19 @@ class DpopProofs:
         said, key_thumbprint = self._proof_claims(proof, token)
         if said.get("htm") != credentials.method:
             raise exceptions.Unauthenticated("DPoP proof is for another method")
-        if str(said.get("htu", "")).split("?")[0] != self._expected_htu(credentials):
+        named = urlsplit(str(said.get("htu", "")))._replace(query="", fragment="").geturl()
+        if named != self._expected_htu(credentials):
             raise exceptions.Unauthenticated("DPoP proof is for another URL")
         issued = jws.numeric_date(said, "iat", "DPoP proof")
         if issued is None or abs(self.clock() - issued) > self.max_age.total_seconds():
             raise exceptions.Unauthenticated("DPoP proof is too old or from the future")
         if said.get("ath") != access_token_hash(token):
             raise exceptions.Unauthenticated("DPoP proof is for another token")
+        proof_id = said.get("jti")
+        if not isinstance(proof_id, str) or not proof_id:
+            raise exceptions.Unauthenticated("DPoP proof without a jti")
         if self.replay is not None and not self.replay.add(
-            f"sincpro:auth:dpop:{digest(str(said.get('jti', '')))}", b"1", self.max_age * 2
+            f"sincpro:auth:dpop:{digest(proof_id)}", b"1", self.max_age * 2
         ):
             raise exceptions.Unauthenticated("DPoP proof already used")
         if bound != key_thumbprint:

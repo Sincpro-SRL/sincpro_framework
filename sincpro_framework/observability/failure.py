@@ -22,6 +22,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Generator, Iterator
 
+from sincpro_framework.common.failures import TRACE_ID
 from sincpro_framework.common.naming import registered_name
 
 FRAMEWORK_PACKAGE = "sincpro_framework"
@@ -286,9 +287,24 @@ def remember(
 
 
 def annotate(error: BaseException, failure: Failure) -> None:
-    """Add the failure's note to `error`, once — the mark `was_reported` looks for."""
+    """Leave on `error` what whoever catches it needs: the failure's note, once — the mark
+    `was_reported` looks for — and the trace it failed in, which its `Problem` names.
+
+        annotate(error, failure)
+        error.__notes__                   ->  ["[sincpro] CreateInvoice: … failed at …"]
+        problem_of(error).trace_id        ->  "4bf9…", the one its log line carries
+
+    An exception that takes no attribute stays without the trace.
+    """
     if failure.note not in _notes(error):
         error.add_note(failure.note)
+    trace_id = failure.trace_ids.get("trace_id")
+    if trace_id is None:
+        return
+    try:
+        setattr(error, TRACE_ID, trace_id)
+    except (AttributeError, TypeError):
+        pass
 
 
 def was_reported(error: BaseException) -> bool:

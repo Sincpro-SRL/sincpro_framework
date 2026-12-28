@@ -29,11 +29,10 @@ import subprocess
 import sys
 import time
 from collections.abc import Mapping, Sequence
-from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
-from threading import Event, Lock
+from threading import Event
 from typing import Any
 
 from sincpro_framework.test_environment.adapters.server_databases import ServerDatabases
@@ -42,13 +41,11 @@ from sincpro_framework.test_environment.infrastructure.configuration import (
     APPLICATION_PORT_VARIABLE,
     TEST_ENVIRONMENT_PORT_VARIABLE,
 )
+from sincpro_framework.test_environment.infrastructure.reserved_ports import ReservedPorts
 
 HOST = "127.0.0.1"
 STOPS_WITHIN = 10.0
 """How many seconds a process has to end once asked, before it is killed."""
-GIVEN: set[int] = set()
-"""The ports this run gave to a process."""
-GIVING = Lock()
 LINES_TOLD = 40
 """How many of the last lines of a log an error quotes."""
 ERROR_LINE = re.compile(r"[\w.]*(Error|Exception)\b.*:")
@@ -79,21 +76,6 @@ class ServiceProcess:
     a web whose build wrote down where its API is."""
     starts_within: timedelta = timedelta(seconds=60)
     """How long it has to listen on its ports."""
-
-
-def _free_ports(count: int) -> list[int]:
-    """`count` ports nobody listens on, all different, and none of another system of this run: a port
-    let go is given again, and that one's process may not listen yet."""
-    found: list[int] = []
-    with GIVING, ExitStack() as held:
-        while len(found) < count:
-            one = held.enter_context(socket.socket())
-            one.bind((HOST, 0))
-            port = one.getsockname()[1]
-            if port not in GIVEN:
-                found.append(port)
-        GIVEN.update(found)
-    return found
 
 
 def _listens(port: int) -> bool:
@@ -265,15 +247,19 @@ class RunningProcesses:
         logs: Path | None = None,
     ) -> None:
         fixed = {process.port for process in declared.values()}
-        free = [
-            port for port in _free_ports(2 * len(declared) + len(fixed)) if port not in fixed
-        ]
-        self.processes = {
-            name: RunningProcess(
-                name, process, folder, (free.pop(), free.pop()), worker, logs
-            )
-            for name, process in declared.items()
-        }
+        self._ports = ReservedPorts()
+        try:
+            reserved = [self._ports.reserve() for _ in range(2 * len(declared) + len(fixed))]
+            free = [port for port in reserved if port not in fixed]
+            self.processes = {
+                name: RunningProcess(
+                    name, process, folder, (free.pop(), free.pop()), worker, logs
+                )
+                for name, process in declared.items()
+            }
+        except BaseException:
+            self._ports.close()
+            raise
         self._databases = ServerDatabases()
         self._known = {"{folder}": str(folder), "{worker}": str(worker)}
         for name, process in self.processes.items():
@@ -281,9 +267,10 @@ class RunningProcesses:
             self._known[f"{{{name}.testing}}"] = process.testing_address
 
     def stop(self) -> None:
-        """End them all, and take away the databases created for them."""
+        """End them all, take away the databases created for them and let their ports go."""
         for process in self.processes.values():
             process.stop()
+        self._ports.close()
         self._databases.close()
 
     def start(self, cancelled: Event) -> None:

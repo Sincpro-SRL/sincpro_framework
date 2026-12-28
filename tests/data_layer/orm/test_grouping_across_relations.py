@@ -117,7 +117,7 @@ map_aggregates(
 )
 
 
-@pytest.fixture(params=ENGINES, ids=lambda url: url.split(":")[0].split("+")[0])
+@pytest.fixture(params=ENGINES)
 def store(request) -> Repository:
     """Three countries, four customers — one archived, one with no country — and six orders."""
     repository = Repository(fresh(request.param, tables.metadata))

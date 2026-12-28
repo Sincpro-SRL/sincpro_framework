@@ -42,7 +42,7 @@ from sincpro_framework.auth.common.domain.identity import Assurance, Identity
 from sincpro_framework.auth.common.domain.resources import (
     canonical_resource,
 )
-from sincpro_framework.auth.common.infrastructure.digests import digest
+from sincpro_framework.auth.common.infrastructure.digests import digest, random_token
 from sincpro_framework.auth.server.domain.authorization_server.authorization import (
     AuthorizationCode,
     AuthorizationRequest,
@@ -235,7 +235,10 @@ class AuthorizationCodeGrant(AuthorizationServerCore):
                 ),
             )
         authorization_code = AuthorizationCode(
-            request=request, identity=identity, assurance=assurance or identity.assurance
+            request=request,
+            identity=identity,
+            assurance=assurance or identity.assurance,
+            session=random_token("sid_", 16),
         )
         code = (
             self._single_use_store(SingleUseValue.CODE)
@@ -271,6 +274,15 @@ class AuthorizationCodeGrant(AuthorizationServerCore):
             assurance=authorization_code.assurance,
             client=client.client_id,
             audience=self.audience_for(authorization_code.request, client),
+            session=authorization_code.session,
+        )
+
+    def _record_exchange(self, code: str, session: str, subject: str) -> None:
+        """What `_revoke_replayed_code` looks for: the session a code opened, and whose."""
+        self.store().set(
+            f"{self.prefix}:redeemed:{digest(code)}",
+            json.dumps({"session": session, "subject": subject}).encode(),
+            max(self.authorization_ttl, timedelta(seconds=1)),
         )
 
     def _revoke_replayed_code(self, code: str) -> None:
@@ -299,8 +311,10 @@ class AuthorizationCodeGrant(AuthorizationServerCore):
            one already exchanged revokes the session it opened.
         3. Issued for this client and this redirect, and the verifier proves its challenge —
            `invalid_grant` otherwise.
-        Final: `issue_tokens` for the code, its exchange remembered `authorization_ttl` to catch
-        a replay.
+        4. Its exchange recorded for `authorization_ttl`, before any token exists: a replay
+           revokes the session at any moment from here.
+        Final: `issue_tokens` for the code — the exchange recorded again when an override opened
+        a session of its own.
         """
         client = self.authenticate_client(
             client_id, client_secret, GrantType.AUTHORIZATION_CODE
@@ -323,14 +337,12 @@ class AuthorizationCodeGrant(AuthorizationServerCore):
             raise OAuthError(
                 OAuthErrorCode.INVALID_GRANT, "the code_verifier does not prove the code"
             )
+        subject = authorization_code.identity.subject
+        if authorization_code.session is not None:
+            self._record_exchange(code, authorization_code.session, subject)
         tokens = self.issue_tokens(authorization_code, client)
-        self.store().set(
-            f"{self.prefix}:redeemed:{digest(code)}",
-            json.dumps(
-                {"session": tokens.session, "subject": authorization_code.identity.subject}
-            ).encode(),
-            max(self.authorization_ttl, timedelta(seconds=1)),
-        )
+        if tokens.session != authorization_code.session:
+            self._record_exchange(code, tokens.session, subject)
         return tokens
 
     def _exchange_code_form(

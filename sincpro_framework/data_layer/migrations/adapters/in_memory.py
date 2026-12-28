@@ -6,6 +6,7 @@ as they do for a real engine; `applied` and `reverted` record what ran, in order
 """
 
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 from sincpro_framework.data_layer.migrations.domain.engine import MigrationEngine
@@ -46,6 +47,7 @@ class InMemoryEngine(MigrationEngine):
         self.applied: list[Step] = []
         self.reverted: list[Step] = []
         self._positions: dict[str, Position] = {}
+        self._checksums: dict[str, dict[str, str]] = {}
         self._failing: str | None = None
 
     def fail_on(self, step_id: str | None) -> None:
@@ -60,6 +62,15 @@ class InMemoryEngine(MigrationEngine):
     def record(self, chain: Chain, position: Position) -> None:
         """The position stored in the dict, under the chain's key."""
         self._positions[chain.key] = position
+
+    def checksums(self, chain: Chain) -> dict[str, str]:
+        """The checksum each step of the chain had when it was applied here."""
+        return dict(self._checksums.get(chain.key, {}))
+
+    def record_checksums(self, chain: Chain, steps: Sequence[Step]) -> None:
+        """The checksums stored in the dict, under the chain's key and each step's id."""
+        recorded = self._checksums.setdefault(chain.key, {})
+        recorded.update({step.id: step.checksum for step in steps})
 
     def apply(self, chain: Chain, step: Step) -> None:
         """Moves the chain to the step and records it in `applied` — or raises `RuntimeError`

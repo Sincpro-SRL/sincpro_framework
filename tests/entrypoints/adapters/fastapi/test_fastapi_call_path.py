@@ -208,6 +208,10 @@ def _hand_written(bus: UseFramework) -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
+PARENT_TRACE = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+"""Two calls are two traces of their own: under one parent they answer the same `trace_id`."""
+
+
 @pytest.mark.parametrize(
     "body, headers, route",
     [
@@ -222,8 +226,9 @@ def _hand_written(bus: UseFramework) -> TestClient:
 def test_a_hand_written_route_answers_exactly_what_the_generated_one_does(
     bus: UseFramework, client: TestClient, body: Any, headers: Any, route: str
 ) -> None:
-    generated = client.post(f"/billing/{route}", json=body, headers=headers)
-    mine = _hand_written(bus).post(f"/mine/{route}", json=body, headers=headers)
+    sent = {**headers, "traceparent": PARENT_TRACE}
+    generated = client.post(f"/billing/{route}", json=body, headers=sent)
+    mine = _hand_written(bus).post(f"/mine/{route}", json=body, headers=sent)
     assert generated.status_code == mine.status_code
     expected = generated.json()
     got = mine.json()

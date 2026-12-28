@@ -462,19 +462,16 @@ def test_redeliver_hands_on_again_what_never_got_its_delivery_stamp(repository):
     assert sent == [lost.id]
 
 
-def test_a_screen_streams_a_conversation_and_its_inbox_and_reads_again_when_told(tmp_path):
+def test_a_screen_streams_a_conversation_and_its_inbox_and_reads_again_when_told(
+    tmp_path, serve, notices_in
+):
     """Over the REST wire: one stream, two topics the customer's own reads answered — the
     record's conversation and their inbox. When the staff answers and its event is delivered,
     both are told; the screen reads `after` what it shows and finds the answer. The stream is
     served on other threads, so the database is a file — an in-memory SQLite is one per
     connection."""
     pytest.importorskip("fastapi")
-    import json
-    import threading
-    import time
-    from datetime import timedelta
-
-    from fastapi.testclient import TestClient
+    import httpx
 
     from sincpro_framework.entrypoints import RestGateway
 
@@ -488,29 +485,20 @@ def test_a_screen_streams_a_conversation_and_its_inbox_and_reads_again_when_told
     inbox = _call(bus, CUSTOMER, QueryMyInbox())
     assert shown.topic == f"conversation:shop.Order:{order.id}"
     assert inbox.topic == "inbox:shop:luis"
-    gateway = RestGateway({"shop": bus}, changes_lasting=timedelta(milliseconds=800))
-    http = TestClient(gateway.app())
-    customer = {"baggage": "user_id=luis"}
+    http = httpx.Client(
+        base_url=serve(RestGateway({"shop": bus}).app()), headers={"baggage": "user_id=luis"}
+    )
 
-    def answering() -> None:
-        time.sleep(0.2)
+    with http.stream(
+        "GET", "/changes", params={"topic": [shown.topic, inbox.topic]}
+    ) as stream:
+        told = notices_in(stream.iter_lines())
+        first = [next(told), next(told)]
         seen = repository.fetch_all(ShopMessageEvent, Criteria(order=Sort.parse("id")))
         _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="Yes"))
         _delivered(bus, repository, seen[-1].id)
+        then = [next(told), next(told)]
 
-    writer = threading.Thread(target=answering)
-    writer.start()
-    with http.stream(
-        "GET", "/changes", params={"topic": [shown.topic, inbox.topic]}, headers=customer
-    ) as stream:
-        told = [
-            json.loads(line[len("data: ") :])
-            for line in stream.iter_lines()
-            if line.startswith("data: ")
-        ]
-    writer.join()
-
-    first, then = told[:2], told[2:]
     assert first == [
         {"topic": shown.topic, "position": shown.position},
         {"topic": inbox.topic, "position": inbox.position},
@@ -520,7 +508,7 @@ def test_a_screen_streams_a_conversation_and_its_inbox_and_reads_again_when_told
         bus, CUSTOMER, QueryOrderTimeline(id=order.id, include_events=False, after=asked.id)
     )
     assert [one.message.body for one in new.entries] == ["Yes"]
-    stranger = http.get("/changes", params={"topic": "inbox:shop:ana"}, headers=customer)
+    stranger = http.get("/changes", params={"topic": "inbox:shop:ana"})
     assert stranger.status_code == 404
 
 

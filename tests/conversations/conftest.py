@@ -8,7 +8,7 @@ from tests.conversations.shop import DISCARDED, metadata
 from tests.data_layer.orm.engines import ENGINES, fresh
 
 
-@pytest.fixture(params=ENGINES, ids=lambda url: url.split(":")[0].split("+")[0])
+@pytest.fixture(params=ENGINES)
 def repository(request) -> Repository:
     DISCARDED.clear()
     return Repository(fresh(request.param, metadata))

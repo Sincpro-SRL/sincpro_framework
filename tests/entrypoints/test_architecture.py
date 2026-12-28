@@ -1867,7 +1867,7 @@ class Pong(LedgerModel, Entity):
 
 
 def test_methods_that_call_each_other_each_emit_both_events_whichever_is_read_first():
-    from sincpro_framework.entrypoints.services.architecture import _method_emits
+    from sincpro_framework.introspection.source_facts import method_emits
 
-    assert set(_method_emits(Ping, "ping")) == {LineSettled, LineWaived}
-    assert set(_method_emits(Pong, "pong")) == {LineSettled, LineWaived}
+    assert set(method_emits(Ping, "ping")) == {LineSettled, LineWaived}
+    assert set(method_emits(Pong, "pong")) == {LineSettled, LineWaived}

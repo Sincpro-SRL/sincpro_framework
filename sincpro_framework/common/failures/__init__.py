@@ -1,6 +1,7 @@
 """How every wire tells its caller what kind of failure an error is (`FailureKind`, in the core
 `exceptions`): the classification, how long to wait before a retry, and the `Problem` every wire
-draws — what happened and what to do next."""
+draws — what happened and what to do next —, and `Retry`, the policy of whatever is run again.
+"""
 
 from sincpro_framework.common.failures.classification import (
     DEFAULT_RETRY_AFTER,
@@ -20,13 +21,14 @@ from sincpro_framework.common.failures.problem import (
     HTTP_STATUS_OF,
     NEXT_STEP_OF,
     TITLE_OF,
+    TRACE_ID,
     FieldError,
     NextStep,
     Problem,
     pointer,
     problem_of,
 )
-from sincpro_framework.exceptions import FailureKind
+from sincpro_framework.common.failures.retry import Retry
 
 __all__ = [
     "DEFAULT_RETRY_AFTER",
@@ -37,10 +39,12 @@ __all__ = [
     "NextStep",
     "Problem",
     "TITLE_OF",
+    "TRACE_ID",
     "pointer",
     "problem_of",
     "PERMANENT",
     "RETRYABLE",
+    "Retry",
     "backoff",
     "declared_retry_after",
     "failure_reason",

@@ -65,7 +65,10 @@ with pytest.raises(OperationFailed) as failed:
 assert failed.value.problem.reason == "INVOICE_NOT_FOUND"
 ```
 
-Nothing is retried. A failure of the service called is not one of the use case that called it: it
+Nothing is retried, unless the client is given an
+[`HttpClient`](../application_components/reliability/http-client.md) as its `http`:
+`BillingClient(url, http=HttpClient("billing", raises_for_status=False))` repeats what may be
+repeated, and takes a circuit breaker. A failure of the service called is not one of the use case that called it: it
 answers its own caller as an internal failure unless the use case translates it.
 
 ## In an end-to-end test

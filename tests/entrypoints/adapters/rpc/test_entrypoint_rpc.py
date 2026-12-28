@@ -445,6 +445,8 @@ def test_an_internal_failure_tells_the_caller_nothing_about_the_inside():
         )
     )
 
+    answered["error"]["data"].pop("trace_id", None)  # there when something traces
+
     assert answered["error"]["code"] == -32603
     assert answered["error"]["message"] == "Internal error"
     assert answered["error"]["data"] == {

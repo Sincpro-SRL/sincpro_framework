@@ -153,7 +153,7 @@ def test_a_url_slower_than_its_time_fails_and_nothing_is_kept(origin: str):
     with pytest.raises(FetchFailed):
         Transfers(store).fetch(f"{origin}/slow", "a.bin", timeout=QUICK)
 
-    assert time.monotonic() - started < 3 * QUICK.total_seconds()
+    assert time.monotonic() - started < 3  # the whole of it takes five seconds
     assert store.info("a.bin") is None
 
 

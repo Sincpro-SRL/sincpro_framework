@@ -51,7 +51,7 @@ def changes_route(
             bus, dto, payload = changes.read_of(noticed, topic)
             setattr(request.state, BUSES_STATE, [bus])
             answer = await on_async_thread(
-                bus, run_on_bus, bus, dto.model_validate(payload), credentials, context, {}
+                bus, run_on_bus, bus, dto.model_validate(payload), credentials, context
             )
             changes.answered_topic(topic, answer)
             opened.append((topic, bus))

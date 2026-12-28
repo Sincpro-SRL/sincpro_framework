@@ -125,29 +125,12 @@ def test_a_client_drives_an_interaction_over_rest():
     } <= set(schemas)
 
 
-def _notices(stream, wanted: int) -> list[dict]:
-    """The first `wanted` notices of a stream of changes, then the stream left."""
-    import json
-
-    found: list[dict] = []
-    for line in stream.iter_lines():
-        if line.startswith("data: "):
-            found.append(json.loads(line[len("data: ") :]))
-            if len(found) == wanted:
-                break
-    return found
-
-
-def test_a_screen_streams_an_interaction_and_reads_again_when_told():
+def test_a_screen_streams_an_interaction_and_reads_again_when_told(serve, notices_in):
     """`GET /changes?topic=` tells where the topic stands, then each version another client
     stores — opened by the caller's own read, so another owner's interaction is not found and
     a topic no read answers neither."""
     pytest.importorskip("fastapi")
-    import threading
-    import time
-    from datetime import timedelta
-
-    from fastapi.testclient import TestClient
+    import httpx
 
     from sincpro_framework.entrypoints import RestGateway
 
@@ -161,27 +144,22 @@ def test_a_screen_streams_an_interaction_and_reads_again_when_told():
             self.state.seats = list(dto.seats)
             return len(dto.seats)
 
-    gateway = RestGateway({"sales": sales}, changes_lasting=timedelta(milliseconds=600))
-    http = TestClient(gateway.app())
+    http = httpx.Client(base_url=serve(RestGateway({"sales": sales}).app()))
     opened = http.post("/sales/buy-ticket-start", json={}, headers=ANA).json()
 
-    def another_device() -> None:
-        time.sleep(0.2)
+    with http.stream("GET", f"/changes?topic={opened['topic']}", headers=ANA) as stream:
+        assert stream.headers["content-type"].startswith("text/event-stream")
+        told = notices_in(stream.iter_lines())
+        first = next(told)
         http.post(
             "/sales/pick-seats",
             json={"id": opened["id"], "version": opened["version"], "seats": ["a1"]},
             headers=ANA,
         )
-
-    writer = threading.Thread(target=another_device)
-    writer.start()
-    with http.stream("GET", f"/changes?topic={opened['topic']}", headers=ANA) as stream:
-        assert stream.headers["content-type"].startswith("text/event-stream")
-        heard = _notices(stream, 2)
-    writer.join()
+        second = next(told)
 
     read = http.post("/sales/buy-ticket-read", json={"id": opened["id"]}, headers=ANA).json()
-    assert heard == [
+    assert [first, second] == [
         {"topic": opened["topic"], "position": str(opened["version"])},
         {"topic": opened["topic"], "position": str(read["version"])},
     ]

@@ -5,7 +5,8 @@
 Context: Memcached expires in whole seconds, so a ttl under one second is one second; its
 `incr` does not create a missing counter, so `increment` creates it with `add` and, when another
 client created it first, increments that one; and it has no read-and-delete, so `take` reads with
-`gets` and spends the value with `cas` — the one caller whose `cas` wins took it.
+`gets` and removes the value with a `cas` that is already expired — the one caller whose `cas` wins
+took it.
 """
 
 import math
@@ -13,6 +14,10 @@ from datetime import timedelta
 from typing import Any
 
 from sincpro_framework.data_layer.store.infrastructure.client import ClientKeyValue
+
+ALREADY_EXPIRED = -1
+"""Memcached's `expire` for a value gone the moment it is written: a `cas` with it is a delete that
+only happens while the value is the one that was read."""
 
 
 def _seconds(ttl: timedelta | None) -> int:
@@ -89,34 +94,36 @@ class MemcachedKeyValue(ClientKeyValue):
         with self._reaching():
             self.client.delete(self.prefix + key, noreply=False)
 
+    def _delete_if_unchanged(self, key: str, token: Any) -> bool:
+        """Delete `key` in one step while it is still what `token` was read with — nobody reads
+        it half deleted, and nothing written after it is deleted with it."""
+        return bool(
+            self.client.cas(
+                self.prefix + key, b"", token, expire=ALREADY_EXPIRED, noreply=False
+            )
+        )
+
     def take(self, key: str) -> bytes | None:
-        """`gets` then `cas` to an empty value: the one caller whose `cas` wins took it.
+        """`gets` then a `cas` that is already expired: the one caller whose `cas` wins took it.
 
         1. `gets` the value with its cas token — `None` when it is not there.
-        2. `cas` it to `b""` for one second; a caller that lost the race answers `None`.
-        3. The winner deletes the emptied key.
+        2. `_delete_if_unchanged`; a caller that lost the race answers `None`.
         Final: the value the winner read.
 
             store.take("claim:42")   ->  b"owner-a"     # this caller's cas won
             store.take("claim:42")   ->  None           # gone, or another caller's cas won
-
-        Between the winning `cas` and the delete the key holds `b""` — a reader there sees it.
         """
         with self._reaching():
-
             value, token = self.client.gets(self.prefix + key)
-            if value is None:
+            if value is None or not self._delete_if_unchanged(key, token):
                 return None
-            if not self.client.cas(self.prefix + key, b"", token, expire=1, noreply=False):
-                return None
-            self.client.delete(self.prefix + key, noreply=False)
             return value
 
     def replace(
         self, key: str, expected: bytes, value: bytes | None, ttl: timedelta | None = None
     ) -> bool:
-        """`gets` then `cas`: a write by anyone in between makes the `cas` fail. A delete goes
-        through the empty value `take` spends with, so only the one whose `cas` won deletes.
+        """`gets` then `cas`: a write by anyone in between makes the `cas` fail. A delete is
+        the `cas` that `take` removes with, so only the one whose `cas` won deletes.
 
             store.replace("lease", b"owner-a", b"owner-b", timedelta(seconds=30))  ->  True
             store.replace("lease", b"owner-a", None)   ->  False    # it holds owner-b
@@ -134,7 +141,4 @@ class MemcachedKeyValue(ClientKeyValue):
                         self.prefix + key, value, token, expire=_seconds(ttl), noreply=False
                     )
                 )
-            if not self.client.cas(self.prefix + key, b"", token, expire=1, noreply=False):
-                return False
-            self.client.delete(self.prefix + key, noreply=False)
-            return True
+            return self._delete_if_unchanged(key, token)

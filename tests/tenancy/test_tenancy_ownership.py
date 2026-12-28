@@ -189,7 +189,7 @@ def tenancy() -> Tenancy:
     return tenancy
 
 
-@pytest.fixture(params=["memory", *ENGINES], ids=lambda one: one.split(":")[0].split("+")[0])
+@pytest.fixture(params=["memory", *ENGINES])
 def store(request) -> MemoryRepository | Repository:
     if request.param == "memory":
         return MemoryRepository()

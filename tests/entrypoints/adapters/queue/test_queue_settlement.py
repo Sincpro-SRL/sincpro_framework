@@ -803,11 +803,13 @@ def retried(options: QueueOptions) -> tuple[float, _Message, _Recording]:
     return started, message, broker
 
 
-def test_where_the_broker_cannot_hold_a_wait_a_retry_is_carried_back_at_once():
+def test_where_the_broker_cannot_hold_a_wait_a_retry_is_carried_back_at_once(monkeypatch):
+    monkeypatch.setattr(Throttled, "retry_after", timedelta(seconds=5))
+
     started, message, broker = retried(QueueOptions())
 
     (copied_at,) = broker.published_at
-    assert copied_at - started < 0.2  # Kafka, RabbitMQ, Redis: the partition is never held
+    assert copied_at - started < 4  # Kafka, RabbitMQ, Redis: the partition is never held
     assert message.settled == ["ack"]
 
 
@@ -819,13 +821,15 @@ def test_a_consumer_asked_to_wait_waits_what_the_failure_declared_first():
     assert message.settled == ["ack"]  # the counted copy carries it back
 
 
-def test_a_retry_never_waits_longer_than_its_bound():
+def test_a_retry_never_waits_longer_than_its_bound(monkeypatch):
+    monkeypatch.setattr(Throttled, "retry_after", timedelta(seconds=5))
+
     started, message, broker = retried(
         QueueOptions(consumer_waits=True, max_retry_wait=timedelta(milliseconds=50))
     )
 
     (copied_at,) = broker.published_at
-    assert 0.05 <= copied_at - started < 0.2
+    assert 0.05 <= copied_at - started < 4
 
 
 class _Held(_Message):
@@ -853,5 +857,5 @@ def test_a_broker_that_holds_a_retry_is_handed_the_wait_and_the_consumer_goes_on
     started = time.monotonic()
     asyncio.run(wire._settle(message, verdict, ISSUE_CHANNEL, Envelope.of(headers)))  # type: ignore[arg-type]
 
-    assert time.monotonic() - started < 0.5
+    assert time.monotonic() - started < 2.5  # not the wait it hands over
     assert (message.settled, message.delay) == (["nack"], 5.0)  # 3s declared, 2s its own

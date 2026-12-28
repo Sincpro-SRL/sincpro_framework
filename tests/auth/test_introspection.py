@@ -17,10 +17,10 @@ from sincpro_framework.auth import (
     PrivateKey,
     PublicKey,
 )
-from sincpro_framework.auth.client import ClientSecretBasic, PrivateKeyJwt
+from sincpro_framework.auth.client import ClientSecretBasic, DpopProver, PrivateKeyJwt
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.auth.server import IntrospectionProvider
+from sincpro_framework.auth.server import DpopProofs, IntrospectionProvider
 from sincpro_framework.data_layer.caching import Cache
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.runtime.testing import AuthProviderContract, ManualClock, ScriptedHttp
@@ -132,6 +132,46 @@ def test_another_audience_is_refused_and_a_jwt_left_to_its_provider() -> None:
     with pytest.raises(exceptions.Unauthenticated, match="another audience"):
         provider.authenticate(bearer("opaque-2"))
     assert provider.authenticate(bearer("eyJh.eyJz.c2ln")) is None
+
+
+def test_an_opaque_token_bound_to_a_key_needs_its_proof() -> None:
+    prover = DpopProver()
+    bound = {"cnf": {"jkt": prover.thumbprint}}
+    http = ScriptedHttp(
+        {f"POST {ENDPOINT}": lambda r: ScriptedHttp.answer({**active(r), **bound})}
+    )
+    with pytest.raises(exceptions.Unauthenticated, match="no proofs are checked"):
+        introspection(http).authenticate(bearer("opaque-1"))
+
+    api = "https://billing.acme.bo"
+    provider = introspection(http, dpop=DpopProofs(api))
+    with pytest.raises(exceptions.Unauthenticated, match="must be sent as DPoP"):
+        provider.authenticate(bearer("opaque-1"))
+    proof = prover.create_proof("GET", f"{api}/invoices", "opaque-1")
+    identity = provider.authenticate(
+        Credentials(
+            transport="http",
+            headers={"authorization": "DPoP opaque-1", "dpop": proof},
+            method="GET",
+            uri="/invoices",
+        )
+    )
+    assert identity is not None and identity.subject == "user:4c1d"
+
+
+def test_an_opaque_token_bound_to_a_certificate_needs_that_certificate() -> None:
+    pinned = {"cnf": {"x5t#S256": jws.certificate_thumbprint(b"the client's certificate")}}
+    http = ScriptedHttp(
+        {f"POST {ENDPOINT}": lambda r: ScriptedHttp.answer({**active(r), **pinned})}
+    )
+    provider = introspection(http)
+    asked = bearer("opaque-1")
+    with pytest.raises(exceptions.Unauthenticated, match="another client certificate"):
+        provider.authenticate(asked)
+    over_its_certificate = asked.model_copy(
+        update={"peer_certificate": b"the client's certificate"}
+    )
+    assert provider.authenticate(over_its_certificate) is not None
 
 
 def test_the_endpoint_refusing_this_service_is_unavailable_never_the_callers_fault() -> None:

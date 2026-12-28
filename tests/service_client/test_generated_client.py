@@ -7,7 +7,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from types import ModuleType
@@ -16,9 +16,10 @@ from typing import Any, Literal
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
+from sincpro_framework.common.failures import Retry, problem_of
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
@@ -37,6 +38,7 @@ from sincpro_framework.exceptions import (
     ProgrammingError,
     ServiceUnavailableError,
 )
+from sincpro_framework.http_client import HttpClient
 from sincpro_framework.service_client import OperationFailed
 from sincpro_framework.service_client.__main__ import main
 from sincpro_framework.service_client.generation import client_source
@@ -92,6 +94,7 @@ class QueryFindInvoices(ReadOnly):
 
 class ResponseFound(DataTransferObject):
     received: dict[str, Any]
+    truncated: bool = False
 
 
 class CommandVoidInvoice(DataTransferObject):
@@ -241,6 +244,14 @@ def test_what_the_caller_left_out_is_not_sent(service, generated):
     assert b"currency" not in sent[0]
 
 
+def test_a_default_is_said_and_what_tells_a_union_apart_never_left_out(generated):
+    """An answer always carries `truncated`, so its schema requires it: the class still says the
+    default. `kind` is a constant the caller writes: only what was set travels."""
+    assert generated.ResponseFound(received={}).truncated is False
+    with pytest.raises(ValidationError, match="kind"):
+        generated.ByCard(number="4111")
+
+
 def test_a_read_carries_its_fields_in_the_url(billing, generated):
     found = billing.find_invoices(
         generated.QueryFindInvoices(customer="Ana & Luís?", tags=["a,b", "ñ"], paid=True)
@@ -313,6 +324,37 @@ def test_a_call_that_did_not_run_is_told_from_one_that_may_have(generated, raise
         generated.BillingClient("http://billing", http=http).void_invoice(
             generated.CommandVoidInvoice(number="F-1")
         )
+
+
+def test_over_an_http_client_a_read_is_sent_again_and_a_write_is_not(generated):
+    """`HttpClient(raises_for_status=False)` as its `http`: the retries are the client's, and what
+    the service said of a failure is still read."""
+    received: list[str] = []
+
+    def busy(request: httpx.Request) -> httpx.Response:
+        received.append(request.method)
+        problem = problem_of(ServiceUnavailableError("the month is being closed"))
+        return httpx.Response(503, json=problem.model_dump(mode="json"))
+
+    client = generated.BillingClient(
+        "http://billing",
+        http=HttpClient(
+            "billing",
+            retry=Retry(attempts=2, max_wait=timedelta(milliseconds=1)),
+            raises_for_status=False,
+            transport=httpx.MockTransport(busy),
+        ),
+    )
+
+    with pytest.raises(OperationFailed) as read:
+        client.find_invoices(generated.QueryFindInvoices(customer="Ana"))
+    assert read.value.problem.reason == "UNAVAILABLE"  # read from it, not from its status
+    assert received == ["GET", "GET"]
+
+    received.clear()
+    with pytest.raises(OperationFailed):
+        client.issue_invoice(an_invoice(generated))
+    assert received == ["POST"]
 
 
 def test_a_call_carries_the_flow_it_is_made_in_and_its_own_headers_win(billing, generated):

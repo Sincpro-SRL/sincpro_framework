@@ -139,23 +139,29 @@ def answer_for(error: Exception) -> Answer:
     1. A `ValidationError` is invalid params, with the validation errors.
     2. Any other failure is its `Problem` (`common.failures.problem_of`): its kind picks the
        code — a kind with no code here is internal — and `data` carries what the problem says:
-       the next step, the guidance, how long to wait, what the caller reads (`message`) and what
-       the error disclosed (an auth refusal's `step_up` or `requirement`).
-    Final: an internal failure's reason is `INTERNAL_ERROR`, and nothing of it is told.
+       the next step, the guidance, how long to wait, the trace it failed in, what the caller
+       reads (`message`) and what the error disclosed (an auth refusal's `step_up` or
+       `requirement`).
+    Final: an internal failure's reason is `INTERNAL_ERROR`, and nothing of it is told but the
+    trace to look it up by.
     """
+    problem = failures.problem_of(error)
     if isinstance(error, ValidationError):
         code = BY_KIND[exceptions.FailureKind.INVALID.value]
+        traced = {"trace_id": problem.trace_id} if problem.trace_id else {}
         data = error_data(
             "invalid",
             "VALIDATION_ERROR",
             False,
             errors=failures.json_safe_validation_errors(error),
+            **traced,
         )
         return code.code, code.message, data
-    problem = failures.problem_of(error)
     code = BY_KIND.get(problem.kind.value, BY_KIND[exceptions.FailureKind.INTERNAL.value])
     told = problem.model_dump(
-        mode="json", include={"next_step", "guidance", "retry_after"}, exclude_none=True
+        mode="json",
+        include={"next_step", "guidance", "retry_after", "trace_id"},
+        exclude_none=True,
     )
     if code.code == INTERNAL_ERROR:
         return (
@@ -209,5 +215,6 @@ ERROR_DATA_SCHEMA: Mapping[str, Any] = {
         "next_step": {"type": "string", "enum": [one.value for one in failures.NextStep]},
         "guidance": {"type": "string"},
         "retry_after": {"type": "number", "description": "Seconds to wait first."},
+        "trace_id": {"type": "string", "description": "The trace the failure belongs to."},
     },
 }
