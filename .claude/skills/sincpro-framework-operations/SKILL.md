@@ -58,7 +58,7 @@ deep docs it names live in the framework repository, not in the package.
 | `MigrationEngine` | What a store implements: `position`, `record`, `apply`, `revert`, `scaffold`, `transactional`; optional `drift`, `checksums`/`record_checksums`, `warnings` | port (abstract) | `from sincpro_framework.data_layer.migrations import MigrationEngine` |
 | `AlembicEngine` | SQL stores: autogenerates from the context's `MetaData`, one version table per chain | adapter | `from sincpro_framework.data_layer.orm import AlembicEngine` (extra `[migrations]`) |
 | `InMemoryEngine` | A store in memory — tests and learning | adapter | `from sincpro_framework.data_layer.migrations import InMemoryEngine` |
-| `ChainState` / `ChainStatus` / `MigrationStatus` / `Position` | `UP_TO_DATE`/`BEHIND`/`AHEAD`/`DIRTY`; per-chain status; whole status; `head` + `dirty` | DTO | `from sincpro_framework.data_layer.migrations import ...` |
+| `ChainState` / `ChainStatus` / `MigrationStatus` / `Position` | `UP_TO_DATE`/`BEHIND`/`AHEAD`/`DIRTY`; per-chain status; whole status; `head` + `dirty` | DTO | `from sincpro_framework.data_layer.migrations import ChainState, ChainStatus, MigrationStatus, Position` |
 
 Look-alikes: the framework's `Cron` (abstract) vs the context's own `Cron(_Cron,
 CronDependencyContextType)` base — import the first as `_Cron`. `CronDependencyContextType` is a

@@ -30,7 +30,7 @@ names live in the framework repository, not in the package.
 | `uses` / `requires` | What a module reads from the core / the contract it was written against; checked when it is mapped | parameters | `map_aggregates(…, uses={Move: ("total",)}, requires={Move: "2.1"})` |
 | `strict` / `delegated` | A core that answers only itself / whose answers nest each extension under its key | parameters | `map_aggregates(…, strict=[Move])`, `delegated=[Move]` |
 | `overlay` | How a module shows a field of the core: `label`, `help`, `readonly`, `required` | parameter | `map_aggregates(…, overlay={Move: {"total": {"readonly": True}}})` |
-| `TableRelation.foreign_key(…, many=False)` | A relation an extension installs on a class it does not own, saying its own cardinality | function | `from sincpro_framework.data_layer.orm import Relation` |
+| `TableRelation.foreign_key(…, many=False)` | A relation an extension installs on a class it does not own, saying its own cardinality | function | `from sincpro_framework.data_layer.orm import TableRelation` |
 | `properties_column` / `slot_field` | The JSON slot a core reserves, and a key of it as a field | functions | `from sincpro_framework.data_layer.orm import template_table` |
 | `Repository.extend` / `reclassify` | Give a stored record the rows of an extension / write the stored type of every row | methods | on the `Repository` (capability `Extends`) |
 | `ExtensionContract` | What a module runs in its CI against the core it will be installed on | test base class | `from sincpro_framework.runtime.testing.contracts.extension import ExtensionContract` |

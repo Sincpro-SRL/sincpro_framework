@@ -45,7 +45,7 @@ The wires of this package are the transports above. A program that stays up and 
 | **manifest** | The surface as frozen, JSON-safe rows, for a snapshot test | `gateway.manifest()` → `ManifestEntry` | — |
 | **port** (`Wire`) | The interface a project implements for a transport of its own | abstract class | `sincpro_framework.entrypoints` |
 | `bus_call(bus)` | FastAPI dependency: run a DTO on the bus from a hand-written route, the generated routes' way | function | `sincpro_framework.entrypoints.adapters.fastapi` |
-| `failure_kind` | The class attribute that classifies an error for every wire | attribute + `FailureKind` enum | `sincpro_framework` |
+| `failure_kind` | The class attribute that classifies an error for every wire | attribute + `FailureKind` enum | `from sincpro_framework.exceptions import FailureKind` |
 
 "Exposure" is both the package of the decorators (`entrypoints.exposure`) and the mode enum
 (`Exposure`). When this skill says *mode*, it means the enum.
@@ -326,7 +326,7 @@ from sincpro_framework.entrypoints.entrypoint.decorators import grpc, mcp, queue
 
 @billing.feature(CommandIssueInvoice)
 @auth.requires(BillingPermission.ISSUE)
-@idempotency.once(expires_after=timedelta(hours=24))
+@billing.idempotency(expires_after=timedelta(hours=24))
 @rest.post("/invoices", status=201, location="/invoices/{number}")
 @rpc()
 @grpc()
