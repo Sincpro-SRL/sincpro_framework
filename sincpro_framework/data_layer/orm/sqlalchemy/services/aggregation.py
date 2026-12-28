@@ -17,6 +17,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.field_paths import (
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import Readable
 from sincpro_framework.ddd.criteria import (
     Aggregation,
     Bucket,
@@ -199,7 +200,6 @@ def group_order(
 
 
 def level_statement(
-    session: Session,
     joins: Joins,
     columns: Sequence[GroupingColumn],
     selected: list[Any],
@@ -220,9 +220,9 @@ def level_statement(
                 LEFT OUTER JOIN customer … GROUP BY customer_id, customer.name …
 
     Context: `joins` adds what the levels' paths need to a statement over the model, limited
-    to what the data filters of `session` let it read. The deepest level's display, when it
-    names another record, is read last in the row; every level's display is grouped by, so the
-    order may place groups by it.
+    to what the caller may read. The deepest level's display, when it names another record, is
+    read last in the row; every level's display is grouped by, so the order may place groups by
+    it.
     """
     shown = columns[-1].display
     displays = [column.display for column in columns if column.display is not None]
@@ -230,8 +230,7 @@ def level_statement(
     statement = joins.joined(
         select(*keys, *selected, *([shown] if shown is not None else [])).select_from(
             joins.model
-        ),
-        session,
+        )
     )
     if clause is not None:
         statement = statement.where(clause)
@@ -257,11 +256,11 @@ def measured(model: type, meta: Meta, grouping: Grouping, dialect: str) -> dict[
 
 
 def first_level_columns(
-    model: type, grouping: Grouping, dialect: str
+    model: type, grouping: Grouping, dialect: str, readable: Readable
 ) -> tuple[Joins, GroupingColumn, dict[str, Any]]:
     """The first level's grouping column, read on the call's clock, the joins it needs, and what
     its groups measure."""
-    joins = Joins(model)
+    joins = Joins(model, readable)
     column = GroupingColumn.of(
         joins, grouping.group_by[0], dialect, ambient_resolution().timezone
     )
@@ -270,7 +269,12 @@ def first_level_columns(
 
 
 def groups_counted(
-    session: Session, model: type, grouping: Grouping, clause: Any, dialect: str
+    session: Session,
+    model: type,
+    grouping: Grouping,
+    clause: Any,
+    dialect: str,
+    readable: Readable,
 ) -> int:
     """How many groups the first level makes, in one statement and none of them built.
 
@@ -279,20 +283,25 @@ def groups_counted(
     Context: a level that fills also counts the values with no rows, which no `GROUP BY`
     answers; `Analyzes.count_groups` builds those instead of calling this.
     """
-    joins, column, measures = first_level_columns(model, grouping, dialect)
-    groups = level_statement(session, joins, [column], [], clause, grouping, measures)
+    joins, column, measures = first_level_columns(model, grouping, dialect, readable)
+    groups = level_statement(joins, [column], [], clause, grouping, measures)
     return session.execute(
         select(func.count()).select_from(groups.order_by(None).subquery())
     ).scalar_one()
 
 
 def first_level_page(
-    session: Session, model: type, grouping: Grouping, clause: Any, dialect: str
+    session: Session,
+    model: type,
+    grouping: Grouping,
+    clause: Any,
+    dialect: str,
+    readable: Readable,
 ) -> list[Any]:
     """The values of the first level's groups on the page the grouping asked for — what the
     rows read beside a page of groups are narrowed to (`one_of`)."""
-    joins, column, measures = first_level_columns(model, grouping, dialect)
-    statement = level_statement(session, joins, [column], [], clause, grouping, measures)
+    joins, column, measures = first_level_columns(model, grouping, dialect, readable)
+    statement = level_statement(joins, [column], [], clause, grouping, measures)
     page = grouping.pagination
     if page is not None:
         statement = statement.limit(page.limit).offset(page.skipped())
@@ -337,16 +346,17 @@ def ids_per_group(
         column.label(f"{sql_translator.GROUP_KEY}{index}")
         for index, column in enumerate(columns)
     ]
-    sort_columns = [sql_translator.column_attribute(model, sort.field) for sort in sorts]
+    # By its field's name: a value read through a subquery or a function has none of its own.
+    sort_columns = [
+        sql_translator.column_attribute(model, sort.field).label(sort.field) for sort in sorts
+    ]
     position = (
         func.row_number()
         .over(partition_by=columns, order_by=order)
         .label(sql_translator.POSITION)
     )
     total = func.count().over(partition_by=columns).label(sql_translator.TOTAL)
-    inner = joins.joined(
-        select(*sort_columns, *keys, position, total).select_from(model), session
-    )
+    inner = joins.joined(select(*sort_columns, *keys, position, total).select_from(model))
     if clause is not None:
         inner = inner.where(clause)
     sub = inner.subquery()
@@ -463,7 +473,7 @@ def _rows_of_levels(
     within_page = clause
     for how_deep, column in enumerate(columns, start=1):
         statement = level_statement(
-            session, joins, columns[:how_deep], answered, within_page, grouping, measures
+            joins, columns[:how_deep], answered, within_page, grouping, measures
         )
         page = grouping.pagination if how_deep == 1 else None
         if page is not None:
@@ -546,6 +556,7 @@ def bucketed(
     grouping: Grouping,
     clause: Any,
     dialect: str,
+    readable: Readable,
 ) -> list[Bucket]:
     """Every level the grouping names, one statement per level and never one per bucket.
 
@@ -568,7 +579,7 @@ def bucketed(
     meta = ModelIntrospection.describe(model)
     grouping.check_levels(criteria.pagination)
     timezone = ambient_resolution().timezone
-    joins = Joins(model)
+    joins = Joins(model, readable)
     columns = [
         GroupingColumn.of(joins, level, dialect, timezone) for level in grouping.group_by
     ]
@@ -607,9 +618,7 @@ def pivot_cells(
     `joins` adds what the axes' paths need to the statement over the model.
     """
     keys = [*row_columns, *column_columns]
-    statement = joins.joined(
-        select(*keys, func.count(), *folded).select_from(joins.model), session
-    )
+    statement = joins.joined(select(*keys, func.count(), *folded).select_from(joins.model))
     if clause is not None:
         statement = statement.where(clause)
     if keys:

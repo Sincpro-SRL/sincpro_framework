@@ -32,6 +32,7 @@ from sincpro_framework.ddd import (
     Through,
 )
 from sincpro_framework.ddd.entity import ArchivableMixin, Entity
+from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
 
 from .engines import ENGINES, fresh
 
@@ -248,6 +249,69 @@ def test_a_crossing_composes_with_the_record_s_own_conditions_and_with_not(shop_
 
     assert numbers(store, names, both) == ["O-1"]
     assert numbers(store, names, Not(negate=urgent)) == ["O-3"]
+
+
+class Hides(DataFilter):
+    """What the caller may not read: the records of `aggregate` whose `field` is `value`."""
+
+    name = "hides"
+
+    def __init__(self, aggregate: type, field: str, value: str) -> None:
+        self.aggregate = aggregate
+        self.hidden = Condition(field=field, operator=Operator.NE, value=value)
+
+    def criteria(self, aggregate: type) -> Criteria | None:
+        return Criteria(selection=self.hidden) if aggregate is self.aggregate else None
+
+
+@pytest.mark.parametrize(
+    "hides, asked, seen",
+    [
+        (
+            Hides(ShopCustomer, "name", "Bo"),
+            Through(through="customer", selection=Condition(field="name", value="Bo")),
+            ["O-2"],
+        ),
+        (
+            Hides(ShopLine, "product", "chair"),
+            Through(through="lines", selection=Condition(field="product", value="chair")),
+            ["O-1", "O-2"],
+        ),
+        (
+            Hides(ShopTag, "label", "gift"),
+            Through(through="tags", selection=Condition(field="label", value="gift")),
+            ["O-2"],
+        ),
+    ],
+    ids=["to-one", "to-many", "many-to-many"],
+)
+def test_a_filter_never_tells_what_its_caller_may_not_read(shop_store, hides, asked, seen):
+    """O-2 is of Bo, whom the caller may not read: reading the order brings no customer, and
+    asking which orders are of Bo answers none — and which are not, every one."""
+    store, names = shop_store
+
+    assert numbers(store, names, asked) == seen
+    with DataFilters.applied(hides):
+        assert numbers(store, names, asked) == []
+        assert numbers(store, names, Not(negate=asked)) == ["O-1", "O-2", "O-3"]
+
+
+def test_the_rule_of_a_data_filter_looks_at_every_record_it_names(shop_store):
+    """A rule of the project is read as it was written: only the orders of Sucre, whose customer
+    this caller may not read. The rule says which orders; the caller's own question about the
+    customer is another thing."""
+    store, names = shop_store
+    of_sucre = Through(through="customer", selection=Condition(field="city", value="Sucre"))
+
+    class OrdersOfSucre(DataFilter):
+        name = "orders_of_sucre"
+
+        def criteria(self, aggregate: type) -> Criteria | None:
+            return Criteria(selection=of_sucre) if aggregate is ShopOrder else None
+
+    with DataFilters.applied(OrdersOfSucre(), Hides(ShopCustomer, "name", "Bo")):
+        assert numbers(store, names, Condition(field="total", value="50")) == ["O-2"]
+        assert numbers(store, names, of_sucre) == []
 
 
 def test_a_crossing_read_from_json_answers_the_same(shop_store):

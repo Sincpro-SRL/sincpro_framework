@@ -60,16 +60,16 @@ def clause_for(
     return sql_translator.where_clause(model, accepted)
 
 
-def read_clause(session: Session, model: type) -> Any:
-    """What the data filters `session` follows let a read of `model` see, as a clause over its
-    table — `None` when none of them filters it.
+def read_clause(filters: DataFilters, model: type) -> Any:
+    """What `filters` let a read of `model` see, as a clause over its table — `None` when none of
+    them filters it.
 
-    For a table a statement joins as a plain alias, which `with_loader_criteria` does not reach:
-    the statement puts the clause on the alias itself, re-pointed at it. The ORM's own aliases
-    are not used for that, because SQLAlchemy adds a fixed criteria to the `ON` of an alias joined
-    by an explicit condition without re-pointing it at the alias.
+    For a table a statement reads and `with_loader_criteria` does not reach: one inside the
+    `EXISTS` of a filter that crosses a relation, or joined as a plain alias, where the statement
+    puts the clause itself, re-pointed at the alias. The ORM's own aliases are not used for that,
+    because SQLAlchemy adds a fixed criteria to the `ON` of an alias joined by an explicit
+    condition without re-pointing it at the alias.
     """
-    filters = filters_of(session)
     active = filters.active()
     return clause_for(filters, model, active) if active else None
 

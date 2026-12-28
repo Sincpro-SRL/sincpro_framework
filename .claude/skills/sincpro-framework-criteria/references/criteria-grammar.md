@@ -130,6 +130,12 @@ relation holds answers the inner selection (`Through(through="lines", selection=
 Composes inside `all`/`any`/`negate` and another `through`. The inner fields are the related
 record's, checked against its model; a loss comes back with its path (`lines.colour`). SQL: a
 correlated `EXISTS` (foreign key, to-one, or through a many-to-many's table), the relation's scope
-applied inside and, for a to-many, the archived left out (a to-one reaches its archived record). Only a relation the store keeps is crossed (`navigable` in
+applied inside and, for a to-many, the archived left out (a to-one reaches its archived record).
+A relation of a class with itself — the children of a category, the manager of an employee — is
+crossed like any other. Only a relation the store keeps is crossed (`navigable` in
 `Meta`); a resolver/bus relation is dropped as `not_navigable`. A relation in the `specification`
 never filters parents — `limit: 0` there brings no records of it and every parent.
+
+A filter a caller writes looks only at related records the caller may read: with a data filter that
+hides a customer, no order is found by that customer's name. The condition of a data filter itself
+looks at every record it names, so a rule may read what its caller may not.

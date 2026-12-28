@@ -304,6 +304,28 @@ def test_a_record_the_caller_may_not_read_names_no_group(store):
         assert all(opened(store, one) == one.count for one in by_country)
 
 
+def test_the_order_of_a_customer_the_caller_may_not_read_is_in_the_empty_group(store):
+    """Beto may not be read, so nothing tells the country of his order: it is in the empty group,
+    with the order of nobody and the one of a customer with no country — and opening that group
+    brings the three, as opening Chile's would have told whose the order is."""
+
+    class NoBeto(DataFilter):
+        name = "no_beto"
+
+        def criteria(self, aggregate):
+            if aggregate is Customer:
+                return Criteria(
+                    selection=Condition(field="name", operator=Operator.NE, value="beto")
+                )
+            return None
+
+    with DataFilters.applied(NoBeto()):
+        by_country = grouped(store, "customer.country")
+
+        assert [(one.display, one.count) for one in by_country] == [("Bolivia", 3), (None, 3)]
+        assert [opened(store, one) for one in by_country] == [3, 3]
+
+
 # ── what a path refuses ─────────────────────────────────────────────────────────────────────
 
 

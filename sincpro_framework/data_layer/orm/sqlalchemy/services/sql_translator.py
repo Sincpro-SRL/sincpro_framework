@@ -36,9 +36,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.compiler import compiles
-from sqlalchemy.orm import QueryableAttribute
+from sqlalchemy.orm import QueryableAttribute, aliased
 from sqlalchemy.sql.elements import UnaryExpression
 from sqlalchemy.sql.functions import FunctionElement
+from sqlalchemy.sql.util import ClauseAdapter
 from sqlalchemy.types import NullType
 
 from sincpro_framework.context import ContextKey, use_context
@@ -486,10 +487,30 @@ def column_attribute(entity: type, field: str) -> Any:
     if stored is not None:
         return stored
     mapper = sqlalchemy.inspect(entity)
-    column = mapper.local_table.c.get(field)
-    if column is None:
-        return attribute
-    return getattr(entity, mapper.get_property_by_column(column).key)
+    for table in mapper.tables:
+        if field in table.c:
+            return getattr(entity, mapper.get_property_by_column(table.c[field]).key)
+    return attribute
+
+
+Readable = Callable[[type], ColumnElement[bool] | None]
+"""What the caller may read of a class, as a clause over its table: `None` when it is all of it."""
+
+
+def rows_of(entity: type) -> ColumnElement[bool] | None:
+    """What tells the rows of a class from the others of its table, for a statement that reads the
+    table and not the class: `None` when every row it reads is one.
+
+        rows_of(MoveZone)       ->  move._extension_type IN ('billing.MoveZone')     in Move's table
+        rows_of(MoveDelivery)   ->  None    in one of its own, joined: a move with no row is left out
+        rows_of(Move)           ->  None
+    """
+    mapper = sqlalchemy.inspect(entity)
+    if not mapper.single or mapper.polymorphic_on is None:
+        return None
+    return mapper.polymorphic_on.in_(
+        [one.polymorphic_identity for one in mapper.self_and_descendants]
+    )
 
 
 def relation_reading(
@@ -520,7 +541,9 @@ def relation_reading(
     return Node.combined(inner, archived_mask(relation.related, reading))
 
 
-def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
+def _crossing(
+    entity: type, node: Through, readable: Readable | None = None
+) -> ColumnElement[bool]:
     """A filter that crosses a relation as a correlated `EXISTS`: some record the relation holds,
     read as the relation reads it, answers the selection.
 
@@ -529,13 +552,19 @@ def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
         Book.topics (many-to-many)     EXISTS (SELECT 1 FROM book_topic JOIN topic ON …
                                                WHERE book_topic.book_id = book.id AND …)
         Book.writer (a to-one)         EXISTS (SELECT 1 FROM writer WHERE writer.id = book.writer_id …)
+        Category.parent (to itself)    EXISTS (SELECT 1 FROM category AS category_1
+                                               WHERE category_1.id = category.parent_id AND …)
 
     1. The relation as the data mapper declared or inferred it; one the database does not keep
        — a resolver, a bus — has been dropped by the model already, and is refused here.
     2. Inside, what the relation reads too (`relation_reading`): its own scope and, for a
        to-many of archivable records, the archived left out — so a filter never looks at a
        record the reading would not bring; a to-one reaches its record archived or not.
-    3. A to-many or a to-one meets by the two fields the relation declares (`key_pair`); a
+       With it, only the rows that are the related class's (`rows_of`) and only what the caller
+       may read of it (`readable`).
+    3. It is read from every table of its class, and under another name when one of them is the
+       entity's too: a class related to itself, or to one it extends.
+    4. A to-many or a to-one meets by the two fields the relation declares (`key_pair`); a
        many-to-many through its table in between. An `EXISTS` either way, so no parent row is
        repeated.
     Final: the `EXISTS`, correlated to the statement over `entity`.
@@ -554,33 +583,37 @@ def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
     if relation.many is not None:
         many = relation.many
     many = many or relation.kind is RelationKind.MANY_TO_MANY
-    inner = relation_reading(relation, many, node.selection)
-    identity = sqlalchemy.inspect(entity).primary_key[0].key
-    related_mapper: Any = sqlalchemy.inspect(related)
-    related_identity = related_mapper.primary_key[0].key
-    held = where_clause(related, inner)
-    if relation.kind is RelationKind.MANY_TO_MANY:
-        table = getattr(relation, "through")
-        related_key = getattr(relation, "related_key")
-        statement = (
-            select(1)
-            .select_from(
-                table.join(
-                    related_mapper.local_table,
-                    table.c[related_key] == column_attribute(related, related_identity),
-                )
-            )
-            .where(table.c[relation.identified_by] == column_attribute(entity, identity))
-        )
-    else:
+    holder: Any = sqlalchemy.inspect(entity)
+    reached: Any = sqlalchemy.inspect(related)
+    identity = holder.primary_key[0].key
+    here, there = identity, reached.primary_key[0].key
+    if relation.kind is RelationKind.FOREIGN_KEY:
         here, there = key_pair(identity, relation, many)
-        statement = select(1).where(
-            column_attribute(related, there) == column_attribute(entity, here)
-        )
-    return sqlalchemy.exists(statement.where(held) if held is not None else statement)
+    selected = [
+        where_clause(related, relation_reading(relation, many, node.selection), readable),
+        rows_of(related),
+        readable(related) if readable is not None else None,
+    ]
+    rows = reached.persist_selectable
+    met_by = column_attribute(related, there).expression
+    held = and_(true(), *(one for one in selected if one is not None))
+    if not set(holder.tables).isdisjoint(reached.tables):
+        rows = sqlalchemy.inspect(aliased(related)).selectable
+        other_name = ClauseAdapter(rows)
+        met_by, held = other_name.traverse(met_by), other_name.traverse(held)
+    if relation.kind is RelationKind.MANY_TO_MANY:
+        pairs = getattr(relation, "through")
+        related_key = pairs.c[getattr(relation, "related_key")]
+        rows = pairs.join(rows, related_key == met_by)
+        met_by = pairs.c[relation.identified_by]
+    return sqlalchemy.exists(
+        select(1).select_from(rows).where(met_by == column_attribute(entity, here), held)
+    )
 
 
-def where_clause(entity: type, expression: Expression | None) -> ColumnElement[bool] | None:
+def where_clause(
+    entity: type, expression: Expression | None, readable: Readable | None = None
+) -> ColumnElement[bool] | None:
     """A validated expression as a `WHERE` clause, crossing relations with `EXISTS`.
 
         in      All([Condition(row_count, GT, 1000), Condition(name, LIKE, "labs")])
@@ -589,15 +622,22 @@ def where_clause(entity: type, expression: Expression | None) -> ColumnElement[b
         in      Through("runs", Condition(state, EQ, "failed"))
         out     EXISTS (SELECT 1 FROM run WHERE run.dataset_id = dataset.id AND run.state = …)
 
+        in      the same, with `readable` answering run.tenant_id = 'acme'
+        out     EXISTS (SELECT 1 FROM run WHERE … AND run.state = … AND run.tenant_id = 'acme')
+
         in      None
         out     None                            no filter asked, no clause built
 
     Every leaf has already been checked against the model, so nothing here refuses.
+
+    `readable` is what the caller may read of each class crossed to, so nobody learns from a
+    filter what a reading would not tell. Without it a crossing looks at every record: how a rule
+    of the project — a data filter that crosses a relation — is read.
     """
     return clause_over(
         lambda field: column_attribute(entity, field),
         expression,
-        lambda node: _crossing(entity, node),
+        lambda node: _crossing(entity, node, readable),
     )
 
 

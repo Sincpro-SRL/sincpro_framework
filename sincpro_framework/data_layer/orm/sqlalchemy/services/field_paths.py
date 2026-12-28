@@ -29,17 +29,14 @@ from typing import Any, cast
 
 import sqlalchemy
 from sqlalchemy import ColumnElement, FromClause, Select, and_
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql.util import ClauseAdapter
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry import (
     mapping_registry,
 )
-from sincpro_framework.data_layer.orm.sqlalchemy.services import (
-    data_filtering,
-    sql_translator,
-)
+from sincpro_framework.data_layer.orm.sqlalchemy.services import sql_translator
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
 )
@@ -190,21 +187,22 @@ class Joins:
     """The LEFT JOINs a statement over `model` needs to read the paths of its levels, one per
     crossing, shared by the paths that start the same way.
 
-        joins = Joins(Order)
+        joins = Joins(Order, readable)
         joins.column(FieldPath.of(Order, "customer.country"))   ->  order__customer.country_id
         joins.column(FieldPath.of(Order, "customer.name"))      ->  order__customer.name
-        joins.joined(select(…).select_from(Order), session)
+        joins.joined(select(…).select_from(Order))
             ->  … FROM order LEFT OUTER JOIN customer AS order__customer ON …     one join
 
     A record crossed to is joined as a plain alias of its table, not as an entity of the ORM:
-    what the execution's data filters let the caller read of it goes on its `ON` from `joined`,
-    re-pointed at the alias (`data_filtering.read_clause`). A record the caller may not read is
-    then not joined — the row stays, in the empty group, and its group names no record.
+    what the caller may read of it (`readable`; every row without it) goes on its `ON`,
+    re-pointed at the alias. A record the caller may not read is then not joined — the row stays,
+    in the empty group, and its group names no record.
     """
 
-    def __init__(self, model: type) -> None:
+    def __init__(self, model: type, readable: sql_translator.Readable | None = None) -> None:
         """No join yet: a statement reads the model's table alone until a path crosses something."""
         self.model = model
+        self._readable = readable
         self._adapters: dict[tuple[str, ...], ClauseAdapter] = {}
         self._joined: list[tuple[FromClause, type, ColumnElement[bool]]] = []
 
@@ -218,16 +216,13 @@ class Joins:
             return column
         return cast(ColumnElement[Any], held.traverse(column.expression))
 
-    def joined(self, statement: Select[Any], session: Session) -> Select[Any]:
+    def joined(self, statement: Select[Any]) -> Select[Any]:
         """`statement`, over the model, with every join the paths read so far need, in the order
-        they were reached, each one limited to what the data filters of `session` let it read.
-        """
+        they were reached, each one limited to what the caller may read."""
         for alias, related, on in self._joined:
-            readable = data_filtering.read_clause(session, related)
+            readable = self._readable(related) if self._readable is not None else None
             if readable is not None:
-                on = and_(
-                    on, cast(ColumnElement[bool], ClauseAdapter(alias).traverse(readable))
-                )
+                on = and_(on, ClauseAdapter(alias).traverse(readable))
             statement = statement.outerjoin(alias, on)
         return statement
 
@@ -240,8 +235,9 @@ class Joins:
         1. For each crossing, its prefix of names is the alias's identity and its name: one
            already joined is reused.
         2. A new one is a LEFT JOIN of an alias of the related table on `owner.here =
-           related.there` and on what the relation reads — except when it is joined only to name
-           a group (`displayed`): a key names its record whatever the relation would read of it.
+           related.there`, on its being a row of the related class, and on what the relation reads
+           — except when it is joined only to name a group (`displayed`): a key names its record
+           whatever the relation would read of it.
         Final: the adapter of the alias reached.
         """
         held: ClauseAdapter | None = None
@@ -263,13 +259,14 @@ class Joins:
                 on = self._column_of(adapter, crossing.related, crossing.there) == (
                     self._column_of(held, crossing.owner, crossing.here)
                 )
-                read = (
-                    None
-                    if named_only
-                    else sql_translator.where_clause(crossing.related, crossing.reading)
-                )
-                if read is not None:
-                    on = and_(on, adapter.traverse(read))
+                reading = [sql_translator.rows_of(crossing.related)]
+                if not named_only:
+                    reading.append(
+                        sql_translator.where_clause(crossing.related, crossing.reading)
+                    )
+                for read in reading:
+                    if read is not None:
+                        on = and_(on, adapter.traverse(read))
                 self._joined.append((alias, crossing.related, on))
                 self._adapters[key] = adapter
             held = self._adapters[key]

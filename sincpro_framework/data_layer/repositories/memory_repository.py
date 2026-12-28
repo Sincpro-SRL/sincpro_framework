@@ -7,7 +7,7 @@ memory.
 What it is for is testing a Feature without a database and without a fake: the filter is
 answered by `Evaluation.matches`, the same evaluator the SQL translator is checked against, so
 a double that passes here agrees with the engine by construction. What it is not for is
-production; it holds everything it was given and offers no transaction.
+production: it holds everything it was given, and loses it with its process.
 
 Four things it deliberately does the way the adapter does, because a Feature can see them: the
 version is raised on every save, `updated_at` is stamped, who wrote it is stamped when an `actor`
@@ -34,8 +34,9 @@ back, a change never saved is put back, `for_update` holds a row until the block
 `after_commit` waits for it — so a Feature that writes in a unit of work is tested here as it runs
 there. Outside `context()` every call stands on its own, as it does on the engine.
 
-Two things it does not have: relations and date grains, which is where a database starts — and
-`remove` here deletes, the way it does there; `archive` is the other one.
+Two things it does not have, which is where a database starts. A date is cut to no grain. And a
+relation is the attribute the record holds: a filter crosses it, but nothing resolves it by its key,
+and a data filter that hides the record it points at does not empty it.
 """
 
 import dataclasses
@@ -551,41 +552,6 @@ class MemoryRepository(
             for record in held.values()
         ]
 
-    def _crossing_live(
-        self, aggregate: type, expression: Expression | None
-    ) -> Expression | None:
-        """The filter with every crossing of a relation reading as the relation reads: the
-        archived records a to-many holds left out, unless the selection named `archived_at` — so
-        a filter never looks at a record a reading would not bring, as SQL's `EXISTS` does. A
-        to-one points at one record by its identity: an archived one is reached.
-
-            Through("lines", product = "desk")   ->  Through("lines", product = "desk" and
-                                                      archived_at is null)    lines archivable
-            Through("customer", name = "ana")    ->  unchanged, archived or not
-        """
-        if expression is None:
-            return None
-        annotations = model_of(aggregate).annotations
-
-        def live(node: Through) -> Through:
-            """One crossing, and the crossings inside it, reading as the relation reads."""
-            related, many = related_class(annotations.get(node.through, None))
-            if related is None:
-                return node
-            inner = self._crossing_live(related, node.selection)
-            if many:
-                reading = Criteria.model_construct(selection=inner)
-                inner = Node.combined(inner, archived_mask(related, reading))
-            return node.model_copy(update={"selection": inner})
-
-        return expression.mapped(lambda one: one, live)
-
-    def fingerprint(self, target: type, criteria: Criteria | None = None) -> str:
-        """Context: the data filters, with this request's values, are part of the key — so two
-        tenants never share one, as on the engine."""
-        model, _ = model_and_collection(target)
-        return fingerprint_of(model, criteria or Criteria(), self.filters.criteria_for(model))
-
     def _filtered_by(self, aggregate: type, writing: bool = False) -> Expression | None:
         """What the data filters add to a reading of `aggregate` — or, `writing`, to a write by
         criteria, which a filter may keep narrower —, accepted by it: a filter naming a field it
@@ -605,6 +571,48 @@ class MemoryRepository(
                 "reading it wide is not an option"
             )
         return accepted
+
+    def _crossing_live(
+        self, aggregate: type, expression: Expression | None, readable: bool
+    ) -> Expression | None:
+        """The filter with every crossing of a relation reading as the relation reads: the
+        archived records a to-many holds left out, unless the selection named `archived_at` — so
+        a filter never looks at a record a reading would not bring, as SQL's `EXISTS` does. A
+        to-one points at one record by its identity: an archived one is reached.
+
+            Through("lines", product = "desk")   ->  Through("lines", product = "desk" and
+                                                      archived_at is null)    lines archivable
+            Through("customer", name = "ana")    ->  unchanged, archived or not
+            the same, `readable`, customers      ->  Through("customer", name = "ana" and
+            filtered by tenant                                            tenant_id = "acme")
+
+        `readable`: only the records the data filters let the caller read — what the caller
+        asks —; without it every record, how the rule of a data filter is read.
+        """
+        if expression is None:
+            return None
+        annotations = model_of(aggregate).annotations
+
+        def live(node: Through) -> Through:
+            """One crossing, and the crossings inside it, reading as the relation reads."""
+            related, many = related_class(annotations.get(node.through, None))
+            if related is None:
+                return node
+            inner = self._crossing_live(related, node.selection, readable)
+            if many:
+                reading = Criteria.model_construct(selection=inner)
+                inner = Node.combined(inner, archived_mask(related, reading))
+            if readable:
+                inner = Node.combined(self._filtered_by(related), inner)
+            return node.model_copy(update={"selection": inner})
+
+        return expression.mapped(lambda one: one, live)
+
+    def fingerprint(self, target: type, criteria: Criteria | None = None) -> str:
+        """Context: the data filters, with this request's values, are part of the key — so two
+        tenants never share one, as on the engine."""
+        model, _ = model_and_collection(target)
+        return fingerprint_of(model, criteria or Criteria(), self.filters.criteria_for(model))
 
     def _matching(
         self,
@@ -627,10 +635,12 @@ class MemoryRepository(
             aggregate,
             [leaf.field for leaf in where.conditions()] if where is not None else [],
         )
-        expression, dropped = self._filterable(aggregate).accept(criteria.expression)
-        expression = Node.combined(self._filtered_by(aggregate, writing), expression)
-        expression = Node.combined(expression, archived_mask(aggregate, criteria))
-        expression = self._crossing_live(aggregate, expression)
+        asked, dropped = self._filterable(aggregate).accept(criteria.expression)
+        asked = Node.combined(asked, archived_mask(aggregate, criteria))
+        expression = Node.combined(
+            self._crossing_live(aggregate, self._filtered_by(aggregate, writing), False),
+            self._crossing_live(aggregate, asked, True),
+        )
         _, unanswerable = meta.accept_specification(criteria.specification)
         program = Evaluation.program(expression)
         rows = [

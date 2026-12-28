@@ -178,7 +178,7 @@ class Reading(RepositoryState):
         expression, dropped = meta.accept(self._asked(model, meta, criteria))
         _, unanswerable = meta.accept_specification(criteria.specification)
         return PreparedCriteria(
-            clause=readable_clause(model, sql_translator.where_clause(model, expression)),
+            clause=readable_clause(model, self._where(model, expression)),
             order=meta.ordering(criteria.order),
             meta=meta,
             dropped=dropped + unanswerable,
@@ -202,7 +202,7 @@ class Reading(RepositoryState):
         expression, _ = meta.accept(self._asked(model, meta, criteria))
         name = cast(Any, model).wire_name
         statement = select(name).distinct().where(name.not_in(readable))
-        clause = sql_translator.where_clause(model, expression)
+        clause = self._where(model, expression)
         if clause is not None:
             statement = statement.where(clause)
         unknown = list(session.scalars(statement.limit(UNREADABLE_SHOWN)))
@@ -666,7 +666,7 @@ class Reading(RepositoryState):
         clause, sorts = prepared.clause, prepared.order
         dialect = self.database.engine.dialect.name
         timezone = ambient_resolution().timezone
-        joins = Joins(model)
+        joins = Joins(model, self._readable)
         columns = [
             GroupingColumn.of(joins, level, dialect, timezone).key
             for level in criteria.grouping.group_by
@@ -680,18 +680,20 @@ class Reading(RepositoryState):
             .over(partition_by=columns, order_by=sql_translator.order_clauses(model, sorts))
             .label(sql_translator.POSITION)
         )
-        inner = joins.joined(select(model, *keys, position).select_from(model), session)
+        inner = joins.joined(select(model, *keys, position).select_from(model))
         if clause is not None:
             inner = inner.where(clause)
         if criteria.grouping.paged:
             inner = inner.where(
                 one_of(
                     columns[0],
-                    first_level_page(session, model, criteria.grouping, clause, dialect),
+                    first_level_page(
+                        session, model, criteria.grouping, clause, dialect, self._readable
+                    ),
                 )
             )
         sub = inner.subquery()
-        alias = aliased(model, sub)
+        alias = aliased(model, sub, adapt_on_names=True)
         statement = (
             select(alias)
             .where(sub.c[sql_translator.POSITION] <= criteria.limit)
@@ -1013,6 +1015,7 @@ class Reading(RepositoryState):
                 criteria.grouping,
                 clause,
                 self.database.engine.dialect.name,
+                self._readable,
             )
 
     def count_groups(self, target: type, criteria: Criteria) -> int:
@@ -1033,7 +1036,12 @@ class Reading(RepositoryState):
         with self._session() as session:
             clause = self.prepare(model, criteria).clause
             return groups_counted(
-                session, model, first, clause, self.database.engine.dialect.name
+                session,
+                model,
+                first,
+                clause,
+                self.database.engine.dialect.name,
+                self._readable,
             )
 
     def measures(
@@ -1209,7 +1217,7 @@ class Reading(RepositoryState):
         clause = prepared.clause
         dialect = self.database.engine.dialect.name
         timezone = ambient_resolution().timezone
-        joins = Joins(model)
+        joins = Joins(model, self._readable)
         folded = measure_columns(model, prepared.meta, measures, self._dialect())
         row_columns = [
             GroupingColumn.of(joins, level_of(one), dialect, timezone).key for one in rows
