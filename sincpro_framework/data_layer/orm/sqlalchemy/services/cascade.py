@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 import sqlalchemy
-from sqlalchemy import Table, delete, insert, select
+from sqlalchemy import Table, delete, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -102,8 +102,9 @@ class Plan:
     """`DELETE`s of pairs, run before the removals: a pair points at the root it leaves with."""
     removals: list[list[Any]] = field(default_factory=list)
     writes: list[Any] = field(default_factory=list)
-    links: list[Any] = field(default_factory=list)
-    """`INSERT`s of pairs, run after the writes: a new root's row exists before its pairs."""
+    links: dict[Table, list[dict[str, Any]]] = field(default_factory=dict)
+    """The pairs to insert in each table, after the writes: a new root's row exists before its
+    pairs. One statement a table, whatever the number of roots."""
     carried_out: list[tuple[Any, str]] = field(default_factory=list)
     linked: list[tuple[Any, str]] = field(default_factory=list)
     moved: list[Any] = field(default_factory=list)
@@ -512,10 +513,8 @@ def _paired(session: Session, plan: Plan, record: Any, linked: Linked, how: Held
             delete(linked.through).where(this_key == key, related_key.in_(dropped))
         )
     if added:
-        plan.links.append(
-            insert(linked.through).values(
-                [{linked.this_key: key, linked.related_key: one} for one in sorted(added)]
-            )
+        plan.links.setdefault(linked.through, []).extend(
+            {linked.this_key: key, linked.related_key: one} for one in sorted(added)
         )
     if how is Held.BLIND:
         logger.warning(

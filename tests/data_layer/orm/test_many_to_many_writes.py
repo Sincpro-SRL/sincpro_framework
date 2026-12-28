@@ -118,6 +118,28 @@ def test_a_new_ticket_is_stored_with_the_pairs_of_its_labels(store, labels):
     assert pairs(store, ticket) == ids(labels["urgent"], labels["billing"])
 
 
+def test_the_pairs_of_a_batch_go_out_in_one_statement(store, labels, queries_run):
+    """An import of a thousand tickets writes two statements, not one a ticket."""
+    batch = [
+        Ticket(subject="import", labels=[labels["urgent"], labels["billing"]]),
+        Ticket(subject="import", labels=[labels["network"]]),
+        Ticket(subject="import"),
+    ]
+
+    with queries_run() as sent:
+        store.save(batch)
+
+    assert [one.split("(")[0].strip() for one in sent] == [
+        "INSERT INTO m2m_ticket",
+        "INSERT INTO m2m_ticket_label",
+    ]
+    assert [pairs(store, one) for one in batch] == [
+        ids(labels["urgent"], labels["billing"]),
+        ids(labels["network"]),
+        set(),
+    ]
+
+
 def test_assigning_other_labels_over_a_whole_reading_replaces_the_pairs(store, labels):
     ticket = a_ticket_with(store, labels["urgent"], labels["billing"])
 

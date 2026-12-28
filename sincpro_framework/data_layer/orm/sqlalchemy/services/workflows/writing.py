@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 import sqlalchemy
-from sqlalchemy import Table, delete, update
+from sqlalchemy import Table, delete, insert, update
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import sort_tables
 
@@ -247,9 +247,9 @@ class Writing(RepositoryState, Extends):
         for batch in _by_dependency(plan.writes):
             session.add_all(batch)
             self._written(session, batch)
-        for statement in plan.links:
-            with session.no_autoflush, named(f"a pair of {statement.table.name}"):
-                session.execute(statement)
+        for through, pairs in plan.links.items():
+            with session.no_autoflush, named(f"a pair of {through.name}"):
+                session.execute(insert(through), pairs)
         plan.written()
         self._store_facts(session, [*plan.stored, *plan.removed])
         return newness
