@@ -76,9 +76,10 @@ value and `!= null` for the ones with one; `null` is no member of an `in` or a `
 larger than the column holds is still compared: nobody has it, everybody is below it. What no field
 of that type could hold (`"seven"`, a list, an object) is dropped as `bad_value`.
 
-`today`, a named period and the start of one are days. Over a `datetime` field each is its midnight on
-the context's `timezone`; `now` over a `date` field is the day it is there. The store, a form's hint, a
-data filter judging a write and `Evaluation.holds` read them alike.
+A day belongs to a clock, the context's `timezone`. Over a `datetime` field a day is its midnight there:
+written (`"2026-03-07"`, a `date`), alone or in a `between`, or read when the filter runs (`today`, a
+named period, the start of one). Over a `date` field a moment is the day it is there. The dynamic ones
+are read alike by the store, a form's hint, a data filter judging a write and `Evaluation.holds`.
 
 `contains` asks for one member exactly as written (`"raw"` is not `"Raw"`), while `like` ignores case
 and accents. `in []` is nobody; `not in []` leaves nobody out, the empty ones neither. A list that is

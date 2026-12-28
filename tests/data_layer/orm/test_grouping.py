@@ -110,6 +110,13 @@ def test_grouping_by_a_field_that_does_not_exist_is_refused(store):
         )
 
 
+def test_grouping_by_a_value_made_of_others_is_refused(store):
+    by_tags = Grouping(group_by=(GroupingLevel(field="tags"),))
+
+    with pytest.raises(exceptions.InvalidCriteria, match="cannot group by 'tags': a list"):
+        store.group_by_levels(Things, Criteria(grouping=by_tags))
+
+
 def test_a_date_is_grouped_at_the_grain_asked_for(store):
     """Without this, grouping a catalogue by date gives one bucket per row: a listing with
     extra steps."""
@@ -213,6 +220,36 @@ def test_a_group_of_time_opens_from_its_first_day_to_the_next_ones(
     from_day = Condition(field="made_at", operator=Operator.GTE, value=first)
     to_day = Condition(field="made_at", operator=Operator.LT, value=next_first)
     assert opened == All(all=[from_day, to_day])
+
+
+@pytest.mark.parametrize(
+    "grain, value, starts",
+    [
+        (Grain.YEAR, "2026", ["2026"]),
+        (Grain.MONTH, "2026-12", ["2026-12"]),
+        (Grain.QUARTER, "2026-Q4", ["2026-10", "2026-11", "2026-12"]),
+        (
+            Grain.WEEK,
+            "2026-W01",
+            [f"2025-12-{day}" for day in (29, 30, 31)]
+            + [f"2026-01-0{day}" for day in (1, 2, 3, 4)],
+        ),
+        (Grain.DAY, "2026-09-13", ["2026-09-13"]),
+    ],
+)
+def test_a_group_of_dates_kept_as_text_opens_on_what_it_starts_with(grain, value, starts):
+    """No field of text answers `>=`: the range would be dropped, and the group open on every
+    record there is."""
+    level = GroupingLevel(field="received", grain=grain)
+
+    opened = Aggregation.opening("received", level, value, text=True)
+
+    assert opened == Any(
+        any=[
+            Condition(field="received", operator=Operator.STARTS_WITH, value=one)
+            for one in starts
+        ]
+    )
 
 
 # ── a page of ids per group ──────────────────────────────────────────────────

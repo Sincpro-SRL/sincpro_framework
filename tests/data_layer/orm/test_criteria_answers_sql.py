@@ -28,12 +28,14 @@ from tests.ddd.criteria.test_criteria_answers import (
     criteria_of,
     in_context,
     invoices,
+    refusal_of,
     when,
 )
 
 from .engines import fresh
 
-QUESTIONS = json.loads(ANSWERS.read_text())["questions"]
+WRITTEN = json.loads(ANSWERS.read_text())
+QUESTIONS, REFUSED = WRITTEN["questions"], WRITTEN["refused"]
 
 billing = registry()
 invoice_table = entity_table(
@@ -47,6 +49,7 @@ invoice_table = entity_table(
     Column("settled", Boolean),
     Column("due", Date),
     Column("issued_at", DateTime(timezone=True)),
+    Column("received", Text),
 )
 map_aggregates(billing, {Invoice: invoice_table})
 
@@ -88,6 +91,11 @@ def test_the_database_answers_each_question_as_the_file_says(store, asked):
         ):
             if group.openable:
                 assert store.count(Invoice, group.criteria).value == group.count
+
+
+@pytest.mark.parametrize("asked", REFUSED, ids=lambda asked: asked["name"])
+def test_the_database_refuses_with_the_same_words(store, asked):
+    assert refusal_of(store, asked) == asked["message"]
 
 
 def test_an_instant_saved_in_another_zone_is_the_same_instant(store):

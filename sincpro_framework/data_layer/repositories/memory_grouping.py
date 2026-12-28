@@ -257,7 +257,7 @@ def bucket_tree(
     if not levels:
         return []
     level, rest = levels[0], levels[1:]
-    days = meta.field(level.field).type is FieldType.DATE
+    holds = meta.field(level.field).type
     having = grouping.where_measures
     buckets: list[Bucket] = []
     for value, mine in _rows_by_value(rows, level, meta, where, timezone).items():
@@ -268,7 +268,14 @@ def bucket_tree(
             continue
         opens = criteria.model_copy(update={"grouping": Grouping()})
         if level.opens:
-            its_own = Aggregation.opening(level.field, level, value, timezone, days)
+            its_own = Aggregation.opening(
+                level.field,
+                level,
+                value,
+                timezone,
+                days=holds is FieldType.DATE,
+                text=holds is FieldType.TEXT,
+            )
             opens = opens.merged_with(Criteria(selection=its_own))
         ids, cursor = ([], None) if rest else _page_of_ids(mine, criteria, meta)
         buckets.append(

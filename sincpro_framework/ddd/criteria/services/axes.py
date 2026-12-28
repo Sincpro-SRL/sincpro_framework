@@ -13,6 +13,7 @@ from typing import Any
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria.domain.expression import (
     All,
+    Any_,
     Condition,
     Expression,
     Operator,
@@ -23,7 +24,7 @@ from sincpro_framework.ddd.criteria.domain.grouping import (
     GroupingLevel,
 )
 from sincpro_framework.ddd.criteria.domain.local_time import is_utc, local_time
-from sincpro_framework.ddd.criteria.domain.values import PART_VALUES
+from sincpro_framework.ddd.criteria.domain.values import PART_VALUES, Grain
 
 
 def _as_datetime(value: Any, timezone: tzinfo) -> datetime:
@@ -86,6 +87,19 @@ def bounds_of(
     return (low, high) if low is not None and high is not None else None
 
 
+def _units(grain: Grain, first: date, after: date) -> list[str]:
+    """The text of each unit of `grain` from the one that starts on `first` to the last that starts
+    before `after`.
+
+        _units(Grain.MONTH, date(2026, 7, 1), date(2026, 10, 1))   ->  ['2026-07', '2026-08', '2026-09']
+    """
+    labels: list[str] = []
+    while first < after:
+        labels.append(grain.label(first))
+        first = grain.span.shift_on_calendar(first)
+    return labels
+
+
 def axis_values(
     level: GroupingLevel,
     choices: Sequence[Any],
@@ -131,13 +145,8 @@ def axis_values(
                 f"'{level.field}' filled by {level.grain.value} needs the filter to bound it at "
                 "both ends: the groups of an axis with no ends cannot be listed"
             )
-        labels: list[str] = []
-        cursor = level.grain.snap(span[0].date())
         last = (span[1] - timedelta(microseconds=1)).date()
-        while cursor <= last:
-            labels.append(level.grain.label(cursor))
-            cursor = level.grain.span.shift_on_calendar(cursor)
-        return labels
+        return _units(level.grain, level.grain.snap(span[0].date()), last + timedelta(days=1))
 
     if boolean:
         return [False, True]
@@ -155,6 +164,7 @@ def opening(
     value: Any,
     timezone: tzinfo = UTC,
     days: bool = False,
+    text: bool = False,
 ) -> Expression:
     """The condition on `field` that opens a group of `level` holding `value`: what to ask to see
     its rows.
@@ -172,6 +182,9 @@ def opening(
         in   "due_on", GroupingLevel(due_on, grain=month), "2026-12", days=True
         out  All([due_on >= 2026-12-01, due_on < 2027-01-01])          days, not instants
 
+        in   "written", GroupingLevel(written, grain=month), "2026-12", text=True
+        out  Any([written starts with "2026-12"])     a date kept as text
+
         in   "registered_at", GroupingLevel(registered_at, grain=year), None
         out  Condition(registered_at = None)          the rows with no date: is null
 
@@ -188,7 +201,9 @@ def opening(
 
     1. No value, or no grain: an equality — `None` is the empty group, `is null`.
     2. The unit's first day, and the next unit's.
-    3. A date field: the two days. A date-time: their midnights in `timezone`, as UTC instants —
+    3. A text that writes a date is not compared with one: it starts with the year, the month or
+       the day the group is of — with one of the months of a quarter, of the days of a week.
+    4. A date field: the two days. A date-time: their midnights in `timezone`, as UTC instants —
        with no zone written when the zone is UTC.
     Final: the half-open range `[start, end)`, its bounds in ISO: a group's criteria travels as
     JSON, and the model reads them back into dates when it accepts them.
@@ -196,7 +211,17 @@ def opening(
     if value is None or level.grain is None:
         return Condition(field=field, operator=Operator.EQ, value=value)
     first = level.grain.start(str(value))
-    bounds: list[date] = [first, level.grain.span.shift_on_calendar(first)]
+    after = level.grain.span.shift_on_calendar(first)
+    if text:
+        written = {Grain.QUARTER: Grain.MONTH, Grain.WEEK: Grain.DAY}
+        starts = _units(written.get(level.grain, level.grain), first, after)
+        return Any_(
+            any=[
+                Condition(field=field, operator=Operator.STARTS_WITH, value=one)
+                for one in starts
+            ]
+        )
+    bounds: list[date] = [first, after]
     if not days:
         bounds = [datetime.combine(day, time.min) for day in bounds]
         if not is_utc(timezone):

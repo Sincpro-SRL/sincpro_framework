@@ -44,11 +44,13 @@ class Aggregation:
         value: Any,
         timezone: tzinfo = UTC,
         days: bool = False,
+        text: bool = False,
     ) -> Expression:
         """The condition on `field` that opens a group of `level` holding `value`: its value, or
-        the range of the unit of time it names — of days when the field holds `days`, of instants
-        on the clock of `timezone` otherwise."""
-        return axes.opening(field, level, value, timezone, days)
+        the unit of time it names — a range of days when the field holds `days`, the days it is
+        written with when it holds `text`, a range of instants on the clock of `timezone`
+        otherwise."""
+        return axes.opening(field, level, value, timezone, days, text)
 
     @staticmethod
     def in_order[Group](

@@ -358,6 +358,16 @@ class Grouping(Strict):
         return self.pagination is not None
 
     @property
+    def narrowed(self) -> bool:
+        """Whether it answers fewer groups than the rows make: a page of them, or the ones a filter
+        over the groups leaves. The rows beside the groups are then of those alone.
+
+        >>> Grouping(group_by=(GroupingLevel(field="a"),), pagination=Pagination(limit=5)).narrowed
+        True
+        """
+        return self.paged or self.where_measures is not None
+
+    @property
     def asked(self) -> bool:
         """Whether anything is being grouped at all.
 
@@ -419,7 +429,7 @@ class Grouping(Strict):
                     "group of a part has no rows to page, because «every "
                     f"{level.part.value}» is not a condition on the date"
                 )
-            if level.fill and (self.where_measures is not None or self.paged):
+            if level.fill and self.narrowed:
                 raise exceptions.InvalidCriteria(
                     f"'{level.field}' is filled, and a filter or a page over the groups cannot "
                     "place the groups that have no rows: drop `fill`, or the filter and the page"

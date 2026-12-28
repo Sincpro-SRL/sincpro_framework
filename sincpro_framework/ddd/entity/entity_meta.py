@@ -71,6 +71,22 @@ from sincpro_framework.sincpro_abstractions import DataTransferObject
 TRUTHY = frozenset({"1", "true", "yes", "on", "t"})
 
 
+def day_or_moment(asked: Any) -> type[date] | None:
+    """Whether a value is a day or a moment, as an object or as the ISO text it travels as.
+
+        day_or_moment("2026-03-14"), day_or_moment(date(2026, 3, 14))    ->  date, date
+        day_or_moment("2026-03-14T15:09:26Z")                            ->  datetime
+        day_or_moment(7)                                                 ->  None
+
+    No ISO text of a day is longer than `2026-03-14`, and none of a moment is as short.
+    """
+    if isinstance(asked, str):
+        return date if len(asked) <= len("2026-03-14") else datetime
+    if isinstance(asked, date):
+        return datetime if isinstance(asked, datetime) else date
+    return None
+
+
 class FieldType(StrEnum):
     """The logical type of a field — what a client renders and which operators it offers — as
     opposed to the Python type it was declared with.
@@ -120,7 +136,7 @@ class FieldType(StrEnum):
             FieldType.TEXT.read(7)             ->  "7"       # a code sent as a number
             FieldType.DATETIME.read("2026-03-14T15:09:26")
                 ->  datetime(2026, 3, 14, 15, 9, 26)
-            FieldType.DATETIME.read(date(2026, 3, 14), timezone=ZoneInfo("America/La_Paz"))
+            FieldType.DATETIME.read("2026-03-14", timezone=ZoneInfo("America/La_Paz"))
                 ->  datetime(2026, 3, 14, 4, 0, tzinfo=UTC)    # La Paz's midnight
             FieldType.BOOLEAN.read("yes")      ->  True
             FieldType.INTEGER.read("banana")
@@ -134,10 +150,11 @@ class FieldType(StrEnum):
            reads it; `nan` is no number.
         2. BOOLEAN — a boolean, 1 or 0; text: one of the truthy words, any case, and any other
            word is `False`.
-        3. DATETIME — a datetime with the zone it was written with, if any; a date as its
-           midnight in `timezone`, as a UTC instant; ISO text.
-        4. DATE — a date, ISO text, or the day of a datetime: the one it falls on in `timezone`
-           when the caller has a clock of its own, else the day as it was written.
+        3. DATETIME — a moment with the zone it was written with, if any; a day as its midnight
+           in `timezone`, as a UTC instant.
+        4. DATE — a day; a moment as the day it falls on in `timezone`, when it says its zone and
+           the caller has a clock of its own, else the day as it was written.
+           Either one as an object or as the ISO text it travels as (`day_or_moment`).
         5. UUID — a `uuid.UUID`, or its text.
         6. TEXT, TRANSLATED — text without the NUL character, which no database stores; a
            number or a date as its text.
@@ -145,6 +162,9 @@ class FieldType(StrEnum):
         Final: anything else — nothing, a list, an object — is `Unreadable`.
         """
         try:
+            if isinstance(raw, str) and self in (FieldType.DATE, FieldType.DATETIME):
+                is_day = day_or_moment(raw) is date
+                raw = date.fromisoformat(raw) if is_day else datetime.fromisoformat(raw)
             match self:
                 case FieldType.INTEGER | FieldType.NUMBER:
                     if isinstance(raw, str):
@@ -159,16 +179,12 @@ class FieldType(StrEnum):
                     if isinstance(raw, (int, float)) and raw in (0, 1):
                         return bool(raw)
                 case FieldType.DATETIME:
-                    if isinstance(raw, str):
-                        return datetime.fromisoformat(raw)
                     if isinstance(raw, datetime):
                         return raw
                     if isinstance(raw, date):
                         midnight = datetime.combine(raw, time.min, tzinfo=timezone)
                         return midnight.astimezone(UTC)
                 case FieldType.DATE:
-                    if isinstance(raw, str):
-                        return date.fromisoformat(raw)
                     if isinstance(raw, datetime):
                         on_a_clock = raw.tzinfo is not None and timezone is not UTC
                         return (raw.astimezone(timezone) if on_a_clock else raw).date()
@@ -217,6 +233,9 @@ MAY_HOLD_A_DATE = frozenset(
 )
 """The types a grouping can cut to a month or to an hour: a text may be a date written as ISO, and
 of a type nobody mapped, nothing is known."""
+
+HOLDS_SEVERAL = frozenset({FieldType.TEXT_LIST, FieldType.TRANSLATED, FieldType.EMBEDDED})
+"""The types whose value is made of others: a grouping has no one value to split by."""
 
 OF_TEXT = frozenset(
     {Operator.LIKE, Operator.STARTS_WITH, Operator.CONTAINS, Operator.NOT_CONTAINS}
@@ -824,21 +843,29 @@ class FieldMeta(DataTransferObject):
         return operator in self.ops
 
     def check_level(self, level: GroupingLevel) -> None:
-        """Refuses a grouping level that cuts a date out of a field that holds none.
+        """Refuses a grouping level this field cannot answer: one split by a value that is
+        several, or one that cuts a date out of a field that holds none.
 
             GroupingLevel(issued_at, grain=month)
                 ->  None
+            GroupingLevel(tags), tags a list
+                ->  InvalidCriteria: cannot group by 'tags': …
             GroupingLevel(total, grain=month), total a decimal
                 ->  InvalidCriteria: 'total' holds a value of type number, no date: …
 
         Context: a text may be a date written as ISO, so it is cut as one. Asked of a number,
         SQLite reads it as a day counted from 4714 BC and answers groups that do not exist.
         """
+        if self.type in HOLDS_SEVERAL:
+            raise exceptions.InvalidCriteria(
+                f"cannot group by '{level.field}': a list, a translation or an embedded value "
+                "is not one value to split by"
+            )
         cut = level.grain or level.part
         if cut is not None and self.type not in MAY_HOLD_A_DATE:
             raise exceptions.InvalidCriteria(
                 f"'{level.field}' holds a value of type {self.type.value}, no date: it cannot be "
-                f"cut to a {cut.value}"
+                f"cut to its {cut.value}"
             )
 
     def _value(self, raw: Any, timezone: tzinfo = UTC) -> Any:
@@ -1014,6 +1041,20 @@ class Meta(DataTransferObject):
         return {
             name: field for name, field in self.fields.items() if field.type.is_relational
         }
+
+    def _asks_a_clock(self, condition: Condition) -> bool:
+        """Whether its value is read on the clock of whoever asks, alone or in a list: a day over a
+        date-time is its midnight there, and a moment over a date is the day it falls on there.
+
+            Condition(issued_at, ["2026-02-01", "2026-02-28"], BETWEEN)   ->  True
+            Condition(issued_at, "2026-02-01T00:00:00Z", GTE)             ->  False
+        """
+        field = self.fields.get(condition.field)
+        if field is None or field.type not in (FieldType.DATE, FieldType.DATETIME):
+            return False
+        asked = condition.value if isinstance(condition.value, list) else [condition.value]
+        moved = date if field.type is FieldType.DATETIME else datetime
+        return any(day_or_moment(one) is moved for one in asked)
 
     def _accepted_condition(
         self, condition: Condition, timezone: tzinfo = UTC
@@ -1217,8 +1258,8 @@ class Meta(DataTransferObject):
                      [Dropped(field='row_count', reason='bad_value')])
 
         1. Dynamic values resolved — by `resolution`, or the ambient one when none is given.
-        2. No resolution yet, and a plain date compared with a DATETIME field: the ambient
-           one is taken anyway, so the date's midnight is read in the context's timezone.
+        2. No resolution yet, and a day asked of a DATETIME field or a moment of a DATE one
+           (`_asks_a_clock`): the ambient one is taken, for the context's timezone.
         3. The timezone: the resolution's, else UTC.
         4. Each leaf through `_accepted_condition`:
            4.1 an unknown field — `unknown_field`; an operator its type does not take —
@@ -1240,13 +1281,7 @@ class Meta(DataTransferObject):
         if (
             resolution is None
             and expression is not None
-            and any(
-                isinstance(leaf.value, date)
-                and not isinstance(leaf.value, datetime)
-                and (held := self.fields.get(leaf.field)) is not None
-                and held.type is FieldType.DATETIME
-                for leaf in expression.conditions()
-            )
+            and any(self._asks_a_clock(leaf) for leaf in expression.conditions())
         ):
             resolution = ambient_resolution()
         timezone = resolution.timezone if resolution is not None else UTC

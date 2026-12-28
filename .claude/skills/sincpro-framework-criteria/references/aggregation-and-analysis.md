@@ -47,7 +47,8 @@ for bucket in repository.group_by_levels(Invoice, criteria):
 ```
 
 - A level cut to a unit of time (`grain` or `part`) needs a field that holds a date: a `date`, a
-  `datetime`, or a text that writes one. Any other is refused by name, on every store.
+  `datetime`, or a text that writes one, whose groups open by what the text starts with. Any other is
+  refused by name, on every store.
 - `where_measures` filters the groups the rows made; it reads the names in `measures` plus
   `count`, each value as what that measure answers (`count > "10"` is `count > 10`). A name outside
   them, or a value the measure could not answer, is refused rather than dropped.

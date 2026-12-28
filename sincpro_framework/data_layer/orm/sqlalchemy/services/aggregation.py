@@ -95,7 +95,7 @@ def measure_columns(
     1. Each measure read as `Measure.read` writes it, its field checked on the model, and its
        function on what the field's type folds (`Grouping.check_measures`) — a `Money` folds
        nothing, so no sum ever adds two currencies.
-    2. Its column, then by function:
+    2. The column of each, then by function:
        2.1 `count_distinct` — `count(DISTINCT column)`;
        2.2 `percentile` and `median` — refused on a dialect without them, otherwise
            `percentile_cont(fraction) WITHIN GROUP (ORDER BY column)`, 0.5 for the median.
@@ -105,12 +105,12 @@ def measure_columns(
        2.4 anything else — `func.<function>(column)`.
     Final: the columns, each labelled with its measure's name, in the order given.
     """
+    asked = {name: Measure.read(written) for name, written in measures.items()}
+    Grouping(measures=asked).check_measures(
+        {name: field.aggregates for name, field in meta.fields.items()}
+    )
     columns = []
-    for name, written in measures.items():
-        measure = Measure.read(written)
-        Grouping(measures={name: measure}).check_measures(
-            {measure.field: meta.field(measure.field).aggregates}
-        )
+    for name, measure in asked.items():
         column = sql_translator.column_attribute(model, measure.field)
 
         if measure.function is MeasureFunction.COUNT_DISTINCT:
@@ -295,8 +295,9 @@ def first_level_page(
     dialect: str,
     readable: Readable,
 ) -> list[Any]:
-    """The values of the first level's groups on the page the grouping asked for — what the
-    rows read beside a page of groups are narrowed to (`one_of`)."""
+    """The values of the first level's groups the grouping answers — the ones its filter over the
+    groups leaves, on the page it asked for: what the rows read beside them are narrowed to
+    (`one_of`)."""
     joins, column, measures = first_level_columns(model, grouping, dialect, readable)
     statement = level_statement(joins, [column], [], clause, grouping, measures)
     page = grouping.pagination

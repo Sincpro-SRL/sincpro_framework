@@ -36,7 +36,9 @@ there. Outside `context()` every call stands on its own, as it does on the engin
 
 What it does not have, which is where a database starts: a relation is the attribute the record
 holds. A filter crosses it, but nothing resolves it by its key, no group is made by a field of the
-other side, and a data filter that hides the record it points at does not empty it.
+other side, and a data filter that hides the record it points at does not empty it. A relation a
+specification names is written whole, cut to its fields: the filter, the order and the page of its
+node are the database's.
 """
 
 import dataclasses
@@ -1062,10 +1064,11 @@ class MemoryRepository(
         self, aggregate: type, criteria: Criteria, ordered: list[Any]
     ) -> list[Any]:
         """`grouping` with a page of rows: the first `limit` of every group of the deepest level —
-        with a page of groups asked too, of the groups on it alone."""
+        of the first level's groups that are answered alone, when a page or a filter over the groups
+        leaves some out."""
         grouping, timezone = criteria.grouping, ambient_resolution().timezone
         self._refuse_ungroupable(aggregate, grouping)
-        if grouping.paged:
+        if grouping.narrowed:
             counted = criteria.model_copy(update={"pagination": Pagination()})
             on_page = {one.value for one in self._grouped(aggregate, counted, grouping)}
             first = grouping.group_by[0]

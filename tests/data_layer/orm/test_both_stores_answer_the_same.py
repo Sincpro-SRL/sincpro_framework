@@ -214,7 +214,7 @@ def test_a_whole_read_is_whole_whatever_page_its_criteria_asks_for(store, asked)
     assert whole.count == Count(value=8, exact=True) and whole.cursor is None
 
 
-@pytest.mark.parametrize("name", ["amount", "visits", "settled", "labels"])
+@pytest.mark.parametrize("name", ["amount", "visits", "settled"])
 @pytest.mark.parametrize("cut", [{"grain": "month"}, {"part": "month"}])
 def test_a_field_that_holds_no_date_is_cut_to_no_month(store, name, cut):
     """SQLite read the amount 99.99 as a day of the year 4713 before Christ, and answered it."""

@@ -355,5 +355,6 @@ class GroupingColumn:
                 value,
                 self.timezone,
                 days=holds is FieldType.DATE,
+                text=holds is FieldType.TEXT,
             )
         )

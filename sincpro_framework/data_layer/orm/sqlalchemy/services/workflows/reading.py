@@ -657,8 +657,9 @@ class Reading(RepositoryState):
 
         This is what the other side of a relation resolved through a bus receives, so that no
         parent starves the others of a shared page. The count is the number of rows returned,
-        exact; there is no cursor, because a page per group continues inside each group. With a
-        page of groups asked, only the groups on that page are read (`first_level_page`).
+        exact; there is no cursor, because a page per group continues inside each group. When a
+        page or a filter over the groups leaves some of the first level out, only the ones
+        answered are read (`first_level_page`).
 
         `lock` holds those rows and no other, once each group's first are known: an engine locks
         nothing through a window. One another block holds is waited for, or left out with
@@ -684,7 +685,7 @@ class Reading(RepositoryState):
         inner = joins.joined(select(model, *keys, position).select_from(model))
         if clause is not None:
             inner = inner.where(clause)
-        if criteria.grouping.paged:
+        if criteria.grouping.narrowed:
             inner = inner.where(
                 one_of(
                     columns[0],
