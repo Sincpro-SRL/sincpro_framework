@@ -214,7 +214,7 @@ class KeyValueStoreContract:
         for thread in threads:
             thread.join()
         if [one for one in taken if one is not None] != [b"x"]:
-            raise AssertionError(f"{len([one for one in taken if one])} racing takes got it")
+            raise AssertionError(f"exactly one racing take gets the value, not {taken}")
 
     def test_a_value_with_a_ttl_is_gone_after_it(self) -> None:
         """Values written by `set` or `add` with a ttl are gone once it passes — and the key

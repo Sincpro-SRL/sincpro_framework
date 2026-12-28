@@ -163,6 +163,8 @@ class _CasClient:
         if self.lose_cas:
             return False
         self.values[key] = value
+        if expire < 0:  # already expired: Memcached never answers it
+            del self.values[key]
         return True
 
     def delete(self, key, noreply=False):  # type: ignore[no-untyped-def]
@@ -184,6 +186,33 @@ def test_memcached_take_answers_nothing_to_a_caller_whose_cas_lost():
     store.set("code", b"1")
 
     assert store.take("code") is None
+
+
+class _ReadsInBetween(_CasClient):
+    """Another caller reads the key right after each `cas`, before anything else is sent."""
+
+    def __init__(self) -> None:
+        super().__init__(lose_cas=False)
+        self.read: list[bytes | None] = []
+
+    def cas(self, key, value, cas, expire=0, noreply=False):  # type: ignore[no-untyped-def]
+        written = super().cas(key, value, cas, expire, noreply)
+        self.read.append(self.gets(key)[0])
+        return written
+
+
+def test_memcached_removes_a_value_in_one_step_nobody_reads_half_deleted():
+    """A one-time code spent twice at once answered `b""` to the second caller: neither the code
+    nor "already used"."""
+    client = _ReadsInBetween()
+    store = MemcachedKeyValue(client)
+    store.set("code", b"1")
+    store.set("lease", b"ana")
+
+    assert store.take("code") == b"1"
+    assert store.replace("lease", b"ana", None)
+
+    assert client.read == [None, None]
 
 
 class _DeadClient:
