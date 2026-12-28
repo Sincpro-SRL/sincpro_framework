@@ -721,6 +721,54 @@ def _checked(
                 warn_form_at(str(error), path, rule, True)
 
 
+def _moved_inside(
+    record: Any, name: str, paths: list[str], whole: bool, judged: bool, run: _Pass
+) -> bool:
+    """Whether a computation moved in the records `record` holds in `name`, once each ran its
+    own tree (`_tree`); `paths` is what the change names inside the field.
+
+    1. Every computation of each runs, and the checks a path names inside it — or all of them,
+       when the pass or the change took the field `whole`. Records a save of `record` does not
+       write — another aggregate it points at (`joined_by` is `None`) — are computed but not
+       judged: their rules are their own save's.
+    2. Its warnings and failures point at it: by its identity when it is an entity
+       (`("lines", "0192…")`), the same line wherever it moves, by its position when it is a
+       plain value (`("lines", 2)`). A path names a record either way.
+    Final: a path that names no record is refused, showing the form it takes.
+    """
+    value = getattr(record, name)
+    attribute = relation_attribute(type(record), name)
+    judged = judged and (attribute is None or attribute.joined_by(record) is not None)
+    if not isinstance(value, (list, EntityCollection)):
+        if not dataclasses.is_dataclass(value) or isinstance(value, type):
+            return False
+        inner = [path for path in paths if path]
+        with warnings_at((name,)):
+            return bool(_tree(value, inner, True, whole or "" in paths, judged, run))
+    keyed = _by_key(paths)
+    unnamed = set(keyed)
+    moved = False
+    for index, one in enumerate(value):
+        if not dataclasses.is_dataclass(one) or isinstance(one, type):
+            continue
+        identity = _identity_of(type(one))
+        key: str | int = str(getattr(one, identity)) if identity else index
+        within = keyed.get(str(key), [])
+        if identity:
+            within = [*within, *keyed.get(str(index), [])]
+        unnamed -= {str(key), str(index)}
+        inner = [path for path in within if path]
+        with warnings_at((name, key)):
+            if _tree(one, inner, True, whole or "" in within, judged, run):
+                moved = True
+    if unnamed:
+        raise exceptions.ClientError(
+            f"{type(record).__name__}.{name}.{min(unnamed)} names no record of {name}: one is "
+            f"named by its identity — by its position when it has none —, as in {name}.2.qty"
+        )
+    return moved
+
+
 def _tree(
     record: Any,
     changed: Sequence[str],
@@ -735,17 +783,10 @@ def _tree(
     1. A record already visited answers nothing: a cycle of references ends here.
     2. What the change names: fields of the record, and paths inside the records it holds
        (`lines.0192….qty`); each of those fields is reached.
-    3. Each owned field (`owned`) the record holds whole or in part: every record in it runs its
-       own tree — every computation; the checks a path names inside it, or all of them when the
-       pass checks everything or the change named the field whole — its warnings and failures
-       pointing at it: by its identity when it is an entity (`("lines", "0192…")`), the same
-       line wherever it moves, by its position when it is a plain value (`("lines", 2)`). A
-       path names a record either way; one that names no record is refused, showing the form
-       it takes. Records a save of `record` does not write —
-       another aggregate it points at (`joined_by` is `None`) — are computed but not judged:
-       their rules are their own save's.
-       3.1 When one of them moved and the change named fields, the owned field is reached, so
-           what sums it runs.
+    3. Each owned field (`owned`) the record holds, whole or in part: each line's own amount
+       reads only the line, so its records are computed either way (`_moved_inside`); what reads
+       the relation is decided in `_ran`. When one of them moved and the change named fields,
+       the owned field is reached, so what sums it runs.
     4. Its computations run (`_ran`), then, when the pass checks and `record` is `judged`, its
        checks (`_checked`).
     Final: the computed fields of `record` that moved.
@@ -753,62 +794,21 @@ def _tree(
     if id(record) in run.seen:
         return ()
     run.seen.add(id(record))
-    owner = type(record)
-    named, inside = _split(owner, changed)
+    model = model_of(type(record))
+    named, inside = _split(type(record), changed)
     reached = named | set(inside)
-    for name in model_of(owner).owned:
-        # The records held are computed, whether the relation is held whole or in part: each
-        # line's own amount reads only the line. What reads the relation is decided in `_ran`.
+    for name in model.owned:
         if run.left_out(record, (name,)):
             continue
         if not (_holds_whole(record, name) or _held_in_part(record, name)):
             continue
-        value = getattr(record, name)
-        many = isinstance(value, (list, EntityCollection))
         paths = inside.get(name, [])
-        keyed = _by_key(paths) if many else {"": paths}
-        attribute = relation_attribute(owner, name)
-        written = attribute is None or attribute.joined_by(record) is not None
-        moved = False
-        named_records: set[str] = set()
-        for index, one in enumerate(value if many else (value,)):
-            if dataclasses.is_dataclass(one) and not isinstance(one, type):
-                identity = _identity_of(type(one))
-                key: str | int = str(getattr(one, identity)) if identity else index
-                named_records |= {str(key), str(index)}
-                within = (
-                    [
-                        *keyed.get(str(key), []),
-                        *(keyed.get(str(index), []) if identity else []),
-                    ]
-                    if many
-                    else paths
-                )
-                with warnings_at((name, key) if many else (name,)):
-                    moved = (
-                        bool(
-                            _tree(
-                                one,
-                                [path for path in within if path],
-                                True,
-                                whole or name in named or "" in within,
-                                judged and written,
-                                run,
-                            )
-                        )
-                        or moved
-                    )
-        unnamed = sorted(set(keyed) - named_records) if many else []
-        if unnamed:
-            raise exceptions.ClientError(
-                f"{owner.__name__}.{name}.{unnamed[0]} names no record of {name}: one is named "
-                f"by its identity — by its position when it has none —, as in {name}.2.qty"
-            )
+        moved = _moved_inside(record, name, paths, whole or name in named, judged, run)
         if moved and not every:
             reached.add(name)
-    moved_here = _ran(record, model_of(owner).computations, reached, every, run)
+    moved_here = _ran(record, model.computations, reached, every, run)
     if run.checking and judged:
-        _checked(record, model_of(owner).checks, reached, whole, run)
+        _checked(record, model.checks, reached, whole, run)
     return moved_here
 
 

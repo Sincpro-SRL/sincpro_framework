@@ -8,7 +8,7 @@ from typing import Any
 
 import sqlalchemy
 from sqlalchemy import Table, event
-from sqlalchemy.orm import registry
+from sqlalchemy.orm import Mapper, registry
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.consolidation import Consolidated
@@ -45,6 +45,50 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import 
 from sincpro_framework.ddd.entity import Entity, extensions, relations
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.metamodel import forget_models
+
+
+def _mapped(
+    mapper_registry: registry,
+    entity: type,
+    table: Table | Consolidated,
+    properties: dict[str, Any],
+    parent: type | None,
+    strict: Collection[type],
+) -> Mapper[Any]:
+    """`entity` mapped to `table`; `parent` is the mapped class it extends, `None` for a root.
+
+    1. To a `Consolidated`: one flat record over the core and its extensions.
+    2. Otherwise its computed fields and its own `properties`, and:
+       2.1 a root takes the version check when it is an `Entity` with a `version` column, and
+           the options that let it answer its extensions;
+       2.2 an extension takes its own table, joined to its parent's, or its columns of the
+           parent's table.
+    Final: mapped imperatively, its mapper finished, the table recorded as the class's.
+    """
+    if isinstance(table, Consolidated):
+        return extension_mapping.map_consolidated(mapper_registry, entity, table, properties)
+    options: dict[str, Any] = {}
+    local: Table | None = table
+    added: Mapping[str, Any] = {}
+    if parent is not None:
+        local, added = extension_mapping.extension_options(
+            mapper_registry, entity, table, parent, strict
+        )
+    else:
+        if issubclass(entity, Entity) and "version" in table.c:
+            options["version_id_col"] = table.c.version
+        if isinstance(table, Table):
+            added = extension_mapping.root_options(entity, table, strict)
+    options |= added
+    options["properties"] = {
+        **computed_properties(entity, table),
+        **properties,
+        **added.get("properties", {}),
+    }
+    mapper = mapper_registry.map_imperatively(entity, local, **options)
+    extension_mapping.finished(mapper, entity, parent)
+    mapping_registry.record_mapping(table, entity)
+    return mapper
 
 
 def map_aggregates(
@@ -117,15 +161,9 @@ def map_aggregates(
 
     1. The classes the registry already maps are noted; `delegated` is recorded as the classes
        whose answers nest their extensions.
-    2. Each class of `tables`, parents first (fewest bases first), unless already mapped:
-       2.1 to a `Consolidated`: mapped as one flat record over the core and its extensions;
-       2.2 otherwise its computed fields and its `properties` are its properties, and
-           2.2.1 a root — no mapped parent — takes the version check when it is an `Entity`
-                 with a `version` column, and the options that let it answer its extensions;
-           2.2.2 an extension takes its own table, joined to its parent's, or its columns of
-                 the parent's table;
-           2.2.3 mapped imperatively, its mapper finished, the table recorded as the class's;
-       2.3 a `load` listener gives a loaded record the defaults no column holds.
+    2. Each class of `tables`, parents first (fewest bases first), unless already mapped
+       (`_mapped`), with a `load` listener that gives a loaded record the defaults no column
+       holds.
     3. `properties` of a class mapped before this call: the attributes it lacks are added.
     4. `overlay` applied field by field, and every entity's cached description cleared.
     5. `uses` and `requires` checked — a field the core lacks, a contract out of range, stop
@@ -140,39 +178,9 @@ def map_aggregates(
     for entity, table in sorted(tables.items(), key=lambda item: len(item[0].__mro__)):
         if entity in already:
             continue
-
         own = (properties or {}).get(entity, {})
-        if isinstance(table, Consolidated):
-            mapper = extension_mapping.map_consolidated(mapper_registry, entity, table, own)
-        else:
-            options: dict[str, Any] = {}
-            computed = computed_properties(entity, table)
-            if computed or own:
-                options["properties"] = {**computed, **own}
-            parent = next((base for base in entity.__mro__[1:] if base in already), None)
-            if parent is None:
-                if issubclass(entity, Entity) and "version" in table.c:
-                    options["version_id_col"] = table.c.version
-                local, extra = table, (
-                    extension_mapping.root_options(entity, table, strict)
-                    if isinstance(table, Table)
-                    else {}
-                )
-            else:
-                local, extra = extension_mapping.extension_options(
-                    mapper_registry, entity, table, parent, strict
-                )
-            options = {
-                **options,
-                **extra,
-                "properties": {
-                    **options.get("properties", {}),
-                    **extra.get("properties", {}),
-                },
-            }
-            mapper = mapper_registry.map_imperatively(entity, local, **options)
-            extension_mapping.finished(mapper, entity, parent)
-            mapping_registry.record_mapping(table, entity)
+        parent = next((base for base in entity.__mro__[1:] if base in already), None)
+        mapper = _mapped(mapper_registry, entity, table, own, parent, strict)
         event.listen(
             mapper, "load", with_transient_defaults(entity, set(mapper.columns.keys()))
         )

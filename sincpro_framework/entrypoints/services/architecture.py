@@ -309,7 +309,7 @@ def _operation_members(handler: type, dto: type) -> list[str] | None:
     depth, through the framework's methods too; `None` when the handler routes by its own
     `execute`, or no `execute` routes `dto`.
 
-        _operation_members(ConversacionPago, CommandEscribirPago)
+        _operation_members(PaymentConversation, CommandWriteOnPayment)
             ->  ["post_message", …, "actor_display", …]
     """
     if "execute" in vars(handler):
@@ -445,7 +445,7 @@ class _Composition:
     ) -> bool:
         """Whether a classmethod of a model reads: it calls one of Active Record's reads, or
         another classmethod of the model that does, on `cls`; one that only builds a record
-        (`Pago.crear_por_mensualidades(…)`) reads nothing. One without source reads."""
+        (`Payment.for_installments(…)`) reads nothing. One without source reads."""
         facts = self.facts_of(model, method)
         if not facts.readable:
             return True
@@ -510,6 +510,19 @@ class _Composition:
         )
 
 
+def _declared_access(
+    access: AccessControl[Any] | None, dto: type, bus: UseFramework
+) -> dict[str, str]:
+    """What a use case declared to the guard of its bus — `open` for nothing —, and nothing at
+    all of a bus no guard holds."""
+    if access is None:
+        return {}
+    declared = access.requirements_of(dto, bus)
+    if declared is None:
+        return {"access": "open", "access_kind": "open"}
+    return {"access": str(declared), "access_kind": str(declared.kind)}
+
+
 def _generated_entry(
     bus: UseFramework,
     dto: type,
@@ -520,7 +533,7 @@ def _generated_entry(
     """An operation the framework wrote for an interaction (start, read, list, presence,
     heartbeat, history): what it is, the shapes it trades, where its interaction is and who may
     call it — the interaction's own facts are told on the operations its class wrote."""
-    entry: dict[str, Any] = {
+    return {
         "kind": UseCaseKind.INTERACTION,
         "handler": _dotted(handler),
         "interaction": handler.__name__,
@@ -528,12 +541,8 @@ def _generated_entry(
         "command": _shape(dto),
         "response": _shape(step.answer),
         "location": location_of(handler),
+        **_declared_access(access, dto, bus),
     }
-    if access is not None:
-        declared = access.requirements_of(dto, bus)
-        entry["access"] = str(declared) if declared is not None else "open"
-        entry["access_kind"] = str(declared.kind) if declared is not None else "open"
-    return entry
 
 
 def _calls(
@@ -620,8 +629,8 @@ def _framework_reads(handler: type, dto: type) -> list[type]:
     the entity a get, a list, a search, its history, an export, a preview or an edit names;
     the record a conversation is about.
 
-        _framework_reads(Cuotas, QueryObtenerCuota)              ->  [Cuota]
-        _framework_reads(Conversacion, CommandEscribirPago)      ->  [Pago]
+        _framework_reads(Installments, QueryGetInstallment)     ->  [Installment]
+        _framework_reads(Conversation, CommandWriteOnPayment)   ->  [Payment]
     """
     if not issubclass(handler, EntityReads):
         return []
@@ -639,8 +648,8 @@ def _framework_writes(handler: type, dto: type) -> list[type]:
     edit, a delete, an archive, a restore, a purge or an import names; the message a
     conversation's post, edit, change, reaction or receipt writes (the answer's `message`).
 
-        _framework_writes(EditarCobro, CommandEditarCobro)    ->  [CobroPorSeccion]
-        _framework_writes(Conversacion, CommandEscribirPago)  ->  [MensajeDelPago]
+        _framework_writes(EditCharge, CommandEditCharge)        ->  [SectionCharge]
+        _framework_writes(Conversation, CommandWriteOnPayment)  ->  [PaymentMessage]
     """
     if not issubclass(handler, EntityReads):
         return []
@@ -669,6 +678,82 @@ def _framework_verbs(handler: type, dto: type) -> set[str]:
     return verbs.get(role_of(dto), {"save"})
 
 
+@dataclass(frozen=True)
+class _Effects:
+    """What one use case reads, writes and records, whoever does it: its own source, or the
+    framework for it."""
+
+    reads: list[str]
+    """How it reads: through a repository it holds, through Active Record."""
+    models: list[type]
+    written: list[type]
+    writes: int
+    """In how many places it writes."""
+    emitted: list[type[DomainEvent]]
+
+
+def _effects(
+    bus: UseFramework,
+    dto: type,
+    handler: type,
+    facts: SourceFacts,
+    source: Mapping[str, Any],
+    composition: _Composition,
+) -> _Effects:
+    """What `handler` does for `dto`, by its `facts`; `source` is the names its source sees.
+
+    1. Read: the models it names and those a relation or a helper answers, and what the
+       framework reads for it (`_framework_reads`).
+    2. Written: the records it saves itself, what a repository of the bus saves for it, and
+       what the framework writes for it (`_framework_writes`).
+    Final: the events it records, those of the entity methods it calls, and those each entity
+    names for the way it is written (`_events_on_write`).
+    """
+    repositories = {
+        name
+        for name, dependency in bus.dynamic_dep_registry.items()
+        if isinstance(dependency, IRepository)
+    }
+    by_active_record = composition.models_read(source, facts.model_calls)
+    models = {
+        *by_active_record,
+        *(one for one in facts.read_models if one in composition.models),
+        *_framework_reads(handler, dto),
+    }
+    on_records = composition.models_named(source, facts.writes_on)
+    by_framework = _framework_writes(handler, dto)
+    written = sorted(
+        {
+            *on_records,
+            *composition.entities_named(source, facts.saved_through),
+            *by_framework,
+        },
+        key=_dotted,
+    )
+    emitted = [*facts.records, *facts.emits_through]
+    for model in written:
+        verbs = {
+            verb
+            for target, verb in facts.written_with
+            if (target if isinstance(target, type) else source.get(target)) is model
+        }
+        if model in by_framework:
+            verbs |= _framework_verbs(handler, dto)
+        emitted += _events_on_write(model, verbs)
+    reads = {"repository"} if facts.read_through & repositories else set()
+    if by_active_record:
+        reads.add("active_record")
+    return _Effects(
+        reads=sorted(reads),
+        models=sorted(models, key=_dotted),
+        written=written,
+        writes=sum(facts.writes_through[one] for one in repositories)
+        + sum(facts.writes_on[one] + facts.writes_on[one.__name__] for one in on_records)
+        + len(by_framework),
+        emitted=list(dict.fromkeys(emitted)),
+    )
+
+
 def _use_cases(
     bus: UseFramework, composition: _Composition, access: AccessControl[Any] | None
 ) -> dict[str, dict[str, Any]]:
@@ -676,124 +761,66 @@ def _use_cases(
 
     1. Each DTO the bus answers, its handler and its kind; its role (`role_of`) and the
        entities it concerns (`entities_of`) — read off the registrations, never building the
-       bus.
-    2. What it declared to `access` — `open` for nothing —, when a guard holds the bus.
-    3. From its own source: the dependencies it names, how it reads (through a repository it
-       holds, through Active Record), how often it runs as the system; for an interaction,
-       read per operation — the method and the helpers it calls, not the whole class —, and
-       whether that operation hands its write to a Feature.
+       bus. An operation the framework wrote for an interaction is told apart
+       (`_generated_entry`).
+    2. Its facts, from its own source: for an interaction and for an operation on an entity, of
+       the method and the helpers it calls, not of the whole class.
+    3. What it does (`_effects`), and what it declared to `access` (`_declared_access`).
     Final: by identity.
     """
+
+    def told(models: Iterable[type]) -> list[dict[str, str]]:
+        """Each entity with the context it is bound to — this one when none holds it."""
+        return [
+            {"context": composition.models.get(model, bus.name), "entity": model.__name__}
+            for model in models
+        ]
+
     app_services = bus.app_service_handlers()
-    dependencies = bus.dynamic_dep_registry
-    repositories = {
-        name for name, one in dependencies.items() if isinstance(one, IRepository)
-    }
+    dependencies = {*bus.dynamic_dep_registry, "feature_bus"}
     use_cases: dict[str, dict[str, Any]] = {}
     for dto, handler in bus.handlers().items():
+        identity = registered_name(dto, bus.name)
         kind = _kind(handler, dto, dto in app_services)
         step = handler.declaration.steps.get(dto) if kind is UseCaseKind.INTERACTION else None
         if step is not None and step.method is None:
-            use_cases[registered_name(dto, bus.name)] = _generated_entry(
-                bus, dto, handler, step, access
-            )
+            use_cases[identity] = _generated_entry(bus, dto, handler, step, access)
             continue
-        facts = (
-            composition.facts_of(handler, step.member)
-            if step is not None
-            else (
+        if step is not None:
+            facts = composition.facts_of(handler, step.member)
+            purposes = (facts, composition.facts_of(dto), composition.facts_of(handler))
+        else:
+            facts = (
                 composition.operation_facts(handler, dto)
                 if issubclass(handler, EntityReads)
                 else composition.facts_of(handler)
             )
-        )
-        composition.of_use_case[registered_name(dto, bus.name)] = facts
+            purposes = (composition.facts_of(dto), facts)
         source = module_names(facts.read_from or (handler,))
-        by_active_record = composition.models_read(source, facts.model_calls)
-        models = sorted(
-            {
-                *by_active_record,
-                *(one for one in facts.read_models if one in composition.models),
-                *_framework_reads(handler, dto),
-            },
-            key=_dotted,
-        )
-        on_records = composition.models_named(source, facts.writes_on)
-        by_framework = _framework_writes(handler, dto)
-        written = sorted(
-            {
-                *on_records,
-                *composition.entities_named(source, facts.saved_through),
-                *by_framework,
-            },
-            key=_dotted,
-        )
-        writes = (
-            sum(facts.writes_through[one] for one in repositories)
-            + sum(
-                facts.writes_on[model] + facts.writes_on[model.__name__]
-                for model in on_records
-            )
-            + len(by_framework)
-        )
-        emitted = [
-            *facts.records,
-            *facts.emits_through,
-            *(
-                event
-                for model in written
-                for event in _events_on_write(
-                    model,
-                    {
-                        verb
-                        for target, verb in facts.written_with
-                        if (target if isinstance(target, type) else source.get(target))
-                        is model
-                    }
-                    | (_framework_verbs(handler, dto) if model in by_framework else set()),
-                )
-            ),
-        ]
-        composition.emitted[registered_name(dto, bus.name)] = list(dict.fromkeys(emitted))
-        reads = sorted(
-            ({"repository"} if facts.read_through & repositories else set())
-            | ({"active_record"} if by_active_record else set())
-        )
+        effects = _effects(bus, dto, handler, facts, source, composition)
+        composition.of_use_case[identity] = facts
+        composition.emitted[identity] = effects.emitted
         entry: dict[str, Any] = {
             "kind": kind,
             "handler": _dotted(handler),
             "role": str(role_of(dto)),
             "entities": [one.__name__ for one in entities_of(handler, dto)],
-            "uses": sorted(facts.attributes & (set(dependencies) | {"feature_bus"})),
-            "reads": reads,
-            "models": [
-                {"context": composition.models.get(model, bus.name), "entity": model.__name__}
-                for model in models
-            ],
-            "writes": writes,
-            "writes_models": [
-                {"context": composition.models.get(model, bus.name), "entity": model.__name__}
-                for model in written
-            ],
-            "records": sorted({event.name for event in emitted}),
+            "uses": sorted(facts.attributes & dependencies),
+            "reads": effects.reads,
+            "models": told(effects.models),
+            "writes": effects.writes,
+            "writes_models": told(effects.written),
+            "records": sorted({event.name for event in effects.emitted}),
             "calls": _calls(bus, source, facts),
             "command": _shape(dto),
             "response": _shape(response_of(handler, dto)),
             "replaces": list(bus.replaced_for(dto)),
             "as_system": facts.as_system,
-            "purpose": (
-                facts.purpose or composition.facts_of(dto).purpose
-                if step is not None
-                else composition.facts_of(dto).purpose or facts.purpose
-            )
-            or (composition.facts_of(handler).purpose if step is not None else None),
+            "purpose": next((one.purpose for one in purposes if one.purpose), None),
             "location": facts.location,
             "source_read": facts.readable,
+            **_declared_access(access, dto, bus),
         }
-        if access is not None:
-            declared = access.requirements_of(dto, bus)
-            entry["access"] = str(declared) if declared is not None else "open"
-            entry["access_kind"] = str(declared.kind) if declared is not None else "open"
         if kind is UseCaseKind.EVENT_HANDLER:
             entry["reacts_to"] = dto.name
         if kind is UseCaseKind.INTERACTION:
@@ -804,7 +831,7 @@ def _use_cases(
                 "kind": str(step.kind) if step is not None else None,
                 "generated": False,
             }
-        use_cases[registered_name(dto, bus.name)] = entry
+        use_cases[identity] = entry
     return dict(sorted(use_cases.items()))
 
 
@@ -1484,6 +1511,72 @@ def _exposure(gateways: Iterable[Gateway]) -> dict[str, list[dict[str, Any]]]:
     }
 
 
+def _integrations(contexts: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """How the contexts meet, each edge once with the use cases that make it: a use case that
+    calls another context's bus — with the messages it sends —, that reads a model bound to
+    another context, or that handles an event another one records."""
+    made_by: dict[tuple[str, str, str], set[str]] = {}
+    received: dict[tuple[str, str, str], set[str]] = {}
+    for name, context in contexts.items():
+        others = {
+            dependency: one["context"]
+            for dependency, one in context["dependencies"].items()
+            if one["kind"] == DependencyKind.BOUNDED_CONTEXT
+        }
+        for identity, use_case in context["use_cases"].items():
+            if _generated(use_case):
+                continue
+            for dependency in use_case["uses"]:
+                if dependency in others:
+                    key = (name, others[dependency], IntegrationKind.BUS)
+                    made_by.setdefault(key, set()).add(identity)
+            for call in use_case["calls"]:
+                if call["context"] != name:
+                    key = (name, call["context"], IntegrationKind.BUS)
+                    received.setdefault(key, set()).add(call["command"])
+            for model in use_case["models"]:
+                if model["context"] != name:
+                    key = (name, model["context"], IntegrationKind.ACTIVE_RECORD)
+                    made_by.setdefault(key, set()).add(identity)
+        for event in context["events"].values():
+            for handler in event["handled_by"]:
+                if handler["context"] != name:
+                    key = (name, handler["context"], IntegrationKind.EVENT)
+                    made_by.setdefault(key, set()).add(handler["use_case"])
+    edges: list[dict[str, Any]] = []
+    for (source, target, kind), identities in sorted(made_by.items()):
+        edge: dict[str, Any] = {
+            "from": source,
+            "to": target,
+            "by": str(kind),
+            "use_cases": sorted(identities),
+        }
+        if kind == IntegrationKind.BUS:
+            edge["receives"] = sorted(received.get((source, target, kind), ()))
+        edges.append(edge)
+    return edges
+
+
+def _composed(buses: tuple[UseFramework, ...]) -> _Composition:
+    """What every context is written from: the models bound, the events handled and by whom, the
+    identities each class answers, and the contexts whose use cases concern each entity."""
+    handled: dict[str, list[dict[str, str]]] = {}
+    identities: dict[type, list[str]] = {}
+    tagged: dict[type, set[str]] = {}
+    for bus in buses:
+        for dto, handler in bus.handlers().items():
+            for entity in entities_of(handler, dto):
+                tagged.setdefault(entity, set()).add(bus.name)
+            identity = registered_name(dto, bus.name)
+            identities.setdefault(dto, []).append(identity)
+            identities.setdefault(handler, []).append(identity)
+            if isinstance(dto, type) and issubclass(dto, DomainEvent):
+                handled.setdefault(dto.name, []).append(
+                    {"context": bus.name, "use_case": identity, "handler": _dotted(handler)}
+                )
+    return _Composition(buses, _models_by_context(buses), handled, identities, tagged)
+
+
 def architecture_of(targets: Any) -> dict[str, Any]:
     """The architecture map of `targets` — one bus, every bus a process serves
     (`registry.all()`), or the gateways that serve them, which add how each use case is
@@ -1497,9 +1590,7 @@ def architecture_of(targets: Any) -> dict[str, Any]:
        a use case handles and by whom, read once for every context.
     2. Each context: its use cases, its aggregates, the events they record and its
        dependencies; with the `AccessControl` and `Tenancy` that guard it, when any does.
-    3. The integrations: a use case calling another context's bus, reading a model bound to
-       another context, or another context handling an event this one records — each edge
-       once, with the use cases that make it.
+    3. How the contexts meet (`_integrations`).
     4. The patterns: per design question, the mechanisms used and their effective number.
     5. The problems: the guards' and components' own checks, and what only the map shows.
     Final: the content, and its fingerprint as the version.
@@ -1518,23 +1609,7 @@ def architecture_of(targets: Any) -> dict[str, Any]:
         for dependency in bus.dynamic_dep_registry.values():
             if isinstance(dependency, IRepository) and dependency.hooks is not None:
                 dependency.hooks.in_force()  # walks the hook package: what it imports counts
-    handled: dict[str, list[dict[str, str]]] = {}
-    identities: dict[type, list[str]] = {}
-    tagged: dict[type, set[str]] = {}
-    for bus in chosen:
-        for dto, handler in bus.handlers().items():
-            for entity in entities_of(handler, dto):
-                tagged.setdefault(entity, set()).add(bus.name)
-            identity = registered_name(dto, bus.name)
-            identities.setdefault(dto, []).append(identity)
-            identities.setdefault(handler, []).append(identity)
-            if isinstance(dto, type) and issubclass(dto, DomainEvent):
-                handled.setdefault(dto.name, []).append(
-                    {"context": bus.name, "use_case": identity, "handler": _dotted(handler)}
-                )
-    composition = _Composition(
-        chosen, _models_by_context(chosen), handled, identities, tagged
-    )
+    composition = _composed(chosen)
     contexts: dict[str, dict[str, Any]] = {}
     for bus in chosen:
         access = AccessControl.of(bus)
@@ -1552,48 +1627,7 @@ def architecture_of(targets: Any) -> dict[str, Any]:
             "guarded": access is not None,
             "tenancy": tenancy.describe().model_dump(mode="json") if tenancy else None,
         }
-    integrations: dict[tuple[str, str, str], set[str]] = {}
-    received: dict[tuple[str, str, str], set[str]] = {}
-    for name, context in contexts.items():
-        others = {
-            dependency: one["context"]
-            for dependency, one in context["dependencies"].items()
-            if one["kind"] == DependencyKind.BOUNDED_CONTEXT
-        }
-        for identity, use_case in context["use_cases"].items():
-            if _generated(use_case):
-                continue
-            for dependency in use_case["uses"]:
-                if dependency in others:
-                    key = (name, others[dependency], IntegrationKind.BUS)
-                    integrations.setdefault(key, set()).add(identity)
-            for call in use_case["calls"]:
-                if call["context"] != name:
-                    key = (name, call["context"], IntegrationKind.BUS)
-                    received.setdefault(key, set()).add(call["command"])
-            for model in use_case["models"]:
-                if model["context"] != name:
-                    key = (name, model["context"], IntegrationKind.ACTIVE_RECORD)
-                    integrations.setdefault(key, set()).add(identity)
-        for event in context["events"].values():
-            for handler in event["handled_by"]:
-                if handler["context"] != name:
-                    key = (name, handler["context"], IntegrationKind.EVENT)
-                    integrations.setdefault(key, set()).add(handler["use_case"])
-    edges = [
-        {
-            "from": source,
-            "to": target,
-            "by": str(kind),
-            "use_cases": sorted(identities),
-            **(
-                {"receives": sorted(received.get((source, target, kind), ()))}
-                if kind == IntegrationKind.BUS
-                else {}
-            ),
-        }
-        for (source, target, kind), identities in sorted(integrations.items())
-    ]
+    edges = _integrations(contexts)
     patterns = _patterns(contexts, edges)
     problems = _problems(contexts, edges, chosen)
     content = {

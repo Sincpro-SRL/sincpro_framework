@@ -524,6 +524,128 @@ def _paired(session: Session, plan: Plan, record: Any, linked: Linked, how: Held
     return bool(added or dropped)
 
 
+@dataclass
+class _Replaced:
+    """One relation assigned over a whole reading: what each record that owns it had read, and
+    the root each was saved from — what the orphans are found by."""
+
+    owned: Owned
+    read_by_key: dict[Any, set[Any]] = field(default_factory=dict)
+    roots_by_key: dict[Any, list[Any]] = field(default_factory=dict)
+
+
+class _SaveWalk:
+    """The roots of one save and the children they write, each visited once: what goes in the
+    plan, and what every relation assigned over a whole reading left behind."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+        self.plan = Plan()
+        self.visited: set[int] = set()
+        self.identities: dict[type, set[Any]] = {}
+        """The identities this save holds, by class: a child among them is no orphan."""
+        self.moved: dict[int, Any] = {}
+        """The roots whose parts are written, detached or removed, by instance."""
+        self.replaced: dict[tuple[type, str], _Replaced] = {}
+
+    def visit(self, record: Any, root: Any) -> None:
+        """One record, then its children, depth first; `root` is the one it is saved from.
+
+        1. Each record once; its identity noted as held by this save.
+        2. Written when it is a root or has changed; a changed child marks its root moved.
+        Final: per relation it owns that holds a value, its children (`_visit_owned`); per
+        many-to-many that holds one, its pairs (`_paired`).
+        """
+        if id(record) in self.visited:
+            return
+        self.visited.add(id(record))
+        self.identities.setdefault(type(record), set()).add(identity_of(record))
+        if record is root:
+            self.plan.writes.append(record)
+        elif _changed(record):
+            self.plan.writes.append(record)
+            self.moved[id(root)] = root
+        relations = HeldRelations(record)
+        for owned in owned_by(type(record)):
+            how = relations.held(owned.name)
+            if how is not None:
+                self._visit_owned(record, owned, relations, how, root)
+        for linked in linked_by(type(record)):
+            how = relations.held(linked.name)
+            if how is not None and _paired(self.session, self.plan, record, linked, how):
+                self.moved[id(root)] = root
+
+    def _visit_owned(
+        self, record: Any, owned: Owned, relations: HeldRelations, how: Held, root: Any
+    ) -> None:
+        """The children `record` holds in one relation.
+
+        1. Each given the record's key on the field that holds it, then visited.
+        2. An assignment is noted, to mark it written afterwards.
+        Final: a blind one is logged, nothing settled; one over a whole reading on a stored
+        record leaves what that reading saw, to find the orphans.
+        """
+        key = getattr(record, owned.here)
+        _stored_copies_merged(self.session, relations, owned.name, how)
+        for child in relations.value(owned.name) or ():
+            if getattr(child, owned.there) != key:
+                setattr(child, owned.there, key)
+            self.visit(child, root)
+        if how in WRITTEN:
+            self.plan.carried_out.append((record, owned.name))
+        if how is Held.BLIND:
+            logger.warning(
+                f"{type(record).__name__}.{owned.name} was assigned with no whole reading "
+                "behind it (a page, a filter, or outside context()): its children were "
+                "saved and none was removed — assign it inside context() to rebuild it"
+            )
+        elif how is Held.ASSIGNED and not getattr(record, "is_new", False):
+            replaced = self.replaced.setdefault((type(record), owned.name), _Replaced(owned))
+            read_before = relations.read_before(owned.name)
+            replaced.read_by_key.setdefault(key, set()).update(read_before)
+            replaced.roots_by_key.setdefault(key, []).append(root)
+
+    def _dropped(self, replaced: _Replaced) -> list[Any]:
+        """The children a reading saw and no record of this save holds, in one read, still
+        pointing at the root that read them: one another writer moved to a root of this same
+        batch is that root's now, not an orphan."""
+        owned = replaced.owned
+        held = self.identities.get(owned.related, set())
+        gone_by_key = {
+            key: read - held for key, read in replaced.read_by_key.items() if key is not None
+        }
+        gone = set().union(*gone_by_key.values())
+        if not gone:
+            return []
+        identity = getattr(owned.related, identity_name(owned.related))
+        key = getattr(owned.related, owned.there)
+        statement = select(owned.related).where(identity.in_(gone), key.in_(gone_by_key))
+        return [
+            child
+            for child in _read_without_flushing(self.session, statement)
+            if identity_of(child) in gone_by_key.get(getattr(child, owned.there), ())
+        ]
+
+    def orphans(self) -> list[Any]:
+        """The orphans to delete, their roots marked moved — a detached one has its key set to
+        NULL and goes in the plan; refused where its relation says so."""
+        deleted: list[Any] = []
+        for (owner, _), replaced in self.replaced.items():
+            owned = replaced.owned
+            dropped = self._dropped(replaced)
+            if dropped and owned.orphans is Orphans.REFUSE:
+                raise _refused(owned, owner, dropped, "the assignment drops")
+            for child in dropped:
+                for root in replaced.roots_by_key.get(getattr(child, owned.there), ()):
+                    self.moved[id(root)] = root
+                if owned.orphans is Orphans.DETACH:
+                    setattr(child, owned.there, None)
+                    self.plan.detached.append(child)
+                else:
+                    deleted.append(child)
+        return deleted
+
+
 def planned_save(session: Session, records: list[Any]) -> Plan:
     """Everything one `save` of these roots writes.
 
@@ -534,115 +656,28 @@ def planned_save(session: Session, records: list[Any]) -> Plan:
         a new invoice with lines [l1]
             ->  Plan(writes=[invoice, l1], moved=[]): a new root has no version to raise
 
-    1. Walk each root and, through every relation it writes, its children, depth first: the
-       roots are always written, a child only when it is new or changed; a many-to-many may
-       reference only stored records, or records of this same save.
-       1.1 Each child gets the root's key on the field that holds it.
-       1.2 A relation nobody read is skipped; a read one only saves what it holds; a blind
-           assignment does the same and is logged.
-    2. Per relation a stored root assigned over a whole reading, one read of the children that
-       reading saw and no record of this save holds, still pointing at the root that read them:
-       the orphans.
-    3. A detached orphan has its key set to NULL; a deleted one is a removal and takes what it
-       owns with it.
-    4. Final: every stored root of this save whose parts are written, detached or removed — or
-       whose pairs of a many-to-many are linked or unlinked (`_paired`) — is marked moved: its
-       version is raised with them (`Plan.version_moves`).
+    1. Walk each root and, through every relation it writes, its children (`_SaveWalk`): the
+       roots are always written, a child only when it is new or changed. A relation nobody read
+       is skipped; a read one only saves what it holds; a blind assignment does the same and is
+       logged.
+    2. A many-to-many may reference only stored records, or records of this same save.
+    3. The orphans of every relation a stored root assigned over a whole reading: a detached one
+       has its key set to NULL; a deleted one is a removal and takes what it owns with it.
+    Final: every stored root of this save whose parts are written, detached or removed — or
+    whose pairs of a many-to-many are linked or unlinked — is marked moved: its version is
+    raised with them (`Plan.version_moves`).
     """
-    plan = Plan()
-    seen: set[int] = set()
-    held_ids: dict[type, set[Any]] = {}
-    settling: dict[tuple[type, str], tuple[Owned, dict[Any, set[Any]]]] = {}
-    moved: dict[int, Any] = {}
-    root_by_key: dict[tuple[type, str, Any], list[Any]] = {}
-
-    def visit(record: Any, explicit: bool, root: Any) -> None:
-        """Step 1 for one record, then its children, depth first.
-
-        1. Each record once; its identity noted as held by this save.
-        2. Written when it is a root (`explicit`) or has changed; a changed child marks
-           its root moved.
-        3. Per relation it owns that holds a value: each child given the record's key, then
-           visited. Per many-to-many that holds a value, its pairs (`_paired`).
-           3.1 An assignment it carries out is noted, to mark it written afterwards.
-           3.2 Blind: logged, nothing settled. Assigned over a whole reading on a stored
-               record: what that reading saw is stored to find the orphans (step 2).
-        """
-        if id(record) in seen:
-            return
-        seen.add(id(record))
-        held_ids.setdefault(type(record), set()).add(identity_of(record))
-        if explicit or _changed(record):
-            plan.writes.append(record)
-            if not explicit:
-                moved[id(root)] = root
-        relations = HeldRelations(record)
-        for owned in owned_by(type(record)):
-            how = relations.held(owned.name)
-            if how is None:
-                continue
-            key = getattr(record, owned.here)
-            _stored_copies_merged(session, relations, owned.name, how)
-            for child in relations.value(owned.name) or ():
-                if getattr(child, owned.there) != key:
-                    setattr(child, owned.there, key)
-                visit(child, explicit=False, root=root)
-            if how in WRITTEN:
-                plan.carried_out.append((record, owned.name))
-            if how is Held.BLIND:
-                logger.warning(
-                    f"{type(record).__name__}.{owned.name} was assigned with no whole reading "
-                    "behind it (a page, a filter, or outside context()): its children were "
-                    "saved and none was removed — assign it inside context() to rebuild it"
-                )
-            elif how is Held.ASSIGNED and not getattr(record, "is_new", False):
-                _, read_by_key = settling.setdefault((type(record), owned.name), (owned, {}))
-                read_by_key.setdefault(key, set()).update(relations.read_before(owned.name))
-                root_by_key.setdefault((type(record), owned.name, key), []).append(root)
-        for linked in linked_by(type(record)):
-            how = relations.held(linked.name)
-            if how is not None and _paired(session, plan, record, linked, how):
-                moved[id(root)] = root
-
+    walk = _SaveWalk(session)
     for one in records:
-        visit(one, explicit=True, root=one)
+        walk.visit(one, root=one)
+    plan = walk.plan
     _refuse_a_child_removed_before(plan.writes)
-    _refuse_a_reference_not_stored(plan, seen)
-
-    orphans: list[Any] = []
-    for (owner, name), (owned, read_by_key) in settling.items():
-        held_here = held_ids.get(owned.related, set())
-        gone_by_key = {
-            key: read - held_here for key, read in read_by_key.items() if key is not None
-        }
-        gone = set().union(*gone_by_key.values()) if gone_by_key else set()
-        if not gone:
-            continue
-        identity = getattr(owned.related, identity_name(owned.related))
-        key = getattr(owned.related, owned.there)
-        statement = select(owned.related).where(identity.in_(gone), key.in_(gone_by_key))
-        # An orphan of the root that read it: a child another writer moved to a root of this
-        # same batch is that root's now, not an orphan.
-        dropped = [
-            child
-            for child in _read_without_flushing(session, statement)
-            if identity_of(child) in gone_by_key.get(getattr(child, owned.there), ())
-        ]
-        if dropped and owned.orphans is Orphans.REFUSE:
-            raise _refused(owned, owner, dropped, "the assignment drops")
-        for child in dropped:
-            for root in root_by_key.get((owner, name, getattr(child, owned.there)), ()):
-                moved[id(root)] = root
-        for child in dropped:
-            if owned.orphans is Orphans.DETACH:
-                setattr(child, owned.there, None)
-                plan.detached.append(child)
-            else:
-                orphans.append(child)
+    _refuse_a_reference_not_stored(plan, walk.visited)
+    orphans = walk.orphans()
     if orphans:
         taken = planned_removal(session, orphans)
         plan.removals = taken.removals
         plan.detached.extend(taken.detached)
         plan.unlinks.extend(taken.unlinks)
-    plan.moved = [root for root in moved.values() if not getattr(root, "is_new", False)]
+    plan.moved = [root for root in walk.moved.values() if not getattr(root, "is_new", False)]
     return plan

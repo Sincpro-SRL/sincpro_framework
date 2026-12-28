@@ -65,6 +65,19 @@ type CrossTenant = Callable[[], bool]
 
 
 @dataclass(frozen=True)
+class Named:
+    """The tenants an execution names, before any is validated, and by whom."""
+
+    tenants: TenantContext
+    by_caller: bool = False
+    """The caller chose them, now or before: only active ones, widened to their branches."""
+    judged: bool = False
+    """Whether they are judged against the caller's memberships."""
+    records: Mapping[str, Tenant] = field(default_factory=dict)
+    """What the catalog already answered of them, never asked twice."""
+
+
+@dataclass(frozen=True)
 class Visited:
     """The tenants a caller is let into without being their member, and how."""
 
@@ -380,6 +393,83 @@ class Resolution:
         if identity is not None and fixed is not None and other is not None:
             raise PermissionDenied.in_other_tenant(identity.subject, fixed, other)
 
+    def _sent(self, context: Any, said: TenantContext) -> list[str]:
+        """The tenants of `said` the caller sent, the active one first — never those the code
+        named."""
+        named = []
+        if said.active and said_by_caller(context, ContextKey.TENANT_ID):
+            named.append(said.active)
+        if said_by_caller(context, ContextKey.TENANT_IDS):
+            selection = {ContextKey.TENANT_IDS: context.get(ContextKey.TENANT_IDS)}
+            named += TenantContext.of(selection).selected
+        return named
+
+    def _named(
+        self, context: Any, said: TenantContext, identity: Identity | None, fixed: str | None
+    ) -> Named:
+        """The tenants the execution names, in this module's order; `said` is what its context
+        does.
+
+        1. The context's: the caller's word when a wire brought it, the code's otherwise.
+        2. The first tenant an identifier answers — one asserted for nobody is left to the
+           catalog, when there is one.
+        3. What the caller chose before, judged as if named now; else the credential's own.
+        Final: none — the only membership of the caller is still to be asked.
+        `PermissionDenied` for a tenant named by the caller outside `fixed`, the only one its
+        credential works in.
+        """
+        by_caller = said_by_caller(context, ContextKey.TENANT_ID) or said_by_caller(
+            context, ContextKey.TENANT_IDS
+        )
+        if not said.is_empty:
+            self._refuse_leaving(identity, fixed, self._sent(context, said))
+            return Named(said, by_caller, judged=by_caller)
+        identified = self._identified()
+        if identified is not None:
+            tenant, asserted, record = identified
+            self._refuse_leaving(identity, fixed, [tenant])
+            known_caller = bool(context.get(ContextKey.USER_ID))
+            return Named(
+                TenantContext(tenant, (tenant,)),
+                by_caller=asserted,
+                judged=asserted and (known_caller or self.catalog is None),
+                records={} if record is None else {tenant: record},
+            )
+        remembered = None if fixed is not None else self._remembered(context, identity)
+        if remembered is not None:
+            return Named(
+                TenantContext(remembered, (remembered,)), by_caller=True, judged=True
+            )
+        if identity is not None and identity.tenant is not None:
+            return Named(TenantContext(identity.tenant, (identity.tenant,)))
+        return Named(said, by_caller, judged=by_caller)
+
+    def _store(self, context: Any, said: TenantContext, validated: Validated) -> None:
+        """Context: what was identified, chosen or widened written on the execution's node and
+        marked validated for the rest of it — on a node every execution shares (the process's, a
+        bus's), answered and never stored."""
+        if context.level in OWNED_LEVELS:
+            return
+        if validated.tenants.active != said.active:
+            context.set(ContextKey.TENANT_ID, validated.tenants.active)
+        if validated.tenants.selected != said.selected:
+            context.set(ContextKey.TENANT_IDS, list(validated.tenants.selected))
+        context.set(Validated, validated)
+
+    def _already_validated(
+        self, context: Any, validated: Validated, identity: Identity | None, entering: bool
+    ) -> TenantContext:
+        """What this execution validated already, asked again: the credential judged by every
+        tenant the caller sent or chose, and what was only judged before recorded now."""
+        named = self._sent(context, validated.tenants)
+        if validated.chosen is not None:
+            named.append(validated.chosen)
+        self._refuse_leaving(identity, self.fixed_tenant(identity), named)
+        if entering and validated.visited is not None:
+            self._record_visited(context, validated.visited)
+            context.set(Validated, replace(validated, visited=None))
+        return validated.tenants
+
     def resolved(
         self,
         context: Any,
@@ -393,89 +483,46 @@ class Resolution:
         status=...)`); what a caller names is always active. `identity` is who a guard verified;
         `entering=False`, the tenants judged and nothing recorded: the call may yet be refused.
 
-        1. Validated already in this execution, by this subject, for these tenants: answered —
-           recorded now, when it was only judged.
-        2. Nothing named: the identifiers, in order — the first that answers a tenant the
-           catalog holds names it.
-        2.1 A credential that works in its own tenant alone, and another named: refused,
-            `PermissionDenied`.
-        2.2 Nothing named still: that only tenant; else what the caller chose before, judged as
-            if named now; else the credential's own.
-        3. Named by the caller outside what it may select: `TenantNotAllowed` — a tenant the
-           request names for nobody is left to the catalog, when there is one.
+        1. Validated already in this execution, by this subject, for these tenants: answered
+           (`_already_validated`) — unless nothing is named and the credential has a tenant of its own.
+        2. What the execution names (`_named`) — a credential that works in its own tenant
+           alone, and another named: refused, `PermissionDenied`.
+        3. Named by the caller outside what it may select: `TenantNotAllowed`.
         4. Nothing named and one membership: that tenant, chosen for the caller.
         5. What the caller chose, with a hierarchy: its active branches selected with it.
         6. Every selected tenant active in the catalog — or in `status`.
         7. A caller's tenant taken with no memberships to validate it: logged once; a caller
            let into tenants it is no member of by `cross_tenant`, or by a support access open
            there: recorded.
-        Final: once all of it passed, what was identified, chosen or widened written on the
-        execution's node and marked validated for the rest of it — on a node every execution
-        shares (the process's, a bus's), answered and never stored.
+        Final: once all of it passed, stored for the rest of the execution (`_store`).
         """
         said = TenantContext.of(context)
         subject = context.get(ContextKey.USER_ID)
-        active_said = said_by_caller(context, ContextKey.TENANT_ID)
-        by_caller = active_said or said_by_caller(context, ContextKey.TENANT_IDS)
-        named = [said.active] if active_said and said.active else []
-        if said_by_caller(context, ContextKey.TENANT_IDS):
-            named += TenantContext.of(
-                {ContextKey.TENANT_IDS: context.get(ContextKey.TENANT_IDS)}
-            ).selected
-        fixed = self.fixed_tenant(identity)
         validated = context.get(Validated)
-        unsaid_own = identity is not None and identity.tenant is not None and said.is_empty
-        if validated == Validated(said, subject) and not unsaid_own:
-            if validated.chosen is not None:
-                named.append(validated.chosen)
-            self._refuse_leaving(identity, fixed, named)
-            if entering and validated.visited is not None:
-                self._record_visited(context, validated.visited)
-                context.set(Validated, replace(validated, visited=None))
-            return said
-        tenants = said
-        judged = by_caller
-        known: dict[str, Tenant] = {}
-        if tenants.is_empty and (identified := self._identified()) is not None:
-            tenant, by_caller, record = identified
-            judged = by_caller and (bool(subject) or self.catalog is None)
-            tenants = TenantContext(tenant, (tenant,))
-            known = {} if record is None else {tenant: record}
-            named = [tenant]
-        self._refuse_leaving(identity, fixed, named)
-        if tenants.is_empty:
-            remembered = None if fixed is not None else self._remembered(context, identity)
-            own = remembered or (None if identity is None else identity.tenant)
-            if own is not None:
-                tenants = TenantContext(own, (own,))
-                judged = by_caller = remembered is not None
+        has_own = identity is not None and identity.tenant is not None
+        if validated == Validated(said, subject) and not (said.is_empty and has_own):
+            return self._already_validated(context, validated, identity, entering)
+        named = self._named(context, said, identity, self.fixed_tenant(identity))
+        tenants, by_caller = named.tenants, named.by_caller
         member_of = self._member_of(context)
         supported: dict[str, SupportAccess] = {}
-        if member_of is not None:
-            if judged:
-                supported = self._refuse_outside(context, tenants, member_of)
-            if tenants.is_empty and len(member_of) == 1:
-                tenants = TenantContext(next(iter(member_of)), tuple(member_of))
-                by_caller = True
+        if member_of is not None and named.judged:
+            supported = self._refuse_outside(context, tenants, member_of)
+        if member_of is not None and tenants.is_empty and len(member_of) == 1:
+            tenants, by_caller = TenantContext(next(iter(member_of)), tuple(member_of)), True
         if by_caller and self.hierarchy:
             tenants = TenantContext(tenants.active, self.with_branches(tenants.selected))
-        records = self._served(
-            tenants, known, status if not by_caller else TenantStatus.ACTIVE
-        )
+        accepted = TenantStatus.ACTIVE if by_caller else status
+        records = self._served(tenants, named.records, accepted)
         if by_caller:
             self._warn_unvalidated(tenants.active)
-        across = judged and member_of is None and self.memberships is not None
-        visited = Visited(tuple(tenants.selected) if across else (), supported)
+        across = named.judged and member_of is None and self.memberships is not None
+        visited = Visited(tenants.selected if across else (), supported)
         if entering:
             self._record_visited(context, visited)
-        if context.level not in OWNED_LEVELS:
-            if tenants.active != said.active:
-                context.set(ContextKey.TENANT_ID, tenants.active)
-            if tenants.selected != said.selected:
-                context.set(ContextKey.TENANT_IDS, list(tenants.selected))
-            chosen = tenants.active if by_caller else None
-            pending = None if entering or not (across or supported) else visited
-            context.set(Validated, Validated(tenants, subject, records, chosen, pending))
+        chosen = tenants.active if by_caller else None
+        pending = None if entering or not (across or supported) else visited
+        self._store(context, said, Validated(tenants, subject, records, chosen, pending))
         return tenants
 
     def chosen(self, context: Any) -> str | None:

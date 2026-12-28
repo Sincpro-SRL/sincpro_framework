@@ -115,8 +115,8 @@ def _covers(general: str, specific: str) -> bool:
     """Whether every request `specific` matches is matched by `general` too — what leaves
     `specific` unreachable when `general` was added before it.
 
-        _covers("/cuentas/{id}", "/cuentas/nombres")     ->  True
-        _covers("/cuentas/nombres", "/cuentas/{id}")     ->  False
+        _covers("/accounts/{id}", "/accounts/names")     ->  True
+        _covers("/accounts/names", "/accounts/{id}")     ->  False
         _covers("/files/{key:path}", "/files/a/b")       ->  True
         _covers("/items/{n:int}", "/items/nombres")      ->  False
 
@@ -392,6 +392,43 @@ def _read_from_url(command: type) -> Any:
     return read
 
 
+def _documented(
+    operation: Operation, path_fields: Sequence[str], from_url: bool
+) -> dict[str, Any]:
+    """The OpenAPI of one method of a route, beyond what FastAPI derives.
+
+    1. Where it reads its DTO: every field a query parameter `from_url`; else the body, without
+       the fields the path carries.
+    2. `x-sincpro-dto` and `x-sincpro-layer` name what answers it, `x-sincpro-role` what it is
+       for its entity (`role_of`), `x-sincpro-query` that it only reads (`Operation.reads`) — a
+       `Get` served by `POST` too —, `x-sincpro-entities` what it belongs to, and
+       `x-sincpro-dry-run` that its Command may be run dry.
+    Final: the contracts of the entities it belongs to — a read's (`Get[Project, …]`) is named
+    by its DTO, even when `execute` declares no answer — and of the ones its answer reaches,
+    for `contracted_document`.
+    """
+    command = operation.command
+    extra = operation_extra(operation.bus, command)
+    parameters, definitions = _url_parameters(command, path_fields, from_url)
+    extra["parameters"] = [*parameters, *extra.get("parameters", [])]
+    if definitions:
+        extra[DEFINITIONS] = definitions
+    if not from_url and path_fields:
+        extra.update(_body_without(command, path_fields))
+    extra["x-sincpro-dto"] = command.__name__
+    extra["x-sincpro-layer"] = str(operation.layer)
+    extra["x-sincpro-role"] = str(role_of(command))
+    if operation.reads:
+        extra["x-sincpro-query"] = True
+    if operation.entities:
+        extra["x-sincpro-entities"] = [one.__name__ for one in operation.entities]
+    if issubclass(command, DryRunnable):
+        extra["x-sincpro-dry-run"] = True
+    reached = [*operation.entities, *entities_in(operation.response, set())]
+    extra[CONTRACTS] = {one.__name__: contract_of(one) for one in dict.fromkeys(reached)}
+    return extra
+
+
 class FastApiWire(Wire[RestBinding]):
     """The REST wire's port on FastAPI: what it derives, what it refuses, what it builds."""
 
@@ -546,6 +583,51 @@ class FastApiWire(Wire[RestBinding]):
 
     # Building
 
+    def _shared(self, resolved: Resolved[RestBinding], status: int) -> dict[str, Any]:
+        """What every method of a route says of itself, as `add_api_route` takes it.
+
+        1. Its response model, the problems it can answer, tags, summary (the description's
+           first line) and deprecation.
+        2. An answer that is not one JSON body, said by its status or its media types: a 204 a
+           dry run answers 200 to with its `Preview`; a stream of records, by the formats an
+           export is written in; a search, as Parquet beside its JSON.
+        """
+        operation, binding = resolved.operation, resolved.binding
+        command = operation.command
+        description = operation.description or ""
+        answers = problem_responses(operation.bus, command, binding.responses)
+        shared: dict[str, Any] = {
+            "status_code": status,
+            "response_model": (
+                None if operation.response in (None, type(None)) else operation.response
+            ),
+            "tags": [
+                *(binding.tags or resolved.group.tags or (operation.alias,)),
+                *(one.__name__ for one in operation.entities),
+            ],
+            "summary": binding.summary or description.split("\n", 1)[0] or None,
+            "description": description or None,
+            "deprecated": binding.deprecated is not None or None,
+        }
+        if status == NO_CONTENT:
+            shared["response_class"] = Response
+            if issubclass(command, DryRunnable):
+                answers[200] = {
+                    "model": Preview,
+                    "description": "What a dry run would do",
+                }
+        if _streams(operation.response, command):
+            shared["response_model"] = None
+            shared["response_class"] = StreamingResponse
+            answers[200] = {
+                "description": "The records, streamed as they are read",
+                "content": {media: {} for media in STREAMED_MEDIA},
+            }
+        if _searches_as_parquet(command):
+            as_json: dict[str, Any] = answers.get(200, {})
+            answers[200] = {**as_json, "content": {**as_json.get("content", {}), PARQUET: {}}}
+        return {**shared, "responses": answers}
+
     def add_route(self, router: APIRouter, resolved: Resolved[RestBinding]) -> None:
         """Add one operation to `router` — one FastAPI route per method it answers.
 
@@ -559,19 +641,11 @@ class FastApiWire(Wire[RestBinding]):
             ->  None; DELETE /invoices/{id}, `id` a path parameter, status 204
 
         1. The path (derived when the binding has none), its `{fields}`, the status — 204 when
-           the use case answers nothing — and the `operationId`.
-        2. What every method shares: response model, problem responses, tags, summary (the
-           description's first line), deprecation — and, for a 204 its Command may run dry,
-           the `Preview` a dry run answers with 200.
-        3. Per method:
-           3.1 `GET` / `DELETE` read the DTO from the URL, every field a query parameter; any
-               other reads the body, without the fields the path carries.
-           3.2 `x-sincpro-dto` and `x-sincpro-layer` name what answers it, `x-sincpro-role`
-               what it is for its entity (`role_of`), `x-sincpro-query` that it only reads
-               (`Operation.reads`) — a `Get` served by `POST` too —, `x-sincpro-entities` what
-               it belongs to, `x-sincpro-dry-run` whether its Command may be run dry; the
-               contracts of the entities it answers ride along for `contracted_document`.
-           3.3 The `POST` twin of an rpc `Query` gets `_by_body` on its `operationId`.
+           the use case answers nothing —, the `operationId` and what every method shares
+           (`_shared`).
+        2. Per method, what is its own (`_documented`): `GET` / `DELETE` read the DTO from the
+           URL, any other from the body. The `POST` twin of an rpc `Query` gets `_by_body` on
+           its `operationId`.
         Final: `add_api_route`, with `_PathIntoBody` when a body route takes fields from the
         path.
         """
@@ -581,93 +655,23 @@ class FastApiWire(Wire[RestBinding]):
         path_fields = TEMPLATE_FIELD.findall(path)
         status = binding.status or (NO_CONTENT if operation.response is type(None) else 200)
         operation_id = self.name_of(resolved)
-        description = operation.description or ""
-        common: dict[str, Any] = {
-            "status_code": status,
-            "response_model": (
-                None if operation.response in (None, type(None)) else operation.response
-            ),
-            "responses": problem_responses(operation.bus, command, binding.responses),
-            "tags": [
-                *(binding.tags or resolved.group.tags or (operation.alias,)),
-                *(one.__name__ for one in operation.entities),
-            ],
-            "summary": binding.summary or description.split("\n", 1)[0] or None,
-            "description": description or None,
-            "deprecated": binding.deprecated is not None or None,
-        }
-        if status == NO_CONTENT:
-            common["response_class"] = Response
-            if issubclass(command, DryRunnable):
-                common["responses"] = {
-                    **common["responses"],
-                    200: {"model": Preview, "description": "What a dry run would do"},
-                }
-        if _streams(operation.response, command):
-            # Bytes as they are produced, never a JSON body: what it answers is said by the
-            # media types an export is written in.
-            common["response_model"] = None
-            common["response_class"] = StreamingResponse
-            common["responses"] = {
-                **common["responses"],
-                200: {
-                    "description": "The records, streamed as they are read",
-                    "content": {media: {} for media in STREAMED_MEDIA},
-                },
-            }
-        if _searches_as_parquet(command):
-            # The same page as Parquet when it is large and the caller reads it: said beside
-            # the JSON answer, never in place of it.
-            answered: dict[str, Any] = common["responses"].get(200, {})
-            common["responses"] = {
-                **common["responses"],
-                200: {**answered, "content": {**answered.get("content", {}), PARQUET: {}}},
-            }
+        prefix = self.prefix_of(resolved.group)
         call = bus_call(operation.bus)
-        for method in self._methods(resolved):
+        shared = self._shared(resolved, status)
+        methods = self._methods(resolved)
+        for method in methods:
             from_url = method in READ_FROM_URL
-            extra = operation_extra(operation.bus, command)
-            parameters, definitions = _url_parameters(command, path_fields, from_url)
-            extra["parameters"] = [*parameters, *extra.get("parameters", [])]
-            if definitions:
-                extra[DEFINITIONS] = definitions
-            if not from_url and path_fields:
-                extra.update(_body_without(command, path_fields))
-            extra["x-sincpro-dto"] = command.__name__
-            extra["x-sincpro-layer"] = str(operation.layer)
-            extra["x-sincpro-role"] = str(role_of(command))
-            if operation.reads:
-                extra["x-sincpro-query"] = True
-            if operation.entities:
-                extra["x-sincpro-entities"] = [one.__name__ for one in operation.entities]
-            if issubclass(command, DryRunnable):
-                extra["x-sincpro-dry-run"] = True
-            # The entities it belongs to — a read's (`Get[Project, …]`) is named by its DTO,
-            # even when `execute` declares no answer — and the ones its answer reaches.
-            extra[CONTRACTS] = {
-                one.__name__: contract_of(one)
-                for one in dict.fromkeys(
-                    [*operation.entities, *entities_in(operation.response, set())]
-                )
-            }
-            by_body = method == "POST" and len(self._methods(resolved)) > 1
+            by_body = method == "POST" and len(methods) > 1
             router.add_api_route(
                 path,
-                _endpoint(
-                    command,
-                    from_url,
-                    call,
-                    status,
-                    binding.location,
-                    self.prefix_of(resolved.group),
-                ),
+                _endpoint(command, from_url, call, status, binding.location, prefix),
                 methods=[method],
                 operation_id=f"{operation_id}_by_body" if by_body else operation_id,
-                openapi_extra=extra,
+                openapi_extra=_documented(operation, path_fields, from_url),
                 route_class_override=(
                     _PathIntoBody if path_fields and not from_url else APIRoute
                 ),
-                **common,
+                **shared,
             )
 
     def ordered(
@@ -675,10 +679,10 @@ class FastApiWire(Wire[RestBinding]):
     ) -> list[Resolved[RestBinding]]:
         """The surface in the order its routes are added: each route before the first one of
         its bounded context that would take every request of it on a method they share —
-        `GET /cuentas/nombres` before `GET /cuentas/{id}`, whichever was declared first.
+        `GET /accounts/names` before `GET /accounts/{id}`, whichever was declared first.
 
-            ordered([GET /cuentas/{id}, POST /cuentas, GET /cuentas/nombres])
-            ->  [GET /cuentas/nombres, GET /cuentas/{id}, POST /cuentas]
+            ordered([GET /accounts/{id}, POST /accounts, GET /accounts/names])
+            ->  [GET /accounts/names, GET /accounts/{id}, POST /accounts]
 
         Context: Starlette answers with the first route added whose template matches, and the
         surface's order is the registration's, which a project neither sees nor controls. Only
@@ -955,9 +959,9 @@ def app_problems(app: FastAPI) -> list[str]:
 
         app_problems(<app with a route of its own on POST /v1/billing/invoices>)
         ->  ["rest: POST /v1/billing/invoices answered twice — ... and issue_by_hand"]
-        app_problems(<app with GET /v1/cuentas/{id} included before GET /v1/cuentas/nombres>)
-        ->  ["rest: GET /v1/cuentas/nombres is never reached — GET /v1/cuentas/{id}
-             (ObtenerCuenta) is added before it and takes every request of it"]
+        app_problems(<app with GET /v1/accounts/{id} included before GET /v1/accounts/names>)
+        ->  ["rest: GET /v1/accounts/names is never reached — GET /v1/accounts/{id}
+             (GetAccount) is added before it and takes every request of it"]
 
     Context: the generated routes of one context are already ordered (`FastApiWire.ordered`);
     what is left is a route of the project's own, or two contexts under one prefix.

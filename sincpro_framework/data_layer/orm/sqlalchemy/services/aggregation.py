@@ -36,6 +36,10 @@ WITHOUT_PERCENTILES = frozenset({"sqlite"})
 statement exists, and says which engine could not."""
 
 
+type GroupPath = tuple[Any, ...]
+"""The values that lead to a group, from the first level down to its own."""
+
+
 def level_of(one: str | GroupingLevel) -> GroupingLevel:
     """A level as a caller writes it.
 
@@ -294,7 +298,7 @@ def ids_per_group(
     clause: Any,
     columns: list[Any],
     joins: Joins,
-) -> dict[tuple[Any, ...], tuple[list[Any], str | None]]:
+) -> dict[GroupPath, tuple[list[Any], str | None]]:
     """The first page of identities of every group of the deepest level, in one statement.
 
         SELECT id, <sort columns>, <group columns> FROM (
@@ -430,6 +434,102 @@ def filled_levels(
     return completed
 
 
+def _rows_of_levels(
+    session: Session,
+    joins: Joins,
+    columns: list[GroupingColumn],
+    clause: Any,
+    grouping: Grouping,
+    measures: dict[str, Any],
+) -> tuple[list[Sequence[Any]], dict[GroupPath, Any], Any]:
+    """The rows of every level, one statement each: the values down to it, its count and its
+    measures — and, beside them, the display of each group that names another record, and the
+    clause narrowed to the groups on the page.
+
+    Context: everything after the first level — the levels below, the ids of each group —
+    answers for the groups on its page and for nothing else: a page of groups that dragged the
+    whole tree behind it would cost what the page was asked to save.
+    """
+    # Count first, then each measure: the layout a row is read by, and `filled_levels` writes.
+    answered = [measures[GROUP_COUNT], *(measures[name] for name in grouping.measures)]
+    rows_by_level: list[Sequence[Any]] = []
+    displays: dict[GroupPath, Any] = {}
+    within_page = clause
+    for how_deep, column in enumerate(columns, start=1):
+        statement = level_statement(
+            session, joins, columns[:how_deep], answered, within_page, grouping, measures
+        )
+        page = grouping.pagination if how_deep == 1 else None
+        if page is not None:
+            statement = statement.limit(page.limit).offset(page.skipped())
+        rows: Sequence[Any] = session.execute(statement).all()
+        if column.display is not None:
+            displays.update((tuple(row[:how_deep]), row[-1]) for row in rows)
+            rows = [tuple(row[:-1]) for row in rows]
+        rows_by_level.append(rows)
+        if page is not None:
+            on_the_page = one_of(column.key, [row[0] for row in rows])
+            within_page = on_the_page if clause is None else and_(clause, on_the_page)
+    return rows_by_level, displays, within_page
+
+
+def _openings(
+    columns: list[GroupingColumn], rows_by_level: list[Sequence[Any]], criteria: Criteria
+) -> dict[GroupPath, Criteria]:
+    """The criteria that opens each group: its parent's AND its own value — a range when the
+    level cuts a date, a crossing when its path crosses relations.
+
+    Context: opening a group is a plain reading of its rows, so the grouping stays behind: a
+    page asked on the bucket's criteria would be read as «a page per group». A part of a date
+    cannot be opened — `Bucket.openable` says so — and carries its parent's criteria instead of
+    a filter that would select rows that are not its own.
+    """
+    opens: dict[GroupPath, Criteria] = {(): criteria}
+    for how_deep, rows in enumerate(rows_by_level, start=1):
+        column = columns[how_deep - 1]
+        for row in rows:
+            path = tuple(row[:how_deep])
+            opened = opens[path[:-1]]
+            if column.level.opens:
+                opened = opened.merged_with(Criteria(selection=column.opening(path[-1])))
+            opens[path] = opened.model_copy(update={"grouping": Grouping()})
+    return opens
+
+
+def _nested(
+    grouping: Grouping,
+    rows_by_level: list[Sequence[Any]],
+    opens: dict[GroupPath, Criteria],
+    displays: dict[GroupPath, Any],
+    pages: dict[GroupPath, tuple[list[Any], str | None]],
+) -> list[Bucket]:
+    """The groups of the first level, each with those under it: built bottom-up, so a bucket is
+    built once with its children in hand."""
+    children: dict[GroupPath, list[Bucket]] = {}
+    for how_deep in range(len(rows_by_level), 0, -1):
+        level = grouping.group_by[how_deep - 1]
+        for row in rows_by_level[how_deep - 1]:
+            path = tuple(row[:how_deep])
+            ids, next_cursor = pages.get(path, ([], None))
+            # A translated display is read in the call's language by its `str`.
+            shown = displays.get(path)
+            children.setdefault(path[:-1], []).append(
+                Bucket(
+                    field=level.field,
+                    value=path[-1],
+                    display=None if shown is None else str(shown),
+                    count=row[how_deep],
+                    measures=dict(zip(grouping.measures, row[how_deep + 1 :])),
+                    criteria=opens[path],
+                    ids=ids,
+                    cursor=next_cursor,
+                    groups=children.get(path, []),
+                    openable=level.opens,
+                )
+            )
+    return children.get((), [])
+
+
 def bucketed(
     session: Session,
     model: type,
@@ -447,110 +547,34 @@ def bucketed(
 
     1. Every level's path resolved once, its column joined in and cut on the call's clock
        (`GroupingColumn`); one `Joins` for all of them, so the levels share their joins.
-    2. Per level, group by the columns down to it: every bucket of that level, counted
-       and folded exactly, in one statement, ordered so children arrive under parents. A level
-       that names another record reads its display in the same statement.
-    3. Per bucket, the criteria that opens it: the parent's AND this value (`opening`) — a range
-       when the level cuts a date, a crossing when its path crosses relations.
-    4. Final: nest bottom-up, so a bucket is built once with its children in hand.
+    2. Per level, every bucket of it counted and folded exactly in one statement, ordered so
+       children arrive under parents (`_rows_of_levels`); the gaps a level asks for, filled.
+    3. The criteria that opens each bucket (`_openings`), and the ids of its rows when the
+       criteria asks for a page — one of no rows is «the groups, not the rows».
+    Final: each bucket with its children (`_nested`).
 
     Two levels over eight buckets is two statements, not nine; four levels over a ledger
     is four. The size of the answer is the number of groups, which `by` decides.
     """
     meta = ModelIntrospection.describe(model)
-    resolved = grouping.group_by
     grouping.check_levels(criteria.pagination)
     timezone = ambient_resolution().timezone
     joins = Joins(model)
-    columns = [GroupingColumn.of(joins, level, dialect, timezone) for level in resolved]
+    columns = [
+        GroupingColumn.of(joins, level, dialect, timezone) for level in grouping.group_by
+    ]
     measures = measured(model, meta, grouping, dialect)
-    # Count first, then each measure: the layout a row is read by, and `filled_levels` writes.
-    answered = [measures[GROUP_COUNT], *(measures[name] for name in grouping.measures)]
-
-    rows_by_level: list[Sequence[Any]] = []
-    displays: dict[tuple[Any, ...], Any] = {}
-    # Everything after the first level — the levels below, the ids of each group — answers for
-    # the groups on its page and for nothing else: a page of groups that dragged the whole tree
-    # behind it would cost what the page was asked to save.
-    within_page = clause
-    for how_deep in range(1, len(resolved) + 1):
-        statement = level_statement(
-            session, joins, columns[:how_deep], answered, within_page, grouping, measures
-        )
-        page = grouping.pagination if how_deep == 1 else None
-        if page is not None:
-            statement = statement.limit(page.limit).offset(page.skipped())
-        rows: Sequence[Any] = session.execute(statement).all()
-        if columns[how_deep - 1].display is not None:
-            displays.update((tuple(row[:how_deep]), row[-1]) for row in rows)
-            rows = [tuple(row[:-1]) for row in rows]
-        rows_by_level.append(rows)
-        if page is not None:
-            on_the_page = one_of(columns[0].key, [row[0] for row in rows])
-            within_page = on_the_page if clause is None else and_(clause, on_the_page)
-
-    if any(level.fill for level in resolved):
-        rows_by_level = filled_levels(rows_by_level, columns, grouping, meta, criteria)
-
-    opens: dict[tuple[Any, ...], Criteria] = {(): criteria}
-    for how_deep, rows in enumerate(rows_by_level, start=1):
-        column = columns[how_deep - 1]
-        for row in rows:
-            path = tuple(row[:how_deep])
-            # Opening a group is a plain reading of its rows: the grouping stays behind, or
-            # a page asked on the bucket's criteria would be read as «a page per group». A
-            # part of a date cannot be opened — `Bucket.openable` says so — and carries the
-            # parent's criteria instead of a filter that would select rows that are not its own.
-            opens[path] = (
-                opens[path[:-1]]
-                if not column.level.opens
-                else opens[path[:-1]].merged_with(
-                    Criteria(selection=column.opening(path[-1]))
-                )
-            ).model_copy(update={"grouping": Grouping()})
-
-    # A page of no rows is «the groups, not the rows»: no group has ids to read.
-    pages = (
-        ids_per_group(
-            session,
-            model,
-            meta,
-            criteria,
-            within_page,
-            [column.key for column in columns],
-            joins,
-        )
-        if criteria.pagination.asked and criteria.limit
-        else {}
+    rows_by_level, displays, within_page = _rows_of_levels(
+        session, joins, columns, clause, grouping, measures
     )
-
-    children: dict[tuple[Any, ...], list[Bucket]] = {}
-    for how_deep in range(len(resolved), 0, -1):
-        level = resolved[how_deep - 1]
-        for row in rows_by_level[how_deep - 1]:
-            path, count, measures = (
-                tuple(row[:how_deep]),
-                row[how_deep],
-                row[how_deep + 1 :],
-            )
-            ids, next_cursor = pages.get(path, ([], None))
-            # A translated display is read in the call's language by its `str`.
-            shown = displays.get(path)
-            children.setdefault(path[:-1], []).append(
-                Bucket(
-                    field=level.field,
-                    value=path[-1],
-                    display=None if shown is None else str(shown),
-                    count=count,
-                    measures=dict(zip(grouping.measures, measures)),
-                    criteria=opens[path],
-                    ids=ids,
-                    cursor=next_cursor,
-                    groups=children.get(path, []),
-                    openable=level.opens,
-                )
-            )
-    return children.get((), [])
+    if any(level.fill for level in grouping.group_by):
+        rows_by_level = filled_levels(rows_by_level, columns, grouping, meta, criteria)
+    pages: dict[GroupPath, tuple[list[Any], str | None]] = {}
+    if criteria.pagination.asked and criteria.limit:
+        keys = [column.key for column in columns]
+        pages = ids_per_group(session, model, meta, criteria, within_page, keys, joins)
+    opens = _openings(columns, rows_by_level, criteria)
+    return _nested(grouping, rows_by_level, opens, displays, pages)
 
 
 def pivot_cells(
