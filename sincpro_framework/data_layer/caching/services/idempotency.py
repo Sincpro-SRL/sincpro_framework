@@ -61,7 +61,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from datetime import timedelta
-from typing import Any, ClassVar, cast, get_type_hints
+from typing import Any, ClassVar, get_type_hints
 from weakref import WeakKeyDictionary
 
 from sincpro_framework.common.naming import registered_name
@@ -290,35 +290,6 @@ class Idempotency:
         )
         return answer
 
-    def _replayed_before[T](
-        self,
-        records: IdempotencyRecords,
-        before: Any,
-        fingerprint: str,
-        codec: Codec[T],
-    ) -> tuple[bool, T | None]:
-        """An answer completed under the key a release before this one wrote — in this
-        namespace, or in none, where an `Idempotency(store)` of that release stored it —
-        replayed, so a retry that crosses the deploy never runs the write twice. Nothing
-        otherwise."""
-        written = dict.fromkeys(
-            (self._key(before), "idempotency:" + KeyEncoder.key_of(before))
-        )
-        found = (records.read(one) for one in written)
-        held = next((one for one in found if one is not None), None)
-        if (
-            held is None
-            or held.state != RecordState.COMPLETED
-            or held.fingerprint != fingerprint
-        ):
-            return False, None
-        try:
-            answer = codec.decode(held.answer)
-        except Exception:
-            return False, None
-        self._observe(IdempotencyOutcome.REPLAYED)
-        return True, answer
-
     def run[T](
         self,
         key: Any,
@@ -326,22 +297,19 @@ class Idempotency:
         policy: IdempotencyPolicy,
         codec: Codec[T],
         payload: Any = None,
-        before: Any = None,
     ) -> T:
         """`run()` once for `key` — its parameters, hashed — and its answer for every repeat.
-        `payload` is what `KeyReused` compares; `None` compares nothing. `before` is the key a
-        previous release wrote for the same request: an answer completed there is replayed.
-        See the module's context for why it claims first.
+        `payload` is what `KeyReused` compares; `None` compares nothing. See the module's
+        context for why it claims first.
 
-        1. `before` given and an answer completed there for this payload: that answer.
-        2. The claim won: `run()` inside the records' transaction, knowing its key; its answer
+        1. The claim won: `run()` inside the records' transaction, knowing its key; its answer
            completed for `expires_after`. Anything raised releases the claim and is re-raised;
            an answer that is a `Preview` — nothing was done, what would be is told again —
            releases it too, and is never replayed.
-        3. The key held for another payload: `KeyReused`.
-        4. The key held by a completed answer: that answer — run again when it no longer
+        2. The key held for another payload: `KeyReused`.
+        3. The key held by a completed answer: that answer — run again when it no longer
            decodes as the use case's response.
-        5. The key held by a run in flight: polled until `wait_for_completion` passes, then
+        4. The key held by a run in flight: polled until `wait_for_completion` passes, then
            `AlreadyInProgress`.
         Final: the answer, run once or replayed.
 
@@ -356,10 +324,6 @@ class Idempotency:
         hashed = self._key(key)
         records = self.records
         fingerprint = "" if payload is None else KeyEncoder.key_of(payload)
-        if before is not None:
-            replayed, answer = self._replayed_before(records, before, fingerprint, codec)
-            if replayed:
-                return cast(T, answer)
         owner = uuid.uuid4().hex
         claim = IdempotencyRecord(
             state=RecordState.IN_PROGRESS, fingerprint=fingerprint, owner=owner
@@ -445,20 +409,20 @@ class Idempotency:
 
     def _identity(
         self, dto: Any, bus: str, context: Any, vary_by: Sequence[str]
-    ) -> tuple[Any, Any, Any]:
-        """What a declared run of `dto` on `bus`, under `context`, is keyed by: its key, the
-        payload `KeyReused` compares and the key a release before this one wrote.
+    ) -> tuple[Any, Any]:
+        """What a declared run of `dto` on `bus`, under `context`, is keyed by: its key, and the
+        payload `KeyReused` compares.
 
         1. The `vary_by` values the context says.
         2. The Command's identity on the bus (`registered_name`), its request key
            (`request_key_of`, a transport's key beside it) and its owner (`Owner.of`).
-        Final: `((command, request, owner), (dto, vary), (command, request, vary))`.
+        Final: `((command, request, owner), (dto, vary))`.
         """
         vary = {one: context.get(one) for one in vary_by}
         command = registered_name(type(dto), bus)
         request = self.request_key_of(dto, context.get(IDEMPOTENCY_KEY))
         owner = Owner.of(context, (*Owner.BY_TENANT_AND_USER, *vary_by))
-        return (command, request, owner), (dto, vary), (command, request, vary)
+        return (command, request, owner), (dto, vary)
 
     def completed(
         self, dto: Any, bus: str | None = None, vary_by: str | Sequence[str] = ()
@@ -478,7 +442,7 @@ class Idempotency:
             running = context_executions.current()
             bus = running.bus if running is not None else ""
         varied = (vary_by,) if isinstance(vary_by, str) else tuple(vary_by)
-        key, payload, _ = self._identity(dto, bus, context, varied)
+        key, payload = self._identity(dto, bus, context, varied)
         held = self.records.read(self._key(key))
         return (
             held is not None
@@ -512,8 +476,7 @@ class Idempotency:
                identity, its request key (`request_key_of`, a transport's key beside it) and
                its owner (`Owner.of`);
            2.3 the wrapper calls `run` keyed `(command, request, owner)`, comparing
-               `(dto, vary)`, replaying what a release before stored under
-               `(command, request, vary)`.
+               `(dto, vary)`.
         Final: the class itself, its policy recorded for `policies()`.
         """
         policy = IdempotencyPolicy(
@@ -551,7 +514,7 @@ class Idempotency:
                    nothing is claimed, stored or told, and the store is never asked.
                 2. The answer's codec, read from the declared response type at the first run.
                 3. The key: the Command's identity, its request key, its owner.
-                Final: `run(...)` — with the key a release before this one wrote as `before`.
+                Final: `run(...)`.
                 """
                 if isinstance(dto, DryRunnable) and dto.dry_run:
                     return original(handler, dto)
@@ -560,14 +523,9 @@ class Idempotency:
                 context = handler.context or {}
                 running = context_executions.current()
                 bus = running.bus if running is not None else ""
-                key, payload, before = self._identity(dto, bus, context, policy.vary_by)
+                key, payload = self._identity(dto, bus, context, policy.vary_by)
                 return self.run(
-                    key,
-                    lambda: original(handler, dto),
-                    policy,
-                    codecs[0],
-                    payload=payload,
-                    before=before,
+                    key, lambda: original(handler, dto), policy, codecs[0], payload=payload
                 )
 
             cls.execute = execute
