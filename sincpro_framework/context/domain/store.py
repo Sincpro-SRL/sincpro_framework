@@ -9,7 +9,7 @@ beside them with a version: drafts and pipeline runs.
 
     entry = store.save_entry("SINCPRO_ENTITY_DRAFT_CONTEXT:…:billing.Invoice%3A7", values, 0)
     store.save_entry(entry.key, newer, expected=entry.version)     EntryConflict if another came first
-    store.list_entries("SINCPRO_ENTITY_DRAFT_CONTEXT:…")                the live ones of a folder
+    store.read_entries("SINCPRO_ENTITY_DRAFT_CONTEXT:…")                the live ones of a folder
 
 **Not a cache.** A cache stores what can be computed again; this stores what a flow *is*, written by
 the flow and read by whoever continues it. Opt-in: by default a context travels with its message.
@@ -138,6 +138,17 @@ class ContextStore(ABC):
         """The keys of the live entries in `folder` — everything before a key's last `:` — the
         most recently saved first."""
         raise self._saves_no_entries()
+
+    def read_entries(self, folder: str) -> list[Entry]:
+        """The live entries in `folder`, the most recently saved first.
+
+            store.read_entries("SINCPRO_ENTITY_DRAFT_CONTEXT:tenant_id=acme,tenant_ids=,user_id=ana")
+                ->  [Entry(key="…:billing.Invoice%3A7", values={…}, version=…, saved_at=…), …]
+
+        Not abstract: here, each key of `list_entries` read by itself. A store that reads many
+        keys at once overrides it (`KeyValueContexts`)."""
+        read = (self.get_entry(key) for key in self.list_entries(folder))
+        return [entry for entry in read if entry is not None]
 
     def leases(self) -> Leases:
         """The leases saved beside the contexts — a name held by one owner at a time, by every

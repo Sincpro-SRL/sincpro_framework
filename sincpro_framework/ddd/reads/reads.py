@@ -787,8 +787,8 @@ class EntityReads[T](Feature):
                                                            operator=Operator.GT, value=100)))
                 ->  only the drafted invoices above 100
 
-        1. Each subject the caller has a draft of, the most recently saved first — only those
-           of this entity, in this bounded context.
+        1. Each draft the caller has, the most recently saved first — only those of this
+           entity, in this bounded context.
            1.1 The record it holds: the stored one, or a blank one under its key, with the
                draft's values put on it — whatever the reader may change: a draft is read here.
            1.2 Left out when that record is out of the reader's reach (`admits`): a draft
@@ -803,11 +803,10 @@ class EntityReads[T](Feature):
         prefix = self.draft_subject(entity, "")
         reach = DataFilterState.current()
         records = []
-        for subject in drafts.subjects():
-            draft = drafts.read(subject) if subject.startswith(prefix) else None
-            if draft is None:
+        for draft in drafts.live():
+            if not draft.key.startswith(prefix):
                 continue
-            key = subject.removeprefix(prefix)
+            key = draft.key.removeprefix(prefix)
             stored = self.stored(entity, key)
             record = stored if stored is not None else keyed(blank(entity), entity, key)
             with FieldAccess.applied(UNRESTRICTED):

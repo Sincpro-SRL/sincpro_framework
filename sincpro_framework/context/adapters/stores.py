@@ -126,6 +126,10 @@ class InMemoryContexts(ContextStore):
         """Listed by `InMemoryEntries`."""
         return self._entries.listed(folder)
 
+    def read_entries(self, folder: str) -> list[Entry]:
+        """Read by `InMemoryEntries`, a copy of each."""
+        return self._entries.in_folder(folder)
+
     def leases(self) -> Leases:
         """The leases of this process: held across its threads, not across replicas."""
         return self._leases
@@ -250,6 +254,10 @@ class KeyValueContexts(ContextStore):
     def list_entries(self, folder: str) -> list[str]:
         """Listed by `KeyValueEntries`."""
         return self._entries.listed(folder)
+
+    def read_entries(self, folder: str) -> list[Entry]:
+        """Read by `KeyValueEntries`, all of them in the same few calls to the store."""
+        return self._entries.in_folder(folder)
 
     def leases(self) -> Leases:
         """The leases of every replica that shares the store, under `{prefix}:lease`."""

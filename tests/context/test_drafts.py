@@ -386,7 +386,8 @@ def test_every_key_of_a_draft_carries_the_ttl_over_redis():
             f"{listed}:1".encode(),
         ]
     )
-    assert all(0 < redis.ttl(key) <= 3600 for key in kept)
+    assert all(0 < redis.ttl(key) <= 7200 for key in kept)
+    assert all(redis.ttl(key) <= 3600 for key in kept if b":listed" not in key)
     assert drafts.read(KEY) is None
     with pytest.raises(context_exceptions.DraftConflict):
         drafts.save(KEY, {"discount": "30"}, 3, expected=second.version)
@@ -691,6 +692,154 @@ def test_racing_tabs_over_a_stopped_start_leave_exactly_one_reachable_winner():
     assert drafts.read(KEY) == won[0]
 
 
+def stored_bytes(kv: InMemoryKeyValue) -> int:
+    """What the values in the store take, without their keys."""
+    return sum(len(value) for value in kv.get_many(kv.keys()) if value is not None)
+
+
+def test_a_draft_saved_many_times_takes_what_its_last_version_takes():
+    drafts, kv, _ = key_value_drafts()
+    note, version = "x" * 10_000, 0
+    for turn in range(50):
+        version = drafts.save(KEY, {"note": note, "turn": turn}, 3, expected=version).version
+
+    assert stored_bytes(kv) < 2 * len(note)
+    drafts.discard(KEY)
+    assert stored_bytes(kv) < 1_000
+
+
+class ReadsTheLaterSlotFirst(InMemoryKeyValue):
+    """A store that answers many keys one server at a time: between the slot after the one the
+    head names and that one, another tab saves."""
+
+    meanwhile: Callable[[], object] | None = None
+
+    def get_many(self, keys: list[str]) -> list[bytes | None]:
+        slots = all(key.rsplit(":", 1)[-1].isdigit() for key in keys) and len(keys) == 2
+        if self.meanwhile is None or not slots:
+            return super().get_many(keys)
+        run, self.meanwhile = self.meanwhile, None
+        later = super().get_many(keys[1:])
+        run()
+        return [*super().get_many(keys[:1]), *later]
+
+
+def test_a_draft_saved_between_the_reads_of_its_slots_is_never_read_as_gone():
+    clock = ManualClock(datetime(2026, 10, 9, 12, 0, tzinfo=UTC))
+    kv = ReadsTheLaterSlotFirst(clock.now)
+    drafts = Drafts(KeyValueContexts(kv, entry_ttl=TTL, now=clock.now), ANA)
+    first = drafts.save(KEY, {"x": "1"}, 3, expected=0)
+    kv.meanwhile = lambda: drafts.save(KEY, {"x": "2"}, 3, expected=first.version)
+
+    read = drafts.read(KEY)
+
+    assert read is not None and read.values == {"x": "2"}
+    kv.meanwhile = lambda: drafts.save(KEY, {"x": "3"}, 3, expected=read.version)
+    assert [draft.values for draft in drafts.live()] == [{"x": "3"}]
+
+
+def test_a_number_whose_slot_was_evicted_is_never_handed_out_again():
+    """The last version evicted while the pointers lag at the one before: that one says there
+    was another, so its number is spent."""
+    drafts, kv, _ = key_value_drafts()
+    first = drafts.save(KEY, {"x": "1"}, 3, expected=0)
+    second = drafts.save(KEY, {"x": "2"}, 3, expected=first.version)
+    for name in ("head", "chain"):
+        kv.set(f"{RAW}:{name}", str(first.version).encode(), TTL)
+    kv.delete(f"{RAW}:{second.version}")
+
+    assert drafts.read(KEY) is None and drafts.live() == []
+    fresh = drafts.save(KEY, {"x": "new"}, 3, expected=0)
+
+    assert fresh.version > second.version and drafts.read(KEY) == fresh
+    with pytest.raises(context_exceptions.DraftConflict):
+        drafts.save(KEY, {"x": "stale"}, 3, expected=second.version)
+
+
+class Asked(InMemoryKeyValue):
+    """A store that remembers what it was asked."""
+
+    def __init__(self, now: Callable[[], datetime]) -> None:
+        super().__init__(now)
+        self.asked: list[str] = []
+
+    def get_many(self, keys: list[str]) -> list[bytes | None]:
+        self.asked.append("get_many")
+        return super().get_many(keys)
+
+    def set(self, key: str, value: bytes, ttl: timedelta | None = None) -> None:
+        self.asked.append(f"set {key.rsplit(':', 1)[-1]}")
+        super().set(key, value, ttl)
+
+    def add(self, key: str, value: bytes, ttl: timedelta | None = None) -> bool:
+        self.asked.append(f"add {key.rsplit(':', 1)[-1]}")
+        return super().add(key, value, ttl)
+
+
+def asked_drafts() -> tuple[Drafts, Asked, ManualClock]:
+    clock = ManualClock(datetime(2026, 10, 9, 12, 0, tzinfo=UTC))
+    kv = Asked(clock.now)
+    return Drafts(KeyValueContexts(kv, entry_ttl=TTL, now=clock.now), ANA), kv, clock
+
+
+def test_saving_again_renews_the_place_in_the_list_once_each_half_ttl():
+    drafts, kv, clock = asked_drafts()
+    first = drafts.save(KEY, {"x": "1"}, 3, expected=0)
+    kv.asked.clear()
+
+    second = drafts.save(KEY, {"x": "2"}, 3, expected=first.version)
+
+    assert kv.asked == [
+        "get_many",  # the head and the chain
+        "get_many",  # the slot they name, and the one after it
+        f"add {second.version}",
+        "get_many",  # the pointers, moved only forward
+        "set head",
+        "set chain",
+        f"set {first.version}",  # superseded
+    ]
+    kv.asked.clear()
+    clock.advance(seconds=int(TTL.total_seconds() / 2))
+    drafts.save(KEY, {"x": "3"}, 3, expected=second.version)
+    assert [one for one in kv.asked if "listed" in one] == ["set listed_at", "set listed"]
+
+
+def test_a_folder_is_read_in_the_same_calls_however_many_it_holds():
+    drafts, kv, clock = asked_drafts()
+    drafts.save("invoice:expired", {"n": 0}, 3, expected=0)
+    clock.advance(seconds=int(TTL.total_seconds()) + 1)
+    drafts.save("invoice:discarded", {"n": 0}, 3, expected=0)
+    drafts.discard("invoice:discarded")
+    calls: list[int] = []
+    for number in range(1, 31):
+        clock.advance(seconds=1)
+        drafts.save(f"invoice:{number}", {"n": number}, 3, expected=0)
+        if number in (1, 30):
+            kv.asked.clear()
+            live = drafts.live()
+            calls.append(len(kv.asked))
+            assert [one.values["n"] for one in live] == list(range(number, 0, -1))
+            assert [one.key for one in live] == drafts.subjects()
+
+    assert calls[0] == calls[1] <= 6
+
+
+def test_a_folder_finds_the_draft_whose_pointers_were_evicted_or_lag():
+    drafts, kv, _ = key_value_drafts()
+    drafts.save(KEY, {"x": "1"}, 3, expected=0)
+    for name in ("head", "chain"):
+        kv.delete(f"{RAW}:{name}")
+    lagging = drafts.save("lagging", {"x": "8"}, 3, expected=0)
+    drafts.save("lagging", {"x": "88"}, 3, expected=lagging.version)
+    folder = RAW.rsplit(":", 1)[0]
+    for name in ("head", "chain"):
+        kv.set(f"{folder}:lagging:{name}", str(lagging.version).encode(), TTL)
+
+    found = {one.key: one.values for one in drafts.live()}
+
+    assert found == {KEY: {"x": "1"}, "lagging": {"x": "88"}}
+
+
 def test_a_late_pointer_write_never_moves_a_pointer_back():
     clock = ManualClock(datetime(2026, 10, 9, 12, 0, tzinfo=UTC))
     kv = InMemoryKeyValue(clock.now)
@@ -805,21 +954,58 @@ def test_the_drafts_are_kept_where_the_context_is_kept():
     )
 
 
+class OnlyContexts(ContextStore):
+    """What a project has to write of a store of its own: the contexts, and nothing else."""
+
+    def save(self, key, values, ttl=None) -> None: ...
+
+    def load(self, key):
+        return None
+
+    def delete(self, key) -> None: ...
+
+    def version(self, key) -> int:
+        return 0
+
+
 def test_a_context_store_of_a_project_that_saves_no_entries_says_so():
-    class OnlyContexts(ContextStore):
-        def save(self, key, values, ttl=None) -> None: ...
-
-        def load(self, key):
-            return None
-
-        def delete(self, key) -> None: ...
-
-        def version(self, key) -> int:
-            return 0
-
     with use_context().scoped({"user_id": "ana"}) as scope:
-        with pytest.raises(exceptions.ProgrammingError, match="saves no entries"):
-            scope.drafts(store=OnlyContexts()).save("invoice:7", {}, 0, 0)
+        drafts = scope.drafts(store=OnlyContexts())
+        for asked in (
+            lambda: drafts.save("invoice:7", {}, 0, 0),
+            drafts.live,
+            drafts.subjects,
+        ):
+            with pytest.raises(exceptions.ProgrammingError, match="saves no entries"):
+                asked()
+
+
+def test_a_context_store_of_a_project_reads_a_folder_from_the_entries_it_saves():
+    """It writes the four of an entry — reading a folder whole comes from them."""
+
+    class WithEntries(OnlyContexts):
+        def __init__(self) -> None:
+            self.inner = InMemoryContexts()
+
+        def save_entry(self, key, values, expected) -> Entry:
+            return self.inner.save_entry(key, values, expected)
+
+        def get_entry(self, key) -> Entry | None:
+            return self.inner.get_entry(key)
+
+        def delete_entry(self, key) -> None:
+            self.inner.delete_entry(key)
+
+        def list_entries(self, folder) -> list[str]:
+            return self.inner.list_entries(folder)
+
+    drafts = Drafts(WithEntries(), ANA)
+    first = drafts.save("invoice:7", {"n": 7}, 3, expected=0)
+    second = drafts.save("invoice:8", {"n": 8}, 3, expected=0)
+    drafts.save("invoice:9", {"n": 9}, 3, expected=0)
+    drafts.discard("invoice:9")
+
+    assert drafts.live() == [second, first]
 
 
 @pytest.mark.parametrize(

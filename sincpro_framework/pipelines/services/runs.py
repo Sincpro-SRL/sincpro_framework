@@ -103,9 +103,7 @@ class PipelineRuns:
     ) -> list[PipelineRun]:
         """The runs of `pipeline`, the most recently started first — those in `state` when named."""
         found = [
-            self._run(entry)
-            for key in self.store.list_entries(self._folder(pipeline))
-            if (entry := self.store.get_entry(key)) is not None
+            self._run(entry) for entry in self.store.read_entries(self._folder(pipeline))
         ]
         chosen = [run for run in found if state is None or run.state == state]
         chosen.sort(key=lambda run: run.started_at, reverse=True)

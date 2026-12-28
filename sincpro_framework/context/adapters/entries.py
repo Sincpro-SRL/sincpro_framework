@@ -7,17 +7,17 @@ machinery each store implements once.
 The same contract on both: a save wins only over the version it read, every entry lasts a TTL from
 its last save, and a version is never handed out twice for a key — not after a discard, not after
 an expiry — so a writer still holding an old one cannot win. An entry's key names its folder,
-everything before its last `:`, and `listed(folder)` answers the live entries of one.
+everything before its last `:`, and `in_folder(folder)` answers the live entries of one.
 
 Context: what lives here is not a concept a project sees. `InMemoryContexts` and `KeyValueContexts`
 are built on it; a project reaches it through the context store — `save_entry`, `get_entry`,
-`delete_entry`, `list_entries` — and through `use_context().drafts()` and
+`delete_entry`, `list_entries`, `read_entries` — and through `use_context().drafts()` and
 `PipelineRuns.of()`.
 """
 
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
@@ -49,8 +49,12 @@ class Entries(ABC):
         """Drop the entry, its version spent; one with none is not an error."""
 
     @abstractmethod
+    def in_folder(self, folder: str) -> list[Entry]:
+        """The live entries of `folder`, the most recently saved first."""
+
     def listed(self, folder: str) -> list[str]:
         """The keys of the live entries of `folder`, the most recently saved first."""
+        return [entry.key for entry in self.in_folder(folder)]
 
     def _milliseconds(self, moment: datetime) -> int:
         """Where a chain started from nothing begins: the clock, above any version a chain that
@@ -157,21 +161,20 @@ class InMemoryEntries(Entries):
             live = self._live(key)
             return None if live is None else live.model_copy(deep=True)
 
-    def listed(self, folder: str) -> list[str]:
-        """Every live key whose folder is `folder` — scanned in memory, no `LISTED` cap — the
-        most recently saved first.
+    def in_folder(self, folder: str) -> list[Entry]:
+        """Every live entry whose folder is `folder`, a copy of each — scanned in memory, no
+        `LISTED` cap — the most recently saved first.
 
-            listed("SINCPRO_ENTITY_DRAFT_CONTEXT:tenant_id=acme")
-            ->  ["SINCPRO_ENTITY_DRAFT_CONTEXT:tenant_id=acme:invoice%3A7", …]
+            in_folder("SINCPRO_ENTITY_DRAFT_CONTEXT:tenant_id=acme")
+            ->  [Entry(key="SINCPRO_ENTITY_DRAFT_CONTEXT:tenant_id=acme:invoice%3A7", …), …]
         """
         with self._lock:
             live = [
-                entry
+                entry.model_copy(deep=True)
                 for key in list(self._stored)
                 if key.rsplit(":", 1)[0] == folder and (entry := self._live(key)) is not None
             ]
-        live.sort(key=lambda entry: entry.saved_at, reverse=True)
-        return [entry.key for entry in live]
+        return sorted(live, key=lambda entry: entry.saved_at, reverse=True)
 
     def live(self) -> dict[str, Entry]:
         """Every live entry, by key."""
@@ -195,7 +198,13 @@ DEAD = b"dead"
 save that took the start mark, if it was only slow, loses its `add` there instead of writing a
 entry nobody can reach. Read as no entry, like `GONE`."""
 
-SPENT = (GONE, DEAD)
+SUPERSEDED = b"superseded"
+"""What a save writes over the slot of the version it saved over, once the next one is written: the
+number stays spent, and the store gets back what the values took — an entry saved five hundred
+times holds its last version, not five hundred of them. A reader that finds it reads on: there is
+a later one."""
+
+SPENT = (GONE, DEAD, SUPERSEDED)
 """What a slot holds when no entry is live there."""
 
 RESTART_WINDOW = timedelta(seconds=10)
@@ -217,10 +226,11 @@ class KeyValueEntries(Entries):
         prefix: str = "sincpro:entries",
         now: Callable[[], datetime] = partial(datetime.now, UTC),
     ) -> None:
-        """A entry is a chain of slots, one key per version, each written once with the store's
-        atomic `add`: of two saves naming the same version, exactly one writes the next slot,
-        and a slot is never deleted — its TTL removes it — so its number is never handed out
-        again. Two keys say where the chain was last seen, the head and the chain, so the store
+        """An entry is a chain of slots, one key per version, each won with the store's atomic
+        `add`: of two saves naming the same version, exactly one writes the next slot, and a
+        slot is never deleted — its TTL removes it — so its number is never handed out again.
+        Only the last one holds its values: the slot of the version before is left `SUPERSEDED`.
+        Two keys say where the chain was last seen, the head and the chain, so the store
         evicting one, or a process stopping between the slot and them, loses nothing; every
         key carries the TTL.
 
@@ -257,24 +267,39 @@ class KeyValueEntries(Entries):
     def _list(self, key: str) -> None:
         """`key` named in its folder's list, in a position won with the store's atomic `add` —
         as a version is — so saves that list at the same instant, on any replica, never lose one
-        another, and every key of the list carries the TTL. The position is remembered beside
-        the entry, so a save that follows keeps it listed."""
+        another. The position is remembered beside the entry, so a save that follows keeps it
+        listed; every key of the list lasts two TTLs (`_renews_listing`)."""
         folder = key.rsplit(":", 1)[0]
         position = self._last_listed(folder) + 1
         while not self.store.add(
-            f"{self._listing(folder)}:{position}", key.encode(), self.ttl
+            f"{self._listing(folder)}:{position}", key.encode(), 2 * self.ttl
         ):
             position += 1
-        self.store.set(self._listing(folder), str(position).encode(), self.ttl)
-        self.store.set(self._listed_at(key), str(position).encode(), self.ttl)
+        self.store.set(self._listing(folder), str(position).encode(), 2 * self.ttl)
+        self.store.set(self._listed_at(key), str(position).encode(), 2 * self.ttl)
+
+    def _renews_listing(self, saved_at: datetime, now: datetime) -> bool:
+        """Whether a save made now of an entry last saved at `saved_at` keeps it listed: the first
+        one of each half TTL does.
+
+            TTL of 7 days, saved on Monday at 9:00
+                again at 9:05     ->  False      its place in the list was written with two TTLs
+                again on Friday   ->  True
+
+        Context: a place written at the start of a half TTL lasts one and a half more after it
+        ends, and an entry saved until then lasts one: the list never forgets a live entry, and
+        saving one five hundred times in a morning renews its place once."""
+        half = self.ttl / 2
+        epoch = datetime(1970, 1, 1, tzinfo=UTC)
+        return (saved_at - epoch) // half != (now - epoch) // half
 
     def _keep_listed(self, key: str) -> None:
         """A live entry saved again stays listed as long as it lives: its position, and the
-        folder's last position, carry the TTL again. An entry whose position was lost — evicted,
+        folder's last position, last two TTLs again. An entry whose position was lost — evicted,
         or listed before positions were remembered — is listed again.
 
-            entries.save("drafts:acme:d1", …)   day 0  ->  listed at 1, for 7 days
-            entries.save("drafts:acme:d1", …)   day 6  ->  still at 1, for 7 days from today
+            entries.save("drafts:acme:d1", …)   day 0  ->  listed at 1
+            entries.save("drafts:acme:d1", …)   day 6  ->  still at 1, renewed
         """
         folder = key.rsplit(":", 1)[0]
         held = self.store.get(self._listed_at(key))
@@ -282,11 +307,11 @@ class KeyValueEntries(Entries):
         if held is None or self.store.get(position) != key.encode():
             self._list(key)
             return
-        self.store.set(position, key.encode(), self.ttl)
-        self.store.set(self._listed_at(key), held, self.ttl)
+        self.store.set(position, key.encode(), 2 * self.ttl)
+        self.store.set(self._listed_at(key), held, 2 * self.ttl)
         last = self.store.get(self._listing(folder))
         if last is not None:
-            self.store.set(self._listing(folder), last, self.ttl)
+            self.store.set(self._listing(folder), last, 2 * self.ttl)
 
     def _head(self, key: str) -> str:
         """The first pointer to where `key`'s chain was last seen."""
@@ -315,6 +340,34 @@ class KeyValueEntries(Entries):
             if seen is None or int(seen) <= version:
                 self.store.set(name, mark, self.ttl)
 
+    def _last_seen(
+        self, keys: Sequence[str]
+    ) -> list[tuple[list[int], bytes | None, bytes | None]]:
+        """Where each chain was last seen — two calls to the store for all of `keys`: its
+        pointers, what the slot they name holds and what the one after it does.
+
+            _last_seen(["drafts:acme:d1", "drafts:acme:gone"])
+                ->  [([7, 7], b'{"key": …}', None), ([], None, None)]
+        """
+        marks = self.store.get_many(
+            [name for key in keys for name in (self._head(key), self._chain(key))]
+        )
+        pointers = [
+            [int(one) for one in marks[place : place + 2] if one is not None]
+            for place in range(0, len(marks), 2)
+        ]
+        slots = self.store.get_many(
+            [
+                self._slot(key, version)
+                for key, seen in zip(keys, pointers, strict=True)
+                for version in (max(seen, default=0), max(seen, default=0) + 1)
+            ]
+        )
+        return [
+            (seen, slots[place], slots[place + 1])
+            for seen, place in zip(pointers, range(0, len(slots), 2), strict=True)
+        ]
+
     def _latest(self, key: str) -> tuple[int, bytes | None, bool]:
         """The latest version of `key`, what its slot holds — `None` when nothing is live — and
         whether a chain is being started there right now.
@@ -326,16 +379,13 @@ class KeyValueEntries(Entries):
            younger than `RESTART_WINDOW` whose first slot is missing is a start in progress;
            an older one is a start that stopped, and its first slot is spent as `DEAD`.
         3. The slots after it are probed until one is missing: a save that won its `add` and
-           has not moved the pointers yet is the latest.
-        Final: the version, its slot (`GONE` or `DEAD` when no entry is live there) and
-        whether a start is in progress; the pointers raised when they lagged or one was lost.
+           has not moved the pointers yet is the latest. A `SUPERSEDED` slot always has one
+           after it: written since this read began, or evicted — its number spent all the same.
+        Final: the version, its slot (one of `SPENT` when no entry is live there) and whether a
+        start is in progress; the pointers raised when they lagged or one was lost.
         """
-        head, chain = self.store.get_many([self._head(key), self._chain(key)])
-        pointers = [int(one) for one in (head, chain) if one is not None]
+        pointers, found, after = self._last_seen([key])[0]
         version = max(pointers, default=0)
-        found, after = self.store.get_many(
-            [self._slot(key, version), self._slot(key, version + 1)]
-        )
         starting = False
         if found is None and after is None:
             mark = self.store.get(self._start(key, version))
@@ -356,20 +406,58 @@ class KeyValueEntries(Entries):
                         found, after = self.store.get_many(
                             [self._slot(key, first), self._slot(key, first + 1)]
                         )
-        while after is not None:
-            version, found = version + 1, after
-            after = self.store.get(self._slot(key, version + 1))
+        while after is not None or found == SUPERSEDED:
+            version += 1
+            found = after or self.store.get(self._slot(key, version))
+            after = None if found is None else self.store.get(self._slot(key, version + 1))
         if found is not None and pointers != [version, version]:
             self._point(key, version)
         return version, found, starting
 
     def get(self, key: str) -> Entry | None:
-        """The latest slot read back as an `Entry` — `None` when it is missing, `GONE` or
-        `DEAD`."""
+        """The latest slot read back as an `Entry` — `None` when it is missing or spent."""
         _, found, _ = self._latest(key)
         if found is None or found in SPENT:
             return None
         return Entry.model_validate_json(found)
+
+    def in_folder(self, folder: str) -> list[Entry]:
+        """The live entries of `folder`, the most recently saved first — of the last `LISTED`
+        named in it.
+
+            entries.in_folder("drafts:acme")   ->  [Entry("drafts:acme:d2"), Entry("drafts:acme:d1")]
+            entries.in_folder("drafts:beta")   ->  []       # nothing saved, or all expired
+
+        1. The names, from the last position back; one named twice is read once.
+        2. Where each chain was last seen, all of them together: most entries are read there.
+        3. One with nothing there expired — unless a start mark says where its chain begins.
+        Final: that one, and one saved while this read was going on, read by itself (`get`).
+        """
+        last = self._last_listed(folder)
+        names = self.store.get_many(
+            [
+                f"{self._listing(folder)}:{one}"
+                for one in range(last, max(0, last - LISTED), -1)
+            ]
+        )
+        keys = list(dict.fromkeys(one.decode() for one in names if one is not None))
+        seen = dict(zip(keys, self._last_seen(keys), strict=True))
+        nothing = [key for key, (_, found, after) in seen.items() if not (found or after)]
+        marks = self.store.get_many(
+            [self._start(key, max(seen[key][0], default=0)) for key in nothing]
+        )
+        expired = {key for key, mark in zip(nothing, marks, strict=True) if mark is None}
+        live: list[Entry] = []
+        for key, (_, found, after) in seen.items():
+            if key in expired:
+                continue
+            if found is None or found == SUPERSEDED or after is not None:
+                entry = self.get(key)
+            else:
+                entry = None if found in SPENT else Entry.model_validate_json(found)
+            if entry is not None:
+                live.append(entry)
+        return sorted(live, key=lambda entry: entry.saved_at, reverse=True)
 
     def live(self) -> dict[str, Entry]:
         """Every live entry, by key — found by the head each one keeps, so it needs a store
@@ -380,27 +468,6 @@ class KeyValueEntries(Entries):
             if name.endswith(":head")
         ]
         return {key: entry for key in heads if (entry := self.get(key)) is not None}
-
-    def listed(self, folder: str) -> list[str]:
-        """The live entries of `folder`, the most recently saved first — of the last `LISTED`
-        named in it.
-
-            entries.listed("drafts:acme")   ->  ["drafts:acme:d2", "drafts:acme:d1"]
-            entries.listed("drafts:beta")   ->  []          # nothing saved, or all expired
-
-        A key named twice in the list is answered once; one discarded or expired, not at all.
-        """
-        last = self._last_listed(folder)
-        names = self.store.get_many(
-            [
-                f"{self._listing(folder)}:{one}"
-                for one in range(last, max(0, last - LISTED), -1)
-            ]
-        )
-        keys = list(dict.fromkeys(one.decode() for one in names if one is not None))
-        live = [(key, entry) for key in keys if (entry := self.get(key)) is not None]
-        live.sort(key=lambda pair: pair[1].saved_at, reverse=True)
-        return [key for key, _ in live]
 
     def _restart(self, key: str, latest: int, expected: int) -> int:
         """Where a chain nothing is left of begins again. Only one of the saves that saw the
@@ -424,8 +491,10 @@ class KeyValueEntries(Entries):
            chain started again takes the first free slot from its start, past the slots of a
            chain whose pointers and marks were lost; its first slot spent as `DEAD` means the
            start was judged stopped, and this save lost.
-        Final: the pointers move to it; an entry that was not live is named in its folder's
-        list, and one that was keeps its place there for another TTL.
+        4. The pointers move to it. An entry that was not live is named in its folder's list;
+           one that was keeps its place there (`_renews_listing`), and the slot it was in is
+           left `SUPERSEDED`, its values given back to the store.
+        Final: the entry saved.
 
             entries.save("drafts:acme:d1", {"total": 10}, 0)
                 ->  Entry(version=1729753200000), in slot "…:drafts:acme:d1:1729753200000"
@@ -434,10 +503,10 @@ class KeyValueEntries(Entries):
             two replicas saving with the same `expected`
                 ->  one wins, the other `EntryConflict`
 
-        Nothing is overwritten: every version is a slot of its own, written once."""
+        A version is a slot of its own: its number is never written twice with values."""
         latest, found, starting = self._latest(key)
-        live = found is not None and found not in SPENT
-        self._check(key, expected, latest, live)
+        replaced = None if found is None or found in SPENT else found
+        self._check(key, expected, latest, replaced is not None)
         if starting:
             raise exceptions.EntryConflict(key, expected, 0)
         moment = self.now()
@@ -459,10 +528,12 @@ class KeyValueEntries(Entries):
                 version += 1
                 entry = self._entry(key, values, version, moment)
         self._point(key, version)
-        if live:
-            self._keep_listed(key)
-        else:
+        if replaced is None:
             self._list(key)
+            return entry
+        self.store.set(self._slot(key, latest), SUPERSEDED, self.ttl)
+        if self._renews_listing(Entry.model_validate_json(replaced).saved_at, moment):
+            self._keep_listed(key)
         return entry
 
     def delete(self, key: str) -> None:
@@ -470,7 +541,7 @@ class KeyValueEntries(Entries):
         entry before it loses. A save that wins that slot first is discarded in turn.
 
             entries.delete("drafts:acme:d1")   # live at version 7
-                ->  slot 8 written GONE; get("drafts:acme:d1")  ->  None
+                ->  slot 8 written GONE, slot 7 SUPERSEDED; get("drafts:acme:d1")  ->  None
             entries.delete("drafts:acme:d9")   ->  nothing: no live entry
 
         Tried until the `GONE` slot is won, or nothing live is left to discard."""
@@ -480,4 +551,5 @@ class KeyValueEntries(Entries):
                 return
             if self.store.add(self._slot(key, latest + 1), GONE, self.ttl):
                 self._point(key, latest + 1)
+                self.store.set(self._slot(key, latest), SUPERSEDED, self.ttl)
                 return

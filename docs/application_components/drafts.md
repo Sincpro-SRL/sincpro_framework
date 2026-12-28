@@ -39,6 +39,7 @@ For an edit that also saves an invoice, verify concurrency on the business recor
 | `save(subject, values, origin_version, expected)` | Writes working values under a new opaque draft version when the expected version matches |
 | `read(subject)` | Returns the live draft or `None` |
 | `discard(subject)` | Removes the live draft. A missing draft is harmless. |
+| `live()` | Returns every live draft of the owner, the most recently saved first |
 | `refuse_stale(draft, record)` | Refuses activation when the persisted record has changed since the draft began |
 
 Treat draft versions as opaque equality tokens. A competing write can raise `DraftConflict`.

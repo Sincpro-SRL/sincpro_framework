@@ -105,6 +105,17 @@ class Drafts:
         none is not an error."""
         self.store.delete_entry(self._key(subject))
 
+    def live(self) -> list[Draft]:
+        """Every live draft of this owner, the most recently saved first — read together.
+
+        use_context().drafts().live()
+            ->  [Draft(key="billing.Invoice:9", …), Draft(key="billing.Invoice:7", …)]
+        """
+        return [
+            self._draft(unquote(entry.key.rsplit(":", 1)[1]), entry)
+            for entry in self.store.read_entries(self.folder)
+        ]
+
     def subjects(self) -> list[str]:
         """What this owner has a live draft of, the most recently saved first."""
         return [
