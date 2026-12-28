@@ -1,5 +1,6 @@
 """What a grouping needs to list its groups: the range a filter holds a date field to, every value
-of an axis that `fill` completes, and the order the groups of a level come back in.
+of an axis that `fill` completes, the condition that opens a group, and the order the groups of a
+level come back in.
 
 `GroupingLevel(fill=True)` lists every value a level can take so a group with no rows is still a
 group. Pure: the dates and the choices come in as arguments, the groups come out as values.
@@ -21,7 +22,7 @@ from sincpro_framework.ddd.criteria.domain.grouping import (
     Grouping,
     GroupingLevel,
 )
-from sincpro_framework.ddd.criteria.domain.local_time import local_time
+from sincpro_framework.ddd.criteria.domain.local_time import is_utc, local_time
 from sincpro_framework.ddd.criteria.domain.values import PART_VALUES
 
 
@@ -145,6 +146,70 @@ def axis_values(
     raise exceptions.InvalidCriteria(
         f"'{level.field}' cannot be filled: it has no choices to list. Fill an enum, a boolean, "
         "a date part, or a date grain that the filter bounds"
+    )
+
+
+def opening(
+    field: str,
+    level: GroupingLevel,
+    value: Any,
+    timezone: tzinfo = UTC,
+    days: bool = False,
+) -> Expression:
+    """The condition on `field` that opens a group of `level` holding `value`: what to ask to see
+    its rows.
+
+        in   "encoding", GroupingLevel(encoding), "utf-8"
+        out  Condition(encoding = 'utf-8')
+
+        in   "registered_at", GroupingLevel(registered_at, grain=year), "2026"
+        out  All([registered_at >= 2026-01-01T00:00:00, registered_at < 2027-01-01T00:00:00])
+
+        in   …, "2026-12" by month, La Paz
+        out  All([… >= 2026-12-01T04:00:00+00:00, … < 2027-01-01T04:00:00+00:00])
+                                                    La Paz's midnights, as instants
+
+        in   "due_on", GroupingLevel(due_on, grain=month), "2026-12", days=True
+        out  All([due_on >= 2026-12-01, due_on < 2027-01-01])          days, not instants
+
+        in   "registered_at", GroupingLevel(registered_at, grain=year), None
+        out  Condition(registered_at = None)          the rows with no date: is null
+
+    **Without a grain it is an equality; with a grain it CANNOT be.** The value of a cut group is
+    the text of its unit — "2026" — and asking a date whether it equals "2026" cannot be
+    answered: the model drops it as an unreadable value, the condition vanishes, and opening the
+    group returns every record as if the cut never existed. The range is the calendar's, read
+    back as the field holds it: a date field compares days, a date-time compares the instants
+    where the caller's calendar turns.
+
+    **The end is OUT**, and that is not a detail: with an inclusive `between`, a row saved at
+    00:00:00 on the first of the next month would fall in both groups, and the counts of the
+    levels would stop adding up to the parent's.
+
+    1. No value, or no grain: an equality — `None` is the empty group, `is null`.
+    2. The unit's first day, and the next unit's.
+    3. A date field: the two days. A date-time: their midnights in `timezone`, as UTC instants —
+       with no zone written when the zone is UTC.
+    Final: the half-open range `[start, end)`, its bounds in ISO: a group's criteria travels as
+    JSON, and the model reads them back into dates when it accepts them.
+    """
+    if value is None or level.grain is None:
+        return Condition(field=field, operator=Operator.EQ, value=value)
+    first = level.grain.start(str(value))
+    bounds: list[date] = [first, level.grain.span.shift_on_calendar(first)]
+    if not days:
+        bounds = [datetime.combine(day, time.min) for day in bounds]
+        if not is_utc(timezone):
+            bounds = [
+                datetime.combine(day, time.min, tzinfo=timezone).astimezone(UTC)
+                for day in bounds
+            ]
+    low, high = (bound.isoformat() for bound in bounds)
+    return All(
+        all=[
+            Condition(field=field, operator=Operator.GTE, value=low),
+            Condition(field=field, operator=Operator.LT, value=high),
+        ]
     )
 
 

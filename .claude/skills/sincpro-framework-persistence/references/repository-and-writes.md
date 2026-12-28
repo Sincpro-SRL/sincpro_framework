@@ -306,7 +306,7 @@ passing them positionally is refused. What starts with a database:
 
 - A relation is the attribute the record holds: nothing resolves it by its key, and a data filter
   that hides the record it points at does not empty it (on SQL `order.customer` is `None`).
-- Groups cut a date to no grain and cross no relation; both are refused by name.
+- Groups cross no relation: `customer.country` is refused by name.
 
 ```python
 from sincpro_framework.data_layer.repositories import MemoryRepository

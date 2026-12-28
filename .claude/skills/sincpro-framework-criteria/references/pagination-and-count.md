@@ -33,12 +33,12 @@ asked again (a retry, a second tab). An infinite scroll keeps its cursor in the 
 **`model_copy(update={"cursor": …})` does nothing**: `cursor` is read through the strategy, so the
 page never advances and a loop that walks pages never ends. `resuming_from` exists for this.
 
-A cursor names a **row**, not a position, so a row inserted meanwhile shifts nothing. Two traps
-behind the "orderable" rule:
+A cursor names a **row**, not a position, so a row inserted meanwhile shifts nothing.
 
-- **A row with `NULL` in any keyset column would be silently omitted** — that is how tuple
-  comparison works. Hence ordering by a nullable field raises `InvalidCriteria` when the criteria
-  runs; declare the column `nullable=False` if screens order by it.
+- **A field that may be empty can order a page.** Its records without a value come first ascending
+  and last descending, and the cursor walks through them. Over columns that are never `NULL` and one
+  direction the keyset is a single tuple comparison, which an index serves best: declare
+  `nullable=False` when every record has the value.
 - **The ordering needs a composite index in that exact order, with the id last.** Without it the
   `ORDER BY` is a full sort and the cursor buys nothing. Nothing checks the index for you.
 

@@ -6,13 +6,12 @@ checks it is what keeps a client from rebuilding that filter by hand and driftin
 """
 
 import re
-from datetime import datetime
 
 import pytest
 
-from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import bucket_range
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import (
+    Aggregation,
     All,
     Any,
     Condition,
@@ -190,34 +189,30 @@ def test_date_levels_add_up_to_what_the_parent_says(store):
 
 
 @pytest.mark.parametrize(
-    "grain, value, start, end",
+    "grain, value, first, next_first",
     [
-        ("year", "2026", datetime(2026, 1, 1), datetime(2027, 1, 1)),
-        ("month", "2026-09", datetime(2026, 9, 1), datetime(2026, 10, 1)),
-        # December crosses the year: `(12 % 12) + 1` gives January, and the year adds one.
-        ("month", "2026-12", datetime(2026, 12, 1), datetime(2027, 1, 1)),
-        ("quarter", "2026-Q3", datetime(2026, 7, 1), datetime(2026, 10, 1)),
-        ("quarter", "2026-Q4", datetime(2026, 10, 1), datetime(2027, 1, 1)),
-        ("week", "2026-W37", datetime(2026, 9, 7), datetime(2026, 9, 14)),  # ISO week
-        ("day", "2026-09-13", datetime(2026, 9, 13), datetime(2026, 9, 14)),
+        (Grain.YEAR, "2026", "2026-01-01", "2027-01-01"),
+        (Grain.MONTH, "2026-09", "2026-09-01", "2026-10-01"),
+        (Grain.MONTH, "2026-12", "2026-12-01", "2027-01-01"),
+        (Grain.QUARTER, "2026-Q3", "2026-07-01", "2026-10-01"),
+        (Grain.QUARTER, "2026-Q4", "2026-10-01", "2027-01-01"),
+        (Grain.WEEK, "2026-W37", "2026-09-07", "2026-09-14"),  # ISO week
+        (Grain.WEEK, "2026-W01", "2025-12-29", "2026-01-05"),
+        (Grain.DAY, "2026-09-13", "2026-09-13", "2026-09-14"),
     ],
 )
-def test_each_grain_says_where_its_bucket_starts_and_ends(grain, value, start, end):
-    assert bucket_range(grain, value) == (start, end)
-
-
-def test_the_end_of_a_bucket_is_the_start_of_the_next():
+def test_a_group_of_time_opens_from_its_first_day_to_the_next_ones(
+    grain, value, first, next_first
+):
     """Half open, and that is why the counts of the levels add up to the parent's: with an
     inclusive range, a row saved at 00:00 on the first of the next month would fall in two."""
-    _, end = bucket_range("month", "2026-09")
-    start, _ = bucket_range("month", "2026-10")
+    level = GroupingLevel(field="made_at", grain=grain)
 
-    assert end == start
+    opened = Aggregation.opening("made_at", level, value, days=True)
 
-
-def test_a_range_grain_that_does_not_exist_is_refused_too():
-    with pytest.raises(exceptions.InvalidCriteria, match="granularity"):
-        bucket_range("fortnight", "2026-Q3")
+    from_day = Condition(field="made_at", operator=Operator.GTE, value=first)
+    to_day = Condition(field="made_at", operator=Operator.LT, value=next_first)
+    assert opened == All(all=[from_day, to_day])
 
 
 # ── a page of ids per group ──────────────────────────────────────────────────

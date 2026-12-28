@@ -3,8 +3,8 @@
 A Feature is tested on `MemoryRepository` and deployed on a database, so where the two differ a test
 passes and a screen fails. First, the differences that were found, each by its name. Then questions
 nobody wrote: filters, orders and groupings put together at random over every type of field, from a
-fixed seed — a run that fails, fails again. A date grain and a relation are the database's alone, so
-nothing here asks for one.
+fixed seed — a run that fails, fails again. A relation is the database's alone, so nothing here
+asks for one.
 """
 
 import random
@@ -33,6 +33,7 @@ from sqlalchemy.dialects import mysql, postgresql, sqlite
 from sqlalchemy.engine.interfaces import CacheStats
 from sqlalchemy.orm import registry
 
+from sincpro_framework import exceptions
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.orm import JsonText, TypedJson, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
@@ -40,6 +41,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
 from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import clause_over
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
+from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import (
     All,
     Any_,
@@ -47,19 +49,24 @@ from sincpro_framework.ddd.criteria import (
     Condition,
     Criteria,
     Expression,
+    FromContext,
+    Grain,
     Grouping,
     GroupingLevel,
     Measure,
     MeasureFunction,
     Not,
+    Now,
     Offset,
     Operator,
     Pagination,
     Part,
     Sort,
+    Today,
 )
 from sincpro_framework.ddd.entity.entity_collection import Count
 from sincpro_framework.ddd.metamodel import description_of
+from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
 
 from .engines import ENGINES, fresh
 
@@ -207,6 +214,28 @@ def test_a_whole_read_is_whole_whatever_page_its_criteria_asks_for(store, asked)
     assert whole.count == Count(value=8, exact=True) and whole.cursor is None
 
 
+@pytest.mark.parametrize("name", ["amount", "visits", "settled", "labels"])
+@pytest.mark.parametrize("cut", [{"grain": "month"}, {"part": "month"}])
+def test_a_field_that_holds_no_date_is_cut_to_no_month(store, name, cut):
+    """SQLite read the amount 99.99 as a day of the year 4713 before Christ, and answered it."""
+    holding(store, [{"id": "t1", "amount": Decimal("99.99"), "visits": 3, "settled": True}])
+    by_month = Grouping(group_by=(GroupingLevel(field=name, **cut),))
+
+    with pytest.raises(ddd_exceptions.InvalidCriteria, match=f"'{name}' holds .*no date"):
+        store.group_by_levels(Ticket, Criteria(grouping=by_month))
+
+
+def test_a_date_written_as_text_is_cut_as_the_date_it_writes(store):
+    """It names no instant: the clock of whoever asks does not move it."""
+    holding(store, [{"id": "t1", "subject": "2026-12-01T02:00:00"}, {"id": "t2"}])
+    by_month = Grouping(group_by=(GroupingLevel(field="subject", grain=Grain.MONTH),))
+
+    with use_context().scoped({"timezone": "America/La_Paz"}):
+        months = store.group_by_levels(Ticket, Criteria(grouping=by_month))
+
+    assert [(one.value, one.count) for one in months] == [("2026-12", 1), (None, 1)]
+
+
 def test_a_whole_read_does_not_start_where_a_page_ended(store):
     holding(store, [{"id": f"t{at}"} for at in range(5)])
     page = store.search(Ticket, Criteria(pagination=Pagination(limit=2)))
@@ -310,6 +339,47 @@ def test_the_median_of_an_amount_is_not_rounded_to_its_column(store):
     assert store.measures(Ticket, middle=("median", "amount")) == {
         "middle": Decimal("49.995")
     }
+
+
+@pytest.mark.parametrize(
+    ("asked", "within", "outside"),
+    [
+        pytest.param(
+            Condition(field="subject", value=FromContext(key="mine")),
+            {"subject": None},
+            {"subject": "beto"},
+            id="of nobody: the context holds none",
+        ),
+        pytest.param(
+            Condition(field="opened_at", operator=Operator.GTE, value=Today()),
+            {"opened_at": datetime(2120, 1, 1)},
+            {"opened_at": datetime(2020, 1, 1)},
+            id="from today on, over instants",
+        ),
+        pytest.param(
+            Condition(field="due", operator=Operator.GTE, value=Now()),
+            {"due": date(2120, 1, 1)},
+            {"due": date(2020, 1, 1)},
+            id="from now on, over days",
+        ),
+    ],
+)
+def test_a_rule_read_when_it_is_used_judges_a_write_as_it_judges_a_read(
+    store, asked, within, outside
+):
+    class OfWhoeverAsks(DataFilter):
+        name = "whoever asks"
+
+        def criteria(self, aggregate):
+            return Criteria(selection=asked)
+
+    holding(store, [{"id": "within", **within}, {"id": "outside", **outside}])
+
+    with use_context().scoped({"mine": None}), DataFilters.applied(OfWhoeverAsks()):
+        assert store.search(Ticket, Criteria()).ids == ["within"]
+        store.save(Ticket(id="another", **within))
+        with pytest.raises(exceptions.ProgrammingError, match="outside the data filter"):
+            store.save(Ticket(id="refused", **outside))
 
 
 # ------------------------------------------------------------------ how it is written
@@ -471,7 +541,9 @@ class Questions:
         return Measure(function=self.random.choice(functions), field=name)
 
     def level(self, name: str) -> GroupingLevel:
-        if name in ("due", "opened_at") and self.random.random() < 0.7:
+        if name in ("due", "opened_at") and self.random.random() < 0.8:
+            if self.random.random() < 0.5:
+                return GroupingLevel(field=name, grain=self.random.choice(list(Grain)))
             return GroupingLevel(field=name, part=self.random.choice(list(Part)))
         return GroupingLevel(
             field=name, fill=name in ("priority", "settled") and self.random.random() < 0.3

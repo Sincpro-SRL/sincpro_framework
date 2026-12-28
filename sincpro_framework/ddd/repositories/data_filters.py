@@ -236,13 +236,6 @@ class DataFilterState:
         return holds_for(record, self.expression_for(type(record)))
 
 
-def _resolved(expression: Expression | None) -> Expression | None:
-    """The expression with its dynamic values read now, from the context in play."""
-    if expression is not None and Resolution.has_dynamic_values(expression):
-        return Resolution.resolve(expression, ambient_resolution())
-    return expression
-
-
 def holds_for(
     record: Any, expression: Expression | None, stored: Mapping[str, Any] | None = None
 ) -> bool:
@@ -250,13 +243,16 @@ def holds_for(
     had —, its dynamic values read from the context in play: what a write is checked with, so a
     scope written with `FromContext` judges the record by the request's value instead of
     refusing every one."""
-    resolved = _resolved(expression)
-    if resolved is None:
-        return True
-    if not stored:
-        return Evaluation.holds(resolved, partial(getattr, record))
+
+    def read(name: str) -> Any:
+        """The field as it was stored, or as the record holds it."""
+        return stored[name] if stored and name in stored else getattr(record, name)
+
+    dynamic = Resolution.has_dynamic_values(expression)
     return Evaluation.holds(
-        resolved, lambda name: stored[name] if name in stored else getattr(record, name)
+        expression,
+        read if stored else partial(getattr, record),
+        ambient_resolution() if dynamic else None,
     )
 
 

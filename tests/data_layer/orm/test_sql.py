@@ -8,7 +8,7 @@ The connectives get the same treatment, because `and_`/`or_`/`not_` over a prune
 an empty branch could quietly widen or empty a result.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC
 
 import pytest
 
@@ -256,12 +256,8 @@ def test_a_dialect_with_no_grain_translation_is_refused_rather_than_guessed():
 
 def test_the_week_grain_reads_the_same_on_both_dialects():
     """ISO weeks on SQLite and Postgres alike, so a bucket opened on one engine is the same
-    bucket on the other; and the range a week bucket opens is its Monday to the next."""
+    bucket on the other."""
     from sqlalchemy.dialects import postgresql, sqlite
-
-    from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
-        bucket_range,
-    )
 
     weekly_sqlite = GroupingColumn.of(
         Joins(Thing), GroupingLevel(field="made_at", grain=Grain.WEEK), "sqlite", UTC
@@ -284,7 +280,6 @@ def test_the_week_grain_reads_the_same_on_both_dialects():
             dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
         )
     )
-    assert bucket_range("week", "2026-W01") == (datetime(2025, 12, 29), datetime(2026, 1, 5))
 
 
 # ── a membership test with very many values ───────────────────────────────────

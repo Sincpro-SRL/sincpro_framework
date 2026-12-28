@@ -34,85 +34,11 @@ def _asks_an_instant(value: Any) -> bool:
     return isinstance(first, datetime)
 
 
-def compare(actual: Any, operator: Operator, value: Any) -> bool:
-    """One comparison, the way the translator would have SQL answer it.
-
-        compare(3, Operator.GT, 1)                    ->  True
-        compare(None, Operator.GT, 1)                 ->  False    # NULL compares to nothing
-        compare(None, Operator.IS_NULL, True)         ->  True
-        compare(None, Operator.EQ, [])                ->  True     # the empty-list question,
-        compare([], Operator.EQ, [])                  ->  True     # both spellings
-        compare(None, Operator.NOT_IN, [])            ->  True     # nobody is left out by none
-        compare("Sincpro SRL", Operator.LIKE, "pro")  ->  True     # contained, any case
-        compare("Impresión", Operator.LIKE, "impresion") -> True   # and any accent
-        compare(5, Operator.BETWEEN, [1, 5])          ->  True     # closed at both ends
-        compare(noon in UTC, Operator.GT, eleven with no zone)  ->  True   # read as UTC
-
-    1. `IS_NULL`: a true value asks for `None`, a false one for anything else.
-    2. `EQ` / `NE` with `[]`: the empty-list question — `None` and `[]` are both empty.
-       `NOT_IN` with `[]`: nothing to leave out, so every record answers, as SQL's do.
-    3. Any other operator over `None`: `False`, as SQL's `NULL` answers.
-    4. Datetimes: the ones with no zone read as UTC, on both sides (`_instant`).
-    5. The operator, in Python:
-       5.1 `EQ`, `NE`, `GT`, `GTE`, `LT`, `LTE` — the comparison itself;
-       5.2 `IN`, `NOT_IN` — the actual among the values or not;
-       5.3 `BETWEEN` — between both values, inclusive;
-       5.4 `LIKE` — the value inside the actual, `STARTS_WITH` — the actual begins with it,
-           both as text, in any case and without accents (`fold`);
-       5.5 `CONTAINS`, `NOT_CONTAINS` — the value among the actual's members, or not.
-    Final: an operator with none of those is `InvalidCriteria`.
-    """
-    if operator is Operator.IS_NULL:
-        return (actual is None) if value else (actual is not None)
-
-    if operator is Operator.EQ and _is_empty_list(value):
-        return actual is None or actual == []
-    if operator is Operator.NE and _is_empty_list(value):
-        return actual is not None and actual != []
-    if operator is Operator.NOT_IN and not value:
-        return True
-
-    if actual is None:
-        return False
-
-    if _asks_an_instant(value):
-        actual, value = _instant(actual), _instant(value)
-    match operator:
-        case Operator.EQ:
-            return actual == value
-        case Operator.NE:
-            return actual != value
-        case Operator.IN:
-            return actual in value
-        case Operator.NOT_IN:
-            return actual not in value
-        case Operator.GT:
-            return actual > value
-        case Operator.GTE:
-            return actual >= value
-        case Operator.LT:
-            return actual < value
-        case Operator.LTE:
-            return actual <= value
-        case Operator.BETWEEN:
-            return value[0] <= actual <= value[1]
-        case Operator.LIKE:
-            return fold(str(value)) in fold(str(actual))
-        case Operator.STARTS_WITH:
-            return fold(str(actual)).startswith(fold(str(value)))
-        case Operator.CONTAINS:
-            return value in actual
-        case Operator.NOT_CONTAINS:
-            return value not in actual
-        case _:
-            raise exceptions.InvalidCriteria(
-                f"no in-memory evaluation for operator '{operator}'"
-            )
-
-
 def _comparator(operator: Operator, value: Any) -> Callable[[Any], bool]:
     """The operator over the value, as a function of what each record holds — a datetime already
     with its zone."""
+    if value is None and operator in (Operator.EQ, Operator.NE):
+        operator, value = Operator.IS_NULL, operator is Operator.EQ
     if operator is Operator.IS_NULL:
         if value:
             return lambda actual: actual is None
@@ -121,17 +47,20 @@ def _comparator(operator: Operator, value: Any) -> Callable[[Any], bool]:
         return lambda actual: actual is None or actual == []
     if operator is Operator.NE and _is_empty_list(value):
         return lambda actual: actual is not None and actual != []
-    if operator is Operator.NOT_IN and not value:
-        return lambda actual: True
+    if operator in (Operator.IN, Operator.NOT_IN):
+        among = value if isinstance(value, (list, tuple, set, frozenset)) else [value]
+        if operator is Operator.IN:
+            return lambda actual: actual is not None and actual in among
+        if not among:
+            return lambda actual: True
+        return lambda actual: actual is not None and actual not in among
+    if value is None:
+        return lambda actual: False
     match operator:
         case Operator.EQ:
             return lambda actual: actual is not None and actual == value
         case Operator.NE:
             return lambda actual: actual is not None and actual != value
-        case Operator.IN:
-            return lambda actual: actual is not None and actual in value
-        case Operator.NOT_IN:
-            return lambda actual: actual is not None and actual not in value
         case Operator.GT:
             return lambda actual: actual is not None and actual > value
         case Operator.GTE:
@@ -157,18 +86,52 @@ def _comparator(operator: Operator, value: Any) -> Callable[[Any], bool]:
 
 
 def comparator(operator: Operator, value: Any) -> Callable[[Any], bool]:
-    """`compare` with the operator and the value decided once: the function a compiled filter
-    calls for every record, answering exactly as `compare(actual, operator, value)` does.
+    """One comparison, the way the translator would have SQL answer it, with the operator and the
+    value decided once: the function a compiled filter calls for every record.
 
-        comparator(Operator.GT, 1)(3)                  ->  True
-        comparator(Operator.GT, 1)(None)               ->  False    NULL compares to nothing
-        comparator(Operator.LIKE, "PRO")("Sincpro")    ->  True     the value folded once
+        comparator(Operator.GT, 1)(3)                         ->  True
+        comparator(Operator.GT, 1)(None)                      ->  False    # NULL compares to nothing
+        comparator(Operator.IS_NULL, True)(None)              ->  True
+        comparator(Operator.EQ, None)(None)                   ->  True     # the same question
+        comparator(Operator.EQ, [])(None)                     ->  True     # the empty-list question,
+        comparator(Operator.EQ, [])([])                       ->  True     # both spellings
+        comparator(Operator.NOT_IN, [])(None)                 ->  True     # nobody is left out by none
+        comparator(Operator.GT, None)(3)                      ->  False    # nor to a value there is not
+        comparator(Operator.LIKE, "pro")("Sincpro SRL")       ->  True     # contained, any case
+        comparator(Operator.LIKE, "impresion")("Impresión")   ->  True     # and any accent
+        comparator(Operator.BETWEEN, [1, 5])(5)               ->  True     # closed at both ends
+        comparator(Operator.GT, eleven with no zone)(noon in UTC)  ->  True   # read as UTC
 
-    Context: what `compare` asks of every record — which operator, whether the value is the empty
-    list, the value's lower case, whether it is a datetime — does not change between records, so
-    it is asked here once.
+    Context: what a comparison asks of every record — which operator, whether the value is the
+    empty list, the value's lower case, whether it is a datetime — does not change between
+    records, so it is asked here once.
+
+    1. `IS_NULL`: a true value asks for `None`, a false one for anything else. `EQ` and `NE` with
+       `None` are the same two questions: a record without a value, one with a value.
+    2. `EQ` / `NE` with `[]`: the empty-list question — `None` and `[]` are both empty.
+       `NOT_IN` with `[]`: nothing to leave out, so every record answers, as SQL's do.
+    3. `None` on either side of any other operator: `False`, as SQL's `NULL` answers.
+    4. Datetimes: the ones with no zone read as UTC, on both sides (`_instant`).
+    5. The operator, in Python:
+       5.1 `EQ`, `NE`, `GT`, `GTE`, `LT`, `LTE` — the comparison itself;
+       5.2 `IN`, `NOT_IN` — the actual among the values or not, one value being a list of one;
+       5.3 `BETWEEN` — between both values, inclusive;
+       5.4 `LIKE` — the value inside the actual, `STARTS_WITH` — the actual begins with it,
+           both as text, in any case and without accents (`fold`);
+       5.5 `CONTAINS`, `NOT_CONTAINS` — the value among the actual's members, or not.
+    Final: an operator with none of those is `InvalidCriteria`.
     """
     if not _asks_an_instant(value):
         return _comparator(operator, value)
     answered = _comparator(operator, _instant(value))
     return lambda actual: answered(_instant(actual))
+
+
+def compare(actual: Any, operator: Operator, value: Any) -> bool:
+    """One comparison asked once — a value known only with the record in hand: another of its
+    fields, a dynamic value. By the rules of `comparator`.
+
+        compare(3, Operator.GT, 1)      ->  True
+        compare(None, Operator.GT, 1)   ->  False
+    """
+    return comparator(operator, value)(actual)

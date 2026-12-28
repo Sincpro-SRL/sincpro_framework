@@ -14,6 +14,7 @@ through `Meta.accept` first, which is what reads `"1000"` into `1000`.
 """
 
 from collections.abc import Callable
+from datetime import date, datetime, time, tzinfo
 from functools import partial
 from typing import Any
 
@@ -31,6 +32,25 @@ from sincpro_framework.ddd.criteria.domain.values import FromField
 from sincpro_framework.ddd.criteria.services.comparison import compare
 from sincpro_framework.ddd.criteria.services.dynamic_values import has_dynamic_values, resolve
 from sincpro_framework.ddd.criteria.services.programs import held, program_of, reader
+
+
+def _on_the_clock(value: Any, actual: Any, timezone: tzinfo) -> Any:
+    """What a clock was read to, as the field's own value compares with it: a day against a
+    date-time is its midnight in `timezone`, a moment against a day is the day it falls on there —
+    as a store reads both (`FieldType.read`).
+
+        _on_the_clock(date(2026, 1, 10), datetime(2026, 1, 9, 14), La_Paz)
+            ->  datetime(2026, 1, 10, 0, 0, tzinfo=La_Paz)
+        _on_the_clock(datetime(2026, 1, 10, 2, tzinfo=UTC), date(2026, 1, 9), La_Paz)
+            ->  date(2026, 1, 9)
+    """
+    if isinstance(value, list):
+        return [_on_the_clock(one, actual, timezone) for one in value]
+    if isinstance(actual, datetime) and type(value) is date:
+        return datetime.combine(value, time.min, tzinfo=timezone)
+    if type(actual) is date and isinstance(value, datetime):
+        return value.astimezone(timezone).date()
+    return value
 
 
 def holds(
@@ -52,7 +72,8 @@ def holds(
        program answers (`program_of`). Otherwise, walking the tree:
     1.1 No filter holds.
     2. A condition:
-       2.1 with a `resolution` and a dynamic value, it is resolved and asked again, plain;
+       2.1 with a `resolution` and a dynamic value, it is resolved and asked again, plain: a day
+           or a moment as the field compares with it, on the resolution's clock (`_on_the_clock`);
        2.2 a `FromField` value is the other field's, read — a `None` there never holds;
        2.3 the field's value compared with the value by the operator (`compare`).
     3. `All` — every part holds, stopping at the first that does not.
@@ -68,7 +89,15 @@ def holds(
             return True
         case Condition():
             if has_dynamic_values(expression):
-                return holds(resolve(expression, resolution), read)
+                actual = read(expression.field)
+
+                def comparable(leaf: Condition) -> Condition:
+                    """The condition with its value as the field compares with it."""
+                    value = _on_the_clock(leaf.value, actual, resolution.timezone)
+                    return leaf.model_copy(update={"value": value})
+
+                resolved = resolve(expression, resolution)
+                return holds(None if resolved is None else resolved.mapped(comparable), read)
             value = expression.value
             if isinstance(value, FromField):
                 value = read(value.name)

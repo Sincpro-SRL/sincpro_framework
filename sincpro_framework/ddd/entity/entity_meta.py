@@ -52,6 +52,7 @@ from sincpro_framework.ddd.criteria import (
     Expression,
     FromField,
     Grouping,
+    GroupingLevel,
     MeasureFunction,
     Operator,
     Resolution,
@@ -135,7 +136,8 @@ class FieldType(StrEnum):
            word is `False`.
         3. DATETIME — a datetime with the zone it was written with, if any; a date as its
            midnight in `timezone`, as a UTC instant; ISO text.
-        4. DATE — a date, the day of a datetime, ISO text.
+        4. DATE — a date, ISO text, or the day of a datetime: the one it falls on in `timezone`
+           when the caller has a clock of its own, else the day as it was written.
         5. UUID — a `uuid.UUID`, or its text.
         6. TEXT, TRANSLATED — text without the NUL character, which no database stores; a
            number or a date as its text.
@@ -167,8 +169,11 @@ class FieldType(StrEnum):
                 case FieldType.DATE:
                     if isinstance(raw, str):
                         return date.fromisoformat(raw)
+                    if isinstance(raw, datetime):
+                        on_a_clock = raw.tzinfo is not None and timezone is not UTC
+                        return (raw.astimezone(timezone) if on_a_clock else raw).date()
                     if isinstance(raw, date):
-                        return raw.date() if isinstance(raw, datetime) else raw
+                        return raw
                 case FieldType.UUID:
                     if isinstance(raw, (str, uuid.UUID)):
                         return uuid.UUID(raw) if isinstance(raw, str) else raw
@@ -206,6 +211,12 @@ SAME_ROW: tuple[Operator, ...] = tuple(
     one for one in COMPARABLE if one is not Operator.BETWEEN
 )
 """The operators that compare a column with another column of the same row."""
+
+MAY_HOLD_A_DATE = frozenset(
+    {FieldType.DATE, FieldType.DATETIME, FieldType.TEXT, FieldType.UNKNOWN}
+)
+"""The types a grouping can cut to a month or to an hour: a text may be a date written as ISO, and
+of a type nobody mapped, nothing is known."""
 
 OF_TEXT = frozenset(
     {Operator.LIKE, Operator.STARTS_WITH, Operator.CONTAINS, Operator.NOT_CONTAINS}
@@ -811,6 +822,24 @@ class FieldMeta(DataTransferObject):
         False
         """
         return operator in self.ops
+
+    def check_level(self, level: GroupingLevel) -> None:
+        """Refuses a grouping level that cuts a date out of a field that holds none.
+
+            GroupingLevel(issued_at, grain=month)
+                ->  None
+            GroupingLevel(total, grain=month), total a decimal
+                ->  InvalidCriteria: 'total' holds a value of type number, no date: …
+
+        Context: a text may be a date written as ISO, so it is cut as one. Asked of a number,
+        SQLite reads it as a day counted from 4714 BC and answers groups that do not exist.
+        """
+        cut = level.grain or level.part
+        if cut is not None and self.type not in MAY_HOLD_A_DATE:
+            raise exceptions.InvalidCriteria(
+                f"'{level.field}' holds a value of type {self.type.value}, no date: it cannot be "
+                f"cut to a {cut.value}"
+            )
 
     def _value(self, raw: Any, timezone: tzinfo = UTC) -> Any:
         """One raw value read as this field holds it.

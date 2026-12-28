@@ -19,7 +19,7 @@
 | Part | What it says | Notes |
 |---|---|---|
 | `selection` | a `Condition`, `all`/`any`/`negate` of more, or `through` a relation | also accepted as a JSON string (how it survives a URL) |
-| `order` | a list of `{"field", "descending"}` | the identity is appended as tiebreaker; nullable fields are refused |
+| `order` | a list of `{"field", "descending"}` | the identity is appended as tiebreaker; a record without a value comes first ascending and last descending |
 | `pagination` | `limit` (default 50) and `strategy` | `{"token": …}` is a `Cursor` (default), `{"rows": n}` an `Offset` |
 | `specification` | field → criteria, recursive | what to bring back; relations named here are resolved |
 | `grouping` | `group_by`, `measures`, `where_measures`, `order`, `pagination` | used by `group_by_levels`, by `search` for "a page per group", and answered by the generic `Search` as `groups` |
@@ -75,6 +75,10 @@ A value is read as what its field holds before any store sees it: `"1000"` → `
 value and `!= null` for the ones with one; `null` is no member of an `in` or a `not in`. A number
 larger than the column holds is still compared: nobody has it, everybody is below it. What no field
 of that type could hold (`"seven"`, a list, an object) is dropped as `bad_value`.
+
+`today`, a named period and the start of one are days. Over a `datetime` field each is its midnight on
+the context's `timezone`; `now` over a `date` field is the day it is there. The store, a form's hint, a
+data filter judging a write and `Evaluation.holds` read them alike.
 
 `contains` asks for one member exactly as written (`"raw"` is not `"Raw"`), while `like` ignores case
 and accents. `in []` is nobody; `not in []` leaves nobody out, the empty ones neither. A list that is

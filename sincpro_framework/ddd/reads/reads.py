@@ -65,7 +65,6 @@ from sincpro_framework.ddd.criteria import (
     Condition,
     CountMode,
     Criteria,
-    Evaluation,
     Expression,
     Node,
     Operator,
@@ -130,7 +129,7 @@ from sincpro_framework.ddd.query import (
 from sincpro_framework.ddd.reads.defaults import detail_of, literal_criteria
 from sincpro_framework.ddd.reads.readable import readable_criteria, readable_groups
 from sincpro_framework.ddd.repositories.capabilities import Analyzes
-from sincpro_framework.ddd.repositories.data_filters import DataFilterState
+from sincpro_framework.ddd.repositories.data_filters import DataFilterState, holds_for
 from sincpro_framework.ddd.repositories.repository import IRepository
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
 
@@ -1340,13 +1339,15 @@ def keyed(record: Any, entity: type, key: str) -> Any:
 
 
 def _holds(record: Any, condition: Any) -> bool:
-    """Whether a hint's condition holds over the record; no condition never holds, nor one over a
-    relation nobody read."""
+    """Whether a hint's condition holds over the record, its dynamic values — today, the user —
+    read now (`holds_for`). No condition never holds, nor one over a relation nobody read or a
+    value the context does not have: a hint that cannot be told is no reason to refuse a read.
+    """
     if condition is None:
         return False
     try:
-        return Evaluation.matches(record, condition)
-    except exceptions.RelationNotResolved:
+        return holds_for(record, condition)
+    except (exceptions.RelationNotResolved, exceptions.InvalidCriteria):
         return False
 
 

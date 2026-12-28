@@ -41,6 +41,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection im
     ModelIntrospection,
 )
 from sincpro_framework.ddd.criteria import (
+    Aggregation,
     Condition,
     Expression,
     FromField,
@@ -309,10 +310,10 @@ class GroupingColumn:
     ) -> "GroupingColumn":
         """The level's path resolved, its column joined in and cut (`sql_translator.cut`)."""
         path = FieldPath.of(joins.model, level.field)
-        holds = ModelIntrospection.describe(path.end).field(path.field).type
-        key = sql_translator.cut(
-            joins.column(path), level, dialect, timezone, holds is FieldType.DATETIME
-        )
+        described = ModelIntrospection.describe(path.end).field(path.field)
+        described.check_level(level)
+        instants = described.type is FieldType.DATETIME
+        key = sql_translator.cut(joins.column(path), level, dialect, timezone, instants)
         display = joins.display(path)
         placed_by: tuple[ColumnElement[Any], ...] = (key,)
         if display is not None and path.reference is not None:
@@ -348,7 +349,11 @@ class GroupingColumn:
             return self.path.selecting(None)
         holds = ModelIntrospection.describe(self.path.end).field(self.path.field).type
         return self.path.selecting(
-            sql_translator.bucket_condition(
-                self.path.field, self.level, value, self.timezone, holds is FieldType.DATE
+            Aggregation.opening(
+                self.path.field,
+                self.level,
+                value,
+                self.timezone,
+                days=holds is FieldType.DATE,
             )
         )

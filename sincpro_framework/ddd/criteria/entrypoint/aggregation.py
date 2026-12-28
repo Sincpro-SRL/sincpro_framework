@@ -16,10 +16,12 @@ class Aggregation:
         Aggregation.axis_values(every_month, (), False, None)    ->  [1, 2, …, 12]
         Aggregation.in_order(groups, grouping, every_month, read)
             ->  each month in its place, the ones with no rows too
+        Aggregation.opening("made_at", GroupingLevel(field="made_at", grain="year"), "2026")
+            ->  made_at >= 2026-01-01 and made_at < 2027-01-01
 
     What a grouping checks of itself is its own (`Grouping.check_levels`, `check_measures`), what
-    a measure is over no rows is the measure's (`Measure.over_no_rows`), and the number a date
-    part is, the part's (`Part.of`).
+    a measure is over no rows is the measure's (`Measure.over_no_rows`), and what a date is cut
+    to, the grain's and the part's (`Grain.of`, `Part.of`).
     """
 
     @staticmethod
@@ -34,6 +36,19 @@ class Aggregation:
         with, so a group with no rows is still a group. A date range the filter bounds is read
         on the clock of `timezone`, the one the groups are cut on."""
         return axes.axis_values(level, choices, boolean, where, timezone)
+
+    @staticmethod
+    def opening(
+        field: str,
+        level: GroupingLevel,
+        value: Any,
+        timezone: tzinfo = UTC,
+        days: bool = False,
+    ) -> Expression:
+        """The condition on `field` that opens a group of `level` holding `value`: its value, or
+        the range of the unit of time it names — of days when the field holds `days`, of instants
+        on the clock of `timezone` otherwise."""
+        return axes.opening(field, level, value, timezone, days)
 
     @staticmethod
     def in_order[Group](

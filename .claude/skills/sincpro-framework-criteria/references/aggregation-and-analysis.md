@@ -46,6 +46,8 @@ for bucket in repository.group_by_levels(Invoice, criteria):
     repository.search(Invoices, bucket.criteria)                     # opens the bucket's rows
 ```
 
+- A level cut to a unit of time (`grain` or `part`) needs a field that holds a date: a `date`, a
+  `datetime`, or a text that writes one. Any other is refused by name, on every store.
 - `where_measures` filters the groups the rows made; it reads the names in `measures` plus
   `count`, each value as what that measure answers (`count > "10"` is `count > 10`). A name outside
   them, or a value the measure could not answer, is refused rather than dropped.
@@ -64,7 +66,8 @@ for bucket in repository.group_by_levels(Invoice, criteria):
   a `cursor` to continue inside that group; a bucket above another carries none.
 - `search` with both `grouping` and `pagination` answers "the first `limit` rows of every group" on
   the page of groups in one statement, with the relations its `specification` names — what the other
-  side of a relation resolved through a bus receives. `pagination.limit: 0` reads no rows.
+  side of a relation resolved through a bus receives. `pagination.limit: 0` reads no rows. The answer's
+  `count` is then every record that matches; beside a page of rows it is how many were answered.
 - **The generic `Search` answers the groups.** A `Search[T, R]` answered by `EntityReads`, sent a
   criteria with `grouping`, answers `groups` (`list[Bucket]`, every level `group_by` names) and
   `groups_count` (how many first-level groups there are, for «more groups») beside its records. It is the same DTO, the same route and the same criteria, over REST, JSON-RPC and MCP alike.

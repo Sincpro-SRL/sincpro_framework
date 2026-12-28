@@ -139,6 +139,92 @@
       ]
     },
     {
+      "name": "equal to null is without a value",
+      "selection": {
+        "field": "owner",
+        "operator": "=",
+        "value": null
+      },
+      "expected": [
+        "c",
+        "e"
+      ]
+    },
+    {
+      "name": "other than null is with a value",
+      "selection": {
+        "field": "owner",
+        "operator": "!=",
+        "value": null
+      },
+      "expected": [
+        "a",
+        "b",
+        "d",
+        "f",
+        "g"
+      ]
+    },
+    {
+      "name": "null in a list is no member of it",
+      "selection": {
+        "field": "owner",
+        "operator": "in",
+        "value": [
+          null,
+          "ana"
+        ]
+      },
+      "expected": [
+        "a",
+        "d"
+      ]
+    },
+    {
+      "name": "nobody is in a list of nothing but null",
+      "selection": {
+        "field": "owner",
+        "operator": "in",
+        "value": [
+          null
+        ]
+      },
+      "expected": []
+    },
+    {
+      "name": "null in the list of not in leaves out nobody else",
+      "selection": {
+        "field": "owner",
+        "operator": "not in",
+        "value": [
+          null,
+          "ana"
+        ]
+      },
+      "expected": [
+        "b",
+        "f",
+        "g"
+      ]
+    },
+    {
+      "name": "not in a list of nothing but null is with a value",
+      "selection": {
+        "field": "owner",
+        "operator": "not in",
+        "value": [
+          null
+        ]
+      },
+      "expected": [
+        "a",
+        "b",
+        "d",
+        "f",
+        "g"
+      ]
+    },
+    {
       "name": "greater than",
       "selection": {
         "field": "size",
