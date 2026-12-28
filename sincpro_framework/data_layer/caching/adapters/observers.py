@@ -11,6 +11,7 @@ never raises into the call.
 import threading
 from collections import Counter
 
+from sincpro_framework.data_layer.caching.domain.observer import CacheObserver
 from sincpro_framework.observability.api import process
 from sincpro_framework.observability.metrics import Instrument, InstrumentKind, metrics
 
@@ -102,7 +103,7 @@ class MetricsObserver:
 class Observers:
     """Several observers as one — each told every outcome, none able to stop the others."""
 
-    def __init__(self, *observers: object) -> None:
+    def __init__(self, *observers: CacheObserver) -> None:
         """`observers` are told in the order given."""
         self.observers = observers
 
@@ -110,7 +111,7 @@ class Observers:
         """Tells each observer in turn — one that raises is skipped, the next still told."""
         for observer in self.observers:
             try:
-                observer.observed(outcome, namespace)  # type: ignore[attr-defined]
+                observer.observed(outcome, namespace)
             except Exception:
                 continue
 

@@ -26,6 +26,9 @@ import pytest
 
 from sincpro_framework.test_environment.adapters.evidence_files import write_evidence
 
+FAILED = pytest.StashKey[bool]()
+"""Set on a test that failed, in its body or in a fixture."""
+
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
@@ -57,8 +60,7 @@ def environment(
         request.node.nodeid, Path(folder) if folder else None
     ):
         yield ready_test_environment
-        failed = getattr(request.node, "failed_call", None)
-        if failed is not None:
+        if request.node.stash.get(FAILED, False):
             request.node.add_report_section(
                 "teardown",
                 "test environment",
@@ -75,4 +77,4 @@ def pytest_runtest_makereport(
     """Remember that a test failed, in its body or in a fixture, for its environment to say what ran."""
     yield
     if call.when in ("setup", "call") and call.excinfo is not None:
-        item.failed_call = call.excinfo  # type: ignore[attr-defined]
+        item.stash[FAILED] = True

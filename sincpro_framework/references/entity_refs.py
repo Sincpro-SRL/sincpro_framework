@@ -20,7 +20,13 @@ from sincpro_framework.auth import security
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.field_access import FieldAccess
-from sincpro_framework.ddd.reads.reads import Get, GetMany, key_of, named_in_type
+from sincpro_framework.ddd.reads.reads import (
+    Get,
+    GetMany,
+    declared_by,
+    key_of,
+    named_in_type,
+)
 from sincpro_framework.use_bus import UseFramework
 
 
@@ -92,7 +98,8 @@ class EntityRefs:
             with security.as_identity(security.identity):
                 if many is not None:
                     answer: Any = bus(many(ids=list(dict.fromkeys(one.key for one in group))))
-                    key = key_of(named_in_type(get)[0])  # type: ignore[index]
+                    entity, _ = declared_by(get)
+                    key = key_of(entity)
                     held = {
                         str(getattr(one, key)): (one, answer.field_access)
                         for one in getattr(answer, answer.records_field())

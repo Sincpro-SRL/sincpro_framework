@@ -28,9 +28,8 @@ def faulted(who: BusObservability | None, error: BaseException | None) -> bool |
     """
     if error is None:
         return None
-    if who is None:
-        who = correlation.current()  # type: ignore[assignment]
-    check = getattr(who, "faulted", None)
+    judge = correlation.current() if who is None else who
+    check = getattr(judge, "faulted", None)
     if check is None:
         return None
     try:

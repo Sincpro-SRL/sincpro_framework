@@ -1,6 +1,6 @@
 import abc
 from abc import ABC, abstractmethod
-from typing import Any, Generic, Type, dataclass_transform, overload, type_check_only
+from typing import Any, Generic, dataclass_transform, overload, type_check_only
 
 from _typeshed import DataclassInstance
 from pydantic import BaseModel, Field, PrivateAttr
@@ -63,7 +63,7 @@ class Bus(ABC, metaclass=abc.ABCMeta):
     @abstractmethod
     @overload
     def execute(
-        self, dto: TypeDTO, return_type: Type[TypeDTOResponse]
+        self, dto: TypeDTO, return_type: type[TypeDTOResponse]
     ) -> TypeDTOResponse: ...
     @abstractmethod
     @overload

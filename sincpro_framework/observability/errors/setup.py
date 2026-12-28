@@ -7,7 +7,7 @@ reporting under sincpro's release.
 
 import inspect
 from importlib.util import find_spec
-from typing import Any, Optional
+from typing import Any
 
 from sincpro_framework.observability.domain import (
     ComponentStatus,
@@ -80,7 +80,7 @@ def privacy_options() -> dict[str, Any]:
     }
 
 
-def client_for(release: str) -> Optional[Any]:
+def client_for(release: str) -> Any | None:
     """The framework's own client for a release. Never touches the host's client.
 
         client_for("sincpro-odoo:18.5.0")

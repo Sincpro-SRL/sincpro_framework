@@ -62,7 +62,7 @@ class TenantDeclaration:
         return getattr(handler, DECLARED, None)
 
     @staticmethod
-    def add[H](handler: H, **declared: Any) -> H:
+    def add[H: type](handler: H, **declared: Any) -> H:
         """Adds to what `handler` declared — its own declaration, over what it inherits. Only a
         class is declared: an option given in the handler's place is refused with how to name it.
         """

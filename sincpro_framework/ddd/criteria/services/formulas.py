@@ -59,8 +59,10 @@ def _read(node: ast.expr, itself: str) -> Any:
             value, bool
         ):
             return value
-        case ast.Call(func=ast.Name(id="Decimal"), args=[ast.Constant(value=str() | int())]):
-            return str(Decimal(str(node.args[0].value)))  # type: ignore[attr-defined]
+        case ast.Call(
+            func=ast.Name(id="Decimal"), args=[ast.Constant(value=(str() | int()) as written)]
+        ):
+            return str(Decimal(str(written)))
         case ast.Attribute(value=ast.Name(id=name), attr=attr) if name == itself:
             return _field(attr)
         case ast.UnaryOp(op=ast.USub(), operand=operand):

@@ -8,7 +8,7 @@ A crash, a `ProgrammingError`, a service that did not answer are reported. A bus
 it wants to see.
 """
 
-from typing import Any, Literal, Mapping, Optional, Tuple, Type
+from typing import Any, Literal, Mapping
 
 from sincpro_framework.common.failures.classification import is_fault
 from sincpro_framework.observability import correlation
@@ -21,7 +21,7 @@ from sincpro_framework.observability.errors import setup
 from sincpro_framework.observability.tracing.setup import current_otel_context
 
 ErrorKind = Literal["instance", "framework"]
-IgnoredExceptions = Tuple[Type[Exception], ...]
+IgnoredExceptions = tuple[type[Exception], ...]
 
 
 def _tag_correlation(
@@ -80,7 +80,7 @@ def record_error(
     identity: ObservabilityIdentity,
     kind: ErrorKind = "instance",
     ignored_exceptions: IgnoredExceptions = (),
-    details: Optional[Mapping[str, Any]] = None,
+    details: Mapping[str, Any] | None = None,
     outcome: str = "",
     use_case: str = "",
     reported_exceptions: IgnoredExceptions = (),

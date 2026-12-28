@@ -413,7 +413,10 @@ class QueueWire(Wire[QueueBinding]):
         Context: contexts that hear one event in one group share a subscription — the broker
         delivers once to the group, and `process` runs every context.
         """
-        grouped: dict[tuple[str, str, str], dict[str, list[Resolved[QueueBinding]]]] = {}
+        grouped: dict[
+            tuple[str, str, Literal["consumes", "hears"]],
+            dict[str, list[Resolved[QueueBinding]]],
+        ] = {}
         for one in surface:
             key = (channel_of(one), consumer_group_of(one), one.binding.kind)
             grouped.setdefault(key, {}).setdefault(
@@ -423,7 +426,7 @@ class QueueWire(Wire[QueueBinding]):
             Subscription(
                 channel=channel,
                 group=group,
-                kind=kind,  # type: ignore[arg-type]
+                kind=kind,
                 by_type={name: tuple(handlers) for name, handlers in by_type.items()},
             )
             for (channel, group, kind), by_type in grouped.items()

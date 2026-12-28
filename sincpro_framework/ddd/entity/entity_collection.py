@@ -9,7 +9,7 @@ from collections.abc import Callable, Hashable, Iterable, Iterator
 from dataclasses import FrozenInstanceError, dataclass, fields, is_dataclass
 from functools import partial
 from types import GenericAlias
-from typing import TYPE_CHECKING, Any, get_args, get_origin
+from typing import TYPE_CHECKING, Any, ClassVar, get_args, get_origin
 
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import CoreSchema, SchemaSerializer, core_schema
@@ -205,6 +205,7 @@ class EntityCollection[T]:
 
     __slots__ = _FIELDS
     __match_args__ = _FIELDS
+    __pydantic_serializer__: ClassVar[SchemaSerializer]
 
     items: tuple[T, ...]
     cursor: str | None
@@ -240,9 +241,9 @@ class EntityCollection[T]:
     def __eq__(self, other: object) -> bool:
         """Equal to a collection of the very same class holding the same fields — a dataclass's
         rule: an `EntityCollection` is never equal to a subclass of it, nor to a list."""
-        if other.__class__ is not self.__class__:
+        if not isinstance(other, EntityCollection) or other.__class__ is not self.__class__:
             return NotImplemented
-        return self._fields() == other._fields()  # type: ignore[attr-defined]
+        return self._fields() == other._fields()
 
     def __hash__(self) -> int:
         return hash(self._fields())
@@ -844,7 +845,7 @@ def page_of(collection: EntityCollection[Any]) -> dict[str, Any]:
     }
 
 
-EntityCollection.__pydantic_serializer__ = SchemaSerializer(  # type: ignore[attr-defined]
+EntityCollection.__pydantic_serializer__ = SchemaSerializer(
     core_schema.any_schema(
         serialization=core_schema.plain_serializer_function_ser_schema(
             page_of, return_schema=core_schema.any_schema()

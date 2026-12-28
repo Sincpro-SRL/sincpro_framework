@@ -133,7 +133,7 @@ def refuse_a_contract_out_of_range(entity: type, wanted: str) -> None:
 
 def consolidated_columns(
     mapper_registry: registry, entity: type, consolidation: Consolidated
-) -> tuple[Join, dict[str, Any], set[str], Table]:
+) -> tuple[Join | Table, dict[str, Any], set[str], Table]:
     """The join a consolidated class is mapped against, how each of its fields maps, the columns
     it leaves out, and the core's table (its key identifies the record, its version guards the
     write).
@@ -187,7 +187,7 @@ def consolidated_columns(
                 f"{entity.__name__} would read {name} from {holders}: a field of an entity, "
                 "an extension and another extension cannot share a name; rename one"
             )
-    return joined, properties, unread, core_table  # type: ignore[return-value]
+    return joined, properties, unread, core_table
 
 
 def map_consolidated(

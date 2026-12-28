@@ -36,7 +36,7 @@ How a transport uses ``process``:
 
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
-from typing import Any, ContextManager, Optional, Tuple, Type
+from typing import Any, ContextManager
 
 from sincpro_log.logger import LoggerProxy, create_logger
 
@@ -76,7 +76,7 @@ from sincpro_framework.observability.tracing.span_error import (
 )
 from sincpro_framework.observability.tracing.span_execution import span_execution
 
-IgnoredExceptions = Tuple[Type[Exception], ...]
+IgnoredExceptions = tuple[type[Exception], ...]
 
 
 class Observability:
@@ -99,7 +99,7 @@ class Observability:
         # Read here, not on first use: at this point the stack still holds the
         # library that is building the bus. From a request it would name the host.
         self._module_name = caller_module()
-        self._identity: Optional[ObservabilityIdentity] = None
+        self._identity: ObservabilityIdentity | None = None
         self.status: ObservabilityStatus = ObservabilityStatus()
         self.ignored_errors: IgnoredExceptions = ()
         self.reported_errors: IgnoredExceptions = ()
@@ -119,7 +119,7 @@ class Observability:
             )
         return self._identity
 
-    def start(self, logger: Optional[LoggerProxy] = None) -> ObservabilityStatus:
+    def start(self, logger: LoggerProxy | None = None) -> ObservabilityStatus:
         """Bring both backends up for this bus. Each one degrades on its own.
 
             observability.start(logger)
@@ -135,15 +135,17 @@ class Observability:
             sentry=setup_errors(self.identity),
             otel=setup_tracing(self.identity, logger),
         )
+        if logger is None:
+            return self.status
         message = (
             f"observability sentry={self.status.sentry.state}:{self.status.sentry.reason} "
             f"otel={self.status.otel.state}:{self.status.otel.reason}"
         )
         try:
             if "failed" in (self.status.sentry.state, self.status.otel.state):
-                logger.warning(message)  # type: ignore[union-attr]
+                logger.warning(message)
             else:
-                logger.info(message)  # type: ignore[union-attr]
+                logger.info(message)
         except Exception:
             pass
         return self.status
@@ -166,7 +168,7 @@ class Observability:
         except Exception:
             return {}
 
-    def ignore(self, *error_types: Type[Exception]) -> None:
+    def ignore(self, *error_types: type[Exception]) -> None:
         """Exclude these exception types from GlitchTip. They are expected, not bugs.
 
             observability.ignore(InvoiceLocked, InvoiceLocked)
@@ -180,7 +182,7 @@ class Observability:
                 known.append(error_type)
         self.ignored_errors = tuple(known)
 
-    def report(self, *error_types: Type[Exception]) -> None:
+    def report(self, *error_types: type[Exception]) -> None:
         """Send these exception types to GlitchTip although they are expected — a
         `ClientError` or a `DomainError` a project wants to see.
 
@@ -417,9 +419,9 @@ class Observability:
     def trace_context(
         self,
         framework: Any,
-        trace_id: Optional[str] = None,
-        span_id: Optional[str] = None,
-        carrier: Optional[Any] = None,
+        trace_id: str | None = None,
+        span_id: str | None = None,
+        carrier: Any | None = None,
         adopt_active: bool = False,
     ) -> FrameworkSpanContext:
         """The ``with_trace()`` / ``with_parent_trace()`` block for this bus."""
@@ -476,7 +478,7 @@ class ProcessObservability:
             return on("host")
         return off("no_endpoint")
 
-    def tracer(self, instrumentation_name: str) -> Optional[Any]:
+    def tracer(self, instrumentation_name: str) -> Any | None:
         """Tracer for a transport span. The global one: this process, or the host.
 
         Returns ``None`` when opentelemetry is not installed, so a caller can skip
@@ -489,7 +491,7 @@ class ProcessObservability:
         except Exception:
             return None
 
-    def current_span(self) -> Optional[Any]:
+    def current_span(self) -> Any | None:
         """The OpenTelemetry span running right now — to add an event or an attribute to it —
         or ``None`` when nothing is tracing or opentelemetry is not installed. Never raises.
 

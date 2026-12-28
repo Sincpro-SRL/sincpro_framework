@@ -20,7 +20,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from contextvars import copy_context
 from functools import partial
-from typing import TYPE_CHECKING, Any, ClassVar, Generic, Type
+from typing import TYPE_CHECKING, Any, ClassVar, Generic
 
 from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import TypeVar
@@ -129,7 +129,7 @@ class Bus(ABC):
 
     @abstractmethod
     def execute(
-        self, dto: TypeDTO, return_type: Type[TypeDTOResponse] | None = None
+        self, dto: TypeDTO, return_type: type[TypeDTOResponse] | None = None
     ) -> TypeDTOResponse | None:
         """
         Main method to execute a DTO.
@@ -166,7 +166,7 @@ class ContextBoundBus(Bus):
         self._execute = execute
 
     def execute(
-        self, dto: TypeDTO, return_type: Type[TypeDTOResponse] | None = None
+        self, dto: TypeDTO, return_type: type[TypeDTOResponse] | None = None
     ) -> TypeDTOResponse | None:
         """The bound bus's answer to `dto`, computed in the captured context."""
         return self._execute(dto, return_type)

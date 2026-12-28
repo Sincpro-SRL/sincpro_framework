@@ -49,7 +49,7 @@ beyond this call.
 """
 
 import dataclasses
-from typing import Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from sincpro_framework.ddd.entity.entity import Entity
 from sincpro_framework.ddd.entity.entity_meta import (
@@ -175,6 +175,13 @@ class ChangeTrackingMixin:
     archive_event: ClassVar[type[DomainEvent]] = EntityArchived
     restore_event: ClassVar[type[DomainEvent]] = EntityRestored
 
+    if TYPE_CHECKING:
+        # What it asks of the `Entity` it is mixed in before.
+        @property
+        def is_new(self) -> bool: ...
+
+        def record[Event: DomainEvent](self, event: Event) -> Event: ...
+
     def __post_init__(self) -> None:
         """A freshly built aggregate starts compared against its own constructor values.
 
@@ -239,12 +246,12 @@ class ChangeTrackingMixin:
         """
         if not changed:
             return None
-        return self.record(self.change_event(**self._said_about(changed)))  # type: ignore[attr-defined]
+        return self.record(self.change_event(**self._said_about(changed)))
 
     def record_deletion(self) -> DomainEvent:
         """The `delete_event`, recorded as the store removes this aggregate — stored with the
         removal, so its history holds it after the row is gone."""
-        return self.record(self.delete_event())  # type: ignore[attr-defined]
+        return self.record(self.delete_event())
 
     def record_archiving(self, before: Any, after: Any) -> "DomainEvent | None":
         """The `archive_event` when `archived_at` went from nothing to a moment, the
@@ -260,7 +267,7 @@ class ChangeTrackingMixin:
             event = self.restore_event
         else:
             return None
-        return self.record(event())  # type: ignore[attr-defined]
+        return self.record(event())
 
     def _snapshot(self, force: bool = False) -> None:
         """Sets the baseline `changes()` compares against, and the `archived_at` an archiving
@@ -306,7 +313,7 @@ class ChangeTrackingMixin:
         that can ask its engine what changed calls `record_change` with that answer instead;
         calling either by hand is the explicit mode, and all of them end in the same place.
         """
-        if self.is_new:  # type: ignore[attr-defined]
+        if self.is_new:
             return None
         recorded = self.record_change(self.changes())
         self.record_archiving(self.__dict__.get(ARCHIVED), getattr(self, "archived_at", None))

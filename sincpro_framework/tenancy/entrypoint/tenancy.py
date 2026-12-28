@@ -107,9 +107,9 @@ class Door:
         self._refused_in_a_block = refused_in_a_block
         self._declared = declared
 
-    def __call__[H](self, handler: H) -> H:
+    def __call__[H: type](self, handler: H) -> H:
         TenantDeclaration.add(handler, **self._declared)
-        self._declared_into.add(handler)  # type: ignore[arg-type]
+        self._declared_into.add(handler)
         return handler
 
     def __enter__(self) -> Any:

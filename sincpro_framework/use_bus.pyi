@@ -46,7 +46,7 @@ from .remote_execution.domain.address import HostedAt, HostTls
 from .remote_execution.entrypoint.hosts import Attach, OpenHost
 from .sincpro_abstractions import DataTransferObject, TypeDTO, TypeDTOResponse
 
-DTOClass = Type[DataTransferObject] | Type[DataclassInstance]
+DTOClass = type[DataTransferObject] | type[DataclassInstance]
 DTORegistration = DTOClass | list[DTOClass]
 
 class UseFramework(BusContextMixin, Generic[TDeps]):
@@ -66,7 +66,7 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
     log_features: bool
     async_threads: int | None
 
-    dynamic_dep_registry: Dict[str, Any]
+    dynamic_dep_registry: dict[str, Any]
     observability: Observability
     global_error_handler: ErrorHandler | None
     feature_error_handler: ErrorHandler | None
@@ -82,7 +82,7 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         log_after_execution: bool = True,
         log_app_services: bool = True,
         log_features: bool = True,
-        package: Optional[str] = None,
+        package: str | None = None,
         hide_in_logs: Iterable[str] = (),
         metric_labels: Iterable[Any] = (),
         async_threads: int | None = None,
@@ -101,7 +101,7 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         ...
     # Improved overloads for framework execution
     @overload
-    def __call__(self, dto: TypeDTO, return_type: Type[TypeDTOResponse]) -> TypeDTOResponse:
+    def __call__(self, dto: TypeDTO, return_type: type[TypeDTOResponse]) -> TypeDTOResponse:
         """Execute `dto` and answer its response typed as `return_type` — for the IDE; the
         type is not checked at runtime.
 
@@ -440,20 +440,20 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
         `add_global_error_handler`."""
         ...
 
-    def ignore_sentry_exceptions(self, *exc_types: Type[Exception]) -> None:
+    def ignore_sentry_exceptions(self, *exc_types: type[Exception]) -> None:
         """Do not send these exception types to GlitchTip / Sentry — a `ClientError` or a
         `DomainError` already is not."""
         ...
 
-    def report_sentry_exceptions(self, *exc_types: Type[Exception]) -> None:
+    def report_sentry_exceptions(self, *exc_types: type[Exception]) -> None:
         """Send these exception types to GlitchTip / Sentry although they are expected."""
         ...
 
     def with_trace(
         self,
-        trace_id: Optional[str] = None,
-        span_id: Optional[str] = None,
-        carrier: Optional[Mapping[str, Any]] = None,
+        trace_id: str | None = None,
+        span_id: str | None = None,
+        carrier: Mapping[str, Any] | None = None,
     ) -> FrameworkSpanContext:
         """Open a trace around a `with` block — every use case run inside is a span of it; the
         parent is a `carrier`'s `traceparent`, else `trace_id`/`span_id`, else a new root."""

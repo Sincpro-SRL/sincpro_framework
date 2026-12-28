@@ -230,7 +230,7 @@ class MultiCurrency(ImmutableDataTransferObject):
         return self.__add__(other)
 
     @classmethod
-    def total(cls, values: Iterable["MultiCurrency"]) -> Self:
+    def total(cls, values: Iterable[Self]) -> Self:
         """Their sum, currency by currency — `ValueError` for none."""
         items = list(values)
         if not items:
@@ -238,7 +238,7 @@ class MultiCurrency(ImmutableDataTransferObject):
         added = items[0]
         for one in items[1:]:
             added = added + one
-        return added  # type: ignore[return-value]
+        return added
 
     # reading it out
 

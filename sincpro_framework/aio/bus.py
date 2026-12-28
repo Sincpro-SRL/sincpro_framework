@@ -8,7 +8,7 @@ set, and nothing the call sets leaks back.
 """
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Type
+from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.aio.async_threads import on_async_thread
 
@@ -46,7 +46,7 @@ class AsyncBus:
         threads it runs on."""
 
     async def execute(
-        self, dto: "TypeDTO", return_type: "Type[TypeDTOResponse] | None" = None
+        self, dto: "TypeDTO", return_type: "type[TypeDTOResponse] | None" = None
     ) -> "TypeDTOResponse | None":
         """Run the DTO on one of the bus's async threads, in a copy of the caller's context.
 
@@ -55,7 +55,7 @@ class AsyncBus:
         return await on_async_thread(self._run, self._run, dto, return_type)
 
     async def __call__(
-        self, dto: "TypeDTO", return_type: "Type[TypeDTOResponse] | None" = None
+        self, dto: "TypeDTO", return_type: "type[TypeDTOResponse] | None" = None
     ) -> "TypeDTOResponse | None":
         """`await async_bus(dto)` — the same as `await async_bus.execute(dto)`, as a sync
         `Bus` is called.
