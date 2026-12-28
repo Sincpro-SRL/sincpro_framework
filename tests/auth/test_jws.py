@@ -59,7 +59,7 @@ def test_a_header_naming_another_algorithm_is_never_verified_by_the_key() -> Non
         f"{jws.base64url_encode(b'{}')}.{jws.base64url_encode(b'not json')}.c2ln",
         "x" * (jws.MAX_TOKEN_LENGTH + 1),
         "eyJ+YWxn.eyJz.c2ln",
-        f"{jws.base64url_encode(b'[' * 12_000)}.{jws.base64url_encode(b'{}')}.c2ln",
+        f"{jws.base64url_encode(b'[' * 48_000)}.{jws.base64url_encode(b'{}')}.c2ln",
     ],
     ids=[
         "no-dots",
@@ -94,6 +94,17 @@ def test_a_signature_spelled_another_way_is_malformed() -> None:
     with pytest.raises(exceptions.Unauthenticated, match="malformed token"):
         jws.parse(f"{head}.{claims}.{respelled}")
     assert key.verify_jws(jws.parse(token))
+
+
+def test_a_token_as_long_as_the_headers_a_server_takes_is_read() -> None:
+    """One that embeds what its subject may do: hundreds of permissions."""
+    key = jws.HmacKey.from_secret("k1", "a secret of thirty-two characters!")
+    permissions = [f"accounting.permission.number.{number}" for number in range(1_000)]
+    token = jws.encode({"alg": "HS256", "kid": "k1"}, {"permissions": permissions}, key.sign)
+
+    assert 16_384 < len(token) < jws.MAX_TOKEN_LENGTH
+    assert jws.looks_like_jws(token)
+    assert jws.parse(token).claims["permissions"] == permissions
 
 
 def test_an_opaque_token_does_not_look_like_a_jws() -> None:

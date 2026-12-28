@@ -653,9 +653,8 @@ class RelationResolver:
                 else:
                     value = found.first() if found else None
                 if declared_as is not None and not isinstance(value, declared_as):
-                    value = declared_as.of_page(
-                        value
-                    )  # a field declared `Lines` holds a `Lines`
+                    # A field declared `Lines` holds a `Lines`.
+                    value = declared_as.of_page(value)
                 partial = not whole and (
                     node.expression is not None or (many and value.is_partial)
                 )

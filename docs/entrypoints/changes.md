@@ -8,6 +8,17 @@ Two changes can arrive while a client is disconnected. Replaying UI edits from p
 
 Configure a shared notice store and the appropriate wake-up channel for a replicated host. A notice is a refresh signal. A client recovering after disconnection still needs the current read model.
 
+A client names every topic of its screen on one stream: the bell, the record open, each row of a
+table. Opening a stream runs the read of each topic once, as the caller. A service open to the
+internet can say how many one stream may name (`changes_topics_max=50`); by default it takes them
+all.
+
+| Option of `FastApiGateway.app()` and `RestGateway` | Default | Effect |
+|---|---|---|
+| `changes_path` | `"/changes"` | Where the stream is served; `None` serves none |
+| `changes_lasting` | five minutes | How long a stream lasts before the client reconnects and is authorized again |
+| `changes_topics_max` | `None` | The most topics one stream may name; one that names more is a 422 |
+
 ## Executable examples
 
 Run these blocks in order in one Python module. The documentation tests execute this sequence.

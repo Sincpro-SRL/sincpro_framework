@@ -53,14 +53,17 @@ class RestGateway(Gateway):
         prefix: str = "",
         changes_path: str | None = "/changes",
         changes_lasting: timedelta = timedelta(minutes=5),
+        changes_topics_max: int | None = None,
     ):
         """`prefix` goes before every path — `/api/v1` — so a version is in the URL from day
         one. The stream of changes of the topics the reads answer is served at
         `changes_path`, under the prefix — none with `None` —, each stream for
-        `changes_lasting` before the client reconnects and is authorized again."""
+        `changes_lasting` before the client reconnects and is authorized again. One stream
+        listens to every topic it names; `changes_topics_max` refuses one that names more."""
         self._prefix = prefix.rstrip("/")
         self._changes_path = None if changes_path is None else f"{self._prefix}{changes_path}"
         self._changes_lasting = changes_lasting
+        self._changes_topics_max = changes_topics_max
         self._overrides: dict[str, str] = {}
         super().__init__(instances, layers, title, version)
 
@@ -95,7 +98,12 @@ class RestGateway(Gateway):
         """The OpenAPI 3.1 document of `rest_routes()` — what `/openapi.json` serves;
         `servers` are the base URLs a generated client may call."""
         return openapi_document(
-            self._title, self._version, self.rest_routes(), servers, self._changes_path
+            self._title,
+            self._version,
+            self.rest_routes(),
+            servers,
+            self._changes_path,
+            self._changes_topics_max,
         )
 
     def challenges(self, refusal: Unauthenticated | None = None) -> list[str]:
@@ -149,6 +157,7 @@ class RestGateway(Gateway):
             ready_path,
             self._changes_path,
             self._changes_lasting,
+            self._changes_topics_max,
         )
 
     def app(

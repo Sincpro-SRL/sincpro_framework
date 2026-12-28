@@ -360,7 +360,8 @@ handler inherits, wire by wire, the binding of the one it replaces.
   `RestGateway` serve `GET /changes?topic=…&topic=…`: each topic opened by the read whose DTO
   says `notice_topic(bounded_context, key)`, called as the caller (a refusal is its status, a
   read answering another topic a 404), then one SSE `notice` per change for `changes_lasting`
-  (five minutes; the reconnect authorizes again). Interactions' `read`, conversations'
+  (five minutes; the reconnect authorizes again), any number of topics on one stream unless
+  `changes_topics_max` says how many. Interactions' `read`, conversations'
   `Timeline` and `Inbox` tell out of the box. The client stays REST + snapshot: on a notice whose
   position is not the one it holds, it reads again. Never put a polling loop or a data stream in
   an entrypoint. Docs: `docs/entrypoints/changes.md`.

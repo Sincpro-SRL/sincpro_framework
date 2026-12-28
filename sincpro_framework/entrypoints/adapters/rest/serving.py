@@ -97,6 +97,7 @@ def routes(
     ready_path: str | None = "/readyz",
     changes_path: str | None = "/changes",
     changes_lasting: timedelta = timedelta(minutes=5),
+    changes_topics_max: int | None = None,
 ) -> list[Any]:
     """The Starlette routes of `rest_routes`, mountable into any app — every use case, and,
     unless `None`, the OpenAPI document, its docs page, a liveness check and — given
@@ -186,7 +187,8 @@ def routes(
     async def changes_of(request: Request) -> Response:
         """A stream of the changes of the topics the request names.
 
-        1. The topics in the query string (`?topic=…&topic=…`) — 400 for none or too many.
+        1. The topics in the query string (`?topic=…&topic=…`) — 422 for none, or for more
+           than `changes_topics_max`.
         2. Each opened by the read that answers it, called as the caller like any request: a
            refusal answered with its status and headers, never as a stream — `EventSource`
            does not reconnect to a 401 or 404 —, and a read that answers another topic a 404.
@@ -195,7 +197,9 @@ def routes(
         context = merge_http_context(request.headers) or None
         credentials = Credentials.from_asgi(request.scope)
         try:
-            topics = changes.topics_of(request.query_params.getlist("topic"))
+            topics = changes.topics_of(
+                request.query_params.getlist("topic"), changes_topics_max
+            )
             opened: list[tuple[str, Any]] = []
             for topic in topics:
                 bus, dto, payload = changes.read_of(noticed, topic)

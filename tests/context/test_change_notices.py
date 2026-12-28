@@ -4,15 +4,18 @@ again every so often when no channel reaches the replica; heard by a replica tha
 it."""
 
 import asyncio
+import json
 import time
 from datetime import timedelta
+from typing import Any
 
 import fakeredis
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import MetaData
 
-from sincpro_framework import DataTransferObject, UseFramework
-from sincpro_framework.context import KeyValueContexts, use_context
+from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework.context import InMemoryContexts, KeyValueContexts, use_context
 from sincpro_framework.data_layer.orm import (
     Database,
     DatabaseKeyValue,
@@ -30,6 +33,7 @@ from sincpro_framework.data_layer.store import (
     RedisNoticeChannel,
     watch_notices,
 )
+from sincpro_framework.entrypoints import FastApiGateway, Profile, RestGateway
 from sincpro_framework.interactions import Interaction, InteractionCommand
 from sincpro_framework.runtime.testing import NoticeChannelContract
 from tests.data_layer.orm.engines import POSTGRES_URL
@@ -225,3 +229,75 @@ def test_a_screen_on_one_replica_hears_a_write_on_another(serve, notices_in):
 
     assert positions == [str(opened["version"]), str(read["version"])]
     assert read["state"]["seats"] == ["a1"]
+
+
+class QueryRow(DataTransferObject):
+    """A read of one row of a table on the screen, each with a topic of its own."""
+
+    id: str
+
+    @classmethod
+    def notice_topic(cls, bounded_context: str, key: str) -> str:
+        return f"row:{bounded_context}:{key}"
+
+
+class ResponseRow(DataTransferObject):
+    topic: str
+
+
+def _rows() -> UseFramework:
+    warehouse = UseFramework("warehouse", log_after_execution=False)
+    warehouse.store_context_in(InMemoryContexts())
+
+    @warehouse.feature(QueryRow)
+    class Row(Feature):
+        def execute(self, dto: QueryRow) -> ResponseRow:
+            return ResponseRow(topic=QueryRow.notice_topic("warehouse", dto.id))
+
+    return warehouse
+
+
+def _over_starlette(**options: Any) -> Any:
+    return RestGateway(
+        {"warehouse": _rows()}, changes_lasting=timedelta(milliseconds=50), **options
+    ).app()
+
+
+def _over_fastapi(**options: Any) -> Any:
+    return FastApiGateway({"warehouse": _rows()}, profile=Profile.RPC).app(
+        changes_lasting=timedelta(milliseconds=50), **options
+    )
+
+
+@pytest.mark.parametrize("served", [_over_starlette, _over_fastapi])
+def test_one_stream_listens_to_every_topic_of_the_screen(served):
+    """A client names every topic of its screen on one stream: a table of 120 rows is one."""
+    http = TestClient(served())
+    topics = [f"row:warehouse:{number}" for number in range(120)]
+
+    with http.stream("GET", "/changes", params={"topic": topics}) as stream:
+        told = [line for line in stream.iter_lines() if line.startswith("data: ")]
+
+    assert stream.status_code == 200
+    assert [json.loads(line.removeprefix("data: "))["topic"] for line in told] == topics
+
+
+@pytest.mark.parametrize("served", [_over_starlette, _over_fastapi])
+def test_a_project_says_how_many_topics_one_stream_listens_to(served):
+    http = TestClient(served(changes_topics_max=2))
+    topics = [f"row:warehouse:{number}" for number in range(3)]
+
+    refused = http.get("/changes", params={"topic": topics})
+    heard = http.get("/changes", params={"topic": topics[:2]})
+
+    assert (refused.status_code, heard.status_code) == (422, 200)
+    assert "2 topics at most, not 3" in refused.text
+
+
+def test_the_document_says_how_many_topics_only_when_the_project_does():
+    def schema(**options: Any) -> dict[str, Any]:
+        document = RestGateway({"warehouse": _rows()}, **options).openapi()
+        return document["paths"]["/changes"]["get"]["parameters"][0]["schema"]
+
+    assert "maxItems" not in schema()
+    assert schema(changes_topics_max=20)["maxItems"] == 20
