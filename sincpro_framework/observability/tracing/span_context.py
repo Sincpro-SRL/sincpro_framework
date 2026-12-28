@@ -23,7 +23,7 @@ Which one is chosen, first match wins: no OTel → the ids given, else UUIDs; `a
 a `carrier`; an explicit `trace_id`; else a new root span.
 """
 
-from typing import TYPE_CHECKING, Any, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Literal, Mapping
 from uuid import uuid4
 
 from sincpro_framework.context import FrameworkContext
@@ -33,6 +33,9 @@ from sincpro_framework.observability.tracing.setup import OTEL_AVAILABLE, tracer
 if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
 
+SPAN_ID_LENGTH = 16
+"""How many hex digits a span id has, on a W3C `traceparent` and in OpenTelemetry."""
+
 
 class FrameworkSpanContext:
     """Context manager that sets up tracing for a UseFramework execution block."""
@@ -41,9 +44,9 @@ class FrameworkSpanContext:
         self,
         framework: "UseFramework",
         identity: ObservabilityIdentity,
-        trace_id: Optional[str] = None,
-        span_id: Optional[str] = None,
-        carrier: Optional[Mapping[str, Any]] = None,
+        trace_id: str | None = None,
+        span_id: str | None = None,
+        carrier: Mapping[str, Any] | None = None,
         adopt_active: bool = False,
     ) -> None:
         """Store how the trace is to be found — nothing is attached until `__enter__`.
@@ -146,7 +149,7 @@ class FrameworkSpanContext:
         except Exception:
             return
 
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> Literal[False]:
         """Close the block in the reverse order, each step shielded from the one before: the
         root span ends (in error when the block raised), the OTel context is detached, the
         logger unbinds, the framework context closes. Never swallows the block's exception."""
@@ -235,18 +238,18 @@ class FrameworkSpanContext:
         # Extraction failed (missing / invalid header) — fall back to a fresh root span
         return self._setup_root_span()
 
-    def _setup_from_explicit_ids(self) -> tuple[str, str]:
-        """Construct a NonRecordingSpan from explicit hex trace_id/span_id."""
+    def _setup_from_explicit_ids(self, trace_id: str) -> tuple[str, str]:
+        """The spans of the block join `trace_id`, under `span_id` — under one of its own when
+        only the trace is known. Ids that are not hex correlate the logs alone."""
         import opentelemetry.context
         import opentelemetry.trace
 
-        trace_id = self._trace_id  # guaranteed non-None here
-        span_id = self._span_id or str(uuid4())
+        span_id = self._span_id or uuid4().hex[:SPAN_ID_LENGTH]
         try:
             from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
 
             span_ctx = SpanContext(
-                trace_id=int(trace_id, 16),  # type: ignore[arg-type]
+                trace_id=int(trace_id, 16),
                 span_id=int(span_id, 16),
                 is_remote=True,
                 trace_flags=TraceFlags(TraceFlags.SAMPLED),
@@ -257,7 +260,7 @@ class FrameworkSpanContext:
             # IDs are not hex (e.g. plain UUIDs from sincpro_log) — skip OTel
             # attachment; log correlation still works with the provided strings.
             pass
-        return trace_id, span_id  # type: ignore[return-value]
+        return trace_id, span_id
 
     def _setup_trace_context(self) -> tuple[str, str]:
         """Resolve trace_id/span_id and attach OTel context when available."""
@@ -281,6 +284,6 @@ class FrameworkSpanContext:
             return self._setup_from_carrier()
 
         if self._trace_id is not None:
-            return self._setup_from_explicit_ids()
+            return self._setup_from_explicit_ids(self._trace_id)
 
         return self._setup_root_span()

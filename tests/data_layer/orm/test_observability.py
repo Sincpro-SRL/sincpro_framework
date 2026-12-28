@@ -17,8 +17,9 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
-from sqlalchemy import column, create_engine, insert, table, text
+from sqlalchemy import Select, column, create_engine, insert, select, table, text
 
+from sincpro_framework import UseFramework
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.observability import (
     OPEN_SPANS,
@@ -28,6 +29,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.observability im
     table_of,
 )
 from sincpro_framework.observability.api import process
+from sincpro_framework.sincpro_logger import create_logger
 
 SECRET = "213720070017"
 
@@ -70,16 +72,10 @@ class Idle:
 
 
 class RecordingLogger:
-    """Keeps every line as `(level, event, fields)`; `bind` answers itself so the fields it
-    was bound with are visible too."""
+    """Keeps every line as `(level, event, fields)`."""
 
     def __init__(self) -> None:
         self.lines: list[tuple[str, str, dict[str, Any]]] = []
-        self.bound: dict[str, Any] = {}
-
-    def bind(self, **fields: Any) -> "RecordingLogger":
-        self.bound.update(fields)
-        return self
 
     def debug(self, event: str, **fields: Any) -> None:
         self.lines.append(("debug", event, fields))
@@ -163,7 +159,61 @@ def test_a_statement_becomes_one_log_line(database, log):
     assert fields["operation"] == "SELECT"
     assert fields["statement"] == "SELECT note_id FROM note"
     assert fields["duration_ms"] >= 0
-    assert log.bound["database"].endswith("ledger.sqlite3")
+    assert fields["database"].endswith("ledger.sqlite3")
+
+
+def test_two_databases_that_share_a_logger_name_their_own_lines(tmp_path, log):
+    """The logger is the bus's: a database names itself on its lines, and marks no other."""
+    billing = UseFramework("billing", log_after_execution=False)
+    before = dict(billing.logger.logger_fields)
+
+    for name in ("invoices", "archive"):
+        Database(f"sqlite:///{tmp_path}/{name}.sqlite3", logger=billing.logger)
+        observed = Database(f"sqlite:///{tmp_path}/{name}.sqlite3", logger=cast(Any, log))
+        with observed.session() as session:
+            session.execute(text("SELECT 1")).all()
+
+    assert billing.logger.logger_fields == before
+    named = [str(fields["database"]).rsplit("/", 1)[-1] for _, _, fields in log.lines]
+    assert named == ["invoices.sqlite3", "archive.sqlite3"]
+
+
+def test_a_line_nobody_writes_is_never_gathered(collecting, monkeypatch):
+    """With the log at INFO a statement asks for no table and no field: only its span does."""
+    monkeypatch.setattr(collecting.status, "active", False)
+    asked: list[Any] = []
+    monkeypatch.setattr(
+        "sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.observability.table_of",
+        asked.append,
+    )
+    quiet = create_engine("sqlite://")
+    observe(quiet, "ledger", create_logger("quiet"))
+
+    with quiet.connect() as connection:
+        connection.execute(text("SELECT 1")).all()
+
+    assert asked == []
+
+
+def test_the_tables_of_a_statement_are_asked_once_however_often_it_runs(database, log):
+    """Asking a SELECT for its tables compiles it again: a statement run a thousand times would
+    be compiled a thousand and one."""
+    note = table("note", column("note_id"), column("secret"))
+    asked: list[Any] = []
+    get_final_froms = Select.get_final_froms
+
+    def counted(statement):
+        asked.append(statement)
+        return get_final_froms(statement)
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(Select, "get_final_froms", counted)
+        for _ in range(3):
+            with database.session() as session:
+                session.execute(select(note.c.note_id)).all()
+
+    assert [fields["table"] for _, _, fields in log.lines] == ["note"] * 3
+    assert len(asked) == 1
 
 
 def test_a_statement_becomes_one_span(database, collecting):

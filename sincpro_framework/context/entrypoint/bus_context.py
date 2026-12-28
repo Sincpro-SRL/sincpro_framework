@@ -2,14 +2,14 @@
 schema, its providers, the store it shares, and `bus.context(...)` with the registrations that
 configure them."""
 
-from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Unpack, cast
 
 from pydantic import TypeAdapter
 
 from sincpro_framework.common.ids import new_entity_id
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context.adapters.stores import KeyValueContexts
 from sincpro_framework.context.domain.keys import CONTEXT_NODE
 from sincpro_framework.context.domain.level import SCOPES, ContextLevel, EntrypointKind
@@ -72,16 +72,15 @@ class BusContextMixin:
         a `global_scope=True` write reaches every execution of the bus live."""
         return ContextNode(ContextLevel.BUS, parent, self._published, self.name, owner=self)
 
-    @contextmanager
     def _scope(
         self, values: Mapping[Any, Any], kind: EntrypointKind | None = None
-    ) -> Generator[ContextNode, None, None]:
+    ) -> ScopedValue[ContextNode]:
         """A scope of this bus under the node in play — under its own node the first time.
 
         1. The bus's node above it, the first time a call reaches this bus.
         2. An entrance of a bus that shares its context opens under the chain the sender handed
            on (`sincpro.context_node`), read back from the store.
-        3. Final: the node, saved in the store when this bus shares its context.
+        3. Final: the node, shared through the store when this bus shares its context.
         """
         parent = current()
         if not self._entered_here():
@@ -96,9 +95,8 @@ class BusContextMixin:
             parent, values = sharing.entrance(values, handed, parent)
         node = ContextNode(level, parent, values, self.name, owner=self, kind=kind)
         if sharing is not None:
-            sharing.saved(node, new_entity_id())
-        with entered(node):
-            yield node
+            sharing.share(node, new_entity_id())
+        return entered(node)
 
     def _get_context(self) -> Context:
         """The context as this bus sees it from where it is read."""
@@ -225,8 +223,9 @@ class BusContextMixin:
 
         - this bounded context's own level (`ContextLevel.BUS`, under `bus:<name>`) — what
           `global_scope=True` and `use_context().bus.set(...)` write, read by every pod of it;
-        - every node of its executions, for `ttl` — a bus of another service that set the same
-          store reads the chain it was handed on.
+        - the nodes of an execution that hands its context on — to a context another service
+          hosts, on a message —, for `ttl`: a bus of another service that set the same store
+          reads the chain it was handed on. One that hands nothing on writes nothing.
 
         What others wrote is read again at most once per `every`. The process and the global
         levels are the process's (`store_context_in(...)`), never a bounded context's: a

@@ -273,8 +273,23 @@ except Unauthenticated as refused:
 ```
 
 An opaque token is bound the same way — the introspection answer carries the `cnf` — and is checked
-the same way: `IntrospectionProvider(..., dpop=DpopProofs(...))`. Without `dpop`, a token bound to a
-key is refused, because nothing could verify its proof.
+the same way: `IntrospectionProvider(..., dpop=DpopProofs(...))`.
+
+A service without `dpop` lets a bound token in as any bearer token, so an identity provider can
+start binding its tokens before every service verifies them. `when_unproven=WhenUnproven.REFUSE`
+refuses it instead. A client certificate that is presented and is not the token's is always
+refused.
+
+```python
+from sincpro_framework.auth.server import WhenUnproven
+
+without_proof = Credentials(transport="http", headers={"authorization": f"Bearer {bound}"})
+assert JwtProvider(own).authenticate(without_proof).subject == "user:ana"
+try:
+    JwtProvider(own, when_unproven=WhenUnproven.REFUSE).authenticate(without_proof)
+except Unauthenticated as refused:
+    assert refused.reason == "a DPoP-bound token, and no proofs are verified"
+```
 
 ### Decisions taken outside: policy engines
 
@@ -303,14 +318,14 @@ from sincpro_framework.auth.server import (
 )
 
 issuer = TokenIssuer(
-    "https://auth.colegio.bo",
-    audience="colegio",
+    "https://auth.example.com",
+    audience="portal",
     keys=SigningKeys.hmac({"2026-11": "a token secret of thirty-two bytes!"}),
     refresh_tokens=InMemoryRefreshTokens(),
     revocations=InMemoryRevocations(),
 )
 oauth = AuthorizationServer(
-    "https://auth.colegio.bo", token_issuer=issuer, client_registry=InMemoryOAuthClients()
+    "https://auth.example.com", token_issuer=issuer, client_registry=InMemoryOAuthClients()
 )
 
 registered = oauth.register_from_metadata({                                      # /register
@@ -328,7 +343,7 @@ pending = oauth.authorize(AuthorizationRequest(                                 
     state="xyz",
 ))
 # … the project's login and consent page shows pending.client_name, the person signs in …
-redirect = oauth.complete(pending.id, Identity.user("user:MFAQ0123", tenant="cauor"))
+redirect = oauth.complete(pending.id, Identity.user("user:ana", tenant="acme"))
 code = parse_qs(urlsplit(redirect).query)["code"][0]
 
 tokens = oauth.token({                                                           # /token

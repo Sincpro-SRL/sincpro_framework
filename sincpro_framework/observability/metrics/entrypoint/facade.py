@@ -21,7 +21,7 @@ run and judging how it ended (`services.measuring`, `services.outcomes`), and th
 recorder (`services.recording`); what is checked, and how, lives there.
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 
@@ -59,7 +59,7 @@ class Metrics:
 
     # declared — decorate, and it measures
 
-    def counts(self, by: Labels = None, description: str = ""):  # type: ignore[no-untyped-def]
+    def counts[T: type](self, by: Labels = None, description: str = "") -> Callable[[T], T]:
         """One more for each successful run, per label — `{context}.{use_case}.runs`."""
         return declaring(
             MetricDeclaration(
@@ -69,9 +69,9 @@ class Metrics:
             )
         )
 
-    def sums(  # type: ignore[no-untyped-def]
+    def sums[T: type](
         self, value: Any, by: Labels = None, unit: str = "", description: str = ""
-    ):
+    ) -> Callable[[T], T]:
         """A field of the Command or the Response, added up on each successful run —
         `{context}.{use_case}.{field}`; a money by its currency, one series each."""
         read = FieldPath.required(value, "what is summed").numeric()
@@ -85,14 +85,14 @@ class Metrics:
             )
         )
 
-    def measures(  # type: ignore[no-untyped-def]
+    def measures[T: type](
         self,
         value: Any,
         by: Labels = None,
         unit: str = "",
         buckets: tuple[float, ...] | None = None,
         description: str = "",
-    ):
+    ) -> Callable[[T], T]:
         """A field of the Command or the Response as a distribution —
         `{context}.{use_case}.{field}`; a money by its currency, one series each."""
         read = FieldPath.required(value, "what is measured").numeric()
@@ -202,7 +202,7 @@ class Metrics:
         active_recorder.set(recorder)
 
     @contextmanager
-    def using(self, recorder: Recorder | None) -> Iterator[Recorder | None]:
+    def using(self, recorder: Recorder | None) -> Generator[Recorder | None, None, None]:
         """`recorder` for the block, the previous one back after it — for tests."""
         previous = active_recorder.set(recorder)
         try:
@@ -222,4 +222,4 @@ class Metrics:
         active_recorder.emit(instrument, value, labels)
 
 
-metrics = Metrics()
+metrics: Metrics = Metrics()

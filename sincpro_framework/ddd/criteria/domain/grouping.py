@@ -152,10 +152,10 @@ class Measure(Strict):
 class GroupingLevel(Strict):
     """One level of grouping: the field it splits by, and how.
 
-    in      "produced_by"           →  GroupingLevel(field='produced_by')
-    in      "registered_at:month"   →  GroupingLevel(field='registered_at', grain=Grain.MONTH)
-    in      {"field": "registered_at", "part": "month"}   →  every March, whatever the year
-    in      {"field": "customer.country"}                 →  by the country of each customer
+    in      {"field": "produced_by"}                       →  by its value
+    in      {"field": "registered_at", "grain": "month"}   →  each month of each year: 2026-03
+    in      {"field": "registered_at", "part": "month"}    →  every March, whatever the year
+    in      {"field": "customer.country"}                  →  by the country of each customer
 
     **A field, or a path to one.** `customer.country` splits by a field of the record the
     aggregate reaches through its to-one relations, one name per relation crossed. A path that
@@ -271,8 +271,9 @@ class GroupingLevel(Strict):
 class Grouping(Strict):
     """How a result set is split: the levels, and the numbers folded out of every group.
 
-        in      {"by": ["produced_by", "registered_at:month"], "measures": {"filas": ["sum", "row_count"]}}
-        out     every level `by` names, each group counted and folded, carrying how to open it
+        in      {"group_by": [{"field": "produced_by"}, {"field": "registered_at", "grain": "month"}],
+                 "measures": {"rows": ["sum", "row_count"]}}
+        out     every level `group_by` names, each group counted and folded, carrying how to open it
 
     All the levels named are answered, one statement each: grouping by three fields is three
     statements whatever the number of rows. A screen that drills down one click at a time asks
@@ -297,7 +298,8 @@ class Grouping(Strict):
     """How the groups of each level come back: by a level's field, by a name in `measures` or
     by `count`. A level's field orders that level's groups and leaves the levels above it as
     they were. The groups' own value always breaks what is left tied — ascending — so a page of
-    groups is the same page every time it is asked. It orders the GROUPS; `Criteria.order`
+    groups is the same page every time it is asked. A group with no number — a sum over rows that
+    hold none — comes first ascending and last descending. It orders the GROUPS; `Criteria.order`
     orders the rows, and with a page asked for it decides which rows each group shows first."""
 
     pagination: Pagination | None = None

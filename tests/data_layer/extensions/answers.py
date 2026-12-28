@@ -9,7 +9,7 @@ from .world import World
 
 def answer_for(k, store, key: str, specification: Specification | None = None) -> dict:
     class ResponseMoves(ResponsePaginatedQuery):
-        moves: list[k.Move]  # type: ignore[name-defined]
+        moves: list[k.Move]
 
     criteria = Criteria(
         selection=Condition(field="id", value=key), specification=specification
@@ -56,10 +56,10 @@ class ExtendedAnswers(World):
         assert "route" not in answer_for(k, store, "B", Specification({"number": Criteria()}))
 
     def test_the_schema_of_an_answer_describes_the_fields_of_the_extensions(self) -> None:
-        k, store = self.make_world()
+        k, _ = self.make_world()
 
         class ResponseMoves(ResponsePaginatedQuery):
-            moves: list[k.Move]  # type: ignore[name-defined]
+            moves: list[k.Move]
 
         items = ResponseMoves.model_json_schema(mode="serialization")["properties"]["moves"][
             "items"
@@ -68,10 +68,10 @@ class ExtendedAnswers(World):
         assert {"route", "carrier", "cufd"} <= set(items["properties"])
 
     def test_the_schema_of_a_delegated_answer_describes_one_key_per_extension(self) -> None:
-        k, store = self.make_world(delegated=True)
+        k, _ = self.make_world(delegated=True)
 
         class ResponseMoves(ResponsePaginatedQuery):
-            moves: list[k.Move]  # type: ignore[name-defined]
+            moves: list[k.Move]
 
         items = ResponseMoves.model_json_schema(mode="serialization")["properties"]["moves"][
             "items"

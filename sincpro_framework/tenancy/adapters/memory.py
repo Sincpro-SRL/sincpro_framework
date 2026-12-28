@@ -51,15 +51,18 @@ class InMemoryTenantCatalog(TenantCatalog):
         return [one.id for one in self._tenants.values() if one.parent == tenant_id]
 
     def descendants(self, tenant_id: str) -> list[Tenant]:
-        found: list[Tenant] = []
+        """Every tenant read once, whatever the number of companies they hang from."""
+        under: dict[str | None, list[Tenant]] = {}
+        for one in self._tenants.values():
+            under.setdefault(one.parent, []).append(one)
+        found: dict[str, Tenant] = {}
         pending = [tenant_id]
         while pending:
-            parent = pending.pop()
-            for one in self._tenants.values():
-                if one.parent == parent and one not in found and one.id != tenant_id:
-                    found.append(one)
+            for one in under.get(pending.pop(), ()):
+                if one.id != tenant_id and one.id not in found:
+                    found[one.id] = one
                     pending.append(one.id)
-        return found
+        return list(found.values())
 
 
 class InMemoryMemberships(Memberships):

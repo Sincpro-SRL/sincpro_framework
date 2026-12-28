@@ -46,8 +46,8 @@ class TypedJson[T](TypeDecorator[T]):
     does not import the project.
     """
 
-    impl = JSON(none_as_null=True)
-    cache_ok = True
+    impl: TypeEngine[Any] | type[TypeEngine[Any]] = JSON(none_as_null=True)
+    cache_ok: bool | None = True
 
     def __init__(self, shape: Any) -> None:
         """`shape` is any type pydantic validates; its `TypeAdapter` is built once, here, not
@@ -104,15 +104,15 @@ class TypedJson[T](TypeDecorator[T]):
         return self
 
 
-class JsonText(TypeDecorator):
+class JsonText(TypeDecorator[Any]):
     """A list or dict in Python, a JSON string in the column.
 
     write  ['age', 'sex']  →  '["age", "sex"]'
     read   '["age", "sex"]'  →  ['age', 'sex']
     """
 
-    impl = Text
-    cache_ok = True
+    impl: TypeEngine[Any] | type[TypeEngine[Any]] = Text
+    cache_ok: bool | None = True
 
     def process_bind_param(self, value: Any, dialect: Dialect) -> str | None:
         """The list or dict as a JSON string; `None` stays SQL `NULL`."""
@@ -123,7 +123,7 @@ class JsonText(TypeDecorator):
         return None if value is None else json.loads(value)
 
 
-class TranslatedText(TypeDecorator):
+class TranslatedText(TypeDecorator[Any]):
     """A text in several languages — a `MultiLanguage`, or any mapping by language with a
     `default` — as a JSON object in the column, read back as a `MultiLanguage`.
 
@@ -135,8 +135,8 @@ class TranslatedText(TypeDecorator):
     the way in: it would be a text nobody could read.
     """
 
-    impl = Text
-    cache_ok = True
+    impl: TypeEngine[Any] | type[TypeEngine[Any]] = Text
+    cache_ok: bool | None = True
 
     def process_bind_param(
         self, value: Mapping[str, str] | None, dialect: Dialect

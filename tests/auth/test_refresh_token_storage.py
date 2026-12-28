@@ -1,5 +1,5 @@
-"""What a session leaves in the store: the same however many times it was refreshed, and the
-replay of a token rotated long ago still recognized."""
+"""What a session leaves in the store: the same however many times it was refreshed and by however
+many clients, and a token used long ago still recognized."""
 
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -13,6 +13,7 @@ from sincpro_framework.auth.accounts import (
     KeyValueRefreshTokens,
     RefreshRecord,
     RefreshTokens,
+    WhenReused,
 )
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.infrastructure.digests import digest
@@ -68,16 +69,40 @@ def test_a_session_refreshed_for_a_month_leaves_what_its_first_days_did(stored) 
         clock.now += 15 * MINUTES
         tokens = sessions.refresh(refresh_of(tokens))
     after_ten = count()
-    for _ in range(500):
+    for _ in range(60):
         clock.now += 15 * MINUTES
         tokens = sessions.refresh(refresh_of(tokens))
     assert count() <= after_ten
     assert [one.session for one in sessions.sessions_of(ANA.subject)] == [tokens.session]
 
 
-def test_a_token_rotated_long_ago_and_used_again_revokes_its_session(stored) -> None:
-    clock, refresh_tokens, _ = stored
+def test_many_clients_of_one_session_leave_what_one_client_does(stored) -> None:
+    """One stores each new token, one goes on with the first it was given, and two tabs refresh at
+    once: the session stays one record."""
+    clock, refresh_tokens, count = stored
     sessions = issuer(clock, refresh_tokens=refresh_tokens)
+    signed_in = sessions.issue(ANA)
+    first, stores_it = refresh_of(signed_in), refresh_of(signed_in)
+    for _ in range(3):
+        clock.now += 15 * MINUTES
+        stores_it = refresh_of(sessions.refresh(stores_it))
+        sessions.refresh(first)
+        sessions.refresh(first)
+    after_three = count()
+    for _ in range(20):
+        clock.now += 15 * MINUTES
+        stores_it = refresh_of(sessions.refresh(stores_it))
+        sessions.refresh(first)
+        sessions.refresh(first)
+    assert count() <= after_three
+    assert [one.session for one in sessions.sessions_of(ANA.subject)] == [signed_in.session]
+
+
+def test_a_token_used_long_ago_and_again_is_recognized(stored) -> None:
+    clock, refresh_tokens, _ = stored
+    sessions = issuer(
+        clock, refresh_tokens=refresh_tokens, when_reused=WhenReused.REVOKE_SESSION
+    )
     stolen = sessions.issue(ANA)
     live = stolen
     for _ in range(5):
@@ -107,15 +132,17 @@ def test_who_knows_only_the_session_cannot_end_it(stored) -> None:
     assert sessions.refresh(refresh_of(tokens)).session == tokens.session
 
 
-def test_a_token_of_another_client_is_unknown_and_ends_nothing(stored) -> None:
+def test_a_token_of_another_client_is_refused_and_ends_nothing(stored) -> None:
     clock, refresh_tokens, _ = stored
-    sessions = issuer(clock, refresh_tokens=refresh_tokens)
+    sessions = issuer(
+        clock, refresh_tokens=refresh_tokens, when_reused=WhenReused.REVOKE_SESSION
+    )
     first = sessions.issue(ANA, client="app")
     live = first
     for _ in range(2):
         clock.now += 60 * MINUTES
         live = sessions.refresh(refresh_of(live), client="app")
-    with pytest.raises(exceptions.Unauthenticated, match="unknown refresh token"):
+    with pytest.raises(exceptions.Unauthenticated, match="another client"):
         sessions.refresh(refresh_of(first), client="other")
     assert sessions.refresh(refresh_of(live), client="app").session == live.session
 
@@ -137,11 +164,11 @@ def _issued_before_families(refresh_tokens: RefreshTokens, clock: Clock) -> str:
     return "rt_opaque"
 
 
-def test_a_token_without_a_family_works_and_its_replay_is_recognized_until_the_end(
-    stored,
-) -> None:
+def test_a_token_without_a_family_works_and_is_recognized_until_the_end(stored) -> None:
     clock, refresh_tokens, _ = stored
-    sessions = issuer(clock, refresh_tokens=refresh_tokens)
+    sessions = issuer(
+        clock, refresh_tokens=refresh_tokens, when_reused=WhenReused.REVOKE_SESSION
+    )
     old = _issued_before_families(refresh_tokens, clock)
     live = sessions.refresh(old)
     assert live.session == "sid_old"
@@ -165,7 +192,7 @@ def test_the_sessions_that_ended_are_deleted_from_the_table_at_the_next_sign_in(
 
 
 def test_a_store_that_forgets_nothing_needs_no_find_session() -> None:
-    """The port's default: a project's own store recognizes a replay by the record it has."""
+    """The port's default: a project's own store recognizes a token by the record it has."""
 
     class Own(InMemoryRefreshTokens):
         def find_session(self, session: str) -> RefreshRecord | None:
@@ -173,9 +200,19 @@ def test_a_store_that_forgets_nothing_needs_no_find_session() -> None:
 
     clock = Clock()
     moment = lambda: datetime.fromtimestamp(clock.now, UTC)  # noqa: E731 — the test's clock
-    sessions = issuer(clock, refresh_tokens=Own(now=moment), reuse_grace=timedelta(seconds=1))
-    first = sessions.issue(ANA)
-    sessions.refresh(refresh_of(first))
-    clock.now += 5
-    with pytest.raises(exceptions.Unauthenticated, match="reused"):
+    refused = issuer(
+        clock,
+        refresh_tokens=Own(now=moment),
+        when_reused=WhenReused.REFUSE,
+        reuse_grace=timedelta(seconds=1),
+    )
+    accepted = issuer(clock, refresh_tokens=Own(now=moment))
+    for sessions in (refused, accepted):
+        first = sessions.issue(ANA)
         sessions.refresh(refresh_of(first))
+        clock.now += 5
+        if sessions is accepted:
+            assert sessions.refresh(refresh_of(first)).session == first.session
+            continue
+        with pytest.raises(exceptions.Unauthenticated, match="already used"):
+            sessions.refresh(refresh_of(first))

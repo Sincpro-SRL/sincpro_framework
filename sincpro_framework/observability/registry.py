@@ -10,7 +10,7 @@ what the first one created, and what lets a test reset everything with one call.
     observability_registry.reset()                         # a test starts from nothing
 """
 
-from typing import Any, Dict, Optional
+from typing import Any
 
 from sincpro_framework.observability.domain import ObservabilityIdentity
 
@@ -23,16 +23,16 @@ class ObservabilityRegistry:
 
     def __init__(self) -> None:
         """Empty: no provider, no client, no process identity announced."""
-        self._tracer_providers: Dict[str, Any] = {}
-        self._error_clients: Dict[str, Any] = {}
-        self._process_identity: Optional[ObservabilityIdentity] = None
+        self._tracer_providers: dict[str, Any] = {}
+        self._error_clients: dict[str, Any] = {}
+        self._process_identity: ObservabilityIdentity | None = None
 
     def register_process_identity(self, identity: ObservabilityIdentity) -> None:
         """Announce who the process is — done when the process's tracer provider is set up, so
         `process.identity` reads the same artifact and version as the buses."""
         self._process_identity = identity
 
-    def process_identity(self) -> Optional[ObservabilityIdentity]:
+    def process_identity(self) -> ObservabilityIdentity | None:
         """Identity the process announced, so transport and buses agree on it."""
         return self._process_identity
 
@@ -65,4 +65,4 @@ class ObservabilityRegistry:
         self._process_identity = None
 
 
-observability_registry = ObservabilityRegistry()
+observability_registry: ObservabilityRegistry = ObservabilityRegistry()

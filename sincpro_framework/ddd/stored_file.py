@@ -25,15 +25,15 @@ written with the link maker of the gateway in play (`linking`), so whoever may r
 see its file, and the row keeps the keys alone.
 """
 
-from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any, Self
 
-from pydantic import ConfigDict, SerializationInfo, model_serializer
+from pydantic import SerializationInfo, model_serializer
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.data_layer.object_storage.domain.object_store import ObjectRef
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 LINK = "sincpro_file_link"
 """Where a record answer's serialization context carries the link maker."""
@@ -47,11 +47,9 @@ def _pixels(ref: ObjectRef, side: str) -> int | None:
     return int(said) if said.isdigit() else None
 
 
-class _Stored(DataTransferObject):
+class _Stored(ImmutableDataTransferObject):
     """What is stored and shown by a link: its key, its type, its size, and its `url` only in an
     answer."""
-
-    model_config = ConfigDict(frozen=True)
 
     key: str
     """Where its bytes are, in the project's `ObjectStorage`."""
@@ -135,19 +133,17 @@ class StoredFile(_Stored):
         return next((one for one in self.renditions if one.name == name), None)
 
 
-@contextmanager
-def linking(link: Callable[[str], str]) -> Generator[None]:
+def linking(
+    link: Callable[[str], str] | None,
+) -> ScopedValue[Callable[[str], str] | None]:
     """The block in which every record answer writes each stored file and rendition with
-    `link(key)` — what a gateway that serves files puts around each request.
+    `link(key)` — what a gateway that serves files puts around each request. `None` writes each as
+    the record holds it: what a draft saves, and what a form's values are compared by.
 
         with linking(lambda key: f"/files/{storage.link(key)}"):
             ResponseRecord(...).model_dump(mode="json")      {"photo": {…, "url": "/files/…"}}
     """
-    token = _LINK.set(link)
-    try:
-        yield
-    finally:
-        _LINK.reset(token)
+    return ScopedValue(_LINK, link)
 
 
 def answer_context() -> dict[str, Any] | None:

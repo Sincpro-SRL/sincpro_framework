@@ -30,7 +30,7 @@ HEALTH_MISSING = (
 HEALTH_SERVICE = "grpc.health.v1.Health"
 
 try:
-    import grpc  # pyright: ignore[reportMissingImports]
+    import grpc
 except ImportError as error:  # pragma: no cover - depends on the installed extra
     raise ImportError(GRPC_MISSING) from error
 
@@ -179,7 +179,7 @@ def health_handler(services: Iterable[str], is_ready: Callable[[], bool]) -> Any
     Final: a generic handler of `grpc.health.v1.Health` serving both methods.
     """
     try:
-        from grpc_health.v1 import health_pb2  # pyright: ignore[reportMissingImports]
+        from grpc_health.v1 import health_pb2
     except ImportError:
         logger.warning(HEALTH_MISSING)
         return None

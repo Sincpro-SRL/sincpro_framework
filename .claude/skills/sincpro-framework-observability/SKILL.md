@@ -45,10 +45,10 @@ The maintained specification is `docs/application_components/observability.md`.
 | `field_path(X).field` / `field_path(Ctx)["key"]` | a checked reference to a Command/Response field or a context key | function | `sincpro_framework.observability.metrics` |
 | `metrics` (`Metrics`) | the process's metrics: decorators, instruments, recorder choice | registry | `sincpro_framework.observability.metrics` |
 | `http_middleware(app)`, `configure_process_logging(level)` (`sincpro_framework.observability.http`) | an HTTP host's line and server span per request (never the query string; level by status; `request_bytes`; `describe=` adds the host's fields to a refusal with the first bytes of the answer; a traceback and `record_error` for what escaped; `/health` only when failing and never traced; `trust_incoming_trace=False` behind a gateway; `instrument_httpx()` on its own) and the libraries' logging in the framework's format, on the same trace — the root left to the host with the `stdlib` backend | middleware / function | `sincpro_framework.observability.http` |
-| `@metrics.counts` / `.sums` / `.measures` | declared metrics, recorded on a successful run that did something — never for a dry run or an answer the idempotency replayed (`sincpro.run` on the duration says `dry_run` / `replayed`) | decorator | same |
-| `metrics.counter` / `.up_down` / `.histogram` / `.timer` | instruments declared on the class, recorded in `execute` | function | same |
-| `Recorder` | where measurements go | port | same |
-| `InMemoryRecorder` | stdlib recorder for tests | adapter | same |
+| `@metrics.counts` / `.sums` / `.measures` | declared metrics, recorded on a successful run that did something — never for a dry run or an answer the idempotency replayed (`sincpro.run` on the duration says `dry_run` / `replayed`) | decorator | `sincpro_framework.observability.metrics` |
+| `metrics.counter` / `.up_down` / `.histogram` / `.timer` | instruments declared on the class, recorded in `execute` | function | `sincpro_framework.observability.metrics` |
+| `Recorder` | where measurements go | port | `sincpro_framework.observability.metrics` |
+| `InMemoryRecorder` | stdlib recorder for tests | adapter | `sincpro_framework.observability.metrics` |
 | `PrometheusRecorder` | `prometheus_client`, `/metrics` | adapter (`[prometheus]`) | `sincpro_framework.observability.metrics.adapters.prometheus` |
 | `OtelRecorder` | OTel meter (host's or OTLP) | adapter (`[opentelemetry]`) | `sincpro_framework.observability.metrics.adapters.otel` |
 | `RecorderContract` | proves a recorder of yours | port (test contract) | `sincpro_framework.observability.metrics.testing` |

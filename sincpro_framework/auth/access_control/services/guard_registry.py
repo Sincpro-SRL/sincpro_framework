@@ -69,7 +69,7 @@ class GuardRegistry:
         """The guard put on each bus — what `on(bus, replaces=this)` replaces."""
         self.roots: list["UseFramework"] = []
         self.hooks: list[Hooks] = []
-        self.hook_guard = HookGuard(access)
+        self.hook_guard: HookGuard = HookGuard(access)
         self._warned_names: set[str] = set()
         """The provider names a clash was already warned about."""
         _wirings[access] = self

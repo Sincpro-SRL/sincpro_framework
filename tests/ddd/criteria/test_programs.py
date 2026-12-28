@@ -3,6 +3,7 @@ does — the same comparisons, the same NULL rules, the same crossing of a relat
 page of a thousand records compiles it once."""
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from functools import partial
 
@@ -92,7 +93,8 @@ def _walk(expression, record) -> bool:
                 _walk(expression.selection, one)
                 for one in getattr(record, expression.through)
             )
-    raise AssertionError(f"not a filter: {expression!r}")
+        case _:
+            raise AssertionError(f"not a filter: {expression!r}")
 
 
 def test_a_program_answers_every_record_as_walking_the_tree_does():
@@ -123,7 +125,26 @@ def test_the_programs_kept_are_bounded():
     assert len(programs._programs) <= KEPT
 
 
-ACTUALS = [None, 0, 1, 5, Decimal("5"), "Sincpro SRL", "pro", [], ["a", "b"], True, False]
+NOON = datetime(2026, 3, 14, 12)
+IN_LA_PAZ = datetime(2026, 3, 14, 8, tzinfo=timezone(timedelta(hours=-4)))
+"""One moment, written with no zone and with one."""
+
+ACTUALS = [
+    None,
+    0,
+    1,
+    5,
+    Decimal("5"),
+    "Sincpro SRL",
+    "pro",
+    [],
+    ["a", "b"],
+    True,
+    False,
+    NOON,
+    IN_LA_PAZ,
+    NOON.replace(hour=13, tzinfo=UTC),
+]
 CASES = [
     (Operator.EQ, 5),
     (Operator.EQ, []),
@@ -142,6 +163,11 @@ CASES = [
     (Operator.NOT_CONTAINS, "a"),
     (Operator.IS_NULL, True),
     (Operator.IS_NULL, False),
+    (Operator.EQ, NOON),
+    (Operator.NE, IN_LA_PAZ),
+    (Operator.GT, NOON),
+    (Operator.LTE, IN_LA_PAZ),
+    (Operator.BETWEEN, [NOON, IN_LA_PAZ]),
 ]
 
 
@@ -162,3 +188,10 @@ def test_a_comparator_answers_every_operator_as_compare_does():
                 value,
                 actual,
             )
+
+
+def test_a_moment_written_with_no_zone_is_read_in_utc_on_either_side():
+    for actual, asked in ((NOON, IN_LA_PAZ), (IN_LA_PAZ, NOON), (NOON, NOON)):
+        assert compare(actual, Operator.EQ, asked)
+        assert compare(actual, Operator.BETWEEN, [asked, asked])
+        assert not compare(actual, Operator.GT, asked)

@@ -25,6 +25,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 
@@ -68,17 +69,15 @@ def read_only() -> Generator[list[FormWarning]]:
     """
     outer = _WARNINGS.get()
     collected: list[FormWarning] = []
-    token = _WARNINGS.set(collected)
     try:
-        yield collected
+        with ScopedValue(_WARNINGS, collected):
+            yield collected
     finally:
-        _WARNINGS.reset(token)
         if outer is not None:
             outer.extend(collected)
 
 
-@contextmanager
-def warnings_at(path: tuple[str | int, ...]) -> Generator[None]:
+def warnings_at(path: tuple[str | int, ...]) -> ScopedValue[tuple[str | int, ...]]:
     """A block whose warnings point at `path` inside the record: what `recompute` opens around
     each record an aggregate owns, so a line's warning lands on that line.
 
@@ -87,11 +86,7 @@ def warnings_at(path: tuple[str | int, ...]) -> Generator[None]:
 
     Blocks inside one another add up: a line of a line is under both.
     """
-    token = _AT.set((*_AT.get(), *path))
-    try:
-        yield
-    finally:
-        _AT.reset(token)
+    return ScopedValue(_AT, (*_AT.get(), *path))
 
 
 def is_read_only() -> bool:

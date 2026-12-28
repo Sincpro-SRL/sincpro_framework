@@ -1,15 +1,15 @@
 """`SettingDescription`: one value of a settings object, and where it came from."""
 
-from dataclasses import dataclass
 from typing import Any
 
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
-@dataclass(frozen=True)
-class SettingDescription:
+
+class SettingDescription(ImmutableDataTransferObject):
     """One leaf of a settings object: its dotted path, its annotation as written, its value
     (masked when it is a secret) and where that value came from.
 
-        SettingDescription("qr.timeout", "float", 10.0, "default")
+        SettingDescription(path="qr.timeout", type="float", value=10.0, source="default")
     """
 
     path: str

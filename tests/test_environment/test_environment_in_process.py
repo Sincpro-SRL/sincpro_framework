@@ -314,7 +314,7 @@ def test_an_answer_of_another_type_is_refused_when_it_is_applied(environment, ap
             environment.proxy.apply_monkey_patch(
                 MonkeyPatch(
                     method=application.gateway.charge_payment,
-                    behavior=ReturnResponse({"approved": True}),  # type: ignore[arg-type]
+                    behavior=ReturnResponse({"approved": True}),
                 )
             )
         with pytest.raises(InvalidMonkeyPatch, match="raises no 'NoMoney'"):

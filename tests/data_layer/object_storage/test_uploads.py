@@ -97,7 +97,7 @@ class _Unseekable(io.RawIOBase):
     def readable(self) -> bool:
         return True
 
-    def readinto(self, buffer) -> int:  # type: ignore[no-untyped-def]
+    def readinto(self, buffer) -> int:
         read = self.data.read(len(buffer))
         buffer[: len(read)] = read
         return len(read)

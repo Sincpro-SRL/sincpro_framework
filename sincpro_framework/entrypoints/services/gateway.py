@@ -347,7 +347,7 @@ class Gateway:
         """Each `override` (its fields) and `bind` (its binding), in the order called."""
         self._resolved: list[tuple[Resolved[Any], Published]] | None = None
         self._resolved_revisions: tuple[int, ...] = ()
-        self.readiness = ReadinessChecks().add("buses", self.is_healthy)
+        self.readiness: ReadinessChecks = ReadinessChecks().add("buses", self.is_healthy)
         """What the service must reach before it takes traffic — every wire's readiness probe
         reports it; `buses` (every bus still built) is the first. A gateway of another wire
         in the same process shares it by assignment: `rpc.readiness = rest.readiness`."""

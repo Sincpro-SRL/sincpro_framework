@@ -12,7 +12,7 @@ from sincpro_framework.exceptions import (
 )
 
 if TYPE_CHECKING:
-    import httpx  # pyright: ignore[reportMissingImports]
+    import httpx
 
 
 class HttpStatusError(ExternalServiceError):
@@ -28,7 +28,7 @@ class HttpStatusError(ExternalServiceError):
     ) -> None:
         super().__init__(message)
         self.response = response
-        self.status = response.status_code
+        self.status: int = response.status_code
         self.retry_after = retry_after
         """What its `Retry-After` header asks to wait; `None` when it asks nothing."""
 

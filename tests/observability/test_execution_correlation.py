@@ -59,34 +59,32 @@ class GatewayDown(Exception):
     pass
 
 
-def _bus(  # type: ignore[no-untyped-def]
-    name: str = "billing", log_after_execution: bool = False, **options
-) -> UseFramework:
+def _bus(name: str = "billing", log_after_execution: bool = False, **options) -> UseFramework:
     framework = UseFramework(name, log_after_execution=log_after_execution, **options)
     framework.observability._module_name = "not_a_distribution"
     return framework
 
 
-def _span(otel_setup, name: str):  # type: ignore[no-untyped-def]
+def _span(otel_setup, name: str):
     return next(span for span in otel_setup.get_finished_spans() if span.name == name)
 
 
 @pytest.fixture
-def deployed(monkeypatch):  # type: ignore[no-untyped-def]
+def deployed(monkeypatch):
     monkeypatch.setattr(settings, "app_release", RELEASE)
     monkeypatch.setattr(settings, "tenant", "deploy-tenant")
     monkeypatch.delenv("OTEL_RESOURCE_ATTRIBUTES", raising=False)
 
 
 @pytest.fixture
-def sentry(monkeypatch) -> CaptureState:  # type: ignore[no-untyped-def]
+def sentry(monkeypatch) -> CaptureState:
     state = CaptureState()
     _install_fake_sentry(monkeypatch, state)
     return state
 
 
 @pytest.fixture
-def recorder():  # type: ignore[no-untyped-def]
+def recorder():
     recorded = InMemoryRecorder()
     with metrics.using(recorded):
         yield recorded
@@ -291,7 +289,7 @@ def test_a_key_set_midway_by_the_handler_or_an_interceptor_counts(
     framework = _bus(metric_labels=["company"])
 
     @framework.interceptor(CommandCharge)
-    def tenant_from_the_command(dto, call_next):  # type: ignore[no-untyped-def]
+    def tenant_from_the_command(dto, call_next):
         with framework.context({ContextKey.TENANT_ID: f"t-{dto.amount}"}):
             return call_next(dto)
 

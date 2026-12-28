@@ -1,13 +1,14 @@
-"""`UrllibHttp`: auth's `HttpClient` on the standard library — https only, no redirect ever
-followed, the body counted against a size.
+"""`UrllibHttp`: auth's `HttpClient` on the standard library — no redirect ever followed, the body
+counted against a size, plain `http` warned about.
 
     UrllibHttp().send(HttpRequest(url="https://auth.acme.bo/realms/a/.well-known/openid-configuration"))
         ->  HttpAnswer(status=200, ...)
 
 Context: what these requests carry is a client's secret, a token being introspected, an
 assertion — so a redirect is answered as the 3xx it is, never followed (`urllib` would resend
-the headers to wherever it points), and plain `http` is refused except on the loopback, where a
-local identity provider lives during development. A status of any kind comes back as an
+the headers to wherever it points). Over plain `http` whoever is on the way reads them: an
+identity provider reached inside a private network is told once per host, and
+`allow_insecure=False` refuses it. A status of any kind comes back as an
 `HttpAnswer`; a host not reached, a time run out, a connection lost or a body past `max_bytes`
 is `EndpointUnavailable` — the pattern of `object_storage`'s `HttpSource`.
 """
@@ -20,6 +21,7 @@ from urllib.parse import urlsplit
 
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.http import HttpAnswer, HttpRequest
+from sincpro_framework.sincpro_logger import logger
 
 LOOPBACK_NAMES = frozenset({"localhost"})
 
@@ -48,24 +50,37 @@ def is_loopback(host: str) -> bool:
 class UrllibHttp:
     """Requests sent with `urllib`, within their timeout, their answer capped at `max_bytes`."""
 
-    def __init__(self, max_bytes: int = 1_048_576, allow_insecure: bool = False) -> None:
-        """`allow_insecure` lets plain `http` reach any host — a test network, never production."""
+    def __init__(self, max_bytes: int = 1_048_576, allow_insecure: bool = True) -> None:
+        """`allow_insecure=False` refuses plain `http` to any host but this machine."""
         self.max_bytes = max_bytes
         self.allow_insecure = allow_insecure
         self._opener = urllib.request.build_opener(_NoRedirects())
+        self._warned_hosts: set[str] = set()
 
     def _validate_url(self, request: HttpRequest) -> None:
-        """A URL that is not https, nor http to the loopback, is a `ProgrammingError` — a
-        configuration to fix, never a request to try."""
+        """A URL this client may ask, or a `ProgrammingError` — a configuration to fix, never a
+        request to try.
+
+        1. `https`, or `http` to this machine.
+        2. `http` to another host: with `allow_insecure`, once warned about per host.
+        Final: anything else — another scheme, or `allow_insecure=False` — is refused.
+        """
         parts = urlsplit(request.url)
-        if parts.scheme == "https":
+        host = parts.hostname or ""
+        if parts.scheme == "https" or (parts.scheme == "http" and is_loopback(host)):
             return
-        if parts.scheme == "http" and (
-            self.allow_insecure or is_loopback(parts.hostname or "")
-        ):
+        if parts.scheme == "http" and self.allow_insecure:
+            if host not in self._warned_hosts:
+                self._warned_hosts.add(host)
+                logger.warning(
+                    "auth sends credentials over plain http: whoever is on the way reads them",
+                    url=request.target,
+                )
             return
         raise exceptions.ProgrammingError(
-            f"{request.target} is not https: auth sends credentials only over TLS"
+            f"{request.target} is not https"
+            if self.allow_insecure
+            else f"{request.target} is not https, and allow_insecure=False refuses it"
         )
 
     def _read(self, response: Any, request: HttpRequest) -> bytes:
@@ -80,7 +95,7 @@ class UrllibHttp:
     def send(self, request: HttpRequest) -> HttpAnswer:
         """The answer to `request`, whatever its status.
 
-        1. A URL that is not https (nor http to the loopback): `ProgrammingError`.
+        1. A URL this client may not ask (`allow_insecure=False`): `ProgrammingError`.
         2. Sent within `request.timeout`; a status the server answered — a redirect, a 4xx, a
            5xx included — comes back as an `HttpAnswer` with its body.
         3. A host not reached, a time run out, a connection lost: `EndpointUnavailable`.

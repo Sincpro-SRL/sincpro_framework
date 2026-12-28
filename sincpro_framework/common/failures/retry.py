@@ -1,15 +1,14 @@
 """`Retry`: how many times what failed is run again, after how long, and for which kinds of failure —
 the same policy whatever is retried: a step of a pipeline, a call to another service."""
 
-from dataclasses import dataclass
 from datetime import timedelta
 
 from sincpro_framework import exceptions
 from sincpro_framework.common.failures import classification
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-@dataclass(frozen=True)
-class Retry:
+class Retry(ImmutableDataTransferObject):
     """Running again what failed in a way worth running again as it is.
 
     Retry()                                           3 attempts: what the error says, and 1s, 2s

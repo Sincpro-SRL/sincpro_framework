@@ -79,11 +79,14 @@ class KeyValueGrants(KeyValueStoreMixin, GrantStore):
         """`change` applied to the role's holders, the temporary assignments that ended
         dropped."""
         now = self.now()
+
+        def ended(record: dict[str, Any]) -> bool:
+            temporary = record.get("valid_until") is not None
+            return temporary and not Assignment.model_validate(record).is_active_at(now)
+
         self._update_records(
             self._holders_key(role, tenant),
-            lambda records: change(
-                [one for one in records if Assignment.model_validate(one).is_active_at(now)]
-            ),
+            lambda records: change([one for one in records if not ended(one)]),
         )
 
     def assign(self, assignment: Assignment) -> None:

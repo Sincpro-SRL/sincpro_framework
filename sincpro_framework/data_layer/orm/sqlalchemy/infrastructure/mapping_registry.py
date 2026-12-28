@@ -17,11 +17,25 @@ class MappingRegistry:
 
     def __init__(self) -> None:
         self._relations: dict[type, dict[str, relations.Relation]] = {}
+        self._with_inherited: dict[type, dict[str, relations.Relation]] = {}
+        """What `relations_of` answered since the last declaration."""
         self._aggregates_by_table: dict[Table, list[type]] = {}
 
     def relations_of(self, aggregate: type) -> dict[str, relations.Relation]:
-        """What was declared for this aggregate, by relation name; empty when nothing was."""
-        return self._relations.get(aggregate, {})
+        """What was declared for this aggregate and for the ones it extends, by relation name —
+        the nearest class's when two declare one; empty when nothing was.
+
+            relations_of(Order)         ->  {"lines": …, "customer": …}
+            relations_of(OrderFiscal)   ->  {"withholdings": …, "lines": …, "customer": …}
+        """
+        answered = self._with_inherited
+        found = answered.get(aggregate)
+        if found is None:
+            found = {}
+            for level in aggregate.__mro__:
+                found = {**self._relations.get(level, {}), **found}
+            answered[aggregate] = found
+        return found
 
     def with_relations(self) -> tuple[type, ...]:
         """Every aggregate a relation was declared or inferred for, in the order first met."""
@@ -38,6 +52,7 @@ class MappingRegistry:
         if name in known:
             return False
         known[name] = relation
+        self._with_inherited = {}
         return True
 
     def record_mapping(self, table: Table, aggregate: type) -> None:
@@ -49,5 +64,5 @@ class MappingRegistry:
         return self._aggregates_by_table.get(table, [])
 
 
-mapping_registry = MappingRegistry()
+mapping_registry: MappingRegistry = MappingRegistry()
 """The one registry of the process."""

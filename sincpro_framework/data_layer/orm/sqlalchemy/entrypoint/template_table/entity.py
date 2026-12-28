@@ -6,7 +6,7 @@ from sqlalchemy import Column, DateTime, Integer, MetaData, Table, Text
 from sqlalchemy.types import TypeEngine
 
 
-def entity_columns(datetime_type: TypeEngine | None = None) -> list[Column]:
+def entity_columns(datetime_type: TypeEngine[Any] | None = None) -> list[Column[Any]]:
     """The four columns every `Entity` table starts with.
 
         out     id TEXT PRIMARY KEY · created_at NOT NULL · updated_at · version INTEGER NOT NULL
@@ -27,7 +27,7 @@ def entity_table(
     name: str,
     metadata: MetaData,
     *columns: Any,
-    datetime_type: TypeEngine | None = None,
+    datetime_type: TypeEngine[Any] | None = None,
 ) -> Table:
     """A table for an `Entity` subclass: the four base columns, then the aggregate's own.
 

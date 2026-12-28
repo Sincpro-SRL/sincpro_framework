@@ -108,10 +108,10 @@ class TestFrameworkContext:
         context_data = {"correlation_id": "test-123"}
 
         context_manager = FrameworkContext(framework, context_data)
-        context_manager.__enter__()
 
-        with pytest.raises(RuntimeError, match="Context manager is already entered"):
-            context_manager.__enter__()
+        with context_manager:
+            with pytest.raises(RuntimeError, match="Context manager is already entered"):
+                context_manager.__enter__()
 
 
 class TestContextMixin:
@@ -504,10 +504,7 @@ class TestContextIsolationAndGlobalScope:
         def worker(tenant: str):
             with framework.context({"tenant": tenant}):
                 barrier.wait()
-                result = cast(
-                    ContextTestResponseDTO,
-                    framework(ContextTestDTO(message=tenant), ContextTestResponseDTO),
-                )
+                result = framework(ContextTestDTO(message=tenant), ContextTestResponseDTO)
                 results[tenant] = result.context_data["tenant"]
 
         threads = [
@@ -540,10 +537,7 @@ class TestContextIsolationAndGlobalScope:
 
         def reader():
             entered.wait(timeout=5)
-            result = cast(
-                ContextTestResponseDTO,
-                framework(ContextTestDTO(message="reader"), ContextTestResponseDTO),
-            )
+            result = framework(ContextTestDTO(message="reader"), ContextTestResponseDTO)
             seen["tenant"] = result.context_data.get("tenant", "")
             release.set()
 
@@ -564,16 +558,10 @@ class TestContextIsolationAndGlobalScope:
             pass
 
         with framework.context({"tenant": "shared"}, True) as app:
-            result_inside = cast(
-                ContextTestResponseDTO,
-                app(ContextTestDTO(message="inside"), ContextTestResponseDTO),
-            )
+            result_inside = app(ContextTestDTO(message="inside"), ContextTestResponseDTO)
             assert result_inside.context_data["tenant"] == "shared"
 
-        result_after = cast(
-            ContextTestResponseDTO,
-            framework(ContextTestDTO(message="after"), ContextTestResponseDTO),
-        )
+        result_after = framework(ContextTestDTO(message="after"), ContextTestResponseDTO)
         assert "tenant" not in result_after.context_data
 
     def test_feature_write_is_visible_to_sibling_in_same_context(self):
@@ -592,9 +580,7 @@ class TestContextIsolationAndGlobalScope:
 
         with framework.context({"seed": "1"}):
             framework(WriterDTO(), ContextTestResponseDTO)
-            read_result = cast(
-                ContextTestResponseDTO, framework(ReaderDTO(), ContextTestResponseDTO)
-            )
+            read_result = framework(ReaderDTO(), ContextTestResponseDTO)
             assert read_result.context_data["seed"] == "1"
             assert read_result.context_data["note"] == "from-writer"
 
@@ -614,10 +600,7 @@ class TestContextIsolationAndGlobalScope:
                 )
 
         with framework.context({"seed": "keep-me"}):
-            result = cast(
-                ContextTestResponseDTO,
-                framework(ContextTestDTO(message="overwrite"), ContextTestResponseDTO),
-            )
+            result = framework(ContextTestDTO(message="overwrite"), ContextTestResponseDTO)
             assert result.context_data == {"replaced": True}
             assert result.result == str(id(adapter))
 
@@ -633,14 +616,8 @@ class TestContextIsolationAndGlobalScope:
                     result=str(leaked), context_data=self.context.copy()
                 )
 
-        first = cast(
-            ContextTestResponseDTO,
-            framework(ContextTestDTO(message="first"), ContextTestResponseDTO),
-        )
-        second = cast(
-            ContextTestResponseDTO,
-            framework(ContextTestDTO(message="second"), ContextTestResponseDTO),
-        )
+        first = framework(ContextTestDTO(message="first"), ContextTestResponseDTO)
+        second = framework(ContextTestDTO(message="second"), ContextTestResponseDTO)
 
         assert first.result == "None"
         assert second.result == "None"

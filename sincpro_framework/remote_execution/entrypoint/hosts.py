@@ -28,6 +28,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from enum import StrEnum
 from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from sincpro_framework.remote_execution.domain.address import HostTls
@@ -147,7 +148,7 @@ def _import_path(context: "UseFramework") -> str:
     """Where `context` can be imported from — `module:attribute` of the first loaded module that
     holds it, so a fresh process can import it."""
     for name, module in sorted(sys.modules.items()):
-        if name == "__main__" or module is None:
+        if name == "__main__" or not isinstance(module, ModuleType):
             continue
         for attribute, value in vars(module).items():
             if value is context:

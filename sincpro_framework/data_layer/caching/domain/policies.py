@@ -11,15 +11,15 @@ from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import Field, field_validator
 
 from sincpro_framework.data_layer.caching.domain.failure import FailurePolicy, Raise
 from sincpro_framework.data_layer.caching.domain.freshness import Freshness, TimeToLive
 from sincpro_framework.data_layer.caching.domain.validation import Unconditional, Validation
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-class CachePolicy[T](DataTransferObject):
+class CachePolicy[T](ImmutableDataTransferObject, extra="forbid"):
     """How `Cache` judges one cached value — one strategy per question, plus two bounds.
 
         CachePolicy(
@@ -29,8 +29,6 @@ class CachePolicy[T](DataTransferObject):
 
     A field it does not have is refused, never ignored.
     """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     freshness: Freshness = Field(default_factory=TimeToLive)
     """How long a cached value is served as is — `TimeToLive`, `Sliding`, or yours."""
@@ -49,7 +47,7 @@ class CachePolicy[T](DataTransferObject):
     most `near` later. `None`: every call asks the store."""
 
 
-class QueryCachePolicy(DataTransferObject):
+class QueryCachePolicy(ImmutableDataTransferObject, extra="forbid"):
     """How `QueryCaching` caches one Query's answers — flat knobs, turned into a `TimeToLive`.
 
         QueryCachePolicy(ttl=timedelta(minutes=5), vary_by="branch", depends_on=[Invoice])
@@ -57,8 +55,6 @@ class QueryCachePolicy(DataTransferObject):
     Built once by the composition and handed to `QueryCaching.on`. The cache key is partitioned
     by `owned_by` (the tenant, unless the policy says otherwise), then by `vary_by`.
     """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     ttl: timedelta
     """How long an answer is served as is, before `jitter` spreads it."""
@@ -110,15 +106,13 @@ class QueryCachePolicy(DataTransferObject):
         )
 
 
-class IdempotencyPolicy(DataTransferObject):
+class IdempotencyPolicy(ImmutableDataTransferObject, extra="forbid"):
     """How `Idempotency` limits a write to once per key — how long, and per which context keys.
 
         IdempotencyPolicy(expires_after=timedelta(hours=24), vary_by="pos_id")
 
     Built once by the composition and handed to every run.
     """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     expires_after: timedelta
     """How long a completed answer is replayed — a transport retry, not a person repeating an

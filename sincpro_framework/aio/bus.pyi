@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Type, overload
+from typing import TYPE_CHECKING, Any, overload
 
 if TYPE_CHECKING:
     from ..sincpro_abstractions import Bus, TypeDTO, TypeDTOResponse
@@ -17,7 +17,7 @@ class AsyncBus:
     def __init__(self, run: Callable[..., Any]) -> None: ...
     @overload
     async def execute(
-        self, dto: "TypeDTO", return_type: "Type[TypeDTOResponse]"
+        self, dto: "TypeDTO", return_type: "type[TypeDTOResponse]"
     ) -> "TypeDTOResponse":
         """Run `execute` on a worker thread with a specified return type, preserving the calling context."""
         ...
@@ -29,7 +29,7 @@ class AsyncBus:
 
     @overload
     async def __call__(
-        self, dto: "TypeDTO", return_type: "Type[TypeDTOResponse]"
+        self, dto: "TypeDTO", return_type: "type[TypeDTOResponse]"
     ) -> "TypeDTOResponse":
         """Sugar over `execute` with a specified return type."""
         ...

@@ -1,7 +1,7 @@
 """`BusObservabilityMixin`: what a `UseFramework` mixes in to trace a block of executions and to
 choose which errors GlitchTip never hears of."""
 
-from typing import Any, Callable, Mapping, Optional, Type, cast
+from typing import Any, Callable, Mapping, cast
 
 from sincpro_framework.observability.api import Observability
 from sincpro_framework.observability.tracing.span_context import FrameworkSpanContext
@@ -13,7 +13,7 @@ class BusObservabilityMixin:
     observability: Observability
     build_root_bus: Callable[[], None]
 
-    def ignore_sentry_exceptions(self, *exc_types: Type[Exception]) -> None:
+    def ignore_sentry_exceptions(self, *exc_types: type[Exception]) -> None:
         """Do not send these exception types to GlitchTip / Sentry.
 
         A `ClientError` or a `DomainError` is already left out: it is written for the caller,
@@ -23,16 +23,16 @@ class BusObservabilityMixin:
         """
         self.observability.ignore(*exc_types)
 
-    def report_sentry_exceptions(self, *exc_types: Type[Exception]) -> None:
+    def report_sentry_exceptions(self, *exc_types: type[Exception]) -> None:
         """Send these exception types to GlitchTip / Sentry although they are expected — a
         `ClientError` or a `DomainError` the project wants to see, such as a fraud refusal."""
         self.observability.report(*exc_types)
 
     def with_trace(
         self,
-        trace_id: Optional[str] = None,
-        span_id: Optional[str] = None,
-        carrier: Optional[Mapping[str, Any]] = None,
+        trace_id: str | None = None,
+        span_id: str | None = None,
+        carrier: Mapping[str, Any] | None = None,
     ) -> FrameworkSpanContext:
         """Open a trace around a block — every use case run inside is a span of it.
 

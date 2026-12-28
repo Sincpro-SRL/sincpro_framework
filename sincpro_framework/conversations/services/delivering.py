@@ -152,8 +152,8 @@ def resend(
     the oldest first, at most `limit` of them.
 
     1. One page of them, by the `(status, id)` index.
-    2. Each one's message read for what it says. A message gone, deleted or erased, or a channel
-       nobody names, fails it for good: it is never read again.
+    2. Their messages read, once for all, for what each says. A message gone, deleted or erased,
+       or a channel nobody names, fails it for good: it is never read again.
     3. Sent as a send after a commit is: claimed, then handed over.
     Final: the deliveries handed over.
     """
@@ -176,10 +176,12 @@ def resend(
             count=CountMode.NONE,
         ),
     ).items
+    said = repository.browse(message_class, list({one.message_id for one in pending}))
+    messages = {one.id: one for one in said}
     queued: list[Queued] = []
     for delivery in pending:
         channel = channels.get(delivery.channel)
-        message: Any = repository.get(message_class, delivery.message_id)
+        message = messages.get(delivery.message_id)
         if channel is None:
             _given_up(
                 repository, delivery, f"no channel {delivery.channel} is named", max_attempts

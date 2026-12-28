@@ -30,6 +30,14 @@ APART = (FieldType.ONE2MANY, FieldType.MANY2MANY)
 """The fields whose records live in other rows: the lines of a one2many, the pairs of a
 many2many. A write of one row never carries them."""
 
+SET_BY_FRAMEWORK = frozenset({"created_at", "version", "updated_at"})
+"""The fields no write past the aggregate names, its identity besides: the framework sets
+them."""
+
+PRESERVED_BY_DEFAULT = frozenset({"archived_at", "created_by"})
+"""What a conflict of an upsert does not overwrite unless named: an archived row stays
+archived, and who created a row stays who did."""
+
 SKIP = "skip the checks for this call, with a reason (ContextKey.SKIP_CHECKS)"
 """The way out every refusal names: the one switch, which every write reads."""
 
@@ -50,6 +58,45 @@ REMOVE_REMEDY = (
     "save it"
 )
 """How the rows an aggregate owns leave without going around its rules."""
+
+
+def one_per_key[T](records: Iterable[T], on: Sequence[str]) -> list[T]:
+    """The batch of an upsert with one record per key, the last one. Context: a key with a NULL
+    in it never conflicts in the database, so such records are each their own.
+
+        one_per_key([Rate("USD", 6.96), Rate("EUR", 7.5), Rate("USD", 6.97)], ["currency"])
+            ->  [Rate("USD", 6.97), Rate("EUR", 7.5)]
+        one_per_key([Rate(None, 1), Rate(None, 2)], ["currency"])
+            ->  [Rate(None, 1), Rate(None, 2)]
+
+    A key holds the place it first took; its record is the last one given.
+    """
+    latest: dict[tuple[object, ...], T] = {}
+    for one in records:
+        values = tuple(getattr(one, name) for name in on)
+        latest[values if None not in values else ("unkeyed", id(one))] = one
+    return list(latest.values())
+
+
+def overwritten(
+    row: Iterable[str],
+    on: Sequence[str],
+    update: Sequence[str] | None,
+    identity: str,
+    scoped: Iterable[str] = (),
+) -> list[str]:
+    """The fields of `row` a conflict of an upsert overwrites: the ones `update` names, or every
+    one but the key, what the framework sets and what a conflict preserves — and never one of
+    `scoped`, the fields its repository is narrowed by: no row is moved out of the scope.
+
+        overwritten(["id", "currency", "value", "version"], ["currency"], None, "id")
+            ->  ["value"]
+        overwritten(["id", "currency", "value"], ["currency"], [], "id")          ->  []
+    """
+    if update is not None:
+        return [name for name in update if name not in set(scoped)]
+    preserved = {identity, *on, *scoped, *SET_BY_FRAMEWORK, *PRESERVED_BY_DEFAULT}
+    return [name for name in row if name not in preserved]
 
 
 def kept_apart(meta: Meta) -> frozenset[str]:

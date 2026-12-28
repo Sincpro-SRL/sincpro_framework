@@ -31,11 +31,9 @@ from collections.abc import Mapping
 from enum import StrEnum
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import ConfigDict
-
 from sincpro_framework.auth.common.domain.exceptions import OAuthError, OAuthErrorCode
 from sincpro_framework.auth.common.domain.identity import Assurance, Identity
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 class CodeChallengeMethod(StrEnum):
@@ -58,10 +56,8 @@ class PkcePolicy(StrEnum):
     """Verified when a challenge was sent, never asked for."""
 
 
-class AuthorizationRequest(DataTransferObject):
+class AuthorizationRequest(ImmutableDataTransferObject):
     """What a client asked for at `/authorize`."""
-
-    model_config = ConfigDict(frozen=True)
 
     client_id: str
     redirect_uri: str
@@ -132,25 +128,22 @@ class AuthorizationRequest(DataTransferObject):
         return urlunsplit(parts._replace(query=urlencode(query)))
 
 
-class PendingAuthorization(DataTransferObject):
+class PendingAuthorization(ImmutableDataTransferObject):
     """An authorization waiting for the person to sign in — what the project's login page shows,
     by its `id`, and completes or denies."""
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     request: AuthorizationRequest
     client_name: str = ""
 
 
-class AuthorizationCode(DataTransferObject):
+class AuthorizationCode(ImmutableDataTransferObject):
     """What a code stands for: the request it answers, and who signed in and how.
 
-    `session` is the one its exchange opens, chosen with the code — so a code presented again takes
-    it back even while its tokens are being issued; `None` in a code stored without it.
+    `session` is the one its exchange opens, chosen with the code — so an issuer that ends the
+    session of a code presented again does it even while its tokens are being issued; `None` in a
+    code stored without it.
     """
-
-    model_config = ConfigDict(frozen=True)
 
     request: AuthorizationRequest
     identity: Identity

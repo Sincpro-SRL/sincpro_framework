@@ -21,6 +21,10 @@ if TYPE_CHECKING:
 
 BYTES = "$bytes"
 
+PLAIN = frozenset({str, int, float, bool, type(None)})
+"""The types JSON writes as they are — most of what a record holds. Compared as exact types: a
+subclass, such as a member of a `StrEnum`, is written as pydantic writes it."""
+
 
 @lru_cache(maxsize=512)
 def _adapter(of: Any) -> TypeAdapter[Any]:
@@ -48,14 +52,17 @@ def values_of(value: Any) -> Any:
         values_of(InvoiceIssued(id="F-7", at=date(2026, 10, 2)))
             ->  {"id": "F-7", "at": "2026-10-02"}
 
-    1. Bytes, a bytearray or a memoryview: tagged `{"$bytes": <base64>}`.
-    2. A secret: what it holds, written in turn — the message carries the value itself.
-    3. A pydantic model or a dataclass instance: dumped by its class's adapter, then written
+    1. A text, a number, a boolean or `None`: itself.
+    2. Bytes, a bytearray or a memoryview: tagged `{"$bytes": <base64>}`.
+    3. A secret: what it holds, written in turn — the message carries the value itself.
+    4. A pydantic model or a dataclass instance: dumped by its class's adapter, then written
        in turn — so bytes and secrets inside it are handled too.
-    4. A mapping: keys as text, values written in turn.
-    5. A list, tuple or set: a list, each member written in turn.
+    5. A mapping: keys as text, values written in turn.
+    6. A list, tuple or set: a list, each member written in turn.
     Final: anything else as pydantic writes it as JSON — raising when it cannot.
     """
+    if type(value) in PLAIN:
+        return value
     if isinstance(value, bytes | bytearray | memoryview):
         return {BYTES: base64.b64encode(bytes(value)).decode("ascii")}
     if isinstance(value, Secret | SecretStr | SecretBytes):

@@ -1,9 +1,11 @@
 """The project's file: the document as written."""
 
+from typing import Any
+
 import yaml
 
 
-def load_yaml_file(file_path: str) -> dict:
+def load_yaml_file(file_path: str) -> dict[str, Any]:
     """The YAML file at `file_path`, parsed with `safe_load` — no tag of the file builds a
     Python object.
 

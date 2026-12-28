@@ -73,9 +73,9 @@ from tests.conversations.shop import (
     ShopEvent,
     ShopMessage,
     ShopMessageEvent,
-    _call,
-    _delivered,
     a_shop,
+    call_as,
+    delivered,
     metadata,
 )
 from tests.data_layer.orm.engines import fresh
@@ -87,7 +87,7 @@ def test_a_message_is_saved_apart_and_the_record_is_never_written(repository):
     repository.save(order)
     version = order.version
 
-    posted = _call(
+    posted = call_as(
         bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="I paid", priority="high")
     ).message
 
@@ -105,16 +105,18 @@ def test_a_timeline_merges_the_record_s_events_and_its_messages_newest_first(rep
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    first = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
+    first = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
     paid = order.record(OrderPaid(amount=10))
     repository.save(order)
-    note = _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="Slow", internal=True))
-    reply = _call(
+    note = call_as(
+        bus, STAFF, CommandPostOrderMessage(id=order.id, body="Slow", internal=True)
+    )
+    reply = call_as(
         bus, STAFF, CommandPostOrderMessage(id=order.id, body="Yes", reply_to=first.id)
     ).message
 
-    seen = _call(bus, STAFF, QueryOrderTimeline(id=order.id))
-    customer = _call(bus, CUSTOMER, QueryOrderTimeline(id=order.id))
+    seen = call_as(bus, STAFF, QueryOrderTimeline(id=order.id))
+    customer = call_as(bus, CUSTOMER, QueryOrderTimeline(id=order.id))
 
     assert [one.id for one in seen.entries] == [reply.id, note.message.id, paid.id, first.id]
     assert [one.id for one in customer.entries] == [reply.id, paid.id, first.id]
@@ -128,10 +130,10 @@ def test_a_timeline_merges_the_record_s_events_and_its_messages_newest_first(rep
         MessageAction.REACT,
     ]
     assert customer.entries[0].viewer_can == [MessageAction.PIN, MessageAction.REACT]
-    alone = _call(bus, STAFF, QueryOrderTimeline(id=order.id, include_events=False))
+    alone = call_as(bus, STAFF, QueryOrderTimeline(id=order.id, include_events=False))
     assert paid.id not in [one.id for one in alone.entries]
     with pytest.raises(MessageNotFound):
-        _call(
+        call_as(
             bus,
             CUSTOMER,
             CommandReactToOrderMessage(id=order.id, message_id=note.message.id, emoji="👍"),
@@ -143,7 +145,7 @@ def test_each_page_is_four_reads_and_its_cursor_reaches_the_next(repository):
     order = Order(number="O-1")
     repository.save(order)
     written = [
-        _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body=f"m{n}")).message.id
+        call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body=f"m{n}")).message.id
         for n in range(5)
     ]
     statements: list[str] = []
@@ -157,7 +159,7 @@ def test_each_page_is_four_reads_and_its_cursor_reaches_the_next(repository):
     event.listen(repository.database.engine, "before_cursor_execute", selects)
     try:
         while True:
-            page = _call(
+            page = call_as(
                 bus, CUSTOMER, QueryOrderTimeline(id=order.id, limit=2, cursor=cursor)
             )
             read.extend(one.id for one in page.entries)
@@ -175,22 +177,22 @@ def test_an_edit_is_a_revision_and_only_the_author_makes_it(repository):
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    posted = _call(
+    posted = call_as(
         bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="I paid", files=["a", "b"])
     ).message
 
     with pytest.raises(MessageRefused):
-        _call(
+        call_as(
             bus, STAFF, CommandEditOrderMessage(id=order.id, message_id=posted.id, body="no")
         )
-    edited = _call(
+    edited = call_as(
         bus,
         CUSTOMER,
         CommandEditOrderMessage(
             id=order.id, message_id=posted.id, body="I paid twice", files=["a"]
         ),
     ).message
-    revisions = _call(
+    revisions = call_as(
         bus, CUSTOMER, QueryOrderMessageRevisions(id=order.id, message_id=posted.id)
     )
 
@@ -203,12 +205,12 @@ def test_deleted_is_shown_blank_and_restored_and_redacted_is_erased_for_good(rep
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    posted = _call(
+    posted = call_as(
         bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="secret", files=["f"])
     ).message
 
     def change(action: MessageAction) -> Any:
-        return _call(
+        return call_as(
             bus,
             CUSTOMER,
             CommandChangeOrderMessage(id=order.id, message_id=posted.id, action=action),
@@ -218,7 +220,7 @@ def test_deleted_is_shown_blank_and_restored_and_redacted_is_erased_for_good(rep
     assert (deleted.message.body, deleted.viewer_can[0]) == ("", MessageAction.RESTORE)
     assert change(MessageAction.RESTORE).message.body == "secret"
     redacted = change(MessageAction.REDACT).message
-    revisions = _call(
+    revisions = call_as(
         bus, CUSTOMER, QueryOrderMessageRevisions(id=order.id, message_id=posted.id)
     )
 
@@ -240,22 +242,22 @@ def test_a_reaction_and_a_pin_change_the_message_once(repository):
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    posted = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="hi")).message
+    posted = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="hi")).message
 
     for who in (CUSTOMER, STAFF, STAFF):
-        _call(
+        call_as(
             bus,
             who,
             CommandReactToOrderMessage(id=order.id, message_id=posted.id, emoji="👍"),
         )
-    pinned = _call(
+    pinned = call_as(
         bus,
         STAFF,
         CommandChangeOrderMessage(
             id=order.id, message_id=posted.id, action=MessageAction.PIN
         ),
     )
-    taken = _call(
+    taken = call_as(
         bus,
         STAFF,
         CommandReactToOrderMessage(
@@ -281,9 +283,11 @@ def test_a_note_needs_the_right_to_write_notes(repository):
     repository.save(order)
 
     with pytest.raises(MessageRefused):
-        _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="x", internal=True))
+        call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="x", internal=True))
     with pytest.raises(MessageRefused):
-        _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, internal=True, files=["z"]))
+        call_as(
+            bus, CUSTOMER, CommandPostOrderMessage(id=order.id, internal=True, files=["z"])
+        )
     assert DISCARDED == ["z"]
 
 
@@ -294,16 +298,18 @@ def test_followers_are_told_through_their_channels_and_the_inbox_counts_what_is_
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    _call(bus, STAFF, CommandFollowOrder(id=order.id))
-    _call(
+    call_as(bus, STAFF, CommandFollowOrder(id=order.id))
+    call_as(
         bus,
         {"user_id": "eva"},
         CommandFollowOrder(id=order.id, level=NotificationLevel.NOTHING),
     )
 
-    posted = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
-    note = _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="x", internal=True))
-    _delivered(bus, repository)
+    posted = call_as(
+        bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")
+    ).message
+    note = call_as(bus, STAFF, CommandPostOrderMessage(id=order.id, body="x", internal=True))
+    delivered(bus, repository)
 
     followers = repository.fetch_all(Subscription, Criteria(order=Sort.parse("id")))
     assert [(one.subscriber, one.reason, one.level) for one in followers] == [
@@ -311,7 +317,7 @@ def test_followers_are_told_through_their_channels_and_the_inbox_counts_what_is_
         ("eva", SubscriptionReason.MANUAL, NotificationLevel.NOTHING),
         ("luis", SubscriptionReason.AUTHOR, NotificationLevel.ALL),
     ]
-    anas = _call(bus, STAFF, QueryMyInbox())
+    anas = call_as(bus, STAFF, QueryMyInbox())
     assert [(one.message_id, one.actor, one.excerpt) for one in anas.notifications] == [
         (posted.id, "luis", "Paid?")
     ]
@@ -324,26 +330,26 @@ def test_followers_are_told_through_their_channels_and_the_inbox_counts_what_is_
         ("ana@shop.test", "Paid?", deliveries[0].id)
     ]
     assert (
-        _call(bus, CUSTOMER, QueryMyInbox()).notifications == []
+        call_as(bus, CUSTOMER, QueryMyInbox()).notifications == []
     )  # the note tells nobody else
     assert note.message.internal
 
-    _delivered(bus, repository)  # a broker that delivers again tells nobody twice
-    assert _call(bus, STAFF, QueryMyInbox()).unread == 1 and len(EMAIL.sent) == 1
+    delivered(bus, repository)  # a broker that delivers again tells nobody twice
+    assert call_as(bus, STAFF, QueryMyInbox()).unread == 1 and len(EMAIL.sent) == 1
 
-    assert _call(bus, STAFF, CommandReadMyNotifications()).marked == 1
-    assert _call(bus, STAFF, QueryMyInbox(unread_only=True)).unread == 0
+    assert call_as(bus, STAFF, CommandReadMyNotifications()).marked == 1
+    assert call_as(bus, STAFF, QueryMyInbox(unread_only=True)).unread == 0
 
 
 def test_a_read_marker_only_moves_forward(repository):
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    first = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="a")).message
-    second = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="b")).message
+    first = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="a")).message
+    second = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="b")).message
 
-    _call(bus, STAFF, CommandReadOrder(id=order.id, last_read=second.id))
-    marker = _call(bus, STAFF, CommandReadOrder(id=order.id, last_read=first.id)).marker
+    call_as(bus, STAFF, CommandReadOrder(id=order.id, last_read=second.id))
+    marker = call_as(bus, STAFF, CommandReadOrder(id=order.id, last_read=first.id)).marker
 
     assert (marker.reader, marker.last_read) == ("ana", second.id)
 
@@ -352,14 +358,14 @@ def test_after_answers_only_what_is_new_oldest_first(repository):
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    first = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="a")).message
-    second = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="b")).message
-    third = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="c")).message
+    first = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="a")).message
+    second = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="b")).message
+    third = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="c")).message
 
-    fresh_page = _call(
+    fresh_page = call_as(
         bus, CUSTOMER, QueryOrderTimeline(id=order.id, after=first.id, limit=1)
     )
-    rest = _call(
+    rest = call_as(
         bus, CUSTOMER, QueryOrderTimeline(id=order.id, after=fresh_page.cursor, limit=5)
     )
 
@@ -371,27 +377,27 @@ def test_mentioned_people_follow_and_one_who_stops_following_is_told_nothing(rep
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    _call(
+    call_as(
         bus,
         CUSTOMER,
         CommandPostOrderMessage(
             id=order.id, body="@eva look", mentions=[EntityRef("auth", "User", "eva")]
         ),
     )
-    _delivered(bus, repository)
+    delivered(bus, repository)
     reasons = {
         one.subscriber: one.reason for one in repository.fetch_all(Subscription, Criteria())
     }
     assert reasons == {"luis": SubscriptionReason.AUTHOR, "eva": SubscriptionReason.MENTIONED}
-    assert len(_call(bus, {"user_id": "eva"}, QueryMyInbox()).notifications) == 1
+    assert len(call_as(bus, {"user_id": "eva"}, QueryMyInbox()).notifications) == 1
 
-    gone = _call(bus, {"user_id": "eva"}, CommandFollowOrder(id=order.id, following=False))
+    gone = call_as(bus, {"user_id": "eva"}, CommandFollowOrder(id=order.id, following=False))
     seen = repository.fetch_all(ShopMessageEvent, Criteria(order=Sort.parse("id")))[-1].id
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="again"))
-    _delivered(bus, repository, after=seen)
+    call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="again"))
+    delivered(bus, repository, after=seen)
 
     assert gone.subscription is None
-    assert len(_call(bus, {"user_id": "eva"}, QueryMyInbox()).notifications) == 1
+    assert len(call_as(bus, {"user_id": "eva"}, QueryMyInbox()).notifications) == 1
 
 
 def test_a_summary_says_what_waits_for_an_answer_and_the_list_what_is_unread(repository):
@@ -399,12 +405,12 @@ def test_a_summary_says_what_waits_for_an_answer_and_the_list_what_is_unread(rep
     order, other = Order(number="O-1"), Order(number="O-2")
     repository.save(order)
     repository.save(other)
-    asked = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=other.id, body="Where is it?"))
-    _call(bus, STAFF, CommandPostOrderMessage(id=other.id, body="On its way"))
-    _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="x", internal=True))
-    _delivered(bus, repository)
-    _delivered(bus, repository)  # delivered again: nothing counted twice
+    asked = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
+    call_as(bus, CUSTOMER, CommandPostOrderMessage(id=other.id, body="Where is it?"))
+    call_as(bus, STAFF, CommandPostOrderMessage(id=other.id, body="On its way"))
+    call_as(bus, STAFF, CommandPostOrderMessage(id=order.id, body="x", internal=True))
+    delivered(bus, repository)
+    delivered(bus, repository)  # delivered again: nothing counted twice
 
     by_record = {
         one.subject_id: one for one in repository.fetch_all(ConversationSummary, Criteria())
@@ -413,13 +419,13 @@ def test_a_summary_says_what_waits_for_an_answer_and_the_list_what_is_unread(rep
     assert by_record[order.id].last_message_id == asked.id
     assert (by_record[other.id].messages, by_record[other.id].awaiting_reply) == (2, False)
 
-    mine = _call(bus, CUSTOMER, QueryMyConversations())
+    mine = call_as(bus, CUSTOMER, QueryMyConversations())
     assert [(one.summary.subject_id, one.unread) for one in mine.conversations] == [
         (other.id, True),
         (order.id, True),
     ]
-    _call(bus, CUSTOMER, CommandReadOrder(id=order.id, last_read=asked.id))
-    waiting = _call(bus, CUSTOMER, QueryMyConversations(awaiting_only=True))
+    call_as(bus, CUSTOMER, CommandReadOrder(id=order.id, last_read=asked.id))
+    waiting = call_as(bus, CUSTOMER, QueryMyConversations(awaiting_only=True))
     assert [(one.summary.subject_id, one.unread) for one in waiting.conversations] == [
         (order.id, False)
     ]
@@ -430,13 +436,13 @@ def test_a_class_whose_events_carry_a_reference_keeps_what_it_says_in_its_row(re
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    _call(bus, STAFF, CommandFollowOrder(id=order.id))
+    call_as(bus, STAFF, CommandFollowOrder(id=order.id))
     ShopMessage.event_payload = EventPayload.REFERENCE
     try:
-        _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="My card is 4111"))
+        call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="My card is 4111"))
     finally:
         ShopMessage.event_payload = EventPayload.FULL
-    _delivered(bus, repository)
+    delivered(bus, repository)
 
     stored = repository.fetch_all(ShopMessageEvent, Criteria())[0]
     assert stored.body == "" and stored.change == MessageChange.POSTED
@@ -479,10 +485,10 @@ def test_a_screen_streams_a_conversation_and_its_inbox_and_reads_again_when_told
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    asked = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
-    _delivered(bus, repository)
-    shown = _call(bus, CUSTOMER, QueryOrderTimeline(id=order.id, include_events=False))
-    inbox = _call(bus, CUSTOMER, QueryMyInbox())
+    asked = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?")).message
+    delivered(bus, repository)
+    shown = call_as(bus, CUSTOMER, QueryOrderTimeline(id=order.id, include_events=False))
+    inbox = call_as(bus, CUSTOMER, QueryMyInbox())
     assert shown.topic == f"conversation:shop.Order:{order.id}"
     assert inbox.topic == "inbox:shop:luis"
     http = httpx.Client(
@@ -495,8 +501,8 @@ def test_a_screen_streams_a_conversation_and_its_inbox_and_reads_again_when_told
         told = notices_in(stream.iter_lines())
         first = [next(told), next(told)]
         seen = repository.fetch_all(ShopMessageEvent, Criteria(order=Sort.parse("id")))
-        _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="Yes"))
-        _delivered(bus, repository, seen[-1].id)
+        call_as(bus, STAFF, CommandPostOrderMessage(id=order.id, body="Yes"))
+        delivered(bus, repository, seen[-1].id)
         then = [next(told), next(told)]
 
     assert first == [
@@ -504,7 +510,7 @@ def test_a_screen_streams_a_conversation_and_its_inbox_and_reads_again_when_told
         {"topic": inbox.topic, "position": inbox.position},
     ]
     assert sorted(one["topic"] for one in then) == sorted([shown.topic, inbox.topic])
-    new = _call(
+    new = call_as(
         bus, CUSTOMER, QueryOrderTimeline(id=order.id, include_events=False, after=asked.id)
     )
     assert [one.message.body for one in new.entries] == ["Yes"]
@@ -520,9 +526,9 @@ def test_two_people_who_react_at_once_both_count(repository):
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    posted = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid")).message
+    posted = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid")).message
     stale = repository.fetch_all(ShopMessage, Criteria())[0]
-    _call(
+    call_as(
         bus,
         STAFF,
         CommandReactToOrderMessage(id=order.id, message_id=posted.id, emoji="👍"),
@@ -566,13 +572,15 @@ def test_a_refusal_is_told_in_the_caller_s_language(repository):
     repository.save(order)
 
     with pytest.raises(MessageRefused, match="No puedes escribir notas internas aquí."):
-        _call(
+        call_as(
             bus,
             {**CUSTOMER, "lang": "es-BO"},
             CommandPostOrderMessage(id=order.id, body="Ojo", internal=True),
         )
     with pytest.raises(MessageRefused, match="You may not write internal notes here."):
-        _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Hey", internal=True))
+        call_as(
+            bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Hey", internal=True)
+        )
 
 
 def test_find_problems_names_what_a_conversation_leaves_open(repository):
@@ -706,10 +714,10 @@ def test_a_message_s_files_carry_their_link_when_a_gateway_serves_files(reposito
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    _call(
+    call_as(
         bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="proof", files=["k/a.pdf"])
     )
-    page = _call(bus, CUSTOMER, QueryOrderTimeline(id=order.id, include_events=False))
+    page = call_as(bus, CUSTOMER, QueryOrderTimeline(id=order.id, include_events=False))
 
     with linking(lambda key: f"/files/{key}"):
         served = page.model_dump(mode="json")["entries"][0]["message"]["files"][0]
@@ -736,17 +744,17 @@ def test_a_post_tells_its_conversation_once_committed_and_a_rollback_tells_nothi
             return use_context().notices().positions([topic])[0].position
 
     with pytest.raises(RuntimeError), repository.context():
-        _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+        call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
         raise RuntimeError("undone")
     assert position() == ""
 
     with repository.context():
-        _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+        call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
         assert position() == "", "not before the commit"
     told = position()
     assert told != ""
 
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Again"))
+    call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Again"))
     assert position() not in ("", told), "outside a unit: at once"
 
 
@@ -756,34 +764,34 @@ def test_messages_of_two_contexts_share_one_table_each_read_as_its_own():
     from sqlalchemy import text as sql
 
     @dataclass(kw_only=True)
-    class CauorEvent(DeliverableEventMixin, MessageEvent):
-        name = "tests.cauor.v1.message"
+    class ChatEvent(DeliverableEventMixin, MessageEvent):
+        name = "tests.chat.v1.message"
 
     @dataclass(kw_only=True)
     class ShopTalk(MessageEvent):
-        name = "tests.cauor.shop.v1.message"
+        name = "tests.chat.shop.v1.message"
 
     @dataclass(kw_only=True)
     class PayTalk(MessageEvent):
-        name = "tests.cauor.pay.v1.message"
+        name = "tests.chat.pay.v1.message"
 
     @dataclass(kw_only=True)
-    class CauorMessage(Message):
-        event_class = CauorEvent
+    class ChatMessage(Message):
+        event_class = ChatEvent
 
     @dataclass(kw_only=True)
-    class OrderMessage(CauorMessage):
+    class OrderMessage(ChatMessage):
         event_class = ShopTalk
 
     @dataclass(kw_only=True)
-    class PaymentMessage(CauorMessage):
+    class PaymentMessage(ChatMessage):
         event_class = PayTalk
 
     shared = registry()
-    messages = message_table("cauor_messages", shared.metadata)
-    events = message_event_table("cauor_message_events", shared.metadata)
+    messages = message_table("chat_messages", shared.metadata)
+    events = message_event_table("chat_message_events", shared.metadata)
     map_aggregates(
-        shared, {CauorMessage: messages, OrderMessage: messages, PaymentMessage: messages}
+        shared, {ChatMessage: messages, OrderMessage: messages, PaymentMessage: messages}
     )
     map_events(shared, MessageEvent, events)
     store = Repository(fresh("sqlite://", shared.metadata))
@@ -802,16 +810,16 @@ def test_messages_of_two_contexts_share_one_table_each_read_as_its_own():
     assert [m.body for m in store.fetch_all(OrderMessage, Criteria()).items] == ["a"]
     assert [m.body for m in store.fetch_all(PaymentMessage, Criteria()).items] == ["b"]
     assert sorted(
-        type(m).__name__ for m in store.fetch_all(CauorMessage, Criteria()).items
+        type(m).__name__ for m in store.fetch_all(ChatMessage, Criteria()).items
     ) == [
         "OrderMessage",
         "PaymentMessage",
     ]
     with store.database.engine.connect() as connection:
         names = sorted(
-            n for (n,) in connection.execute(sql("select name from cauor_message_events"))
+            n for (n,) in connection.execute(sql("select name from chat_message_events"))
         )
-    assert names == ["tests.cauor.pay.v1.message", "tests.cauor.shop.v1.message"]
+    assert names == ["tests.chat.pay.v1.message", "tests.chat.shop.v1.message"]
 
 
 def test_messages_of_a_context_table_fold_into_the_shared_one_typed_as_their_context(

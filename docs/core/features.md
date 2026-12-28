@@ -181,3 +181,52 @@ class QuoteOne(Feature):
 
 assert shop(CommandQuoteOne(sku="A-1"), ResponseQuoteOne) == ResponseQuoteOne(price=10)
 ```
+
+## Declare a value: a DTO or a dataclass
+
+A value a project declares — a Command, an answer, a message, a setting, an item of any of them — is
+a `DataTransferObject`: its fields are checked where it is built, it is written to JSON and read back
+whole, and every wire publishes its schema. One that never changes is an
+`ImmutableDataTransferObject`: two with the same values are equal, and it is a dictionary's key.
+
+```python
+from datetime import timedelta
+
+from pydantic import ValidationError
+
+from sincpro_framework import ImmutableDataTransferObject
+
+
+class DeliverySlot(ImmutableDataTransferObject):
+    warehouse: str
+    length: timedelta = timedelta(hours=1)
+
+
+morning = DeliverySlot.model_validate_json('{"warehouse": "north", "length": 7200}')
+assert morning == DeliverySlot(warehouse="north", length=timedelta(hours=2))
+
+booked = {morning: "ana"}
+assert booked[DeliverySlot(warehouse="north", length=timedelta(hours=2))] == "ana"
+
+shorter = morning.model_copy(update={"length": timedelta(minutes=30)})
+assert (morning.length, shorter.length) == (timedelta(hours=2), timedelta(minutes=30))
+
+try:
+    DeliverySlot.model_validate({"warehouse": None})
+except ValidationError as refused:
+    assert refused.errors()[0]["loc"] == ("warehouse",)
+```
+
+Pydantic's options are given where the class is declared: `class Filters(DataTransferObject,
+extra="forbid")` refuses a field it does not have.
+
+A `@dataclass` is for what validation cannot do, or would undo:
+
+| Use a dataclass for | Why |
+|---|---|
+| An entity, a domain event | The store maps the class itself, and builds it without calling `__init__` |
+| An object that holds live ones — a session, a lock, a connection, a function, a class | There is nothing to validate, nor a JSON to write |
+| One whose list or dict is shared with who gave it | A DTO holds a copy of each list and dict it is given: what is added to one is not seen in the other |
+| A mutable one built hundreds of thousands of times — a row, a cell | With five fields it is built in 0.27 µs, a DTO in 0.64 µs; an immutable one costs the same either way (0.57 µs and 0.64 µs, CPython 3.12) |
+| One read best without field names — `Increment(-1)`, `Role("clerk", "Clerk")` | A DTO is built by name only |
+| A generic one that many signatures name — `Resolved[RestBinding]` | Pydantic builds a model for each type it is given, while the module is imported: 5 to 10 ms each on Python 3.12. In quotes, `"Resolved[RestBinding]"` is a type and nothing else |

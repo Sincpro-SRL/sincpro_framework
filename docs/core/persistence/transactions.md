@@ -17,6 +17,7 @@ A callback after commit is downstream of the durable decision. Failure there can
 | Call a Feature that uses a repository on the same database | Its repository can join the unit in play |
 | Request `separate=True` | Open an independent unit. The database and pool must support the concurrent connections. |
 | Raise from the outer unit | Roll back the transaction |
+| Catch a refused write and go on in the block | Refused: the write undid the unit whole. Give what may be refused a `savepoint()` of its own |
 | Finish the outer unit successfully | Commit under the selected write mode; eligible commit callbacks run afterwards |
 
 The default saved-write policy persists changes passed to repository operations. The
@@ -142,17 +143,43 @@ with repository.context() as unit:
     ana = unit.get_by(Account, holder="ana")
     ana.withdraw(30, "rent")
     unit.save(ana)                                     # the account and its new movement
+    ana.withdraw(5, "coffee")                          # after the save: put back, and logged
 
 [rent] = repository.fetch_all(Movement).items
 assert (rent.amount, rent.account_id) == (-30, ana.id)
+assert ana.balance == 70
 ```
+
+A save writes the root and its parts as they are then. What the block changes afterwards, or never
+saves — a value assigned, one changed inside, a line added to a relation or taken out of it — is
+put back when the block ends, and one warning names the classes. Another aggregate reached through
+the root is not a part of it: `invoice.customer.name = "…"` is written by the save of the customer.
 
 ### Locks and isolation
 
+A read asked `for_update=True` claims the rows it hands over, and no other, until the block ends:
+
+| Read | Rows it holds |
+|---|---|
+| `get(…)`, `get_by(…)`, `one(…)` | That record |
+| `first(…)` | The first one, whatever page the criteria asks for |
+| `search(…)` | The page: as many as the criteria's `limit` |
+| `search(…)` with a `grouping` | The first `limit` of each group: one job of each customer, say |
+
+What it does with a row another block holds is asked on the same call: with nothing else it waits, and
+answers what is there once the wait is over; `skip_locked=True` goes on past it, so the workers of one
+queue never take the same record; `nowait=True` raises `TimedOut` at once.
+
+A claimed record is handed over as its row is then. One the block had read before, and somebody else
+wrote since, is read again — its parts too; one the block changed meanwhile, without saving it, is
+`StaleAggregate`, because the change was decided over what is no longer there.
+
+A claim is refused outside `context()`, where nothing would hold it, and inside a preview. SQLite has
+no row locks: the read answers the same and holds nothing.
+
 ```python
 with repository.context() as unit:
-    held = unit.get_by(Account, holder="bob")
-    locked = unit.get(Account, held.id, for_update=True)    # the row is ours until the commit
+    locked = unit.get_by(Account, holder="bob", for_update=True)    # ours until the commit
     locked.withdraw(20, "groceries")
     unit.save(locked)
 ```
@@ -176,6 +203,34 @@ try:
 except exceptions.ConstraintViolation as refused:
     assert "a rule the table holds" in str(refused)
 ```
+
+A refused write undoes its unit of work, and the records in hand still answer, so whoever
+catches the error can say which one it was, or correct it and save it again:
+
+| The record was | Once its unit of work was undone |
+|---|---|
+| Read in the block | As it was read: what the block did to it is undone with the block |
+| Changed by the caller, then saved in the block | As the caller had it, its changes still to be saved |
+| New | New again, never stored |
+
+What it recorded meanwhile is undone too: its event is told by the save that stands.
+
+```python
+assert (overdrawn.holder, overdrawn.balance) == ("bob", -1)      # in hand, still to be saved
+overdrawn.balance = 30
+repository.save(overdrawn)
+
+with repository.context() as unit:
+    try:
+        with unit.savepoint():                                    # only this part is undone
+            unit.save(Account(holder="ana", balance=1))
+    except exceptions.DuplicateAggregate:
+        assert unit.count(Account).value == 2                     # and the unit goes on
+```
+
+`MemoryRepository` refuses the same writes with the same errors, so a Feature that catches one is
+tested without a database. Two things differ: it has no `savepoint()`, and a refused write leaves
+its block open, where a database ends it.
 
 ```python
 def pay_rent() -> None:
@@ -248,6 +303,9 @@ small = Criteria(selection=Condition(field="amount", operator=Operator.GT, value
 assert repository.update_all(Movement, small, {"memo": "petty cash"}) == 1
 assert repository.remove_all(Movement, small) == 1
 ```
+
+Inside a block, the records in hand that `update_all` reaches say what it wrote at once. Whatever
+else had changed on them is still to be saved.
 
 ### Several use cases, one transaction
 

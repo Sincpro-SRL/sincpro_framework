@@ -23,8 +23,10 @@ from pathlib import Path
 from typing import Iterator, Literal, Mapping
 from urllib.parse import unquote
 
-from pydantic import BaseModel, ConfigDict
-
+from sincpro_framework.sincpro_abstractions import (
+    DataTransferObject,
+    ImmutableDataTransferObject,
+)
 from sincpro_framework.sincpro_conf import settings
 
 UNKNOWN = "unknown"
@@ -47,10 +49,8 @@ State = Literal["off", "on", "failed"]
 _distributions: Mapping[str, list[str]] | None = None
 
 
-class ObservabilityIdentity(BaseModel):
+class ObservabilityIdentity(ImmutableDataTransferObject):
     """Who is emitting: the deployed artifact, its version, and the bus inside it."""
-
-    model_config = ConfigDict(frozen=True)
 
     artifact: str = UNKNOWN
     version: str = ""
@@ -193,7 +193,7 @@ def describing_attributes(identity: ObservabilityIdentity) -> dict[str, str]:
     return attributes
 
 
-class ComponentStatus(BaseModel):
+class ComponentStatus(DataTransferObject):
     """Whether one backend came up, and why not when it didn't."""
 
     active: bool = False
@@ -201,7 +201,7 @@ class ComponentStatus(BaseModel):
     reason: str = "not_built"
 
 
-class ObservabilityStatus(BaseModel):
+class ObservabilityStatus(DataTransferObject):
     """Probe of both backends, read from ``framework.observability.status``."""
 
     sentry: ComponentStatus = ComponentStatus()

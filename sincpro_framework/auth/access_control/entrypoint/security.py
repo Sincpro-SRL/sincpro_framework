@@ -162,5 +162,5 @@ class SecurityContext:
         return find_identity_headers(context)
 
 
-security = SecurityContext()
+security: SecurityContext = SecurityContext()
 """The one `SecurityContext` of the process — what every wire and every test uses."""

@@ -21,12 +21,11 @@ do it alike: SQLAlchemy asks the engine what it is about to write
 a baseline it took on the way out (`ddd/repositories/mixins/change_tracking.py`). Either way the
 diff arrives at `record_change`, and the aggregate turns it into its own event.
 
-**Snapshot, then diff, never per-assignment** — for the baseline half. A field is compared
-against the value it held right after the aggregate was last read (or, for one never persisted,
-right after it was built) against the value it holds when it is about to be saved. Setting a
-field twice and landing back
-on the original value nets to no change — the point of comparing snapshots rather than watching
-every `=`.
+**Snapshot, then diff, never per-assignment** — for the baseline half. The value a field held
+right after the aggregate was last read or written (or, for one never persisted, right after it was
+built) is compared with the one it holds when it is about to be saved, inside too: an item added to
+a list is a change like an assignment. Setting a field twice and landing back on the original value
+nets to no change — the point of comparing snapshots rather than watching every `=`.
 
 **A record's life is tracked too**: removed, it records `EntityDeleted`; archived,
 `EntityArchived`; brought back, `EntityRestored` — whichever way it was written (a `Delete`, a
@@ -49,25 +48,22 @@ beyond this call.
 """
 
 import dataclasses
-from typing import Any, ClassVar, cast
+from collections.abc import Collection
+from copy import deepcopy
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 
+from sincpro_framework.common.changes import can_change_inside, differs
 from sincpro_framework.ddd.entity.entity import Entity
-from sincpro_framework.ddd.entity.entity_meta import (
-    annotations_of,
-    field_translations,
-    related_class,
-)
+from sincpro_framework.ddd.entity.entity_meta import annotations_of, related_class
 from sincpro_framework.ddd.entity.mixins.archivable import ArchivableMixin
 from sincpro_framework.ddd.entity.mixins.audited import AuditedMixin
 from sincpro_framework.ddd.events.domain_event import DomainEvent
+from sincpro_framework.ddd.metamodel import model_of
 
-SNAPSHOT = "_change_snapshot"
-"""Where a record holds the field values it is compared against, by name. Lives in `__dict__`,
-like `RECORDED` in `entity.py` — bookkeeping, never a dataclass field."""
-
-ARCHIVED = "_archived_baseline"
-"""Where a record holds the `archived_at` it was read with, so a store with no flush tells an
-archiving or a restoring on `save()`. Bookkeeping in `__dict__`, as `SNAPSHOT`."""
+BASELINE = "_change_baseline"
+"""Where a record holds what it is compared against, a `Baseline`. Lives in `__dict__`, like
+`RECORDED` in `entity.py` — bookkeeping, never a dataclass field."""
 
 _RESERVED = frozenset(
     field.name
@@ -78,6 +74,20 @@ _RESERVED = frozenset(
 themselves, not typed by hand, so a new one added later is reserved automatically."""
 
 
+class Baseline(NamedTuple):
+    """What a record was when it was last read or written, for a store with no flush to tell what
+    changed since."""
+
+    values: dict[str, Any]
+    """Its tracked fields, by name."""
+    archived_at: Any
+    """When it was archived: an archiving, or a restoring, is told by it."""
+
+
+NO_BASELINE = Baseline({}, None)
+"""Of a record no store handed out yet: nothing to compare."""
+
+
 def _is_another_aggregate(annotation: Any) -> bool:
     """Whether this annotation points at an `Entity` — `Author | None`, `list[Run]`. Read off
     the annotation and nothing else: the domain layer knows an aggregate from a value object by
@@ -86,6 +96,20 @@ def _is_another_aggregate(annotation: Any) -> bool:
         return False
     related, _many = related_class(annotation)
     return isinstance(related, type) and issubclass(related, Entity)
+
+
+@lru_cache(maxsize=None)
+def _watched(declared: type) -> frozenset[str]:
+    """The fields `ChangeTrackingMixin.tracked_fields` answers for a class, read once: every record
+    built and every one written asks for them."""
+    annotations = annotations_of(declared)
+    return frozenset(
+        field.name
+        for field in dataclasses.fields(cast(Any, declared))
+        if field.name not in _RESERVED
+        and field.metadata.get("tracked", True)
+        and not _is_another_aggregate(annotations.get(field.name))
+    )
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -175,6 +199,13 @@ class ChangeTrackingMixin:
     archive_event: ClassVar[type[DomainEvent]] = EntityArchived
     restore_event: ClassVar[type[DomainEvent]] = EntityRestored
 
+    if TYPE_CHECKING:
+        # What it asks of the `Entity` it is mixed in before.
+        @property
+        def is_new(self) -> bool: ...
+
+        def record[Event: DomainEvent](self, event: Event) -> Event: ...
+
     def __post_init__(self) -> None:
         """A freshly built aggregate starts compared against its own constructor values.
 
@@ -185,7 +216,10 @@ class ChangeTrackingMixin:
         following = getattr(super(), "__post_init__", None)
         if following is not None:
             following()
-        self._snapshot()
+        # The values themselves, not a copy: a record nobody stored yet tells no change, and a
+        # store takes the baseline again as it writes it.
+        values = {name: getattr(self, name) for name in self.tracked_fields()}
+        self.__dict__[BASELINE] = Baseline(values, getattr(self, "archived_at", None))
 
     @classmethod
     def tracked_fields(cls) -> frozenset[str]:
@@ -205,14 +239,7 @@ class ChangeTrackingMixin:
         A value object (a plain dataclass, not an `Entity`) *is* part of this aggregate and is
         tracked: `size: Shape` travels in the event as the shape it is.
         """
-        annotations = annotations_of(cls)
-        return frozenset(
-            field.name
-            for field in dataclasses.fields(cast(Any, cls))
-            if field.name not in _RESERVED
-            and field.metadata.get("tracked", True)
-            and not _is_another_aggregate(annotations.get(field.name))
-        )
+        return _watched(cls)
 
     def _said_about(self, changed: dict[str, tuple[Any, Any]]) -> dict[str, Any]:
         """What the event is built from: the diff, plus the label of each field that moved —
@@ -222,7 +249,7 @@ class ChangeTrackingMixin:
         fields = dataclasses.fields(cast(Any, self.change_event))
         known = {one.name for one in fields}
         if "field_labels" in known:
-            labels = field_translations(type(self), "label")
+            labels = model_of(type(self)).labels
             said["field_labels"] = {
                 name: dict(labels[name]) for name in changed if name in labels
             }
@@ -239,12 +266,12 @@ class ChangeTrackingMixin:
         """
         if not changed:
             return None
-        return self.record(self.change_event(**self._said_about(changed)))  # type: ignore[attr-defined]
+        return self.record(self.change_event(**self._said_about(changed)))
 
     def record_deletion(self) -> DomainEvent:
         """The `delete_event`, recorded as the store removes this aggregate — stored with the
         removal, so its history holds it after the row is gone."""
-        return self.record(self.delete_event())  # type: ignore[attr-defined]
+        return self.record(self.delete_event())
 
     def record_archiving(self, before: Any, after: Any) -> "DomainEvent | None":
         """The `archive_event` when `archived_at` went from nothing to a moment, the
@@ -260,27 +287,43 @@ class ChangeTrackingMixin:
             event = self.restore_event
         else:
             return None
-        return self.record(event())  # type: ignore[attr-defined]
+        return self.record(event())
 
-    def _snapshot(self, force: bool = False) -> None:
-        """Sets the baseline `changes()` compares against, and the `archived_at` an archiving
-        is told by. `force=False` (a plain read) never overwrites one already there — the same
-        object handed back twice inside one unit of work must not lose the values it was first
-        read with."""
-        if force or SNAPSHOT not in self.__dict__:
-            self.__dict__[SNAPSHOT] = {
-                name: getattr(self, name) for name in self.tracked_fields()
-            }
-            self.__dict__[ARCHIVED] = getattr(self, "archived_at", None)
+    def _tracked_values(self) -> dict[str, Any]:
+        """The tracked fields as they are now, with a copy of each value that can change inside:
+        what a baseline compares later, and what an event says was written whatever the record
+        holds afterwards."""
+        values = {name: getattr(self, name) for name in self.tracked_fields()}
+        return {
+            name: deepcopy(value) if can_change_inside(value) else value
+            for name, value in values.items()
+        }
+
+    def _snapshot(self, force: bool = False, only: Collection[str] | None = None) -> None:
+        """The baseline as the record is now — what a store calls when it hands the record out,
+        and, with `force`, when it wrote it. Without it (a plain read) one already there stays:
+        the same object handed back twice inside one unit of work must not lose the values it was
+        first read with. `only` these fields when a write by criteria set nothing else: what the
+        rest changed is still to be told."""
+        before: Baseline | None = self.__dict__.get(BASELINE)
+        if before is not None and not force:
+            return
+        now = Baseline(self._tracked_values(), getattr(self, "archived_at", None))
+        if before is not None and only is not None:
+            written = {name: value for name, value in now.values.items() if name in only}
+            archived = now if "archived_at" in only else before
+            now = Baseline(before.values | written, archived.archived_at)
+        self.__dict__[BASELINE] = now
 
     def changes(self) -> dict[str, tuple[Any, Any]]:
         """`{field: (before, after)}` for every tracked field that actually differs from the
-        snapshot — empty when nothing does, including when a field went out and came back."""
-        before = self.__dict__.get(SNAPSHOT, {})
+        snapshot, by assignment or inside — empty when nothing does, including when a field went
+        out and came back."""
+        before = self.__dict__.get(BASELINE, NO_BASELINE).values
         return {
-            name: (old, getattr(self, name))
-            for name, old in before.items()
-            if old != getattr(self, name)
+            name: (before[name], now)
+            for name, now in self._tracked_values().items()
+            if name in before and differs(now, before[name])
         }
 
     def record_changes(self) -> "DomainEvent | None":
@@ -306,9 +349,10 @@ class ChangeTrackingMixin:
         that can ask its engine what changed calls `record_change` with that answer instead;
         calling either by hand is the explicit mode, and all of them end in the same place.
         """
-        if self.is_new:  # type: ignore[attr-defined]
-            return None
-        recorded = self.record_change(self.changes())
-        self.record_archiving(self.__dict__.get(ARCHIVED), getattr(self, "archived_at", None))
+        recorded = None
+        if not self.is_new:
+            before = self.__dict__.get(BASELINE, NO_BASELINE)
+            recorded = self.record_change(self.changes())
+            self.record_archiving(before.archived_at, getattr(self, "archived_at", None))
         self._snapshot(force=True)
         return recorded

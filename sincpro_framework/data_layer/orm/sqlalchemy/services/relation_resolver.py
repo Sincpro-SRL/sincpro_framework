@@ -18,22 +18,30 @@ brings all of it; past `WHOLE_WARNING` the log says so.
 """
 
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, NamedTuple, cast
 
-from sqlalchemy import column, func, literal_column, select, true, values
+from sqlalchemy import ColumnElement, column, func, literal, literal_column, select, true
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session, aliased
 
 from sincpro_framework.data_layer import exceptions
-from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import Held, HeldRelations
+from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import (
+    Held,
+    HeldRelations,
+    TableRelation,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry import (
     mapping_registry,
 )
-from sincpro_framework.data_layer.orm.sqlalchemy.services import sql_translator
+from sincpro_framework.data_layer.orm.sqlalchemy.services import (
+    extension_typing,
+    sql_translator,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
     is_mapped,
 )
-from sincpro_framework.ddd.criteria import CountMode, Criteria, Specification
+from sincpro_framework.ddd.criteria import CountMode, Criteria, Sort, Specification
 from sincpro_framework.ddd.entity import relations
 from sincpro_framework.ddd.entity.entity import collection_fields
 from sincpro_framework.ddd.entity.entity_collection import (
@@ -42,7 +50,7 @@ from sincpro_framework.ddd.entity.entity_collection import (
     EntityCollection,
     identity_of,
 )
-from sincpro_framework.ddd.entity.entity_meta import FieldType, Meta
+from sincpro_framework.ddd.entity.entity_meta import FieldMeta, FieldType, Meta
 from sincpro_framework.ddd.entity.mixins.archivable import archived_too
 from sincpro_framework.ddd.entity.relations import (
     Groups,
@@ -55,9 +63,29 @@ from sincpro_framework.ddd.entity.relations import (
 )
 from sincpro_framework.sincpro_logger import logger
 
-Prepare = Callable[[type, Criteria], tuple[Any, tuple, Meta, list[Dropped]]]
-"""What turns a criteria into its WHERE, its ordering, its definition and what it dropped — the
-one thing a resolution needs from the repository it runs for."""
+
+class PreparedCriteria(NamedTuple):
+    """What a criteria becomes against an aggregate before any statement exists. A page, its
+    count and its groups are built from the same one: a count computed from another clause than
+    the page it labels is silently wrong."""
+
+    clause: ColumnElement[bool] | None
+    """Its `WHERE`; `None` when it filters nothing."""
+    order: tuple[Sort, ...]
+    """Its ordering, the tiebreaker included."""
+    meta: Meta
+    """The aggregate's definition."""
+    dropped: list[Dropped]
+    """What it asked for and the aggregate cannot answer."""
+
+
+Prepare = Callable[[type, Criteria], PreparedCriteria]
+"""What prepares a criteria against an aggregate — the one thing a resolution needs from the
+repository it runs for."""
+
+Related = tuple[Groups, Sequence[Any], Meta]
+"""What a node read: the related records per parent identity, all of them together for the
+node's own relations, and the related aggregate's definition."""
 
 PARENT_KEY = "_sincpro_parent_key"
 PARENTS, CHILDREN, COUNTED, CAPPED = (
@@ -67,10 +95,6 @@ PARENTS, CHILDREN, COUNTED, CAPPED = (
     "_sincpro_capped",
 )
 POSITION, TOTAL = sql_translator.POSITION, sql_translator.TOTAL
-"""What every kind answers: the related records per parent identity."""
-
-if TYPE_CHECKING:
-    from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import TableRelation
 
 
 def _windowed(
@@ -79,8 +103,8 @@ def _windowed(
     related: type,
     base: Any,
     ids: list[Any],
-    clause: Any,
-    sorts: tuple,
+    clause: ColumnElement[bool] | None,
+    sorts: tuple[Sort, ...],
     limit: int | None,
     count: CountMode,
 ) -> list[tuple[Any, Any, int | None]]:
@@ -109,7 +133,7 @@ def _windowed(
     if clause is not None:
         inner = inner.where(clause)
     sub = inner.subquery()
-    alias = aliased(related, sub)
+    alias = aliased(related, sub, adapt_on_names=True)
     totals = [sub.c[TOTAL]] if count is not CountMode.NONE else []
     statement = select(alias, sub.c[PARENT_KEY], *totals).order_by(
         sub.c[PARENT_KEY], sub.c[POSITION]
@@ -128,8 +152,8 @@ def _laterally(
     related: type,
     base: Any,
     ids: list[Any],
-    clause: Any,
-    sorts: tuple,
+    clause: ColumnElement[bool] | None,
+    sorts: tuple[Sort, ...],
     limit: int | None,
     count: CountMode,
 ) -> list[tuple[Any, Any, int | None]]:
@@ -137,7 +161,7 @@ def _laterally(
     where it has read enough.
 
         SELECT children.*, counted.total
-        FROM (VALUES (:p1), (:p2), …) AS parents (key)
+        FROM unnest(:ids) AS parents (key)
         JOIN LATERAL (SELECT count(*) AS total FROM (SELECT 1 FROM line
                       WHERE invoice_id = parents.key AND <node's filter> LIMIT 1001) AS capped)
              AS counted ON true
@@ -146,14 +170,20 @@ def _laterally(
                       ORDER BY … LIMIT 6) AS children ON true
         ORDER BY children.parent, children.pos
 
-    1. The parents as a `VALUES` list, each one the key its rows are matched by.
+    1. The parents as one array, each one the key its rows are matched by: the statement is the
+       same whatever the number of parents, so it is compiled once and planned once.
     2. The count first, once per parent: none with `CountMode.NONE`, every row with
        `CountMode.EXACT`, at most one past the cap otherwise.
     3. The rows, one past `limit`, numbered in the node's order inside each parent.
     Final: ordered by parent then position. A parent with no row matching is absent, as with
     the window.
     """
-    parents = values(column("key", parent_key.type), name=PARENTS).data([(k,) for k in ids])
+    keys = literal(ids, postgresql.ARRAY(parent_key.type))
+    parents = (
+        func.unnest(keys)
+        .table_valued(column("key", parent_key.type), name=PARENTS)
+        .render_derived()
+    )
     matched = parent_key == parents.c.key
     order = sql_translator.order_clauses(related, sorts)
     rows = base.add_columns(
@@ -166,7 +196,7 @@ def _laterally(
     if limit is not None:
         rows = rows.limit(limit + 1)
     children = rows.lateral(CHILDREN)
-    alias = aliased(related, children)
+    alias = aliased(related, children, adapt_on_names=True)
     joined: Any = parents
     totals: list[Any] = []
     if count is not CountMode.NONE:
@@ -201,8 +231,8 @@ def _partitioned(
     related: type,
     base: Any,
     ids: list[Any],
-    clause: Any,
-    sorts: tuple,
+    clause: ColumnElement[bool] | None,
+    sorts: tuple[Sort, ...],
     limit: int | None,
     count: CountMode,
 ) -> list[tuple[Any, Any, int | None]]:
@@ -232,7 +262,10 @@ def _partitioned(
 
 
 def _grouped(
-    rows: list[tuple[Any, Any, int | None]], node: Criteria, sorts: tuple, limit: int | None
+    rows: list[tuple[Any, Any, int | None]],
+    node: Criteria,
+    sorts: tuple[Sort, ...],
+    limit: int | None,
 ) -> Groups:
     """Partitioned rows folded into one collection per parent: cut to `limit`, a cursor when a
     row past it came back, and the count its node asked for (`relations.counted`)."""
@@ -254,172 +287,10 @@ def _grouped(
     return collections
 
 
-def _nested(
-    prepare: Prepare,
-    session: Session,
-    related: type,
-    records: Sequence[Any],
-    node: Criteria,
-    definition: Meta,
-    dropped: list[Dropped],
-) -> Meta:
-    """The node's own specification over all the related records at once; the related
-    aggregate's definition back, cut by that specification."""
-    resolved = resolve_relations(
-        prepare, session, related, list(records), node.specification, definition, dropped
-    )
-    return resolved.only(node.specification)
-
-
-def _kept(groups: Groups) -> list[Any]:
-    """The records the collections keep — never the one read past a limit to know there is more,
+def _records_in(groups: Groups) -> list[Any]:
+    """The records the collections hold — never the one read past a limit to know there is more,
     whose own relations nobody will see."""
     return [record for collection in groups.values() for record in collection.items]
-
-
-def _by_foreign_key_on_related(
-    prepare, session, meta, parents, relation, node, limit, dropped
-):
-    """A to-many: the related aggregate holds the field this one is matched by.
-
-        Invoice.lines (line.invoice_id → invoice.id)
-            ->  {invoice_id: EntityCollection[Line]}
-
-    1. The node prepared against the related aggregate: its filter, ordering and definition.
-    2. The value each parent is matched by; none at all answers no groups.
-    3. One windowed read of every parent's related rows (`_partitioned`), grouped per value.
-    4. The groups re-keyed by each parent's identity — the matched field need not be it.
-    Final: the groups, and the node's own relations resolved over all the rows at once.
-    """
-    related = relation.related
-    here, there = key_pair(meta.identity, relation, many=True)
-    clause, sorts, definition, node_dropped = prepare(related, node)
-    dropped.extend(node_dropped)
-    ids = [getattr(parent, here) for parent in parents]
-    if not ids:
-        return {}, _nested(prepare, session, related, [], node, definition, dropped)
-    key = getattr(related, there)
-    rows = _partitioned(
-        session, key, related, select(related), ids, clause, sorts, limit, node.count
-    )
-    grouped = _grouped(rows, node, sorts, limit)
-    # `_grouped` keys by the value the two sides share; a caller reads a parent's records by
-    # its identity, and the two only coincide when the match is the identity-anchored one.
-    groups = {
-        getattr(parent, meta.identity): found
-        for parent in parents
-        if (found := grouped.get(getattr(parent, here))) is not None
-    }
-    return groups, _nested(
-        prepare, session, related, _kept(grouped), node, definition, dropped
-    )
-
-
-def _by_foreign_key_here(prepare, session, meta, parents, relation, node, dropped):
-    """A to-one: this aggregate holds the field the related one is matched by.
-
-        Line.invoice (line.invoice_id → invoice.id)
-            ->  {line_id: EntityCollection[(Invoice,)]}
-
-    1. The distinct non-NULL values the parents hold; none answers no groups.
-    2. One read of the related records matching them, the node's filter added — by identity,
-       so an archived one is read too (`archived_too`), unless the node itself asks otherwise.
-    3. Final: each parent gets a one-item collection of its match — none when the filter left
-       it out — and the node's own relations are resolved over what was found.
-    """
-    related = relation.related
-    here, there = key_pair(meta.identity, relation, many=False)
-    node = node.model_copy(update={"selection": archived_too(related, node.expression)})
-    clause, sorts, definition, node_dropped = prepare(related, node)
-    dropped.extend(node_dropped)
-    wanted = {getattr(parent, here) for parent in parents} - {None}
-    if not wanted:
-        return {}, _nested(prepare, session, related, [], node, definition, dropped)
-    matched = getattr(related, there)
-    statement = select(related).where(matched.in_(wanted))
-    if clause is not None:
-        statement = statement.where(clause)
-    found = {getattr(r, there): r for r in session.scalars(statement)}
-    groups = {
-        getattr(parent, meta.identity): EntityCollection(items=(found[key],))
-        for parent in parents
-        if (key := getattr(parent, here)) in found
-    }
-    return groups, _nested(
-        prepare, session, related, list(found.values()), node, definition, dropped
-    )
-
-
-def _through_table(prepare, session, meta, parents, relation, node, limit, dropped):
-    """A many-to-many: the pairs live in a table in between.
-
-        Dataset.tags through dataset_tag(dataset_id, tag_id)   ->  {dataset_id: [Tag, …]}
-
-    1. The parents' identities; none answers no groups.
-    2. Refused when the relation has no table in between or no key on it for the related side.
-    3. The related aggregate joined to the pairs, filtered to these parents, read windowed per
-       parent (`_partitioned`).
-    Final: one collection per parent, and the node's own relations over all the rows.
-    """
-    related = relation.related
-    clause, sorts, definition, node_dropped = prepare(related, node)
-    dropped.extend(node_dropped)
-    ids = [getattr(parent, meta.identity) for parent in parents]
-    if not ids:
-        return {}, _nested(prepare, session, related, [], node, definition, dropped)
-    table = relation.through
-    if table is None or relation.related_key is None:
-        raise exceptions.ProgrammingError(
-            f"{relation.related.__name__}: a many-to-many needs the table in between and "
-            "the key on it pointing at the related aggregate"
-        )
-    this_key = table.c[relation.identified_by]
-    related_key = table.c[relation.related_key]
-    base = select(related).join(table, related_key == getattr(related, definition.identity))
-    rows = _partitioned(
-        session, this_key, related, base, ids, clause, sorts, limit, node.count
-    )
-    groups = _grouped(rows, node, sorts, limit)
-    return groups, _nested(
-        prepare, session, related, _kept(groups), node, definition, dropped
-    )
-
-
-def _by_id_list(prepare, session, meta, parents, relation, node, limit, dropped):
-    """A to-many whose ids this aggregate holds in a column; the cut per parent is in memory,
-    because the related aggregate has no column pointing back.
-
-        Dataset.sources (dataset.source_ids = ["ds_1", "ds_2"])
-            ->  {dataset_id: [Dataset, …]}
-
-    1. Every id any parent holds; none answers no groups.
-    2. One read of those records, filtered and ordered as the node asked.
-    3. Per parent: the records whose id it holds, cut to `limit` with an exact count.
-    Final: the groups, and the node's own relations over everything read.
-    """
-    related = relation.related
-    clause, sorts, definition, node_dropped = prepare(related, node)
-    dropped.extend(node_dropped)
-    wanted: set[Any] = set()
-    for parent in parents:
-        wanted.update(getattr(parent, relation.identified_by) or [])
-    if not wanted:
-        return {}, _nested(prepare, session, related, [], node, definition, dropped)
-    identity = getattr(related, definition.identity)
-    statement = (
-        select(related)
-        .where(identity.in_(wanted))
-        .order_by(*sql_translator.order_clauses(related, sorts))
-    )
-    if clause is not None:
-        statement = statement.where(clause)
-    fetched = list(session.scalars(statement))
-    groups: Groups = {}
-    for parent in parents:
-        mine = set(getattr(parent, relation.identified_by) or [])
-        items = [r for r in fetched if getattr(r, definition.identity) in mine]
-        groups[getattr(parent, meta.identity)] = cut(items, node, sorts, limit, exact=True)
-    return groups, _nested(prepare, session, related, fetched, node, definition, dropped)
 
 
 def _scoped(declared: relations.Relation, node: Criteria) -> Criteria:
@@ -448,47 +319,6 @@ def _scoped(declared: relations.Relation, node: Criteria) -> Criteria:
                 "resolving it wide is not an option"
             )
     return declared.scope.merged_with(node)
-
-
-def _resolve(
-    prepare: Prepare,
-    session: Session,
-    meta: Meta,
-    parents: Sequence[Any],
-    declared: relations.Relation,
-    node: Criteria,
-    many: bool,
-    dropped: list[Dropped],
-    whole: bool,
-) -> tuple[Groups, Meta | None]:
-    """One node, by the kind the data mapper declared, over what the relation itself declares:
-    the scope is merged here and nowhere else, so every kind honours it alike. Read whole, no
-    page and no count are asked: what comes back is all there is."""
-    node = _scoped(declared, node)
-    if whole:
-        node = node.model_copy(update={"count": CountMode.NONE})
-    limit = limit_of(node, whole)
-    if declared.kind is RelationKind.RESOLVER:
-        return resolve_elsewhere(meta, parents, declared, node, many, limit)
-    relation = cast("TableRelation", declared)
-    match relation.kind:
-        case RelationKind.FOREIGN_KEY if many:
-            return _by_foreign_key_on_related(
-                prepare, session, meta, parents, relation, node, limit, dropped
-            )
-        case RelationKind.FOREIGN_KEY:
-            return _by_foreign_key_here(
-                prepare, session, meta, parents, relation, node, dropped
-            )
-        case RelationKind.MANY_TO_MANY:
-            return _through_table(
-                prepare, session, meta, parents, relation, node, limit, dropped
-            )
-        case RelationKind.ID_LIST:
-            return _by_id_list(
-                prepare, session, meta, parents, relation, node, limit, dropped
-            )
-    raise ValueError(f"unknown relation kind {relation.kind!r}")
 
 
 def _held_whole(
@@ -523,105 +353,359 @@ def _held_whole(
     }
 
 
-# ---------------------------------------------------------------------------- the two doors
+class RelationResolver:
+    """The relations of a page of records, resolved over one session: one read per node of the
+    specification, whatever the number of parents.
 
-
-def resolve_relations(
-    prepare: Prepare,
-    session: Session,
-    model: type,
-    records: Sequence[Any],
-    specification: Specification | None,
-    meta: Meta,
-    dropped: list[Dropped],
-    whole: bool = False,
-) -> Meta:
-    """Every relation the specification names, resolved onto the records; the definition back
-    with each expanded relation's own definition, cut by its node.
-
-        resolve_relations(prepare, session, Dataset, [d1, d2], Specification({"runs":
-                          Criteria()}), meta, dropped)
+        resolver = RelationResolver(repository.prepare, session)
+        meta = resolver.resolve(Dataset, [d1, d2], Specification({"runs": Criteria()}), meta)
             ->  meta with fields["runs"].definition = Run's; d1.runs, d2.runs held WHOLE
-        the same with Specification({"name": Criteria()})   # name is text
-            ->  meta unchanged; dropped == [Dropped(field="name", reason="not_expandable")]
-
-    1. A scalar with children is `not_expandable`; an unknown name was already reported.
-    2. A relation nobody declared how to resolve is `not_expandable` too.
-    3. Per named relation: one resolution for all the records, grouped by parent, assigned;
-       then the node's own specification, recursively, over all the related records at once.
-    Final: the same definition whether the page holds records or none — a relation with no
-    parent to match is described without a query, so an empty answer says what a full one says.
+        resolver.dropped
+            ->  what no node could answer, at any depth
     """
-    if specification is None:
-        return meta
-    fields = dict(meta.fields)
-    for name, node in specification.root.items():
-        field = meta.fields.get(name)
-        if field is None:
-            continue
+
+    def __init__(self, prepare: Prepare, session: Session) -> None:
+        self.prepare = prepare
+        self.session = session
+        self.dropped: list[Dropped] = []
+
+    def _prepared(
+        self, related: type, node: Criteria
+    ) -> tuple[ColumnElement[bool] | None, tuple[Sort, ...], Meta]:
+        """The node against the related aggregate: its filter, its ordering and the definition;
+        what it could not answer goes to `dropped`."""
+        clause, sorts, definition, dropped = self.prepare(related, node)
+        self.dropped.extend(dropped)
+        return clause, sorts, definition
+
+    def _by_foreign_key_on_related(
+        self,
+        meta: Meta,
+        parents: Sequence[Any],
+        relation: TableRelation,
+        node: Criteria,
+        limit: int | None,
+    ) -> Related:
+        """A to-many: the related aggregate holds the field this one is matched by.
+
+            Invoice.lines (line.invoice_id → invoice.id)
+                ->  {invoice_id: EntityCollection[Line]}
+
+        1. The value each parent is matched by; none at all answers no groups.
+        2. One read of every parent's related rows (`_partitioned`), grouped per value.
+        Final: the groups by each parent's identity — the matched field need not be it.
+        """
+        related = relation.related
+        here, there = key_pair(meta.identity, relation, many=True)
+        clause, sorts, definition = self._prepared(related, node)
+        ids = [getattr(parent, here) for parent in parents]
+        if not ids:
+            return {}, [], definition
+        rows = _partitioned(
+            self.session,
+            getattr(related, there),
+            related,
+            select(related),
+            ids,
+            clause,
+            sorts,
+            limit,
+            node.count,
+        )
+        # `_grouped` keys by the value the two sides share; a caller reads a parent's records by
+        # its identity, and the two only coincide when the match is the identity-anchored one.
+        matched = _grouped(rows, node, sorts, limit)
+        groups = {
+            getattr(parent, meta.identity): found
+            for parent in parents
+            if (found := matched.get(getattr(parent, here))) is not None
+        }
+        return groups, _records_in(matched), definition
+
+    def _by_foreign_key_here(
+        self, meta: Meta, parents: Sequence[Any], relation: TableRelation, node: Criteria
+    ) -> Related:
+        """A to-one: this aggregate holds the field the related one is matched by.
+
+            Line.invoice (line.invoice_id → invoice.id)
+                ->  {line_id: EntityCollection[(Invoice,)]}
+
+        1. The distinct non-NULL values the parents hold; none answers no groups.
+        2. One read of the related records matching them, the node's filter added — by identity,
+           so an archived one is read too (`archived_too`), unless the node itself asks otherwise.
+        Final: each parent gets a one-item collection of its match — none when the filter left
+        it out.
+        """
+        related = relation.related
+        here, there = key_pair(meta.identity, relation, many=False)
+        clause, _, definition = self._prepared(
+            related,
+            node.model_copy(update={"selection": archived_too(related, node.expression)}),
+        )
+        wanted = {getattr(parent, here) for parent in parents} - {None}
+        if not wanted:
+            return {}, [], definition
+        matched = getattr(related, there)
+        statement = select(related).where(matched.in_(wanted))
+        if clause is not None:
+            statement = statement.where(clause)
+        found = {getattr(one, there): one for one in self.session.scalars(statement)}
+        groups: Groups = {
+            getattr(parent, meta.identity): EntityCollection(items=(found[key],))
+            for parent in parents
+            if (key := getattr(parent, here)) in found
+        }
+        return groups, list(found.values()), definition
+
+    def _through_table(
+        self,
+        meta: Meta,
+        parents: Sequence[Any],
+        relation: TableRelation,
+        node: Criteria,
+        limit: int | None,
+    ) -> Related:
+        """A many-to-many: the pairs live in a table in between.
+
+            Dataset.tags through dataset_tag(dataset_id, tag_id)   ->  {dataset_id: [Tag, …]}
+
+        1. The parents' identities; none answers no groups.
+        2. Refused when the relation has no table in between or no key on it for the related side.
+        Final: the related aggregate joined to the pairs, filtered to these parents, at most
+        `limit` of each (`_partitioned`).
+        """
+        related = relation.related
+        clause, sorts, definition = self._prepared(related, node)
+        ids = [getattr(parent, meta.identity) for parent in parents]
+        if not ids:
+            return {}, [], definition
+        table = relation.through
+        if table is None or relation.related_key is None:
+            raise exceptions.ProgrammingError(
+                f"{related.__name__}: a many-to-many needs the table in between and "
+                "the key on it pointing at the related aggregate"
+            )
+        related_key = table.c[relation.related_key]
+        base = select(related).join(
+            table, related_key == getattr(related, definition.identity)
+        )
+        rows = _partitioned(
+            self.session,
+            table.c[relation.identified_by],
+            related,
+            base,
+            ids,
+            clause,
+            sorts,
+            limit,
+            node.count,
+        )
+        groups = _grouped(rows, node, sorts, limit)
+        return groups, _records_in(groups), definition
+
+    def _by_id_list(
+        self,
+        meta: Meta,
+        parents: Sequence[Any],
+        relation: TableRelation,
+        node: Criteria,
+        limit: int | None,
+    ) -> Related:
+        """A to-many whose ids this aggregate holds in a column; the cut per parent is in memory,
+        because the related aggregate has no column pointing back.
+
+            Dataset.sources (dataset.source_ids = ["ds_1", "ds_2"])
+                ->  {dataset_id: [Dataset, …]}
+
+        1. Every id any parent holds; none answers no groups.
+        2. One read of those records, filtered and ordered as the node asked.
+        Final: per parent, the records whose id it holds, in the order they were read — looked up by
+        id, so a parent costs what it holds and not what every parent does —, cut to `limit` with
+        an exact count.
+        """
+        related = relation.related
+        clause, sorts, definition = self._prepared(related, node)
+        held_by = {
+            getattr(parent, meta.identity): set(getattr(parent, relation.identified_by) or [])
+            for parent in parents
+        }
+        wanted: set[Any] = set().union(*held_by.values())
+        if not wanted:
+            return {}, [], definition
+        identity = getattr(related, definition.identity)
+        statement = (
+            select(related)
+            .where(identity.in_(wanted))
+            .order_by(*sql_translator.order_clauses(related, sorts))
+        )
+        if clause is not None:
+            statement = statement.where(clause)
+        fetched = list(self.session.scalars(statement))
+        position = {
+            getattr(one, definition.identity): place for place, one in enumerate(fetched)
+        }
+        groups = {
+            parent: cut(
+                [
+                    fetched[place]
+                    for place in sorted(position[one] for one in ids if one in position)
+                ],
+                node,
+                sorts,
+                limit,
+                exact=True,
+            )
+            for parent, ids in held_by.items()
+        }
+        return groups, fetched, definition
+
+    def _read(
+        self,
+        meta: Meta,
+        parents: Sequence[Any],
+        declared: relations.Relation,
+        node: Criteria,
+        many: bool,
+        whole: bool,
+    ) -> tuple[Groups, Meta | None]:
+        """One node, by the kind the data mapper declared, over what the relation itself declares:
+        the scope is merged here and nowhere else, so every kind honours it alike. Read whole, no
+        page and no count are asked: what comes back is all there is.
+
+        Final: the groups, and the related aggregate's definition with the node's own relations
+        resolved over all the records at once, cut by the node's specification.
+        """
+        node = _scoped(declared, node)
+        if whole:
+            node = node.model_copy(update={"count": CountMode.NONE})
+        limit = limit_of(node, whole)
+        if declared.kind is RelationKind.RESOLVER:
+            return resolve_elsewhere(meta.identity, parents, declared, node, many, limit)
+        relation = cast(TableRelation, declared)
+        match relation.kind:
+            case RelationKind.FOREIGN_KEY if many:
+                found = self._by_foreign_key_on_related(meta, parents, relation, node, limit)
+            case RelationKind.FOREIGN_KEY:
+                found = self._by_foreign_key_here(meta, parents, relation, node)
+            case RelationKind.MANY_TO_MANY:
+                found = self._through_table(meta, parents, relation, node, limit)
+            case RelationKind.ID_LIST:
+                found = self._by_id_list(meta, parents, relation, node, limit)
+            case _:
+                raise ValueError(f"unknown relation kind {relation.kind!r}")
+        groups, records, definition = found
+        extension_typing.refuse_another_class(relation.related, records)
+        nested = self.resolve(relation.related, records, node.specification, definition)
+        return groups, nested.only(node.specification)
+
+    def _expandable(
+        self, model: type, name: str, field: FieldMeta, node: Criteria
+    ) -> relations.Relation | None:
+        """How the relation `name` is resolved, or `None` for a field that has nothing to bring —
+        said in `dropped` when the node asked for something of it.
+
+        1. A value object inside the row: only what its own specification does not know.
+        2. A scalar with children, or a relation nobody declared how to resolve: `not_expandable`.
+        3. A node that groups: its relation is resolved, its grouping is not — that is how «so
+           many per parent» travels to the other side; group the related aggregate instead.
+        """
         if field.type is FieldType.EMBEDDED:
             if node.specification is not None and field.definition is not None:
                 _, unknown = field.definition.accept_specification(node.specification)
-                dropped.extend(unknown)
-            continue
+                self.dropped.extend(unknown)
+            return None
         if not field.type.is_relational:
             if node.specification is not None:
-                dropped.append(Dropped(field=name, reason="not_expandable"))
-            continue
+                self.dropped.append(Dropped(field=name, reason="not_expandable"))
+            return None
         declared = mapping_registry.relations_of(model).get(name)
         if declared is None:
-            dropped.append(Dropped(field=name, reason="not_expandable"))
-            continue
-        if node.grouping.asked:
-            # The slot is already spoken for: a node's `grouping` is how «so many per parent»
-            # travels to the other side, so a caller's own cannot ride there too. Said out loud
-            # rather than ignored — group the related aggregate on its own instead.
-            dropped.append(Dropped(field=name, reason="not_groupable_in_a_relation"))
+            self.dropped.append(Dropped(field=name, reason="not_expandable"))
+        elif node.grouping.asked:
+            self.dropped.append(Dropped(field=name, reason="not_groupable_in_a_relation"))
+        return declared
 
-        many = field.many
-        groups, definition = _resolve(
-            prepare, session, meta, records, declared, node, many, dropped, whole
-        )
-        if whole and many:
-            groups = _held_whole(model, name, declared, groups)
-        declared_as = collection_fields(model).get(name) if many else None
-        for record in records:
-            found = groups.get(getattr(record, meta.identity))
-            if many:
-                value: Any = (
-                    found
-                    if found is not None
-                    else EntityCollection(count=counted(node, 0, False, 0, None))
+    def resolve(
+        self,
+        model: type,
+        records: Sequence[Any],
+        specification: Specification | None,
+        meta: Meta,
+        whole: bool = False,
+    ) -> Meta:
+        """Every relation the specification names, resolved onto the records; the definition back
+        with each expanded relation's own definition, cut by its node.
+
+            resolver.resolve(Dataset, [d1, d2], Specification({"runs": Criteria()}), meta)
+                ->  meta with fields["runs"].definition = Run's; d1.runs, d2.runs held WHOLE
+            the same with Specification({"name": Criteria()})   # name is text
+                ->  meta unchanged; dropped == [Dropped(field="name", reason="not_expandable")]
+
+        Per named relation: one resolution for all the records, grouped by parent, assigned; then
+        the node's own specification, recursively, over all the related records at once. A node
+        that asks for every record (`EVERY_RELATED`) is read as `whole` reads them all.
+        Final: the same definition whether the page holds records or none — a relation with no
+        parent to match is described without a query, so an empty answer says what a full one says.
+        """
+        if specification is None:
+            return meta
+        fields = dict(meta.fields)
+        for name, node in specification.root.items():
+            field = meta.fields.get(name)
+            if field is None:
+                continue  # an unknown name: reported when the specification was accepted
+            declared = self._expandable(model, name, field, node)
+            if declared is None:
+                continue
+            many = field.many
+            every = whole or limit_of(node, whole) is None
+            groups, definition = self._read(meta, records, declared, node, many, every)
+            if every and many:
+                groups = _held_whole(model, name, declared, groups)
+            declared_as = collection_fields(model).get(name) if many else None
+            for record in records:
+                found = groups.get(getattr(record, meta.identity))
+                if many:
+                    value: Any = (
+                        found
+                        if found is not None
+                        else EntityCollection(count=counted(node, 0, False, 0, None))
+                    )
+                else:
+                    value = found.first() if found else None
+                if declared_as is not None and not isinstance(value, declared_as):
+                    # A field declared `Lines` holds a `Lines`.
+                    value = declared_as.of_page(value)
+                partial = not whole and (
+                    node.expression is not None or (many and value.is_partial)
                 )
-            else:
-                value = found.first() if found else None
-            if declared_as is not None and not isinstance(value, declared_as):
-                value = declared_as.of_page(value)  # a field declared `Lines` holds a `Lines`
-            cut = not whole and (node.expression is not None or (many and value.is_partial))
-            read = frozenset(identity_of(one) for one in value) if many and not cut else None
-            HeldRelations(record).hold(name, value, Held.CUT if cut else Held.WHOLE, read)
-        fields[name] = field.model_copy(
-            update={
-                "identified_by": declared.identified_by or field.identified_by,
-                "parent_field": declared.parent_field or field.parent_field,
-                "related_field": declared.related_field or field.related_field,
-                "definition": definition,
-            }
-        )
-    return meta.model_copy(update={"fields": fields})
+                read = (
+                    frozenset(identity_of(one) for one in value)
+                    if many and not partial
+                    else None
+                )
+                HeldRelations(record).hold(
+                    name, value, Held.CUT if partial else Held.WHOLE, read
+                )
+            fields[name] = field.model_copy(
+                update={
+                    "identified_by": declared.identified_by or field.identified_by,
+                    "parent_field": declared.parent_field or field.parent_field,
+                    "related_field": declared.related_field or field.related_field,
+                    "definition": definition,
+                }
+            )
+        return meta.model_copy(update={"fields": fields})
 
 
 def resolve_whole(
     prepare: Prepare, session: Session, model: type, record: Any, name: str
 ) -> None:
     """One relation of one record, whole: what a Feature touching it inside a unit of work gets."""
-    resolve_relations(
-        prepare,
-        session,
+    RelationResolver(prepare, session).resolve(
         model,
         [record],
         Specification({name: Criteria()}),
         ModelIntrospection.describe(model),
-        [],
         whole=True,
     )

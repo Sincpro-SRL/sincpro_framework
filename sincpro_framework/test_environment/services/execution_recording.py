@@ -59,7 +59,7 @@ class ExecutionRecording:
         self.introspection = introspection
         self._not_kept: dict[str, str] = {}
         """What could not be kept of each test run, until its storage answers again."""
-        self.recorder = ExecutionRecorder(
+        self.recorder: ExecutionRecorder = ExecutionRecorder(
             keep=TEST_RUNS_KEPT, records=self._is_recorded, changed=self._save
         )
 

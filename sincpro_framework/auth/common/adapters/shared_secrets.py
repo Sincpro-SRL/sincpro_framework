@@ -15,6 +15,7 @@ from typing import Any
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.keys import JwsAlgorithm, KeySource, VerificationKey
 from sincpro_framework.auth.common.infrastructure import jws
+from sincpro_framework.auth.common.infrastructure.jws import HmacKey
 from sincpro_framework.sincpro_logger import logger
 
 MINIMUM_SECRET: dict[str, int] = {
@@ -28,17 +29,15 @@ MINIMUM_SECRET: dict[str, int] = {
 class SharedSecrets(KeySource):
     """HMAC keys by id, all of one algorithm."""
 
-    symmetric = True
-
     def __init__(self, keys: Mapping[str, Any], algorithm: str = JwsAlgorithm.HS256) -> None:
         """`keys` by id, each text or a pydantic `Secret`; at least one, or `ProgrammingError`."""
         if not keys:
             raise exceptions.ProgrammingError("SharedSecrets needs at least one key")
-        self.keys = {
+        self.keys: dict[str, HmacKey] = {
             key_id: jws.HmacKey.from_secret(key_id, secret, algorithm)
             for key_id, secret in keys.items()
         }
-        self.algorithms = frozenset({algorithm})
+        self.algorithms: frozenset[str] = frozenset({algorithm})
         short = [
             key_id
             for key_id, key in self.keys.items()

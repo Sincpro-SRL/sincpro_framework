@@ -99,7 +99,7 @@ class TokenExchange(CachedTokenSource):
         self.subject = subject
         self.actor = actor
         self.requested_token_type = requested_token_type
-        self.cache = cache or TokenCache(now=now)
+        self.cache: TokenCache = cache or TokenCache(now=now)
         self.name = name
 
     def _subject_token(self, request: OutgoingRequest) -> tuple[str, str]:

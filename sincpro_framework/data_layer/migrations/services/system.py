@@ -90,7 +90,9 @@ class MigrationSystem:
                     "each context has its own meta_migration.json"
                 )
             folders[context.folder.resolve()] = context.name
-        self.contexts = {context.name: context for context in contexts}
+        self.contexts: dict[str, ContextMigrations] = {
+            context.name: context for context in contexts
+        }
         self.logger: LoggerProxy = create_logger("migrations")
         everyone = [engine for context in contexts for engine in context.engines.values()]
         for engine in everyone:
@@ -238,7 +240,9 @@ class MigrationSystem:
             order = timeline([steps for _, steps in chains])
         except ValueError as error:
             raise exceptions.MigrationRefused(str(error)) from error
-        return MigrationStatus(statuses, [(step, step.key not in pending) for step in order])
+        return MigrationStatus(
+            chains=statuses, timeline=[(step, step.key not in pending) for step in order]
+        )
 
     def check(self) -> list[str]:
         """What CI refuses: every integrity problem, every step a store applied with another

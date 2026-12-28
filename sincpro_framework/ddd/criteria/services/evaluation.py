@@ -67,7 +67,7 @@ def holds(
         case None:
             return True
         case Condition():
-            if resolution is not None and has_dynamic_values(expression):
+            if has_dynamic_values(expression):
                 return holds(resolve(expression, resolution), read)
             value = expression.value
             if isinstance(value, FromField):

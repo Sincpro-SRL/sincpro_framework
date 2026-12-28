@@ -97,7 +97,7 @@ class RefreshTokenSource(KeyValueStoreMixin, TokenEndpointMixin, TokenSource):
             dpop,
         )
         self._init_key_value_store(store, "sincpro:auth:refreshing")
-        self.grants = grants if grants is not None else KeyValueOAuthGrants()
+        self.grants: OAuthGrantStore = grants if grants is not None else KeyValueOAuthGrants()
         self.key = key
         self.now = now
         self.skew = skew

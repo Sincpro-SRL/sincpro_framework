@@ -9,10 +9,11 @@ which may be NULL, which annotation points at another mapped class.
 Cached, because mappings are applied once at boot and a table grows no column at runtime.
 """
 
+from collections.abc import Mapping
 from functools import cache
 from typing import Any, TypeGuard
 
-from sqlalchemy import UniqueConstraint, inspect
+from sqlalchemy import Column, inspect
 from sqlalchemy.exc import NoInspectionAvailable
 from sqlalchemy.sql.expression import TextualSelect
 
@@ -27,6 +28,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.event_mapping import (
 from sincpro_framework.data_layer.orm.sqlalchemy.services.extension_typing import (
     HIDDEN,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.services.upsert import unique_on
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_meta import (
     FieldMeta,
@@ -36,7 +38,7 @@ from sincpro_framework.ddd.entity.entity_meta import (
     related_class,
     without_optional,
 )
-from sincpro_framework.ddd.entity.relations import RelationKind, key_pair
+from sincpro_framework.ddd.entity.relations import Relation, RelationKind, key_pair
 from sincpro_framework.ddd.metamodel import StoredField, StoreFacts, description_of, model_of
 from sincpro_framework.ddd.multi_language import MultiLanguage
 
@@ -84,7 +86,7 @@ def _column_type(column: Any) -> Any:
     return python_type | None if getattr(column, "nullable", True) else python_type
 
 
-def _key_is_unique(entity: type, table: Any, key: str, identity: str) -> None:
+def _key_is_unique(entity: type, key: str, identity: str) -> None:
     """A `DEFAULT_GET_ID` other than the identity must be unique on disk: a `Get` reads one
     record by it, and two rows sharing a key would make it answer whichever came first.
 
@@ -93,18 +95,13 @@ def _key_is_unique(entity: type, table: Any, key: str, identity: str) -> None:
 
     Unique as the column says, or as a unique constraint or index on that column alone.
     """
-    if not key or key == identity or key not in table.c:
+    if not key or key == identity:
         return
-    column = table.c[key]
-    alone = {
-        tuple(one.columns.keys())
-        for one in (*table.constraints, *table.indexes)
-        if isinstance(one, UniqueConstraint) or getattr(one, "unique", False)
-    }
-    if column.primary_key or column.unique or (key,) in alone:
+    column = getattr(inspect(entity).column_attrs.get(key), "columns", [None])[0]
+    if not isinstance(column, Column) or unique_on(column.table, {column.name}):
         return
     raise exceptions.ProgrammingError(
-        f"{entity.__name__}.DEFAULT_GET_ID answers {key}, and {table.name}.{key} is not "
+        f"{entity.__name__}.DEFAULT_GET_ID answers {key}, and {column} is not "
         f"unique: a Get reads one record by it. Declare the column unique=True."
     )
 
@@ -119,6 +116,70 @@ def _is_reference(relation: Any) -> bool:
     return (
         relation.kind is RelationKind.FOREIGN_KEY
         and getattr(relation, "owned", True) is False
+    )
+
+
+def _mapper_of(entity: type) -> Any:
+    """The mapper of `entity` — an event class declared after its base was mapped is mapped
+    now —; refused for a class with no table, since it has no fields to ask about."""
+    try:
+        mapper = inspect(entity)
+    except NoInspectionAvailable:
+        mapper = None
+    if mapper is None and is_mapped_event(entity):
+        map_new_event_classes()
+        mapper = inspect(entity)
+    if mapper is None:
+        raise exceptions.ProgrammingError(
+            f"{entity.__name__} is not a mapped aggregate; there is nothing to query"
+        )
+    return mapper
+
+
+def _stored_fields(mapper: Any, annotations: Mapping[str, Any]) -> dict[str, StoredField]:
+    """Each column but the hidden ones, held as its annotation says — or as the column does, for
+    one no field declares — and empty as the column allows; a computed column has no NOT NULL,
+    so its annotation says whether it may be absent."""
+    stored: dict[str, StoredField] = {}
+    for column in mapper.columns:
+        if column.key in HIDDEN:
+            continue
+        annotation = annotations.get(column.key) or _column_type(column)
+        nullable = (
+            bool(column.nullable)
+            if hasattr(column, "nullable")
+            else annotation != without_optional(annotation)
+        )
+        stored[column.key] = StoredField(annotation, nullable)
+    return stored
+
+
+def _relation(
+    mapper: Any, identity: str, relation: Relation | None, related: type, many: bool
+) -> FieldMeta:
+    """How one relation meets the aggregate on its other side: the two fields it meets by,
+    published expanded, whichever way it was declared, so a client reads them without knowing
+    the cardinality convention `identified_by` obeys — and navigable when the database keeps it
+    (a foreign key, a many-to-many), not when a resolver or a bus brings it."""
+    if relation is None:
+        kind = _relational_type(None, many)
+        nullable = kind is FieldType.MANY2ONE
+        return FieldMeta.for_relation(kind, related.__name__, None, nullable, navigable=True)
+    kind = _relational_type(relation.kind, many)
+    here, there = key_pair(identity, relation, many)
+    nullable = kind is FieldType.MANY2ONE
+    if nullable and here in mapper.columns:
+        nullable = bool(mapper.columns[here].nullable)
+    return FieldMeta.for_relation(
+        kind,
+        related.__name__,
+        relation.identified_by,
+        nullable,
+        parent_field=here,
+        related_field=there,
+        navigable=relation.kind in (RelationKind.FOREIGN_KEY, RelationKind.MANY_TO_MANY),
+        reference=_is_reference(relation),
+        groupable=relation.kind is RelationKind.FOREIGN_KEY,
     )
 
 
@@ -137,42 +198,16 @@ class ModelIntrospection:
             ModelIntrospection.facts(Dataset)
                 ->  StoreFacts(identity="dataset_id", stored={"name": …}, relations={"runs": …})
 
-        1. Inspect the mapper; refuse a class with no table, since it has no fields to ask about.
-        2. Each column but the hidden ones, held as its annotation says — or as the column does,
-           for one no field declares — and empty as the column allows; a computed column has no
-           NOT NULL, so its annotation says whether it may be absent.
-        3. Any annotation pointing at a mapped class, or any relation the data mapper declared
+        1. Its mapper (`_mapper_of`) and what each of its columns holds (`_stored_fields`).
+        2. Any annotation pointing at a mapped class, or any relation the data mapper declared
            or inferred, is a relation: `many2one`, `one2many` or `many2many`, with the aggregate
-           on the other side and the two fields it meets by, expanded — navigable when the
-           database keeps it (a foreign key, a many-to-many), not when a resolver or a bus brings
-           it.
+           on the other side and how the two meet (`_relation`).
         Final: the fields each extension adds, absent on a row that is not one.
         """
-        try:
-            mapper = inspect(entity)
-        except NoInspectionAvailable:
-            mapper = None
-        if mapper is None and is_mapped_event(entity):
-            map_new_event_classes()  # an event class declared after its base was mapped
-            mapper = inspect(entity)
-        if mapper is None:
-            raise exceptions.ProgrammingError(
-                f"{entity.__name__} is not a mapped aggregate; there is nothing to query"
-            )
-
+        mapper = _mapper_of(entity)
         annotations = model_of(entity).annotations
         identity = mapper.primary_key[0].name
-        stored: dict[str, StoredField] = {}
-        for column in mapper.columns:
-            if column.key in HIDDEN:
-                continue
-            annotation = annotations.get(column.key) or _column_type(column)
-            nullable = (
-                bool(column.nullable)
-                if hasattr(column, "nullable")
-                else annotation != without_optional(annotation)
-            )
-            stored[column.key] = StoredField(annotation, nullable)
+        stored = _stored_fields(mapper, annotations)
 
         relations: dict[str, FieldMeta] = {}
         targets: dict[str, type] = {}
@@ -180,61 +215,32 @@ class ModelIntrospection:
         for name, annotation in annotations.items():
             if name in stored:
                 continue
-            related, many = related_class(annotation)
+            annotated, many = related_class(annotation)
             relation = declared.get(name)
-            if relation is None and (related is None or not is_mapped(related)):
+            related = annotated if relation is None else relation.related
+            if related is None or (relation is None and not is_mapped(related)):
                 continue
-            related_name = relation.related.__name__ if relation is not None else related.__name__  # type: ignore[union-attr]
-            logical = _relational_type(relation.kind if relation else None, many)
-            identified_by = relation.identified_by if relation is not None else None
-            # The pair is published expanded, whichever way it was declared, so a client reads how
-            # the two sides meet without knowing the cardinality convention `identified_by` obeys.
-            here, there = (
-                key_pair(identity, relation, many) if relation is not None else (None, None)
-            )
-            nullable = logical is FieldType.MANY2ONE
-            if nullable and here is not None and here in mapper.columns:
-                nullable = bool(mapper.columns[here].nullable)
-            relations[name] = FieldMeta.for_relation(
-                logical,
-                related_name,
-                identified_by,
-                nullable,
-                parent_field=here,
-                related_field=there,
-                navigable=relation is None
-                or relation.kind in (RelationKind.FOREIGN_KEY, RelationKind.MANY_TO_MANY),
-                reference=_is_reference(relation),
-                groupable=relation is not None and relation.kind is RelationKind.FOREIGN_KEY,
-            )
-            if relation is not None:
-                targets[name] = relation.related
-            elif related is not None:
-                targets[name] = related
+            relations[name] = _relation(mapper, identity, relation, related, many)
+            targets[name] = related
 
         extended: dict[str, FieldMeta] = {}
+        taken = {*stored, *relations}
         for extension in extensions.under(entity):
             added = ModelIntrospection.describe(extension.entity).fields
             for name in extension.fields:
-                if (
-                    name in stored
-                    or name in relations
-                    or name in extended
-                    or name not in added
-                ):
+                if name in taken or name not in added:
                     continue
+                taken.add(name)
                 own = added[name]
-                absent = (
-                    FieldMeta.for_column(
+                absent = own
+                if own.relation is None and own.type is not FieldType.EMBEDDED:
+                    absent = FieldMeta.for_column(
                         own.type,
                         True,
                         own.choices,
                         own.exact,
                         choice_labels=own.choice_labels,
                     )
-                    if own.relation is None and own.type is not FieldType.EMBEDDED
-                    else own
-                )
                 extended[name] = absent.model_copy(
                     update={
                         "owner": extension.entity.__name__,
@@ -271,7 +277,7 @@ class ModelIntrospection:
         """
         facts = ModelIntrospection.facts(entity)
         meta = description_of(entity, facts)
-        _key_is_unique(entity, inspect(entity).local_table, meta.get_id, facts.identity)
+        _key_is_unique(entity, meta.get_id, facts.identity)
         return meta
 
     @staticmethod

@@ -272,6 +272,61 @@ def test_the_concrete_repository_honours_the_protocol(store):
     assert isinstance(store, IRepository)
 
 
+@pytest.mark.parametrize(
+    ("criteria", "held", "total", "statements"),
+    [
+        pytest.param(
+            Criteria(
+                selection=Condition(field="thing_id", value="th_0003"),
+                pagination=Pagination(limit=1),
+            ),
+            1,
+            1,
+            1,
+            id="one by its key",
+        ),
+        pytest.param(
+            Criteria(pagination=Pagination(limit=ROW_COUNT)),
+            ROW_COUNT,
+            ROW_COUNT,
+            1,
+            id="a page exactly as large as the set",
+        ),
+        pytest.param(
+            Criteria(pagination=Pagination(limit=5, strategy=Offset(rows=ROW_COUNT - 5))),
+            5,
+            ROW_COUNT,
+            1,
+            id="the last page",
+        ),
+        pytest.param(
+            Criteria(pagination=Pagination(limit=5, strategy=Offset(rows=ROW_COUNT + 5))),
+            0,
+            ROW_COUNT,
+            2,
+            id="past the end, what is before is not known",
+        ),
+        pytest.param(
+            Criteria(pagination=Pagination(limit=5)),
+            5,
+            ROW_COUNT,
+            2,
+            id="a page more rows follow",
+        ),
+    ],
+)
+def test_a_page_nothing_follows_is_counted_without_asking_again(
+    store, queries_run, criteria, held, total, statements
+):
+    """The page reads one row past its limit: when it is not there, the set ends in the page."""
+    with queries_run() as run:
+        page = store.search(Things, criteria)
+
+    assert len(page) == held
+    assert page.count is not None and (page.count.value, page.count.exact) == (total, True)
+    assert len(run) == statements
+
+
 def test_the_last_page_under_an_offset_still_counts_everything(store):
     """Fewer rows than the limit came back because the offset reached the end, not because
     the whole set was that small; the count is the set's, not the page's."""

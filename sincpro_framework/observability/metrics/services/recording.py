@@ -102,6 +102,6 @@ def from_settings() -> Recorder | None:
     return None
 
 
-active_recorder = ActiveRecorder(from_settings)
+active_recorder: ActiveRecorder = ActiveRecorder(from_settings)
 """The one recorder of the process — what every measurement, the facade and the bus's
 `Observability` record through."""

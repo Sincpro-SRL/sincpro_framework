@@ -24,7 +24,7 @@ def interaction_sweeps(
     crons: Crons[Any] = Crons(f"{bus.name}-interactions")
     for interaction in registered(bus):
 
-        def run(self: Cron, tick: Tick, swept: type[Interaction] = interaction) -> None:
+        def run(self: Cron, tick: Tick, swept: type[Interaction[Any]] = interaction) -> None:
             swept.sweep(bus)
 
         sweeping = type(f"Sweep{interaction.__name__}", (Cron,), {"run": run})

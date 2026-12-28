@@ -4,9 +4,9 @@ public keys an issuer publishes (JWKS), keys given by hand.
     source.key_for("2026-09", "RS256").verify(signing_input, signature)   ->  True
 
 Context: the header of a token names a key (`kid`) and an algorithm (`alg`); neither is trusted.
-A `KeySource` says which algorithms it verifies — never one family for the other: an HMAC secret
-never verifies an asymmetric algorithm and a public key never an HMAC one, which is the whole of
-the algorithm-confusion attack — and answers the key only when the algorithm is the key's own.
+A `KeySource` says which algorithms it verifies and answers a key only for the key's own: an HMAC
+secret never verifies an asymmetric algorithm and a public key never an HMAC one, which is the
+whole of the algorithm-confusion attack.
 """
 
 from abc import ABC, abstractmethod
@@ -74,9 +74,6 @@ class KeySource(ABC):
 
     algorithms: frozenset[str]
     """The algorithms its keys verify — a token naming another is refused before any key."""
-
-    symmetric: bool
-    """Whether its keys are shared secrets (HMAC) — never mixed with public keys."""
 
     @abstractmethod
     def key_for(self, key_id: str | None, algorithm: str) -> VerificationKey:

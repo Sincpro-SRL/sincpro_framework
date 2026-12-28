@@ -126,14 +126,14 @@ def claim(table: Table, cls: type) -> None:
     its fields lost, the wrong class answered, and nothing said.
     """
     held = _named.setdefault(table, {})
-    other = held.get(cls.name)  # type: ignore[attr-defined]
+    other = held.get(cls.name)
     if other is not None and other is not cls:
         raise exceptions.ProgrammingError(
-            f"{other.__name__} and {cls.__name__} are both named '{cls.name}' in the event "  # type: ignore[attr-defined]
+            f"{other.__name__} and {cls.__name__} are both named '{cls.name}' in the event "
             f"table {table.name}: a name is the event's identity, so each class needs its own "
             f'— name = "<context>.<aggregate>.<event>"'
         )
-    held[cls.name] = cls  # type: ignore[attr-defined]
+    held[cls.name] = cls
 
 
 def needs_columns(table: Table, cls: type) -> None:

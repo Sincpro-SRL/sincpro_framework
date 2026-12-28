@@ -79,7 +79,7 @@ class PublishOnCommit:
             PublishOnCommit(rabbit, when=lambda event: event.entity_id != "")
         """
         self.publisher = publisher
-        self.entities = tuple(entities)
+        self.entities: tuple[type, ...] = tuple(entities)
         self.when = when
 
     def publishes(self, event: DomainEvent) -> bool:
@@ -186,7 +186,7 @@ class PublishOnCommit:
             self._stamped(repository, event, utc_now(), 1, None)
             return
 
-        def forwarded(done: Future) -> None:
+        def forwarded(done: Future[Any]) -> None:
             """The forwarding's report, stamped — read by its fields, whatever forwarded it."""
             report = done.result()
             self._stamped(

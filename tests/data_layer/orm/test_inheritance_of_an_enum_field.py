@@ -209,7 +209,7 @@ def test_the_core_filters_by_a_value_only_a_context_below_it_has(contexts):
 
 
 def test_a_record_read_by_the_core_comes_back_whole_as_the_deepest_class(contexts):
-    (Invoice, InvoiceSiat, InvoiceSiatOnline, InvoiceExport), repository = contexts
+    (Invoice, _, InvoiceSiatOnline, _), repository = contexts
     [online] = repository.search(InvoiceSiatOnline, Criteria()).items
 
     read = repository.get(Invoice, online.id)

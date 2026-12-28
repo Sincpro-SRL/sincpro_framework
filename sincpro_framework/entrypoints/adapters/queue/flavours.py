@@ -23,9 +23,7 @@ from collections.abc import Callable
 from enum import StrEnum
 from typing import Any, Literal, Protocol
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 class RetryBy(StrEnum):
@@ -65,7 +63,7 @@ class HeldDelivery(Protocol):
         ...
 
 
-class Flavour(DataTransferObject):
+class Flavour(ImmutableDataTransferObject):
     """What one kind of broker is like, for the wire to settle on it — said once per broker.
 
         Flavour(name="kafka", retry_by=RetryBy.REPUBLISH, dead_letter_by=DeadLetterBy.CHANNEL)
@@ -75,8 +73,6 @@ class Flavour(DataTransferObject):
     Context: a broker that is not FastStream's declares its own as a `flavour` attribute;
     `flavour_of` finds it.
     """
-
-    model_config = ConfigDict(frozen=True)
 
     name: BrokerName
     retry_by: RetryBy
@@ -132,7 +128,7 @@ def flavour_of(broker: Any) -> Flavour:
     module = type(broker).__module__
     for name in ("kafka", "rabbit", "redis", "nats"):
         if module.startswith(f"faststream.{name}"):
-            return FLAVOURS[name]  # type: ignore[index]
+            return FLAVOURS[name]
     return FLAVOURS["other"]
 
 

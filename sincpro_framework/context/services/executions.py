@@ -7,15 +7,16 @@ chain a new event joins.
     chain_for(event)                                                       what a new event lacks of its chain
 """
 
-from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 from sincpro_framework.common.ids import new_entity_id
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context.domain.execution import Chain, Execution
 from sincpro_framework.context.domain.keys import CONTEXT_NODE, ContextKey
 from sincpro_framework.context.domain.level import ContextLevel
 from sincpro_framework.context.domain.node import ContextNode
+from sincpro_framework.context.infrastructure.distributed import saved_chain
 from sincpro_framework.context.infrastructure.tree import current, entered
 from sincpro_framework.context.services.nodes import shared
 
@@ -23,9 +24,11 @@ from sincpro_framework.context.services.nodes import shared
 def current_execution() -> Execution | None:
     """The execution in play — from a Feature, an interceptor, a hook or a component beside the
     buses; `None` outside one."""
-    for node in current().chain():
+    node: ContextNode | None = current()
+    while node is not None:
         if node.execution is not None:
             return node.execution
+        node = node.parent
     return None
 
 
@@ -81,14 +84,13 @@ def _identified(dto: Any, new_id: Callable[[], str]) -> tuple[str, Chain]:
     return own, Chain.after(cause_id, correlation, own)
 
 
-@contextmanager
 def opened_execution(
     dto: Any,
     bus: str,
     level: ContextLevel,
     new_id: Callable[[], str] = new_entity_id,
     owner: Any = None,
-) -> Generator[ContextNode, None, None]:
+) -> ScopedValue[ContextNode]:
     """The node of one execution of `dto` on `bus`, in play until the block ends.
 
         with opened_execution(CreateInvoice(...), "billing", ContextLevel.FEATURE) as node:
@@ -98,17 +100,15 @@ def opened_execution(
                                  # called by execution 01J8 of flow 01J7
             node.label       ->  "CreateInvoice"
 
-    Its identity by the one rule (`_identified`); saved in the store when its bus shares the
-    context, under its own `execution_id`."""
+    Its identity by the one rule (`_identified`); shared through the store when its bus shares
+    the context, under its own `execution_id`."""
     own, chain = _identified(dto, new_id)
     execution = Execution(
         own, chain.causation_id, chain.correlation_id, type(dto).__name__, bus, level
     )
     node = ContextNode(level, current(), label=execution.use_case, owner=owner)
     node.execution = execution
-    shared(node, own)
-    with entered(node):
-        yield node
+    return entered(shared(node, own))
 
 
 def handed_on(context: Mapping[str, Any]) -> dict[str, Any]:
@@ -119,11 +119,12 @@ def handed_on(context: Mapping[str, Any]) -> dict[str, Any]:
 
         handed_on({"tenant_id": "acme", "execution_id": "E1"})     # inside E1 of flow C
             ->  {"tenant_id": "acme", "causation_id": "E1", "correlation_id": "C"}
-                plus "sincpro.context_node": "E1" when a store saves the node
+                plus "sincpro.context_node": "E1" when its bus shares the context
         handed_on({"tenant_id": "acme"})                            # outside any execution
             ->  {"tenant_id": "acme"}
 
-    A `sincpro.context_node` handed in is dropped and named again from this side."""
+    Context: this is the moment the nodes are saved (`saved_chain`). A `sincpro.context_node`
+    handed in is dropped and named again from this side."""
     passed = {
         key: value
         for key, value in context.items()
@@ -132,9 +133,9 @@ def handed_on(context: Mapping[str, Any]) -> dict[str, Any]:
     running = current_execution()
     if running is not None:
         passed.update(running.handed_on())
-    saved = next((node.key for node in current().chain() if node.key), None)
-    if saved is not None:
-        passed[CONTEXT_NODE] = saved
+    node_id = saved_chain(current())
+    if node_id is not None:
+        passed[CONTEXT_NODE] = node_id
     return passed
 
 

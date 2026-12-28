@@ -1,10 +1,12 @@
 """The column an `ArchivableMixin` aggregate adds."""
 
+from typing import Any
+
 from sqlalchemy import Column, DateTime
 from sqlalchemy.types import TypeEngine
 
 
-def archive_columns(datetime_type: TypeEngine | None = None) -> list[Column]:
+def archive_columns(datetime_type: TypeEngine[Any] | None = None) -> list[Column[Any]]:
     """The column an `ArchivableMixin` aggregate adds.
 
         out     archived_at TIMESTAMP NULL

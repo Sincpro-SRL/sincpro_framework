@@ -352,7 +352,7 @@ class _Rest:
         )
 
 
-rest = _Rest()
+rest: _Rest = _Rest()
 """The REST decorator — `@rest.post("/invoices")`, `@rest()` to derive it all, or
 `@rest.resource("/orders")` for a component. On a Feature, an ApplicationService or a DTO: a
 route its DTO declares wins over its handler's."""
@@ -481,7 +481,7 @@ class _Queue:
         return _declaring(binding)
 
 
-queue = _Queue()
+queue: _Queue = _Queue()
 """The queue decorator — `@queue.consumes(channel)` for a Command, `@queue.hears()` for an
 event."""
 

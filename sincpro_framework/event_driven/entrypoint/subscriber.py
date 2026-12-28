@@ -52,7 +52,9 @@ class Subscriber:
         """`receipts` stores which bus handled which event, for `keep_for` — longer than a
         redelivery can take — so a redelivery runs again only the buses that failed. Without
         one, every bus that answers the event runs again."""
-        self.dispatch = EventDispatch(list(buses), receipts, retain_for=keep_for)
+        self.dispatch: EventDispatch = EventDispatch(
+            list(buses), receipts, retain_for=keep_for
+        )
 
     @property
     def buses(self) -> list[UseFramework]:

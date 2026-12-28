@@ -19,7 +19,7 @@ from contextlib import ExitStack
 from typing import Any
 
 from fastapi import Depends, Request
-from pydantic import ConfigDict, Field
+from pydantic import Field
 
 from sincpro_framework.aio.async_threads import on_async_thread
 from sincpro_framework.auth import AccessControl, Credentials, security
@@ -35,17 +35,15 @@ from sincpro_framework.entrypoints.adapters.fastapi.problems import BUSES_STATE
 from sincpro_framework.introspection.entity_tags import only_reads
 from sincpro_framework.observability import process
 from sincpro_framework.observability.tracing.propagation import trace_id_of
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.use_bus import UseFramework
 
 type BusCall = Callable[[Any], Awaitable[Any]]
 """`await call(dto)` — the bus's answer, or its failure raised as itself."""
 
 
-class RequestContext(DataTransferObject):
+class RequestContext(ImmutableDataTransferObject):
     """What of a request reaches the bus besides the DTO and the credentials."""
-
-    model_config = ConfigDict(frozen=True)
 
     idempotency_key: str | None = None
     traceparent: str | None = None

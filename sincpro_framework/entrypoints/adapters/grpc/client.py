@@ -39,7 +39,7 @@ class GrpcClient:
             GrpcClient("qr.internal:443", grpc.ssl_channel_credentials(),
                        options=[("grpc.max_receive_message_length", 8_000_000)])
         """
-        self.channel = (
+        self.channel: grpc.Channel = (
             grpc.insecure_channel(target, options=list(options or ()))
             if credentials is None
             else grpc.secure_channel(target, credentials, options=list(options or ()))

@@ -36,12 +36,13 @@ How a transport uses ``process``:
 
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
-from typing import Any, ContextManager, Optional, Tuple, Type
+from typing import Any, ContextManager
 
 from sincpro_log.logger import LoggerProxy, create_logger
 
 from sincpro_framework.common.failures.classification import is_fault
 from sincpro_framework.common.naming import registered_name
+from sincpro_framework.context import context_scopes
 from sincpro_framework.observability import correlation, failure
 from sincpro_framework.observability.domain import (
     FAULT,
@@ -75,7 +76,7 @@ from sincpro_framework.observability.tracing.span_error import (
 )
 from sincpro_framework.observability.tracing.span_execution import span_execution
 
-IgnoredExceptions = Tuple[Type[Exception], ...]
+IgnoredExceptions = tuple[type[Exception], ...]
 
 
 class Observability:
@@ -98,7 +99,7 @@ class Observability:
         # Read here, not on first use: at this point the stack still holds the
         # library that is building the bus. From a request it would name the host.
         self._module_name = caller_module()
-        self._identity: Optional[ObservabilityIdentity] = None
+        self._identity: ObservabilityIdentity | None = None
         self.status: ObservabilityStatus = ObservabilityStatus()
         self.ignored_errors: IgnoredExceptions = ()
         self.reported_errors: IgnoredExceptions = ()
@@ -118,7 +119,7 @@ class Observability:
             )
         return self._identity
 
-    def start(self, logger: Optional[LoggerProxy] = None) -> ObservabilityStatus:
+    def start(self, logger: LoggerProxy | None = None) -> ObservabilityStatus:
         """Bring both backends up for this bus. Each one degrades on its own.
 
             observability.start(logger)
@@ -134,15 +135,17 @@ class Observability:
             sentry=setup_errors(self.identity),
             otel=setup_tracing(self.identity, logger),
         )
+        if logger is None:
+            return self.status
         message = (
             f"observability sentry={self.status.sentry.state}:{self.status.sentry.reason} "
             f"otel={self.status.otel.state}:{self.status.otel.reason}"
         )
         try:
             if "failed" in (self.status.sentry.state, self.status.otel.state):
-                logger.warning(message)  # type: ignore[union-attr]
+                logger.warning(message)
             else:
-                logger.info(message)  # type: ignore[union-attr]
+                logger.info(message)
         except Exception:
             pass
         return self.status
@@ -165,7 +168,7 @@ class Observability:
         except Exception:
             return {}
 
-    def ignore(self, *error_types: Type[Exception]) -> None:
+    def ignore(self, *error_types: type[Exception]) -> None:
         """Exclude these exception types from GlitchTip. They are expected, not bugs.
 
             observability.ignore(InvoiceLocked, InvoiceLocked)
@@ -179,7 +182,7 @@ class Observability:
                 known.append(error_type)
         self.ignored_errors = tuple(known)
 
-    def report(self, *error_types: Type[Exception]) -> None:
+    def report(self, *error_types: type[Exception]) -> None:
         """Send these exception types to GlitchTip although they are expected — a
         `ClientError` or a `DomainError` a project wants to see.
 
@@ -215,14 +218,17 @@ class Observability:
                            sincpro.fault="false", the tenant, the user and the context keys
 
         It yields `None` without a tracer; a fault escaping the block sets the status ERROR.
+        A span nobody records — no collector, or one the sampler left out — takes nothing.
 
         Context: the execution is this bus's for as long as the span is open, so every signal
         recorded inside reads this bus's context (PRD_03 §4.10). The context goes on the span
-        when it closes — what an interceptor, a hook or `execute` set midway included.
+        when it closes — what an interceptor, a hook or `execute` set midway included, and what
+        the scopes opened inside said, collected as they close.
         `use_case` is the use case's identity (`registered_name`), `dto_name` when not given.
         """
         with (
             correlation.running(self),
+            context_scopes.collecting(),
             span_execution(
                 dto_name,
                 layer,
@@ -239,7 +245,7 @@ class Observability:
                     span_in_error(span, error)
                 raise
             finally:
-                if span is not None:
+                if span is not None and span.is_recording():
                     span_correlation(span, correlation.execution_keys())
 
     # -----------------------------------------------------------------------------------------
@@ -324,7 +330,7 @@ class Observability:
     def describe(self, span: Any, handler: object, source: object) -> None:
         """What the handler's use case declared with `traces.attributes`, read off `source` —
         its Command before it runs, its Response after a success. Never raises."""
-        if span is None:
+        if span is None or not span.is_recording():
             return
         describe(span, type(handler), source)
 
@@ -333,7 +339,7 @@ class Observability:
         only one that logs an error escaping it (`escaped`)."""
         return failure.execution()
 
-    def handling(self, dto_name: str) -> ContextManager[None]:
+    def handling(self, dto_name: str) -> ContextManager[tuple[str, ...]]:
         """The block a handler runs in; `dto_name` joins the chain a failure reports
         (`ApplyPayment → CreateInvoice`)."""
         return failure.handling(dto_name)
@@ -413,9 +419,9 @@ class Observability:
     def trace_context(
         self,
         framework: Any,
-        trace_id: Optional[str] = None,
-        span_id: Optional[str] = None,
-        carrier: Optional[Any] = None,
+        trace_id: str | None = None,
+        span_id: str | None = None,
+        carrier: Any | None = None,
         adopt_active: bool = False,
     ) -> FrameworkSpanContext:
         """The ``with_trace()`` / ``with_parent_trace()`` block for this bus."""
@@ -472,7 +478,7 @@ class ProcessObservability:
             return on("host")
         return off("no_endpoint")
 
-    def tracer(self, instrumentation_name: str) -> Optional[Any]:
+    def tracer(self, instrumentation_name: str) -> Any | None:
         """Tracer for a transport span. The global one: this process, or the host.
 
         Returns ``None`` when opentelemetry is not installed, so a caller can skip
@@ -485,7 +491,7 @@ class ProcessObservability:
         except Exception:
             return None
 
-    def current_span(self) -> Optional[Any]:
+    def current_span(self) -> Any | None:
         """The OpenTelemetry span running right now — to add an event or an attribute to it —
         or ``None`` when nothing is tracing or opentelemetry is not installed. Never raises.
 
@@ -525,7 +531,7 @@ class ProcessObservability:
         except Exception:
             return
 
-    def trace_ids(self) -> dict:
+    def trace_ids(self) -> dict[str, Any]:
         """``trace_id``/``span_id`` of the active span, for a process logger.
 
         Hand it to ``logger.add_context_source(...)`` so an access log line, or a
@@ -559,4 +565,4 @@ class ProcessObservability:
         record_error(error, "", layer, self.identity, kind="instance")
 
 
-process = ProcessObservability()
+process: ProcessObservability = ProcessObservability()

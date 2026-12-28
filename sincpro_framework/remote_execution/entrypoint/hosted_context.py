@@ -107,7 +107,8 @@ class HostedContextMixin:
                 return circuit_breaker_for(replace(hosted_at, circuit_breaker=True))
             case False:
                 return None
-        return circuit_breaker_for(hosted_at)
+            case _:
+                return circuit_breaker_for(hosted_at)
 
     def _forwarded(
         self, hosted_at: HostedAt, dto: Any, context: Mapping[str, Any]

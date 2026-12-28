@@ -66,7 +66,7 @@ class Context(dict[Any, Any]):
         self._owner = owner
         self._writable = writable
 
-    def copy(self) -> dict[Any, Any]:  # type: ignore[override]
+    def copy(self) -> dict[Any, Any]:
         """The items as a plain dict."""
         return dict(self)
 
@@ -167,12 +167,12 @@ class Context(dict[Any, Any]):
             scope.values.set(key, REMOVED)
         super().__delitem__(key)
 
-    def update(self, other: Any = (), **more: Any) -> None:  # type: ignore[override]
+    def update(self, other: Any = (), **more: Any) -> None:
         """Each key written as `context[key] = value` does — on the scope of the call."""
         for key, value in dict(other, **more).items():
             self[key] = value
 
-    def __ior__(self, other: Any) -> "Context":  # type: ignore[override]
+    def __ior__(self, other: Any) -> "Context":
         """`context |= {...}` — `update`, answering this same context."""
         self.update(other)
         return self
@@ -184,7 +184,7 @@ class Context(dict[Any, Any]):
             self[key] = default
         return self[key]
 
-    def pop(self, key: Any, *default: Any) -> Any:  # type: ignore[override]
+    def pop(self, key: Any, *default: Any) -> Any:
         """The value of `key`, taken away from the scope of the call as `del` does — the
         default when the context does not see it, `KeyError` without one.
 

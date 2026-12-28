@@ -22,11 +22,11 @@ import hmac
 import secrets
 import unicodedata
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from sincpro_framework.auth.common.domain import exceptions
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 class HashScheme(StrEnum):
@@ -38,8 +38,7 @@ class HashScheme(StrEnum):
     ARGON2ID = "argon2id"
 
 
-@dataclass(frozen=True)
-class ScryptCost:
+class ScryptCost(ImmutableDataTransferObject):
     """scrypt's cost — N = 2**ln, r, p (RFC 7914). The default is OWASP's floor."""
 
     ln: int = 15
@@ -80,7 +79,7 @@ class PasswordHasher:
         )
         self.cost = scrypt
         self.max_length = max_length
-        self.legacy = dict(legacy or {})
+        self.legacy: dict[str, Callable[[str, str], bool]] = dict(legacy or {})
         self._argon2: Any = argon2() if argon2 is not None else None
         self._dummy = self.hash("a password nobody holds")
 
@@ -120,8 +119,8 @@ class PasswordHasher:
         try:
             _, name, params, salt, key = stored.split("$")
             values = dict(one.split("=") for one in params.split(","))
-            cost = ScryptCost(int(values["ln"]), int(values["r"]), int(values["p"]))
-        except (ValueError, KeyError):
+            cost = ScryptCost.model_validate(values)
+        except ValueError:
             return None
         if name != "scrypt":
             return None

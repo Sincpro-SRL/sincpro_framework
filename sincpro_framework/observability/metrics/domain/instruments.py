@@ -7,9 +7,7 @@ it sees the name. Nothing here knows a backend.
 
 from enum import StrEnum
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 SECONDS = "s"
 """Durations are always in seconds — what makes histograms of different services aggregate."""
@@ -47,10 +45,8 @@ class InstrumentKind(StrEnum):
     """A distribution: durations, amounts per invoice — rate, percentiles and sum from one."""
 
 
-class Instrument(DataTransferObject):
+class Instrument(ImmutableDataTransferObject):
     """One metric: its name, what it counts in, and the labels every measurement carries."""
-
-    model_config = ConfigDict(frozen=True)
 
     name: str
     """Dotted and lowercase (`billing.issue_invoice.total`); a recorder translates it for its

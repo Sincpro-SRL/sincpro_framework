@@ -20,7 +20,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from contextvars import copy_context
 from functools import partial
-from typing import TYPE_CHECKING, Any, Generic, Type
+from typing import TYPE_CHECKING, Any, ClassVar, Generic
 
 from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import TypeVar
@@ -30,22 +30,53 @@ if TYPE_CHECKING:
 
     from .bus import FeatureBus
 
-TypeDTO = TypeVar("TypeDTO", bound="DataTransferObject | DataclassInstance")
+TypeDTO = TypeVar("TypeDTO", bound="DataTransferObject | DataclassInstance", default=Any)
 TypeDTOResponse = TypeVar(
-    "TypeDTOResponse", bound="DataTransferObject | DataclassInstance | list | dict"
+    "TypeDTOResponse",
+    bound="DataTransferObject | DataclassInstance | list[Any] | dict[str, Any]",
+    default=Any,
 )
-ContextT = TypeVar("ContextT")
+ContextT = TypeVar("ContextT", default=Any)
 
 
 class DataTransferObject(BaseModel):
-    """
-    Abstraction that represent a object that will travel through to any layer
+    """What travels between layers — a Command, an answer, a message, a configuration: its fields
+    are validated as they come in, and it is written to JSON and read back whole.
+
+        class CommandIssueInvoice(DataTransferObject):
+            amount: Decimal
+
+        CommandIssueInvoice.model_validate_json('{"amount": "10.50"}').amount  ->  Decimal("10.50")
+
+    It is a pydantic model, and pydantic's own options are given where the class is declared:
+    `class Filters(DataTransferObject, extra="forbid")` refuses a field it does not have.
+
+    Prefer it to a dataclass for every value a project declares. A dataclass is for what
+    validation cannot do or would undo: an entity a store maps, an object that holds live ones —
+    a session, a lock, a function, a class —, one whose list or dict is shared with who gave it
+    (a DTO holds a copy), or a mutable one built hundreds of thousands of times.
     """
 
-    model_config = ConfigDict(
+    model_config: ClassVar[ConfigDict] = ConfigDict(
         arbitrary_types_allowed=True,
         use_attribute_docstrings=True,
     )
+
+
+class ImmutableDataTransferObject(DataTransferObject):
+    """A `DataTransferObject` that never changes once it is built: assigning to a field is an
+    error, two with the same values are equal, and one is a dictionary's key or a member of a
+    set. Its subclasses are immutable too.
+
+        class Money(ImmutableDataTransferObject):
+            amount: Decimal
+            currency: str
+
+        price.amount = 5                              ->  ValidationError
+        price.model_copy(update={"amount": 5})        ->  another `Money`
+    """
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
 
 
 class ReadOnly(DataTransferObject):
@@ -98,7 +129,7 @@ class Bus(ABC):
 
     @abstractmethod
     def execute(
-        self, dto: TypeDTO, return_type: Type[TypeDTOResponse] | None = None
+        self, dto: TypeDTO, return_type: type[TypeDTOResponse] | None = None
     ) -> TypeDTOResponse | None:
         """
         Main method to execute a DTO.
@@ -135,7 +166,7 @@ class ContextBoundBus(Bus):
         self._execute = execute
 
     def execute(
-        self, dto: TypeDTO, return_type: Type[TypeDTOResponse] | None = None
+        self, dto: TypeDTO, return_type: type[TypeDTOResponse] | None = None
     ) -> TypeDTOResponse | None:
         """The bound bus's answer to `dto`, computed in the captured context."""
         return self._execute(dto, return_type)
@@ -152,7 +183,7 @@ class ContextConsumer:
     """
 
     _context_binder: Any
-    _context_fallback: dict
+    _context_fallback: dict[str, Any]
 
     def bind_to_framework(self, binder: Any) -> None:
         """Bind the handler to the bus it reads its context from — done once per bus
@@ -220,12 +251,12 @@ class Feature(ContextConsumer, ABC, Generic[TypeDTO, TypeDTOResponse, ContextT])
     the parameters are given all three or none.
     """
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any):
         """
         Initialize the Feature. Dependencies are injected automatically by the framework.
         """
         self._context_binder = None
-        self._context_fallback: dict = {}
+        self._context_fallback: dict[str, Any] = {}
 
     @abstractmethod
     def execute(self, dto: TypeDTO) -> TypeDTOResponse | None:
@@ -276,14 +307,14 @@ class ApplicationService(ContextConsumer, ABC, Generic[TypeDTO, TypeDTOResponse,
 
     feature_bus: "FeatureBus"
 
-    def __init__(self, feature_bus: "FeatureBus", *args, **kwargs):
+    def __init__(self, feature_bus: "FeatureBus", *args: Any, **kwargs: Any):
         """
         Initialize the ApplicationService with feature_bus for orchestration.
         Additional dependencies are injected automatically by the framework.
         """
         self.feature_bus = feature_bus
         self._context_binder = None
-        self._context_fallback: dict = {}
+        self._context_fallback: dict[str, Any] = {}
 
     @abstractmethod
     def execute(self, dto: TypeDTO) -> TypeDTOResponse | None:

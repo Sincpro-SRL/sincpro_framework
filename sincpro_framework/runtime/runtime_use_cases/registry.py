@@ -54,9 +54,9 @@ class BusRegistry:
         The store is not read here: a store that is down fails the first call, not this one.
         """
         self.bus = bus
-        self.context = bus.name
+        self.context: str = bus.name
         self.store = store
-        self.generation = 0
+        self.generation: int = 0
         self._lock = threading.Lock()
         self._loaded: tuple[RuntimeUseCase, ...] = ()
         self._modules: dict[str, ModuleType] = {}

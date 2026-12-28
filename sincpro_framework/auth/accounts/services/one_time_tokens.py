@@ -18,7 +18,7 @@ import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 
-from pydantic import ConfigDict, Field
+from pydantic import Field
 
 from sincpro_framework.auth.accounts.domain.events import (
     OneTimeTokenIssued,
@@ -30,13 +30,11 @@ from sincpro_framework.auth.common.domain.events import SUBJECT, EventPublisher
 from sincpro_framework.auth.common.infrastructure.digests import digest, random_token
 from sincpro_framework.auth.common.infrastructure.event_publishing import publish_event
 from sincpro_framework.data_layer.store import KeyValueStore
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-class OneTimeTokenRecord(DataTransferObject):
+class OneTimeTokenRecord(ImmutableDataTransferObject):
     """What a one-time token was issued for."""
-
-    model_config = ConfigDict(frozen=True)
 
     purpose: str
     subject: str

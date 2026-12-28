@@ -67,7 +67,7 @@ class HttpBody(io.RawIOBase):
         self.url = url
         self.max_bytes = max_bytes
         self.deadline = deadline
-        self.received = 0
+        self.received: int = 0
         self.refusal: FetchRefused | FetchFailed | None = None
         self.content_type: str | None = response.headers.get("Content-Type")
 

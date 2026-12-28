@@ -287,6 +287,7 @@ class ParsedExpression:
                     return "".join(str(computed(one)) for one in node.values)
                 case ast.FormattedValue():
                     return CONVERSIONS[node.conversion](computed(node.value))
-            raise _refused(node)
+                case _:
+                    raise _refused(node)
 
         return computed(self.body)

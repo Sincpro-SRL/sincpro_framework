@@ -79,6 +79,57 @@ def test_a_step_claimed_with_once_does_not_count_as_the_crons_own_run(runs: Cron
     assert not runs.running("close", since=TICK)
 
 
+def test_a_tick_run_late_is_neither_the_last_run_nor_the_last_success(runs: CronRuns):
+    """`RUN_ALL` after an outage, while a tick asked by hand already ran: the latest is the one
+    of the latest tick, not the one that finished last."""
+    runs.claim("close", TICK + timedelta(days=1))
+    runs.claim("close", TICK)
+    runs.finish("close", TICK, "", RunOutcome.FAILED)
+
+    last = runs.last("close")
+
+    assert last is not None and last.scheduled_for == TICK + timedelta(days=1)
+    assert last.outcome is None
+    assert runs.last_success("close") is None
+
+
+def ran_every_minute(runs: CronRuns, minutes: int, outcome: RunOutcome) -> None:
+    for minute in range(1, minutes + 1):
+        tick = TICK + timedelta(minutes=minute)
+        runs.claim("poll", tick)
+        runs.claim("poll", tick, "notify")
+        runs.finish("poll", tick, "", outcome)
+
+
+def test_a_process_remembers_the_ticks_of_its_retention_and_lets_go_of_the_older():
+    runs = InMemoryRuns(retention=timedelta(hours=1))
+    runs.claim("poll", TICK)
+    runs.finish("poll", TICK, "", RunOutcome.SUCCEEDED)
+
+    ran_every_minute(runs, 90, RunOutcome.FAILED)
+
+    within, before = TICK + timedelta(minutes=45), TICK + timedelta(minutes=15)
+    assert runs.claim("poll", within) is False
+    assert runs.claim("poll", within, "notify") is False
+    assert runs.claim("poll", before) is True  # nobody asks for it again: it was let go
+    success = runs.last_success("poll")
+    assert success is not None and success.scheduled_for == TICK  # however old
+
+
+def test_a_run_still_going_is_never_let_go():
+    runs = InMemoryRuns(retention=timedelta(hours=1))
+    runs.claim("poll", TICK)
+
+    ran_every_minute(runs, 90, RunOutcome.SKIPPED)
+
+    assert runs.running("poll", since=TICK)
+    assert runs.claim("poll", TICK) is False
+    runs.finish("poll", TICK, "", RunOutcome.SUCCEEDED)
+    assert not runs.running("poll", since=TICK)
+    success = runs.last_success("poll")
+    assert success is not None and success.scheduled_for == TICK
+
+
 def test_a_gateway_started_on_runs_with_history_sees_what_it_missed():
     runs = InMemoryRuns()
     runs.claim("close", TICK)

@@ -24,7 +24,8 @@ column loaded) is copied again. A value that cannot say whether it equals anothe
 without `__eq__` — is left out: it would be "changed" at every write; assign it.
 
 **What it costs.** Only the columns that can hold a structure are looked at — a text, a number, a
-date column never is, so an entity without one pays one call per row read. A `TypedJson` value is
+date column never is, so an entity without one pays one call per row read. What can change inside,
+and whether it did, is `common/changes`', the rule every store shares. A `TypedJson` value is
 copied as its JSON (pydantic-core, several times faster than a deep copy) and rebuilt only when it
 changed; any other value is deep-copied. At a write, a `save` compares its own records; a flush or
 a commit of the whole session compares every record it holds that has a copy — the dirty checking
@@ -36,13 +37,8 @@ copied for it.
 """
 
 import copy
-from collections.abc import Iterable
-from datetime import date, time, timedelta
-from decimal import Decimal
-from enum import Enum
+from collections.abc import Collection, Iterable
 from typing import Any
-from uuid import UUID
-from weakref import WeakSet
 
 from sqlalchemy import (
     Boolean,
@@ -63,10 +59,12 @@ from sqlalchemy.orm.base import NO_VALUE
 from sqlalchemy.orm.state import InstanceState
 from sqlalchemy.types import TypeEngine
 
+from sincpro_framework.common.changes import can_change_inside, differs
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.custom_fields import TypedJson
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.flushing import (
     FLUSHING,
     goes_out,
+    noted,
 )
 
 IN_PLACE = "sincpro_in_place"
@@ -88,22 +86,10 @@ SCALAR_COLUMNS = (
     LargeBinary,
 )
 """Column types whose value nothing can change inside: never looked at. `Enum` is a `String`."""
-UNCHANGEABLE = (
-    str,
-    bytes,
-    int,
-    float,
-    bool,
-    Decimal,
-    date,
-    time,
-    timedelta,
-    UUID,
-    Enum,
-    tuple,
-    frozenset,
-)
-"""Values nothing can change inside, whatever column holds them. A `datetime` is a `date`."""
+
+type Copies = dict[str, tuple[Any, Any]]
+"""By column, a value and the copy taken of it to tell what changes inside — its JSON, when the
+column is a `TypedJson`."""
 
 STRUCTURED: dict[Mapper[Any], tuple[Any, dict[str, TypeEngine[Any]]]] = {}
 """Per mapper, its columns that can hold a structure — worked out once, and again when the mapper
@@ -131,18 +117,6 @@ def _structured(mapper: Mapper[Any]) -> dict[str, TypeEngine[Any]]:
     return found[1]
 
 
-def _changeable(value: Any) -> bool:
-    """Whether `value` can be changed inside: a dict, list, set or bytearray, or an object
-    that compares by value (a model, a dataclass) — never `None` nor an `UNCHANGEABLE` scalar.
-    """
-    if value is None or isinstance(value, UNCHANGEABLE):
-        return False
-    return (
-        isinstance(value, dict | list | set | bytearray)
-        or type(value).__eq__ is not object.__eq__
-    )
-
-
 def _copied(column: TypeEngine[Any], value: Any) -> Any:
     """A copy to compare with later. A record may hold what was assigned to it — a `dict` of the
     shape — until it is read again: its JSON is copied all the same, without a warning."""
@@ -159,60 +133,79 @@ def _differs(column: TypeEngine[Any], value: Any, copied: Any) -> bool:
             return column.stored_json(value) != copied
         except ValueError:
             return True
-    return value != copied
+    return differs(value, copied)
 
 
-def _watched(session: Session) -> WeakSet[InstanceState[Any]]:
-    """Context: held weakly, as the identity map holds its records — a record nobody holds any
-    more leaves the set with its copies, so a long unit of work (an import of 100k rows) keeps
-    only the records still in play, never every record it ever read or wrote."""
-    return session.info.setdefault(WATCHED, WeakSet())
-
-
-def _copy_values(
-    session: Session, state: InstanceState[Any], keys: Iterable[str] | None = None
-) -> None:
-    """Stores a copy of each value of the record that can change inside — of `keys`, or of every
-    column that can hold one — and watches the record when it has one."""
+def copies_of(state: InstanceState[Any], keys: Iterable[str] | None = None) -> Copies:
+    """Each value of a record that can change inside — of `keys`, or of every column that can hold
+    one —, with a copy of it."""
     structured = _structured(state.mapper)
-    if not structured:
-        return
-    copies: dict[str, tuple[Any, Any]] = (
-        {} if keys is None else dict(state.info.get(IN_PLACE, {}))
-    )
+    copies: Copies = {}
     for key in structured if keys is None else keys:
         column = structured.get(key)
-        if column is None:
-            continue
         value = state.dict.get(key, NO_VALUE)
-        if _changeable(value):
+        if column is not None and can_change_inside(value):
             copies[key] = (value, _copied(column, value))
-        else:
-            copies.pop(key, None)
+    return copies
+
+
+def as_copied(state: InstanceState[Any], key: str, value: Any, copies: Copies) -> Any:
+    """`value` as it was when its copy was taken: itself while nothing changed inside it, and what
+    the copy says otherwise.
+
+        tags copied as ["new"]; tags.append("urgent")
+        as_copied(state, "tags", tags, copies)   ->  ["new"], another list
+    """
+    held, copied = copies.get(key, (None, None))
+    if held is not value or held is None:
+        return value
+    column = _structured(state.mapper)[key]
+    if not _differs(column, value, copied):
+        return value
+    if isinstance(column, TypedJson):
+        return column.from_stored_json(copied)
+    return copy.deepcopy(copied)
+
+
+def copy_values(state: InstanceState[Any], keys: Collection[str] | None = None) -> bool:
+    """Stores on the record a copy of each of its values that can change inside — of `keys`, or
+    of every column that can hold one. Whether it has any."""
+    if not _structured(state.mapper):
+        return False
+    copies = copies_of(state, keys)
+    if keys is not None:
+        others = state.info.get(IN_PLACE, {}).items()
+        copies.update({key: pair for key, pair in others if key not in keys})
     if copies:
         state.info[IN_PLACE] = copies
-        _watched(session).add(state)
-    elif IN_PLACE in state.info:
-        del state.info[IN_PLACE]
+    else:
+        state.info.pop(IN_PLACE, None)
+    return bool(copies)
 
 
 def _loaded(target: Any, context: Any) -> None:
     """The mapper's `load` hook: a record read by an `IN_PLACE` session gets its copies."""
-    if context.session.info.get(IN_PLACE):
-        _copy_values(context.session, attributes.instance_state(target))
+    state = attributes.instance_state(target)
+    if context.session.info.get(IN_PLACE) and copy_values(state):
+        noted(context.session, WATCHED).add(state)
 
 
-def _refreshed(target: Any, context: Any, keys: Iterable[str] | None) -> None:
-    """The mapper's `refresh` hook: the copies of the refreshed `keys` taken again."""
-    if context.session.info.get(IN_PLACE):
-        _copy_values(context.session, attributes.instance_state(target), keys)
+def _refreshed(target: Any, _context: Any, keys: Collection[str] | None) -> None:
+    """The mapper's `refresh` hook: the copies of the refreshed `keys` taken again.
+
+    Context: a write by criteria refreshes the records in hand it reached too, and hands over no
+    context — there was no query —, so the session is asked of the record."""
+    state = attributes.instance_state(target)
+    session = state.session
+    if session is not None and session.info.get(IN_PLACE) and copy_values(state, keys):
+        noted(session, WATCHED).add(state)
 
 
 def _attached(session: Session, record: Any) -> None:
     """A record read by another session still carries its copies, and is watched by this one."""
     state = attributes.instance_state(record)
     if session.info.get(IN_PLACE) and state.info.get(IN_PLACE):
-        _watched(session).add(state)
+        noted(session, WATCHED).add(state)
 
 
 def changed_in_place(session: Session, records: Iterable[Any] | None = None) -> None:
@@ -231,12 +224,12 @@ def changed_in_place(session: Session, records: Iterable[Any] | None = None) -> 
     A record without copies, already collected, or held by another session is skipped.
     """
     states = (
-        list(_watched(session))
+        list(noted(session, WATCHED))
         if records is None
         else [attributes.instance_state(one) for one in records]
     )
     for state in states:
-        copies: dict[str, tuple[Any, Any]] | None = state.info.get(IN_PLACE)
+        copies: Copies | None = state.info.get(IN_PLACE)
         record = state.obj()
         if not copies or record is None or state.session_id != session.hash_key:
             continue
@@ -266,8 +259,9 @@ def _before_flush(session: Session, _context: Any, _instances: Any) -> None:
 def _after_flush(session: Session, _context: Any) -> None:
     """What a flush wrote is what a later change is compared with."""
     for record in (*session.new, *session.dirty):
-        if goes_out(session, record):
-            _copy_values(session, attributes.instance_state(record))
+        state = attributes.instance_state(record)
+        if goes_out(session, record) and copy_values(state):
+            noted(session, WATCHED).add(state)
 
 
 def watch_in_place(sessions: Any) -> None:

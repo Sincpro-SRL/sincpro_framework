@@ -27,11 +27,11 @@ from sincpro_framework.ddd import (
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.entity import Entity
-from sincpro_framework.ddd.entity.relations import (
+from sincpro_framework.ddd.entity.relation_attribute import (
     RelationAttribute,
-    RelationKind,
     relation_attribute,
 )
+from sincpro_framework.ddd.entity.relations import RelationKind
 
 
 @dataclass
@@ -118,6 +118,28 @@ def test_a_new_ticket_is_stored_with_the_pairs_of_its_labels(store, labels):
     assert pairs(store, ticket) == ids(labels["urgent"], labels["billing"])
 
 
+def test_the_pairs_of_a_batch_go_out_in_one_statement(store, labels, queries_run):
+    """An import of a thousand tickets writes two statements, not one a ticket."""
+    batch = [
+        Ticket(subject="import", labels=[labels["urgent"], labels["billing"]]),
+        Ticket(subject="import", labels=[labels["network"]]),
+        Ticket(subject="import"),
+    ]
+
+    with queries_run() as sent:
+        store.save(batch)
+
+    assert [one.split("(")[0].strip() for one in sent] == [
+        "INSERT INTO m2m_ticket",
+        "INSERT INTO m2m_ticket_label",
+    ]
+    assert [pairs(store, one) for one in batch] == [
+        ids(labels["urgent"], labels["billing"]),
+        ids(labels["network"]),
+        set(),
+    ]
+
+
 def test_assigning_other_labels_over_a_whole_reading_replaces_the_pairs(store, labels):
     ticket = a_ticket_with(store, labels["urgent"], labels["billing"])
 
@@ -187,6 +209,70 @@ def test_a_pair_another_writer_linked_meanwhile_is_not_inserted_twice(store, lab
         repository.save(stored)
 
     assert pairs(store, ticket) == ids(labels["urgent"])
+
+
+def stored_whole(repository: Repository, *tickets: Ticket) -> list[Ticket]:
+    """The tickets read again with their labels, as a Feature that changes them holds them."""
+    found = [repository.get(Ticket, one.id) for one in tickets]
+    held = [one for one in found if one is not None]
+    assert len(held) == len(tickets)
+    return held
+
+
+def test_a_batch_that_changes_its_pairs_asks_and_unlinks_once(store, labels, queries_run):
+    """Three tickets passed from one label to another: whatever their number, one read of the pairs
+    somebody else may have linked, one delete and one insert."""
+    batch = [a_ticket_with(store, labels["urgent"]) for _ in range(3)]
+
+    with store.context() as repository:
+        tickets = stored_whole(repository, *batch)
+        for one in tickets:
+            one.labels = [labels["billing"]]
+        with queries_run() as sent:
+            repository.save(tickets)
+
+    of_the_pairs = [one.split()[0] for one in sent if "m2m_ticket_label" in one]
+    assert of_the_pairs == ["SELECT", "DELETE", "INSERT"]
+    assert [pairs(store, one) for one in batch] == [ids(labels["billing"])] * 3
+    with store.context() as repository:
+        assert [one.version for one in stored_whole(repository, *batch)] == [2, 2, 2]
+
+
+def test_each_ticket_of_a_batch_unlinks_only_what_it_dropped(store, labels):
+    both = (labels["urgent"], labels["billing"])
+    first, second, untouched = (a_ticket_with(store, *both) for _ in range(3))
+
+    with store.context() as repository:
+        tickets = stored_whole(repository, first, second, untouched)
+        tickets[0].labels = [labels["billing"]]
+        tickets[1].labels = [labels["urgent"]]
+        repository.save(tickets)
+
+    assert pairs(store, first) == ids(labels["billing"])
+    assert pairs(store, second) == ids(labels["urgent"])
+    assert pairs(store, untouched) == ids(*both)
+
+
+def test_a_batch_inserts_the_pairs_nobody_else_linked_meanwhile(store, labels):
+    """Another writer gave one label to each ticket, not the same one: each is given the other."""
+    first, second = a_ticket_with(store), a_ticket_with(store)
+    both = [labels["urgent"], labels["billing"]]
+
+    with store.context() as repository:
+        tickets = stored_whole(repository, first, second)
+        with store.database.engine.begin() as connection:
+            connection.execute(
+                ticket_label.insert(),
+                [
+                    {"ticket_id": first.id, "label_id": labels["urgent"].id},
+                    {"ticket_id": second.id, "label_id": labels["billing"].id},
+                ],
+            )
+        for one in tickets:
+            one.labels = both
+        repository.save(tickets)
+
+    assert pairs(store, first) == pairs(store, second) == ids(*both)
 
 
 def test_removing_a_ticket_takes_its_pairs_and_leaves_the_labels(store, labels):

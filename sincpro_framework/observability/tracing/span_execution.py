@@ -7,10 +7,12 @@ GlitchTip's job.
 """
 
 from collections.abc import Mapping
-from contextlib import contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
+from types import TracebackType
 from typing import Any, Generator
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.observability.tracing.setup import OTEL_AVAILABLE, tracer_for
 
 _use_case_span: ContextVar[Any] = ContextVar("sincpro_use_case_span", default=None)
@@ -24,64 +26,65 @@ def use_case_span() -> Any:
     return _use_case_span.get()
 
 
-@contextmanager
-def _running(span: Any) -> Generator[None, None, None]:
-    """Make `span` the use case's span for the block, and put back the one before after it."""
-    token = _use_case_span.set(span)
-    try:
-        yield
-    finally:
-        try:
-            _use_case_span.reset(token)
-        except ValueError:
-            # Closed from another context than the one it was opened in: nothing of ours is
-            # set in this one.
-            pass
+class _Shielded:
+    """A block inside `manager` that `manager` cannot break.
 
-
-@contextmanager
-def _shielded(cm: Any) -> Generator[Any, None, None]:
-    """Run a block inside ``cm`` without letting ``cm`` break the block.
-
-    Entering, exiting and closing are all observability work: a span processor
-    that raises on ``on_end``, a logger that fails to unbind. None of that may
-    reach the bus. The block's **own** exception always propagates — a failing
-    exporter must never swallow a business error, so a suppressing ``__exit__``
-    is ignored on purpose.
+    Entering, exiting and closing are all observability work: a span processor that raises on
+    `on_end`, a logger that fails to unbind. None of that may reach the bus: a manager that
+    fails to open leaves the block with `None`, one that fails to close is dropped. The block's
+    **own** exception always propagates — a failing exporter must never swallow a business
+    error, so a suppressing `__exit__` is ignored on purpose.
     """
-    try:
-        value = cm.__enter__()
-    except Exception:
-        yield None
-        return
 
-    try:
-        yield value
-    except BaseException as error:
+    __slots__ = ("_manager", "_opened")
+
+    def __init__(self, manager: AbstractContextManager[Any]) -> None:
+        """Holds `manager`, not opened yet."""
+        self._manager = manager
+        self._opened = False
+
+    def __enter__(self) -> Any:
+        """What the manager answers; `None` when it fails."""
         try:
-            cm.__exit__(type(error), error, error.__traceback__)
+            value = self._manager.__enter__()
         except Exception:
-            pass
-        raise
-    else:
+            return None
+        self._opened = True
+        return value
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        """Closes the manager it opened; the block's error is raised on whatever it answers."""
+        if not self._opened:
+            return
         try:
-            cm.__exit__(None, None, None)
+            self._manager.__exit__(kind, error, trace)
         except Exception:
             pass
 
 
 def _span_for(
     dto_name: str, layer: str, bus: str, attributes: Mapping[str, str], use_case: str
-) -> Any:
-    """The span of one use case run — a no-op context when OpenTelemetry is not there.
+) -> AbstractContextManager[Any]:
+    """The span of one use case run, current while its block runs — a block with no span when
+    OpenTelemetry is not there.
 
     Context: named ``context/DTO`` — the service is the artifact, so the bounded context
     shows in the name as an RPC span shows ``service/method``; ``sincpro.context`` carries the
     context and ``sincpro.use_case`` the use case's identity (``context.Class``) for
-    filtering."""
+    filtering.
+
+    With nobody collecting, the tracer answers the span already in play — the caller's, that
+    arrived with the call, or none —: there is nothing to make current nor to end."""
     if not OTEL_AVAILABLE:
         return nullcontext()
     try:
+        from opentelemetry import trace
+
         tracer = tracer_for(bus)
         if tracer is None:
             return nullcontext()
@@ -89,19 +92,21 @@ def _span_for(
         if bus:
             on_span["sincpro.instance"] = bus
             on_span["sincpro.context"] = bus
+        span = tracer.start_span(f"{bus}/{dto_name}" if bus else dto_name, attributes=on_span)
+        if span is trace.get_current_span():
+            return nullcontext(span)
         # The exception is recorded once, by span_error, on the handler that raised it; the
         # error status is the bus's to set (`span_in_error`), and only on a fault.
-        return tracer.start_as_current_span(
-            f"{bus}/{dto_name}" if bus else dto_name,
-            attributes=on_span,
-            record_exception=False,
-            set_status_on_exception=False,
+        return trace.use_span(
+            span, end_on_exit=True, record_exception=False, set_status_on_exception=False
         )
     except Exception:
         return nullcontext()
 
 
-def _log_fields_of(span: Any, logger: Any, coordinates: Mapping[str, str]) -> Any:
+def _log_fields_of(
+    span: Any, logger: Any, coordinates: Mapping[str, str]
+) -> AbstractContextManager[Any]:
     """The execution's coordinates on every line inside it, with or without a tracer; the
     span's ids beside them when there is one."""
     try:
@@ -143,7 +148,9 @@ def span_execution(
     coordinates = {"sincpro_use_case": use_case, "sincpro_layer": layer}
     if bus:
         coordinates["sincpro_context"] = bus
-    opened = _span_for(dto_name, layer, bus, attributes or {}, use_case)
-    with _shielded(opened) as span, _running(span):
-        with _shielded(_log_fields_of(span, logger, coordinates)):
-            yield span
+    with (
+        _Shielded(_span_for(dto_name, layer, bus, attributes or {}, use_case)) as span,
+        ScopedValue(_use_case_span, span),
+        _Shielded(_log_fields_of(span, logger, coordinates)),
+    ):
+        yield span

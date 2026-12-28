@@ -5,16 +5,71 @@ The last one is the test worth reading twice. A scope that is silently dropped r
 table, which is the one failure this exists to prevent, so it fails loudly instead.
 """
 
+from dataclasses import dataclass
+
 import pytest
+from sqlalchemy import Column, ForeignKey, Text
+from sqlalchemy.orm import registry
 
 from sincpro_framework import exceptions
+from sincpro_framework.data_layer.orm import map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
-from sincpro_framework.ddd.criteria import Condition, Criteria, Operator
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
+    entity_table,
+)
+from sincpro_framework.ddd import Entity, Specification, Through
+from sincpro_framework.ddd.criteria import (
+    Condition,
+    Criteria,
+    Grouping,
+    GroupingLevel,
+    Operator,
+)
 
+from .engines import ENGINES, fresh
 from .models import ROW_COUNT, Note, Notes, Thing, Things, a_thing
 
 MINE = Criteria(selection=Condition(field="owner", value="owner-1"))
 BIG = Criteria(selection=Condition(field="size", value=2, operator=Operator.GTE))
+
+
+@dataclass
+class Country(Entity):
+    name: str = ""
+
+
+@dataclass
+class Buyer(Entity):
+    owner: str = ""
+    name: str = ""
+
+
+@dataclass
+class Purchase(Entity):
+    owner: str = ""
+    buyer_id: str | None = None
+    country_id: str | None = None
+    buyer: Buyer | None = None
+    country: Country | None = None
+
+
+purchases = registry()
+map_aggregates(
+    purchases,
+    {
+        Country: entity_table("scoped_country", purchases.metadata, Column("name", Text)),
+        Buyer: entity_table(
+            "scoped_buyer", purchases.metadata, Column("owner", Text), Column("name", Text)
+        ),
+        Purchase: entity_table(
+            "scoped_purchase",
+            purchases.metadata,
+            Column("owner", Text),
+            Column("buyer_id", Text, ForeignKey("scoped_buyer.id")),
+            Column("country_id", Text, ForeignKey("scoped_country.id")),
+        ),
+    },
+)
 
 
 @pytest.fixture
@@ -108,3 +163,53 @@ def test_a_unit_of_work_of_a_scoped_repository_stays_scoped(scoped: Repository, 
         )
         with pytest.raises(exceptions.ProgrammingError):
             unit.save(a_thing(2))
+
+
+@pytest.fixture(params=ENGINES)
+def purchased(request) -> Repository:
+    """Two purchases of `owner-1`: one by its own buyer, the other by one of `owner-2`."""
+    store = Repository(fresh(request.param, purchases.metadata))
+    store.save(
+        [
+            Country(id="bolivia", name="Bolivia"),
+            Buyer(id="ana", owner="owner-1", name="Ana"),
+            Buyer(id="beto", owner="owner-2", name="Beto"),
+            Purchase(id="1", owner="owner-1", buyer_id="ana", country_id="bolivia"),
+            Purchase(id="2", owner="owner-1", buyer_id="beto", country_id="bolivia"),
+        ]
+    )
+    return store.narrowed(MINE)
+
+
+def test_a_filter_and_a_group_that_cross_tell_nothing_from_outside_the_scope(purchased):
+    """Read with its buyer, the second purchase has none: the buyer is outside. Asking for it by
+    name finds nothing, and no group is called like it."""
+    with_buyer = Criteria(specification=Specification({"buyer": Criteria()}))
+    of = {
+        name: Criteria(
+            selection=Through(through="buyer", selection=Condition(field="name", value=name))
+        )
+        for name in ("Ana", "Beto")
+    }
+    by_name = Criteria(grouping=Grouping(group_by=(GroupingLevel(field="buyer.name"),)))
+
+    read = {
+        one.id: one.buyer and one.buyer.name for one in purchased.search(Purchase, with_buyer)
+    }
+    groups = purchased.group_by_levels(Purchase, by_name)
+
+    assert read == {"1": "Ana", "2": None}
+    assert [purchased.count(Purchase, of[name]).value for name in ("Ana", "Beto")] == [1, 0]
+    assert [(one.value, one.count) for one in groups] == [("Ana", 1), (None, 1)]
+    assert [purchased.search(Purchase, one.criteria).ids for one in groups] == [["1"], ["2"]]
+
+
+def test_a_filter_crosses_to_a_class_that_has_nothing_of_the_scope(purchased):
+    """A country is nobody's: it has no owner, so nothing of another owner is told by its name."""
+    in_bolivia = Criteria(
+        selection=Through(
+            through="country", selection=Condition(field="name", value="Bolivia")
+        )
+    )
+
+    assert purchased.count(Purchase, in_bolivia).value == 2

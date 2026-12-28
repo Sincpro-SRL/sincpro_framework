@@ -57,6 +57,7 @@ from pydantic import TypeAdapter
 from pydantic_core import to_jsonable_python
 
 from sincpro_framework.ddd.criteria import CountMode, Criteria, Offset
+from sincpro_framework.ddd.criteria.domain.criteria import every_match
 from sincpro_framework.ddd.entity.entity_collection import Count, EntityCollection
 from sincpro_framework.ddd.entity.entity_meta import FieldMeta, FieldType, Meta
 from sincpro_framework.ddd.field_access import FieldAccess
@@ -66,8 +67,8 @@ from sincpro_framework.ddd.query import (
     MEDIA_TYPES,
     ExportFormat,
     Streamed,
-    _record,
     _version_of,
+    cut_record,
     writing_out,
 )
 from sincpro_framework.exceptions import ProgrammingError
@@ -222,7 +223,7 @@ def _cell(field: FieldMeta, kind: Any, value: Any) -> Any:
     return value
 
 
-def record_batch(records: EntityCollection | list[Any], schema: Any, meta: Meta) -> Any:
+def record_batch(records: EntityCollection[Any] | list[Any], schema: Any, meta: Meta) -> Any:
     """One page of records as one Arrow record batch of `schema`."""
     pyarrow = _pyarrow()
     fields = meta.fields
@@ -239,7 +240,7 @@ def record_batch(records: EntityCollection | list[Any], schema: Any, meta: Meta)
     )
 
 
-def _following(asked: Criteria, page: EntityCollection) -> Criteria | None:
+def _following(asked: Criteria, page: EntityCollection[Any]) -> Criteria | None:
     """The criteria of the page after `page`: from its cursor; under an offset, past the rows it
     brought when it came full; none when it was the last."""
     if page.cursor is not None:
@@ -255,16 +256,13 @@ def _following(asked: Criteria, page: EntityCollection) -> Criteria | None:
 
 def pages(
     repository: Any, target: type, criteria: Criteria | None = None, batch: int = EXPORT_BATCH
-) -> Iterator[EntityCollection]:
-    """Every page of what `criteria` matches, `batch` records each, uncounted — a count per
-    page is a query nobody reads here —, from where the criteria stands (its cursor, its offset),
-    following the cursor or moving the offset."""
-    asked: Criteria | None = criteria or Criteria()
-    asked = asked.model_copy(
-        update={
-            "pagination": asked.pagination.model_copy(update={"limit": batch}),
-            "count": CountMode.NONE,
-        }
+) -> Iterator[EntityCollection[Any]]:
+    """Every page of what `criteria` matches, `batch` records each (`every_match`), from where
+    the criteria stands (its cursor, its offset), following the cursor or moving the offset.
+    """
+    criteria = criteria or Criteria()
+    asked: Criteria | None = every_match(
+        criteria, criteria.pagination.model_copy(update={"limit": batch})
     )
     while asked is not None:
         page = repository.search(target, asked)
@@ -272,7 +270,7 @@ def pages(
         asked = _following(asked, page)
 
 
-def _described(page: EntityCollection, target: type) -> Meta:
+def _described(page: EntityCollection[Any], target: type) -> Meta:
     if page.meta is not None:
         return page.meta
     from sincpro_framework.ddd.metamodel import description_of
@@ -373,7 +371,7 @@ def jsonl_chunks(
         with writing_out():
             lines = [
                 json.dumps(
-                    _record(record, specification, page.meta, "json", access),
+                    cut_record(record, specification, page.meta, "json", access),
                     ensure_ascii=False,
                 )
                 for record in page
@@ -556,7 +554,7 @@ ENVELOPE = b"sincpro"
 
 def _page_walk(
     repository: Any, target: type, criteria: Criteria, batch: int
-) -> Iterator[EntityCollection]:
+) -> Iterator[EntityCollection[Any]]:
     """The pages of one asked page of `criteria.limit` records, `batch` at a time — the last
     one cut to what is left —, so a page of two million is never held at once. The last page
     read carries the cursor the asked page answers."""

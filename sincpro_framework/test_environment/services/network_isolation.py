@@ -98,8 +98,8 @@ class NetworkIsolation:
                     }
             return found
 
-        socket.socket.connect = connecting  # type: ignore[method-assign]
-        socket.socket.connect_ex = connecting_ex  # type: ignore[method-assign]
+        socket.socket.connect = connecting
+        socket.socket.connect_ex = connecting_ex
         socket.getaddrinfo = finding
 
     def stop(self) -> None:
@@ -107,8 +107,8 @@ class NetworkIsolation:
         if self._before is None:
             return
         (
-            socket.socket.connect,  # type: ignore[method-assign]
-            socket.socket.connect_ex,  # type: ignore[method-assign]
+            socket.socket.connect,
+            socket.socket.connect_ex,
             socket.getaddrinfo,
         ) = self._before
         self._before = None

@@ -5,18 +5,27 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
 
+from sqlalchemy import ColumnElement, and_
 from sqlalchemy.orm import Session
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Transaction
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import in_play
+from sincpro_framework.data_layer.orm.sqlalchemy.services import (
+    data_filtering,
+    sql_translator,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services.aggregation import (
     WITHOUT_PERCENTILES,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.event_mapping import is_mapped_event
+from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
+    ModelIntrospection,
+)
 from sincpro_framework.ddd.criteria import (
     Criteria,
+    Expression,
     Node,
 )
 from sincpro_framework.ddd.entity.entity_meta import Meta
@@ -137,6 +146,27 @@ class RepositoryState(IRepository):
                 )
             expression = Node.combined(accepted, expression)
         return Node.combined(expression, archived_mask(model, criteria))
+
+    def _readable(self, entity: type) -> ColumnElement[bool] | None:
+        """What a statement that crosses to a class may look at, as a clause over its table: what
+        the data filters of the database let the caller read of it, and the scope this repository
+        was narrowed by where the class can answer it. `None` when it is every row."""
+        limits = [data_filtering.read_clause(self.database.filters, entity)]
+        if self._scope is not None:
+            accepted, dropped = ModelIntrospection.describe(entity).accept(
+                self._scope.expression
+            )
+            if not dropped:
+                limits.append(sql_translator.where_clause(entity, accepted))
+        told = [one for one in limits if one is not None]
+        return and_(*told) if told else None
+
+    def _where(
+        self, model: type, expression: Expression | None
+    ) -> ColumnElement[bool] | None:
+        """A filter of the caller, accepted by the model, as the `WHERE` of a statement over it:
+        what it crosses to is looked at as the caller reads it (`_readable`)."""
+        return sql_translator.where_clause(model, expression, self._readable)
 
     def _in_scope(self, record: Any) -> bool:
         """Whether a record belongs to what this repository may see and write: its scope, with

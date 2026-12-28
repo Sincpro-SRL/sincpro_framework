@@ -20,6 +20,8 @@ from sincpro_framework.ddd import EntityReads, Search, exceptions
 from sincpro_framework.ddd.criteria import (
     Condition,
     Criteria,
+    Grouping,
+    GroupingLevel,
     Operator,
     Pagination,
     Sort,
@@ -153,6 +155,26 @@ def test_the_cursor_of_a_relation_pages_inside_that_parent(shelf, library):
     assert [book.title for book in rest] == ["Sketch"]
 
 
+def test_the_first_records_of_each_group_bring_the_relations_asked_for(shelf, statements):
+    """The same specification as any page, one statement a node: a list grouped by author shows the
+    author of every book on it."""
+    longest_of_each = Criteria(
+        order=Sort.parse("-pages"),
+        pagination=Pagination(limit=1),
+        grouping=Grouping(group_by=(GroupingLevel(field="author_id"),)),
+        specification=Specification({"author": Criteria()}),
+    )
+
+    with statements() as seen:
+        page = shelf.search(Books, longest_of_each)
+
+    assert {book.title: book.author.name for book in page} == {
+        "Notes": "Ada",
+        "Compiler": "Grace",
+    }
+    assert len([one for one in seen if one.lstrip().upper().startswith("SELECT")]) == 2
+
+
 def test_a_to_one_by_foreign_key_is_the_record_or_none(shelf):
     page = shelf.search(Books, Criteria(specification=Specification({"author": Criteria()})))
 
@@ -195,6 +217,27 @@ def test_a_list_of_ids_in_a_column_resolves_and_filters(shelf):
     assert [s.title for s in books["Compiler"].sources] == ["Notes"]  # Engine has 300 pages
     assert [s.title for s in books["Engine"].sources] == ["Notes"]
     assert len(books["Memo"].sources) == 0
+
+
+def test_a_list_of_ids_comes_in_the_order_asked_and_cut_for_each_parent(shelf):
+    """Whatever order the column holds the ids in: the longest book first, one of each."""
+    page = shelf.search(
+        Books,
+        Criteria(
+            specification=Specification(
+                {
+                    "sources": Criteria(
+                        order=Sort.parse("-pages"), pagination=Pagination(limit=1)
+                    )
+                }
+            )
+        ),
+    )
+    compiler = by_title(page)["Compiler"]
+
+    assert [source.title for source in compiler.sources] == ["Notes"]
+    count = page_of(compiler.sources).count
+    assert count is not None and count.value == 2
 
 
 def test_another_context_answers_through_its_bus_with_the_reflected_criteria(shelf):

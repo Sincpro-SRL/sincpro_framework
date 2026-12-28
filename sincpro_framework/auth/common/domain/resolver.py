@@ -75,7 +75,8 @@ def resolved(
     for resolver in chain:
         found = resolver.resolve(found)
     found = found.model_copy()
-    found._resolution = _Resolution(identity, chain, found.tenant or tenant, found)
+    # A private attribute is given to an immutable model, which a type checker takes as a field.
+    setattr(found, "_resolution", _Resolution(identity, chain, found.tenant or tenant, found))
     return found
 
 

@@ -14,7 +14,7 @@ class MemoryNumbering(INumbering):
     def __init__(self, owned_by: Sequence[str] = ()) -> None:
         """No series yet: each starts at 1 the first time it is taken; `owned_by` keeps each
         owner's series apart — `[ContextKey.TENANT_ID]`, one per tenant."""
-        self.owned_by = tuple(owned_by)
+        self.owned_by: Sequence[str] = tuple(owned_by)
         self._last: dict[tuple[str, str], int] = {}
         self._lock = Lock()
 

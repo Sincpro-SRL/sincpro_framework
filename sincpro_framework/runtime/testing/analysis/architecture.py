@@ -123,7 +123,8 @@ def _is_type_checking(test: ast.expr) -> bool:
     match test:
         case ast.Name(id="TYPE_CHECKING") | ast.Attribute(attr="TYPE_CHECKING"):
             return True
-    return False
+        case _:
+            return False
 
 
 def _nested_bodies(node: ast.stmt) -> list[list[ast.stmt]]:
@@ -140,7 +141,8 @@ def _nested_bodies(node: ast.stmt) -> list[list[ast.stmt]]:
             return [node.body, *handlers, node.orelse, node.finalbody]
         case ast.Match():
             return [case.body for case in node.cases]
-    return []
+        case _:
+            return []
 
 
 def _load_time_statements(body: Iterable[ast.stmt]) -> Iterator[ast.stmt]:
@@ -259,6 +261,8 @@ def _bus_bypasses(module: _Module) -> set[str]:
                 for decorator in node.decorator_list
             ):
                 names.add(node.name)
+            case _:
+                pass
     return names
 
 

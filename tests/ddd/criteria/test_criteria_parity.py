@@ -135,6 +135,14 @@ CASES: list[dict[str, Any]] = [
         "selection": {"field": "owner", "operator": "not in", "value": ["ana"]},
     },
     {
+        "name": "not in nothing leaves nobody out, the nulls neither",
+        "selection": {"field": "owner", "operator": "not in", "value": []},
+    },
+    {
+        "name": "in nothing is nobody",
+        "selection": {"field": "owner", "operator": "in", "value": []},
+    },
+    {
         "name": "like is case-insensitive and partial",
         "selection": {"field": "name", "operator": "like", "value": "labs"},
     },

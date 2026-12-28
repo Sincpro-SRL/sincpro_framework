@@ -29,7 +29,7 @@ from sincpro_framework.sincpro_logger import logger
 PROMETHEUS_MISSING = "prometheus_client is not installed. Install with: pip install sincpro-framework[prometheus]"
 
 try:
-    import prometheus_client  # pyright: ignore[reportMissingImports]
+    import prometheus_client
 except ImportError as error:  # pragma: no cover - tests/core/test_core_without_extras.py
     raise ImportError(PROMETHEUS_MISSING) from error
 
@@ -54,10 +54,12 @@ class PrometheusRecorder(Recorder):
     """Records into `prometheus_client` metrics on one registry, and answers the scrape
     (`exposition`, `asgi_app`, `serve`)."""
 
-    def __init__(self, registry: Any | None = None) -> None:
+    def __init__(self, registry: prometheus_client.CollectorRegistry | None = None) -> None:
         """On `registry`, else `prometheus_client`'s default — a test passes its own so its
         series never collide with another test's."""
-        self.registry = registry if registry is not None else prometheus_client.REGISTRY
+        self.registry: prometheus_client.CollectorRegistry = (
+            registry if registry is not None else prometheus_client.REGISTRY
+        )
         self._lock = threading.Lock()
         self._metrics: dict[str, tuple[Instrument, Any]] = {}
         self._differing: set[str] = set()
@@ -141,7 +143,7 @@ class PrometheusRecorder(Recorder):
 
     # exposition
 
-    def _exposed(self) -> Any:
+    def _exposed(self) -> prometheus_client.CollectorRegistry:
         """What `/metrics` reads: this registry, or — with several worker processes — the sum
         of what every worker wrote to `PROMETHEUS_MULTIPROC_DIR`."""
         if not os.environ.get(MULTIPROCESS_DIR):

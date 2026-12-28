@@ -59,6 +59,7 @@ class ResponseTenant(DataTransferObject):
 
     @staticmethod
     def of(tenant: Tenant) -> "ResponseTenant":
+        """What a tenant of the catalog answers."""
         return ResponseTenant(
             id=tenant.id, name=tenant.name, status=tenant.status, parent=tenant.parent
         )
@@ -82,6 +83,8 @@ class SwitchTenant(DataTransferObject):
 
 
 class ResponseTenantSwitched(DataTransferObject):
+    """The caller's session, moved."""
+
     tenant: str
     """The tenant the session works in from the next call on."""
     previous: str | None = None
@@ -89,10 +92,14 @@ class ResponseTenantSwitched(DataTransferObject):
 
 
 class ListTenants(DataTransferObject):
+    """The tenants of the catalog in one status."""
+
     status: TenantStatus = TenantStatus.ACTIVE
 
 
 class ResponseTenants(DataTransferObject):
+    """Each tenant found."""
+
     tenants: list[ResponseTenant] = []
 
 
@@ -112,27 +119,37 @@ class PutTenant(DataTransferObject):
 
 
 class ListTenantMembers(DataTransferObject):
+    """Who belongs to `tenant`."""
+
     tenant: str
 
 
 class ResponseTenantMembers(DataTransferObject):
+    """The subjects of a tenant."""
+
     tenant: str
     members: dict[str, str | None] = {}
     """Each subject, with its role."""
 
 
 class JoinTenant(DataTransferObject):
+    """`subject` made a member of `tenant` with `role`; one that already is gets the new role."""
+
     subject: str
     tenant: str
     role: str | None = None
 
 
 class LeaveTenant(DataTransferObject):
+    """`subject` no longer a member of `tenant`, and signed out of its sessions there."""
+
     subject: str
     tenant: str
 
 
 class ResponseMembership(DataTransferObject):
+    """A subject in a tenant, its role, and whether it is still a member."""
+
     subject: str
     tenant: str
     role: str | None = None
@@ -154,6 +171,8 @@ class CloseSupportAccess(DataTransferObject):
 
 
 class ResponseSupportAccess(DataTransferObject):
+    """An access for support: why, until when, and whether it is open."""
+
     tenant: str
     reason: str = ""
     until: datetime | None = None
@@ -266,6 +285,7 @@ class TenantUseCases(Feature):
                 return self.open_support_access(dto)
             case CloseSupportAccess():
                 return self.close_support_access(dto)
-        raise exceptions.ProgrammingError(
-            f"{type(self).__name__} answers the use cases of tenancy, not {type(dto).__name__}"
-        )
+            case _:
+                raise exceptions.ProgrammingError(
+                    f"{type(self).__name__} answers the use cases of tenancy, not {type(dto).__name__}"
+                )

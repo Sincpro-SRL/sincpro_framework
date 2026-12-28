@@ -54,6 +54,8 @@ class ActionEmphasis(StrEnum):
 
 
 class ApprovalState(StrEnum):
+    """Whether a decision was taken, and which."""
+
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
@@ -67,6 +69,8 @@ class TranscriptSource(StrEnum):
 
 
 class EventState(StrEnum):
+    """Whether an event is to come, happening, over or called off."""
+
     UPCOMING = "upcoming"
     LIVE = "live"
     ENDED = "ended"
@@ -90,6 +94,8 @@ class ButtonKind(StrEnum):
 
 
 class MediaKind(StrEnum):
+    """What a template opens with."""
+
     IMAGE = "image"
     VIDEO = "video"
     DOCUMENT = "document"
@@ -110,11 +116,15 @@ class BlockAction(DataTransferObject):
 
 
 class BlockField(DataTransferObject):
+    """One line of a card: a label and its value."""
+
     label: str
     value: str
 
 
 class BlockStatus(DataTransferObject):
+    """The state a card shows, as a label."""
+
     label: str
     tone: str = ""
     """The screen's tone name — `success`, `warning`, `danger` … —, empty for the neutral one."""
@@ -274,12 +284,16 @@ class TemplateMedia(DataTransferObject):
 
 
 class TemplateRow(DataTransferObject):
+    """One option of a list. `id` is what comes back when the reader picks it."""
+
     id: str
     title: str
     description: str = ""
 
 
 class TemplateSection(DataTransferObject):
+    """Some options of a list, under a title."""
+
     title: str = ""
     rows: list[TemplateRow]
 

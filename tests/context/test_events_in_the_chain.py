@@ -46,7 +46,7 @@ class Sink:
         self.sent.append(event)
 
 
-def _run(work) -> Execution:  # type: ignore[no-untyped-def]
+def _run(work) -> Execution:
     """`work()` inside one execution; the execution it ran in."""
     bus = UseFramework("identity-events", log_after_execution=False)
     ran: list[Execution] = []

@@ -106,7 +106,7 @@ class TestDataManager:
         self._operations = operations
         self._current = current
 
-    def populate[Result](self, dataset: Dataset[Result]) -> Result:
+    def populate[Result](self, dataset: "Dataset[Result]") -> Result:
         """Create a dataset, as the system; answers what it created."""
         with carrying({"correlation_id": self._current.test_run_id}):
             return self._operations.create_data(dataset)
@@ -242,11 +242,11 @@ class TestEnvironment:
         call on. Refused where `SINCPRO_TEST_TARGET` does not say the configuration's target.
         """
         self.configuration = configuration
-        self.operations = EnvironmentOperations(configuration)
+        self.operations: EnvironmentOperations = EnvironmentOperations(configuration)
         self._current = CurrentRun()
-        self.data = TestDataManager(self.operations, self._current)
-        self.clock = TestClock(self.operations, self._current)
-        self.proxy = TestProxy(
+        self.data: TestDataManager = TestDataManager(self.operations, self._current)
+        self.clock: TestClock = TestClock(self.operations, self._current)
+        self.proxy: TestProxy[Dependencies, ApplicationExecutions] = TestProxy(
             self.operations,
             self._current,
             Dependencies(self.operations.introspection),

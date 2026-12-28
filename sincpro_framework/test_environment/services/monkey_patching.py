@@ -199,7 +199,8 @@ class PatchedCall:
                 taken.apply_defaults()
                 by_place, by_name = _given_as(self.method.parameters, taken.arguments)
                 return _function_of(source, given)(*by_place, **by_name)
-        return function(*args, **kwargs)
+            case _:
+                return function(*args, **kwargs)
 
     def _as_declared(self, answered: Any) -> Any:
         """`answered` as the object the method says it answers; refused, naming the field, when it
@@ -390,6 +391,8 @@ class MonkeyPatching:
                 return replace(
                     behavior, behaviors=[self._checked(method, one) for one in behaviors]
                 )
+            case _:
+                pass
         return behavior
 
     def apply(

@@ -51,6 +51,8 @@ def build_config_obj(
     return built
 
 
-settings = build_settings(FrameworkSettings, DEFAULT_CONFIG_FILE_PATH, None, None)
+settings: FrameworkSettings = build_settings(
+    FrameworkSettings, DEFAULT_CONFIG_FILE_PATH, None, None
+)
 """The framework's own settings, built once from its file and the environment — what every
 `FrameworkSettings` a project builds hands its values to."""

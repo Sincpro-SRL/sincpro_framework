@@ -35,7 +35,7 @@ class CachedMemberships(Memberships):
         cache: Cache | None = None,
     ) -> None:
         self.memberships = memberships
-        self.cache = cache or Cache()
+        self.cache: Cache = cache or Cache()
         self.policy: CachePolicy[Any] = CachePolicy(freshness=TimeToLive(ttl=ttl))
         self.codec: JsonCodec[dict[str, Membership]] = JsonCodec(dict[str, Membership])
 
@@ -74,7 +74,7 @@ class CachedTenantCatalog(TenantCatalog):
         cache: Cache | None = None,
     ) -> None:
         self.catalog = catalog
-        self.cache = cache or Cache()
+        self.cache: Cache = cache or Cache()
         self.policy: CachePolicy[Any] = CachePolicy(freshness=TimeToLive(ttl=ttl))
         self.tenant_codec: JsonCodec[Tenant | None] = JsonCodec(Tenant | None)
         self.ids_codec: JsonCodec[list[str]] = JsonCodec(list[str])

@@ -52,7 +52,9 @@ the record since the draft started — or deleted it.
 
 `values` is the record as the form read it: its `id`, `version` and stamps come back with it and
 are left out (`assignable`); the `version` is the one the edit started from. Only another record's
-`id` is refused.
+`id` is refused. A field left out stays as it is; a list is every line there is; the customer is
+changed by `customer_id`, and a `customer` sent back is ignored. What each value means, in one table:
+`docs/application_components/records.md`.
 
 ## 3. A command of the project's own
 
@@ -103,8 +105,8 @@ records back. The trash list is a `Search` with `Criteria(archived=Archived.ONLY
 
 ## Mistakes to avoid
 
-- **Sending only what changed in `values`.** Send the record whole, as the form holds it; name
-  what moved in `changed`.
+- **Sending only the lines that changed.** A field may be left out, a line may not: the list is every
+  line there is. Name what moved in `changed`.
 - **Saving the record by hand after a draft save.** `action=EditAction.SAVE` checks the draft version and
   staleness, runs `change` on the stored record and drops the draft.
 - **A new record's id from the server only.** The client may mint it (UUID v7) and go on using it:

@@ -458,7 +458,7 @@ def test_an_edit_and_a_preview_take_the_record_the_form_holds_as_their_entitys_m
 
     assert previewed == {"$ref": "#/models/Ticket"}
     assert edited["$ref"] == "#/models/Ticket"
-    assert edited["description"].startswith("The record as the form holds it")  # kept
+    assert edited["description"].startswith("What the form writes, as JSON")
 
 
 def test_what_operations_share_is_written_once_and_every_pointer_resolves():

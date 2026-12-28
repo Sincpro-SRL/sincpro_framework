@@ -15,8 +15,8 @@ from typing import Any
 
 import grpc
 import pytest
-from grpc_health.v1 import health_pb2  # pyright: ignore[reportMissingImports]
-from grpc_health.v1 import (  # pyright: ignore[reportMissingImports]
+from grpc_health.v1 import (
+    health_pb2,
     health_pb2_grpc,
 )
 

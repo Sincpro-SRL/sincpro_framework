@@ -1,4 +1,5 @@
-"""Which records a flush writes: everything the session holds, or only the ones a `save` named.
+"""Which records a flush writes — everything the session holds, or only the ones a `save` named —
+and the notes a session takes of its records.
 
 Context: under `Writes.SAVED` a `save` flushes its own records and nothing else, so a record
 changed beside it is not written in passing. The stamping and the change tracking run on every
@@ -13,8 +14,9 @@ import warnings
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from typing import Any
+from weakref import WeakSet
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstanceState, Session
 
 FLUSHING = "sincpro_flushing"
 
@@ -38,6 +40,21 @@ def goes_out(session: Session, record: Any) -> bool:
     """Whether this flush writes the record."""
     named = session.info.get(FLUSHING)
     return named is None or id(record) in named
+
+
+def noted(session: Session, note: str) -> WeakSet[InstanceState[Any]]:
+    """The records a session has under a note of its own, empty the first time it is asked.
+
+        noted(session, WATCHED).add(state)
+
+    Context: held weakly, as the identity map holds its records. One nobody has in hand any more
+    leaves with what was noted of it, so a long unit of work (an import of 100k rows) holds only
+    the records still in play, never every one it read or wrote.
+    """
+    records: WeakSet[InstanceState[Any]] | None = session.info.get(note)
+    if records is None:
+        records = session.info[note] = WeakSet()
+    return records
 
 
 def flush_only(session: Session, records: Sequence[Any]) -> None:

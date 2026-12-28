@@ -17,6 +17,7 @@ from sincpro_framework.data_layer.orm import (
     template_table,
 )
 from sincpro_framework.ddd import Criteria, Entity
+from sincpro_framework.ddd.criteria import Grouping, GroupingLevel
 
 
 @dataclass
@@ -77,6 +78,28 @@ def test_only_the_pages_not_held_reach_the_database(database: Database):
     assert len(statements) == 3 and all(
         one.lstrip().upper().startswith("SELECT") for one in statements
     )
+
+
+def test_the_rest_of_a_read_comes_at_once(database: Database):
+    """One page held, seven more to go: nobody asked for them one by one."""
+    cache = QueryCache()
+    statements = _selects(database)
+
+    cache.fetch(Repository(database), Order, PAGE)
+    whole = cache.fetch_all(Repository(database), Order, PAGE)
+
+    assert whole.complete and whole.column("total") == list(range(400))
+    assert len(statements) == 2
+
+
+def test_a_frame_of_a_grouped_screen_holds_the_whole_of_each_group(database: Database):
+    by_tenant = PAGE.model_copy(
+        update={"grouping": Grouping(group_by=(GroupingLevel(field="tenant"),))}
+    )
+
+    whole = QueryCache().fetch_all(Repository(database), Order, by_tenant)
+
+    assert whole.complete and len(whole) == 400
 
 
 def test_a_repository_of_another_tenant_never_answers_from_what_was_held(database: Database):

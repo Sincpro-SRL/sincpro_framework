@@ -101,7 +101,7 @@ class DTODoesNotFit(ClientError):
 
         DTODoesNotFit("CommandPay", error).fields  ->  ["amount: Field required"]
         """
-        self.fields = [
+        self.fields: list[str] = [
             f"{'.'.join(str(one) for one in detail['loc']) or '(root)'}: {detail['msg']}"
             for detail in error.errors()
         ]

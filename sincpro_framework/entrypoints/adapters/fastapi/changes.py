@@ -2,9 +2,9 @@
 topic opened by the read that answers it, run as the caller like every generated route, then
 their notices as Server-Sent Events (`entrypoints.infrastructure.changes`).
 
-    GET /changes?topic=interaction:pagos.AsistenteDeCuotas:dues-2026-12
+    GET /changes?topic=interaction:billing.DuesAssistant:dues-2026-12
     ->  200 text/event-stream    event: notice  data: {"topic": …, "position": "1765…"}
-    GET /changes?topic=interaction:pagos.AsistenteDeCuotas:<another owner's id>
+    GET /changes?topic=interaction:billing.DuesAssistant:<another owner's id>
     ->  404, the problem the read answered — never a stream
 """
 
@@ -31,9 +31,10 @@ def changes_route(
     path: str,
     noticed: Sequence[tuple[str, UseFramework, type]],
     lasting: timedelta,
+    topics_max: int | None = None,
 ) -> Route:
     """The route of the stream of changes over the reads `noticed` (`changes.noticed_reads`),
-    each stream for `lasting`.
+    each stream for `lasting` and of `topics_max` topics at most, when the project says so.
 
     1. The topics in the query string — refused before any read for none or too many.
     2. Each opened by its read, run on its bus as the caller (`run_on_bus`): a refusal raises,
@@ -43,7 +44,7 @@ def changes_route(
     """
 
     async def served(request: Request) -> Any:
-        topics = changes.topics_of(request.query_params.getlist("topic"))
+        topics = changes.topics_of(request.query_params.getlist("topic"), topics_max)
         credentials = await acting_credentials(request)
         context = await request_context(request)
         opened: list[tuple[str, UseFramework]] = []

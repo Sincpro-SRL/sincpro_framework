@@ -98,7 +98,7 @@ def test_codes_are_rfc_6238s_own(moment: int, code: str) -> None:
 
 def test_a_code_is_accepted_within_one_step_either_side_and_never_beyond() -> None:
     now = [1_900_000_000.0]
-    totp = Totp("CAUOR", store=InMemoryKeyValue(), clock=lambda: now[0])
+    totp = Totp("Acme", store=InMemoryKeyValue(), clock=lambda: now[0])
     secret = totp.new_secret()
     code = totp.current_code(secret)
     now[0] += 30
@@ -114,7 +114,7 @@ def test_a_code_is_accepted_within_one_step_either_side_and_never_beyond() -> No
 
 def test_a_code_is_accepted_once_and_never_an_older_one() -> None:
     now = [1_900_000_000.0]
-    totp = Totp("CAUOR", store=InMemoryKeyValue(), clock=lambda: now[0])
+    totp = Totp("Acme", store=InMemoryKeyValue(), clock=lambda: now[0])
     secret = totp.new_secret()
     code = totp.current_code(secret)
     assert totp.verify(secret, code, "user:ana")
@@ -124,15 +124,27 @@ def test_a_code_is_accepted_once_and_never_an_older_one() -> None:
     assert not totp.verify(secret, older, "user:ana")
 
 
+def test_a_project_that_accepts_a_code_as_long_as_it_lasts_stores_nothing() -> None:
+    now = [1_900_000_000.0]
+    store = InMemoryKeyValue()
+    totp = Totp("Acme", single_use=False, store=store, clock=lambda: now[0])
+    secret = totp.new_secret()
+    code = totp.current_code(secret)
+    assert totp.verify(secret, code, "user:ana") and totp.verify(secret, code, "user:ana")
+    assert not store._values
+    now[0] += 90
+    assert not totp.verify(secret, code, "user:ana")
+
+
 def test_a_code_is_refused_again_while_it_could_verify_and_forgotten_after() -> None:
     now = [1_900_000_000.0]
     store = InMemoryKeyValue(now=lambda: datetime.fromtimestamp(now[0], UTC))
-    totp = Totp("CAUOR", store=store, clock=lambda: now[0])
+    totp = Totp("Acme", store=store, clock=lambda: now[0])
     secret = totp.new_secret()
     ahead = totp.code_at(secret, int(now[0] // 30) + 1)  # a phone whose clock runs ahead
     accepted = now[0]
     assert totp.verify(secret, ahead, "user:ana")
-    while Totp("CAUOR", store=InMemoryKeyValue(), clock=lambda: now[0]).verify(
+    while Totp("Acme", store=InMemoryKeyValue(), clock=lambda: now[0]).verify(
         secret, ahead, "user:bea"
     ):
         assert not totp.verify(secret, ahead, "user:ana")
@@ -142,13 +154,13 @@ def test_a_code_is_refused_again_while_it_could_verify_and_forgotten_after() -> 
 
 
 def test_the_qr_code_says_what_the_app_needs() -> None:
-    totp = Totp("Colegio de Auditores")
-    uri = totp.provisioning_uri("JBSWY3DPEHPK3PXP", "MFAQ0123")
+    totp = Totp("Acme Billing")
+    uri = totp.provisioning_uri("JBSWY3DPEHPK3PXP", "ana")
     parts = urlsplit(uri)
     assert (parts.scheme, parts.netloc) == ("otpauth", "totp")
     assert parse_qs(parts.query) == {
         "secret": ["JBSWY3DPEHPK3PXP"],
-        "issuer": ["Colegio de Auditores"],
+        "issuer": ["Acme Billing"],
         "algorithm": ["SHA1"],
         "digits": ["6"],
         "period": ["30"],
@@ -157,7 +169,7 @@ def test_the_qr_code_says_what_the_app_needs() -> None:
 
 def test_the_same_code_sent_at_once_from_many_threads_is_accepted_once() -> None:
     now = [1_900_000_000.0]
-    totp = Totp("CAUOR", store=InMemoryKeyValue(), clock=lambda: now[0])
+    totp = Totp("Acme", store=InMemoryKeyValue(), clock=lambda: now[0])
     secret = totp.new_secret()
     code = totp.current_code(secret)
     barrier = threading.Barrier(16)

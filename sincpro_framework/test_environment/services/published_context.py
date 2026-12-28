@@ -161,7 +161,9 @@ class PublishedContext:
     __test__ = False
 
     def __init__(self, service: str) -> None:
-        self.bus = UseFramework(f"{service}_testing", log_after_execution=False)
+        self.bus: UseFramework[Any] = UseFramework(
+            f"{service}_testing", log_after_execution=False
+        )
         self._places: dict[str, tuple[str, str]] = {}
         self._gateway: FastApiGateway | None = None
 

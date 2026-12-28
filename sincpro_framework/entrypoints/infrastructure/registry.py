@@ -100,5 +100,5 @@ class Bindings:
         return any(one is not None and one in self._internal for one in classes)
 
 
-entrypoint_bindings = Bindings()
+entrypoint_bindings: Bindings = Bindings()
 """The process's one registry — every decorator writes here, every gateway reads it."""

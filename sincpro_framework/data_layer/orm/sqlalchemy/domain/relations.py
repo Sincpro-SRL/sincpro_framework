@@ -15,6 +15,7 @@ from sqlalchemy import Table
 
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.entity import relations
+from sincpro_framework.ddd.entity.entity_collection import identity_of
 from sincpro_framework.ddd.entity.relations import RelationKind, Resolver
 
 REPOSITORY = "sincpro_repository"
@@ -58,6 +59,13 @@ class Held(StrEnum):
     CUT = "cut"
 
 
+READ_WHOLE = (Held.WHOLE, Held.ASSIGNED)
+"""How a relation is held when a whole reading of it stands behind its value."""
+
+ASSIGNMENTS = (Held.ASSIGNED, Held.BLIND)
+"""How a relation is held when the domain set its value and no save wrote it yet."""
+
+
 class HeldRelations:
     """What one record holds of its relations: each value, how it got there, and the
     identities its last whole reading or write held — stored on the record itself, beside its
@@ -70,8 +78,8 @@ class HeldRelations:
         relations.held("lines")         ->  Held.WHOLE
         relations.read_before("lines")  ->  frozenset({1, 2})
 
-    Context: `sincpro_framework.ddd.query` reads the values under the same `RESOLVED` key; it
-    cannot import this adapter, so the key is the contract between them.
+    Context: outside this adapter nobody reads these keys: the domain asks the attribute of the
+    relation (`RelationAttribute.value_held`).
     """
 
     RESOLVED = "_sincpro_resolved"
@@ -122,6 +130,49 @@ class HeldRelations:
         self._state.setdefault(self.HELD, {})[name] = how
         if read is not None:
             self._state.setdefault(self.READ, {})[name] = read
+
+    def as_read(self, name: str) -> bool:
+        """Whether a relation still holds what it was read, or last written, with — whatever put
+        its value there since.
+
+            lines read whole as {1, 2}; lines = [1, 2, 3], or lines.append(3)   ->  False
+            lines = [2, 1], the same records                                    ->  True
+            lines assigned blind                                                ->  False
+            a page of the lines, or a record it points at, as it was read       ->  True
+        """
+        if name in self._state.get(self.READ, {}) and self.held(name) in READ_WHOLE:
+            holds = frozenset(identity_of(one) for one in self.value(name) or ())
+            return holds == self.read_before(name)
+        return self.held(name) not in ASSIGNMENTS
+
+    def handed_to(self, record: Any) -> None:
+        """Every relation this object holds and the class of `record` has, on that other object of
+        the same record: what was read is not read again, and what was changed is still to be
+        saved."""
+        for key in (self.RESOLVED, self.HELD, self.READ):
+            if key in self._state:
+                held = self._state[key].items()
+                record.__dict__[key] = {
+                    name: one for name, one in held if hasattr(type(record), name)
+                }
+
+    def forget(self, name: str | None = None) -> None:
+        """Lets go of one relation, or of every one: the record answers as one nobody asked it
+        of."""
+        for key in (self.RESOLVED, self.HELD, self.READ):
+            if name is None:
+                self._state.pop(key, None)
+            else:
+                self._state.get(key, {}).pop(name, None)
+
+    def hold_as(self, name: str, other: "HeldRelations", value: Any) -> None:
+        """Holds a relation the way another object holds it, with `value` in it — read whole, a
+        page of it, assigned —; not at all when the other one holds none, whatever this one was
+        built with."""
+        self.forget(name)
+        how = other.held(name)
+        if how is not None and other.holds(name):
+            self.hold(name, value, how, other._state.get(self.READ, {}).get(name))
 
 
 class TableRelation(relations.Relation):

@@ -315,7 +315,7 @@ class FieldPath:
         if not paths:
             return
         try:
-            hints = get_type_hints(handler.execute)  # type: ignore[attr-defined]
+            hints = get_type_hints(handler.execute)
         except Exception:
             return
         parameters = [name for name in hints if name != "return"]

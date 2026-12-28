@@ -249,9 +249,9 @@ def _issues_with(field: str | None) -> UseFramework:
         )
 
     class ResponseIssue(ResponseRecord):
-        issue: Issue  # type: ignore[valid-type]
+        issue: Issue
 
-    class QueryGetIssue(Get[Issue, ResponseIssue]):  # type: ignore[valid-type]
+    class QueryGetIssue(Get[Issue, ResponseIssue]):
         pass
 
     bus = UseFramework("tracker", log_after_execution=False)
@@ -259,7 +259,7 @@ def _issues_with(field: str | None) -> UseFramework:
 
     @bus.feature(QueryGetIssue)
     @rpc()
-    class IssueReads(EntityReads[Issue]):  # type: ignore[valid-type]
+    class IssueReads(EntityReads[Issue]):
         pass
 
     return bus

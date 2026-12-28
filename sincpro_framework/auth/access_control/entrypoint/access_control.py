@@ -93,8 +93,8 @@ def _declared_at() -> str:
     """`path:line` of the first call outside the framework on the stack — the project's line
     that declared a rule; `""` when there is none.
 
-        # pagos/infrastructure/access.py, line 12:  CAUOR_ACCESS.record_rule(Pago, …)
-        _declared_at()   ->  "/…/pagos/infrastructure/access.py:12"
+        # billing/infrastructure/access.py, line 12:  access.record_rule(Payment, …)
+        _declared_at()   ->  "/…/billing/infrastructure/access.py:12"
 
     Context: each frame names its module in its own globals, so the walk reads no source file.
     """
@@ -157,7 +157,7 @@ class AccessControl[P: Permission]:
         self.enabled = enabled
         self.clock = clock
         self.publisher = publisher
-        self.declarations = DeclarationRegistry()
+        self.declarations: DeclarationRegistry = DeclarationRegistry()
         self.checks: list[Rule] = []
         """What `every_call` registered — asked on every call of every bus guarded."""
         self.record_rules: dict[type, list[RecordRule]] = {}
@@ -219,11 +219,11 @@ class AccessControl[P: Permission]:
 
     # Declaring
 
-    def requires(
+    def requires[T: type](
         self,
         *requirements: P | str | AccessRequirement,
         when_denied: WhenDenied = WhenDenied.RAISE,
-    ):
+    ) -> Callable[[T], T]:
         """Every requirement listed, and every other `requires` stacked on the same class, is
         needed — `any_of` for one among several, `role` for a group, `rule` for a check of the
         project's own. On a Feature, an ApplicationService or a Hook.
@@ -250,7 +250,7 @@ class AccessControl[P: Permission]:
                 requirement=said,
             )
 
-        def declared[T: type](cls: T) -> T:
+        def declared(cls: T) -> T:
             return self.declarations.add(
                 cls,
                 AccessDeclaration(DeclarationKind.REQUIRES, tuple(requirements), when_denied),

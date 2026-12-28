@@ -18,13 +18,11 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
-from pydantic import ConfigDict
-
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.identity import Credentials, Identity, IdentityKind
 from sincpro_framework.auth.common.domain.provider import AuthProvider
 from sincpro_framework.auth.common.infrastructure.digests import digest
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 def api_key_digest(key: str) -> str:
@@ -38,10 +36,8 @@ def api_key_digest(key: str) -> str:
     return digest(key)
 
 
-class ApiKey(DataTransferObject):
+class ApiKey(ImmutableDataTransferObject):
     """Who a key stands for — never the key itself, which only its `digest` remembers."""
-
-    model_config = ConfigDict(frozen=True)
 
     subject: str
     tenant: str | None = None
@@ -141,7 +137,7 @@ class ApiKeyProvider(AuthProvider):
         `now` is the clock a key's `expires_at` is judged by.
         """
         self.store = store
-        self.header = header.lower()
+        self.header: str = header.lower()
         self.query = query
         self.name = name
         self.now = now

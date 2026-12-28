@@ -14,12 +14,10 @@ over every path given. What the mapping does not read stays in `Identity.claims`
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import ConfigDict
-
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.identity import Assurance, Identity, IdentityKind
 from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 def value_at(claims: Mapping[str, Any], path: str) -> Any:
@@ -36,10 +34,8 @@ def value_at(claims: Mapping[str, Any], path: str) -> Any:
     return current
 
 
-class ClaimTest(DataTransferObject):
+class ClaimTest(ImmutableDataTransferObject):
     """A test on one claim — equal to a value, or starting with a prefix."""
-
-    model_config = ConfigDict(frozen=True)
 
     path: str
     equals: str | None = None
@@ -55,10 +51,8 @@ class ClaimTest(DataTransferObject):
         return self.prefix is not None and value.startswith(self.prefix)
 
 
-class ClaimMapping(DataTransferObject):
+class ClaimMapping(ImmutableDataTransferObject):
     """Which claims say who the caller is — the defaults are RFC 9068's, an OAuth access token's."""
-
-    model_config = ConfigDict(frozen=True)
 
     subject: str = "sub"
     subject_prefix: str = "user:"

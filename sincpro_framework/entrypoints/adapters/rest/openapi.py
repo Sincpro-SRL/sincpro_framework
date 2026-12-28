@@ -24,7 +24,7 @@ from sincpro_framework.tenancy import Tenancy
 
 OPENAPI_VERSION = "3.1.0"
 
-REFUSAL = {
+REFUSAL: dict[str, Any] = {
     "type": "object",
     "properties": {
         "kind": {"type": "string"},
@@ -310,15 +310,20 @@ def _operation(route: RestRoute, method: str, components: _Components) -> dict[s
     return described
 
 
-def _changes_operation(routes: Sequence[RestRoute]) -> dict[str, Any] | None:
-    """The OpenAPI operation of the stream of changes: the topics a client names, answered as
-    Server-Sent Events — each `notice` a topic and its position. `x-sincpro-topics` lists what
-    each read's topics start with and the read that opens them; none when no read answers a
-    topic."""
+def _changes_operation(
+    routes: Sequence[RestRoute], topics_max: int | None
+) -> dict[str, Any] | None:
+    """The OpenAPI operation of the stream of changes: the topics a client names — `topics_max`
+    at most, when the project says so —, answered as Server-Sent Events — each `notice` a topic
+    and its position. `x-sincpro-topics` lists what each read's topics start with and the read
+    that opens them; none when no read answers a topic."""
     by_dto = {route.operation.dto: route for route in routes}
     noticed = changes.noticed_reads((route.bus, route.operation.dto) for route in routes)
     if not noticed:
         return None
+    topics: dict[str, Any] = {"type": "array", "items": {"type": "string"}}
+    if topics_max is not None:
+        topics["maxItems"] = topics_max
     return {
         "operationId": "changes",
         "summary": "Stream the changes of the topics the reads answer",
@@ -329,11 +334,7 @@ def _changes_operation(routes: Sequence[RestRoute]) -> dict[str, Any] | None:
                 "required": True,
                 "style": "form",
                 "explode": True,
-                "schema": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "maxItems": changes.TOPICS_MAX,
-                },
+                "schema": topics,
             }
         ],
         "responses": {
@@ -360,6 +361,7 @@ def openapi_document(
     routes: Iterable[RestRoute],
     servers: Iterable[str] = (),
     changes_path: str | None = "/changes",
+    changes_topics_max: int | None = None,
 ) -> dict[str, Any]:
     """The OpenAPI 3.1 document of `routes` — what `RestGateway.openapi()` answers.
 
@@ -386,7 +388,9 @@ def openapi_document(
             scheme = provider.security_scheme()
             if scheme is not None:
                 schemes.setdefault(provider.name, scheme)
-    streamed = _changes_operation(listed) if changes_path is not None else None
+    streamed = (
+        None if changes_path is None else _changes_operation(listed, changes_topics_max)
+    )
     if streamed is not None:
         paths[str(changes_path)] = {"get": streamed}
     document: dict[str, Any] = {

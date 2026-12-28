@@ -4,8 +4,9 @@ executes, and counts what came back.
 
     refuse(...)        what cannot be upserted, said before any statement exists
     rows(...)          each record as the row it becomes; a new one at version 1
-    overwritten(...)   the columns a conflict overwrites
     statement(...)     the INSERT, its conflict clause, and the identities it wrote back
+
+What a conflict overwrites is a rule of every store: `bulk_rules.overwritten`.
 
 Postgres and SQLite (3.35+, for `RETURNING`) speak it. MySQL's `ON DUPLICATE KEY` is left out on
 purpose: it matches any unique key rather than the one named, cannot leave a conflicting row as it
@@ -53,7 +54,7 @@ def unique_on(table: Table, columns: set[str]) -> bool:
 def refuse(
     model: type,
     table: Table,
-    extends_another: bool,
+    in_one_row: bool,
     dialect: str,
     names: Mapping[str, str],
     on: Sequence[str],
@@ -65,26 +66,28 @@ def refuse(
     Context: an upsert skips the aggregate on purpose, so everything it could get silently
     wrong is refused up front, before a statement is built.
 
-    1. An aggregate that extends another across two tables: one INSERT cannot write it.
+    1. An aggregate one row does not hold: it extends another in a table of its own, it
+       consolidates its extensions, or it is an event, whose own fields `save` writes in the
+       payload.
     2. A dialect with no `INSERT … ON CONFLICT` here (only Postgres and SQLite).
     3. A field in `on` or `overwrite` the model has no column for.
     4. An `overwrite` naming a column the framework sets (`fixed`).
     Final: `on` columns the table does not hold unique — a conflict would never fire, and
     every call would insert.
 
-        refuse(Rate, rate, False, "postgresql", names, ["currency", "day"], None, fixed)
+        refuse(Rate, rate, True, "postgresql", names, ["currency", "day"], None, fixed)
             ->  None, it can be upserted
-        refuse(Rate, rate, False, "mysql", names, ["currency", "day"], None, fixed)
+        refuse(Rate, rate, True, "mysql", names, ["currency", "day"], None, fixed)
             ->  ProgrammingError("mysql has no upsert this repository speaks; …")
         refuse(..., ["currency", "day"], ["version"], {"version", ...})
             ->  ProgrammingError("upsert cannot overwrite version: the framework sets it")
 
     The first rule broken is the one raised.
     """
-    if extends_another:
+    if not in_one_row:
         raise exceptions.ProgrammingError(
-            f"{model.__name__} extends another aggregate across two tables; one INSERT cannot "
-            "upsert it — save it instead"
+            f"one INSERT cannot upsert a {model.__name__}: its fields are in several tables, or "
+            "in the payload of an event — save it instead"
         )
     if dialect not in INSERTS:
         raise exceptions.ProgrammingError(
@@ -107,29 +110,6 @@ def refuse(
         )
 
 
-PRESERVED_BY_DEFAULT = {"archived_at", "created_by"}
-"""What a conflict does not overwrite unless named: an archived row stays archived, and who
-created a row stays who did."""
-
-
-def one_per_key(records: Iterable[Any], on: Sequence[str]) -> list[Any]:
-    """The batch with one record per key, the last one. Context: a key with a NULL in it never
-    conflicts in the database, so such records are each their own.
-
-        one_per_key([Rate("USD", 6.96), Rate("EUR", 7.5), Rate("USD", 6.97)], ["currency"])
-            ->  [Rate("USD", 6.97), Rate("EUR", 7.5)]
-        one_per_key([Rate(None, 1), Rate(None, 2)], ["currency"])
-            ->  [Rate(None, 1), Rate(None, 2)]
-
-    A key holds the place it first took; its record is the last one given.
-    """
-    latest: dict[Any, Any] = {}
-    for one in records:
-        values = tuple(getattr(one, name) for name in on)
-        latest[values if None not in values else ("unkeyed", id(one))] = one
-    return list(latest.values())
-
-
 def rows(
     records: Iterable[Any], names: Mapping[str, str], now: datetime
 ) -> list[dict[str, Any]]:
@@ -150,25 +130,6 @@ def rows(
             row["updated_at"] = getattr(one, "created_at", None) or now
         built.append(row)
     return built
-
-
-def overwritten(
-    names: Mapping[str, str],
-    on: Sequence[str],
-    overwrite: Sequence[str] | None,
-    fixed: set[str],
-    scope_fields: set[str],
-) -> list[str]:
-    """The columns a conflict overwrites: the ones named, or every one but the key, the
-    framework's own and the scope's — a narrowed repository never moves a row out of it."""
-    if overwrite is not None:
-        return [names[name] for name in overwrite if name not in scope_fields]
-    preserved = {
-        names[name]
-        for name in [*on, *fixed, *scope_fields, *PRESERVED_BY_DEFAULT]
-        if name in names
-    }
-    return [column for column in names.values() if column not in preserved]
 
 
 def statement(

@@ -399,7 +399,9 @@ registry with one sweep per registered interaction, every minute by default.
 
 The interactions are the `interactions` section of the bounded context's store:
 `store_context_in(store, interactions=KeyValueContexts(...))` puts them on a store of their own.
-An entry lasts the store's `entry_ttl` (7 days by default) after its last write. Each owner keeps
+An entry lasts the store's `entry_ttl` (7 days by default) after its last write, and the store
+holds the last version of each: an interaction written five hundred times weighs what its state
+weighs, not five hundred states. Each owner keeps
 an index of its open interactions and when each is due, so a listing and a sweep read the index,
 not every entry. With no store set, the interactions live in process memory as long as the
 process: a sound choice for one replica that may lose its open interactions on a restart; set a

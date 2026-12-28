@@ -36,7 +36,7 @@ from sincpro_framework.ddd.entity.entity_meta import (
     records_class,
     without_optional,
 )
-from sincpro_framework.ddd.entity.relations import relation_attribute
+from sincpro_framework.ddd.entity.relation_attribute import relation_attribute
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.reads.reads import key_of
 

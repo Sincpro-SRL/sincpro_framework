@@ -70,7 +70,7 @@ def route_parts(spec: str) -> tuple[HttpMethod, str]:
         raise ValueError(
             f"{spec!r} is no route: write it '<METHOD> <path>' — 'GET /orders/{{id}}'"
         )
-    return method, path.strip()  # type: ignore[return-value]
+    return method, path.strip()
 
 
 def action_route(dto: type) -> str:

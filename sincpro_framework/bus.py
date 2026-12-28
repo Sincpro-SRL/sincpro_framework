@@ -12,8 +12,9 @@ error handler of that layer may answer instead. The `FrameworkBus` adds what onl
 outermost call can do: report the error that leaves the whole call, once.
 """
 
-from logging import Logger
-from typing import Any, Callable, Dict, Optional, Type
+from typing import Any, Callable
+
+from sincpro_log.logger import LoggerProxy
 
 from sincpro_framework import exceptions
 from sincpro_framework.bus_pipeline.incomes.incomes import Incomes
@@ -59,13 +60,13 @@ class FeatureBus(Bus):
 
     def __init__(
         self,
-        logger_bus: Logger = logger,  # type: ignore[assignment]
-        observability: Optional[Observability] = None,
-        incomes: Optional[Incomes] = None,
-        outcomes: Optional[Outcomes] = None,
+        logger_bus: LoggerProxy = logger,
+        observability: Observability | None = None,
+        incomes: Incomes | None = None,
+        outcomes: Outcomes | None = None,
         context_owner: object = None,
-        context_providers: Optional[list[ContextProvider]] = None,
-        new_execution_id: Optional[Callable[[], str]] = None,
+        context_providers: list[ContextProvider] | None = None,
+        new_execution_id: Callable[[], str] | None = None,
         log_after_execution: bool = True,
     ):
         """Every collaborator optional, so a test builds one bare; the container hands in the
@@ -84,11 +85,11 @@ class FeatureBus(Bus):
         Final: the context owner, the providers (none by default) and whether to log each
         execution stored as given.
         """
-        self.feature_registry: Dict[type, Feature] = dict()
-        self.interceptors: Dict[type, tuple[InterceptorCall, ...]] = dict()
-        self.replacements: Dict[type, tuple[str, ...]] = dict()
-        self.handle_error: Optional[Callable] = None
-        self.logger: Logger = logger_bus or logger  # type: ignore[assignment]
+        self.feature_registry: dict[type, Feature] = dict()
+        self.interceptors: dict[type, tuple[InterceptorCall, ...]] = dict()
+        self.replacements: dict[type, tuple[str, ...]] = dict()
+        self.handle_error: Callable[..., Any] | None = None
+        self.logger: LoggerProxy = logger_bus or logger
         self.observability = observability or Observability()
         self.incomes = (
             incomes if incomes is not None else Incomes(self.observability.bus_name)
@@ -103,7 +104,7 @@ class FeatureBus(Bus):
         )
         self.log_after_execution = log_after_execution
 
-    def register_feature(self, dto: Type[DataTransferObject], feature: Feature) -> bool:
+    def register_feature(self, dto: type[DataTransferObject], feature: Feature) -> bool:
         """Register the feature that answers `dto` — one per DTO type; a second is
         `DTOAlreadyRegistered`. Called by the container, not by a bounded context.
 
@@ -122,7 +123,7 @@ class FeatureBus(Bus):
         return True
 
     def execute(  # type: ignore[override]
-        self, dto: TypeDTO, return_type: Type[TypeDTOResponse] | None = None
+        self, dto: TypeDTO, return_type: type[TypeDTOResponse] | None = None
     ) -> TypeDTOResponse | None:
         """Run the feature registered for the DTO's type, observed and guarded as every one.
 
@@ -201,7 +202,7 @@ class FeatureBus(Bus):
             return response
 
     def __call__(
-        self, dto: TypeDTO, return_type: Type[TypeDTOResponse] | None = None
+        self, dto: TypeDTO, return_type: type[TypeDTOResponse] | None = None
     ) -> TypeDTOResponse | None:
         """`execute`, as a call.
 
@@ -217,13 +218,13 @@ class ApplicationServiceBus(Bus):
 
     def __init__(
         self,
-        logger_bus: Logger = logger,  # type: ignore[assignment]
-        observability: Optional[Observability] = None,
-        incomes: Optional[Incomes] = None,
-        outcomes: Optional[Outcomes] = None,
+        logger_bus: LoggerProxy = logger,
+        observability: Observability | None = None,
+        incomes: Incomes | None = None,
+        outcomes: Outcomes | None = None,
         context_owner: object = None,
-        context_providers: Optional[list[ContextProvider]] = None,
-        new_execution_id: Optional[Callable[[], str]] = None,
+        context_providers: list[ContextProvider] | None = None,
+        new_execution_id: Callable[[], str] | None = None,
         log_after_execution: bool = True,
     ):
         """As `FeatureBus.__init__` — the same shared collaborators, so a feature and the
@@ -240,10 +241,10 @@ class ApplicationServiceBus(Bus):
         Final: the context owner, the providers (none by default) and whether to log each
         execution stored as given.
         """
-        self.app_service_registry: Dict[type, ApplicationService] = dict()
-        self.interceptors: Dict[type, tuple[InterceptorCall, ...]] = dict()
-        self.replacements: Dict[type, tuple[str, ...]] = dict()
-        self.handle_error: Optional[Callable] = None
+        self.app_service_registry: dict[type, ApplicationService] = dict()
+        self.interceptors: dict[type, tuple[InterceptorCall, ...]] = dict()
+        self.replacements: dict[type, tuple[str, ...]] = dict()
+        self.handle_error: Callable[..., Any] | None = None
         self.logger = logger_bus or logger
         self.observability = observability or Observability()
         self.incomes = (
@@ -260,7 +261,7 @@ class ApplicationServiceBus(Bus):
         self.log_after_execution = log_after_execution
 
     def register_app_service(
-        self, dto: Type[DataTransferObject], app_service: ApplicationService
+        self, dto: type[DataTransferObject], app_service: ApplicationService
     ) -> bool:
         """Register the application service that answers `dto` — one per DTO type; a second
         is `DTOAlreadyRegistered`. Called by the container when `@bus.app_service(...)` is
@@ -281,7 +282,7 @@ class ApplicationServiceBus(Bus):
         return True
 
     def execute(  # type: ignore[override]
-        self, dto: TypeDTO, return_type: Type[TypeDTOResponse] | None = None
+        self, dto: TypeDTO, return_type: type[TypeDTOResponse] | None = None
     ) -> TypeDTOResponse | None:
         """Run the application service registered for the DTO's type — the same way
         `FeatureBus.execute` runs a feature, at `ContextLevel.APPLICATION`, with the application
@@ -376,9 +377,9 @@ class FrameworkBus(Bus):
         self,
         feature_bus: FeatureBus,
         app_service_bus: ApplicationServiceBus,
-        logger_bus: Logger = logger,  # type: ignore[assignment]
-        observability: Optional[Observability] = None,
-        outcomes: Optional[Outcomes] = None,
+        logger_bus: LoggerProxy = logger,
+        observability: Observability | None = None,
+        outcomes: Outcomes | None = None,
         log_after_execution: bool = True,
     ):
         """The two layer buses, already filled — a DTO registered in both is refused here,
@@ -396,7 +397,7 @@ class FrameworkBus(Bus):
         """
         self.feature_bus = feature_bus
         self.app_service_bus = app_service_bus
-        self.handle_error: Optional[Callable] = None
+        self.handle_error: Callable[..., Any] | None = None
         self.logger = logger_bus or logger
         self.observability = observability or Observability()
         self.outcomes = outcomes if outcomes is not None else feature_bus.outcomes
@@ -449,7 +450,7 @@ class FrameworkBus(Bus):
         )
 
     def execute(  # type: ignore[override]
-        self, dto: TypeDTO, return_type: Type[TypeDTOResponse] | None = None
+        self, dto: TypeDTO, return_type: type[TypeDTOResponse] | None = None
     ) -> TypeDTOResponse | None:
         """Run a DTO through the layer bus that has it — what `UseFramework.__call__` ends in.
 

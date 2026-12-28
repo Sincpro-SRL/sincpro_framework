@@ -27,9 +27,9 @@ from tests.conversations.shop import (
     QueryChatTimeline,
     QueryMyChats,
     QueryMyInbox,
-    _call,
-    _delivered,
     a_shop,
+    call_as,
+    delivered,
     with_chats,
 )
 
@@ -45,8 +45,8 @@ def _chats(repository: Any) -> Any:
 def test_two_people_have_one_direct_chat_whoever_opens_it(repository):
     bus = _chats(repository)
 
-    first = _call(bus, ANA, CommandOpenDirectChat(person="luis"))
-    again = _call(bus, LUIS, CommandOpenDirectChat(person="ana"))
+    first = call_as(bus, ANA, CommandOpenDirectChat(person="luis"))
+    again = call_as(bus, LUIS, CommandOpenDirectChat(person="ana"))
 
     assert first.chat.id == again.chat.id
     assert (first.chat.kind, first.chat.direct_key) == (ChatKind.DIRECT, "ana|luis")
@@ -56,39 +56,39 @@ def test_two_people_have_one_direct_chat_whoever_opens_it(repository):
 
 def test_a_group_is_its_members_and_for_anyone_else_it_does_not_exist(repository):
     bus = _chats(repository)
-    group = _call(bus, ANA, CommandOpenChat(name="Cobranzas", members=["luis"])).chat
+    group = call_as(bus, ANA, CommandOpenChat(name="Collections", members=["luis"])).chat
 
-    _call(bus, LUIS, CommandPostChatMessage(id=group.id, body="Pagó el 50%"))
-    seen = _call(bus, ANA, QueryChatTimeline(id=group.id))
+    call_as(bus, LUIS, CommandPostChatMessage(id=group.id, body="Pagó el 50%"))
+    seen = call_as(bus, ANA, QueryChatTimeline(id=group.id))
 
     assert [one.message.body for one in seen.entries] == ["Pagó el 50%"]
     with pytest.raises(MessageNotFound):
-        _call(bus, EVA, QueryChatTimeline(id=group.id))
+        call_as(bus, EVA, QueryChatTimeline(id=group.id))
     with pytest.raises(MessageNotFound):
-        _call(bus, EVA, CommandPostChatMessage(id=group.id, body="hola"))
+        call_as(bus, EVA, CommandPostChatMessage(id=group.id, body="hola"))
     with pytest.raises(MessageNotFound):  # nobody joins a group: for her it does not exist
-        _call(bus, EVA, CommandChangeChatMembers(id=group.id, add=["eva"]))
+        call_as(bus, EVA, CommandChangeChatMembers(id=group.id, add=["eva"]))
     with pytest.raises(MessageNotFound):  # nor learns who is in it by asking for nothing
-        _call(bus, EVA, CommandEditChat(id=group.id))
+        call_as(bus, EVA, CommandEditChat(id=group.id))
 
-    _call(bus, LUIS, CommandChangeChatMembers(id=group.id, add=["eva"]))
-    assert _call(bus, EVA, QueryChatTimeline(id=group.id)).entries
+    call_as(bus, LUIS, CommandChangeChatMembers(id=group.id, add=["eva"]))
+    assert call_as(bus, EVA, QueryChatTimeline(id=group.id)).entries
 
 
 def test_anyone_reads_and_joins_a_channel_and_its_members_write(repository):
     bus = _chats(repository)
-    channel = _call(bus, ANA, CommandOpenChat(kind=ChatKind.CHANNEL, name="general")).chat
-    _call(bus, ANA, CommandPostChatMessage(id=channel.id, body="Bienvenidos"))
+    channel = call_as(bus, ANA, CommandOpenChat(kind=ChatKind.CHANNEL, name="general")).chat
+    call_as(bus, ANA, CommandPostChatMessage(id=channel.id, body="Bienvenidos"))
 
-    assert len(_call(bus, EVA, QueryChatTimeline(id=channel.id)).entries) == 1
+    assert len(call_as(bus, EVA, QueryChatTimeline(id=channel.id)).entries) == 1
     with pytest.raises(MessageRefused):
-        _call(bus, EVA, CommandPostChatMessage(id=channel.id, body="hola"))
+        call_as(bus, EVA, CommandPostChatMessage(id=channel.id, body="hola"))
 
-    joined = _call(bus, EVA, CommandChangeChatMembers(id=channel.id, add=["eva"]))
-    _call(bus, EVA, CommandPostChatMessage(id=channel.id, body="hola"))
+    joined = call_as(bus, EVA, CommandChangeChatMembers(id=channel.id, add=["eva"]))
+    call_as(bus, EVA, CommandPostChatMessage(id=channel.id, body="hola"))
 
     assert sorted(joined.members) == ["ana", "eva"]
-    assert len(_call(bus, ANA, QueryChatTimeline(id=channel.id)).entries) == 2
+    assert len(call_as(bus, ANA, QueryChatTimeline(id=channel.id)).entries) == 2
 
 
 def test_each_member_is_told_by_the_level_of_the_kind_and_naming_an_outsider_lets_nobody_in(
@@ -97,60 +97,60 @@ def test_each_member_is_told_by_the_level_of_the_kind_and_naming_an_outsider_let
     """In a group every post tells every member; in a channel only what names them. Naming eva,
     who is no member of the group, makes her no follower and tells her nothing."""
     bus = _chats(repository)
-    group = _call(bus, ANA, CommandOpenChat(name="Cobranzas", members=["luis"])).chat
-    channel = _call(
+    group = call_as(bus, ANA, CommandOpenChat(name="Collections", members=["luis"])).chat
+    channel = call_as(
         bus, ANA, CommandOpenChat(kind=ChatKind.CHANNEL, name="general", members=["luis"])
     ).chat
-    _call(
+    call_as(
         bus,
         ANA,
         CommandPostChatMessage(
             id=group.id, body="@eva mira", mentions=[EntityRef("auth", "User", "eva")]
         ),
     )
-    _call(bus, ANA, CommandPostChatMessage(id=channel.id, body="para todos"))
-    _call(
+    call_as(bus, ANA, CommandPostChatMessage(id=channel.id, body="para todos"))
+    call_as(
         bus,
         ANA,
         CommandPostChatMessage(
             id=channel.id, body="@luis revisa", mentions=[EntityRef("auth", "User", "luis")]
         ),
     )
-    _delivered(bus, repository)
+    delivered(bus, repository)
 
-    told = [one.excerpt for one in _call(bus, LUIS, QueryMyInbox()).notifications]
+    told = [one.excerpt for one in call_as(bus, LUIS, QueryMyInbox()).notifications]
     assert sorted(told) == ["@eva mira", "@luis revisa"]
-    assert _call(bus, EVA, QueryMyInbox()).notifications == []
+    assert call_as(bus, EVA, QueryMyInbox()).notifications == []
 
-    _call(bus, LUIS, CommandFollowChat(id=channel.id, level=NotificationLevel.ALL))
-    _call(bus, ANA, CommandPostChatMessage(id=channel.id, body="ahora sí"))
-    _delivered(bus, repository)
+    call_as(bus, LUIS, CommandFollowChat(id=channel.id, level=NotificationLevel.ALL))
+    call_as(bus, ANA, CommandPostChatMessage(id=channel.id, body="ahora sí"))
+    delivered(bus, repository)
     assert "ahora sí" in [
-        one.excerpt for one in _call(bus, LUIS, QueryMyInbox()).notifications
+        one.excerpt for one in call_as(bus, LUIS, QueryMyInbox()).notifications
     ]
 
 
 def test_the_list_is_ordered_by_activity_with_what_is_unread_and_the_badge(repository):
     bus = _chats(repository)
-    quiet = _call(bus, ANA, CommandOpenChat(name="Silencio", members=["luis"])).chat
-    direct = _call(bus, ANA, CommandOpenDirectChat(person="luis")).chat
-    busy = _call(bus, ANA, CommandOpenChat(name="Cobranzas", members=["luis"])).chat
-    _call(bus, LUIS, CommandPostChatMessage(id=direct.id, body="¿Pagaste?"))
-    last = _call(bus, LUIS, CommandPostChatMessage(id=direct.id, body="¿Hola?")).message
-    _call(bus, LUIS, CommandPostChatMessage(id=busy.id, body="listo"))
-    _delivered(bus, repository)
+    quiet = call_as(bus, ANA, CommandOpenChat(name="Silencio", members=["luis"])).chat
+    direct = call_as(bus, ANA, CommandOpenDirectChat(person="luis")).chat
+    busy = call_as(bus, ANA, CommandOpenChat(name="Collections", members=["luis"])).chat
+    call_as(bus, LUIS, CommandPostChatMessage(id=direct.id, body="¿Pagaste?"))
+    last = call_as(bus, LUIS, CommandPostChatMessage(id=direct.id, body="¿Hola?")).message
+    call_as(bus, LUIS, CommandPostChatMessage(id=busy.id, body="listo"))
+    delivered(bus, repository)
 
-    mine = _call(bus, ANA, QueryMyChats()).chats
-    directs = _call(bus, ANA, QueryMyChats(kind=ChatKind.DIRECT)).chats
+    mine = call_as(bus, ANA, QueryMyChats()).chats
+    directs = call_as(bus, ANA, QueryMyChats(kind=ChatKind.DIRECT)).chats
 
     assert [one.chat.id for one in mine] == [busy.id, direct.id, quiet.id]
     assert [(one.unread, one.notified) for one in mine] == [(True, 1), (True, 2), (False, 0)]
     assert [one.chat.id for one in directs] == [direct.id]
 
-    _call(bus, ANA, CommandReadChat(id=direct.id, last_read=last.id))
+    call_as(bus, ANA, CommandReadChat(id=direct.id, last_read=last.id))
     after = {
         one.chat.id: (one.unread, one.notified)
-        for one in _call(bus, ANA, QueryMyChats()).chats
+        for one in call_as(bus, ANA, QueryMyChats()).chats
     }
     assert after[direct.id] == (False, 0)
 
@@ -158,13 +158,13 @@ def test_the_list_is_ordered_by_activity_with_what_is_unread_and_the_badge(repos
 def test_the_list_pages_by_its_cursor(repository):
     bus = _chats(repository)
     opened = [
-        _call(bus, ANA, CommandOpenChat(name=f"g{n}", members=["luis"])).chat.id
+        call_as(bus, ANA, CommandOpenChat(name=f"g{n}", members=["luis"])).chat.id
         for n in range(5)
     ]
 
-    first = _call(bus, ANA, QueryMyChats(limit=2))
-    second = _call(bus, ANA, QueryMyChats(limit=2, cursor=first.cursor))
-    third = _call(bus, ANA, QueryMyChats(limit=2, cursor=second.cursor))
+    first = call_as(bus, ANA, QueryMyChats(limit=2))
+    second = call_as(bus, ANA, QueryMyChats(limit=2, cursor=first.cursor))
+    third = call_as(bus, ANA, QueryMyChats(limit=2, cursor=second.cursor))
 
     seen = [one.chat.id for page in (first, second, third) for one in page.chats]
     assert seen == list(reversed(opened)) and third.cursor is None
@@ -172,25 +172,27 @@ def test_the_list_pages_by_its_cursor(repository):
 
 def test_who_leaves_stops_reading_and_an_archived_chat_is_read_never_written(repository):
     bus = _chats(repository)
-    group = _call(bus, ANA, CommandOpenChat(name="Cobranzas", members=["luis", "eva"])).chat
+    group = call_as(
+        bus, ANA, CommandOpenChat(name="Collections", members=["luis", "eva"])
+    ).chat
 
     with pytest.raises(MessageRefused):
-        _call(bus, LUIS, CommandChangeChatMembers(id=group.id, remove=["eva"]))
-    _call(bus, EVA, CommandChangeChatMembers(id=group.id, remove=["eva"]))
+        call_as(bus, LUIS, CommandChangeChatMembers(id=group.id, remove=["eva"]))
+    call_as(bus, EVA, CommandChangeChatMembers(id=group.id, remove=["eva"]))
     with pytest.raises(MessageNotFound):
-        _call(bus, EVA, QueryChatTimeline(id=group.id))
+        call_as(bus, EVA, QueryChatTimeline(id=group.id))
 
-    renamed = _call(bus, LUIS, CommandEditChat(id=group.id, topic="Cuotas de diciembre"))
+    renamed = call_as(bus, LUIS, CommandEditChat(id=group.id, topic="Cuotas de diciembre"))
     assert renamed.chat.topic == "Cuotas de diciembre"
     with pytest.raises(MessageRefused):
-        _call(bus, LUIS, CommandEditChat(id=group.id, archived=True))
+        call_as(bus, LUIS, CommandEditChat(id=group.id, archived=True))
 
-    archived = _call(bus, ANA, CommandEditChat(id=group.id, archived=True))
+    archived = call_as(bus, ANA, CommandEditChat(id=group.id, archived=True))
     assert archived.chat.is_archived and ChatAction.EDIT not in archived.viewer_can
     with pytest.raises(MessageRefused):
-        _call(bus, LUIS, CommandPostChatMessage(id=group.id, body="¿sigue?"))
-    assert _call(bus, LUIS, QueryChatTimeline(id=group.id)).entries == []
-    assert _call(bus, LUIS, QueryMyChats()).chats == []
+        call_as(bus, LUIS, CommandPostChatMessage(id=group.id, body="¿sigue?"))
+    assert call_as(bus, LUIS, QueryChatTimeline(id=group.id)).entries == []
+    assert call_as(bus, LUIS, QueryMyChats()).chats == []
 
 
 def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
@@ -273,30 +275,30 @@ def test_a_member_never_signs_as_another_through_a_received_message(repository):
     from tests.conversations.shop import CommandReceiveChatMessage
 
     bus = _chats(repository)
-    group = _call(bus, ANA, CommandOpenChat(name="Aprobaciones", members=["luis"])).chat
+    group = call_as(bus, ANA, CommandOpenChat(name="Aprobaciones", members=["luis"])).chat
 
     with pytest.raises(MessageRefused):
-        _call(
+        call_as(
             bus,
             ANA,
             CommandReceiveChatMessage(
                 id=group.id, channel="app", external_id="x1", author="luis", body="Apruebo"
             ),
         )
-    assert _call(bus, LUIS, QueryChatTimeline(id=group.id)).entries == []
+    assert call_as(bus, LUIS, QueryChatTimeline(id=group.id)).entries == []
 
 
 def test_an_archived_chat_is_brought_back_by_who_opened_it(repository):
     bus = _chats(repository)
-    group = _call(bus, ANA, CommandOpenChat(name="Cobranzas", members=["luis"])).chat
-    _call(bus, ANA, CommandEditChat(id=group.id, archived=True))
+    group = call_as(bus, ANA, CommandOpenChat(name="Collections", members=["luis"])).chat
+    call_as(bus, ANA, CommandEditChat(id=group.id, archived=True))
 
     with pytest.raises(MessageRefused):
-        _call(bus, LUIS, CommandEditChat(id=group.id, archived=False))
-    back = _call(bus, ANA, CommandEditChat(id=group.id, archived=False))
+        call_as(bus, LUIS, CommandEditChat(id=group.id, archived=False))
+    back = call_as(bus, ANA, CommandEditChat(id=group.id, archived=False))
 
     assert not back.chat.is_archived
-    assert [one.chat.id for one in _call(bus, LUIS, QueryMyChats()).chats] == [group.id]
+    assert [one.chat.id for one in call_as(bus, LUIS, QueryMyChats()).chats] == [group.id]
 
 
 def test_a_separator_in_a_person_s_id_never_makes_another_pair_s_key():
@@ -336,34 +338,34 @@ def test_a_read_of_chats_answers_only_what_the_caller_sees(repository):
     class ChatReads(ChatDirectory[Chat]):
         pass
 
-    group = _call(bus, ANA, CommandOpenChat(name="Secreto", members=["luis"])).chat
-    channel = _call(bus, ANA, CommandOpenChat(kind=ChatKind.CHANNEL, name="general")).chat
+    group = call_as(bus, ANA, CommandOpenChat(name="Secreto", members=["luis"])).chat
+    channel = call_as(bus, ANA, CommandOpenChat(kind=ChatKind.CHANNEL, name="general")).chat
 
-    seen_by_eva = _call(bus, EVA, QuerySearchChats(criteria=Criteria()))
-    seen_by_luis = _call(bus, LUIS, QuerySearchChats(criteria=Criteria()))
+    seen_by_eva = call_as(bus, EVA, QuerySearchChats(criteria=Criteria()))
+    seen_by_luis = call_as(bus, LUIS, QuerySearchChats(criteria=Criteria()))
 
     assert [one.id for one in seen_by_eva.chats] == [channel.id]
     assert sorted(one.id for one in seen_by_luis.chats) == sorted([group.id, channel.id])
-    assert _call(bus, LUIS, QueryGetChat(id=group.id)).chat.id == group.id
+    assert call_as(bus, LUIS, QueryGetChat(id=group.id)).chat.id == group.id
     with pytest.raises(AggregateNotFound):
-        _call(bus, EVA, QueryGetChat(id=group.id))
+        call_as(bus, EVA, QueryGetChat(id=group.id))
 
 
 def test_a_chat_everybody_left_still_never_lets_a_named_outsider_in(repository):
     bus = _chats(repository)
-    group = _call(bus, ANA, CommandOpenChat(name="Secreto", members=["luis"])).chat
-    _call(
+    group = call_as(bus, ANA, CommandOpenChat(name="Secreto", members=["luis"])).chat
+    call_as(
         bus,
         ANA,
         CommandPostChatMessage(
             id=group.id, body="@eva mira esto", mentions=[EntityRef("auth", "User", "eva")]
         ),
     )
-    _call(bus, ANA, CommandChangeChatMembers(id=group.id, remove=["ana"]))
-    _call(bus, LUIS, CommandChangeChatMembers(id=group.id, remove=["luis"]))
+    call_as(bus, ANA, CommandChangeChatMembers(id=group.id, remove=["ana"]))
+    call_as(bus, LUIS, CommandChangeChatMembers(id=group.id, remove=["luis"]))
 
-    _delivered(bus, repository)
+    delivered(bus, repository)
 
-    assert _call(bus, EVA, QueryMyInbox()).notifications == []
+    assert call_as(bus, EVA, QueryMyInbox()).notifications == []
     with pytest.raises(MessageNotFound):
-        _call(bus, EVA, QueryChatTimeline(id=group.id))
+        call_as(bus, EVA, QueryChatTimeline(id=group.id))

@@ -42,13 +42,13 @@ def core(contract: str | None = "2.3"):
 
 
 def test_a_module_that_reads_a_field_the_core_has_is_mapped():
-    md, reg, Move, _ = core()
+    _, reg, Move, _ = core()
 
     map_aggregates(reg, {}, uses={Move: ("number", "total")})
 
 
 def test_a_module_that_reads_a_field_the_core_renamed_is_refused_naming_it():
-    md, reg, Move, _ = core()
+    _, reg, Move, _ = core()
 
     with pytest.raises(
         exceptions.ProgrammingError, match=r"Move\.amount, which Move does not have"
@@ -101,7 +101,7 @@ def test_a_core_that_publishes_no_contract_cannot_be_required_one():
 
 
 def test_a_relation_an_extension_installs_says_its_own_cardinality(engine_url):
-    md, reg, Move, move_t = core()
+    md, reg, Move, _ = core()
 
     @dataclass
     class MoveFiscal(Entity):
@@ -137,7 +137,7 @@ def test_a_relation_an_extension_installs_says_its_own_cardinality(engine_url):
 
 
 def test_a_module_changes_how_a_field_of_the_core_is_shown_and_nothing_else():
-    md, reg, Move, _ = core()
+    _, reg, Move, _ = core()
 
     map_aggregates(
         reg,
@@ -155,7 +155,7 @@ def test_a_module_changes_how_a_field_of_the_core_is_shown_and_nothing_else():
 
 
 def test_what_a_field_is_cannot_be_overlaid_by_a_module():
-    md, reg, Move, _ = core()
+    _, reg, Move, _ = core()
 
     with pytest.raises(exceptions.ClientError, match="not type: that is the core's"):
         map_aggregates(reg, {}, overlay={Move: {"total": {"type": "text"}}})

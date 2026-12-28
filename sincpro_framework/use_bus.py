@@ -26,13 +26,10 @@ from typing import (
     TYPE_CHECKING,
     Any,
     Callable,
-    Dict,
     Final,
     Generic,
     Iterable,
     Mapping,
-    Optional,
-    Type,
     cast,
 )
 
@@ -116,7 +113,7 @@ class UseFramework(
         log_after_execution: bool = True,
         log_app_services: bool = True,
         log_features: bool = True,
-        package: Optional[str] = None,
+        package: str | None = None,
         hide_in_logs: Iterable[str] = (),
         metric_labels: Iterable[Any] = (),
         async_threads: int | None = None,
@@ -177,7 +174,6 @@ class UseFramework(
         """Every registration, in order, as a call that repeats it on another bus — `fresh`."""
 
         # Logger
-        self._is_logger_configured: bool = False
         self._logger: LoggerProxy | None = None
         self.log_after_execution: bool = log_after_execution
         self.log_app_services: bool = log_app_services
@@ -203,7 +199,7 @@ class UseFramework(
         )
 
         # Registry for dynamic dep injection
-        self.dynamic_dep_registry: Dict[str, Any] = dict()
+        self.dynamic_dep_registry: dict[str, Any] = dict()
         self._deps_locator = DependencyLocator(self.dynamic_dep_registry)
 
         self._init_error_handlers()
@@ -240,10 +236,9 @@ class UseFramework(
     @property
     def logger(self) -> LoggerProxy:
         """The bounded context's logger — created on first use, named after the bus."""
-        if not self._is_logger_configured:
+        if self._logger is None:
             self._logger = create_logger(self.name)
-            self._is_logger_configured = True
-        return self._logger  # type: ignore[return-value]
+        return self._logger
 
     def _registered(self, replay: Callable[["UseFramework[TDeps]"], Any], what: str) -> None:
         """Store `replay` to repeat this registration on a generation `fresh()` makes; and when the
@@ -400,7 +395,7 @@ class UseFramework(
         self.observability = observability
         self._sp_container.observability.override(observability)
 
-    def _context_for_logs(self) -> Dict[str, Any]:
+    def _context_for_logs(self) -> dict[str, Any]:
         """The execution's context, as fields on every log line this bus writes — its identity
         included, the execution's own over what the context was handed."""
         running = context_executions.current()
@@ -495,7 +490,7 @@ class UseFramework(
             self.logger.warning(f"error handler: {note}")
         self._create_buses_with_their_settings()
 
-        bus: FrameworkBus = self._sp_container.framework_bus()  # type: ignore[assignment]
+        bus: FrameworkBus = self._sp_container.framework_bus()
         self._assemble_handlers(bus)
         self._bind_context_to_handlers(bus)
 
@@ -529,7 +524,7 @@ class UseFramework(
                 return
             self._build_root_bus()
 
-    def add_dependency(self, name, dep: Any, replaces: Any = REPLACES_NOTHING):
+    def add_dependency(self, name: str, dep: Any, replaces: Any = REPLACES_NOTHING) -> None:
         """Register `dep` under `name`: every Feature and ApplicationService reads it as
         `self.<name>`, and the bounded context's root as `bus.deps.<name>`.
 
@@ -666,7 +661,7 @@ class UseFramework(
         return self.is_reference or (self.was_initialized and self.bus is not None)
 
     def __call__(
-        self, dto: TypeDTO, return_type: Type[TypeDTOResponse] | None = None
+        self, dto: TypeDTO, return_type: type[TypeDTOResponse] | None = None
     ) -> TypeDTOResponse | None:
         """Execute `dto` and answer what its use case answered — here, or on the service
         hosting this context when this bus is a reference to it (`is_reference`).

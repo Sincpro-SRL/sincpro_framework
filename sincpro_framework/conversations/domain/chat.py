@@ -4,7 +4,7 @@ record's conversation does — post, edit, react, pin, redact, revisions, thread
 timeline, the live topic — works on it unchanged; what it adds is who takes part.
 
     Chat(kind=ChatKind.DIRECT, direct_key="ana|luis")      the one chat of two people
-    Chat(kind=ChatKind.GROUP, name="Cobranzas")             invite-only
+    Chat(kind=ChatKind.GROUP, name="Collections")             invite-only
     Chat(kind=ChatKind.CHANNEL, name="general")             anyone joins, members write
 
 Its members are its followers (`SubscriptionReason.MEMBER`), each told by their own

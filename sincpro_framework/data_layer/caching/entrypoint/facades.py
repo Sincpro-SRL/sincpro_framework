@@ -90,7 +90,7 @@ from sincpro_framework.sincpro_logger import logger
 GLOBAL = "global"
 """The name the global facades store their keys under."""
 
-DEFAULT_CACHE = CachePolicy[Any](
+DEFAULT_CACHE: "CachePolicy[Any]" = CachePolicy(
     freshness=TimeToLive(ttl=timedelta(seconds=60), stale_for=timedelta(seconds=10)),
     wait_for_others=timedelta(seconds=1),
 )
@@ -231,7 +231,7 @@ class ConfiguredCache:
     def __init__(
         self,
         facade: "CacheFacade",
-        policy: CachePolicy[Any],
+        policy: "CachePolicy[Any]",
         vary_by: tuple[str, ...],
         owned_by: tuple[str, ...] | None = None,
         current_of: Callable[..., str] | None = None,
@@ -273,7 +273,7 @@ class ConfiguredCache:
         owner = self._owner()
         return (owner, key) if not self.namespace else ((owner, self.namespace), key)
 
-    def _policy(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> CachePolicy[Any]:
+    def _policy(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> "CachePolicy[Any]":
         """The policy of one call — its version asked with the call's arguments when
         `versioned` was handed a `current` that takes them."""
         current_of = self.current_of
@@ -500,7 +500,7 @@ class CacheFacade:
 
     def __call__(
         self,
-        function: Callable[..., Any] | CachePolicy[Any] | None = None,
+        function: "Callable[..., Any] | CachePolicy[Any] | None" = None,
         fail_safe: timedelta | FailurePolicy | None = None,
         vary_by: str | Sequence[str] = (),
         owned_by: Sequence[str] | None = None,
@@ -527,7 +527,7 @@ class CacheFacade:
 
     def _configured(
         self,
-        policy: CachePolicy[Any],
+        policy: "CachePolicy[Any]",
         fail_safe: timedelta | FailurePolicy | None,
         vary_by: str | Sequence[str],
         owned_by: Sequence[str] | None,
@@ -569,8 +569,9 @@ class CacheFacade:
         `namespace` separates its keys from another configured cache's that uses the same ones.
         """
         freshness = TimeToLive(ttl=ttl, stale_for=stale_for, jitter=jitter)
-        policy = CachePolicy[Any](freshness=freshness)
-        return self._configured(policy, fail_safe, vary_by, owned_by, near, namespace)
+        return self._configured(
+            CachePolicy(freshness=freshness), fail_safe, vary_by, owned_by, near, namespace
+        )
 
     def sliding(
         self,
@@ -585,8 +586,9 @@ class CacheFacade:
         """Served while it is still asked for: `idle_for` after the last time, and never
         past `at_most` after it was computed."""
         freshness = Sliding(idle_for=idle_for, at_most=at_most)
-        policy = CachePolicy[Any](freshness=freshness)
-        return self._configured(policy, fail_safe, vary_by, owned_by, near, namespace)
+        return self._configured(
+            CachePolicy(freshness=freshness), fail_safe, vary_by, owned_by, near, namespace
+        )
 
     def versioned(
         self,
@@ -610,7 +612,7 @@ class CacheFacade:
 
         A `current` that takes parameters is asked with the same arguments as the cached
         function — the key, by hand; one that takes none, with none."""
-        policy = CachePolicy[Any](
+        policy: "CachePolicy[Any]" = CachePolicy(
             freshness=TimeToLive(ttl=ttl),
             validation=ExternalVersion(
                 current, version_of=version_of, trusted_for=trusted_for
@@ -643,7 +645,7 @@ class IdempotencyFacade:
         self.bus = bus
         self.declared_for: list[tuple[type, Callable[[type], type]]] = []
         """Each type of Command `declare_for` named, with the declaration its handlers take."""
-        self.idempotency = Idempotency(
+        self.idempotency: Idempotency = Idempotency(
             namespace=name,
             records_of=lambda: _records_on(key_value_store_of(self.store_of())),
         )
@@ -792,8 +794,10 @@ class IdempotencyFacade:
         return declared
 
 
-cache = CacheFacade(GLOBAL, partial(process_store, StoreSection.CACHE))
+cache: CacheFacade = CacheFacade(GLOBAL, partial(process_store, StoreSection.CACHE))
 """The service's cache: the process's store for the cache, else memory."""
 
-idempotency = IdempotencyFacade(GLOBAL, partial(process_store, StoreSection.IDEMPOTENCY))
+idempotency: IdempotencyFacade = IdempotencyFacade(
+    GLOBAL, partial(process_store, StoreSection.IDEMPOTENCY)
+)
 """The service's idempotency: the process's store for idempotency, else memory."""

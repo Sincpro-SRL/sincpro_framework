@@ -634,7 +634,10 @@ GLOSSARY = [
         "import): little or no code of its own.",
     ),
     ("event_handler", "a use case that runs when an event is emitted."),
-    ("Active Record", "the entity reads and saves itself (`Pago.get(…)`, `pago.save()`)."),
+    (
+        "Active Record",
+        "the entity reads and saves itself (`Payment.get(…)`, `payment.save()`).",
+    ),
     (
         "Emits",
         "the domain events the entity or use case may record — every branch counted (an "
@@ -645,8 +648,8 @@ GLOSSARY = [
     (
         "Reads / writes",
         "the entities a use case reads or saves — through a repository, Active Record, a "
-        "relation (`pago.cuotas`), or the framework itself for a get, a list, an edit or a "
-        "conversation.",
+        "relation (`payment.installments`), or the framework itself for a get, a list, an "
+        "edit or a conversation.",
     ),
     (
         "Published",
@@ -700,7 +703,7 @@ def _permission(access: str | None, kind: str | None = None) -> str:
 
 
 def _row_access(rule: Mapping[str, Any]) -> str:
-    """`«los suyos» granted by cauor.colegiado — `pagos/infrastructure/access.py:12``."""
+    """`«their own» granted by billing.customer — `billing/infrastructure/access.py:12``."""
     said = f"«{rule['rule']}»" if rule.get("rule") else "a rule"
     said += (
         f" granted by {rule['granted_by']}" if rule.get("granted_by") else ", every caller"
@@ -722,8 +725,8 @@ def _field_line(one: Mapping[str, Any]) -> str:
 
 
 def _facts(one: Mapping[str, Any]) -> str:
-    """` · reads Cuota · writes Pago · calls … · emits … · as system`: what a use case or an
-    operation does, the empty facts left out."""
+    """` · reads Installment · writes Payment · calls … · emits … · as system`: what a use case
+    or an operation does, the empty facts left out."""
     said = ""
     for label, key in (("reads", "reads"), ("writes", "writes"), ("calls", "calls")):
         if one.get(key):
@@ -744,9 +747,10 @@ def _glossary() -> list[str]:
     ]
 
 
-def _markdown_context(view: Mapping[str, Any]) -> str:
+def _overview_lines(view: Mapping[str, Any]) -> list[str]:
+    """The title of the page and what the context amounts to."""
     overview = view["overview"]
-    lines = [
+    return [
         f"# {view['context']}",
         "",
         f"**{overview['entities']} entities · use cases: {_cell(overview['use_cases'])} · "
@@ -756,57 +760,93 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
         f"dispersion {overview['dispersion']} · {overview['problems']} problems "
         "(terms at the end of the page)",
         "",
-        "## 1. Domain",
+    ]
+
+
+def _entity_lines(entity: Mapping[str, Any]) -> list[str]:
+    """One entity: what it is, its fields, who reads and writes it, the use cases it has."""
+    lines = [
+        f"### {entity['entity']}{' · Active Record' if entity['active_record'] else ''}"
+        f" — `{entity['location']}`",
+        "",
+        entity["purpose"] or "_No docstring: what it is is not written down._",
         "",
     ]
-    for entity in view["domain"]["entities"]:
-        lines += [
-            f"### {entity['entity']}{' · Active Record' if entity['active_record'] else ''}"
-            f" — `{entity['location']}`",
-            "",
-            entity["purpose"] or "_No docstring: what it is is not written down._",
-            "",
-        ]
-        if entity["mixins"]:
-            lines += [f"Built from: {_cell(entity['mixins'])}", ""]
-        if entity["fields"]:
-            lines += [f"- `{name}`: {said}" for name, said in entity["fields"].items()]
-            lines.append("")
-        lines += [
-            f"- **Emits**: {_cell(entity['emits'])}",
-            "- **Row access**:" + ("" if entity["row_access"] else " —"),
-            *(f"  - {_row_access(one)}" for one in entity["row_access"]),
-            "- **Field access**:" + ("" if entity["field_access"] else " —"),
-            *(f"  - {_field_line(one)}" for one in entity["field_access"]),
-            f"- **Lifecycle hooks**: {_cell(entity['lifecycle_hooks'])}",
-            f"- **Written by**: {_cell(entity['written_by'])}",
-            "- **Use cases tagged with it**: "
-            + (_cell(entity["use_cases"]) if entity["use_cases"] else "**none**")
-            + (
-                f" — listed under another entity in section 2: "
-                f"{', '.join(entity['use_cases_told_elsewhere'])}"
-                if entity["use_cases_told_elsewhere"]
-                else ""
-            ),
-            "",
-        ]
-    if view["domain"]["event_logs"]:
-        lines += [f"Event tables: {_cell(view['domain']['event_logs'])}", ""]
-    if view["domain"]["foreign"]:
+    if entity["mixins"]:
+        lines += [f"Built from: {_cell(entity['mixins'])}", ""]
+    if entity["fields"]:
+        lines += [f"- `{name}`: {said}" for name, said in entity["fields"].items()]
+        lines.append("")
+    elsewhere = entity["use_cases_told_elsewhere"]
+    return [
+        *lines,
+        f"- **Emits**: {_cell(entity['emits'])}",
+        "- **Row access**:" + ("" if entity["row_access"] else " —"),
+        *(f"  - {_row_access(one)}" for one in entity["row_access"]),
+        "- **Field access**:" + ("" if entity["field_access"] else " —"),
+        *(f"  - {_field_line(one)}" for one in entity["field_access"]),
+        f"- **Lifecycle hooks**: {_cell(entity['lifecycle_hooks'])}",
+        f"- **Written by**: {_cell(entity['written_by'])}",
+        "- **Use cases tagged with it**: "
+        + (_cell(entity["use_cases"]) if entity["use_cases"] else "**none**")
+        + (
+            f" — listed under another entity in section 2: {', '.join(elsewhere)}"
+            if elsewhere
+            else ""
+        ),
+        "",
+    ]
+
+
+def _domain_lines(domain: Mapping[str, Any]) -> list[str]:
+    """Section 1: the entities, the tables of events, and the entities of others it touches."""
+    lines = ["## 1. Domain", ""]
+    for entity in domain["entities"]:
+        lines += _entity_lines(entity)
+    if domain["event_logs"]:
+        lines += [f"Event tables: {_cell(domain['event_logs'])}", ""]
+    if domain["foreign"]:
         lines += ["Other contexts' entities its use cases touch:", ""]
         lines += [
             f"- {one['entity']} ({one['context']}, {one['use_cases']} use cases)"
             + (
-                "; row access here: "
-                + "; ".join(_row_access(rule) for rule in one["row_access"])
+                f"; row access here: {'; '.join(_row_access(rule) for rule in one['row_access'])}"
                 if one["row_access"]
                 else ""
             )
-            for one in view["domain"]["foreign"]
+            for one in domain["foreign"]
         ]
         lines.append("")
-    lines += ["## 2. Use cases, by the entity they serve", ""]
-    for entity, use_cases in view["use_cases"].items():
+    return lines
+
+
+def _interaction_lines(one: Mapping[str, Any]) -> list[str]:
+    """An interaction with the operations it declares, and those the framework adds to it."""
+    flagged = (
+        f" · writes itself: {', '.join(one['writes_itself'])}" if one["writes_itself"] else ""
+    )
+    generated_access = one["generated_access"]
+    return [
+        f"**{one['use_case']}** — interaction{'' if one['tagged'] else ', no entity tagged'}"
+        f"{flagged} — `{one['location']}`",
+        "",
+        *(
+            f"- `{operation['operation']}` "
+            f"({_permission(operation['access'], operation['access_kind'])}): "
+            f"{operation['purpose'] or '_no purpose written_'}{_facts(operation)}"
+            + (f" · `{operation['location']}`" if operation["location"] else "")
+            for operation in one["operations"]
+        ),
+        f"- framework-generated: {_cell(one['generated_operations'])}"
+        + (f" ({', '.join(generated_access)})" if generated_access else ""),
+        "",
+    ]
+
+
+def _use_case_lines(use_cases_by_entity: Mapping[str, list[Mapping[str, Any]]]) -> list[str]:
+    """Section 2: under each entity, a table of its use cases and then its interactions."""
+    lines = ["## 2. Use cases, by the entity they serve", ""]
+    for entity, use_cases in use_cases_by_entity.items():
         lines += [f"### {entity}", ""]
         plain = [one for one in use_cases if one["kind"] != "interaction"]
         if plain:
@@ -826,102 +866,109 @@ def _markdown_context(view: Mapping[str, Any]) -> str:
             )
             lines.append("")
         for one in use_cases:
-            if one["kind"] != "interaction":
-                continue
-            flagged = (
-                f" · writes itself: {', '.join(one['writes_itself'])}"
-                if one["writes_itself"]
-                else ""
-            )
-            lines += [
-                f"**{one['use_case']}** — interaction"
-                f"{'' if one['tagged'] else ', no entity tagged'}{flagged} — "
-                f"`{one['location']}`",
-                "",
-                *(
-                    f"- `{op['operation']}` ({_permission(op['access'], op['access_kind'])}): "
-                    f"{op['purpose'] or '_no purpose written_'}{_facts(op)}"
-                    + (f" · `{op['location']}`" if op["location"] else "")
-                    for op in one["operations"]
-                ),
-                f"- framework-generated: {_cell(one['generated_operations'])}"
-                + (
-                    f" ({', '.join(one['generated_access'])})"
-                    if one["generated_access"]
-                    else ""
-                ),
-                "",
-            ]
-    lines += ["## 3. Events", ""]
-    lines += _table(
-        ["Event", "Emitted by", "Handled by", "Published", "Purpose"],
-        [
+            if one["kind"] == "interaction":
+                lines += _interaction_lines(one)
+    return lines
+
+
+def _event_lines(events: list[Mapping[str, Any]]) -> list[str]:
+    """Section 3: every event, who records it, who hears it and whether it leaves."""
+    return [
+        "## 3. Events",
+        "",
+        *_table(
+            ["Event", "Emitted by", "Handled by", "Published", "Purpose"],
             [
-                one["event"],
-                one["emitted_by"],
-                one["handled_by"] or "**nobody**",
-                "yes" if one["published"] else "no — a local log",
-                one["purpose"],
-            ]
-            for one in view["events"]
-        ],
-    )
-    integrations = view["integrations"]
-    lines += ["", "## 4. Integrations", ""]
-    lines += [
+                [
+                    one["event"],
+                    one["emitted_by"],
+                    one["handled_by"] or "**nobody**",
+                    "yes" if one["published"] else "no — a local log",
+                    one["purpose"],
+                ]
+                for one in events
+            ],
+        ),
+    ]
+
+
+def _integration_lines(integrations: Mapping[str, list[Mapping[str, Any]]]) -> list[str]:
+    """Section 4: the contexts it calls and those that call it."""
+    outgoing = [
         f"- → {HOW.get(one['by'], one['by'])} **{one['to']}**: "
         f"{_cell([name.removeprefix(one['to'] + '.') for name in one['receives']])} "
         f"(from {', '.join(one['use_cases'])})"
         for one in integrations["outgoing"]
     ]
-    lines += [
+    incoming = [
         f"- ← **{one['from']}** {HOW.get(one['by'], one['by'])} it: {_cell(one['receives'])}"
         for one in integrations["incoming"]
     ]
-    if not integrations["outgoing"] and not integrations["incoming"]:
-        lines.append("- none")
-    access = view["access"]
-    lines += [
+    return ["", "## 4. Integrations", "", *(outgoing + incoming or ["- none"])]
+
+
+def _access_lines(access: Mapping[str, Any], context: str) -> list[str]:
+    """Section 5: what is checked, what is open, and what runs past every rule."""
+    checks = access["permission_checks"]
+    inside = access["row_access_only_inside"]
+    return [
         "",
         "## 5. Who may do what",
         "",
         "- Permission checks: "
         + (
-            ", ".join(
-                f"{count} {CHECKS.get(kind, kind)}"
-                for kind, count in access["permission_checks"].items()
-            )
+            ", ".join(f"{count} {CHECKS.get(kind, kind)}" for kind, count in checks.items())
             or "—"
         ),
         f"- Open to anyone: {_cell(access['open_to_anyone'])}",
         "- Need a permission:",
         *(f"  - `{name}`: {gate}" for name, gate in access["requires_permission"].items()),
         f"- As system (past row and field access): {_cell(access['as_system'])}",
-        "- Row access that holds only inside some use cases:"
-        + ("" if access["row_access_only_inside"] else " —"),
+        "- Row access that holds only inside some use cases:" + ("" if inside else " —"),
         *(
             f"  - on {one['entity']}"
-            + ("" if one["context"] == view["context"] else f" ({one['context']})")
+            + ("" if one["context"] == context else f" ({one['context']})")
             + f": {_row_access(one)}"
-            for one in access["row_access_only_inside"]
+            for one in inside
         ),
     ]
-    if view["surface"] is not None:
-        lines += [
-            "",
-            "## 6. Surface",
-            "",
-            f"- {view['surface']['exposed']} reached by a gateway; internal: "
-            f"{_cell(view['surface']['internal'])}",
-        ]
-    health = view["health"]
-    lines += [
+
+
+def _surface_lines(surface: Mapping[str, Any] | None) -> list[str]:
+    """Section 6: what a gateway reaches and what stays inside — nothing without a gateway."""
+    if surface is None:
+        return []
+    return [
+        "",
+        "## 6. Surface",
+        "",
+        f"- {surface['exposed']} reached by a gateway; internal: {_cell(surface['internal'])}",
+    ]
+
+
+def _health_lines(health: Mapping[str, Any]) -> list[str]:
+    """Section 7: how many ways one question is answered, and every problem found."""
+    return [
         "",
         "## 7. Health",
         "",
         f"Dispersion {health['dispersion']} — the most varied question: {health['widest']}",
         "",
         *(f"- {one}" for one in health["problems"]),
+    ]
+
+
+def _markdown_context(view: Mapping[str, Any]) -> str:
+    """The page of one context, a section after another, and the terms at its end."""
+    lines = [
+        *_overview_lines(view),
+        *_domain_lines(view["domain"]),
+        *_use_case_lines(view["use_cases"]),
+        *_event_lines(view["events"]),
+        *_integration_lines(view["integrations"]),
+        *_access_lines(view["access"], view["context"]),
+        *_surface_lines(view["surface"]),
+        *_health_lines(view["health"]),
         *_glossary(),
     ]
     return "\n".join(lines).rstrip() + "\n"

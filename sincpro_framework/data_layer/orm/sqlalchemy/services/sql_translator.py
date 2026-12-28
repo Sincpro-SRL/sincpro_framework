@@ -4,6 +4,7 @@ Nothing here plans a query or builds a join — SQLAlchemy does that. Rewriting 
 what a different backend would cost. See `docs/core/persistence/README.md`.
 """
 
+import json
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from functools import partial
@@ -11,12 +12,14 @@ from typing import Any
 
 import sqlalchemy
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     ColumnElement,
     DateTime,
     Integer,
     Numeric,
     Select,
+    SmallInteger,
     String,
     Text,
     all_,
@@ -35,8 +38,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.compiler import compiles
-from sqlalchemy.orm import QueryableAttribute
+from sqlalchemy.orm import QueryableAttribute, aliased
 from sqlalchemy.sql.elements import UnaryExpression
+from sqlalchemy.sql.functions import FunctionElement
+from sqlalchemy.sql.util import ClauseAdapter
+from sqlalchemy.types import NullType
 
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.data_layer import exceptions
@@ -91,9 +97,6 @@ def _as_stored_text(column: Any) -> Any:
     Context: a `JsonText` column runs every bind parameter through `json.dumps`, which
     would turn the pattern `%"edad"%` into `"%\\"edad\\"%"` and match nothing. Casting compares
     against the JSON as stored.
-
-    The one non-portable spot in this module: membership in a JSON array is a substring match
-    on SQLite and would be `@>` on Postgres `jsonb`.
     """
     return cast(column, Text)
 
@@ -123,7 +126,71 @@ def _escaped(value: Any) -> str:
     return text
 
 
-class _Folded(ColumnElement[str]):
+class _Member(FunctionElement[bool]):
+    """Whether the list a column holds as JSON has a text among its members, written for the
+    engine that runs it.
+
+        in      _Member(group.member_ids, '"u7"'), a JSONB column   ->  member_ids @> '"u7"'
+        in      _Member(group.member_ids, '"u7"'), SQLite           ->  instr(member_ids, '"u7"') > 0
+        in      _Member(group.member_ids, '"u7"'), any other        ->  member_ids LIKE '%"u7"%'
+
+    The text goes as JSON writes it, quotes included: "age" is not a member because "average" is.
+    A GIN index serves the first form; the others read the JSON as text. SQLite has one of its
+    own because its `LIKE` ignores case, and "Raw" is not the member "raw".
+    """
+
+    name = "member"
+    type = Boolean()
+    inherit_cache = True
+
+    def __init__(self, column: Any, written: str) -> None:
+        """The column, and the member as JSON writes it: itself, and as the pattern of a `LIKE`.
+        Both are parameters, so the statement is compiled once whatever the member."""
+        super().__init__(column, literal(written), literal(f"%{_escaped(written)}%"))
+
+
+@compiles(_Member)
+def _member_by_pattern(element: _Member, compiler: Any, **kw: Any) -> str:
+    """An engine the framework knows nothing of: the JSON as text, holding the member."""
+    column, _, pattern = element.clauses
+    held = _as_stored_text(column).like(pattern, escape=LIKE_ESCAPE)
+    return f"({compiler.process(held, **kw)})"
+
+
+@compiles(_Member, "sqlite")
+def _member_by_position(element: _Member, compiler: Any, **kw: Any) -> str:
+    """SQLite: where the member starts in the JSON as text, each letter in its own case."""
+    column, written, _ = element.clauses
+    held = func.instr(_as_stored_text(column), written) > 0
+    return f"({compiler.process(held, **kw)})"
+
+
+@compiles(_Member, "postgresql")
+def _member_contained(element: _Member, compiler: Any, **kw: Any) -> str:
+    """PostgreSQL: contained in the `jsonb`. A column of another type, and an expression that does
+    not say its own, are read as text."""
+    column, written, _ = element.clauses
+    if (
+        isinstance(column.type, NullType)
+        or column.type.compile(dialect=compiler.dialect) != "JSONB"
+    ):
+        return _member_by_pattern(element, compiler, **kw)
+    held = column.bool_op("@>")(cast(written, postgresql.JSONB))
+    return f"({compiler.process(held, **kw)})"
+
+
+def _holds_member(column: Any, member: str) -> ColumnElement[bool]:
+    """Whether the list a column holds has `member`, however its JSON was written.
+
+    "raw"       ->  the member "raw"
+    "diseño"    ->  the member "diseño" or "dise\\u00f1o": the same text, and which of the two
+                    a column holds depends on who wrote it
+    """
+    written = dict.fromkeys((json.dumps(member, ensure_ascii=False), json.dumps(member)))
+    return or_(*(_Member(column, one) for one in written))
+
+
+class _Folded(FunctionElement[str]):
     """A text read without case or accents — `fold` — written for the engine that runs it. Both
     sides of a `like` are folded by the same engine, the column and the value typed.
 
@@ -137,24 +204,21 @@ class _Folded(ColumnElement[str]):
     keeps what `like` always meant — case-insensitive — and leaves the accents to its collation.
     """
 
-    inherit_cache = False
+    name = "folded"
     type = Text()
-
-    def __init__(self, column: Any) -> None:
-        """The text read folded; how is decided at compile time, by the dialect."""
-        self.column = column
+    inherit_cache = True
 
 
 @compiles(_Folded)
 def _folded_as_lower(element: _Folded, compiler: Any, **kw: Any) -> str:
     """An engine the framework does not fold for: lowercased, as `like` read before accents."""
-    return compiler.process(func.lower(element.column), **kw)
+    return f"lower({compiler.process(element.clauses, **kw)})"
 
 
 @compiles(_Folded, "sqlite")
 def _folded_as_function(element: _Folded, compiler: Any, **kw: Any) -> str:
     """SQLite: the function `Database` registered on the connection."""
-    return f"{FOLDING_FUNCTION}({compiler.process(element.column, **kw)})"
+    return f"{FOLDING_FUNCTION}({compiler.process(element.clauses, **kw)})"
 
 
 @compiles(_Folded, "postgresql")
@@ -162,12 +226,43 @@ def _folded_as_function(element: _Folded, compiler: Any, **kw: Any) -> str:
 def _folded_as_translate(element: _Folded, compiler: Any, **kw: Any) -> str:
     """PostgreSQL and DuckDB: lowercased, then each accented letter replaced by its plain one —
     an uppercase one too, which `lower()` under the `C` collation leaves as it is."""
-    folded = func.translate(
-        func.lower(element.column),
-        literal(FROM_LETTERS, literal_execute=True),
-        literal(TO_LETTERS, literal_execute=True),
-    )
-    return compiler.process(folded, **kw)
+    text = compiler.process(element.clauses, **kw)
+    accented = compiler.render_literal_value(FROM_LETTERS, Text())
+    plain = compiler.render_literal_value(TO_LETTERS, Text())
+    return f"translate(lower({text}), {accented}, {plain})"
+
+
+WHOLE_NUMBER_BITS = ((SmallInteger, 15), (BigInteger, 63), (Integer, 31))
+"""How many bits, the sign aside, each type of whole number holds."""
+
+
+def _wider_type(column: Any, values: Sequence[Any]) -> BigInteger | Numeric[Any] | None:
+    """What the whole numbers a column is compared with travel as when one of them is larger than
+    any the column holds, or `None` when its own type holds them all.
+
+        invoice.number, an INTEGER, [7]              ->  None
+        invoice.number, an INTEGER, [59171234567]    ->  BIGINT     a phone, searched as a number
+        invoice.number, an INTEGER, [10**30]         ->  NUMERIC
+
+    Context: a value travels as its column's type, and PostgreSQL refuses a statement with a
+    number out of its range — SQLite, one past 64 bits, which is also as far as a whole number
+    travels to a column of any other type. The number is a fair question: no record holds it, and
+    every one is below it. An index still serves the BIGINT.
+    """
+    largest = max((abs(one) for one in values if isinstance(one, int)), default=0)
+    if largest < 2**15:
+        return None
+    holds = (bits for kind, bits in WHOLE_NUMBER_BITS if isinstance(column.type, kind))
+    if largest < 2 ** next(holds, 63):
+        return None
+    return BigInteger() if largest < 2**63 else Numeric()
+
+
+def _compared(column: Any, values: Sequence[Any]) -> Sequence[Any]:
+    """The values a column is compared with, as they travel: as its own type, or all of them as
+    a wider one when a whole number does not fit it (`_wider_type`)."""
+    wider = _wider_type(column, values)
+    return values if wider is None else [literal(one, wider) for one in values]
 
 
 MANY_MEMBERS = 2000
@@ -198,11 +293,8 @@ class _ManyMembers(ColumnElement[bool]):
 @compiles(_ManyMembers)
 def _members_in_a_list(element: _ManyMembers, compiler: Any, **kw: Any) -> str:
     """Every engine but PostgreSQL: the ordinary `IN` / `NOT IN`, one parameter per value."""
-    chosen = (
-        element.column.not_in(element.values)
-        if element.negated
-        else element.column.in_(element.values)
-    )
+    values = _compared(element.column, element.values)
+    chosen = element.column.not_in(values) if element.negated else element.column.in_(values)
     return compiler.process(chosen, **kw)
 
 
@@ -213,7 +305,8 @@ def _members_in_an_array(element: _ManyMembers, compiler: Any, **kw: Any) -> str
     in      column, 100_000 ids          ->  column = ANY(:values)
     negated                              ->  column != ALL(:values)
     """
-    values = bindparam(None, element.values, type_=postgresql.ARRAY(element.column.type))
+    kind = _wider_type(element.column, element.values) or element.column.type
+    values = bindparam(None, element.values, type_=postgresql.ARRAY(kind))
     chosen = (
         element.column != all_(values) if element.negated else element.column == any_(values)
     )
@@ -224,7 +317,8 @@ def _members(column: Any, values: Sequence[Any], negated: bool) -> ColumnElement
     """`column IN values` (or `NOT IN`), as one parameter per value up to `MANY_MEMBERS` and as
     an array from there."""
     if len(values) < MANY_MEMBERS or any(one is None for one in values):
-        return column.not_in(values) if negated else column.in_(values)
+        listed = _compared(column, values)
+        return column.not_in(listed) if negated else column.in_(listed)
     return _ManyMembers(column, values, negated)
 
 
@@ -241,8 +335,10 @@ def _comparison(column: Any, operator: Operator, value: Any) -> ColumnElement[bo
     out     lower(dataset.name) LIKE 'labs%'       prefix, case-insensitive
 
     in      Dataset.column_names, Operator.CONTAINS, "edad"
-    out     CAST(dataset.column_names AS TEXT) LIKE '%"edad"%'
+    out     CAST(dataset.column_names AS TEXT) LIKE '%"edad"%'      as `_Member` writes it
     """
+    if not isinstance(value, list):
+        [value] = _compared(column, [value])
     match operator:
         case Operator.EQ:
             # A list column stores NULL for "never recorded" and `[]` for "recorded as
@@ -271,7 +367,8 @@ def _comparison(column: Any, operator: Operator, value: Any) -> ColumnElement[bo
         case Operator.BETWEEN:
             # Inclusive at both ends, which is what "between the 1st and the 31st" means to a
             # person — and what `BETWEEN` already means in SQL.
-            return column.between(value[0], value[1])
+            low, high = _compared(column, value)
+            return column.between(low, high)
         case Operator.IS_NULL:
             return column.is_(None) if value else column.is_not(None)
         case Operator.LIKE:
@@ -285,11 +382,11 @@ def _comparison(column: Any, operator: Operator, value: Any) -> ColumnElement[bo
                 _Folded(literal(f"{_escaped(value)}%")), escape=LIKE_ESCAPE
             )
         case Operator.CONTAINS:
-            return _as_stored_text(column).like(f'%"{_escaped(value)}"%', escape=LIKE_ESCAPE)
+            return _holds_member(column, str(value))
         case Operator.NOT_CONTAINS:
-            return not_(
-                _as_stored_text(column).like(f'%"{_escaped(value)}"%', escape=LIKE_ESCAPE)
-            )
+            # `IS false` and not `NOT …`: under another negation PostgreSQL would read
+            # `NOT member IS true` as `NOT (member IS true)`. A list that is NULL holds neither.
+            return _holds_member(column, str(value)).is_(false())
         case _:
             raise exceptions.InvalidCriteria(f"no SQL translation for operator '{operator}'")
 
@@ -427,10 +524,30 @@ def column_attribute(entity: type, field: str) -> Any:
     if stored is not None:
         return stored
     mapper = sqlalchemy.inspect(entity)
-    column = mapper.local_table.c.get(field)
-    if column is None:
-        return attribute
-    return getattr(entity, mapper.get_property_by_column(column).key)
+    for table in mapper.tables:
+        if field in table.c:
+            return getattr(entity, mapper.get_property_by_column(table.c[field]).key)
+    return attribute
+
+
+Readable = Callable[[type], ColumnElement[bool] | None]
+"""What the caller may read of a class, as a clause over its table: `None` when it is all of it."""
+
+
+def rows_of(entity: type) -> ColumnElement[bool] | None:
+    """What tells the rows of a class from the others of its table, for a statement that reads the
+    table and not the class: `None` when every row it reads is one.
+
+        rows_of(MoveZone)       ->  move._extension_type IN ('billing.MoveZone')     in Move's table
+        rows_of(MoveDelivery)   ->  None    in one of its own, joined: a move with no row is left out
+        rows_of(Move)           ->  None
+    """
+    mapper = sqlalchemy.inspect(entity)
+    if not mapper.single or mapper.polymorphic_on is None:
+        return None
+    return mapper.polymorphic_on.in_(
+        [one.polymorphic_identity for one in mapper.self_and_descendants]
+    )
 
 
 def relation_reading(
@@ -461,7 +578,9 @@ def relation_reading(
     return Node.combined(inner, archived_mask(relation.related, reading))
 
 
-def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
+def _crossing(
+    entity: type, node: Through, readable: Readable | None = None
+) -> ColumnElement[bool]:
     """A filter that crosses a relation as a correlated `EXISTS`: some record the relation holds,
     read as the relation reads it, answers the selection.
 
@@ -470,13 +589,19 @@ def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
         Book.topics (many-to-many)     EXISTS (SELECT 1 FROM book_topic JOIN topic ON …
                                                WHERE book_topic.book_id = book.id AND …)
         Book.writer (a to-one)         EXISTS (SELECT 1 FROM writer WHERE writer.id = book.writer_id …)
+        Category.parent (to itself)    EXISTS (SELECT 1 FROM category AS category_1
+                                               WHERE category_1.id = category.parent_id AND …)
 
     1. The relation as the data mapper declared or inferred it; one the database does not keep
        — a resolver, a bus — has been dropped by the model already, and is refused here.
     2. Inside, what the relation reads too (`relation_reading`): its own scope and, for a
        to-many of archivable records, the archived left out — so a filter never looks at a
        record the reading would not bring; a to-one reaches its record archived or not.
-    3. A to-many or a to-one meets by the two fields the relation declares (`key_pair`); a
+       With it, only the rows that are the related class's (`rows_of`) and only what the caller
+       may read of it (`readable`).
+    3. It is read from every table of its class, and under another name when one of them is the
+       entity's too: a class related to itself, or to one it extends.
+    4. A to-many or a to-one meets by the two fields the relation declares (`key_pair`); a
        many-to-many through its table in between. An `EXISTS` either way, so no parent row is
        repeated.
     Final: the `EXISTS`, correlated to the statement over `entity`.
@@ -495,33 +620,37 @@ def _crossing(entity: type, node: Through) -> ColumnElement[bool]:
     if relation.many is not None:
         many = relation.many
     many = many or relation.kind is RelationKind.MANY_TO_MANY
-    inner = relation_reading(relation, many, node.selection)
-    identity = sqlalchemy.inspect(entity).primary_key[0].key
-    related_mapper: Any = sqlalchemy.inspect(related)
-    related_identity = related_mapper.primary_key[0].key
-    held = where_clause(related, inner)
-    if relation.kind is RelationKind.MANY_TO_MANY:
-        table = getattr(relation, "through")
-        related_key = getattr(relation, "related_key")
-        statement = (
-            select(1)
-            .select_from(
-                table.join(
-                    related_mapper.local_table,
-                    table.c[related_key] == column_attribute(related, related_identity),
-                )
-            )
-            .where(table.c[relation.identified_by] == column_attribute(entity, identity))
-        )
-    else:
+    holder: Any = sqlalchemy.inspect(entity)
+    reached: Any = sqlalchemy.inspect(related)
+    identity = holder.primary_key[0].key
+    here, there = identity, reached.primary_key[0].key
+    if relation.kind is RelationKind.FOREIGN_KEY:
         here, there = key_pair(identity, relation, many)
-        statement = select(1).where(
-            column_attribute(related, there) == column_attribute(entity, here)
-        )
-    return sqlalchemy.exists(statement.where(held) if held is not None else statement)
+    selected = [
+        where_clause(related, relation_reading(relation, many, node.selection), readable),
+        rows_of(related),
+        readable(related) if readable is not None else None,
+    ]
+    rows = reached.persist_selectable
+    met_by = column_attribute(related, there).expression
+    held = and_(true(), *(one for one in selected if one is not None))
+    if not set(holder.tables).isdisjoint(reached.tables):
+        rows = sqlalchemy.inspect(aliased(related)).selectable
+        other_name = ClauseAdapter(rows)
+        met_by, held = other_name.traverse(met_by), other_name.traverse(held)
+    if relation.kind is RelationKind.MANY_TO_MANY:
+        pairs = getattr(relation, "through")
+        related_key = pairs.c[getattr(relation, "related_key")]
+        rows = pairs.join(rows, related_key == met_by)
+        met_by = pairs.c[relation.identified_by]
+    return sqlalchemy.exists(
+        select(1).select_from(rows).where(met_by == column_attribute(entity, here), held)
+    )
 
 
-def where_clause(entity: type, expression: Expression | None) -> ColumnElement[bool] | None:
+def where_clause(
+    entity: type, expression: Expression | None, readable: Readable | None = None
+) -> ColumnElement[bool] | None:
     """A validated expression as a `WHERE` clause, crossing relations with `EXISTS`.
 
         in      All([Condition(row_count, GT, 1000), Condition(name, LIKE, "labs")])
@@ -530,21 +659,28 @@ def where_clause(entity: type, expression: Expression | None) -> ColumnElement[b
         in      Through("runs", Condition(state, EQ, "failed"))
         out     EXISTS (SELECT 1 FROM run WHERE run.dataset_id = dataset.id AND run.state = …)
 
+        in      the same, with `readable` answering run.tenant_id = 'acme'
+        out     EXISTS (SELECT 1 FROM run WHERE … AND run.state = … AND run.tenant_id = 'acme')
+
         in      None
         out     None                            no filter asked, no clause built
 
     Every leaf has already been checked against the model, so nothing here refuses.
+
+    `readable` is what the caller may read of each class crossed to, so nobody learns from a
+    filter what a reading would not tell. Without it a crossing looks at every record: how a rule
+    of the project — a data filter that crosses a relation — is read.
     """
     return clause_over(
         lambda field: column_attribute(entity, field),
         expression,
-        lambda node: _crossing(entity, node),
+        lambda node: _crossing(entity, node, readable),
     )
 
 
 def order_over(
     columns: Callable[[str], Any], sorts: tuple[Sort, ...], meta: Meta
-) -> list[UnaryExpression]:
+) -> list[UnaryExpression[Any]]:
     """The sorts as ordering, each field read through `columns` and placed by `meta`.
 
         in      (Sort(row_count, desc), Sort(dataset_id, desc)), neither nullable
@@ -558,7 +694,7 @@ def order_over(
     `id DESC NULLS LAST` as an order no ordinary index gives, and sorts the whole table for every
     page instead of walking the index.
     """
-    clauses: list[UnaryExpression] = []
+    clauses: list[UnaryExpression[Any]] = []
     for sort in sorts:
         column = columns(sort.field)
         if not meta.field(sort.field).nullable:
@@ -570,7 +706,7 @@ def order_over(
     return clauses
 
 
-def order_clauses(entity: type, sorts: tuple[Sort, ...]) -> list[UnaryExpression]:
+def order_clauses(entity: type, sorts: tuple[Sort, ...]) -> list[UnaryExpression[Any]]:
     """`order_over` over the entity's columns, each placed by the entity's definition."""
     return order_over(
         partial(column_attribute, entity), sorts, ModelIntrospection.describe(entity)
@@ -599,7 +735,8 @@ def resume_over(
     3. One direction and no field that may be NULL: one row-value comparison, `>` ascending and
        `<` descending, which a planner reads as a range scan over the composite index.
     4. Otherwise the lexicographic disjunction: per sort, the sorts before it tied with their
-       keys and this one past its key.
+       keys and this one past its key. A `True` or a `False` goes as a parameter: written as it
+       is, SQLAlchemy reads the constant, which it only compares by equality.
        4.1 Tied: `=`, or `IS NULL` for a NULL key — `=` never matches a NULL.
        4.2 Past, NULL placed as `order_over` places it — first ascending, last descending:
            ascending   key NULL → IS NOT NULL;           key v → > v
@@ -616,14 +753,14 @@ def resume_over(
         left, right = tuple_(*held), tuple_(*resumed.keys)
         return left < right if sorts[0].descending else left > right
 
+    keys = [
+        literal(key, column.type) if isinstance(key, bool) else key
+        for column, key in zip(held, resumed.keys)
+    ]
     alternatives = []
-    for index, (sort, column, key) in enumerate(zip(sorts, held, resumed.keys)):
+    for index, (sort, column, key) in enumerate(zip(sorts, held, keys)):
         tied = [
-            (
-                held[before].is_(None)
-                if resumed.keys[before] is None
-                else held[before] == resumed.keys[before]
-            )
+            held[before].is_(None) if keys[before] is None else held[before] == keys[before]
             for before in range(index)
         ]
         if key is None:
@@ -668,7 +805,7 @@ def statement_clause(
     return clause_over(lambda field: source.c[field], expression, refused)
 
 
-def capped_count(source: Any, clause: ColumnElement[bool] | None, cap: int) -> Select:
+def capped_count(source: Any, clause: ColumnElement[bool] | None, cap: int) -> Select[Any]:
     """A count that stops at a ceiling, so its cost does not grow with the table. `source` is a
     mapped class or the subquery of a statement.
 

@@ -22,6 +22,8 @@ from sincpro_framework.test_environment.entrypoint.server import TestEnvironment
 
 
 class ClientLanguage(StrEnum):
+    """The language a client is generated in."""
+
     PYTHON = "python"
     TYPESCRIPT = "typescript"
     JAVASCRIPT = "javascript"

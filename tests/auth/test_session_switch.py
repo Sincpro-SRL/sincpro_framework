@@ -29,6 +29,7 @@ from sincpro_framework.auth.accounts import (
     SigningKeys,
     TenantSwitched,
     TokenIssuer,
+    WhenReused,
 )
 from sincpro_framework.auth.common.adapters.revocations import (
     InMemoryRevocations,
@@ -328,9 +329,13 @@ def test_the_list_of_sessions_and_a_sign_out_of_one_tenant_follow_the_switch():
     assert (signed_out.session, signed_out.tenant) == (moved.session, "globex")
 
 
-def test_a_replayed_token_tells_the_tenant_the_session_worked_in():
+def test_a_refused_token_tells_the_tenant_the_session_worked_in():
     told = Recorder()
-    tokens = issuer(publisher=told, reuse_grace=timedelta(seconds=-1))
+    tokens = issuer(
+        publisher=told,
+        when_reused=WhenReused.REVOKE_SESSION,
+        reuse_grace=timedelta(seconds=-1),
+    )
     signed_in = tokens.issue(ANA)
     tokens.refresh(refresh_of(signed_in))
     tokens.switch_tenant(signed_in.session, "user:ana", "globex")
@@ -338,8 +343,8 @@ def test_a_replayed_token_tells_the_tenant_the_session_worked_in():
     with pytest.raises(exceptions.Unauthenticated, match="reused"):
         tokens.refresh(refresh_of(signed_in))
 
-    [replayed] = told.of(RefreshTokenReused)
-    assert replayed.tenant == "globex"
+    [reused] = told.of(RefreshTokenReused)
+    assert (reused.tenant, reused.session_revoked) == ("globex", True)
 
 
 # --- at the same time as a refresh ----------------------------------------------------------

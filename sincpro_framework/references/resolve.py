@@ -27,10 +27,12 @@ from typing import Any
 from pydantic import Field
 
 from sincpro_framework.ddd import exceptions
+from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.ddd.editing.form_record import dumped
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.query import Query
-from sincpro_framework.ddd.reads.reads import dumped
+from sincpro_framework.ddd.reads.defaults import detail_of
 from sincpro_framework.references.entity_refs import EntityRefs
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
 
@@ -98,8 +100,9 @@ class EntityRefResolution(Feature):
                 if display and display not in access.unreadable(type(record))
                 else None
             )
+            reading = (detail_of(type(record)) or Criteria()).specification
             with FieldAccess.applied(access):
-                written = dumped(record)
+                written = dumped(record, reading)
             resolved.append(
                 ResolvedRecord(
                     ref=ref, display="" if shown is None else str(shown), record=written

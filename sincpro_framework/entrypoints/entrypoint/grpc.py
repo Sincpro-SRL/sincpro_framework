@@ -18,7 +18,7 @@ import threading
 from collections.abc import Callable, Iterable, Sequence
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from sincpro_framework.entrypoints.adapters.grpc import naming, proto
 from sincpro_framework.entrypoints.adapters.grpc.naming import GrpcWire
@@ -129,7 +129,7 @@ class GrpcGateway(Gateway):
         gateway.mount(my_server, reflection_extra=[orders_pb2.DESCRIPTOR])  # a server of mine
     """
 
-    wire = "grpc"
+    wire: ClassVar[str | None] = "grpc"
 
     def __init__(
         self,

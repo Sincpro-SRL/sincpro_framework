@@ -86,7 +86,7 @@ class ContractTypes:
             **{f"#/$defs/{name}": one for name, one in contract.get("$defs", {}).items()},
             **{f"#/models/{name}": one for name, one in contract.get("models", {}).items()},
         }
-        self.names = Claimed(*RESERVED)
+        self.names: Claimed = Claimed(*RESERVED)
         self.imports: set[str] = set()
         self._of_reference: dict[str, str] = {}
         self._of_schema: dict[str, str] = {}

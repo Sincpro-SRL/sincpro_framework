@@ -7,16 +7,20 @@ memory.
 What it is for is testing a Feature without a database and without a fake: the filter is
 answered by `Evaluation.matches`, the same evaluator the SQL translator is checked against, so
 a double that passes here agrees with the engine by construction. What it is not for is
-production; it holds everything it was given and offers no transaction.
+production: it holds everything it was given, and loses it with its process.
 
 Four things it deliberately does the way the adapter does, because a Feature can see them: the
-version is raised on every save and a stale one is refused, `updated_at` is stamped, who wrote it
-is stamped when an `actor` was given, and an archived aggregate is left out of a search that did
-not ask for it — never out of a read by identity. **What it hands back is the record it holds, not a copy.** Two callers in one process end up
-with the same object, so one's changes are visible to the other before any save — and a
-`StaleAggregate` race, which needs two holders of two versions, cannot happen between them. It
-is what the store is: a dict. Against a database each session builds its own instance, and the
-race is real.
+version is raised on every save, `updated_at` is stamped, who wrote it is stamped when an `actor`
+was given, and an archived aggregate is left out of a search that did not ask for it — never out of
+a read by identity. And it refuses what the adapter refuses, before anything of the call is
+written: a copy read before somebody saved or removed the record (`StaleAggregate`), a new record
+whose identity is taken (`DuplicateAggregate`), the removal of one never stored.
+
+**What it hands back is the record it holds, not a copy.** Two callers in one process end up with
+the same object, so one's changes are visible to the other before any save — and a `StaleAggregate`
+race, which needs two holders of two versions, cannot happen between them. It is what the store is:
+a dict. Against a database each session builds its own instance, and the race is real. For the same
+reason a save that changes nothing raises the version here, and is no write there.
 
 To exercise that race against this double, hold copies:
 
@@ -30,56 +34,73 @@ back, a change never saved is put back, `for_update` holds a row until the block
 `after_commit` waits for it — so a Feature that writes in a unit of work is tested here as it runs
 there. Outside `context()` every call stands on its own, as it does on the engine.
 
-Two things it does not have: relations and date grains, which is where a database starts — and
-`remove` here deletes, the way it does there; `archive` is the other one.
+Two things it does not have, which is where a database starts. A date is cut to no grain. And a
+relation is the attribute the record holds: a filter crosses it, but nothing resolves it by its key,
+and a data filter that hides the record it points at does not empty it.
 """
 
 import dataclasses
 import itertools
 import threading
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import copy
-from datetime import tzinfo
-from decimal import Decimal
 from functools import partial
 from typing import Any, Self, overload
 
+from sincpro_framework.common.changes import differs
 from sincpro_framework.common.reads import note_read
 from sincpro_framework.common.units import units_in_play
 from sincpro_framework.data_layer import exceptions
+from sincpro_framework.data_layer.repositories.memory_grouping import (
+    bucket_tree,
+    field_value,
+    first_of_each_group,
+    group_of,
+    in_order,
+    leaves_of,
+    measured,
+    past_cursor,
+)
 from sincpro_framework.data_layer.repositories.memory_unit import (
     Key,
     MemoryUnit,
     RowLocks,
+    Stored,
+    held_by_itself,
+    key_of,
     ran,
-    restored,
+    written_with,
 )
 from sincpro_framework.ddd.by_tenant import ByTenant
 from sincpro_framework.ddd.criteria import (
     Aggregation,
     Bucket,
-    Condition,
     CountMode,
     Criteria,
-    CursorKeys,
     Evaluation,
     Expression,
     Grouping,
     GroupingLevel,
     Measure,
-    MeasureFunction,
     Node,
-    Operator,
-    Resolution,
+    Pagination,
     Sort,
     Through,
 )
-from sincpro_framework.ddd.criteria.domain.grouping import GROUP_COUNT
 from sincpro_framework.ddd.editing import bulk_rules
 from sincpro_framework.ddd.editing.editing import recompute_row
-from sincpro_framework.ddd.entity import Entity, extensions, utc_now
+from sincpro_framework.ddd.editing.form_record import promoted
+from sincpro_framework.ddd.entity import RECORDED, Entity, extensions, utc_now
 from sincpro_framework.ddd.entity.entity_collection import (
     Count,
     Dropped,
@@ -96,12 +117,14 @@ from sincpro_framework.ddd.entity.entity_meta import (
 )
 from sincpro_framework.ddd.entity.mixins.archivable import archived_mask
 from sincpro_framework.ddd.entity.mixins.event_sourced import EventSourcedMixin
+from sincpro_framework.ddd.events import ChangeTrackingMixin
 from sincpro_framework.ddd.events.domain_event import NAME, DomainEvent
+from sincpro_framework.ddd.events.mixins.change_tracking import BASELINE
 from sincpro_framework.ddd.events.mixins.deliverable import (
     DELIVERY_FIELDS,
     DeliverableEventMixin,
 )
-from sincpro_framework.ddd.metamodel import StoreFacts, description_of, model_of
+from sincpro_framework.ddd.metamodel import Model, StoreFacts, description_of, model_of
 from sincpro_framework.ddd.metamodel.services.description import held_relations
 from sincpro_framework.ddd.repositories.capabilities import (
     Analyzes,
@@ -128,286 +151,16 @@ from sincpro_framework.ddd.repositories.repository import (
     IRepository,
     records_of,
     refuse_locking,
+    refuse_never_stored,
     refuse_unarchivable,
     refuse_wiring_as_a_record,
     refuse_writing_in_preview,
 )
-from sincpro_framework.sincpro_logger import logger
 
 
-def _percentile(values: list[Any], fraction: float) -> Any:
-    """The value at a fraction of the sorted values, interpolating between the two it falls
-    between — the same `percentile_cont` a database computes, so a Feature tested here and run
-    against Postgres reads the same number.
-
-    >>> _percentile([1, 2, 3, 4], 0.5)
-    2.5
-    """
-    if not values:
-        return None
-    ordered = sorted(values)
-    at = fraction * (len(ordered) - 1)
-    below, above = int(at), min(int(at) + 1, len(ordered) - 1)
-    if below == above:
-        return ordered[below]
-    # A decimal column is interpolated as a decimal, because a decimal times a float is an error.
-    reach = Decimal(str(at - below)) if isinstance(ordered[below], Decimal) else at - below
-    return ordered[below] + (ordered[above] - ordered[below]) * reach
-
-
-MEASURES: dict[MeasureFunction, Callable[..., Any]] = {
-    MeasureFunction.COUNT: lambda values: len(values),
-    MeasureFunction.COUNT_DISTINCT: lambda values: len(set(values)),
-    MeasureFunction.SUM: lambda values: sum(values),
-    MeasureFunction.MIN: lambda values: min(values, default=None),
-    MeasureFunction.MAX: lambda values: max(values, default=None),
-    MeasureFunction.AVG: lambda values: (sum(values) / len(values)) if values else None,
-    MeasureFunction.PERCENTILE: _percentile,
-    MeasureFunction.MEDIAN: lambda values: _percentile(values, 0.5),
-    MeasureFunction.BOOL_AND: lambda values: all(values) if values else None,
-    MeasureFunction.BOOL_OR: lambda values: any(values) if values else None,
-}
-
-
-def _measure_of(values: list[Any], measure: Measure) -> Any:
-    """One measure over the values a group holds. The only place that knows a percentile takes
-    its fraction and every other function takes nothing."""
-    if measure.function is MeasureFunction.PERCENTILE:
-        return MEASURES[MeasureFunction.PERCENTILE](values, measure.argument)
-    return MEASURES[measure.function](values)
-
-
-def _field_of(record: Any, field: str) -> Any:
-    """A record's field as a statement reads it — a value per tenant as the tenant in play's,
-    what SQL compares, orders, groups and answers."""
-    found = getattr(record, field)
-    return found.current if isinstance(found, ByTenant) else found
-
-
-def _placed(value: Any) -> tuple[bool, Any]:
-    """A value as the order places it: NULL before every value, as ascending puts it first.
-    Descending reverses that, so NULL lands last — the placement the database's
-    `NULLS FIRST` / `NULLS LAST` gives. The flag keeps `None` out of every comparison."""
-    return (value is not None, value)
-
-
-def _sorted(records: list[Any], sorts: tuple[Sort, ...]) -> list[Any]:
-    """The records in the criteria's order, one sort at a time from the last to the first, so
-    an earlier sort wins over a later one — what a stable sort gives for free."""
-    ordered = list(records)
-    for sort in reversed(sorts):
-        ordered.sort(
-            key=lambda record: _placed(_field_of(record, sort.field)), reverse=sort.descending
-        )
-    return ordered
-
-
-def _after(records: list[Any], keys: CursorKeys, sorts: tuple[Sort, ...]) -> list[Any]:
-    """The rows past the one a cursor names, compared the way the keyset compares them.
-
-    The first sort that differs decides, in its own direction; a row equal on every key is the
-    row the cursor was minted from and does not come back. NULL is placed as `_placed` places
-    it, so a NULL key is past nothing ascending and everything with a value descending.
-    """
-
-    def beyond(record: Any) -> bool:
-        """Whether `record` comes after the cursor — the first key that differs decides."""
-        for value, sort in zip(keys.keys, sorts):
-            mine, theirs = _placed(_field_of(record, sort.field)), _placed(value)
-            if mine == theirs:
-                continue
-            return bool(mine < theirs) if sort.descending else bool(mine > theirs)
-        return False
-
-    return [record for record in records if beyond(record)]
-
-
-def _by(values: dict[str, Any]) -> Criteria:
-    """A criteria that asks for exactly these values, the natural-key lookup `get_by` is."""
-    conditions = [
-        Condition(field=field, operator=Operator.EQ, value=value)
-        for field, value in values.items()
-    ]
-    return Criteria(selection=Node.combined(*conditions))
-
-
-def _flattened_buckets(buckets: list[Bucket], path: tuple = ()) -> list[tuple[tuple, Bucket]]:
-    """The leaves of a bucket tree, each with the path of group values that leads to it — what
-    `group_by` turns into one flat row per combination.
-
-        [Bucket(value="BO", groups=[Bucket(value="LPZ"), Bucket(value="SCZ")])]
-        ->  [(("BO", "LPZ"), <LPZ bucket>), (("BO", "SCZ"), <SCZ bucket>)]
-    """
-    flat = []
-    for bucket in buckets:
-        here = path + (bucket.value,)
-        flat.extend(
-            _flattened_buckets(bucket.groups, here) if bucket.groups else [(here, bucket)]
-        )
-    return flat
-
-
-def _page_of_ids(
-    rows: list[Any], criteria: Criteria, meta: Meta
-) -> tuple[list[Any], str | None]:
-    """The ids of the first page of a group, and the cursor to the next — what a bucket
-    carries so a screen opens a group without a second query.
-
-    Context: only filled when the criteria asked for a page; otherwise a bucket answers counts
-    and measures alone, as the engine does.
-
-    1. No page asked: no ids, no cursor.
-    2. The criteria's order (or the aggregate's default), the identity appended as the last
-       tie-breaker so the cursor names exactly one row.
-    3. The rows sorted and cut to `criteria.limit`.
-    Final: the ids of the page, and a cursor from the last one when more rows remain.
-    """
-    if not criteria.pagination.asked:
-        return [], None
-    sorts = criteria.order or Sort.parse(meta.default_order)
-    if not any(sort.field == meta.identity for sort in sorts):
-        sorts = sorts + (Sort(field=meta.identity, descending=sorts[0].descending),)
-    ordered = _sorted(rows, sorts)
-    page = ordered[: criteria.limit]
-    cursor = (
-        criteria.pagination.next_from(page[-1], sorts)
-        if page and len(ordered) > criteria.limit
-        else None
-    )
-    return [getattr(record, meta.identity) for record in page], cursor
-
-
-def _by_value(bucket: Bucket) -> tuple[bool, Any]:
-    """A group's own value as the database orders it: numbers as numbers, text as text, and
-    nothing last."""
-    return (bucket.value is None, 0 if bucket.value is None else bucket.value)
-
-
-def _ordered_buckets(
-    buckets: list[Bucket], grouping: Grouping, level: GroupingLevel
-) -> list[Bucket]:
-    """The groups of one level in the grouping's order — the `ORDER BY` the database applies to
-    a `GROUP BY`.
-
-    1. By the group's own value — numbers as numbers, text as text, nothing last; values that
-       cannot be compared with each other fall back to their text. This is the order when
-       none is asked, and what breaks a tie when one is.
-    2. One stable sort per key of the grouping's order, from the last to the first, so the
-       first key wins: `count`, a measure, or this level's own field — by the place step 1
-       gave it. A key that names another level is that level's to apply.
-    Final: the groups, ordered.
-    """
-    try:
-        buckets.sort(key=_by_value)
-    except TypeError:
-        buckets.sort(key=lambda bucket: (bucket.value is None, str(bucket.value)))
-    place = {id(bucket): position for position, bucket in enumerate(buckets)}
-    for sort in reversed(grouping.order):
-        if sort.field == GROUP_COUNT:
-            buckets.sort(key=lambda bucket: bucket.count, reverse=sort.descending)
-        elif sort.field in grouping.measures:
-            buckets.sort(
-                key=lambda bucket, name=sort.field: bucket.measures[name],
-                reverse=sort.descending,
-            )
-        elif sort.field == level.field:
-            buckets.sort(key=lambda bucket: place[id(bucket)], reverse=sort.descending)
-    return buckets
-
-
-def _value_of(record: Any, level: GroupingLevel, timezone: tzinfo) -> Any:
-    """The group a record lands in for a level: its field, or the part of a date it holds on
-    the clock of `timezone`."""
-    value = _field_of(record, level.field)
-    return value if level.part is None else level.part.of(value, timezone)
-
-
-def _tree(
-    rows: list[Any],
-    grouping: Grouping,
-    criteria: Criteria,
-    levels: tuple[GroupingLevel, ...],
-    meta: Meta,
-    where: Any,
-    timezone: tzinfo,
-) -> list[Bucket]:
-    """One level of groups and the levels below it, with the same having and order the database
-    would apply, dates read on the clock of `timezone`. A level that fills lists the values with
-    no rows as groups of 0."""
-    if not levels:
-        return []
-    level, rest = levels[0], levels[1:]
-    by_value: dict[Any, list[Any]] = {}
-    for record in rows:
-        by_value.setdefault(_value_of(record, level, timezone), []).append(record)
-    if level.fill:
-        field = meta.field(level.field)
-        for value in Aggregation.axis_values(
-            level, field.choices, field.type.value == "boolean", where, timezone
-        ):
-            by_value.setdefault(value, [])
-
-    having = grouping.where_measures
-    if Resolution.has_dynamic_values(having):
-        having = Resolution.resolve(having, ambient_resolution())
-
-    buckets = []
-    for value, mine in by_value.items():
-        opens = (
-            criteria
-            if level.part is not None
-            else criteria.merged_with(
-                Criteria(
-                    selection=Condition(field=level.field, operator=Operator.EQ, value=value)
-                )
-            ).model_copy(update={"grouping": Grouping()})
-        )
-        # A `None` is left out of a measure the way SQL's aggregates skip a NULL:
-        # amounts 10, None, 30 summed  ->  40.
-        measures = (
-            {
-                name: _measure_of(
-                    [
-                        _field_of(record, measure.field)
-                        for record in mine
-                        if _field_of(record, measure.field) is not None
-                    ],
-                    measure,
-                )
-                for name, measure in grouping.measures.items()
-            }
-            if mine
-            else {name: one.over_no_rows() for name, one in grouping.measures.items()}
-        )
-        if having is not None and not Evaluation.matches(
-            _Measured(count=len(mine), **measures), having
-        ):
-            continue
-        # A group above another shows the groups below it, not rows: only the deepest
-        # level reads the ids of its first page, as the database does.
-        ids, cursor = ([], None) if rest else _page_of_ids(mine, criteria, meta)
-        buckets.append(
-            Bucket(
-                field=level.field,
-                value=value,
-                count=len(mine),
-                measures=measures,
-                criteria=opens,
-                ids=ids,
-                cursor=cursor,
-                groups=_tree(mine, grouping, opens, rest, meta, where, timezone),
-                openable=level.opens,
-            )
-        )
-    return _ordered_buckets(buckets, grouping, level)
-
-
-class _Measured:
-    """What `having` is evaluated against: the numbers a group folded, as attributes."""
-
-    def __init__(self, **values: Any) -> None:
-        """Each measure by name: `_Measured(total=120, count=3).total  ->  120`."""
-        self.__dict__.update(values)
+def _each_once(records: list[Any]) -> list[Any]:
+    """The records of a batch, one given twice written once — as one flush writes it."""
+    return list({id(one): one for one in records}.values())
 
 
 class _Lenient:
@@ -466,10 +219,14 @@ class MemoryRepository(
         """
         refuse_wiring_as_a_record(records)
         self._actor = actor
-        self.filters = filters if isinstance(filters, DataFilters) else DataFilters(*filters)
+        self.filters: DataFilters = (
+            filters if isinstance(filters, DataFilters) else DataFilters(*filters)
+        )
         """The data filters of this store: read by every reading, checked on every write."""
         super().__init__(hooks, publish_on_commit=publish_on_commit)
-        self._stored: dict[type, dict[Any, Any]] = {}
+        self._stored: Stored = {}
+        self._definitions: dict[type, tuple[tuple[Model, ...], Meta]] = {}
+        """Each description `definition` answered, with the models it was read off."""
         self._last_write: dict[Key, int] = {}
         """The sequence number of each record's last write — how a block that only read a record
         knows another wrote it since."""
@@ -484,9 +241,13 @@ class MemoryRepository(
         self.add(*records)
 
     def add(self, *records: Any) -> "MemoryRepository":
-        """Seeds it, without the version check a save makes: how a test arranges its world."""
+        """Seeds it, without the version check a save makes: how a test arranges its world. What a
+        record that tracks its changes is seeded as is what its next change is compared with.
+        """
         for record in records:
             self._stored.setdefault(type(record), {})[identity_of(record)] = record
+            if isinstance(record, ChangeTrackingMixin):
+                record._snapshot(force=True)
         return self
 
     def _unit_in_play(self) -> MemoryUnit | None:
@@ -497,54 +258,76 @@ class MemoryRepository(
             return None
         return unit
 
-    def _touching(self, kind: type, identity: Any) -> Key:
-        """A write is about to reach this record: the block in play remembers it as it was and
-        marks it saved. Answers its key — what `_wrote` takes once it is written."""
-        key = (kind, identity)
+    def _reaching(self, key: Key) -> Key:
+        """A write is about to reach what is held under `key`, which the block in play remembers as
+        it was. Answers the key — what `_wrote` takes once it is written."""
         unit = self._unit_in_play()
         if unit is not None:
-            last_write = self._last_write.get(key, 0)
-            unit.remember(key, self._stored.get(kind, {}).get(identity), last_write)
-            unit.saved.add(key)
+            unit.reach(key)
         return key
 
-    def _wrote(self, *keys: Key) -> None:
-        """One write reached these records: its sequence number is their last, and the block in
-        play knows it as its own — how it tells it from one another block makes later."""
-        sequence = next(self._writes)
+    @contextmanager
+    def _as_given(self, records: list[Any]) -> Generator[None]:
+        """The records of one write, and their parts, remembered before a hook, the stamping or the
+        write touch them. Refused, they are at once as the caller gave them; undone later with
+        the block in play, that block puts them back."""
+        given = [one for record in records for one in written_with(record, self._stored)]
         unit = self._unit_in_play()
-        for key in keys:
-            self._last_write[key] = sequence
-            if unit is not None:
-                unit.own_write[key] = sequence
+        if unit is not None:
+            for record in records:
+                unit.reach(key_of(record))
+            for one in given:
+                unit.give(one)
+        try:
+            yield
+        except BaseException:
+            for one in given:
+                one.give_back()
+            raise
+
+    def _with_computed(self, record: Any) -> Any:
+        """The record with its computed fields set from `python`, which is what a store in memory
+        answers where a database would run the field's `sql`. A field with only `sql` stays at its
+        default here, and `_refuse_unanswerable` stops a criteria from asking for it."""
+        for name, computation in model_of(type(record)).computed.items():
+            if computation.python is not None:
+                setattr(record, name, computation.python(record))
+        return record
+
+    def _wrote(self, key: Key, record: Any, only: Collection[str] | None = None) -> None:
+        """One write left `record` under `key`, or nothing (`None`) — or set `only` these values of
+        it, whatever else a block changed on it still to be saved.
+
+        Its sequence number is the record's last, and the block in play knows it as its own — how
+        it tells it from one another block makes later. What was written is what the record's
+        next change is compared with, whatever wrote it, and what its computed fields are worked
+        out from.
+        """
+        self._last_write[key] = next(self._writes)
+        if record is not None:
+            self._with_computed(record)
+        if isinstance(record, ChangeTrackingMixin):
+            record._snapshot(force=True, only=only)
+        unit = self._unit_in_play()
+        if unit is not None:
+            unit.wrote(key, record, only)
 
     def _read(self, record: Any) -> Any:
         """A record handed to the block in play is remembered as it was first, so what the block
         changes on it can be put back."""
         unit = self._unit_in_play()
-        if unit is not None and record is not None and not isinstance(record, DomainEvent):
-            key = (type(record), identity_of(record))
-            last_write = self._last_write.get(key, 0)
-            if self._stored.get(key[0], {}).get(key[1]) is record:
-                unit.remember(key, record, last_write)
+        if unit is not None and record is not None and held_by_itself(self._stored, record):
+            unit.reach(key_of(record))
         return super()._read(record)
 
-    def _claimed(
-        self, records: list[Any], for_update: bool, skip_locked: bool, nowait: bool
-    ) -> list[Any]:
-        """The records the block in play now holds, the ones another holds passed over with
-        `skip_locked`. Outside a unit of work a claim is refused: nothing would hold it."""
-        if not (for_update or skip_locked or nowait):
-            return records
+    def _claiming(
+        self, for_update: bool, skip_locked: bool, nowait: bool
+    ) -> MemoryUnit | None:
+        """The block that will hold what a read claims, or `None` for a read that claims nothing;
+        refused when nothing could hold it as it was asked."""
         unit = self._unit_in_play()
-        if unit is None:
-            refuse_locking(True)
-            return records
-        return [
-            one
-            for one in records
-            if self._row_locks.claim(unit, (type(one), identity_of(one)), skip_locked, nowait)
-        ]
+        refuse_locking(for_update, skip_locked, nowait, in_unit=unit is not None)
+        return unit if for_update else None
 
     def _held_as(self, aggregate: type) -> list[dict[Any, Any]]:
         """Everything stored as `aggregate` or as an extension of it: a record is read as the class
@@ -554,6 +337,16 @@ class MemoryRepository(
             for kind, held in self._stored.items()
             if issubclass(kind, aggregate) and held
         ] or [self._stored.setdefault(aggregate, {})]
+
+    def _held(self, record: Any) -> Any:
+        """The record held under the identity of this one: as its class, or as an extension of it
+        since; `None` when nothing is."""
+        identity = identity_of(record)
+        held = self._stored.get(type(record), {}).get(identity)
+        if held is not None:
+            return held
+        kinds = self._held_as(type(record))
+        return next((kind[identity] for kind in kinds if identity in kind), None)
 
     def _found(self, aggregate: type, criteria: Criteria, ids: set[Any]) -> set[Any]:
         """Which of `ids` this store holds of `aggregate` answering `criteria` — what a data
@@ -579,50 +372,38 @@ class MemoryRepository(
 
         1. A unit already in play in this context: the block joins it, nothing more.
         2. A new unit, set as the one in play — here and for any store (`units_in_play`).
-        3. The block raises — or what it wrote points at something out of reach of its data
-           filters, judged now as a deferred foreign key is —: every record it touched put back
-           as it was, its row locks released, the unit let go of, its `after_rollback`
-           callbacks run — and the error raised again.
-        4. The block ends: each record read but never saved put back, and logged.
-        Final: its row locks released, the unit let go of, its `after_commit` callbacks run.
+        3. The block ends: each record as it was last saved, and what it changed since named in the
+           log.
+        4. The block raises — or what it wrote points at something out of reach of its data
+           filters, judged now as a deferred foreign key is —: every record it touched as it was,
+           and the error raised again.
+        Final: its row locks released, the unit let go of, its `after_commit` or `after_rollback`
+        callbacks run.
         """
         if self._unit_in_play() is not None:
             yield self
             return
-        unit = MemoryUnit()
+        unit = MemoryUnit(self._stored, self._last_write, self._row_locks)
         token = self._units.set(unit)
         in_any_store = units_in_play.set((*units_in_play.get(), unit))
+        committed = False
         try:
             yield self
             DataFilters.refuse_out_of_reach(unit.references, self._found)
-        except BaseException:
+            committed = True
+        finally:
             unit.ended = True
-            for key, before in unit.before.items():
-                if not unit.moved_on(key, self._last_write):
-                    restored(self._stored, key, before)
-                    self._last_write[key] = unit.last_write[key]
+            if committed:
+                unit.discard_unsaved()
+            else:
+                unit.undo()
             self._row_locks.release(unit)
             units_in_play.reset(in_any_store)
             self._units.reset(token)
-            ran(unit.after_rollback, "after_rollback")
-            raise
-        unit.ended = True
-        unsaved = [
-            key
-            for key in unit.before
-            if key not in unit.saved and not unit.moved_on(key, self._last_write)
-        ]
-        for key in unsaved:
-            restored(self._stored, key, unit.before[key])
-        if unsaved:
-            logger.info(
-                "changed in a unit of work and never saved, put back: "
-                + ", ".join(f"{kind.__name__} {identity}" for kind, identity in unsaved)
-            )
-        self._row_locks.release(unit)
-        units_in_play.reset(in_any_store)
-        self._units.reset(token)
-        ran(unit.after_commit, "after_commit")
+            if committed:
+                ran(unit.after_commit, "after_commit")
+            else:
+                ran(unit.after_rollback, "after_rollback")
 
     def _registered(self, moment: str) -> list[Callable[[], Any]]:
         """The callbacks the unit of work in play runs at `moment` — `after_commit` or
@@ -672,10 +453,19 @@ class MemoryRepository(
         help its own class gives it; a field two held subclasses add is described by the
         shallowest one. A field holding another entity is a
         relation a filter may cross (`Through`): this store holds the records themselves.
+
+        Context: every read asks for it, so it is written once for the models it was read off,
+        and again when one of them is compiled anew or the store holds another extension.
         """
-        inherited = set(model_of(aggregate).annotations)
+        model = model_of(aggregate)
+        extensions = self._extensions_held(aggregate)
+        read_off = (model, *(model_of(kind) for kind in extensions))
+        written = self._definitions.get(aggregate)
+        if written is not None and written[0] == read_off:
+            return written[1]
+        inherited = set(model.annotations)
         added: dict[str, FieldMeta] = {}
-        for kind in self._extensions_held(aggregate):
+        for kind in extensions:
             own = description_of(kind, StoreFacts(identity=identity_name(kind)))
             for name, field in own.fields.items():
                 if name not in inherited and name not in added:
@@ -694,7 +484,7 @@ class MemoryRepository(
                     )
         held = {
             name: (kind, many)
-            for name, annotation in model_of(aggregate).annotations.items()
+            for name, annotation in model.annotations.items()
             for kind, many in [related_class(annotation)]
             if isinstance(kind, type) and issubclass(kind, Entity)
         }
@@ -703,24 +493,17 @@ class MemoryRepository(
             """The description of what the relation `name` points at, as this store holds it."""
             return self.definition(held[name][0]) if name in held else None
 
-        return description_of(
+        definition = description_of(
             aggregate,
             StoreFacts(
                 identity=identity_name(aggregate),
-                relations=held_relations(model_of(aggregate), True),
+                relations=held_relations(model, True),
                 extended=added,
                 related=pointed_at,
             ),
         )
-
-    def _with_computed(self, record: Any) -> Any:
-        """The record with its computed fields set from `python`, which is what a store in memory
-        answers where a database would run the field's `sql`. A field with only `sql` stays at its
-        default here, and `_refuse_unanswerable` stops a criteria from asking for it."""
-        for name, computation in model_of(type(record)).computed.items():
-            if computation.python is not None:
-                setattr(record, name, computation.python(record))
-        return record
+        self._definitions[aggregate] = (read_off, definition)
+        return definition
 
     def _refuse_unanswerable(self, aggregate: type, names: Sequence[str]) -> None:
         """A computed field with no `python` cannot be answered in memory, and guessing its
@@ -781,41 +564,6 @@ class MemoryRepository(
             for record in held.values()
         ]
 
-    def _crossing_live(
-        self, aggregate: type, expression: Expression | None
-    ) -> Expression | None:
-        """The filter with every crossing of a relation reading as the relation reads: the
-        archived records a to-many holds left out, unless the selection named `archived_at` — so
-        a filter never looks at a record a reading would not bring, as SQL's `EXISTS` does. A
-        to-one points at one record by its identity: an archived one is reached.
-
-            Through("lines", product = "desk")   ->  Through("lines", product = "desk" and
-                                                      archived_at is null)    lines archivable
-            Through("customer", name = "ana")    ->  unchanged, archived or not
-        """
-        if expression is None:
-            return None
-        annotations = model_of(aggregate).annotations
-
-        def live(node: Through) -> Through:
-            """One crossing, and the crossings inside it, reading as the relation reads."""
-            related, many = related_class(annotations.get(node.through, None))
-            if related is None:
-                return node
-            inner = self._crossing_live(related, node.selection)
-            if many:
-                reading = Criteria.model_construct(selection=inner)
-                inner = Node.combined(inner, archived_mask(related, reading))
-            return node.model_copy(update={"selection": inner})
-
-        return expression.mapped(lambda one: one, live)
-
-    def fingerprint(self, target: type, criteria: Criteria | None = None) -> str:
-        """Context: the data filters, with this request's values, are part of the key — so two
-        tenants never share one, as on the engine."""
-        model, _ = model_and_collection(target)
-        return fingerprint_of(model, criteria or Criteria(), self.filters.criteria_for(model))
-
     def _filtered_by(self, aggregate: type, writing: bool = False) -> Expression | None:
         """What the data filters add to a reading of `aggregate` — or, `writing`, to a write by
         criteria, which a filter may keep narrower —, accepted by it: a filter naming a field it
@@ -835,6 +583,48 @@ class MemoryRepository(
                 "reading it wide is not an option"
             )
         return accepted
+
+    def _crossing_live(
+        self, aggregate: type, expression: Expression | None, readable: bool
+    ) -> Expression | None:
+        """The filter with every crossing of a relation reading as the relation reads: the
+        archived records a to-many holds left out, unless the selection named `archived_at` — so
+        a filter never looks at a record a reading would not bring, as SQL's `EXISTS` does. A
+        to-one points at one record by its identity: an archived one is reached.
+
+            Through("lines", product = "desk")   ->  Through("lines", product = "desk" and
+                                                      archived_at is null)    lines archivable
+            Through("customer", name = "ana")    ->  unchanged, archived or not
+            the same, `readable`, customers      ->  Through("customer", name = "ana" and
+            filtered by tenant                                            tenant_id = "acme")
+
+        `readable`: only the records the data filters let the caller read — what the caller
+        asks —; without it every record, how the rule of a data filter is read.
+        """
+        if expression is None:
+            return None
+        annotations = model_of(aggregate).annotations
+
+        def live(node: Through) -> Through:
+            """One crossing, and the crossings inside it, reading as the relation reads."""
+            related, many = related_class(annotations.get(node.through, None))
+            if related is None:
+                return node
+            inner = self._crossing_live(related, node.selection, readable)
+            if many:
+                reading = Criteria.model_construct(selection=inner)
+                inner = Node.combined(inner, archived_mask(related, reading))
+            if readable:
+                inner = Node.combined(self._filtered_by(related), inner)
+            return node.model_copy(update={"selection": inner})
+
+        return expression.mapped(lambda one: one, live)
+
+    def fingerprint(self, target: type, criteria: Criteria | None = None) -> str:
+        """Context: the data filters, with this request's values, are part of the key — so two
+        tenants never share one, as on the engine."""
+        model, _ = model_and_collection(target)
+        return fingerprint_of(model, criteria or Criteria(), self.filters.criteria_for(model))
 
     def _matching(
         self,
@@ -857,10 +647,12 @@ class MemoryRepository(
             aggregate,
             [leaf.field for leaf in where.conditions()] if where is not None else [],
         )
-        expression, dropped = self._filterable(aggregate).accept(criteria.expression)
-        expression = Node.combined(self._filtered_by(aggregate, writing), expression)
-        expression = Node.combined(expression, archived_mask(aggregate, criteria))
-        expression = self._crossing_live(aggregate, expression)
+        asked, dropped = self._filterable(aggregate).accept(criteria.expression)
+        asked = Node.combined(asked, archived_mask(aggregate, criteria))
+        expression = Node.combined(
+            self._crossing_live(aggregate, self._filtered_by(aggregate, writing), False),
+            self._crossing_live(aggregate, asked, True),
+        )
         _, unanswerable = meta.accept_specification(criteria.specification)
         program = Evaluation.program(expression)
         rows = [
@@ -914,10 +706,9 @@ class MemoryRepository(
 
         1. `detail`, when given, checked against the aggregate's definition.
         2. An event-sourced aggregate is rebuilt from the events stored about it.
-        3. The record under that identity, stored as the class or as an extension of it.
-        4. `None` for a record the data filters leave out, or one `skip_locked` passed over;
-           the claim asked for is taken — or refused outside a unit — even when nothing was
-           found.
+        3. The record under that identity, stored as the class or as an extension of it: `None`
+           for one the data filters leave out, or one `skip_locked` passed over.
+        4. One that was waited for is read again: whoever held it may have written it.
         Final: the record with its computed fields, handed back through `after_read`.
         """
         aggregate, _holder = model_and_collection(target)
@@ -928,19 +719,22 @@ class MemoryRepository(
                 aggregate.rebuilt(identity, self._events_about(aggregate, identity))
             )
         note_read(aggregate)
+        unit = self._claiming(for_update, skip_locked, nowait)
         found = next(
             (held[identity] for held in self._held_as(aggregate) if identity in held), None
         )
-        if found is not None and not self.filters.admits(found):
-            return None
-        if found is not None and not self._claimed([found], for_update, skip_locked, nowait):
-            return None
-        if found is None:
-            self._claimed([], for_update, skip_locked, nowait)
-        return self._read(found if found is None else self._with_computed(found))
+        if found is None or not self.filters.admits(found):
+            return self._read(None)
+        if unit is not None:
+            waited = unit.waited
+            if not self._row_locks.claim(unit, (type(found), identity), skip_locked, nowait):
+                return None
+            if unit.waited > waited:
+                return self.get(target, identity, for_update, skip_locked, nowait)
+        return self._read(self._with_computed(found))
 
     @overload
-    def browse[C: EntityCollection](self, target: type[C], ids: Sequence[Any]) -> C: ...
+    def browse[C: EntityCollection[Any]](self, target: type[C], ids: Sequence[Any]) -> C: ...
 
     @overload
     def browse[T](self, target: type[T], ids: Sequence[Any]) -> EntityCollection[T]: ...
@@ -978,7 +772,7 @@ class MemoryRepository(
         )
 
     @overload
-    def search[C: EntityCollection](
+    def search[C: EntityCollection[Any]](
         self,
         target: type[C],
         criteria: Criteria | None = None,
@@ -1015,12 +809,15 @@ class MemoryRepository(
                 ->  the next 3, and the last page holds 1 with no cursor
 
         1. The records the criteria matches, and what it dropped — not handed back yet.
-        2. The claim asked for, taken on every match — `skip_locked` leaves out the ones
-           another unit holds.
-        3. Ordered by the criteria's order, the identity breaking ties.
-        4. Resumed past the cursor's keys when it carries one; then the offset skipped.
-        5. The page: up to `limit` records, each handed back through `after_read`; more past
-           it means a cursor from the last one.
+        2. Ordered by the criteria's order, the identity breaking ties.
+        3. A grouping with a page of rows asked: the first rows of every group, no cursor.
+        4. Otherwise the page: up to `limit` records past the cursor's keys, when it carries one,
+           and past the offset.
+        5. Claimed, each record of the page is held by this unit and no other is — `skip_locked`
+           goes on past the ones another unit holds; when one was waited for, all is read again,
+           for whoever held it may have changed what matches.
+        6. Each record handed back through `after_read`; more past them means a cursor from the
+           last one.
         Final: the collection `target` names — the count exact unless none was asked, with the
         definition its specification masks the records by.
         """
@@ -1030,16 +827,30 @@ class MemoryRepository(
         # goes through `after_read`. Read here, a paged walk would run the hook once per row per
         # page — seven rows over three pages is twenty-one — while the engine, which fetches
         # only the page, runs it seven times.
+        unit = self._claiming(for_update, skip_locked, nowait)
         rows, dropped = self._matching(aggregate, criteria, handed_back=False)
-        rows = self._claimed(rows, for_update, skip_locked, nowait)
         sorts = self._ordering(aggregate, criteria)
-        ordered = _sorted(rows, sorts)
+        ordered = in_order(rows, sorts)
 
         keys = criteria.pagination.keys_for(sorts)
-        walked = _after(ordered, keys, sorts) if keys is not None else ordered
-        walked = walked[criteria.pagination.skipped() :]
-        page = [self._read(one) for one in walked[: criteria.limit]]
-        has_more = len(walked) > criteria.limit
+        walked = past_cursor(ordered, keys, sorts) if keys is not None else ordered
+        skipped = criteria.pagination.skipped()
+        end = skipped + criteria.limit
+        if criteria.grouping.asked and criteria.pagination.asked and criteria.limit:
+            rows = walked = self._first_of_each_group(aggregate, criteria, ordered)
+            skipped, end = 0, len(walked)
+        if unit is None or not criteria.limit:
+            page = walked[skipped:end]
+        else:
+            waited = unit.waited
+            page = self._row_locks.claimed(unit, walked, end, skip_locked, nowait)[skipped:]
+            if unit.waited > waited:
+                return self.search(target, criteria, for_update, skip_locked, nowait)
+        page = [self._read(one) for one in page]
+        has_more = len(page) == criteria.limit and len(walked) > end
+        # A page nothing follows is the end of what this caller can have: one passed over is not
+        # counted, as the engine never hands it over.
+        matched = len(rows) if has_more or keys else min(len(rows), skipped + len(page))
 
         return self._searched(
             target,
@@ -1053,7 +864,7 @@ class MemoryRepository(
                 count=(
                     None
                     if criteria.count is CountMode.NONE
-                    else Count(value=len(rows), exact=True)
+                    else Count(value=matched, exact=True)
                 ),
                 dropped=tuple(dropped),
                 meta=self.definition(aggregate),
@@ -1061,7 +872,7 @@ class MemoryRepository(
         )
 
     @overload
-    def fetch_all[C: EntityCollection](
+    def fetch_all[C: EntityCollection[Any]](
         self, target: type[C], criteria: Criteria | None = None
     ) -> C: ...
 
@@ -1082,7 +893,7 @@ class MemoryRepository(
         criteria = criteria or Criteria()
         aggregate, holder = model_and_collection(target)
         rows, dropped = self._matching(aggregate, criteria)
-        ordered = _sorted(rows, self._ordering(aggregate, criteria))
+        ordered = in_order(rows, self._ordering(aggregate, criteria))
         return self._searched(
             target,
             holder(
@@ -1094,7 +905,7 @@ class MemoryRepository(
         )
 
     @overload
-    def stream[C: EntityCollection](
+    def stream[C: EntityCollection[Any]](
         self, target: type[C], criteria: Criteria | None = None
     ) -> Iterator[C]: ...
 
@@ -1137,141 +948,6 @@ class MemoryRepository(
         """
         return self.count(target, criteria).value > 0
 
-    @overload
-    def first[T](
-        self,
-        target: type[EntityCollection[T]],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T | None: ...
-
-    @overload
-    def first[T](
-        self,
-        target: type[T],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T | None: ...
-
-    def first(
-        self,
-        target: type,
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> Any:
-        """The first record of the criteria's order, or `None` — the first item of the
-        `search` page, claimed with the same flags.
-        """
-        return self.search(target, criteria, for_update, skip_locked, nowait).first()
-
-    @overload
-    def one[T](
-        self,
-        target: type[EntityCollection[T]],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T: ...
-
-    @overload
-    def one[T](
-        self,
-        target: type[T],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T: ...
-
-    def one(
-        self,
-        target: type,
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> Any:
-        """The single record the criteria matches: none is `AggregateNotFound`, several a
-        `ProgrammingError`.
-
-            code_1010 = Criteria(selection={"field": "code", "operator": "=", "value": "1010"})
-            repository.one(Account, code_1010)   ->  Account(code="1010", …)
-            no match                             ->  AggregateNotFound("no Account matches …")
-            two matches                          ->  ProgrammingError("expected exactly one
-                                                     record, found 2")
-
-        The claim asked for is taken on every match before the count is judged; a match
-        `skip_locked` passed over does not count.
-        """
-        found = self.fetch_all(target, criteria)
-        claimed = self._claimed(list(found.items), for_update, skip_locked, nowait)
-        found = found.filtered(lambda one: any(one is held for held in claimed))
-        if not found.items:
-            raise exceptions.AggregateNotFound(
-                f"no {model_and_collection(target)[0].__name__} matches what was asked"
-            )
-        return found.ensure_one()
-
-    @overload
-    def get_by[T](
-        self,
-        target: type[EntityCollection[T]],
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-        **values: Any,
-    ) -> T | None: ...
-
-    @overload
-    def get_by[T](
-        self,
-        target: type[T],
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-        **values: Any,
-    ) -> T | None: ...
-
-    def get_by(
-        self,
-        target: type,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-        **values: Any,
-    ) -> Any:
-        """One record by a natural key: the values that identify it besides its id.
-
-            repository.get_by(Account, code="1010")   ->  Account(code="1010", …)
-            repository.get_by(Account, code="9999")   ->  None
-            repository.get_by(Account, kind="asset")  ->  ProgrammingError("3 records answer
-                                                          to kind='asset'; a natural key …")
-            repository.get_by(Account)                ->  InvalidCriteria, no value given
-
-        Every value must hold — an equality per field — and the claim asked for is taken on
-        the matches before they are counted.
-        """
-        if not values:
-            raise exceptions.InvalidCriteria(
-                "get_by needs at least one value, e.g. code='1010'"
-            )
-        found = self.fetch_all(target, _by(values))
-        claimed = self._claimed(list(found.items), for_update, skip_locked, nowait)
-        found = found.filtered(lambda one: any(one is held for held in claimed))
-        if len(found) > 1:
-            named = ", ".join(f"{field}={value!r}" for field, value in values.items())
-            raise exceptions.ProgrammingError(
-                f"{len(found)} records answer to {named}; a natural key names one"
-            )
-        return found.first()
-
     def pluck(self, target: type, field: str, criteria: Criteria | None = None) -> list[Any]:
         """One field of every match, in the criteria's order. The field is checked against the
         definition first, so a typo is refused rather than answered with `None`s; no
@@ -1283,23 +959,27 @@ class MemoryRepository(
         self.definition(aggregate).field(field)
         rows, _ = self._matching(aggregate, criteria or Criteria(), handed_back=False)
         return [
-            _field_of(record, field)
-            for record in _sorted(rows, self._ordering(aggregate, criteria or Criteria()))
+            field_value(record, field)
+            for record in in_order(rows, self._ordering(aggregate, criteria or Criteria()))
         ]
 
     def distinct(
         self, target: type, field: str, criteria: Criteria | None = None
     ) -> list[Any]:
-        """The values that field takes across the matches, each once, sorted by their text
-        with `None` last.
+        """The values that field takes across the matches, each once, in the order the groups of
+        that field come in: numbers as numbers, text as text, `None` last.
 
             repository.distinct(Account, "kind")  ->  ["asset", "liability", None]
+            repository.distinct(Line, "days")     ->  [2, 9, 10]
         """
-        seen = []
-        for value in self.pluck(target, field, criteria):
-            if value not in seen:
-                seen.append(value)
-        return sorted(seen, key=lambda value: (value is None, str(value)))
+        values = self.pluck(target, field, criteria)
+        try:
+            found = list(dict.fromkeys(values))
+        except TypeError:  # lists, which only their members tell apart
+            found = [one for at, one in enumerate(values) if one not in values[:at]]
+        level = GroupingLevel(field=field)
+        grouping = Grouping(group_by=(level,))
+        return Aggregation.in_order(found, grouping, level, lambda value: (value, {}))
 
     def measures(
         self, target: type, criteria: Criteria | None = None, **measures: Any
@@ -1327,31 +1007,19 @@ class MemoryRepository(
         aggregate, _holder = model_and_collection(target)
         meta = self.definition(aggregate)
         rows, _ = self._matching(aggregate, criteria or Criteria(), handed_back=False)
-        answer = {}
-        for name, written in measures.items():
-            measure = Measure.read(written)
+        asked = {name: Measure.read(written) for name, written in measures.items()}
+        for measure in asked.values():
             meta.field(measure.field)
-            values = [
-                _field_of(record, measure.field)
-                for record in rows
-                if _field_of(record, measure.field) is not None
-            ]
-            answer[name] = _measure_of(values, measure)
-        return answer
+        return measured(rows, asked)
 
-    def _grouped(self, target: type, criteria: Criteria, grouping: Grouping) -> list[Bucket]:
-        """The levels the grouping names, split in memory. A **grain** is the adapter's: cutting a
-        date to a month is SQL a database writes, and a double that guessed it would be a second
+    def _refuse_ungroupable(self, aggregate: type, grouping: Grouping) -> None:
+        """The levels only a database can split by. A **grain** is the adapter's: cutting a date to
+        a month is SQL a database writes, and a double that guessed it would be a second
         implementation to maintain in step. So is a level across a **relation** (`customer`,
         `customer.country`): joining tables, and reading what each relation reads. A **part** is
         extraction — a number a date holds — so it is answered here, by the same arithmetic the
         database does, on the call's clock."""
-        aggregate, holder = model_and_collection(target)
         meta = self.definition(aggregate)
-        grouping.check_levels(criteria.pagination)
-        grouping.check_measures(
-            {name: field.aggregates for name, field in meta.fields.items()}
-        )
         for level in grouping.group_by:
             if len(level.path) > 1 or meta.field(level.field).kind == "relation":
                 raise exceptions.ProgrammingError(
@@ -1368,11 +1036,22 @@ class MemoryRepository(
             [level.field for level in grouping.group_by]
             + [measure.field for measure in grouping.measures.values()],
         )
+
+    def _grouped(self, target: type, criteria: Criteria, grouping: Grouping) -> list[Bucket]:
+        """The levels the grouping names, split in memory, the first one's page cut."""
+        aggregate, _ = model_and_collection(target)
+        meta = self.definition(aggregate)
+        grouping.check_levels(criteria.pagination)
+        grouping.check_measures(
+            {name: field.aggregates for name, field in meta.fields.items()}
+        )
+        self._refuse_ungroupable(aggregate, grouping)
         rows, _ = self._matching(aggregate, criteria, handed_back=False)
         where, _ = self._filterable(aggregate).accept(criteria.expression)
-        buckets = _tree(
+        having = meta.accept_measures(grouping)
+        buckets = bucket_tree(
             rows,
-            grouping,
+            grouping.model_copy(update={"where_measures": having}),
             criteria,
             tuple(grouping.group_by),
             meta,
@@ -1384,6 +1063,20 @@ class MemoryRepository(
         if page is None:
             return buckets
         return buckets[page.skipped() : page.skipped() + page.limit]
+
+    def _first_of_each_group(
+        self, aggregate: type, criteria: Criteria, ordered: list[Any]
+    ) -> list[Any]:
+        """`grouping` with a page of rows: the first `limit` of every group of the deepest level —
+        with a page of groups asked too, of the groups on it alone."""
+        grouping, timezone = criteria.grouping, ambient_resolution().timezone
+        self._refuse_ungroupable(aggregate, grouping)
+        if grouping.paged:
+            counted = criteria.model_copy(update={"pagination": Pagination()})
+            on_page = {one.value for one in self._grouped(aggregate, counted, grouping)}
+            first = grouping.group_by[0]
+            ordered = [one for one in ordered if group_of(one, first, timezone) in on_page]
+        return first_of_each_group(ordered, grouping.group_by, criteria.limit, timezone)
 
     # ---------------------------------------------------------------- writing
 
@@ -1402,7 +1095,7 @@ class MemoryRepository(
         buckets = self._grouped(target, criteria, Grouping(group_by=levels))
         return [
             dict(zip(by, path)) | {"count": bucket.count}
-            for path, bucket in _flattened_buckets(buckets)
+            for path, bucket in leaves_of(buckets)
         ]
 
     def group_by_levels(self, target: type, criteria: Criteria | None = None) -> list[Bucket]:
@@ -1494,7 +1187,7 @@ class MemoryRepository(
             return frozenset(
                 name
                 for name in getattr(record, "__dict__", {})
-                if getattr(held, name, None) != getattr(record, name, None)
+                if differs(getattr(record, name, None), getattr(held, name, None))
             )
 
         def found(aggregate: type, criteria: Criteria, ids: set[Any]) -> set[Any]:
@@ -1514,19 +1207,46 @@ class MemoryRepository(
         elif pending:
             DataFilters.refuse_out_of_reach(pending, found)
 
-    def _save_one(self, record: Any) -> None:
-        """One record written into the store, with what the engine stamps on a save.
+    def _removed_since(self, record: Any) -> bool:
+        """Whether a stored record left the store since this copy of it was read: it was written
+        here once, and nothing holds its identity any more — as its class or an extension."""
+        identity = identity_of(record)
+        written = self._last_write.get((type(record), identity), 0) > 0
+        return written and not any(identity in held for held in self._held_as(type(record)))
 
-        1. The block in play, if any, remembers the record as it was and marks it saved.
-        2. For an `Entity`:
-           2.1 another object held under the same id with a different version is refused as
-               `StaleAggregate` — somebody saved since this one was read;
-           2.2 `updated_at` stamped now on an update, or set to `created_at` on a first save
-               that has none;
-           2.3 `created_by` / `updated_by` stamped from `actor`;
-           2.4 the version raised by one.
-        Final: the record itself held under its id — the caller's object, not a copy —, its
-        write sequence moved on.
+    def _refuse_superseded(self, records: list[Any], verb: str) -> None:
+        """A batch holding a record the database would refuse over what it has is refused, before
+        any of it is written.
+
+            Invoice(id="F-1") never stored, F-1 taken     ->  DuplicateAggregate
+            a copy at version 1, F-1 held at version 2    ->  StaleAggregate
+            a copy at version 1, F-1 removed since        ->  StaleAggregate
+            a Move, held as a MoveDelivery since it was read (`extend`)     ->  StaleAggregate
+
+        `verb` is what was asked of it. A record of a class without a version is written over
+        what is held: nothing on it says when it was read.
+        """
+        batch: set[Key] = set()
+        for one in records:
+            if not isinstance(one, Entity):
+                continue
+            key = (type(one), identity_of(one))
+            held = self._held(one)
+            taken = held is not None and (
+                type(held) is not key[0] or (held is not one and held.version != one.version)
+            )
+            if one.is_new and (taken or key in batch):
+                raise exceptions.DuplicateAggregate(
+                    f"{key[0].__name__} {key[1]} collides with a record already stored"
+                )
+            if taken or key in batch or (not one.is_new and self._removed_since(one)):
+                raise exceptions.StaleAggregate(
+                    f"{key[0].__name__} changed since it was read; read it again before {verb}"
+                )
+            batch.add(key)
+
+    def _check_filters(self, record: Any) -> None:
+        """A record the data filters do not let be written is refused.
 
         Context: what a filter holds once stored (the tenant that owns it) is judged against the
         record held when a copy is saved over it; the held object changed in place has no
@@ -1535,82 +1255,96 @@ class MemoryRepository(
         an identity another caller's record has — is refused when the filters leave the held one
         out (`check_replaced`): the database's unique key refuses it there.
         """
+        held = self._stored.get(type(record), {}).get(identity_of(record))
+        before = None
+        if held is not None and held is not record:
+            self.filters.check_replaced(record, held)
+            names = self.filters.immutable_fields(type(record))
+            before = {name: getattr(held, name, None) for name in names} or None
+        self.filters.check_write(record, False, before)
+
+    def _facts_of(self, records: list[Any]) -> list[Any]:
+        """What the records of a write recorded and this store does not hold yet, to be stored
+        with them — read, never taken, each once — as the database stores them in the context's
+        event table."""
+        recorded = [
+            event
+            for one in records
+            if not isinstance(one, DomainEvent) and hasattr(one, "recorded_events")
+            for event in one.recorded_events()
+            if not self._already_stored(event)
+        ]
+        return list({event.id: event for event in recorded}.values())
+
+    def _store(self, record: Any) -> None:
+        """One record written, everything that could refuse it judged before.
+
+        1. The block in play, if any, remembers what was held and marks it saved.
+        2. For an `Entity`:
+           2.1 `updated_at` stamped now on an update, or set to `created_at` on a first save
+               that has none;
+           2.2 `created_by` / `updated_by` stamped from `actor`;
+           2.3 the version raised by one: 1 on a first save, whatever the record says.
+        Final: the record itself held under its id — the caller's object, not a copy —, its
+        write sequence moved on.
+        """
         stored = self._stored.setdefault(type(record), {})
         identity = identity_of(record)
         held = stored.get(identity)
-        if held is not None and held is not record:
-            self.filters.check_replaced(record, held)
-        names = self.filters.immutable_fields(type(record))
-        before = (
-            {name: getattr(held, name, None) for name in names}
-            if names and held is not None and held is not record
-            else None
-        )
-        self.filters.check_write(record, False, before)
-        key = self._touching(type(record), identity)
+        key = self._reaching(key_of(record))
         if isinstance(record, Entity):
-            if held is not None and held is not record and held.version != record.version:
-                raise exceptions.StaleAggregate(
-                    f"{type(record).__name__} changed since it was read; "
-                    "read it again before writing"
-                )
             if held is not None:
                 record.updated_at = utc_now()
             elif record.updated_at is None:
                 record.updated_at = record.created_at
             self._stamp(record, held is None)
-            record.version += 1
+            record.version = 1 if held is None else record.version + 1
         stored[identity] = record
-        self._wrote(key)
-
-    def _store_recorded(self, records: list[Any]) -> None:
-        """What the aggregates written recorded, stored beside them — read, never taken, and each
-        once — the way the database stores them in the context's event table."""
-        for one in records:
-            if isinstance(one, DomainEvent) or not hasattr(one, "recorded_events"):
-                continue
-            for event in one.recorded_events():
-                if not self._already_stored(event):
-                    self._save_one(event)
+        self._wrote(key, record)
 
     def save(self, record: Any) -> None:
         """Saves one aggregate or several, raising the version the way the adapter does, and
         refusing a write whose version the stored record has already moved past.
 
-        **Every `before_save` first, then the writes, then every `after_save`** — the shape the
-        engine has, where one flush follows all of them. Interleaved per record, a batch whose
-        third aggregate is refused left the first two written and their `after_save` already
-        fired, while the engine wrote nothing at all. A test against this double would see
-        records that production never stored.
+        **Every `before_save` first, then what may refuse any of them, then the writes, then every
+        `after_save`** — the shape the engine has, where one flush follows all of them.
+        Interleaved per record, a batch whose third aggregate is refused left the first two
+        written and their `after_save` already fired, while the engine wrote nothing at all. A
+        test against this double would see records that production never stored.
 
             repository.save(Invoice(id="F-1"))            ->  None; stored at version 1
             invoice = repository.get(Invoice, "F-1"); invoice.total = 900
             repository.save(invoice)                      ->  None; version 2, updated_at now
             repository.save(stale_copy_at_version_1)      ->  StaleAggregate
+            repository.save(Invoice(id="F-1"))            ->  DuplicateAggregate
 
-        What the aggregates recorded is stored beside them, each event once, between the writes
-        and the `after_save` hooks.
+        What the aggregates recorded is stored with them, each event once, before the
+        `after_save` hooks.
         """
         refuse_writing_in_preview("save")
         self._refuse_reentrant_write()
-        records = self._events_of_sourced(records_of(record))
-        for one in records:
-            if not any(identity_of(one) in held for held in self._held_as(type(one))):
-                self.filters.stamp(one)
-        newness = self._before_writes(records)
-        self._check_references(records)
-        for one in records:
-            self._save_one(one)
-        self._store_recorded(records)
+        records = _each_once(self._events_of_sourced(records_of(record)))
+        with self._as_given(records):
+            for one in records:
+                if not any(identity_of(one) in held for held in self._held_as(type(one))):
+                    self.filters.stamp(one)
+            newness = self._before_writes(records)
+            self._check_references(records)
+            facts = self._facts_of(records)
+            for one in [*records, *facts]:
+                self._check_filters(one)
+            self._refuse_superseded(records, "writing")
+        for one in [*records, *facts]:
+            self._store(one)
         self._after_writes(records, newness)
 
     def _forget(self, record: Any) -> None:
         """One record deleted from the store, the block in play remembering it as it was so a
         rollback puts it back.
         """
-        key = self._touching(type(record), identity_of(record))
-        self._stored.setdefault(type(record), {}).pop(identity_of(record), None)
-        self._wrote(key)
+        key = self._reaching(key_of(record))
+        self._stored.setdefault(key[0], {}).pop(key[1], None)
+        self._wrote(key, None)
 
     def remove(self, record: Any) -> None:
         """Deletes one aggregate or several, archivable or not.
@@ -1619,6 +1353,8 @@ class MemoryRepository(
 
             repository.remove([invoice_1, invoice_2])   ->  None; neither held any more
             repository.get(Invoice, invoice_1.id)       ->  None
+            repository.remove(stale_copy_at_version_1)  ->  StaleAggregate
+            repository.remove(Invoice(id="F-9"))        ->  ProgrammingError, never stored
 
         No cascade here: the children a root owns stay held unless removed with it. What the
         removed recorded — the fact of their deletion — is stored beside them, as the database
@@ -1627,17 +1363,25 @@ class MemoryRepository(
         """
         refuse_writing_in_preview("remove")
         self._refuse_reentrant_write()
-        records = records_of(record)
+        records = _each_once(records_of(record))
         self.filters.check_writes(records, False)
         for one in records:
-            held = self._stored.get(type(one), {}).get(identity_of(one))
+            held = self._held(one)
             if held is not None and held is not one:
                 self.filters.check_replaced(one, held)
-        for one in records:
-            self._before_remove(one)
+            if held is None and not self._removed_since(one):
+                refuse_never_stored(one)
+        self._refuse_superseded(records, "removing")
+        with self._as_given(records):
+            for one in records:
+                self._before_remove(one)
+            facts = self._facts_of(records)
+            for one in facts:
+                self._check_filters(one)
         for one in records:
             self._forget(one)
-        self._store_recorded(records)
+        for one in facts:
+            self._store(one)
         for one in records:
             self._after_remove(one)
 
@@ -1667,43 +1411,73 @@ class MemoryRepository(
             extensions.DELEGATED.add(root)
         return self
 
-    def extend(self, record: Any, extension: type) -> None:
-        """Gives a stored record the class of an extension: the record held is replaced by an
-        instance of `extension` with the same fields, and the fields it adds at their defaults. A
-        store of objects holds what a class adds on the object, so there is no row to insert.
+    def extend[T](self, record: Any, extension: type[T]) -> T:
+        """A stored record as one of its extensions: the record held is replaced by an instance of
+        `extension` with the same fields, and the fields it adds at their defaults. A store of
+        objects holds what a class adds on the object, so there is no row to insert.
 
-            repository.extend(move, MoveDelivery)   ->  None
-            repository.get(Move, move.id)           ->  MoveDelivery(id=…, route=None)
-            repository.extend(unsaved_move, MoveDelivery)   ->  None, nothing held to extend
+            repository.extend(move, MoveDelivery)       ->  MoveDelivery(id=…, route="")
+            repository.get(Move, move.id)               ->  that same one
+            repository.extend(unsaved, MoveDelivery)    ->  ProgrammingError, never stored
+            repository.extend(delivery, MoveFiscal)     ->  ProgrammingError, held as one class
+            repository.extend(stale, MoveDelivery)      ->  StaleAggregate
 
-        1. The store holding the record, as its class or an extension of it — nothing done
-           when none holds it, or when it already is the extension.
-        2. An instance of `extension` built from the record's init fields, the rest of the
-           extension's at their defaults.
-        3. Every field of the record copied onto it, the ones `__init__` does not take too.
-        4. Both keys marked touched, so a unit of work in play can put them back.
+        Context: a record is held here as one object of one class, where a database has a row for
+        each extension. Two extensions neither of which is of the other are refused, for what the
+        first one adds would be lost.
+
+        1. The record held, as its class or an extension of it, at the version the one given was
+           read at — answered when it already is the extension.
+        2. An instance of `extension` with every field of the record (`promoted`), the events it
+           recorded, and its next change told from what the record's was to be told from.
+        3. Both keys reached, so a unit of work in play can put them back, and what it knew of the
+           record handed to the one that takes its place.
         Final: the record taken out of its class's store and the instance stored under the
-        extension, same identity.
+        extension, same identity. Only the fields it adds are written.
         """
-        held = self._held_as(type(record))
-        identity = identity_of(record)
-        stored = next((rows for rows in held if identity in rows), None)
-        if stored is None or isinstance(record, extension):
-            return
-        promoted = extension(
-            **{
-                one.name: getattr(record, one.name)
-                for one in dataclasses.fields(extension)
-                if one.init and hasattr(record, one.name)
-            }
-        )
-        for one in dataclasses.fields(record):
-            setattr(promoted, one.name, getattr(record, one.name))
-        moved = self._touching(type(record), identity)
-        promoted_key = self._touching(extension, identity)
-        self._stored[type(record)].pop(identity, None)
-        self._stored.setdefault(extension, {})[identity] = promoted
-        self._wrote(moved, promoted_key)
+        refuse_writing_in_preview("extend")
+        self._refuse_reentrant_write()
+        if isinstance(record, extension):
+            return record
+        name = f"{type(record).__name__} {identity_of(record)}"
+        held = self._held(record)
+        if held is None and not self._removed_since(record):
+            raise exceptions.ProgrammingError(
+                f"{name} was never stored here, so there is nothing to extend; save it as a "
+                f"{extension.__name__}"
+            )
+        version = getattr(record, "version", None)
+        if held is None or getattr(held, "version", None) != version:
+            raise exceptions.StaleAggregate(
+                f"{name} changed since it was read; read it again before extending it"
+            )
+        self._check_filters(record)
+        if isinstance(held, extension):
+            return self._read(held)
+        if not issubclass(extension, type(held)):
+            raise exceptions.ProgrammingError(
+                f"{name} is held as {type(held).__name__}, and a store in memory holds a record "
+                f"as one class: {extension.__name__} does not extend it. Test the two on a "
+                "database, or hold a class that extends both"
+            )
+        extended = promoted(record, extension)
+        notes = vars(record)
+        if RECORDED in notes:
+            vars(extended)[RECORDED] = list(notes[RECORDED])
+        if BASELINE in notes:
+            vars(extended)[BASELINE] = notes[BASELINE]
+        before = self._reaching(key_of(held))
+        after = self._reaching(key_of(extended))
+        unit = self._unit_in_play()
+        if unit is not None:
+            unit.takes_the_place(extended, after, of=before)
+        del self._stored[before[0]][before[1]]
+        self._stored.setdefault(extension, {})[after[1]] = extended
+        own = {one.name for one in dataclasses.fields(record)}
+        added = {one.name for one in dataclasses.fields(extended)} - own
+        self._wrote(before, None)
+        self._wrote(after, extended, only=added)
+        return self._read(extended)
 
     def reclassify(self, entity: type) -> int:
         """A store of objects holds the type of a record in the record: there is none to write."""
@@ -1774,7 +1548,7 @@ class MemoryRepository(
         self._refuse_reentrant_write()
         model, _ = model_and_collection(target)
         meta = self.definition(model)
-        fixed = {meta.identity, "created_at", "version", "updated_at"}
+        fixed = {meta.identity, *bulk_rules.SET_BY_FRAMEWORK}
         wrong = sorted(
             name
             for name in values
@@ -1800,7 +1574,7 @@ class MemoryRepository(
             rows = self._matched_for_writing(model, criteria, "update_all")
             now = utc_now()
             for one in rows:
-                key = self._touching(type(one), identity_of(one))
+                key = self._reaching(key_of(one))
                 for name, value in values.items():
                     if isinstance(value, Increment):
                         held = getattr(one, name)
@@ -1809,7 +1583,7 @@ class MemoryRepository(
                 if isinstance(one, Entity):
                     one.version += 1
                     one.updated_at = now
-                self._wrote(key)
+                self._wrote(key, one, only={*values, *bulk_rules.SET_BY_FRAMEWORK})
         return len(rows)
 
     def remove_all(self, target: type, criteria: Criteria) -> int:
@@ -1831,17 +1605,25 @@ class MemoryRepository(
 
     def _upsert_row(
         self, model: type, on: Sequence[str], update: Sequence[str] | None
-    ) -> set[str]:
+    ) -> tuple[set[str], list[str]]:
         """The fields a row of `model` carries, as the engine's columns — every field but the
-        ones computed when the row is read and the relations whose records live in other rows —
-        once `on` and `update` are known to name fields of that row, and the rules the row
-        cannot judge are refused unless the call skips them (`bulk_rules`)."""
+        ones computed when the row is read and the relations whose records live in other rows —,
+        and those a conflict overwrites (`bulk_rules.overwritten`): once `on` and `update` are
+        known to name fields of that row, and the rules the row cannot judge are refused unless
+        the call skips them."""
         meta = self.definition(model)
         named = [*on, *(update or ())]
         unknown = [name for name in named if name not in meta.fields]
         if unknown:
             raise exceptions.ProgrammingError(
                 f"{model.__name__} has no field {', '.join(unknown)}"
+            )
+        set_by_framework = sorted(
+            {meta.identity, *bulk_rules.SET_BY_FRAMEWORK} & set(update or ())
+        )
+        if set_by_framework:
+            raise exceptions.ProgrammingError(
+                f"upsert cannot overwrite {', '.join(set_by_framework)}: the framework sets it"
             )
         computed = [name for name in named if name in model_of(model).computed]
         if computed:
@@ -1857,16 +1639,64 @@ class MemoryRepository(
                 "rows of their own"
             )
         row = set(meta.fields) - set(model_of(model).computed) - apart
-        fixed = {meta.identity, "created_at", "version", "updated_at", *on}
-        fixed |= {"archived_at", "created_by"}
-        overwritten = set(update) if update is not None else row - fixed
+        scope = self.filters.write_expression_for(model)
+        scoped = {one.field for one in scope.conditions()} if scope else set()
+        overwritten = bulk_rules.overwritten(row, on, update, meta.identity, scoped)
         bulk_rules.keep_or_skip(
             model,
             "upsert",
             bulk_rules.unjudged_by_row(model, row, {*overwritten, *on}),
             bulk_rules.UPSERT_REMEDY,
         )
-        return row
+        return row, overwritten
+
+    def _held_by_key(self, model: type, on: Sequence[str]) -> dict[tuple[Any, ...], Any]:
+        """The held records of `model` by their values of `on`: one with a `None` among them
+        has no key, and of several with the same key it is the first."""
+        held: dict[tuple[Any, ...], Any] = {}
+        for stored in self._rows(model):
+            key = tuple(getattr(stored, name) for name in on)
+            if None not in key:
+                held.setdefault(key, stored)
+        return held
+
+    def _upsert_one(
+        self, record: Any, held: Any | None, on: Sequence[str], overwritten: list[str]
+    ) -> bool:
+        """One record of an `upsert`, and whether it was written; `held` is the one stored
+        with its key.
+
+        1. None held: a copy stored, at version 1 when it had none; its identity taken by
+           another key, `DuplicateAggregate`.
+        2. One held outside what the filters let write, or nothing to overwrite: left as it is.
+        Final: `overwritten` set on the held one, its version raised and `updated_at` stamped.
+        """
+        model = type(record)
+        if held is None:
+            identity = identity_of(record)
+            if identity in self._stored.get(model, {}):
+                raise exceptions.DuplicateAggregate(
+                    f"{model.__name__} {identity} is already stored under another "
+                    f"{', '.join(on)}"
+                )
+            inserted = copy(record)
+            if isinstance(inserted, Entity) and not inserted.version:
+                inserted.version = 1
+                inserted.updated_at = inserted.updated_at or inserted.created_at
+            key = self._reaching((model, identity))
+            self._stored.setdefault(model, {})[identity] = inserted
+            self._wrote(key, inserted)
+            return True
+        if not overwritten or not self.filters.writable(held):
+            return False
+        key = self._reaching(key_of(held))
+        for name in overwritten:
+            setattr(held, name, getattr(record, name))
+        if isinstance(held, Entity):
+            held.version += 1
+            held.updated_at = utc_now()
+        self._wrote(key, held, only={*overwritten, *bulk_rules.SET_BY_FRAMEWORK})
+        return True
 
     def upsert(
         self, record: Any, on: Sequence[str], update: Sequence[str] | None = None
@@ -1883,105 +1713,43 @@ class MemoryRepository(
             repository.upsert([Rate("USD", 6.98)], on=["currency"], update=[])
                 ->  Upserted(written=0, skipped=1)        a conflict with nothing to overwrite
 
-        1. Refused in a preview, inside another write's hook, and when `update` names a field
-           the framework sets.
-        2. One record per key, the last one — a key with a `None` in it is its own.
-        3. Per class in the batch: refused when `on` or `update` names a field it does not
-           have, or one computed when the row is read; and the rules its row cannot judge
-           refused, unless the call skips them (`bulk_rules`) — as the engine, before anything
-           runs.
+        1. Refused in a preview and inside another write's hook.
+        2. One record per key, the last one (`bulk_rules.one_per_key`).
+        3. Per class in the batch: refused when `on` or `update` names a field its row does not
+           have or the framework sets, and the rules the row cannot judge refused, unless the
+           call skips them (`_upsert_row`) — as the engine, before anything runs.
         4. Per record: refused when it holds records a row never carries; then its computations
            and checks over its row, as a save runs them (`recompute_row`).
         5. `before_save` for each of those records.
-        6. Per record:
-           6.1 the held record with the same key values — none when the key has a `None`;
-           6.2 none held but its identity taken by another key: `DuplicateAggregate`;
-           6.3 none held: a copy stored, at version 1 when it had none — written;
-           6.4 held: the fields to overwrite — the ones named, or every field of the row but
-               the key, the framework's own, `archived_at` and `created_by` — set on it, its
-               version raised and `updated_at` stamped; written, unless there is nothing to
-               overwrite.
+        6. Each one inserted, overwriting the held one with its key, or skipped
+           (`_upsert_one`).
         Final: `after_save` for each, and how many were written and skipped.
         """
         refuse_writing_in_preview("upsert")
         self._refuse_reentrant_write()
-        records = records_of(record)
-        set_by_framework = sorted(
-            {"id", "created_at", "version", "updated_at"} & set(update or ())
-        )
-        if set_by_framework:
-            raise exceptions.ProgrammingError(
-                f"upsert cannot overwrite {', '.join(set_by_framework)}: the framework sets it"
-            )
-        latest: dict[Any, Any] = {}
-        for one in records:
+        batches: dict[type, list[Any]] = {}
+        for one in records_of(record):
             self.filters.stamp(one)
             self.filters.check_write(one, False)
-        for one in records:
-            values = tuple(getattr(one, name) for name in on)
-            # A key with a NULL in it never conflicts, as in the database.
-            latest[(type(one), *values) if None not in values else ("unkeyed", id(one))] = one
-        rows: dict[type, set[str]] = {}
-        for model in dict.fromkeys(type(one) for one in latest.values()):
-            rows[model] = self._upsert_row(model, on, update)
-        for one in latest.values():
-            bulk_rules.refuse_held_apart(
-                one, bulk_rules.kept_apart(self.definition(type(one))), "upsert"
-            )
-            recompute_row(one, rows[type(one)])
-        for one in latest.values():
+            batches.setdefault(type(one), []).append(one)
+        latest = [
+            one for batch in batches.values() for one in bulk_rules.one_per_key(batch, on)
+        ]
+        rows = {model: self._upsert_row(model, on, update) for model in batches}
+        for one in latest:
+            apart = bulk_rules.kept_apart(self.definition(type(one)))
+            bulk_rules.refuse_held_apart(one, apart, "upsert")
+            row, _ = rows[type(one)]
+            recompute_row(one, row)
+        for one in latest:
             self._fire("before_save", one)
+        held = {model: self._held_by_key(model, on) for model in batches}
         written = 0
-        for one in latest.values():
-            model = type(one)
-            meta = self.definition(model)
-            keyed = None not in tuple(getattr(one, name) for name in on)
-            held = next(
-                (
-                    stored
-                    for stored in self._rows(model)
-                    if keyed
-                    and all(getattr(stored, name) == getattr(one, name) for name in on)
-                ),
-                None,
-            )
-            twin = self._stored.get(model, {}).get(identity_of(one))
-            if held is not None and not self.filters.writable(held):
-                continue  # a key held outside the filters is skipped, as the engine's WHERE does
-            if held is None and twin is not None:
-                raise exceptions.DuplicateAggregate(
-                    f"{model.__name__} {identity_of(one)} is already stored under another "
-                    f"{', '.join(on)}"
-                )
-            if held is None:
-                inserted = copy(one)
-                if isinstance(inserted, Entity) and not inserted.version:
-                    inserted.version = 1
-                    inserted.updated_at = inserted.updated_at or inserted.created_at
-                key = self._touching(model, identity_of(inserted))
-                self._stored.setdefault(model, {})[identity_of(inserted)] = inserted
-                self._wrote(key)
+        for one in latest:
+            _, overwritten = rows[type(one)]
+            stored = held[type(one)].get(tuple(getattr(one, name) for name in on))
+            if self._upsert_one(one, stored, on, overwritten):
                 written += 1
-                continue
-            fixed = {meta.identity, "created_at", "version", "updated_at", *on}
-            fixed |= {"archived_at", "created_by"}
-            filtered = self.filters.expression_for(model)
-            fixed |= {one.field for one in filtered.conditions()} if filtered else set()
-            overwritten = (
-                list(update)
-                if update is not None
-                else [n for n in rows[model] if n not in fixed]
-            )
-            if not overwritten:
-                continue
-            key = self._touching(type(held), identity_of(held))
-            for name in overwritten:
-                setattr(held, name, getattr(one, name))
-            if isinstance(held, Entity):
-                held.version += 1
-                held.updated_at = utc_now()
-            self._wrote(key)
-            written += 1
-        for one in latest.values():
+        for one in latest:
             self._fire("after_save", one)
         return Upserted(written=written, skipped=len(latest) - written)

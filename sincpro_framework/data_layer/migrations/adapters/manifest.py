@@ -23,12 +23,11 @@ import ast
 import hashlib
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from sincpro_framework.data_layer.migrations.domain import exceptions
 from sincpro_framework.data_layer.migrations.domain.step import Step
+from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 MANIFEST = "meta_migration.json"
 FORMAT = 1
@@ -36,14 +35,13 @@ ALGORITHM = "v2"
 SUM_ALGORITHM = "v1"
 
 
-@dataclass
-class StoreSteps:
+class StoreSteps(DataTransferObject):
     """One store of the manifest: the engine its step bodies were written for, and its steps
     in chain order.
     """
 
     engine: str
-    steps: list[Step] = field(default_factory=list)
+    steps: list[Step]
 
 
 def _text(path: Path) -> bytes:
@@ -134,26 +132,7 @@ DIGESTS: dict[str, Callable[[Path], str]] = {"v1": _v1_digest, "v2": _v2_digest}
 """Every checksum algorithm, by the prefix it writes."""
 
 
-def _raw(step: Step) -> dict[str, Any]:
-    """A step as the manifest writes it: `requires` and `irreversible` only when they say
-    something, so a manifest of ordinary steps stays short and diffs stay small.
-    """
-    raw: dict[str, Any] = {
-        "id": step.id,
-        "parent": step.parent,
-        "message": step.message,
-        "file": step.file,
-        "checksum": step.checksum,
-    }
-    if step.requires:
-        raw["requires"] = list(step.requires)
-    if step.irreversible:
-        raw["irreversible"] = True
-    return raw
-
-
-@dataclass
-class Manifest:
+class Manifest(DataTransferObject):
     """A context's `meta_migration.json` in memory: its stores by name, and the `sum` that
     covers every step of every store.
 
@@ -163,7 +142,7 @@ class Manifest:
     """
 
     context: str
-    stores: dict[str, StoreSteps] = field(default_factory=dict)
+    stores: dict[str, StoreSteps]
     sum: str = ""
 
     @classmethod
@@ -187,45 +166,32 @@ class Manifest:
         """The context's manifest; an empty one when the context has no step yet.
 
             Manifest.read(Path("migrations/chat"), "chat")
-                ->  Manifest("chat", {"main": StoreSteps("alembic", [Step(...), ...])}, "v1:…")
+                ->  Manifest(context="chat", stores={"main": StoreSteps(engine="alembic", …)}, …)
             Manifest.read(Path("migrations/new"), "billing")
                 ->  Manifest(context="billing", stores={}, sum="")
 
         A file of another format, or written for another context, is refused as
-        `MigrationRefused` — each context has a folder of its own.
+        `MigrationRefused` — each context has a folder of its own —, and so is one that does not
+        read, as a merge half resolved leaves it: what is wrong is named, by its place.
         """
         path = folder / MANIFEST
         if not path.exists():
-            return cls(context)
-        raw = json.loads(path.read_text())
-        if raw["format"] != FORMAT or raw["context"] != context:
-            raise exceptions.MigrationRefused(
-                f"{path} is format {raw['format']} of context {raw['context']}; this code "
-                f"reads format {FORMAT} of context {context} — a folder per context, and the "
-                "framework that wrote it"
-            )
-        # `requires` and `irreversible` absent from the JSON mean none and false.
-        stores = {
-            store: StoreSteps(
-                entry["engine"],
-                [
-                    Step(
-                        id=one["id"],
-                        context=context,
-                        store=store,
-                        parent=one["parent"],
-                        message=one["message"],
-                        file=one["file"],
-                        checksum=one["checksum"],
-                        requires=tuple(one.get("requires", ())),
-                        irreversible=one.get("irreversible", False),
-                    )
-                    for one in entry["steps"]
-                ],
-            )
-            for store, entry in raw["stores"].items()
-        }
-        return cls(context, stores, raw["sum"])
+            return cls(context=context, stores={})
+        try:
+            written = json.loads(path.read_text())
+            if written.get("format") != FORMAT or written.get("context") != context:
+                raise exceptions.MigrationRefused(
+                    f"{path} is format {written.get('format')} of context "
+                    f"{written.get('context')}; this code reads format {FORMAT} of context "
+                    f"{context} — a folder per context, and the framework that wrote it"
+                )
+            for store, entry in written.get("stores", {}).items():
+                for step in entry.get("steps", []):
+                    # What its place in the file says, so no step repeats it.
+                    step |= {"context": context, "store": store}
+            return cls.model_validate(written)
+        except ValueError as error:
+            raise exceptions.MigrationRefused(f"{path} does not read: {error}") from error
 
     def computed_sum(self) -> str:
         """The checksum of the whole manifest as its steps are now: one line per step —
@@ -243,14 +209,23 @@ class Manifest:
 
     def write(self, folder: Path) -> None:
         """The manifest written to `<folder>/meta_migration.json`, its `sum` recomputed first —
-        stores in name order, two-space indented, so the same steps always write the same file.
+        stores in name order, two-space indented, so the same steps always write the same file;
+        `requires` and `irreversible` only where a step says them, so it stays short.
         """
         self.sum = self.computed_sum()
         raw = {
             "format": FORMAT,
             "context": self.context,
             "stores": {
-                store: {"engine": entry.engine, "steps": [_raw(step) for step in entry.steps]}
+                store: {
+                    "engine": entry.engine,
+                    "steps": [
+                        step.model_dump(
+                            mode="json", exclude={"context", "store"}, exclude_defaults=True
+                        )
+                        for step in entry.steps
+                    ],
+                }
                 for store, entry in sorted(self.stores.items())
             },
             "sum": self.sum,

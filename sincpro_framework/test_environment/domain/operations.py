@@ -31,6 +31,8 @@ class StoredSection(StrEnum):
 
 
 class TestEnvironmentOperations(Protocol):
+    """Each operation of a test environment, on the test run it names."""
+
     __test__ = False
 
     def check_readiness(self) -> ReadinessReport: ...

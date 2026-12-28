@@ -72,16 +72,16 @@ class RemoteCalls:
     ) -> None:
         if http is None:
             try:
-                import httpx  # pyright: ignore[reportMissingImports]
+                import httpx
             except ImportError as error:
                 raise ImportError(
                     "a remote test environment needs httpx: pip install sincpro-framework[httpx]"
                 ) from error
             http = httpx.Client(timeout=ANSWERS_WITHIN)
         self.http = http
-        self.address = address.rstrip("/")
+        self.address: str = address.rstrip("/")
         self.alias = alias
-        self.headers = {TEST_TOKEN_HEADER: token} if token else {}
+        self.headers: dict[str, str] = {TEST_TOKEN_HEADER: token} if token else {}
         self.current = current
 
     def _refused(self, response: Any) -> Exception:
@@ -152,18 +152,20 @@ def _remote(name: str, declared: Callable[..., Any]) -> Callable[..., Any]:
     return run
 
 
+def _over_http[Remote: type](remote: Remote) -> Remote:
+    """Every operation `TestEnvironmentOperations` declares, added to `remote`."""
+    for name, declared in inspect.getmembers(TestEnvironmentOperations, inspect.isfunction):
+        if not name.startswith("_"):
+            setattr(remote, name, _remote(name, declared))
+    return remote
+
+
+@_over_http
 class RemoteOperations:
     """`TestEnvironmentOperations`, each one a request."""
 
     def __init__(self, calls: RemoteCalls) -> None:
         self.calls = calls
-
-
-for operation, declaration in inspect.getmembers(
-    TestEnvironmentOperations, inspect.isfunction
-):
-    if not operation.startswith("_"):
-        setattr(RemoteOperations, operation, _remote(operation, declaration))
 
 
 class RemoteDataset[Result](DataTransferObject):
@@ -204,7 +206,7 @@ class RemoteTestDataManager:
         self._calls = calls
         self._operations = operations
 
-    def populate[Result](self, dataset: RemoteDataset[Result]) -> Result:
+    def populate[Result](self, dataset: "RemoteDataset[Result]") -> Result:
         """Create a dataset in the application; answers what it created. Refused outside a test
         run: nobody would clean it."""
         self._calls.current.test_run_id
@@ -273,10 +275,10 @@ class RemoteTestEnvironment[Dependencies, Executions: ApplicationExecutions]:
         opened when none is given."""
         self._current = CurrentRun()
         self._is_finish_unanswered = False
-        self.calls = RemoteCalls(address, self.alias, token, self._current, http)
+        self.calls: RemoteCalls = RemoteCalls(address, self.alias, token, self._current, http)
         self.operations: Any = RemoteOperations(self.calls)
-        self.data = RemoteTestDataManager(self.calls, self.operations)
-        self.clock = TestClock(self.operations, self._current)
+        self.data: RemoteTestDataManager = RemoteTestDataManager(self.calls, self.operations)
+        self.clock: TestClock = TestClock(self.operations, self._current)
         executions: Any = ApplicationExecutions(
             self.operations, self._current, self.use_cases
         )

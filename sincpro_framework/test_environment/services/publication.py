@@ -28,7 +28,7 @@ DEPENDENCIES = "dependencies"
 ENVIRONMENT = "environment"
 
 
-def _result_of(dataset: type[Dataset[Any]]) -> Any:
+def _result_of(dataset: "type[Dataset[Any]]") -> Any:
     """What a dataset says it creates: `Dataset[PendingPaymentData]`; refused when it does not."""
     for one in dataset.__mro__:
         arguments = getattr(one, "__pydantic_generic_metadata__", {}).get("args", ())
@@ -41,7 +41,7 @@ def _result_of(dataset: type[Dataset[Any]]) -> Any:
 
 
 def _creating(
-    operations: EnvironmentOperations, dataset: type[Dataset[Any]]
+    operations: EnvironmentOperations, dataset: "type[Dataset[Any]]"
 ) -> Callable[..., Any]:
     return lambda **given: operations.create_data(dataset(**given))
 
@@ -71,7 +71,7 @@ def publish(context: PublishedContext, operations: EnvironmentOperations) -> Non
         raise exceptions.InvalidConfiguration(
             "no client can be generated: say the types of\n  " + "\n  ".join(untyped)
         )
-    for name, declared in inspect.getmembers(TestEnvironmentOperations, inspect.isfunction):
+    for name, _ in inspect.getmembers(TestEnvironmentOperations, inspect.isfunction):
         if not name.startswith("_"):
             context.publish_function(
                 ENVIRONMENT, getattr(operations, name), getattr(operations, name)

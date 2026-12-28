@@ -4,7 +4,7 @@ sentence each.
     find_problems(sales)  ->  ["sales.Room.cancel takes an interaction's call but is no ..."]
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.context import StoreSection
 from sincpro_framework.interactions.entrypoint.interaction import Interaction
@@ -13,9 +13,9 @@ if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
 
 
-def registered(bus: "UseFramework") -> list[type[Interaction]]:
+def registered(bus: "UseFramework") -> list[type[Interaction[Any]]]:
     """Every interaction class `bus` answers, in the order it registered them."""
-    found: list[type[Interaction]] = []
+    found: list[type[Interaction[Any]]] = []
     for handler in bus.app_service_handlers().values():
         if issubclass(handler, Interaction) and handler not in found:
             found.append(handler)

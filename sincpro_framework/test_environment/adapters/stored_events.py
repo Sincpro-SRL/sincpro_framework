@@ -51,18 +51,13 @@ def events_under(
             .order_by(table.c.id)
         ).mappings()
         found.extend(
-            StoredEvent(
-                database=name,
-                table=table.name,
-                id=row["id"],
-                name=row["name"],
-                entity_type=row["entity_type"],
-                entity_id=row["entity_id"],
-                correlation_id=row["correlation_id"],
-                causation_id=row["causation_id"],
-                actor=row.get("actor"),
-                created_at=row["created_at"],
-                payload=row["payload"] or {},
+            StoredEvent.model_validate(
+                {
+                    **row,
+                    "database": name,
+                    "table": table.name,
+                    "payload": row["payload"] or {},
+                }
             )
             for row in rows
         )

@@ -47,6 +47,12 @@ class EventSourcedMixin:
     version: int
     id: str
 
+    if TYPE_CHECKING:
+        # What it asks of the `Entity` it is mixed in before, as the two attributes above.
+        def record[Event: DomainEvent](self, event: Event) -> Event: ...
+
+        def recorded_events(self) -> tuple[DomainEvent, ...]: ...
+
     def apply(self, event: "DomainEvent") -> None:
         """How one event changes the state. Every event the entity records goes through here,
         and so does every event it is rebuilt from."""
@@ -67,7 +73,7 @@ class EventSourcedMixin:
         makes; the stamped copy `record` answers is the one applied and handed back.
         """
         numbered = dataclasses.replace(event, entity_version=self.version + 1)
-        stamped = self.record(numbered)  # type: ignore[attr-defined]
+        stamped = self.record(numbered)
         self.apply(stamped)
         self.version += 1
         return stamped
@@ -94,4 +100,4 @@ class EventSourcedMixin:
 
     def unsaved_events(self) -> "list[DomainEvent]":
         """The events recorded since it was rebuilt — what a save appends."""
-        return list(self.recorded_events())  # type: ignore[attr-defined]
+        return list(self.recorded_events())

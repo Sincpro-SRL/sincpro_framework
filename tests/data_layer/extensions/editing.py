@@ -6,7 +6,15 @@ import pytest
 
 from sincpro_framework import UseFramework, exceptions
 from sincpro_framework.context.adapters.stores import InMemoryContexts
-from sincpro_framework.ddd import Get, ResponsePaginatedQuery, ResponseRecord, Search
+from sincpro_framework.ddd import (
+    Get,
+    PreviewEntity,
+    ResponsePaginatedQuery,
+    ResponsePreviewEntity,
+    ResponseRecord,
+    Search,
+)
+from sincpro_framework.ddd import exceptions as domain_exceptions
 from sincpro_framework.ddd.editing.edits import Edit, EditAction, EntityEdits, ResponseEdit
 
 from .world import World
@@ -19,33 +27,43 @@ class Forms:
         Move = k.Move
 
         class ResponseMove(ResponseRecord):
-            move: Move  # type: ignore[valid-type]
+            move: Move
 
         class ResponseMoves(ResponsePaginatedQuery):
-            moves: list[Move]  # type: ignore[valid-type]
+            moves: list[Move]
 
         class ResponseEditMove(ResponseEdit):
-            move: Move  # type: ignore[valid-type]
+            move: Move
 
-        class QueryGetMove(Get[Move, ResponseMove]):  # type: ignore[valid-type]
+        class QueryGetMove(Get[Move, ResponseMove]):
             pass
 
-        class QuerySearchMoves(Search[Move, ResponseMoves]):  # type: ignore[valid-type]
+        class QuerySearchMoves(Search[Move, ResponseMoves]):
             pass
 
-        class CommandEditMove(Edit[Move, ResponseEditMove]):  # type: ignore[valid-type]
+        class CommandEditMove(Edit[Move, ResponseEditMove]):
+            pass
+
+        class QueryPreviewMove(PreviewEntity[Move, ResponsePreviewEntity]):
             pass
 
         bus = UseFramework("accounting", log_after_execution=False)
         bus.add_dependency("repository", store)
         bus.store_context_in(InMemoryContexts())
 
-        @bus.feature([QueryGetMove, QuerySearchMoves, CommandEditMove])
-        class MoveForms(EntityEdits[Move]):  # type: ignore[valid-type]
-            pass
+        @bus.feature([QueryGetMove, QuerySearchMoves, CommandEditMove, QueryPreviewMove])
+        class MoveForms(EntityEdits[Move]):
+            def change(self, move, dto, /) -> None:
+                super().change(move, dto)
+                if move.number == "refused":
+                    raise domain_exceptions.InvalidValue(
+                        "not a number of a move", ("number",)
+                    )
 
         self.bus, self.Response = bus, ResponseEditMove
         self.Get, self.ResponseMove, self.Edit = QueryGetMove, ResponseMove, CommandEditMove
+        self.Search, self.ResponseMoves = QuerySearchMoves, ResponseMoves
+        self.Preview = QueryPreviewMove
 
     def save(self, key: str, values: dict, **more):
         with self.bus.context({"user_id": "u1"}):
@@ -60,6 +78,21 @@ class Forms:
 
     def read(self, key: str) -> dict:
         return self.bus(self.Get(id=key), self.ResponseMove).model_dump(mode="json")["move"]
+
+    def preview(self, key: str | None, values: dict, changed: list[str]) -> dict:
+        asked = self.Preview(id=key, values=values, changed=changed)
+        return self.bus(asked, ResponsePreviewEntity).states
+
+    def drafted(self, key: str) -> list[dict]:
+        """The caller's draft of a record, read by itself and in the page of all their drafts."""
+        with self.bus.context({"user_id": "u1"}):
+            one = self.bus(self.Get(id=key, draft=True), self.ResponseMove)
+            page = self.bus(self.Search(drafts=True), self.ResponseMoves)
+        listed = page.model_dump(mode="json")["moves"]
+        return [
+            one.model_dump(mode="json")["move"],
+            next(each for each in listed if each["id"] == key),
+        ]
 
 
 class ExtendedEdits(World):
@@ -106,8 +139,40 @@ class ExtendedEdits(World):
 
         answer = Forms(k, store).save_draft("B", {"route": "R3"})
 
-        assert answer.move.route == "R3"  # type: ignore[attr-defined]
+        assert answer.move.route == "R3"
         assert store.get(k.Move, "B").route == "R7"
+
+    def test_a_draft_that_names_the_fields_of_an_extension_is_read_back_with_them(
+        self,
+    ) -> None:
+        """Of a record of the extension, of one that is not of it yet, and of a new one."""
+        k, store = self.populated()
+        forms = Forms(k, store)
+
+        for key, number in (("B", "F-B"), ("A", "F-A"), ("N", "")):
+            forms.save_draft(key, {"route": "R3"})
+
+            read, listed = forms.drafted(key)
+            assert (read["number"], read["route"]) == (number, "R3")
+            assert (listed["number"], listed["route"]) == (number, "R3")
+        assert type(store.get(k.Move, "A")) is k.Move
+
+    def test_a_preview_takes_the_fields_of_an_extension(self) -> None:
+        k, store = self.populated()
+        forms = Forms(k, store)
+
+        for key in ("B", "A", None):
+            assert "route" in forms.preview(key, {"route": "R3"}, ["route"])
+        assert type(store.get(k.Move, "A")) is k.Move
+
+    def test_an_edit_that_is_refused_gives_no_extension(self) -> None:
+        k, store = self.populated()
+
+        with pytest.raises(domain_exceptions.InvalidValue, match="not a number"):
+            Forms(k, store).save("A", {"route": "R3", "number": "refused"})
+
+        assert type(store.get(k.Move, "A")) is k.Move
+        assert store.get(k.MoveDelivery, "A") is None
 
 
 class DelegatedEdits(World):
@@ -195,4 +260,4 @@ class DelegatedEdits(World):
                 "B", {"delivery": {"route": "R3"}}, changed=changed, version=version
             )
             version = answer.draft.version  # type: ignore[union-attr]
-            assert answer.move.route == "R3"  # type: ignore[attr-defined]
+            assert answer.move.route == "R3"

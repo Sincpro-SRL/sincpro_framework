@@ -17,8 +17,6 @@ from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
-from pydantic import ConfigDict
-
 from sincpro_framework.common.naming import snake
 from sincpro_framework.data_layer.caching import Idempotency
 from sincpro_framework.entrypoints.domain.bindings import Deprecation, McpBinding
@@ -26,7 +24,7 @@ from sincpro_framework.entrypoints.domain.packed import PackedFeatureOrAppServic
 from sincpro_framework.entrypoints.domain.surface import Group, Operation, Resolved, Wire
 from sincpro_framework.entrypoints.infrastructure.registry import entrypoint_bindings
 from sincpro_framework.introspection.entity_tags import only_reads
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 """What every MCP client accepts as a tool name: the MCP specification allows `.` and 128
@@ -91,7 +89,9 @@ def catalog_hints(operation: PackedFeatureOrAppService) -> dict[str, Any]:
         else {name: getattr(declared, name) for name in declared.model_fields_set}
     )
     fields.pop("name", None)
-    binding = McpBinding(**{"read_only": reads, "destructive": not reads, **fields})
+    binding = McpBinding.model_validate(
+        {"read_only": reads, "destructive": not reads} | fields
+    )
     return hints_of(binding, Idempotency.declared_by(handler))
 
 
@@ -119,11 +119,9 @@ def deprecated_description(description: str, deprecation: Deprecation | None) ->
     return f"{said}. {description}"
 
 
-class McpTool(DataTransferObject):
+class McpTool(ImmutableDataTransferObject):
     """One tool as the wire built it — what `McpGateway.server()` registers on FastMCP, and what
     a project registers on a server of its own."""
-
-    model_config = ConfigDict(frozen=True)
 
     name: str
     title: str | None

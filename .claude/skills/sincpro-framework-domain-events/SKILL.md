@@ -54,11 +54,11 @@ broker is down.
 | `RecordingQueue` | Test queue that records what was published (`.of(Event)`), optionally forwarding | adapter | `sincpro_framework.runtime.testing` |
 | `FastStreamQueue` | A `Queue` that sends to Kafka/RabbitMQ/Redis/NATS — extra `[faststream]` | adapter | `sincpro_framework.event_driven.adapters.faststream` |
 | `SnsQueue` / `SqsQueue` / `EventBridgeQueue` | A `Queue` that sends to Amazon SNS, SQS or EventBridge — the envelope beside the body, filter attributes, FIFO — extra `[aws]` | adapter | `sincpro_framework.event_driven.adapters.aws` |
-| `subscribe(broker, subscriber)` | Consumer side: one subscription per channel of the events the buses registered, acknowledged manually | function | `sincpro_framework.entrypoints.adapters.queue` |
+| `subscribe(broker, subscriber)` | Consumer side: one subscription per channel of the events the buses registered, acknowledged manually | function | `sincpro_framework.entrypoints` |
 | `keyed_by_partition` / `by_event_name` | Kafka message key = `partition_key()` (the entity, or a message's conversation) / channel = event name | function | `sincpro_framework.event_driven.adapters.faststream` |
 | `QueueOptions` | Consumer settlement: `inbox`, `max_attempts`, dead-letter suffix, `subscription_of` | setting | `sincpro_framework.entrypoints.adapters.queue` |
-| `event_table(name, metadata)` / `map_events(registry, base, table)` | One event table per context; subclasses selected by wire name, extra fields in JSON payload | function | `sincpro_framework.data_layer.orm` |
-| `event_columns()` | Low-level envelope columns; prefer the complete `event_table` for context event storage | function | `sincpro_framework.data_layer.orm` |
+| `event_table(name, metadata)` / `map_events(registry, base, table)` | One event table per context; subclasses selected by wire name, extra fields in JSON payload | function | `from sincpro_framework.data_layer.orm import map_events, template_table` → `template_table.event_table` |
+| `event_columns()` | Low-level envelope columns; prefer the complete `event_table` for context event storage | function | `from sincpro_framework.data_layer.orm import template_table` → `template_table.event_columns` |
 
 Look-alikes: `Queue` (carries events) ≠ `QueueGateway` (consumes Commands). `ChangeTrackingMixin`
 (on an aggregate, *records* `EntityUpdated`) ≠ `DeliverableEventMixin` (on an event, *marks a

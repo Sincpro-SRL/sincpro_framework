@@ -5,7 +5,7 @@ import types
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import Select, and_, distinct, func, or_, select
+from sqlalchemy import Numeric, Select, and_, cast, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
 from sincpro_framework.data_layer import exceptions
@@ -17,6 +17,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.field_paths import (
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import Readable
 from sincpro_framework.ddd.criteria import (
     Aggregation,
     Bucket,
@@ -26,7 +27,6 @@ from sincpro_framework.ddd.criteria import (
     Measure,
     MeasureFunction,
     PivotCell,
-    Resolution,
 )
 from sincpro_framework.ddd.criteria.domain.grouping import GROUP_COUNT
 from sincpro_framework.ddd.entity.entity_meta import FieldType, Meta, ambient_resolution
@@ -34,6 +34,10 @@ from sincpro_framework.ddd.entity.entity_meta import FieldType, Meta, ambient_re
 WITHOUT_PERCENTILES = frozenset({"sqlite"})
 """The dialects with no `percentile_cont`. Named here so the refusal happens before a
 statement exists, and says which engine could not."""
+
+
+type GroupPath = tuple[Any, ...]
+"""The values that lead to a group, from the first level down to its own."""
 
 
 def level_of(one: str | GroupingLevel) -> GroupingLevel:
@@ -94,7 +98,9 @@ def measure_columns(
     2. Its column, then by function:
        2.1 `count_distinct` — `count(DISTINCT column)`;
        2.2 `percentile` and `median` — refused on a dialect without them, otherwise
-           `percentile_cont(fraction) WITHIN GROUP (ORDER BY column)`, 0.5 for the median;
+           `percentile_cont(fraction) WITHIN GROUP (ORDER BY column)`, 0.5 for the median.
+           PostgreSQL interpolates a decimal as a float, so it is asked back as a decimal: read
+           as the column is, the median 49.995 of an amount would be 49.99;
        2.3 `bool_and` and `bool_or` — in the dialect's own words (`_boolean_fold`);
        2.4 anything else — `func.<function>(column)`.
     Final: the columns, each labelled with its measure's name, in the order given.
@@ -116,9 +122,10 @@ def measure_columns(
                     "that does, or answer it in memory"
                 )
             fraction = 0.5 if measure.function is MeasureFunction.MEDIAN else measure.argument
-            columns.append(
-                func.percentile_cont(fraction).within_group(column.asc()).label(name)
-            )
+            interpolated: Any = func.percentile_cont(fraction).within_group(column.asc())
+            if dialect == "postgresql" and meta.field(measure.field).exact:
+                interpolated = cast(interpolated, Numeric)
+            columns.append(interpolated.label(name))
         elif measure.function in (MeasureFunction.BOOL_AND, MeasureFunction.BOOL_OR):
             columns.append(_boolean_fold(measure.function, column, dialect).label(name))
         else:
@@ -133,20 +140,16 @@ def one_of(column: Any, values: list[Any]) -> Any:
     return or_(clause, column.is_(None)) if len(present) != len(values) else clause
 
 
-def where_measures_clause(grouping: Grouping, measures: dict[str, Any]) -> Any:
+def where_measures_clause(meta: Meta, grouping: Grouping, measures: dict[str, Any]) -> Any:
     """`having` as a clause over what the groups folded.
 
         in      Condition(count, GT, 10), measures {'debit': sum(debit), 'count': count(*)}
         out     count(*) > 10
 
-    Context: the names it may read are `Grouping`'s rule, checked when the grouping was built.
+    Context: the names it may read are `Grouping`'s rule, checked when the grouping was built;
+    its values, the model's (`Meta.accept_measures`).
     """
-    having = grouping.where_measures
-    if having is None:
-        return None
-    if Resolution.has_dynamic_values(having):
-        having = Resolution.resolve(having, ambient_resolution())
-    return sql_translator.clause_over(measures.__getitem__, having)
+    return sql_translator.clause_over(measures.__getitem__, meta.accept_measures(grouping))
 
 
 def group_order(
@@ -158,20 +161,26 @@ def group_order(
         levels [journal], measures {"debit": sum(debit), "count": count(*)}
         nothing asked                  ->  [journal_id ASC NULLS LAST]
         order count, descending        ->  [count(*) DESC, journal_id ASC NULLS LAST]
-        order "debit", descending      ->  [sum(debit) DESC, journal_id ASC NULLS LAST]
+        order "debit", descending      ->  [sum(debit) DESC NULLS LAST, journal_id ASC NULLS LAST]
         order "-journal_id"            ->  [journal_id DESC NULLS FIRST]
         level customer, nothing asked  ->  [customer.name ASC NULLS LAST, customer_id ASC …]
         order "state", a deeper level  ->  [journal_id …]     that level orders its own groups
 
     Context: what an order may name is `Grouping`'s rule; a level not reached yet is skipped. How
-    a level places its groups by their own value is `GroupingColumn.placed`.
+    a level places its groups by their own value is `GroupingColumn.placed`. A measure with no
+    number — a sum over rows that hold none — is placed as a row's NULL is (`order_over`): first
+    ascending, last descending. Left unsaid, PostgreSQL would open «the greatest first» with it.
     """
     by_field = {column.level.field: column for column in columns}
     clauses, named = [], set()
     for sort in grouping.order:
         if sort.field in measures:
             measure = measures[sort.field]
-            clauses.append(measure.desc() if sort.descending else measure.asc())
+            placed = measure.desc() if sort.descending else measure.asc()
+            asked = grouping.measures.get(sort.field)
+            if asked is not None and asked.over_no_rows() is None:
+                placed = placed.nulls_last() if sort.descending else placed.nulls_first()
+            clauses.append(placed)
         elif sort.field in by_field:
             clauses.extend(by_field[sort.field].placed(sort.descending))
         else:
@@ -186,14 +195,13 @@ def group_order(
 
 
 def level_statement(
-    session: Session,
     joins: Joins,
     columns: Sequence[GroupingColumn],
     selected: list[Any],
     clause: Any,
     grouping: Grouping,
     measures: dict[str, Any],
-) -> Select:
+) -> Select[Any]:
     """One level of groups: the rows `clause` selects grouped by the keys of `columns`, kept by
     what they measured (`where_measures`) and in the grouping's order. The tree, the count of
     groups and the page of groups are this statement, so the three never disagree on which
@@ -207,9 +215,9 @@ def level_statement(
                 LEFT OUTER JOIN customer … GROUP BY customer_id, customer.name …
 
     Context: `joins` adds what the levels' paths need to a statement over the model, limited
-    to what the data filters of `session` let it read. The deepest level's display, when it
-    names another record, is read last in the row; every level's display is grouped by, so the
-    order may place groups by it.
+    to what the caller may read. The deepest level's display, when it names another record, is
+    read last in the row; every level's display is grouped by, so the order may place groups by
+    it.
     """
     shown = columns[-1].display
     displays = [column.display for column in columns if column.display is not None]
@@ -217,13 +225,14 @@ def level_statement(
     statement = joins.joined(
         select(*keys, *selected, *([shown] if shown is not None else [])).select_from(
             joins.model
-        ),
-        session,
+        )
     )
     if clause is not None:
         statement = statement.where(clause)
     statement = statement.group_by(*keys, *displays)
-    where_measures = where_measures_clause(grouping, measures)
+    where_measures = where_measures_clause(
+        ModelIntrospection.describe(joins.model), grouping, measures
+    )
     if where_measures is not None:
         statement = statement.having(where_measures)
     return statement.order_by(*group_order(grouping, columns, measures))
@@ -244,11 +253,11 @@ def measured(model: type, meta: Meta, grouping: Grouping, dialect: str) -> dict[
 
 
 def first_level_columns(
-    model: type, grouping: Grouping, dialect: str
+    model: type, grouping: Grouping, dialect: str, readable: Readable
 ) -> tuple[Joins, GroupingColumn, dict[str, Any]]:
     """The first level's grouping column, read on the call's clock, the joins it needs, and what
     its groups measure."""
-    joins = Joins(model)
+    joins = Joins(model, readable)
     column = GroupingColumn.of(
         joins, grouping.group_by[0], dialect, ambient_resolution().timezone
     )
@@ -257,7 +266,12 @@ def first_level_columns(
 
 
 def groups_counted(
-    session: Session, model: type, grouping: Grouping, clause: Any, dialect: str
+    session: Session,
+    model: type,
+    grouping: Grouping,
+    clause: Any,
+    dialect: str,
+    readable: Readable,
 ) -> int:
     """How many groups the first level makes, in one statement and none of them built.
 
@@ -266,20 +280,25 @@ def groups_counted(
     Context: a level that fills also counts the values with no rows, which no `GROUP BY`
     answers; `Analyzes.count_groups` builds those instead of calling this.
     """
-    joins, column, measures = first_level_columns(model, grouping, dialect)
-    groups = level_statement(session, joins, [column], [], clause, grouping, measures)
+    joins, column, measures = first_level_columns(model, grouping, dialect, readable)
+    groups = level_statement(joins, [column], [], clause, grouping, measures)
     return session.execute(
         select(func.count()).select_from(groups.order_by(None).subquery())
     ).scalar_one()
 
 
 def first_level_page(
-    session: Session, model: type, grouping: Grouping, clause: Any, dialect: str
+    session: Session,
+    model: type,
+    grouping: Grouping,
+    clause: Any,
+    dialect: str,
+    readable: Readable,
 ) -> list[Any]:
     """The values of the first level's groups on the page the grouping asked for — what the
     rows read beside a page of groups are narrowed to (`one_of`)."""
-    joins, column, measures = first_level_columns(model, grouping, dialect)
-    statement = level_statement(session, joins, [column], [], clause, grouping, measures)
+    joins, column, measures = first_level_columns(model, grouping, dialect, readable)
+    statement = level_statement(joins, [column], [], clause, grouping, measures)
     page = grouping.pagination
     if page is not None:
         statement = statement.limit(page.limit).offset(page.skipped())
@@ -294,7 +313,7 @@ def ids_per_group(
     clause: Any,
     columns: list[Any],
     joins: Joins,
-) -> dict[tuple, tuple[list[Any], str | None]]:
+) -> dict[GroupPath, tuple[list[Any], str | None]]:
     """The first page of identities of every group of the deepest level, in one statement.
 
         SELECT id, <sort columns>, <group columns> FROM (
@@ -324,16 +343,17 @@ def ids_per_group(
         column.label(f"{sql_translator.GROUP_KEY}{index}")
         for index, column in enumerate(columns)
     ]
-    sort_columns = [sql_translator.column_attribute(model, sort.field) for sort in sorts]
+    # By its field's name: a value read through a subquery or a function has none of its own.
+    sort_columns = [
+        sql_translator.column_attribute(model, sort.field).label(sort.field) for sort in sorts
+    ]
     position = (
         func.row_number()
         .over(partition_by=columns, order_by=order)
         .label(sql_translator.POSITION)
     )
     total = func.count().over(partition_by=columns).label(sql_translator.TOTAL)
-    inner = joins.joined(
-        select(*sort_columns, *keys, position, total).select_from(model), session
-    )
+    inner = joins.joined(select(*sort_columns, *keys, position, total).select_from(model))
     if clause is not None:
         inner = inner.where(clause)
     sub = inner.subquery()
@@ -343,8 +363,8 @@ def ids_per_group(
         .order_by(*(sub.c[key.name] for key in keys), sub.c[sql_translator.POSITION])
     )
 
-    pages: dict[tuple, tuple[list[Any], str | None]] = {}
-    last: dict[tuple, tuple[Any, int]] = {}
+    pages: dict[tuple[Any, ...], tuple[list[Any], str | None]] = {}
+    last: dict[tuple[Any, ...], tuple[Any, int]] = {}
     for row in session.execute(statement).all():
         path = tuple(row[len(sorts) + index] for index in range(len(keys)))
         ids, _ = pages.setdefault(path, ([], None))
@@ -374,9 +394,8 @@ def filled_levels(
         in      status filled, rows for 'open' and 'paid' only, choices open|paid|overdue
         out     the same rows plus ('overdue', 0, None…)
 
-    Each level is completed under every parent it has, parents first, and ordered again by the
-    level's own values unless the grouping chose another order: a filled group has no number to
-    be placed by, so under a chosen order it follows the groups that have rows.
+    Each level is completed under every parent it has, parents first, and put in the grouping's
+    order again (`Aggregation.in_order`): the groups added never went through the database's.
 
     1. The criteria's filter as the model accepts it, and the empty value of each measure.
     2. Each level, top first:
@@ -387,12 +406,12 @@ def filled_levels(
        2.3 its parents: none for the first level, else every distinct path of the level
            above as completed;
        2.4 under each parent, each value with no row added as `(*parent, value, 0, *empties)`;
-       2.5 without a chosen order, sorted by the path — `None` last, and by text when the
-           values cannot be compared.
+       2.5 the level in order again — what nests under each parent follows it.
     Final: every level's rows, filled.
     """
     where, _ = meta.accept(criteria.expression)
     empties = [measure.over_no_rows() for measure in grouping.measures.values()]
+    numbers = [GROUP_COUNT, *grouping.measures]
     completed: list[Sequence[Any]] = []
     for how_deep, rows in enumerate(rows_by_level, start=1):
         column = columns[how_deep - 1]
@@ -416,18 +435,115 @@ def filled_levels(
             for value in values
             if (*parent, value) not in present
         ]
-        everything = [*rows, *added]
-        if not grouping.order:
-            try:
-                everything.sort(
-                    key=lambda row: tuple((one is None, one) for one in row[:how_deep])
-                )
-            except TypeError:
-                everything.sort(
-                    key=lambda row: tuple((one is None, str(one)) for one in row[:how_deep])
-                )
-        completed.append(everything)
+        completed.append(
+            Aggregation.in_order(
+                [*rows, *added],
+                grouping,
+                level,
+                lambda row, at=how_deep: (row[at - 1], dict(zip(numbers, row[at:]))),
+            )
+        )
     return completed
+
+
+def _rows_of_levels(
+    session: Session,
+    joins: Joins,
+    columns: list[GroupingColumn],
+    clause: Any,
+    grouping: Grouping,
+    measures: dict[str, Any],
+) -> tuple[list[Sequence[Any]], dict[GroupPath, Any], Any]:
+    """The rows of every level, one statement each: the values down to it, its count and its
+    measures — and, beside them, the display of each group that names another record, and the
+    clause narrowed to the groups on the page.
+
+    Context: everything after the first level — the levels below, the ids of each group —
+    answers for the groups on its page and for nothing else: a page of groups that dragged the
+    whole tree behind it would cost what the page was asked to save. A group its
+    `where_measures` leaves out takes the groups under it along, which may answer it themselves.
+    """
+    # Count first, then each measure: the layout a row is read by, and `filled_levels` writes.
+    answered = [measures[GROUP_COUNT], *(measures[name] for name in grouping.measures)]
+    rows_by_level: list[Sequence[Any]] = []
+    displays: dict[GroupPath, Any] = {}
+    within_page = clause
+    for how_deep, column in enumerate(columns, start=1):
+        statement = level_statement(
+            joins, columns[:how_deep], answered, within_page, grouping, measures
+        )
+        page = grouping.pagination if how_deep == 1 else None
+        if page is not None:
+            statement = statement.limit(page.limit).offset(page.skipped())
+        rows: Sequence[Any] = session.execute(statement).all()
+        if column.display is not None:
+            displays.update((tuple(row[:how_deep]), row[-1]) for row in rows)
+            rows = [tuple(row[:-1]) for row in rows]
+        if rows_by_level and grouping.where_measures is not None:
+            parents = {tuple(row[: how_deep - 1]) for row in rows_by_level[-1]}
+            rows = [row for row in rows if tuple(row[: how_deep - 1]) in parents]
+        rows_by_level.append(rows)
+        if page is not None:
+            on_the_page = one_of(column.key, [row[0] for row in rows])
+            within_page = on_the_page if clause is None else and_(clause, on_the_page)
+    return rows_by_level, displays, within_page
+
+
+def _openings(
+    columns: list[GroupingColumn], rows_by_level: list[Sequence[Any]], criteria: Criteria
+) -> dict[GroupPath, Criteria]:
+    """The criteria that opens each group: its parent's AND its own value — a range when the
+    level cuts a date, a crossing when its path crosses relations.
+
+    Context: opening a group is a plain reading of its rows, so the grouping stays behind: a
+    page asked on the bucket's criteria would be read as «a page per group». A part of a date
+    cannot be opened — `Bucket.openable` says so — and carries its parent's criteria instead of
+    a filter that would select rows that are not its own.
+    """
+    opens: dict[GroupPath, Criteria] = {(): criteria}
+    for how_deep, rows in enumerate(rows_by_level, start=1):
+        column = columns[how_deep - 1]
+        for row in rows:
+            path = tuple(row[:how_deep])
+            opened = opens[path[:-1]]
+            if column.level.opens:
+                opened = opened.merged_with(Criteria(selection=column.opening(path[-1])))
+            opens[path] = opened.model_copy(update={"grouping": Grouping()})
+    return opens
+
+
+def _nested(
+    grouping: Grouping,
+    rows_by_level: list[Sequence[Any]],
+    opens: dict[GroupPath, Criteria],
+    displays: dict[GroupPath, Any],
+    pages: dict[GroupPath, tuple[list[Any], str | None]],
+) -> list[Bucket]:
+    """The groups of the first level, each with those under it: built bottom-up, so a bucket is
+    built once with its children in hand."""
+    children: dict[GroupPath, list[Bucket]] = {}
+    for how_deep in range(len(rows_by_level), 0, -1):
+        level = grouping.group_by[how_deep - 1]
+        for row in rows_by_level[how_deep - 1]:
+            path = tuple(row[:how_deep])
+            ids, next_cursor = pages.get(path, ([], None))
+            # A translated display is read in the call's language by its `str`.
+            shown = displays.get(path)
+            children.setdefault(path[:-1], []).append(
+                Bucket(
+                    field=level.field,
+                    value=path[-1],
+                    display=None if shown is None else str(shown),
+                    count=row[how_deep],
+                    measures=dict(zip(grouping.measures, row[how_deep + 1 :])),
+                    criteria=opens[path],
+                    ids=ids,
+                    cursor=next_cursor,
+                    groups=children.get(path, []),
+                    openable=level.opens,
+                )
+            )
+    return children.get((), [])
 
 
 def bucketed(
@@ -437,120 +553,45 @@ def bucketed(
     grouping: Grouping,
     clause: Any,
     dialect: str,
+    readable: Readable,
 ) -> list[Bucket]:
     """Every level the grouping names, one statement per level and never one per bucket.
 
         in      Dataset, Criteria(), by (produced_by, registered_at:month)
         level 1 SELECT produced_by, count(*), sum(row_count) GROUP BY produced_by
         level 2 SELECT produced_by, month, count(*), sum(…) GROUP BY produced_by, month
-        out     [Bucket(produced_by, None, 187, {'filas': …}, criteria=…, groups=[…])]
+        out     [Bucket(produced_by, None, 187, {'rows': …}, criteria=…, groups=[…])]
 
     1. Every level's path resolved once, its column joined in and cut on the call's clock
        (`GroupingColumn`); one `Joins` for all of them, so the levels share their joins.
-    2. Per level, group by the columns down to it: every bucket of that level, counted
-       and folded exactly, in one statement, ordered so children arrive under parents. A level
-       that names another record reads its display in the same statement.
-    3. Per bucket, the criteria that opens it: the parent's AND this value (`opening`) — a range
-       when the level cuts a date, a crossing when its path crosses relations.
-    4. Final: nest bottom-up, so a bucket is built once with its children in hand.
+    2. Per level, every bucket of it counted and folded exactly in one statement, ordered so
+       children arrive under parents (`_rows_of_levels`); the gaps a level asks for, filled.
+    3. The criteria that opens each bucket (`_openings`), and the ids of its rows when the
+       criteria asks for a page — one of no rows is «the groups, not the rows».
+    Final: each bucket with its children (`_nested`).
 
     Two levels over eight buckets is two statements, not nine; four levels over a ledger
     is four. The size of the answer is the number of groups, which `by` decides.
     """
     meta = ModelIntrospection.describe(model)
-    resolved = grouping.group_by
     grouping.check_levels(criteria.pagination)
     timezone = ambient_resolution().timezone
-    joins = Joins(model)
-    columns = [GroupingColumn.of(joins, level, dialect, timezone) for level in resolved]
+    joins = Joins(model, readable)
+    columns = [
+        GroupingColumn.of(joins, level, dialect, timezone) for level in grouping.group_by
+    ]
     measures = measured(model, meta, grouping, dialect)
-    # Count first, then each measure: the layout a row is read by, and `filled_levels` writes.
-    answered = [measures[GROUP_COUNT], *(measures[name] for name in grouping.measures)]
-
-    rows_by_level: list[Sequence[Any]] = []
-    displays: dict[tuple, Any] = {}
-    # Everything after the first level — the levels below, the ids of each group — answers for
-    # the groups on its page and for nothing else: a page of groups that dragged the whole tree
-    # behind it would cost what the page was asked to save.
-    within_page = clause
-    for how_deep in range(1, len(resolved) + 1):
-        statement = level_statement(
-            session, joins, columns[:how_deep], answered, within_page, grouping, measures
-        )
-        page = grouping.pagination if how_deep == 1 else None
-        if page is not None:
-            statement = statement.limit(page.limit).offset(page.skipped())
-        rows: Sequence[Any] = session.execute(statement).all()
-        if columns[how_deep - 1].display is not None:
-            displays.update((tuple(row[:how_deep]), row[-1]) for row in rows)
-            rows = [tuple(row[:-1]) for row in rows]
-        rows_by_level.append(rows)
-        if page is not None:
-            on_the_page = one_of(columns[0].key, [row[0] for row in rows])
-            within_page = on_the_page if clause is None else and_(clause, on_the_page)
-
-    if any(level.fill for level in resolved):
-        rows_by_level = filled_levels(rows_by_level, columns, grouping, meta, criteria)
-
-    opens: dict[tuple, Criteria] = {(): criteria}
-    for how_deep, rows in enumerate(rows_by_level, start=1):
-        column = columns[how_deep - 1]
-        for row in rows:
-            path = tuple(row[:how_deep])
-            # Opening a group is a plain reading of its rows: the grouping stays behind, or
-            # a page asked on the bucket's criteria would be read as «a page per group». A
-            # part of a date cannot be opened — `Bucket.openable` says so — and carries the
-            # parent's criteria instead of a filter that would select rows that are not its own.
-            opens[path] = (
-                opens[path[:-1]]
-                if not column.level.opens
-                else opens[path[:-1]].merged_with(
-                    Criteria(selection=column.opening(path[-1]))
-                )
-            ).model_copy(update={"grouping": Grouping()})
-
-    # A page of no rows is «the groups, not the rows»: no group has ids to read.
-    pages = (
-        ids_per_group(
-            session,
-            model,
-            meta,
-            criteria,
-            within_page,
-            [column.key for column in columns],
-            joins,
-        )
-        if criteria.pagination.asked and criteria.limit
-        else {}
+    rows_by_level, displays, within_page = _rows_of_levels(
+        session, joins, columns, clause, grouping, measures
     )
-
-    children: dict[tuple, list[Bucket]] = {}
-    for how_deep in range(len(resolved), 0, -1):
-        level = resolved[how_deep - 1]
-        for row in rows_by_level[how_deep - 1]:
-            path, count, measures = (
-                tuple(row[:how_deep]),
-                row[how_deep],
-                row[how_deep + 1 :],
-            )
-            ids, next_cursor = pages.get(path, ([], None))
-            # A translated display is read in the call's language by its `str`.
-            shown = displays.get(path)
-            children.setdefault(path[:-1], []).append(
-                Bucket(
-                    field=level.field,
-                    value=path[-1],
-                    display=None if shown is None else str(shown),
-                    count=count,
-                    measures=dict(zip(grouping.measures, measures)),
-                    criteria=opens[path],
-                    ids=ids,
-                    cursor=next_cursor,
-                    groups=children.get(path, []),
-                    openable=level.opens,
-                )
-            )
-    return children.get((), [])
+    if any(level.fill for level in grouping.group_by):
+        rows_by_level = filled_levels(rows_by_level, columns, grouping, meta, criteria)
+    pages: dict[GroupPath, tuple[list[Any], str | None]] = {}
+    if criteria.pagination.asked and criteria.limit:
+        keys = [column.key for column in columns]
+        pages = ids_per_group(session, model, meta, criteria, within_page, keys, joins)
+    opens = _openings(columns, rows_by_level, criteria)
+    return _nested(grouping, rows_by_level, opens, displays, pages)
 
 
 def pivot_cells(
@@ -570,17 +611,17 @@ def pivot_cells(
         no rows, no columns
             ->  [PivotCell(row=[], column=[], count=6, measures={"debit": 550})]
 
-    The cells come ordered by the row axes, then the column axes. `joins` adds what the axes'
-    paths need to the statement over the model.
+    The cells come ordered by the row axes, then the column axes, an axis with no value last.
+    `joins` adds what the axes' paths need to the statement over the model.
     """
     keys = [*row_columns, *column_columns]
-    statement = joins.joined(
-        select(*keys, func.count(), *folded).select_from(joins.model), session
-    )
+    statement = joins.joined(select(*keys, func.count(), *folded).select_from(joins.model))
     if clause is not None:
         statement = statement.where(clause)
     if keys:
-        statement = statement.group_by(*keys).order_by(*keys)
+        statement = statement.group_by(*keys).order_by(
+            *(key.asc().nulls_last() for key in keys)
+        )
     return [
         PivotCell(
             row=list(row[: len(row_columns)]),

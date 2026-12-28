@@ -47,14 +47,16 @@ class CertificateProvider(AuthProvider):
         """`subjects` maps a SPIFFE ID or a common name to the subject it stands for — only
         those are accepted when given; `trusted_roots` (PEM) check the chain here."""
         self.trust_domain = trust_domain
-        self.subjects = dict(subjects) if subjects is not None else None
+        self.subjects: dict[str, str] | None = (
+            dict(subjects) if subjects is not None else None
+        )
         self._store = (
             Store([x509.load_pem_x509_certificate(one) for one in trusted_roots])
             if trusted_roots
             else None
         )
-        self.permissions = frozenset(permissions)
-        self.resolvers = tuple(resolvers)
+        self.permissions: frozenset[str] = frozenset(permissions)
+        self.resolvers: tuple[IdentityResolver, ...] = tuple(resolvers)
         self.name = name
         self.clock = clock
 

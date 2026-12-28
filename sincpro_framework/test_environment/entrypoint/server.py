@@ -74,7 +74,7 @@ class TestEnvironmentServer:
         Nothing is served until `start`."""
         self.test_environment = environment
         self.service = service
-        self.port = (
+        self.port: int = (
             declared_port(TEST_ENVIRONMENT_PORT_VARIABLE, DEFAULT_TEST_ENVIRONMENT_PORT)
             if port is None
             else port

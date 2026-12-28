@@ -25,7 +25,7 @@ class PublicationIds:
 
     def __init__(self, secret: str | bytes | None = None) -> None:
         """`secret` signs every id; without one an id is its random bits alone."""
-        self.secret = secret.encode() if isinstance(secret, str) else secret
+        self.secret: bytes | None = secret.encode() if isinstance(secret, str) else secret
 
     def signed(self, raw: str) -> str:
         """The id its holder is handed for `raw`: `raw`, and its HMAC-SHA256 cut to 128 bits

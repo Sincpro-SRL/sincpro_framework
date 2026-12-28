@@ -136,7 +136,7 @@ def hints_of(owner: Any) -> dict[str, Any]:
     fields_of_model = {
         name: one.annotation
         for name, one in (getattr(function, "model_fields", None) or {}).items()
-    }  # a generic model's fields, each as its subclass resolved it (`message: MensajeDelPago`)
+    }  # a generic model's fields, each as its subclass resolved it (`message: PaymentMessage`)
     try:
         return {**typing.get_type_hints(function), **fields_of_model}
     except Exception:  # noqa: BLE001 — resolved one by one below
@@ -165,9 +165,10 @@ def hints_of(owner: Any) -> dict[str, Any]:
 
 
 def element_of(annotation: Any) -> type | None:
-    """The class an annotation holds, a collection's element when it is one: `Cuota`,
-    `Cuota | None`, `list[Cuota]`, `tuple[Cuota, ...]`, `EntityCollection[Cuota]` → `Cuota`;
-    `EntityKey[Cuota]`, `str`, `None` → `None`."""
+    """The class an annotation holds, a collection's element when it is one: `Installment`,
+    `Installment | None`, `list[Installment]`, `tuple[Installment, ...]` and
+    `EntityCollection[Installment]` → `Installment`; `EntityKey[Installment]`, `str`, `None` →
+    `None`."""
     origin = typing.get_origin(annotation)
     if origin in (typing.Union, types.UnionType, typing.Annotated):
         found = [
@@ -198,11 +199,11 @@ def _type_of(
     """The class a value holds — or holds many of —, as far as the source and the annotations
     say, never running anything:
 
-        Cuota(…), Cuota.get(…), repository.get(Cuota, …)     ->  Cuota
-        pago.cuotas         (cuotas: EntityCollection[Cuota])  ->  Cuota
-        seleccion.pendientes()       (-> tuple[Cuota, ...])    ->  Cuota
-        cuotas.filtered(…), cuotas[0], [c for c in cuotas]     ->  Cuota
-        A if ok else B                                         ->  A
+        Invoice(…), Invoice.get(…), repository.get(Invoice, …)    ->  Invoice
+        payment.invoices      (invoices: EntityCollection[Invoice])  ->  Invoice
+        selection.pending()   (-> tuple[Invoice, ...])               ->  Invoice
+        invoices.filtered(…), invoices[0], [one for one in invoices]  ->  Invoice
+        A if ok else B                                            ->  A
     """
     if expression is None:
         return None
@@ -286,8 +287,8 @@ def _unpacked(
     expression: ast.expr | None, known: Mapping[str, type], names: Mapping[str, Any]
 ) -> list[type | None]:
     """The class at each position of a tuple a call answers —
-    `pendientes, omitidas = seleccion.leer()` with `-> tuple[EntityCollection[Cuota], int]`
-    gives `[Cuota, None]`; `[]` when nothing says."""
+    `pending, skipped = selection.read()` with `-> tuple[EntityCollection[Installment], int]`
+    gives `[Installment, None]`; `[]` when nothing says."""
     if not (isinstance(expression, ast.Call) and isinstance(expression.func, ast.Attribute)):
         return []
     holder = _type_of(expression.func.value, known, names)
@@ -377,11 +378,12 @@ class SourceFacts:
     builds a criteria."""
     saved_through: set[str | type] = field(default_factory=set)
     """The class each record a repository writes was made from (`repository.save(invoice)`,
-    `invoice = Invoice(…)`, `repository.save(pago.cuotas)`) — a name resolved later against
-    the models, or the class itself when the annotations said it."""
+    `invoice = Invoice(…)`, `repository.save(payment.installments)`) — a name resolved later
+    against the models, or the class itself when the annotations said it."""
     read_models: set[type] = field(default_factory=set)
-    """The entities read without naming them: through a relation (`pago.cuotas`) or a helper
-    of another class whose annotation answers them (`seleccion.pendientes() -> tuple[Cuota]`)."""
+    """The entities read without naming them: through a relation (`payment.installments`) or a
+    helper of another class whose annotation answers them (`selection.pending() ->
+    tuple[Installment]`)."""
     calls: dict[str, set[str | type]] = field(default_factory=dict)
     """By `self.<name>`, the class of each message built in a call to it —
     `self.payments(QueryPaidAmount(…))` → `{"payments": {"QueryPaidAmount"}}`."""
@@ -400,7 +402,7 @@ class SourceFacts:
     records: list[type[DomainEvent]] = field(default_factory=list)
     """The domain events built inside a `record(…)` call, resolved in the class's module."""
     emits_through: list[type[DomainEvent]] = field(default_factory=list)
-    """The domain events the entity methods it calls record (`cuota.marcar_pagada(…)`)."""
+    """The domain events the entity methods it calls record (`installment.mark_paid(…)`)."""
     recorded_on: dict[type, list[type[DomainEvent]]] = field(default_factory=dict)
     """The events recorded on an entity the scope holds (`cobro.record(QrCambiado(…))`), by
     that entity — its own too, though its class never says so."""
@@ -441,8 +443,8 @@ class ScopeReader:
         self.facts = facts
         self.returns = returns
         self.names = names
-        self.nodes = list(ast.walk(scope))
-        self.events = _event_aliases(scope, names)
+        self.nodes: list[ast.AST] = list(ast.walk(scope))
+        self.events: dict[str, list[type]] = _event_aliases(scope, names)
         """Each local bound to an event class, with every class it may hold."""
         self.aliases: dict[str, str] = {}
         """Each unit of work it opens, by the `self.<name>` it is opened on."""
@@ -525,7 +527,8 @@ class ScopeReader:
                     self._open(node)
 
     def _read_attribute(self, node: ast.Attribute) -> None:
-        """A `self.<name>`, or an entity read through a relation of another (`pago.cuotas`)."""
+        """A `self.<name>`, or an entity read through a relation of another
+        (`payment.installments`)."""
         if held_by_self(node) is not None:
             self.facts.attributes.add(node.attr)
             return
@@ -679,12 +682,12 @@ _FOLLOWING = threading.local()
 
 def method_emits(entity: type, member: str) -> tuple[type[DomainEvent], ...]:
     """The events `entity.member(…)` records — itself, or through the methods it calls on
-    itself (`self._liberar()`), on the entities it holds (`for cuota in self.cuotas:
-    cuota.marcar_pagada()`) and on the classes it builds (`Cuota.generar_para_el_mes(…)`); none
+    itself (`self._release()`), on the entities it holds (`for one in self.installments:
+    installment.mark_paid()`) and on the classes it builds (`Installment.for_month(…)`); none
     for a method of the framework or one without source. `entity` is any class of the project —
-    an entity, or a domain object that makes them (`GeneracionDeCuotas.cuotas()`).
+    an entity, or a domain object that makes them (`InstallmentPlan.installments()`).
 
-        method_emits(Cuota, "marcar_pagada")    ->  (CuotaPagada,)
+        method_emits(Installment, "mark_paid")    ->  (InstallmentPaid,)
     """
     key = (entity, member)
     if key in _FOLLOWED:

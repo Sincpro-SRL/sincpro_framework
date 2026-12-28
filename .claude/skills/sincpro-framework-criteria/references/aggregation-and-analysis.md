@@ -47,9 +47,13 @@ for bucket in repository.group_by_levels(Invoice, criteria):
 ```
 
 - `where_measures` filters the groups the rows made; it reads the names in `measures` plus
-  `count`, and a name outside them is refused rather than dropped.
+  `count`, each value as what that measure answers (`count > "10"` is `count > 10`). A name outside
+  them, or a value the measure could not answer, is refused rather than dropped.
 - `grouping.order` orders the groups (by a level, a measure or `count`; anything else is refused);
-  a level's field orders that level only; the groups' own value breaks every tie. `Criteria.order`
+  a level's field orders that level only; the groups' own value breaks every tie. A group with no
+  number — a sum over rows that hold none is `None`, not 0 — comes first ascending and last
+  descending, on every engine. A group `fill` added is in its place when the level's own field
+  orders it, and after the others when a number does. `Criteria.order`
   orders rows.
 - `grouping.pagination` pages the **first** level's groups (an `Offset`, no cursor); the levels
   below come whole for the groups on the page. To page a level below, open a group: its
@@ -59,8 +63,8 @@ for bucket in repository.group_by_levels(Invoice, criteria):
 - With `Criteria.pagination` asked too, every deepest bucket carries the `ids` of its first page and
   a `cursor` to continue inside that group; a bucket above another carries none.
 - `search` with both `grouping` and `pagination` answers "the first `limit` rows of every group" on
-  the page of groups in one statement — what the other side of a relation resolved through a bus
-  receives. `pagination.limit: 0` reads no rows.
+  the page of groups in one statement, with the relations its `specification` names — what the other
+  side of a relation resolved through a bus receives. `pagination.limit: 0` reads no rows.
 - **The generic `Search` answers the groups.** A `Search[T, R]` answered by `EntityReads`, sent a
   criteria with `grouping`, answers `groups` (`list[Bucket]`, every level `group_by` names) and
   `groups_count` (how many first-level groups there are, for «more groups») beside its records. It is the same DTO, the same route and the same criteria, over REST, JSON-RPC and MCP alike.

@@ -401,7 +401,7 @@ def test_once_twice_on_one_class_and_on_an_async_use_case_are_refused():
 
         @idempotency.once(expires_after=timedelta(minutes=2))
         class Asynchronous(Feature):
-            async def execute(self, dto: CommandPing) -> ResponsePing:  # type: ignore[override]
+            async def execute(self, dto: CommandPing) -> ResponsePing:
                 return ResponsePing(pong=1)
 
 
@@ -476,7 +476,7 @@ def test_a_use_case_whose_answer_has_no_type_cannot_be_declared_once():
     @billing.feature(CommandPing)
     @idempotency.once(expires_after=timedelta(minutes=2))
     class Ping(Feature):
-        def execute(self, dto):  # type: ignore[no-untyped-def]
+        def execute(self, dto):
             return ResponsePing(pong=1)
 
     with pytest.raises(exceptions.ProgrammingError, match="declares no response type"):
@@ -618,7 +618,7 @@ def test_a_record_that_vanishes_between_the_claim_and_the_read_is_claimed_again(
             super().__init__(InMemoryKeyValue())
             self.lost_once = False
 
-        def claim(self, key, record, hold) -> bool:  # type: ignore[no-untyped-def]
+        def claim(self, key, record, hold) -> bool:
             if not self.lost_once:
                 self.lost_once = True
                 return False

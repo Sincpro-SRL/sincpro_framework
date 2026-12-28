@@ -29,8 +29,6 @@ from sincpro_framework.entrypoints.domain import exceptions
 if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
 
-TOPICS_MAX = 50
-"""The most topics one stream listens to: a screen and its panels, not a whole database."""
 KEEP_ALIVE = 15.0
 """Seconds between the comments a quiet stream sends, so a proxy does not close it."""
 UNSEEN = "\x00"
@@ -71,14 +69,20 @@ def read_of(
     raise exceptions.TopicNotFound(f"no read answers the topic {topic}")
 
 
-def topics_of(named: Sequence[str]) -> list[str]:
-    """The topics a request names, each once, in order — `ClientError` for none or more than
-    `TOPICS_MAX`."""
+def topics_of(named: Sequence[str], at_most: int | None = None) -> list[str]:
+    """The topics a request names, each once, in order — `ClientError` for none, or for more than
+    the project lets one stream name.
+
+        topics_of(["bell:ana", "order:7", "bell:ana"])          ->  ["bell:ana", "order:7"]
+        topics_of(["bell:ana", "order:7"], at_most=1)           ->  ClientError
+    """
     topics = list(dict.fromkeys(one for one in named if one))
     if not topics:
         raise exceptions.ClientError("name at least one topic: GET /changes?topic=…")
-    if len(topics) > TOPICS_MAX:
-        raise exceptions.ClientError(f"one stream listens to {TOPICS_MAX} topics at most")
+    if at_most is not None and len(topics) > at_most:
+        raise exceptions.ClientError(
+            f"one stream listens to {at_most} topics at most, not {len(topics)}"
+        )
     return topics
 
 

@@ -97,7 +97,7 @@ _ROLES: tuple[tuple[type, Role], ...] = (
 another, so the order never decides."""
 
 
-def role_of(dto: type) -> StrEnum:
+def role_of(dto: type) -> Role | StrEnum:
     """What the operation answering `dto` is for its entity, read off the DTO's type.
 
         role_of(QueryGetIssue)          ->  Role.GET        # class QueryGetIssue(Get[Issue, R])

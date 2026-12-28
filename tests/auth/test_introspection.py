@@ -20,7 +20,11 @@ from sincpro_framework.auth import (
 from sincpro_framework.auth.client import ClientSecretBasic, DpopProver, PrivateKeyJwt
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.auth.server import DpopProofs, IntrospectionProvider
+from sincpro_framework.auth.server import (
+    DpopProofs,
+    IntrospectionProvider,
+    WhenUnproven,
+)
 from sincpro_framework.data_layer.caching import Cache
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.runtime.testing import AuthProviderContract, ManualClock, ScriptedHttp
@@ -140,8 +144,11 @@ def test_an_opaque_token_bound_to_a_key_needs_its_proof() -> None:
     http = ScriptedHttp(
         {f"POST {ENDPOINT}": lambda r: ScriptedHttp.answer({**active(r), **bound})}
     )
-    with pytest.raises(exceptions.Unauthenticated, match="no proofs are checked"):
-        introspection(http).authenticate(bearer("opaque-1"))
+    assert introspection(http).authenticate(bearer("opaque-1")) is not None
+    with pytest.raises(exceptions.Unauthenticated, match="no proofs are verified"):
+        introspection(http, when_unproven=WhenUnproven.REFUSE).authenticate(
+            bearer("opaque-1")
+        )
 
     api = "https://billing.acme.bo"
     provider = introspection(http, dpop=DpopProofs(api))
@@ -164,14 +171,17 @@ def test_an_opaque_token_bound_to_a_certificate_needs_that_certificate() -> None
     http = ScriptedHttp(
         {f"POST {ENDPOINT}": lambda r: ScriptedHttp.answer({**active(r), **pinned})}
     )
-    provider = introspection(http)
     asked = bearer("opaque-1")
-    with pytest.raises(exceptions.Unauthenticated, match="another client certificate"):
-        provider.authenticate(asked)
-    over_its_certificate = asked.model_copy(
-        update={"peer_certificate": b"the client's certificate"}
-    )
-    assert provider.authenticate(over_its_certificate) is not None
+    over_its_own = asked.model_copy(update={"peer_certificate": b"the client's certificate"})
+    over_another = asked.model_copy(update={"peer_certificate": b"somebody else's"})
+    for when_unproven in WhenUnproven:
+        provider = introspection(http, when_unproven=when_unproven)
+        assert provider.authenticate(over_its_own) is not None
+        with pytest.raises(exceptions.Unauthenticated, match="another client certificate"):
+            provider.authenticate(over_another)
+    assert introspection(http).authenticate(asked) is not None  # over no certificate
+    with pytest.raises(exceptions.Unauthenticated, match="the connection brought none"):
+        introspection(http, when_unproven=WhenUnproven.REFUSE).authenticate(asked)
 
 
 def test_the_endpoint_refusing_this_service_is_unavailable_never_the_callers_fault() -> None:

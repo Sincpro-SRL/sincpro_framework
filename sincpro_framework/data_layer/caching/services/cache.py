@@ -49,6 +49,8 @@ tier holds the objects themselves, bounded by its `Eviction` — nothing is enco
 leaves the process, which is what a value carrying a credential needs.
 """
 
+from __future__ import annotations  # `CachePolicy[T]` in one builds a model at import
+
 import json
 import random
 import threading

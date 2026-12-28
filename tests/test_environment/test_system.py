@@ -1,6 +1,8 @@
 """A system named by the environment instead of started here: its databases and its stores read
 straight, and never production's."""
 
+from datetime import datetime
+
 import pytest
 from sqlalchemy import (
     JSON,
@@ -60,8 +62,16 @@ def test_what_a_database_holds_is_read_by_the_name_of_its_service(tmp_path):
         connection.execute(
             insert(events),
             [
-                {"id": "E-1", "correlation_id": "opening"},
-                {"id": "E-2", "correlation_id": "x"},
+                {
+                    "id": event_id,
+                    "name": "billing.account.v1.opened",
+                    "entity_type": "Account",
+                    "entity_id": "A",
+                    "correlation_id": correlation_id,
+                    "payload": {"currency": "BOB"},
+                    "created_at": datetime(2026, 3, 2, 9, 30),
+                }
+                for event_id, correlation_id in (("E-1", "opening"), ("E-2", "x"))
             ],
         )
 
@@ -73,7 +83,13 @@ def test_what_a_database_holds_is_read_by_the_name_of_its_service(tmp_path):
         }
     ) as system:
         assert system.rows("billing", "account") == [{"id": "A"}, {"id": "B"}]
-        assert [one.id for one in system.stored_events("opening")] == ["E-1"]
+        [opened] = system.stored_events("opening")
+        assert (opened.id, opened.database, opened.table) == (
+            "E-1",
+            "billing",
+            "account_event",
+        )
+        assert opened.payload == {"currency": "BOB"} and opened.actor is None
         assert list(system.stores) == ["valkey"]
         with pytest.raises(InvalidConfiguration, match="'accounts': it has account"):
             system.rows("billing", "accounts")

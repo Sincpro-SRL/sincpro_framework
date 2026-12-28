@@ -28,8 +28,11 @@ import sqlalchemy
 from sqlalchemy import Table
 from sqlalchemy.orm import column_property, object_session, registry
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import (
+    ASSIGNMENTS,
+    READ_WHOLE,
     REPOSITORY,
     Held,
     HeldRelations,
@@ -46,11 +49,16 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.relation_resolver impo
 )
 from sincpro_framework.ddd.entity import relations
 from sincpro_framework.ddd.entity.entity import collection_fields
-from sincpro_framework.ddd.entity.entity_collection import identity_name
+from sincpro_framework.ddd.entity.entity_collection import (
+    EntityCollection,
+    identity_name,
+    identity_of,
+)
 from sincpro_framework.ddd.entity.entity_meta import (
     related_class,
     without_optional,
 )
+from sincpro_framework.ddd.entity.relation_attribute import UNREAD, relation_attribute
 from sincpro_framework.ddd.entity.relations import RelationKind, key_pair
 from sincpro_framework.ddd.metamodel import forget_models, model_of
 from sincpro_framework.ddd.query import serialising
@@ -80,8 +88,8 @@ class RelatedAttribute:
 
     A data descriptor, so it wins over the value a dataclass `__init__` stores: a record built
     in memory holds what its constructor was given, a record the mapper loaded starts unresolved.
-    It is the vocabulary's `RelationAttribute`: `joined_by`, `holds_whole`, `held_in_part` and
-    `named_by_id` are what the domain asks it, without reading anything.
+    It is the vocabulary's `RelationAttribute`: what the domain asks it is answered without
+    reading anything.
     """
 
     def __init__(
@@ -101,8 +109,9 @@ class RelatedAttribute:
            declared shape and nothing is resolved.
         3. While the record describes itself: what it holds, or `<not asked>` — a log line
            never reads.
-        4. Resolved on the record: that value — unless it was cut (a page, a filter) and a
-           unit of work is open, where the Feature gets the whole relation instead.
+        4. Resolved on the record: that value — unless a unit of work is open and it was cut (a
+           page, a filter), or its key names another record now: the Feature gets the relation as
+           it stands instead.
         5. No unit of work on the record's session: `RelationNotResolved`, naming the fix.
         6. Resolved whole now through the repository on the session.
            6.1 The resolver wrote nothing — a relation declared the wrong way round:
@@ -124,11 +133,9 @@ class RelatedAttribute:
             value = relations.value(self.name)
             # A value cut for a client — a page, a filter — is not what a Feature inside a unit
             # of work decides on: it gets the whole relation, whatever was left on the record.
-            if (
-                relations.held(self.name) is not Held.CUT
-                or session is None
-                or repository is None
-            ):
+            how = relations.held(self.name)
+            left = how is Held.CUT or (how is Held.WHOLE and self.outdated(record))
+            if not left or session is None or repository is None:
                 return value
         if session is None or repository is None:
             raise exceptions.RelationNotResolved(
@@ -150,23 +157,58 @@ class RelatedAttribute:
             )
         return relations.value(self.name)
 
+    def outdated(self, record: Any) -> bool:
+        """Whether the key of `record` names another record than the one it holds here — or than
+        the one it was read with, when nobody read the relation —, answered without reading.
+
+            sale read with customer c1; sale.customer_id = "c2"     →  True
+            Sale(customer_id="c2"), built by its key alone          →  True     it holds none
+            sale.customer_id, sale.customer = "c2", <customer c2>   →  False
+            Sale(customer=<customer c1>), its key never given       →  False    what was assigned
+
+        1. A list, and a record that names its owner instead, are named by no key of it.
+        2. Assigned: another one than its key names, or none; with no key given beside it, what
+           was assigned stands.
+        3. Read with a record: another one than its key names now, `None` included.
+        Final: read with none, or never read — whether its key changed since the record was read.
+        """
+        named_by = model_of(type(record)).foreign_keys.get(self.name)
+        if named_by is None:
+            return False
+        here, there = named_by
+        key = getattr(record, here)
+        relations = HeldRelations(record)
+        held = relations.value(self.name) if relations.holds(self.name) else None
+        if relations.held(self.name) in ASSIGNMENTS:
+            return key is not None and (held is None or getattr(held, there) != key)
+        if held is not None:
+            return getattr(held, there) != key
+        state = sqlalchemy.inspect(record, raiseerr=False)
+        if state is None or not state.has_identity:
+            return False
+        return state.attrs[here].history.has_changes()
+
     def holds_whole(self, record: Any) -> bool:
         """Whether the record holds this relation whole, answered without reading anything.
 
             resolved whole, or assigned over a whole reading    →  True
             cut by a specification, assigned blind, not read    →  False
+            the record of a key that names another one now      →  False
 
         What a save asks before a derivation reads the relation: a save never triggers a read,
         and never computes a total over lines it does not hold.
         """
         relations = HeldRelations(record)
-        if not relations.holds(self.name):
-            return False
-        return relations.held(self.name) in (Held.WHOLE, Held.ASSIGNED)
+        return (
+            relations.holds(self.name)
+            and relations.held(self.name) in READ_WHOLE
+            and not self.outdated(record)
+        )
 
     def held_in_part(self, record: Any) -> str:
         """How the record holds part of this relation and not all of it, answered without
-        reading anything: `"cut"`, `"blind"`, or `""` — held whole, or not held at all.
+        reading anything: `"cut"`, `"blind"`, or `""` — held whole, or not held at all. The one
+        its key no longer names (`outdated`) is told apart by whoever asks.
 
             resolved through a specification that filtered it   →  "cut"
             assigned with no whole reading behind it            →  "blind"
@@ -181,20 +223,14 @@ class RelatedAttribute:
         state = relations.held(self.name)
         return state.value if state is Held.CUT or state is Held.BLIND else ""
 
-    def _written_by_root(self, record: Any) -> bool:
-        """Whether a save of the record writes this relation — the only case its reading is
-        worth a query before an assignment."""
-        if (
-            self.relation.kind is not RelationKind.FOREIGN_KEY
-            or getattr(self.relation, "owned", None) is False
-        ):
-            return False
-        annotation = model_of(type(record)).annotations.get(self.name)
-        return annotation is not None and related_class(annotation)[1]
+    def declared(self) -> relations.Relation:
+        """The relation as it was declared beside the aggregate's mapping, or inferred from its
+        tables."""
+        return self.relation
 
-    def joined_by(self, record: Any) -> tuple[str, str] | None:
-        """How a new record of this relation is tied to `record`, when a save of `record` writes
-        it: `record`'s field, and the field of the new record that holds its value.
+    def joined_by(self, owner: type) -> tuple[str, str] | None:
+        """How a new record of this relation is tied to its `owner`, when a save of the owner
+        writes it: the owner's field, and the field of the new record that holds its value.
 
             Sale.lines       →  ("id", "sale_id")    a new line takes the sale's id
             Sale.customer    →  None                 another aggregate, not written from here
@@ -202,9 +238,29 @@ class RelatedAttribute:
         What `apply_values` asks before building a line a form sent without its key: the form cannot
         know it, least of all for a sale that is not stored yet.
         """
-        if not self._written_by_root(record):
+        if (
+            self.relation.kind is not RelationKind.FOREIGN_KEY
+            or getattr(self.relation, "owned", None) is False
+        ):
             return None
-        return key_pair(identity_name(type(record)), self.relation, True)
+        annotation = model_of(owner).annotations.get(self.name)
+        if annotation is None or not related_class(annotation)[1]:
+            return None
+        return key_pair(identity_name(owner), self.relation, True)
+
+    def pointed_by(self, owner: type) -> tuple[str, str] | None:
+        """The key of an `owner` that names the one record this relation points at: the owner's
+        field, and the field of that record it is matched with.
+
+            Sale.customer    →  ("customer_id", "id")
+            Sale.invoice     →  None                 the invoice names the sale
+
+        Asked of a relation that holds one record, by the compiler of the owner's model
+        (`Model.foreign_keys`): a list is named by no key of its owner.
+        """
+        identity = identity_name(owner)
+        here, there = key_pair(identity, self.relation, False)
+        return (here, there) if here and here != identity else None
 
     def named_by_id(self) -> bool:
         """Whether a form names this relation's records by id: a many-to-many, whose pairs the
@@ -219,33 +275,68 @@ class RelatedAttribute:
         """
         return self.relation.kind is RelationKind.MANY_TO_MANY
 
+    def written_with(self, owner: type) -> bool:
+        """Whether a save of an `owner` writes this relation — the only case its reading is worth
+        a query before an assignment.
+
+            Sale.lines       →  True     the parts it owns
+            Ticket.labels    →  True     the pairs of a many-to-many
+            Sale.customer    →  False    another aggregate, not written from here
+        """
+        return self.named_by_id() or self.joined_by(owner) is not None
+
+    def value_held(self, record: Any) -> Any:
+        """What the record holds of this relation, as it was read — the page of it when a page was
+        asked — or assigned; `UNREAD` when it was neither. Never a reading, inside a unit of work
+        or outside it."""
+        relations = HeldRelations(record)
+        return relations.value(self.name) if relations.holds(self.name) else UNREAD
+
+    def hold(self, record: Any, value: Any) -> None:
+        """`record` holds `value` as a reading brought it whole: there is nothing to save in it.
+
+        line.product_id = "lamp"; Line.product.hold(line, <the lamp>)
+            ->  line.product is the lamp, and a save computes the line's amount with it
+        """
+        read = (
+            frozenset(identity_of(one) for one in value)
+            if isinstance(value, (list, tuple, EntityCollection))
+            else None
+        )
+        HeldRelations(record).hold(self.name, value, Held.WHOLE, read)
+
+    def hold_as(self, record: Any, copy: Any, value: Any) -> None:
+        """`copy` holds this relation the way `record` does, with `value` — the copies of what the
+        record holds — in it; not at all when nobody read it on `record`.
+
+            read whole, or assigned      ->  the same, the identities it was read with included
+            a page of it                 ->  a page
+            never read                   ->  never read, whatever the copy was built with
+        """
+        HeldRelations(copy).hold_as(self.name, HeldRelations(record), value)
+
     def __set__(self, record: Any, value: Any) -> None:
         """An assignment replaces the set. Context: inside a unit of work, a stored record whose
         relation was not read whole reads it first — as Rails' `collection=` does — so what it
         replaced is known, the parts it owns and the pairs of a many-to-many alike; anywhere
-        else that is not possible, and the assignment is blind. A list given to a relation
-        declared `EntityCollection[…]` is held as the whole collection it is."""
+        else that is not possible, and the assignment is blind — on the copy of a record that
+        held a page of it, too. A list given to a relation declared `EntityCollection[…]` is held
+        as the whole collection it is."""
         collection = collection_fields(type(record)).get(self.name)
         if collection is not None and isinstance(value, (list, tuple)):
-            value = collection.whole(value)  # type: ignore[attr-defined]
+            value = collection.whole(value)
         state = sqlalchemy.inspect(record, raiseerr=False)
         stored = state is not None and state.has_identity
         relations = HeldRelations(record)
         before = relations.held(self.name)
-        if (
-            stored
-            and before is not Held.WHOLE
-            and before is not Held.ASSIGNED
-            and (self._written_by_root(record) or self.named_by_id())
-        ):
+        if stored and before not in READ_WHOLE and self.written_with(type(record)):
             session = object_session(record)
             repository = session.info.get(REPOSITORY) if session is not None else None
             if session is not None and repository is not None:
-
                 resolve_whole(repository.prepare, session, type(record), record, self.name)
                 before = relations.held(self.name)
-        whole = not stored or before is Held.WHOLE or before is Held.ASSIGNED
-        relations.hold(self.name, value, Held.ASSIGNED if whole else Held.BLIND)
+        known = before in READ_WHOLE or (before is None and not stored)
+        relations.hold(self.name, value, Held.ASSIGNED if known else Held.BLIND)
 
 
 def _dataclass_default(declared: Any) -> Callable[[], Any] | None:
@@ -376,11 +467,8 @@ def describe_without_reading(aggregate: type) -> None:
         return
 
     def described(record: Any) -> str:
-        token = _DESCRIBING.set(True)
-        try:
+        with ScopedValue(_DESCRIBING, True):
             return own(record)
-        finally:
-            _DESCRIBING.reset(token)
 
     _WITHOUT_READING.add(described)
     setattr(aggregate, "__repr__", described)
@@ -410,15 +498,15 @@ def install(aggregate: type, declared: Mapping[str, relations.Relation]) -> None
         added = True
         if relation.many is not None and name not in aggregate.__annotations__:
             aggregate.__annotations__[name] = (
-                list[relation.related] if relation.many else relation.related | None  # type: ignore[name-defined]
+                list[relation.related] if relation.many else relation.related | None
             )
         setattr(
             aggregate, name, RelatedAttribute(name, relation, _default_of(aggregate, name))
         )
     describe_without_reading(aggregate)
     if added:
-        # `ModelIntrospection.describe` caches per class; a definition read before this point knew no relations.
-
+        # What was read off the class before this point knew no relations.
+        relation_attribute.cache_clear()
         forget_models(aggregate)
         ModelIntrospection.describe.cache_clear()
 
@@ -446,7 +534,8 @@ def inferred_foreign_keys(
                               related_field="workspace_id"
 
     1. The table of every mapped class; nothing inferred for a class that is not mapped.
-    2. Each annotation of the class that is not one of its columns and points at a mapped
+    2. Each annotation of the class that is not one of its columns, was not declared or
+       inferred before — for this class or for one it extends — and points at a mapped
        class — one or a list of it.
     3. The foreign keys between the two tables: on the related table pointing here for a
        list, on this table pointing there for one.
@@ -461,8 +550,9 @@ def inferred_foreign_keys(
     if own is None:
         return {}
     inferred: dict[str, TableRelation] = {}
+    known = mapping_registry.relations_of(aggregate)
     for name, annotation in model_of(aggregate).annotations.items():
-        if name in own.c:
+        if name in own.c or name in known:
             continue
         related, many = related_class(annotation)
         if related is None or related not in tables:

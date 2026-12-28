@@ -115,7 +115,8 @@ def _widened(values: Sequence[Any], kind: str) -> tuple[Any, ...]:
             return tuple(
                 Decimal(value) if type_of(value) == "integer" else value for value in values
             )
-    return tuple(values)
+        case _:
+            return tuple(values)
 
 
 def _as_type_of(value: Any, kind: str, sample: Any) -> Any:
@@ -139,7 +140,8 @@ def _as_type_of(value: Any, kind: str, sample: Any) -> Any:
             if moment.tzinfo is None and sample.tzinfo is not None:
                 return moment.replace(tzinfo=UTC)
             return moment
-    return value
+        case _:
+            return value
 
 
 def _coerced(

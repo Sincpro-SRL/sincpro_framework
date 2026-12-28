@@ -63,9 +63,9 @@ class FakeTokenEndpoint(ScriptedHttp):
         super().__init__()
         self.dpop_nonce = dpop_nonce
         self.issuer = issuer
-        self.token_endpoint = f"{issuer}/token"
-        self.device_endpoint = f"{issuer}/device"
-        self.clients = dict(clients or {"client": "secret"})
+        self.token_endpoint: str = f"{issuer}/token"
+        self.device_endpoint: str = f"{issuer}/device"
+        self.clients: dict[str, str] = dict(clients or {"client": "secret"})
         self.expires_in = expires_in
         self.delay = delay
         self.issued: list[str] = []

@@ -11,26 +11,21 @@ per authentication, and is dropped when it ends: a version is never answered fro
 another call.
 """
 
-from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from collections.abc import Iterable
 from contextvars import ContextVar
 
 from sincpro_framework.auth.common.domain.revocations import Revocations, RevocationState
+from sincpro_framework.common.scoping import ScopedValue
 
 _VERSIONS_READ: ContextVar[dict[tuple[int, str], int] | None] = ContextVar(
     "sincpro_auth_versions_read", default=None
 )
 
 
-@contextmanager
-def cached_permission_versions() -> Iterator[None]:
+def cached_permission_versions() -> ScopedValue[dict[tuple[int, str], int]]:
     """Within it, every permission version a `CachingRevocations` reads is cached — asked
     again, it is answered without the store."""
-    token = _VERSIONS_READ.set({})
-    try:
-        yield
-    finally:
-        _VERSIONS_READ.reset(token)
+    return ScopedValue(_VERSIONS_READ, {})
 
 
 class CachingRevocations(Revocations):

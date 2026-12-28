@@ -402,7 +402,7 @@ class Contended(InMemoryKeyValue):
     def add(self, key: str, value: bytes, ttl: timedelta | None = None) -> bool:
         return False
 
-    def replace(self, key, expected, value, ttl=None) -> bool:  # type: ignore[no-untyped-def]
+    def replace(self, key, expected, value, ttl=None) -> bool:
         return False
 
 
@@ -422,7 +422,7 @@ def test_an_async_generator_waits_its_turn_without_holding_the_event_loop():
     ticks: list[int] = []
 
     @pages
-    async def read(number: int):  # type: ignore[no-untyped-def]
+    async def read(number: int):
         yield f"page {number}"
 
     async def scenario() -> list[str]:

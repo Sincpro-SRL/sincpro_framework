@@ -8,9 +8,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 class RunOutcome(StrEnum):
@@ -22,10 +20,8 @@ class RunOutcome(StrEnum):
     SKIPPED = "skipped"
 
 
-class Run(DataTransferObject):
+class Run(ImmutableDataTransferObject):
     """One claimed tick — a DTO because the shared record stores it as JSON."""
-
-    model_config = ConfigDict(frozen=True)
 
     name: str
     scheduled_for: datetime

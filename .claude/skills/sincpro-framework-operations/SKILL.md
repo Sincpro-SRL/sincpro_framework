@@ -37,7 +37,7 @@ deep docs it names live in the framework repository, not in the package.
 | `Cron` | Base class of a cron: `run(self, tick)`; every registry dependency is set on it as an attribute | port (abstract) | `from sincpro_framework.entrypoints.adapters.cron import Cron` |
 | `@crons.cron(...)` | Registers a class: `"0 2 * * *"` + `timezone=`, or `every=timedelta(...)`; `overlap`, `missed`, `missed_window`, `stale_after`, `replaces`, `name` | decorator | method of `Crons` |
 | `Overlap` / `Missed` | Policies: previous run still going (`SKIP`/`ALLOW`); ticks missed while down (`SKIP`/`RUN_LATEST`/`RUN_ALL`) | setting | `from sincpro_framework.entrypoints.adapters.cron import Overlap, Missed` |
-| `Tick` | The run in progress: `cron`, `scheduled_for`, `once(key)` | DTO (frozen dataclass) | `from sincpro_framework.entrypoints.adapters.cron import Tick` |
+| `Tick` | The run in progress: `cron`, `scheduled_for`, `once(key)` | dataclass (frozen) | `from sincpro_framework.entrypoints.adapters.cron import Tick` |
 | `tick.once(key)` | `True` the first time `key` is asked for this tick, on any replica — an item-level, at-most-once guard | function | method of `Tick` |
 | `CronGateway` | The orchestrator: looks every 5 s, claims each due tick, runs each in its own thread; `run`, `stop`, `wait`, `plan`, `status`, `run_now` | adapter (entrypoint) | `from sincpro_framework.entrypoints.adapters.cron import CronGateway` |
 | `CronProcess` | Runs a gateway in a spawned child process beside the service; `start`, `stop`, `is_alive` | adapter (entrypoint) | `from sincpro_framework.entrypoints.adapters.cron import CronProcess` |
@@ -50,15 +50,15 @@ deep docs it names live in the framework repository, not in the package.
 | `Run` / `RunOutcome` / `CronStatus` | One claimed tick / `SUCCEEDED`, `FAILED`, `SKIPPED` / `last_run`, `last_success`, `next_tick` | DTO | `from sincpro_framework.entrypoints.adapters.cron import Run, RunOutcome, CronStatus` |
 | `ManualClock` | A clock that moves when the test says (`advance(minutes=2)`) | adapter | `from sincpro_framework.runtime.testing import ManualClock` |
 | `ContextMigrations` | What one context migrates: its name, its folder, one engine per store | registry | `from sincpro_framework.data_layer.migrations import ContextMigrations` |
-| `Chain` | One (context × store): steps run in order, position stored in the store itself | DTO (frozen dataclass) | `from sincpro_framework.data_layer.migrations import Chain` |
-| `Step` | One migration: UUIDv7 `id`, `parent`, `requires` (`context/store/id`), `irreversible`, `checksum` | DTO (frozen dataclass) | `from sincpro_framework.data_layer.migrations import Step` |
+| `Chain` | One (context × store): steps run in order, position stored in the store itself | dataclass (frozen) | `from sincpro_framework.data_layer.migrations import Chain` |
+| `Step` | One migration: UUIDv7 `id`, `parent`, `requires` (`context/store/id`), `irreversible`, `checksum`; built by name | immutable DTO | `from sincpro_framework.data_layer.migrations import Step` |
 | `Migrations` | The composition root: every context merged into one timeline; `status`, `upgrade`, `downgrade`, `revision`, `hash`, `check`, `resolve`, `adopt`, `warnings`, `*_plan` | registry | `from sincpro_framework.data_layer.migrations import Migrations` |
 | Timeline | `migrations.status().timeline`: every step of every chain in run order, with whether it is applied | function | — |
 | `command_line` | The CLI the Makefile calls; exit 1 on refusal, failure or a `check` problem | function | `from sincpro_framework.data_layer.migrations import command_line` |
 | `MigrationEngine` | What a store implements: `position`, `record`, `apply`, `revert`, `scaffold`, `transactional`; optional `drift`, `checksums`/`record_checksums`, `warnings` | port (abstract) | `from sincpro_framework.data_layer.migrations import MigrationEngine` |
 | `AlembicEngine` | SQL stores: autogenerates from the context's `MetaData`, one version table per chain | adapter | `from sincpro_framework.data_layer.orm import AlembicEngine` (extra `[migrations]`) |
 | `InMemoryEngine` | A store in memory — tests and learning | adapter | `from sincpro_framework.data_layer.migrations import InMemoryEngine` |
-| `ChainState` / `ChainStatus` / `MigrationStatus` / `Position` | `UP_TO_DATE`/`BEHIND`/`AHEAD`/`DIRTY`; per-chain status; whole status; `head` + `dirty` | DTO | `from sincpro_framework.data_layer.migrations import ...` |
+| `ChainState` / `ChainStatus` / `MigrationStatus` / `Position` | `UP_TO_DATE`/`BEHIND`/`AHEAD`/`DIRTY`; per-chain status; whole status; `head` + `dirty` | DTO | `from sincpro_framework.data_layer.migrations import ChainState, ChainStatus, MigrationStatus, Position` |
 
 Look-alikes: the framework's `Cron` (abstract) vs the context's own `Cron(_Cron,
 CronDependencyContextType)` base — import the first as `_Cron`. `CronDependencyContextType` is a

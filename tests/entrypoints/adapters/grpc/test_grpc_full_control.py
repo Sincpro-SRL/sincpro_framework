@@ -16,8 +16,8 @@ import grpc
 import pytest
 from google.protobuf import descriptor_pb2, descriptor_pool
 from google.protobuf.struct_pb2 import Struct
-from grpc_reflection.v1alpha import reflection_pb2  # pyright: ignore[reportMissingImports]
-from grpc_status import rpc_status  # pyright: ignore[reportMissingImports]
+from grpc_reflection.v1alpha import reflection_pb2
+from grpc_status import rpc_status
 
 from sincpro_framework import (
     DataTransferObject,
@@ -279,7 +279,7 @@ def test_the_framework_interceptors_refuse_a_call_whose_deadline_passed() -> Non
         answered = opened.unary_unary("/plain.v1.PlainService/Ping")(b"", timeout=5)
     server.stop(None)
 
-    assert gave_up.value.code() is grpc.StatusCode.DEADLINE_EXCEEDED  # pyright: ignore
+    assert gave_up.value.code() is grpc.StatusCode.DEADLINE_EXCEEDED
     assert answered == b"" and touched == [True]
 
 

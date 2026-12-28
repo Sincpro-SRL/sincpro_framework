@@ -15,9 +15,9 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from pydantic import ConfigDict, Field, SecretStr
+from pydantic import Field, SecretStr
 
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 class TokenType(StrEnum):
@@ -70,11 +70,9 @@ def token_renewal_time(
     return expires_at - min(skew, lifetime / 2)
 
 
-class TokenResponse(DataTransferObject):
+class TokenResponse(ImmutableDataTransferObject):
     """What a token endpoint answered (RFC 6749 §5.1) — its secrets as `SecretStr`, shown by no
     `repr`."""
-
-    model_config = ConfigDict(frozen=True)
 
     access_token: SecretStr
     token_type: str = "Bearer"

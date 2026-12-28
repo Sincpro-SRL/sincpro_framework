@@ -23,6 +23,7 @@ from sincpro_framework.auth.common.domain.identity import Credentials, Identity,
 from sincpro_framework.auth.common.domain.provider import AuthProvider
 from sincpro_framework.auth.common.infrastructure import jws
 from sincpro_framework.auth.common.infrastructure.digests import random_token
+from sincpro_framework.auth.common.infrastructure.jws import HmacKey
 from sincpro_framework.sincpro_logger import logger
 
 HEADER = "x-sp-service-token"
@@ -82,10 +83,10 @@ class ServiceTokenProvider(AuthProvider):
         if not keys:
             raise ValueError("ServiceTokenProvider needs at least one key")
         self.issuer = issuer
-        self.keys = {
+        self.keys: dict[str, HmacKey] = {
             key_id: jws.HmacKey.from_secret(key_id, secret) for key_id, secret in keys.items()
         }
-        self.signing_key = list(self.keys)[-1]
+        self.signing_key: str = list(self.keys)[-1]
         self.audience = audience
         self.ttl_seconds = ttl_seconds
         self.name = name

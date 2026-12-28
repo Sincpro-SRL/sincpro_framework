@@ -240,7 +240,7 @@ class FileLinks:
         """`app` the ASGI app it wraps; `path` where `files_route` is mounted; `storage` whose
         secret signs the links; `public_path` where `public_route` is, when it is."""
         self.app = app
-        self.path = path.rstrip("/")
+        self.path: str = path.rstrip("/")
         self.storage = storage
         self.public_path = public_path
 

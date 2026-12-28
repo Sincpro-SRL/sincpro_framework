@@ -37,9 +37,12 @@ hooks** — the lines first, then the record — so stored = previewed, in memor
 never reads**: a computation over a relation not held whole (not loaded, cut by a specification,
 assigned blind) is skipped and retains its stored value, and what reads it computes from that.
 Never read → silent; cut or blind → a warning names the field and says to read the relation whole
-(inside `context()`, or a specification that does not filter it). The held lines are computed
-either way. An entity with no computations is not looked into. `upsert` and `update_all` compute
-and check nothing.
+(inside `context()`, or a specification that does not filter it). **A key given anew names another
+record**: after `sale.customer_id = "c2"`, the customer in hand computes and judges nothing, and a
+warning says so — assign it beside its key (`sale.customer = c2`), or read `sale.customer` again
+inside `context()`; an `Edit` reads it by itself. The held lines are computed either way. An entity with no computations is not looked into. `upsert` computes and judges what its
+row alone decides; `upsert`, `update_all` and `remove_all` refuse what a rule they cannot judge reads
+([rules.md](rules.md)).
 
 ## 2. Expose the preview on the entity's reads
 
@@ -94,12 +97,15 @@ self.repository.save(invoice)        # computations recomputed, before_save hook
 
 ## 5. Lines a form sends
 
-- A new line comes without `id` and without the order's key: `apply_values` fills `order_id` from
-  the SQL mapping (an echoed stale key is replaced). In `MemoryRepository` there is no mapping:
-  send the key.
-- An edited line comes with its `id` and is updated in place; an unknown `id` is refused.
-- A line the form no longer sends is an orphan: declare `Relation.foreign_key(OrderLine,
-  identified_by="order_id", orphans=Orphans.DELETE)` (or `DETACH`), or the save is refused.
+- A new line comes without the order's key: `apply_values` fills `order_id` from the mapping (an
+  echoed stale key is replaced). A class no table was mapped for says no key: send it.
+- An edited line comes with its `id` and is updated in place; an `id` the order does not hold is a new
+  line built under it.
+- The list is every line there is, however many: a line it no longer has is an orphan. Declare
+  `TableRelation.foreign_key(OrderLine, identified_by="order_id", orphans=Orphans.DELETE)` (or
+  `DETACH`), or the save is refused.
+- Another aggregate is changed by its key (`product_id`); the record it names now is read before
+  anything is computed ([document-form.md](document-form.md)).
 
 ## Mistakes to avoid
 
@@ -120,9 +126,9 @@ self.repository.save(invoice)        # computations recomputed, before_save hook
 - **Mutating a line record in `by`.** The preview works on a copy of every record inside the
   aggregate, so nothing leaks into a store; but a computation answers a value, it does not
   rewrite the lines.
-- **Expecting every relation in a preview.** The stored record is read with
-  `DEFAULT_READING` plus every relation its computations read; a relation neither names
-  comes back empty.
+- **Expecting every relation in a preview.** The stored record is read with `DEFAULT_READING`, the
+  relations its computations and checks declare, at any depth, and the lists the form sent. Any other
+  is left out of the answer: nobody read it, so nothing is said of it.
 - **Expecting a preview's `Decimal` at the column's scale.** Nothing rounds it; a computation
   that must match `Numeric(12, 2)` quantizes its own result.
 - **Previewing by saving and rolling back.** Refused by the guard, and wrong: locks, numbers,

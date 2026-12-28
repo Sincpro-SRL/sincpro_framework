@@ -30,10 +30,10 @@ from collections.abc import Iterable
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import ConfigDict, Field
+from pydantic import Field
 
 from sincpro_framework.auth.common.domain.identity import Identity
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 
@@ -67,10 +67,8 @@ def related_subjects(identity: Identity) -> tuple[str, ...]:
     )
 
 
-class RevocationState(DataTransferObject):
+class RevocationState(ImmutableDataTransferObject):
     """What `Revocations` says about one credential of one subject, read at once."""
-
-    model_config = ConfigDict(frozen=True)
 
     token_revoked: bool = False
     session_revoked: bool = False

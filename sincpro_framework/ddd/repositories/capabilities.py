@@ -35,7 +35,16 @@ from decimal import Decimal
 from typing import Any, Self, overload
 
 from sincpro_framework.ddd import exceptions
-from sincpro_framework.ddd.criteria import Bucket, Criteria
+from sincpro_framework.ddd.criteria import (
+    Bucket,
+    Condition,
+    CountMode,
+    Criteria,
+    Grouping,
+    Node,
+    Operator,
+    Pagination,
+)
 from sincpro_framework.ddd.entity.entity_collection import (
     Count,
     EntityCollection,
@@ -43,13 +52,13 @@ from sincpro_framework.ddd.entity.entity_collection import (
 )
 from sincpro_framework.ddd.entity.entity_meta import FieldType, Meta
 from sincpro_framework.ddd.repositories.fingerprint import fingerprint_of
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 NUMBERS = frozenset({FieldType.INTEGER, FieldType.NUMBER})
 """The fields an `Increment` adds to."""
 
 
-@dataclass(frozen=True)
-class StoreCapabilities:
+class StoreCapabilities(ImmutableDataTransferObject):
     """What one store can honour **on the engine underneath it** — the part a type cannot say,
     because the same class runs on several engines.
 
@@ -109,8 +118,7 @@ def refuse_increments_of_non_numbers(
             )
 
 
-@dataclass(frozen=True)
-class Upserted:
+class Upserted(ImmutableDataTransferObject):
     """What an upsert wrote, per distinct key: inserted or overwritten, and left as it was — a
     conflict with nothing to overwrite, or a stored row outside the repository's scope."""
 
@@ -136,8 +144,9 @@ class ReadsAggregates(ABC):
         `detail` is what comes with that one record: the relations its specification names
         (`detail_of(Model)`). It does not filter and it does not make the answer a page.
 
-        `for_update` claims the row until the unit of work around it ends; `skip_locked`
-        passes over what somebody else already holds, and `nowait` fails at once on it.
+        `for_update` claims the row until the unit of work around it ends, and the record comes
+        as its row is then, read before in the unit or not; `skip_locked` passes over what
+        somebody else already holds, and `nowait` fails at once on it.
         **They are on the baseline rather than on the stores that can do them**: a Feature
         says `for_update=True` whatever is underneath, and a store that swallowed the word
         would let it pass its tests and lose the race in production. Whether this engine
@@ -145,7 +154,7 @@ class ReadsAggregates(ABC):
         """
 
     @overload
-    def search[C: EntityCollection](
+    def search[C: EntityCollection[Any]](
         self,
         target: type[C],
         criteria: Criteria | None = None,
@@ -172,7 +181,7 @@ class ReadsAggregates(ABC):
         for_update: bool = False,
         skip_locked: bool = False,
         nowait: bool = False,
-    ) -> EntityCollection:
+    ) -> EntityCollection[Any]:
         """One page of the aggregates the criteria matches — the reading most screens make.
 
         The page is the criteria's `pagination` (fifty rows unless it says otherwise), never
@@ -184,7 +193,8 @@ class ReadsAggregates(ABC):
                                                                  value=100)))
             ->  EntityCollection(50 records of 197, more)     `cursor` resumes the next page
 
-        `for_update`, `skip_locked` and `nowait` claim the rows as `get` claims one.
+        `for_update`, `skip_locked` and `nowait` claim the rows of the page, and no other, as
+        `get` claims one.
         """
 
     def fingerprint(self, target: type, criteria: Criteria | None = None) -> str:
@@ -206,7 +216,7 @@ class ReadsAggregates(ABC):
         """
 
     @overload
-    def browse[C: EntityCollection](self, target: type[C], ids: Sequence[Any]) -> C: ...
+    def browse[C: EntityCollection[Any]](self, target: type[C], ids: Sequence[Any]) -> C: ...
 
     @overload
     def browse[T](self, target: type[T], ids: Sequence[Any]) -> EntityCollection[T]: ...
@@ -217,7 +227,7 @@ class ReadsAggregates(ABC):
         simply absent, which is what makes this the answer to a list of references."""
 
     @overload
-    def fetch_all[C: EntityCollection](
+    def fetch_all[C: EntityCollection[Any]](
         self, target: type[C], criteria: Criteria | None = None
     ) -> C: ...
 
@@ -232,7 +242,7 @@ class ReadsAggregates(ABC):
         does not page, for a result somebody already knows is small."""
 
     @overload
-    def stream[C: EntityCollection](
+    def stream[C: EntityCollection[Any]](
         self, target: type[C], criteria: Criteria | None = None
     ) -> Iterator[C]: ...
 
@@ -265,7 +275,6 @@ class ReadsAggregates(ABC):
         nowait: bool = False,
     ) -> T | None: ...
 
-    @abstractmethod
     def first(
         self,
         target: type,
@@ -274,7 +283,23 @@ class ReadsAggregates(ABC):
         skip_locked: bool = False,
         nowait: bool = False,
     ) -> Any:
-        """The first aggregate the criteria matches, or `None` — claimed as `get` claims it."""
+        """The aggregate the criteria's order puts first, or `None` — claimed as `get` claims it.
+
+            repository.first(Entry, Criteria(order=Sort.parse("-posted_at")))   ->  Entry(…)
+            repository.first(Seat, free, for_update=True, skip_locked=True)
+                ->  the first free seat nobody holds, and the only one this caller does
+
+        One record is read whatever the page the criteria asks for, from where that page starts.
+        """
+        criteria = criteria or Criteria()
+        asked = criteria.model_copy(
+            update={
+                "pagination": criteria.pagination.model_copy(update={"limit": 1}),
+                "grouping": Grouping(),
+                "count": CountMode.NONE,
+            }
+        )
+        return self.search(target, asked, for_update, skip_locked, nowait).first()
 
     @overload
     def one[T](
@@ -296,7 +321,6 @@ class ReadsAggregates(ABC):
         nowait: bool = False,
     ) -> T: ...
 
-    @abstractmethod
     def one(
         self,
         target: type,
@@ -305,9 +329,27 @@ class ReadsAggregates(ABC):
         skip_locked: bool = False,
         nowait: bool = False,
     ) -> Any:
-        """The single aggregate the criteria matches. None is `AggregateNotFound` — what the
-        caller asked for is not there, `not_found` on every wire; more than one is a
-        `ProgrammingError`, because the caller said there would be one."""
+        """The single aggregate the criteria matches.
+
+            repository.one(Account, code_1010)   ->  Account(code="1010", …)
+            none matches                         ->  AggregateNotFound, `not_found` on every wire
+            several match                        ->  ProgrammingError: the caller said one
+
+        Two are read and no more: a set is never loaded to find out it was not one.
+        """
+        asked = (criteria or Criteria()).model_copy(
+            update={
+                "pagination": Pagination(limit=2),
+                "grouping": Grouping(),
+                "count": CountMode.NONE,
+            }
+        )
+        found = self.search(target, asked, for_update, skip_locked, nowait)
+        if not found.items:
+            raise exceptions.AggregateNotFound(
+                f"no {model_and_collection(target)[0].__name__} matches what was asked"
+            )
+        return found.ensure_one()
 
     @overload
     def get_by[T](
@@ -329,7 +371,6 @@ class ReadsAggregates(ABC):
         **values: Any,
     ) -> T | None: ...
 
-    @abstractmethod
     def get_by(
         self,
         target: type,
@@ -338,8 +379,38 @@ class ReadsAggregates(ABC):
         nowait: bool = False,
         **values: Any,
     ) -> Any:
-        """One aggregate by a natural key — the values that identify it besides its id —
-        claimed as `get` claims it."""
+        """One aggregate by a natural key — the values that identify it besides its id — or
+        `None`; claimed as `get` claims it.
+
+            repository.get_by(Account, code="1010")   ->  Account(code="1010", …)
+            repository.get_by(Account, code="9999")   ->  None
+            repository.get_by(Account, kind="asset")  ->  ProgrammingError: several answer to it
+            repository.get_by(Account)                ->  InvalidCriteria: no value given
+
+        A natural key names one record; two answers mean it was not one, and guessing which would
+        be the bug.
+        """
+        if not values:
+            raise exceptions.InvalidCriteria(
+                "get_by needs at least one value, e.g. code='1010'"
+            )
+        asked = Criteria(
+            selection=Node.combined(
+                *(
+                    Condition(field=field, operator=Operator.EQ, value=value)
+                    for field, value in values.items()
+                )
+            ),
+            pagination=Pagination(limit=2),
+            count=CountMode.NONE,
+        )
+        found = self.search(target, asked, for_update, skip_locked, nowait)
+        if len(found) > 1:
+            named = ", ".join(f"{field}={value!r}" for field, value in values.items())
+            raise exceptions.ProgrammingError(
+                f"several records answer to {named}; a natural key names one"
+            )
+        return found.first()
 
     @abstractmethod
     def exists(self, target: type, criteria: Criteria | None = None) -> bool:
@@ -486,10 +557,11 @@ class Extends(ABC):
     record the rows of one it does not have yet."""
 
     @abstractmethod
-    def extend(self, record: Any, extension: type) -> None:
-        """Gives the stored `record` the rows of `extension` it lacks, each holding the defaults
-        of its fields: the levels between the record's class and `extension`. The record is then
-        read again as the extension, and saved as any other. Nothing else changes."""
+    def extend[T](self, record: Any, extension: type[T]) -> T:
+        """The stored `record` as `extension`: given the rows of it that it lacks, each holding
+        the defaults of its fields — the levels between the record's class and `extension` —, and
+        answered as that class, to be changed and saved as any other. Nothing else changes; a
+        unit of work holds the one answered in the place of `record` from here on."""
 
     @abstractmethod
     def reclassify(self, entity: type) -> int:

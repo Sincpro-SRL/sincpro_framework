@@ -1,7 +1,6 @@
 """Where a chain stands, and where the whole system stands — what `status` answers."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 from sincpro_framework.data_layer.migrations.domain.step import (
     Chain,
@@ -9,10 +8,10 @@ from sincpro_framework.data_layer.migrations.domain.step import (
     Position,
     Step,
 )
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-@dataclass(frozen=True)
-class ChainStatus:
+class ChainStatus(ImmutableDataTransferObject):
     """Where one chain stands: its store's position, the state that position means against the
     steps the code knows, the steps it has not applied yet and the ones it has.
 
@@ -42,7 +41,13 @@ class ChainStatus:
         ids = [step.id for step in steps]
         count = ids.index(position.head) + 1 if position.head in ids else 0
         state = ChainState.of(steps, position)
-        return cls(chain, state, position, tuple(steps[count:]), tuple(steps[:count]))
+        return cls(
+            chain=chain,
+            state=state,
+            position=position,
+            pending=tuple(steps[count:]),
+            applied=tuple(steps[:count]),
+        )
 
     def refusal(self) -> str:
         """The sentence that tells a human why this chain blocks a run and what to do — for an
@@ -69,8 +74,7 @@ class ChainStatus:
         )
 
 
-@dataclass(frozen=True)
-class MigrationStatus:
+class MigrationStatus(ImmutableDataTransferObject):
     """Where the whole system stands: every chain by its key (`context/store`), and the one
     timeline every `upgrade` and `downgrade` walks.
     """

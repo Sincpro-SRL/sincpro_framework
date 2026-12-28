@@ -1,6 +1,7 @@
 """The tokens a service that manages its own accounts hands out: a short access token its own
-provider accepts, an opaque refresh token rotated on every use — a replay revoking the session —
-a logout and "sign out everywhere" holding at once, and other services verifying with the JWKS.
+provider accepts, an opaque refresh token rotated on every use, a logout and "sign out
+everywhere" holding at once, and other services verifying with the JWKS. What a refresh token used
+again gets is in `test_open_sessions.py`.
 """
 
 import json
@@ -54,17 +55,22 @@ class Clock:
     def __call__(self) -> float:
         return self.now
 
+    def advance(self, by: timedelta) -> None:
+        self.now += by.total_seconds()
 
-def issuer(clock: Clock | None = None, **options) -> TokenIssuer:
+
+def issuer(
+    clock: Clock | None = None, issuer_class: type[TokenIssuer] = TokenIssuer, **options
+) -> TokenIssuer:
     clock = clock or Clock()
     moment = lambda: datetime.fromtimestamp(clock.now, UTC)  # noqa: E731 — the test's clock
     stores = {
         "refresh_tokens": InMemoryRefreshTokens(now=moment),
         "revocations": InMemoryRevocations(now=moment),
     }
-    return TokenIssuer(
-        "https://colegio.bo",
-        audience="colegio",
+    return issuer_class(
+        "https://example.com",
+        audience="portal",
         keys=SigningKeys.hmac({"2026-09": SECRET}),
         clock=clock,
         **{**stores, **options},
@@ -83,7 +89,7 @@ def bearer(tokens) -> Credentials:
     )
 
 
-ANA = Identity.user("user:MFAQ0123", tenant="cauor", roles={"colegiado"})
+ANA = Identity.user("user:ana", tenant="acme", roles={"member"})
 
 
 def test_what_the_issuer_signs_its_provider_reads_as_the_same_person() -> None:
@@ -95,11 +101,11 @@ def test_what_the_issuer_signs_its_provider_reads_as_the_same_person() -> None:
     identity = JwtProvider.for_token_issuer(sessions).authenticate(bearer(tokens))
     assert identity is not None
     assert (identity.subject, identity.kind, identity.tenant) == (
-        "user:MFAQ0123",
+        "user:ana",
         IdentityKind.USER,
-        "cauor",
+        "acme",
     )
-    assert identity.roles == {"colegiado"} and identity.scopes == {"dues"}
+    assert identity.roles == {"member"} and identity.scopes == {"dues"}
     assert identity.session == tokens.session and identity.assurance.methods == {"pwd"}
     answer = tokens.answer()
     assert answer["token_type"] == "Bearer" and answer["expires_in"] == 600
@@ -130,21 +136,6 @@ def test_two_tabs_refreshing_at_once_both_stay_signed_in_on_one_session() -> Non
     assert [one.session for one in sessions.sessions_of(ANA.subject)] == [first.session]
 
 
-def test_a_refresh_token_replayed_later_revokes_the_whole_session() -> None:
-    clock = Clock()
-    sessions = issuer(clock)
-    first = sessions.issue(ANA)
-    spent = refresh_of(first)
-    second = sessions.refresh(spent)
-    clock.now += 60
-    with pytest.raises(exceptions.Unauthenticated, match="session was revoked"):
-        sessions.refresh(spent)
-    with pytest.raises(exceptions.Unauthenticated, match="session revoked"):
-        sessions.refresh(refresh_of(second))
-    with pytest.raises(exceptions.Unauthenticated, match="session revoked"):
-        JwtProvider.for_token_issuer(sessions).authenticate(bearer(second))
-
-
 def test_racing_refreshes_with_one_token_all_get_a_pair_of_its_session() -> None:
     sessions = issuer()
     first = sessions.issue(ANA)
@@ -164,6 +155,35 @@ def test_racing_refreshes_with_one_token_all_get_a_pair_of_its_session() -> None
     assert outcomes == [True] * 16
 
 
+def test_a_change_of_signing_keys_signs_nobody_out() -> None:
+    """From a shared secret to a key it publishes, and then to another algorithm."""
+    secret, stored = SigningKeys.hmac({"2026-09": SECRET}), InMemoryRefreshTokens()
+    rsa = SigningKeys.private({"2026-12": PrivateKey.generate("RS256").pem()}, "RS256")
+    ed = SigningKeys.private({"2027-03": PrivateKey.generate("EdDSA").pem()}, "EdDSA")
+    clock = Clock()
+
+    def signing_with(keys: SigningKeys) -> TokenIssuer:
+        return TokenIssuer(
+            "https://example.com", "portal", keys=keys, refresh_tokens=stored, clock=clock
+        )
+
+    at_first = signing_with(secret)
+    signed_in = at_first.issue(Identity.user("user:ana"))
+    moved = signing_with(rsa.accepting(secret))
+    provider = JwtProvider.for_token_issuer(moved)
+    assert provider.authenticate(bearer(signed_in)) is not None
+    renewed = moved.refresh(refresh_of(signed_in))
+    assert provider.authenticate(bearer(renewed)) is not None
+    assert [one["kid"] for one in moved.jwks()["keys"]] == ["2026-12"]  # never the secret
+    last = signing_with(ed.accepting(rsa.accepting(secret)))
+    accepted = JwtProvider.for_token_issuer(last)
+    for one in (signed_in, renewed, last.issue(Identity.user("user:ana"))):
+        assert accepted.authenticate(bearer(one)) is not None
+    assert [one["kid"] for one in last.jwks()["keys"]] == ["2027-03", "2026-12"]
+    with pytest.raises(exceptions.Unauthenticated, match="RS256, not accepted"):
+        JwtProvider.for_token_issuer(at_first).authenticate(bearer(renewed))
+
+
 def test_a_logout_refuses_the_access_token_at_once() -> None:
     sessions = issuer()
     tokens, other = sessions.issue(ANA), sessions.issue(ANA)
@@ -176,26 +196,17 @@ def test_a_logout_refuses_the_access_token_at_once() -> None:
         JwtProvider.for_token_issuer(sessions).authenticate(bearer(other))
 
 
-def test_refresh_tokens_without_revocations_are_refused_at_construction() -> None:
-    """A replay revokes its session in `revocations`: without them the thief who refreshed
-    first would go on refreshing."""
-    with pytest.raises(exceptions.ProgrammingError, match="needs revocations="):
-        issuer(revocations=None)
-
-
 def test_a_refresh_token_issued_to_one_client_is_refused_to_another_and_left_unused() -> None:
     sessions = issuer()
-    tokens = sessions.issue(ANA, client="colegio-web")
+    tokens = sessions.issue(ANA, client="portal-web")
     with pytest.raises(exceptions.Unauthenticated, match="another client"):
         sessions.refresh(refresh_of(tokens), client="reports")
-    assert (
-        sessions.refresh(refresh_of(tokens), client="colegio-web").session == tokens.session
-    )
+    assert sessions.refresh(refresh_of(tokens), client="portal-web").session == tokens.session
 
 
 def test_a_client_revoking_another_clients_tokens_leaves_them_alone() -> None:
     sessions = issuer()
-    tokens = sessions.issue(ANA, client="colegio-web")
+    tokens = sessions.issue(ANA, client="portal-web")
     sessions.revoke(tokens.access_token.get_secret_value(), client="reports")
     sessions.revoke(refresh_of(tokens), client="reports")
     assert JwtProvider.for_token_issuer(sessions).authenticate(bearer(tokens)) is not None
@@ -204,16 +215,16 @@ def test_a_client_revoking_another_clients_tokens_leaves_them_alone() -> None:
 
 def test_an_audience_asked_for_is_in_the_access_token_and_every_refresh_carries_it() -> None:
     sessions = issuer()
-    tokens = sessions.issue(ANA, audience="https://reports.colegio.bo")
+    tokens = sessions.issue(ANA, audience="https://reports.example.com")
     assert jws.parse(tokens.access_token.get_secret_value()).claims["aud"] == (
-        "https://reports.colegio.bo"
+        "https://reports.example.com"
     )
     renewed = sessions.refresh(refresh_of(tokens))
     assert jws.parse(renewed.access_token.get_secret_value()).claims["aud"] == (
-        "https://reports.colegio.bo"
+        "https://reports.example.com"
     )
     own = sessions.issue(ANA)
-    assert jws.parse(own.access_token.get_secret_value()).claims["aud"] == "colegio"
+    assert jws.parse(own.access_token.get_secret_value()).claims["aud"] == "portal"
 
 
 class Audit:
@@ -335,19 +346,19 @@ def test_the_sessions_a_person_is_signed_in_on() -> None:
 
 def test_other_services_verify_with_the_published_keys() -> None:
     keys = SigningKeys.private({"2026-09": PrivateKey.generate("ES256")}, "ES256")
-    sessions = TokenIssuer("https://colegio.bo", audience="colegio", keys=keys)
+    sessions = TokenIssuer("https://example.com", audience="portal", keys=keys)
     tokens = sessions.issue(ANA)
     published = PublicKeys(sessions.jwks()["keys"])
     elsewhere = JwtProvider(
         TrustedIssuer(
-            "https://colegio.bo",
-            audience="colegio",
+            "https://example.com",
+            audience="portal",
             keys=published,
             mapping=TokenIssuer.mapping,
         )
     )
     identity = elsewhere.authenticate(bearer(tokens))
-    assert identity is not None and identity.subject == "user:MFAQ0123"
+    assert identity is not None and identity.subject == "user:ana"
     with pytest.raises(exceptions.ProgrammingError, match="no JWKS"):
         issuer().jwks()
 
@@ -355,8 +366,8 @@ def test_other_services_verify_with_the_published_keys() -> None:
 def test_embedded_permissions_are_refused_once_they_changed() -> None:
     revocations = InMemoryRevocations()
     sessions = TokenIssuer(
-        "https://colegio.bo",
-        audience="colegio",
+        "https://example.com",
+        audience="portal",
         keys=SigningKeys.hmac({"k": SECRET}),
         revocations=revocations,
         embed_permissions=True,
@@ -403,7 +414,7 @@ def test_a_refreshed_token_carries_its_roles_and_resolves_its_permissions_anew()
     tokens = sessions.issue(ANA)
     first = JwtProvider.for_token_issuer(sessions).authenticate(bearer(tokens))
     assert first is not None
-    assert (first.roles, first.permissions) == ({"colegiado"}, {"dues.pay"})
+    assert (first.roles, first.permissions) == ({"member"}, {"dues.pay"})
     granted.permissions = set()
     assert sessions.revocations is not None
     sessions.revocations.bump_permissions(ANA.subject)  # what GrantAdministration does
@@ -413,20 +424,20 @@ def test_a_refreshed_token_carries_its_roles_and_resolves_its_permissions_anew()
         bearer(sessions.refresh(refresh_of(tokens)))
     )
     assert refreshed is not None
-    assert (refreshed.roles, refreshed.permissions) == ({"colegiado"}, frozenset())
+    assert (refreshed.roles, refreshed.permissions) == ({"member"}, frozenset())
 
 
 def test_embedded_permissions_are_refused_once_its_tenants_or_every_tenants_change() -> None:
     sessions = issuer(Clock(), embed_permissions=True, resolvers=[Granted({"dues.pay"})])
     assert sessions.revocations is not None
-    for scope in ("tenant:cauor", "tenant:*"):  # a tenant role changed; a shared one
+    for scope in ("tenant:acme", "tenant:*"):  # a tenant role changed; a shared one
         tokens = sessions.issue(ANA)
         assert JwtProvider.for_token_issuer(sessions).authenticate(bearer(tokens)) is not None
         sessions.revocations.bump_permissions(scope)
         with pytest.raises(exceptions.Unauthenticated, match="permissions changed"):
             JwtProvider.for_token_issuer(sessions).authenticate(bearer(tokens))
     other = sessions.issue(ANA.model_copy(update={"tenant": "other"}))
-    sessions.revocations.bump_permissions("tenant:cauor")
+    sessions.revocations.bump_permissions("tenant:acme")
     assert (
         JwtProvider.for_token_issuer(sessions).authenticate(bearer(other)) is not None
     )  # not its tenant
@@ -441,18 +452,18 @@ def test_a_role_given_in_the_store_holds_and_taken_away_is_gone_from_the_session
     catalog = GrantCatalog([Role("dues.approver", "Approver", grants={"dues.approve"})])
     grants = Grants(catalog, store=InMemoryKeyValue())
     with security.as_system("the treasurer approves dues"):
-        grants.assign(ANA.subject, "dues.approver", tenant="cauor")
+        grants.assign(ANA.subject, "dues.approver", tenant="acme")
     sessions = issuer(resolvers=[grants])
     provider = JwtProvider.for_token_issuer(sessions)  # resolves as the issuer does
     tokens = sessions.issue(ANA)
     held = provider.authenticate(bearer(tokens))
-    assert held is not None and held.roles == {"colegiado", "dues.approver"}
+    assert held is not None and held.roles == {"member", "dues.approver"}
     with security.as_system("the treasurer left"):
-        grants.unassign(ANA.subject, "dues.approver", tenant="cauor")
+        grants.unassign(ANA.subject, "dues.approver", tenant="acme")
     for token in (tokens, sessions.refresh(refresh_of(tokens))):
         identity = provider.authenticate(bearer(token))
         assert identity is not None
-        assert (identity.roles, identity.permissions) == ({"colegiado"}, frozenset())
+        assert (identity.roles, identity.permissions) == ({"member"}, frozenset())
 
 
 def test_a_session_signed_out_of_is_off_the_list() -> None:
@@ -506,8 +517,8 @@ def test_a_store_failing_in_a_refresh_leaves_the_token_to_retry() -> None:
 
 def test_a_logout_holds_on_a_bounded_context_with_a_store_of_its_own() -> None:
     sessions = TokenIssuer(
-        "https://colegio.bo",
-        audience="colegio",
+        "https://example.com",
+        audience="portal",
         keys=SigningKeys.hmac({"2026-09": SECRET}),
         refresh_tokens=KeyValueRefreshTokens(),
         revocations=KeyValueRevocations(),
@@ -546,8 +557,8 @@ def test_replicas_of_a_bounded_context_share_its_sessions_through_its_own_store(
 
     def replica(name: str) -> UseFramework:
         sessions = TokenIssuer(
-            "https://colegio.bo",
-            audience="colegio",
+            "https://example.com",
+            audience="portal",
             keys=SigningKeys.hmac({"2026-09": SECRET}),
             refresh_tokens=KeyValueRefreshTokens(),
             revocations=KeyValueRevocations(),

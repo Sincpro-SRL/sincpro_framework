@@ -59,7 +59,7 @@ import json
 import typing
 from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import TypeAdapter
 
@@ -399,7 +399,7 @@ def _subclasses(base: type) -> list[type]:
 
 def _event_classes(
     described: Mapping[str, OperationDescription],
-    asked: bool | Iterable[type[DomainEvent]],
+    asked: Literal[True] | Iterable[type[DomainEvent]],
 ) -> tuple[dict[str, type[DomainEvent]], tuple[type, ...], set[type]]:
     """The events a metamodel describes, by wire name — with the context's own event classes (the
     ones its history reads answer) and the ones the bus is registered for.
@@ -443,7 +443,7 @@ def _event_classes(
             *(one for base in bases for one in _subclasses(base)),
         ]
     else:
-        chosen = list(asked)  # type: ignore[arg-type]
+        chosen = list(asked)
         for one in chosen:
             if not _is_event(one):
                 raise exceptions.ProgrammingError(

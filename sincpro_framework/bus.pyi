@@ -1,4 +1,4 @@
-from typing import Any, Callable, Dict, Optional, Tuple, Type, overload
+from typing import Any, Callable, overload
 
 from sincpro_log.logger import LoggerProxy
 
@@ -25,10 +25,10 @@ class FeatureBus(Bus):
     """
 
     log_after_execution: bool
-    feature_registry: Dict[type, Feature]
-    interceptors: Dict[type, tuple[InterceptorCall, ...]]
-    replacements: Dict[type, tuple[str, ...]]
-    handle_error: Optional[Callable[..., Any]]
+    feature_registry: dict[type, Feature]
+    interceptors: dict[type, tuple[InterceptorCall, ...]]
+    replacements: dict[type, tuple[str, ...]]
+    handle_error: Callable[..., Any] | None
     logger: LoggerProxy
     observability: Observability
     incomes: Incomes
@@ -48,12 +48,12 @@ class FeatureBus(Bus):
         new_execution_id: Callable[[], str] | None = ...,
         log_after_execution: bool = ...,
     ) -> None: ...
-    def register_feature(self, dto: Type[DataTransferObject], feature: Feature) -> bool:
+    def register_feature(self, dto: type[DataTransferObject], feature: Feature) -> bool:
         """Register a feature handler for a specific DTO type."""
         ...
 
     @overload
-    def execute(self, dto: TypeDTO, return_type: Type[TypeDTOResponse]) -> TypeDTOResponse:
+    def execute(self, dto: TypeDTO, return_type: type[TypeDTOResponse]) -> TypeDTOResponse:
         """Execute a feature with specified return type for better IDE support."""
         ...
 
@@ -63,7 +63,7 @@ class FeatureBus(Bus):
         ...
 
     @overload
-    def __call__(self, dto: TypeDTO, return_type: Type[TypeDTOResponse]) -> TypeDTOResponse:
+    def __call__(self, dto: TypeDTO, return_type: type[TypeDTOResponse]) -> TypeDTOResponse:
         """Execute a feature, as the root bus is called: `self.feature_bus(dto, Response)`."""
         ...
 
@@ -81,10 +81,10 @@ class ApplicationServiceBus(Bus):
     """
 
     log_after_execution: bool
-    app_service_registry: Dict[type, ApplicationService]
-    interceptors: Dict[type, tuple[InterceptorCall, ...]]
-    replacements: Dict[type, tuple[str, ...]]
-    handle_error: Optional[Callable[..., Any]]
+    app_service_registry: dict[type, ApplicationService]
+    interceptors: dict[type, tuple[InterceptorCall, ...]]
+    replacements: dict[type, tuple[str, ...]]
+    handle_error: Callable[..., Any] | None
     logger: LoggerProxy
     observability: Observability
     incomes: Incomes
@@ -105,13 +105,13 @@ class ApplicationServiceBus(Bus):
         log_after_execution: bool = ...,
     ) -> None: ...
     def register_app_service(
-        self, dto: Type[DataTransferObject], app_service: ApplicationService
+        self, dto: type[DataTransferObject], app_service: ApplicationService
     ) -> bool:
         """Register an application service handler for a specific DTO type."""
         ...
 
     @overload
-    def execute(self, dto: TypeDTO, return_type: Type[TypeDTOResponse]) -> TypeDTOResponse:
+    def execute(self, dto: TypeDTO, return_type: type[TypeDTOResponse]) -> TypeDTOResponse:
         """Execute an application service with specified return type for better IDE support."""
         ...
 
@@ -134,7 +134,7 @@ class FrameworkBus(Bus):
     log_after_execution: bool
     feature_bus: FeatureBus
     app_service_bus: ApplicationServiceBus
-    handle_error: Optional[Callable[..., Any]]
+    handle_error: Callable[..., Any] | None
     logger: LoggerProxy
     observability: Observability
     outcomes: Outcomes
@@ -149,7 +149,7 @@ class FrameworkBus(Bus):
         log_after_execution: bool = ...,
     ) -> None: ...
     @overload
-    def execute(self, dto: TypeDTO, return_type: Type[TypeDTOResponse]) -> TypeDTOResponse:
+    def execute(self, dto: TypeDTO, return_type: type[TypeDTOResponse]) -> TypeDTOResponse:
         """
         Execute a DTO with specified return type for better IDE support.
 

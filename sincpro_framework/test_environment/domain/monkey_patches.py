@@ -29,6 +29,8 @@ class ErrorKind(StrEnum):
 
 
 class LogLevel(StrEnum):
+    """The level `LogCall` logs a call with."""
+
     DEBUG = "debug"
     INFO = "info"
     WARNING = "warning"

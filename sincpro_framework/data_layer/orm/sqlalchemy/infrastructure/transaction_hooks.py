@@ -74,7 +74,7 @@ def _rolled_back(session: Session, previous: SessionTransaction) -> None:
     _run([one for level in held for one in level.after_rollback], "after_rollback")
 
 
-def install(sessions: sessionmaker) -> None:
+def install(sessions: sessionmaker[Session]) -> None:
     """Listens on every session this factory opens. Once per `Database`."""
     event.listen(sessions, "after_commit", _committed)
     event.listen(sessions, "after_soft_rollback", _rolled_back)

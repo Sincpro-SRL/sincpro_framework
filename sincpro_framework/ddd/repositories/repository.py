@@ -39,14 +39,16 @@ because the alternative is a loop nobody sees until production.
 
 from collections.abc import Iterable
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, NoReturn
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context import context_executions
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.editing.editing import recompute_whole
 from sincpro_framework.ddd.editing.preview import is_read_only
 from sincpro_framework.ddd.entity import ArchivableMixin
 from sincpro_framework.ddd.entity.entity_collection import (
+    identity_of,
     model_and_collection,
 )
 from sincpro_framework.ddd.events import DomainEvent
@@ -83,28 +85,6 @@ of them made — and a pair of windows closed out of order would leave the flag 
 with every later write refused and no way back. A `ContextVar` is per thread and per async
 task, and `reset(token)` restores exactly what this block found.
 """
-
-
-class _Hooks:
-    """Marks the window a hook runs in, so a write from inside one is refused rather than
-    quietly recursing. Re-entrant by design: a hook that reads is fine, and reading fires
-    `after_read`, which is another window inside this one."""
-
-    __slots__ = ("_guard", "_token")
-
-    def __init__(self, repository: "IRepository") -> None:
-        """Marks by the repository's guard, not by the repository — so a unit of work or a
-        narrowing of it is the same store inside the window."""
-        self._guard = id(repository._guard)
-        self._token: Any = None
-
-    def __enter__(self) -> None:
-        """Adds this store to the ones inside a hook, on this thread or task only."""
-        self._token = _running.set(_running.get(frozenset()) | {self._guard})
-
-    def __exit__(self, *_: Any) -> None:
-        """Restores exactly what `__enter__` found — the outer window, when nested."""
-        _running.reset(self._token)
 
 
 def refuse_wiring_as_a_record(records: "tuple[Any, ...]") -> None:
@@ -148,18 +128,31 @@ def refuse_writing_in_preview(call: str) -> None:
         )
 
 
-def refuse_locking(for_update: bool) -> None:
-    """Refuses a row lock in a store that has no unit of work to hold it for.
+def refuse_locking(for_update: bool, skip_locked: bool, nowait: bool, in_unit: bool) -> None:
+    """Refuses a row lock nobody could hold as it was asked — the same way on every store: a double
+    that quietly allowed one would let a Feature pass every test and lose the race in production.
 
-    A lock taken by a call that commits on its way out is released before the caller can act on
-    it, so it protects nothing. The engine refuses this outside `context()`; a store with no
-    `context()` at all is always outside one, and **a double that quietly allowed it would let
-    a Feature pass every test and then lose the race in production.**
+        skip_locked or nowait without for_update     they say how to take a lock, and none is asked
+        inside a preview                             it would hold a row nobody asked for
+        `in_unit` false: no unit of work in play     released before the caller can act on it
+        skip_locked and nowait                       one passes over a held row, one fails on it
     """
-    if for_update:
+    if not for_update:
+        if skip_locked or nowait:
+            raise exceptions.ProgrammingError(
+                "skip_locked and nowait say how to take a row lock; ask for one with "
+                "for_update=True"
+            )
+        return
+    refuse_writing_in_preview("a read that locks rows")
+    if not in_unit:
         raise exceptions.ProgrammingError(
-            "for_update needs a unit of work to hold the lock until, and this store has "
-            "none — the row would be released before the caller could act on it"
+            "for_update needs a unit of work: the lock is held until the block of context() "
+            "commits, and outside one the row is released before the caller can act on it"
+        )
+    if skip_locked and nowait:
+        raise exceptions.ProgrammingError(
+            "skip_locked passes over a held row and nowait fails on it; ask for one"
         )
 
 
@@ -175,6 +168,14 @@ def refuse_unarchivable(records: list[Any]) -> None:
             f"{', '.join(sorted(wrong))} cannot be archived: it does not inherit "
             "ArchivableMixin, so there is nowhere to stamp when it left — `remove` deletes it"
         )
+
+
+def refuse_never_stored(record: Any) -> NoReturn:
+    """The removal of a record this store never had is refused: there is no row to delete."""
+    raise exceptions.ProgrammingError(
+        f"{type(record).__name__} {identity_of(record)} was never stored here, so there is "
+        "nothing to remove; a record is read, then removed"
+    )
 
 
 class IRepository(ReadsAggregates, WritesAggregates):
@@ -225,9 +226,14 @@ class IRepository(ReadsAggregates, WritesAggregates):
         event only when its class has a table says otherwise."""
         return True
 
-    def _running_hooks(self) -> "_Hooks":
-        """The window a hook runs in for this store — a write through it inside is refused."""
-        return _Hooks(self)
+    def _running_hooks(self) -> ScopedValue[frozenset[int]]:
+        """The window a hook runs in for this store, so a write from inside one is refused rather
+        than quietly recursing. Re-entrant by design: a hook that reads is fine, and reading fires
+        `after_read`, which is another window inside this one.
+
+        Marked by the repository's guard, not by the repository — so a unit of work or a narrowing
+        of it is the same store inside the window."""
+        return ScopedValue(_running, _running.get(frozenset()) | {id(self._guard)})
 
     def after_read(self, record: Any) -> Any:
         """Every aggregate this store hands back, before the caller sees it. Answer a record

@@ -66,7 +66,7 @@ class ClientCredentials(CachedTokenSource):
             dpop,
         )
         self.audience = audience
-        self.cache = cache or TokenCache(now=now)
+        self.cache: TokenCache = cache or TokenCache(now=now)
         self.name = name
 
     def _cache_key(self, request: OutgoingRequest) -> tuple[Any, ...]:

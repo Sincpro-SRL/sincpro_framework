@@ -199,7 +199,7 @@ class CircuitBreaker:
         self.name = name
         self.failures = failures
         self.open_for = open_for
-        self.probe_for = open_for if probe_for is None else probe_for
+        self.probe_for: timedelta = open_for if probe_for is None else probe_for
         self.counts = counts
         self.prefix = prefix
         self.clock = clock

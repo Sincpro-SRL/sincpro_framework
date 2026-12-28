@@ -72,26 +72,17 @@ class GrantAdministration:
         self.store = store
         self.revocations = revocations
         self.publisher = publisher
-        self.policy = policy or DelegatedAdministration()
-        self.authority = AssignmentAuthority(self.policy)
-        self.locks = locks or AdministrationLocks()
-        self.rules = rules or ChangeRules()
+        self.policy: AdministrationPolicy = policy or DelegatedAdministration()
+        self.authority: AssignmentAuthority = AssignmentAuthority(self.policy)
+        self.locks: AdministrationLocks = locks or AdministrationLocks()
+        self.rules: ChangeRules = rules or ChangeRules()
 
     def resolve_key(self, role: str, tenant: str | None) -> str:
         """The catalog key `role` names in `tenant`, read now: itself when the catalog declares
         it, else the tenant's own role of that name."""
         return self.catalog.load(tenant).resolve_key(role, tenant)
 
-    def _active_roles(self, subject: str, tenant: str | None) -> set[str]:
-        """The roles assigned to `subject` in `tenant` and in force now."""
-        now = self.store.now()
-        return {
-            one.role
-            for one in self.store.assignments_of(subject, tenant)
-            if one.is_active_at(now)
-        }
-
-    def _check_conflicts(self, effective: EffectiveCatalog, roles: set[str]) -> None:
+    def _check_conflicts(self, effective: EffectiveCatalog, roles: frozenset[str]) -> None:
         """`InvalidGrant` saying why `roles` cannot be held together."""
         conflicts = effective.catalog.conflicts(roles)
         if conflicts:
@@ -130,7 +121,9 @@ class GrantAdministration:
             effective = self.catalog.load(tenant)
             effective.check_assignable(role)
             self.authority.check_role(actor, effective, role, f"assigning {role}")
-            self._check_conflicts(effective, self._active_roles(subject, tenant) | {role})
+            self._check_conflicts(
+                effective, self.store.active_roles(subject, tenant) | {role}
+            )
             self.store.assign(
                 Assignment(subject=subject, tenant=tenant, role=role, valid_until=valid_until)
             )
@@ -196,7 +189,7 @@ class GrantAdministration:
             levels = [one.key for one in effective.catalog.levels.get(privilege, [])]
             if role is not None and role not in levels:
                 raise exceptions.InvalidGrant(f"{role} is not a level of {privilege}")
-            active = self._active_roles(subject, tenant)
+            active = self.store.active_roles(subject, tenant)
             for level in sorted((set(levels) & active) - {role}):
                 self.authority.check_role(actor, effective, level, f"taking {level} away")
             if role is not None:

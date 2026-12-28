@@ -11,9 +11,11 @@ one that does not is one whose answers are never cached. Units nest: an outer on
 read an inner one saw. Outside any unit, noting is a no-op.
 """
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
+
+from sincpro_framework.common.scoping import ScopedValue
 
 _units: ContextVar[tuple[set[str], ...]] = ContextVar("sincpro_reading_units", default=())
 
@@ -36,7 +38,7 @@ def note_read(model: type) -> None:
 
 
 @contextmanager
-def noting_reads() -> Iterator[set[str]]:
+def noting_reads() -> Generator[set[str], None, None]:
     """Opens a unit of reading and hands out the set the reads inside it fill.
 
         with noting_reads() as reads:
@@ -47,8 +49,5 @@ def noting_reads() -> Iterator[set[str]]:
     2. Final: on the way out the stack is restored exactly — the set stays with the caller.
     """
     unit: set[str] = set()
-    token = _units.set((*_units.get(), unit))
-    try:
+    with ScopedValue(_units, (*_units.get(), unit)):
         yield unit
-    finally:
-        _units.reset(token)

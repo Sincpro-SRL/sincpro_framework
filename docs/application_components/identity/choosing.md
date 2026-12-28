@@ -16,7 +16,7 @@ case asks for it: every step adds something to store or somebody to ask.
 |---|---|---|---|
 | Expiring is enough: a short token, nothing to invalidate | `TokenIssuer(...)` alone, or [`JwtProvider`](authentication.md#jwts-the-issuers-a-service-trusts) for a provider's | nothing | a signature |
 | Sign out one device, or everywhere, at once | `revocations=` on the issuer and the provider | one entry per sign-out, until the token would have expired | one read |
-| Stay signed in for weeks, with a short access token | `refresh_tokens=` — rotated, its replay ends the session | about 1.5 KB per open session, however often it refreshes | none: only a refresh reads it |
+| Stay signed in for weeks, with a short access token | `refresh_tokens=` — rotated; [a token used again](accounts.md#a-refresh-token-used-again) gets what the project says | about 1.5 KB per open session, however often it refreshes | none: only a refresh reads it |
 | The server changes what a session holds — its tenant, its plan | `session_attributes=` | a small record per session | one read |
 | The identity provider tells you who signed out | [back-channel logout](authentication.md#when-the-identity-provider-signs-a-session-out--back-channel-logout) | one entry per sign-out | one read |
 | Ask the identity provider every few minutes | `IntrospectionProvider(skip_jwts=False, cache_for=timedelta(minutes=5))` in place of `JwtProvider` | the last answer, in the cache | a request every five minutes per token |
@@ -290,6 +290,29 @@ class ByCompanyHeader:
 select_tenants(own, ByCompanyHeader())
 ```
 
+## What the project decides
+
+Every row is an option of the project, never a rule of the framework. The middle column is what
+happens when nothing is said.
+
+| Decision | When nothing is said | The other way |
+|---|---|---|
+| A use case that declares nothing | anybody may call it | `@auth.requires(...)`, `@auth.authenticated`, or a default for the whole bus |
+| A refresh token used again — two clients share it, or it was stolen | the session goes on for whoever has it | `TokenIssuer(when_reused=WhenReused.REFUSE)` refuses that call; `WhenReused.REVOKE_SESSION` ends the session. Per client or tenant: override `when_reused_for` |
+| How long a session lives | 14 days without use, 30 in all | `idle_ttl=`, `session_ttl=` (`None`: while it is used), or `lifetime_for` per client or tenant |
+| A token bound to a key or a certificate, with nothing here to verify it | let in, as any bearer token | `dpop=DpopProofs(...)` verifies it; `when_unproven=WhenUnproven.REFUSE` refuses it |
+| Which service a token was issued for | it must name `audience` | `audience=None` accepts a token issued for any |
+| Plain `http` to an identity provider | allowed, with a warning per host | `http=UrllibHttp(allow_insecure=False)` |
+| A discovery document that names another issuer | refused | `OidcDiscovery(verify_issuer=False)` — Entra's `common`, or an address inside the network |
+| A one-time code used twice while it lasts | refused | `Totp(single_use=False)`, which needs no store |
+| The revocation store is down | refused with 503 | `KeyValueRevocations(on_unavailable=WhenUnavailable.ADMIT)` |
+| Who administers roles | each in their own tenant, never themselves | `administration=UnrestrictedAdministration()`, or a policy of the project's |
+
+For a browser application, whose tokens a script on the page could read, choose
+`WhenReused.REVOKE_SESSION`: a stolen refresh token stops both holders the first time it is used
+twice. For connectors, workers or devices that share one credential, leave it as it is: each goes
+on without knowing of the others.
+
 ## Why these rules
 
 - **The tenant in a token binds it.** Auth0 issues an access token for one organization and has the
@@ -301,11 +324,13 @@ select_tenants(own, ByCompanyHeader())
   each browser tab work in its own
   ([organizations](https://clerk.com/docs/guides/organizations/overview)). Those are the stored
   choice, and the choice named per call that comes before it.
-- **A refresh token is used once, and its replay ends the session**
-  ([RFC 9700 §4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)). The token
-  carries its session and a secret of its family, so the replay of one rotated long ago is
-  recognized without a record per refresh. Knowing a session id proves nothing: it is in every
-  access token.
+- **What a refresh token used again gets is a decision.** [RFC 9700 §4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)
+  recommends detecting it for public clients, because the server cannot tell the thief from the
+  person. The same signal comes from two clients sharing one credential, or from a client that
+  lost the answer. Keycloak ships it as a switch, off when nothing is said
+  ([session and token timeouts](https://www.keycloak.org/docs/latest/server_admin/#_timeouts)).
+  The token carries its session and a secret of its family, so one rotated long ago is recognized
+  without a record per refresh. Knowing a session id proves nothing: it is in every access token.
 - **Only the issuer knows whether an opaque or revoked token is still good**
   ([RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html)), and its §4 says what caching the
   answer trades: fewer requests for a window in which a revoked token still works. `cache_for` is
@@ -313,4 +338,5 @@ select_tenants(own, ByCompanyHeader())
 
 [Tenant choice tests](../../../tests/tenancy/test_tenant_choice.py) ·
 [Token freshness tests](../../../tests/auth/test_token_freshness.py) ·
+[Open sessions tests](../../../tests/auth/test_open_sessions.py) ·
 [Refresh token storage tests](../../../tests/auth/test_refresh_token_storage.py)

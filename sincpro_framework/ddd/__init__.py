@@ -66,27 +66,23 @@ from sincpro_framework.ddd.entity import (
 from sincpro_framework.ddd.entity.checks import check
 from sincpro_framework.ddd.entity.computations import compute
 from sincpro_framework.ddd.entity.computed import computed
+from sincpro_framework.ddd.entity.declarations import presentation_of
 from sincpro_framework.ddd.entity.entity_collection import (
     Changes,
     Count,
     Dropped,
     EntityCollection,
 )
-from sincpro_framework.ddd.entity.entity_meta import (
-    FieldMeta,
-    FieldType,
-    Meta,
-    presentation_of,
-)
+from sincpro_framework.ddd.entity.entity_meta import FieldMeta, FieldType, Meta
 from sincpro_framework.ddd.entity.presentation import (
     Presentation,
     When,
     Widget,
 )
+from sincpro_framework.ddd.entity.relation_attribute import RelationAttribute
 from sincpro_framework.ddd.entity.relations import (
     BusResolver,
     Relation,
-    RelationAttribute,
     RelationKind,
     Resolver,
 )

@@ -8,7 +8,7 @@ from typing import Any
 
 import sqlalchemy
 from sqlalchemy import Table, event
-from sqlalchemy.orm import registry
+from sqlalchemy.orm import Mapper, registry
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.consolidation import Consolidated
@@ -17,6 +17,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services import (
     extension_mapping,
+    extension_typing,
     sql_translator,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.data_mapper import (
@@ -45,6 +46,50 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import 
 from sincpro_framework.ddd.entity import Entity, extensions, relations
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.metamodel import forget_models
+
+
+def _mapped(
+    mapper_registry: registry,
+    entity: type,
+    table: Table | Consolidated,
+    properties: dict[str, Any],
+    parent: type | None,
+    strict: Collection[type],
+) -> Mapper[Any]:
+    """`entity` mapped to `table`; `parent` is the mapped class it extends, `None` for a root.
+
+    1. To a `Consolidated`: one flat record over the core and its extensions.
+    2. Otherwise its computed fields and its own `properties`, and:
+       2.1 a root takes the version check when it is an `Entity` with a `version` column, and
+           the options that let it answer its extensions;
+       2.2 an extension takes its own table, joined to its parent's, or its columns of the
+           parent's table.
+    Final: mapped imperatively, its mapper finished, the table recorded as the class's.
+    """
+    if isinstance(table, Consolidated):
+        return extension_mapping.map_consolidated(mapper_registry, entity, table, properties)
+    options: dict[str, Any] = {}
+    local: Table | None = table
+    added: Mapping[str, Any] = {}
+    if parent is not None:
+        local, added = extension_mapping.extension_options(
+            mapper_registry, entity, table, parent, strict
+        )
+    else:
+        if issubclass(entity, Entity) and "version" in table.c:
+            options["version_id_col"] = table.c.version
+        if isinstance(table, Table):
+            added = extension_mapping.root_options(entity, table, strict)
+    options |= added
+    options["properties"] = {
+        **computed_properties(entity, table),
+        **properties,
+        **added.get("properties", {}),
+    }
+    mapper = mapper_registry.map_imperatively(entity, local, **options)
+    extension_mapping.finished(mapper, entity, parent)
+    mapping_registry.record_mapping(table, entity)
+    return mapper
 
 
 def map_aggregates(
@@ -91,9 +136,13 @@ def map_aggregates(
     the classes whose answers nest them instead, each under the extension's key
     (`{"number": …, "delivery": {"route": …}}`).
 
+    An extension has the relations of the entity it extends — its lines, its customer — and may
+    declare its own, whose parts are then its rows'.
+
     A class mapped to `Consolidated(Core, ExtensionA, ExtensionB)` is one flat record of all of
     them, read through an outer join and written to each table, the core's first: the place where
-    sibling extensions become one object, declared by the module that knows them all.
+    sibling extensions become one object, declared by the module that knows them all. A field
+    named as a relation of any of them is that relation.
 
     A module that adds to an entity it does not own says what it reads and what it was written
     against. `uses={Move: ("total",)}` is checked once the call has mapped everything: a core that
@@ -117,22 +166,17 @@ def map_aggregates(
 
     1. The classes the registry already maps are noted; `delegated` is recorded as the classes
        whose answers nest their extensions.
-    2. Each class of `tables`, parents first (fewest bases first), unless already mapped:
-       2.1 to a `Consolidated`: mapped as one flat record over the core and its extensions;
-       2.2 otherwise its computed fields and its `properties` are its properties, and
-           2.2.1 a root — no mapped parent — takes the version check when it is an `Entity`
-                 with a `version` column, and the options that let it answer its extensions;
-           2.2.2 an extension takes its own table, joined to its parent's, or its columns of
-                 the parent's table;
-           2.2.3 mapped imperatively, its mapper finished, the table recorded as the class's;
-       2.3 a `load` listener gives a loaded record the defaults no column holds.
+    2. Each class of `tables`, parents first (fewest bases first), unless already mapped
+       (`_mapped`), with a `load` listener that gives a loaded record the defaults no column
+       holds.
     3. `properties` of a class mapped before this call: the attributes it lacks are added.
     4. `overlay` applied field by field, and every entity's cached description cleared.
     5. `uses` and `requires` checked — a field the core lacks, a contract out of range, stop
        the start here.
     6. The declared `relations` installed.
     Final: the relations the foreign keys say installed on every mapped class — this call's
-    and earlier ones' — never over a declared one.
+    and earlier ones' — never over a declared one, nor over one it takes from the entity it
+    extends or consolidates.
     """
     already = {mapper.class_ for mapper in mapper_registry.mappers}
     mapped_before = set(already)
@@ -140,39 +184,9 @@ def map_aggregates(
     for entity, table in sorted(tables.items(), key=lambda item: len(item[0].__mro__)):
         if entity in already:
             continue
-
         own = (properties or {}).get(entity, {})
-        if isinstance(table, Consolidated):
-            mapper = extension_mapping.map_consolidated(mapper_registry, entity, table, own)
-        else:
-            options: dict[str, Any] = {}
-            computed = computed_properties(entity, table)
-            if computed or own:
-                options["properties"] = {**computed, **own}
-            parent = next((base for base in entity.__mro__[1:] if base in already), None)
-            if parent is None:
-                if issubclass(entity, Entity) and "version" in table.c:
-                    options["version_id_col"] = table.c.version
-                local, extra = table, (
-                    extension_mapping.root_options(entity, table, strict)
-                    if isinstance(table, Table)
-                    else {}
-                )
-            else:
-                local, extra = extension_mapping.extension_options(
-                    mapper_registry, entity, table, parent, strict
-                )
-            options = {
-                **options,
-                **extra,
-                "properties": {
-                    **options.get("properties", {}),
-                    **extra.get("properties", {}),
-                },
-            }
-            mapper = mapper_registry.map_imperatively(entity, local, **options)
-            extension_mapping.finished(mapper, entity, parent)
-            mapping_registry.record_mapping(table, entity)
+        parent = next((base for base in entity.__mro__[1:] if base in already), None)
+        mapper = _mapped(mapper_registry, entity, table, own, parent, strict)
         event.listen(
             mapper, "load", with_transient_defaults(entity, set(mapper.columns.keys()))
         )
@@ -198,9 +212,14 @@ def map_aggregates(
     for aggregate, declared in (relations or {}).items():
         install(aggregate, declared)
     # Every mapped class, not only this call's: a foreign key between a class mapped earlier
-    # and one mapped now is a relation on both, and both are seen on the second call.
-    for mapper in mapper_registry.mappers:
-        install(mapper.class_, inferred_foreign_keys(mapper_registry, mapper.class_))
+    # and one mapped now is a relation on both, and both are seen on the second call. Parents
+    # first and the consolidated last: what a class takes from others is declared by then.
+    mapped = [mapper.class_ for mapper in mapper_registry.mappers]
+    for aggregate in sorted(
+        mapped, key=lambda one: (one in extension_typing.MADE_OF, len(one.__mro__))
+    ):
+        install(aggregate, extension_mapping.relations_consolidated(aggregate))
+        install(aggregate, inferred_foreign_keys(mapper_registry, aggregate))
     # Compiled and described now, at boot: a declaration that cannot be read — a misspelled
     # field in a computation, a check over a field that is not there — fails here, naming the
     # class; and the metamodel learns what this store knows of each, which is what is published.

@@ -100,7 +100,7 @@ def _build_value_object_type(
     """
     program = Evaluation.program(holds) if holds is not None else None
 
-    class _ValueObjectType(base):  # type: ignore[valid-type,misc]
+    class _ValueObjectType(base):  # pyright: ignore[reportUntypedBaseClass]
         """A `base` that passed `validate_fn` and holds `holds` — renamed below."""
 
         def __new__(cls, value: Any) -> Any:

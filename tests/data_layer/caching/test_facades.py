@@ -6,8 +6,8 @@ context's tenant and user, nothing assumed), every strategy is a decorator and a
 bus keeps on its own store when it has one — else the process's, else memory —, replicas sharing a
 store share the answer, bounded contexts sharing one never read each other's, an adapter keeps
 through the facade it was handed, a store that fails never fails the call, `@billing.idempotency`
-runs a write once across replicas and replays an answer the previous release kept, and a
-duplicate in flight is refused at once.
+runs a write once across replicas in two calls to the store, and a duplicate in flight is refused
+at once.
 """
 
 import asyncio
@@ -42,7 +42,7 @@ from sincpro_framework.data_layer.caching.domain import exceptions
 from sincpro_framework.data_layer.caching.domain.freshness import Sliding, TimeToLive
 from sincpro_framework.data_layer.caching.domain.validation import ExternalVersion
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.data_layer.store import KeyValueStore, RedisKeyValue
+from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore, RedisKeyValue
 from sincpro_framework.ddd import Entity
 from sincpro_framework.runtime.testing import ManualClock
 
@@ -181,7 +181,7 @@ def test_an_answer_is_let_go_of_by_its_arguments():
         return Decimal("6.96")
 
     rate("USD")
-    rate.invalidate("USD")  # type: ignore[attr-defined]
+    rate.invalidate("USD")
     rate("USD")
 
     assert asked == ["USD", "USD"]
@@ -740,35 +740,48 @@ def test_a_duplicate_in_flight_is_refused_at_once():
         billing.idempotency.run("r-1", charge, policy, codec)
 
 
-def test_an_answer_kept_by_the_previous_release_is_replayed():
-    redis = RedisKeyValue(fakeredis.FakeRedis())
-    previous = Idempotency(redis)  # how the previous release kept its records
-    bus = UseFramework("facade-upgrade", log_after_execution=False)
-    bus.store_context_in(KeyValueContexts(redis))
+class CountedKeyValue(InMemoryKeyValue):
+    """A store in memory that remembers what it was asked, in order."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: list[str] = []
+
+    def get_many(self, keys: list[str]) -> list[bytes | None]:
+        self.asked.append("get_many")
+        return super().get_many(keys)
+
+    def add(self, key: str, value: bytes, ttl: timedelta | None = None) -> bool:
+        self.asked.append("add")
+        return super().add(key, value, ttl)
+
+    def set(self, key: str, value: bytes, ttl: timedelta | None = None) -> None:
+        self.asked.append("set")
+        super().set(key, value, ttl)
+
+
+def test_a_write_run_once_asks_the_store_twice_and_so_does_its_retry():
+    store = CountedKeyValue()
+    bus = UseFramework("facade-round-trips", log_after_execution=False)
+    bus.store_context_in(KeyValueContexts(store))
     charged: list[str] = []
-
-    def charge(dto: CommandCharge) -> ResponseCharge:
-        charged.append(dto.request_id)
-        return ResponseCharge(charge_id="ch-before")
-
-    dto = CommandCharge(request_id="r-8", amount=10)
-    previous.run(  # what the previous release wrote: command, request, vary_by values
-        ("facade-upgrade.CommandCharge", "r-8", {}),
-        lambda: charge(dto),
-        IdempotencyPolicy(expires_after=timedelta(minutes=5)),
-        JsonCodec(ResponseCharge),
-        payload=(dto, {}),
-    )
 
     @bus.feature(CommandCharge)
     @bus.idempotency
     class Charge(Feature):
         def execute(self, dto: CommandCharge) -> ResponseCharge:
-            return charge(dto)
+            charged.append(dto.request_id)
+            return ResponseCharge(charge_id="ch-1")
 
+    bus.build_root_bus()
+    store.asked.clear()
+    first = bus(CommandCharge(request_id="r-8", amount=10), ResponseCharge)
+    asked, store.asked = store.asked, []
     again = bus(CommandCharge(request_id="r-8", amount=10), ResponseCharge)
 
-    assert again.charge_id == "ch-before" and charged == ["r-8"]  # replayed, not run again
+    assert first == again and charged == ["r-8"]
+    assert asked == ["add", "set"]  # the key claimed, the answer completed
+    assert store.asked == ["add", "get_many"]  # the key held, its answer read
 
 
 def test_an_idempotency_of_its_own_still_keeps_where_it_was_told():

@@ -19,7 +19,7 @@ wire never makes.
 from collections.abc import Iterable, Mapping
 from datetime import timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from sincpro_framework.entrypoints.adapters.fastapi import exceptions
 from sincpro_framework.entrypoints.adapters.fastapi.wire import (
@@ -58,7 +58,7 @@ class FastApiGateway(Gateway):
         uvicorn.run(app)
     """
 
-    wire = "rest"
+    wire: ClassVar[str | None] = "rest"
 
     def __init__(
         self,
@@ -227,6 +227,7 @@ class FastApiGateway(Gateway):
         public_path: str | None = "/media",
         changes_path: str | None = "/changes",
         changes_lasting: timedelta = timedelta(minutes=5),
+        changes_topics_max: int | None = None,
         **fastapi_kwargs: Any,
     ) -> "FastAPI":
         """Every context's router in one FastAPI app, its problem handlers installed, the
@@ -248,7 +249,8 @@ class FastApiGateway(Gateway):
 
         The stream of changes is served at `changes_path` when a published read answers a
         topic (`changes_route`): each topic the client names opened by its read as the caller,
-        then their notices for `changes_lasting`, until `EventSource` reconnects.
+        then their notices for `changes_lasting`, until `EventSource` reconnects. Any number of
+        topics on one stream, unless `changes_topics_max` says how many.
 
         A `None` path serves nothing there. With `files` — the `ObjectStorage`, with its
         secret, that the records' files are stored in — each record answer writes a file with
@@ -279,7 +281,9 @@ class FastApiGateway(Gateway):
         if changes_path is not None and noticed:
             from sincpro_framework.entrypoints.adapters.fastapi.changes import changes_route
 
-            app.router.routes.append(changes_route(changes_path, noticed, changes_lasting))
+            app.router.routes.append(
+                changes_route(changes_path, noticed, changes_lasting, changes_topics_max)
+            )
         if files is not None:
             from sincpro_framework.entrypoints.adapters.fastapi.files import (
                 FileLinks,

@@ -148,6 +148,17 @@ assert [one.key for one in grants.defined()] == ["billing.reviewer"]   # every t
 assert [one.key for one in grants.defined("bo")] == ["cash.viewer"]   # bo's own
 ```
 
+A role changes while people hold it: what it grants and implies is theirs from the next call, and
+the tokens that carry permissions are refreshed. A change is refused only for what the catalog
+itself says:
+
+| Refused | Because |
+|---|---|
+| a change that leaves somebody holding two roles declared `disjoint` | `assign` would refuse it too; the answer names who |
+| the same change on a role every tenant shares, when somebody may hold both | its holders are in every tenant, never listed at once |
+| a change that leaves another role impossible to hold | its holders would lose it without anybody deciding so |
+| a shared key removed and defined again | assignments of it may be left in any tenant; a tenant's own key is free again once its holders are gone |
+
 ## Proposed work
 
 The proposal would allow administrators to edit access rules and explain decisions without deploying application code. Use the configuration and checks described above when integrating the current release. [Issue #451](https://github.com/Sincpro-SRL/sincpro_framework/issues/451)

@@ -25,7 +25,6 @@ The cardinality itself is always the annotation's: `runs: list[Run]` is a to-man
 decides whether a collection or a single record comes back — nothing else.
 """
 
-import inspect
 from collections.abc import Sequence
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
@@ -52,6 +51,11 @@ from sincpro_framework.ddd.query import ResponsePaginatedQuery
 NESTED_LIMIT = 40
 """How many of a to-many come per parent when the node did not say. A default, not a ceiling."""
 
+EVERY_RELATED = 10**9
+"""The limit of a node that asks for every related record: read with no limit and held whole, as a
+relation a Feature touches inside a unit of work is. What a form, an import and a rule read the
+lines of an order with: a list of them stands for all there are, whatever their number."""
+
 RELATION_COUNT_CAP = 1_000
 """How far a to-many is counted per parent before its count says «at least» — what a node's
 `CountMode.CAPPED`, the default, means inside a relation. A parent's total is read row by row
@@ -66,54 +70,8 @@ bring before the log says so. Never a refusal: the framework reads what it is as
 warning names the relation, how many it brought, and the cheaper ways to ask (a page, a count,
 each one by cursor)."""
 
-Groups = dict[Any, EntityCollection]
+Groups = dict[Any, EntityCollection[Any]]
 """What every resolution answers: the related records per parent identity."""
-
-
-@runtime_checkable
-class RelationAttribute(Protocol):
-    """What a persistence adapter puts on an entity's class for each relation it manages, and
-    what the domain asks it — every answer given without reading anything.
-
-        attribute = relation_attribute(Sale, "lines")
-        attribute.joined_by(sale)        ->  ("id", "sale_id")    a new line takes the sale's id
-        attribute.holds_whole(sale)      ->  True                 read whole, or assigned over it
-        attribute.held_in_part(sale)     ->  ""                   or "cut", "blind"
-        attribute.named_by_id()          ->  False                lines are parts, sent whole
-
-    Context: the vocabulary cannot import the adapter, so this is the contract between them —
-    `apply_values` ties a new line by it, `recompute` asks whether a total can be computed, a form's
-    ids of a many-to-many are read as records by it. A store with no such attribute (memory)
-    holds its relations as plain fields: whole, tied by nobody, named by nobody.
-    """
-
-    def joined_by(self, record: Any) -> tuple[str, str] | None:
-        """`record`'s field and the field of a new related record that holds its value, when a
-        save of `record` writes the relation; `None` when it does not."""
-        ...
-
-    def holds_whole(self, record: Any) -> bool:
-        """Whether `record` holds this relation whole."""
-        ...
-
-    def held_in_part(self, record: Any) -> str:
-        """`"cut"`, `"blind"`, or `""` — held whole, or not held at all."""
-        ...
-
-    def named_by_id(self) -> bool:
-        """Whether a form names this relation's records by id — a many-to-many."""
-        ...
-
-
-def relation_attribute(owner: type, name: str) -> RelationAttribute | None:
-    """The attribute an adapter manages the relation `name` of `owner` with; `None` for a plain
-    field, or on a store that manages none. Read off the class without triggering it.
-
-        relation_attribute(Sale, "lines")       ->  the adapter's attribute
-        relation_attribute(Sale, "discount")    ->  None
-    """
-    attribute = inspect.getattr_static(owner, name, None)
-    return attribute if isinstance(attribute, RelationAttribute) else None
 
 
 @runtime_checkable
@@ -211,7 +169,7 @@ class Relation:
 
         `many` stays `None` when the annotation will say it.
         """
-        self.kind = RelationKind(kind)
+        self.kind: RelationKind = RelationKind(kind)
         self.many = many
         """To-many (`True`) or to-one (`False`), when the declaration says it. A relation an
         extension installs on a class it does not own cannot be annotated there, so it says it
@@ -291,11 +249,12 @@ def key_pair(identity: str, relation: Relation, many: bool) -> tuple[str, str]:
 
 
 def limit_of(node: Criteria, whole: bool) -> int | None:
-    """How many per parent: none when the relation is read whole, the default when the node
-    did not say, the node's own otherwise."""
-    if whole:
+    """How many per parent: none when the relation is read whole or its node asks for every
+    record (`EVERY_RELATED`), the default when the node did not say, the node's own otherwise.
+    """
+    if whole or node.limit >= EVERY_RELATED:
         return None
-    return node.limit if "limit" in node.pagination.model_fields_set else NESTED_LIMIT
+    return node.limit if node.pagination.asked else NESTED_LIMIT
 
 
 def count_cap(limit: int | None) -> int:
@@ -337,8 +296,8 @@ def counted(
 
 
 def cut(
-    items: list[Any], node: Criteria, sorts: tuple, limit: int | None, exact: bool
-) -> EntityCollection:
+    items: list[Any], node: Criteria, sorts: tuple[Any, ...], limit: int | None, exact: bool
+) -> EntityCollection[Any]:
     """One parent's related records as a collection: cut to the limit, counted as the node
     asked, with a cursor when there is more."""
     total = len(items)
@@ -352,10 +311,10 @@ def cut(
 
 
 def _keys_for(
-    meta: Meta, parents: Sequence[Any], relation: Relation, many: bool
+    identity: str, parents: Sequence[Any], relation: Relation, many: bool
 ) -> tuple[str, list[Any]]:
     """The field the other side filters by, and the keys to send."""
-    here, there = key_pair(meta.identity, relation, many)
+    here, there = key_pair(identity, relation, many)
     held = {getattr(parent, here) for parent in parents} - {None}
     if relation.parent_field is None and many:
         # The identity-anchored to-many still sends one key per parent, in order: they are
@@ -376,7 +335,7 @@ def _reflected(node: Criteria, field: str, ids: list[Any], limit: int | None) ->
         return Criteria(
             selection=Node.combined(keys, node.expression),
             order=node.order,
-            pagination=Pagination(limit=10**9),
+            pagination=Pagination(limit=EVERY_RELATED),
             specification=node.specification,
             count=CountMode.NONE,
         )
@@ -411,7 +370,7 @@ def _records_of(answer: Any, limit: int | None) -> tuple[list[Any], Meta | None,
 
 
 def _regrouped(
-    meta: Meta,
+    identity: str,
     parents: Sequence[Any],
     relation: Relation,
     node: Criteria,
@@ -427,7 +386,7 @@ def _regrouped(
     side that ignored the partition and filled the whole page could have starved a parent, so
     then nothing is claimed exact unless the whole page came back short.
     """
-    here, there = key_pair(meta.identity, relation, many)
+    here, there = key_pair(identity, relation, many)
     by_key: dict[Any, list[Any]] = {}
     for record in records:
         key = (
@@ -445,24 +404,25 @@ def _regrouped(
                 if partitioned
                 else len(records) < asked_for
             )
-            groups[getattr(parent, meta.identity)] = cut(
+            groups[getattr(parent, identity)] = cut(
                 items, node, tuple(node.order), limit, exact
             )
     return groups
 
 
 def resolve_elsewhere(
-    meta: Meta,
+    identity: str,
     parents: Sequence[Any],
     relation: Relation,
     node: Criteria,
     many: bool,
     limit: int | None,
 ) -> tuple[Groups, Meta | None]:
-    """One node through its resolver: one call with every parent's key, the answer regrouped.
+    """One node through its resolver: one call with every parent's key, the answer regrouped by
+    the parents' `identity`.
 
         # two works on shelves s1 and s2, Work.shelf resolved by `shelves_by_ids`
-        resolve_elsewhere(meta, [w1, w2], Work.shelf, node, many=False, limit=None)
+        resolve_elsewhere("id", [w1, w2], Work.shelf, node, many=False, limit=None)
             ->  ({"w1": <s1>, "w2": <s2>}, <Shelf's Meta, when the resolver answered one>)
             # shelves_by_ids called once: (["s1", "s2"], Criteria(selection=id in [s1, s2], …))
         # no parent holds a key, or the relation has no resolver  ->  ({}, None)
@@ -470,7 +430,7 @@ def resolve_elsewhere(
     Context: with a `limit`, a page per key is asked (`grouping` by the key); a resolver
     that honours it answers each parent exactly, one that does not is cut here afterwards.
     """
-    field, ids = _keys_for(meta, parents, relation, many)
+    field, ids = _keys_for(identity, parents, relation, many)
     if not ids or relation.resolver is None:
         return {}, None
     criteria = _reflected(node, field, ids, limit)
@@ -478,7 +438,7 @@ def resolve_elsewhere(
     asked_for = limit * len(ids) if limit is not None and not partitioned else criteria.limit
     return (
         _regrouped(
-            meta, parents, relation, node, many, limit, records, asked_for, partitioned
+            identity, parents, relation, node, many, limit, records, asked_for, partitioned
         ),
         definition,
     )

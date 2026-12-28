@@ -6,6 +6,7 @@ and SQL is what it runs on, so a number that differs between them is a bug in on
 a difference of taste.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -13,7 +14,7 @@ from enum import StrEnum
 from typing import Any
 
 import pytest
-from sqlalchemy import Boolean, Column, DateTime, MetaData, Numeric, Text, select
+from sqlalchemy import Boolean, Column, DateTime, MetaData, Numeric, Text, event, select
 from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework, exceptions
@@ -79,6 +80,15 @@ class Bill(Entity):
 
 
 @dataclass
+class Quote(Entity):
+    """Its amount is unknown until somebody prices it: a group of them may have no number."""
+
+    state: State = State.OPEN
+    asked_at: datetime = datetime(2026, 1, 1)
+    amount: Decimal | None = None
+
+
+@dataclass
 class SqlOnly(Entity):
     total: int = 0
     doubled: int = computed(sql=lambda t: t.total * 2, default=0)
@@ -101,9 +111,16 @@ bill_table = entity_table(
     Column("posted_at", DateTime),
     Column("settled", Boolean),
 )
+quote_table = entity_table(
+    "quote",
+    analytics.metadata,
+    Column("state", Text),
+    Column("asked_at", DateTime),
+    Column("amount", Numeric(12, 2)),
+)
 sql_only_table = entity_table("sql_only", analytics.metadata, Column("total", Text))
 broken_table = entity_table("broken", analytics.metadata, Column("total", Text))
-map_aggregates(analytics, {Bill: bill_table})
+map_aggregates(analytics, {Bill: bill_table, Quote: quote_table})
 
 ROWS = [
     ("ana", State.OPEN, 100, 40, datetime(2026, 1, 5, 9), False),
@@ -124,6 +141,26 @@ def bill(row: tuple) -> Bill:
         posted_at=at,
         settled=settled,
     )
+
+
+QUOTES = [
+    (State.OPEN, datetime(2026, 1, 5), Decimal("10")),
+    (State.OPEN, datetime(2026, 4, 5), Decimal("30")),
+    (State.PAID, datetime(2026, 4, 9), Decimal("99")),
+    (State.OVERDUE, datetime(2026, 4, 9), None),
+]
+
+
+@pytest.fixture(params=["memory", *ENGINES])
+def quotes(request: pytest.FixtureRequest) -> Any:
+    """The same quotes in a memory store and in every engine, one state with no amount at all."""
+    store: Any = MemoryRepository()
+    if request.param != "memory":
+        store = Repository(fresh(request.param, analytics.metadata))
+    with store.context() as repository:
+        for state, asked_at, amount in QUOTES:
+            repository.save(Quote(state=state, asked_at=asked_at, amount=amount))
+    return store
 
 
 @pytest.fixture(params=["memory", *ENGINES])
@@ -186,7 +223,7 @@ def test_a_field_says_what_it_can_be_grouped_and_folded_by():
 def test_a_computed_field_is_not_an_argument_of_the_constructor():
     assert SqlOnly(total=2).doubled == 0  # not read from a store: the default it declared
     with pytest.raises(TypeError):
-        Bill(balance=Decimal("1"))  # type: ignore[call-arg]
+        Bill(balance=Decimal("1"))
 
 
 # ── a computed field, in memory and in SQL ────────────────────────────────────
@@ -294,6 +331,50 @@ def test_update_all_sets_a_column_a_computed_field_reads(bills: Any):
 
     assert bills.update_all(Bill, owned, {"paid": Decimal("70")}) == 1
     assert caro(bills).balance == Decimal("0")
+
+
+def paid_by_its_save(unit: Any, held: Bill) -> None:
+    held.paid = Decimal("70")
+    unit.save(held)
+
+
+def paid_by_criteria(unit: Any, held: Bill) -> None:
+    unit.update_all(Bill, Criteria(), {"paid": Decimal("70")})
+
+
+def paid_by_an_upsert(unit: Any, held: Bill) -> None:
+    unit.upsert(Bill(id=held.id, paid=Decimal("70")), on=("id",), update=("paid",))
+
+
+@pytest.mark.parametrize("pay", [paid_by_its_save, paid_by_criteria, paid_by_an_upsert])
+def test_a_record_in_hand_says_what_is_computed_from_what_was_written(
+    bills: Any, pay: Callable[[Any, Bill], None]
+):
+    with bills.context() as unit:
+        held = caro(unit)
+        assert held.balance == Decimal("50")
+        pay(unit, held)
+        assert (held.paid, held.balance) == (Decimal("70"), Decimal("0"))
+
+    assert (held.paid, held.balance) == (Decimal("70"), Decimal("0"))
+
+
+def test_what_is_computed_is_read_again_once_for_every_record_in_hand(engine_url: str):
+    store = Repository(fresh(engine_url, analytics.metadata))
+    store.save([bill(row) for row in ROWS])
+    statements: list[str] = []
+
+    with store.context() as unit:
+        held = unit.fetch_all(Bill).items
+        event.listen(
+            store.database.engine,
+            "before_cursor_execute",
+            lambda *call: statements.append(call[2]),
+        )
+        unit.update_all(Bill, Criteria(), {"paid": Decimal("0")})
+        assert [one.balance for one in held] == [one.total for one in held]
+
+    assert [statement.split()[0] for statement in statements] == ["UPDATE", "SELECT"]
 
 
 def test_update_all_refuses_a_computed_field_it_has_no_column_for(bills: Any):
@@ -497,6 +578,110 @@ def test_a_date_grain_with_no_bounds_cannot_be_filled():
         ddd_exceptions.InvalidCriteria, match="needs the filter to bound it at both ends"
     ):
         grouped(store, GroupingLevel(field="posted_at", grain=Grain.MONTH, fill=True))
+
+
+# ── the order of the groups ───────────────────────────────────────────────────
+
+
+def in_the_order_of(store: Any, order: str, level: GroupingLevel, where: Any = None) -> Any:
+    """The groups of quotes, each with what its amounts add up to, in `order`."""
+    total = Measure(function=MeasureFunction.SUM, field="amount")
+    grouping = Grouping(group_by=(level,), measures={"total": total}, order=Sort.parse(order))
+    return store.group_by_levels(Quote, Criteria(selection=where, grouping=grouping))
+
+
+def test_a_measure_over_no_value_has_no_number_and_a_count_is_zero(quotes: Any):
+    """A sum of nothing is not 0 in SQL: a Feature that adds to it would pass over the memory
+    store and fail on the database."""
+    unpriced = Criteria(selection=Condition(field="state", value="overdue"))
+    nobody = Criteria(selection=Condition(field="state", value="absent"))
+
+    for criteria in (unpriced, nobody):
+        assert quotes.measures(
+            Quote,
+            criteria,
+            total=("sum", "amount"),
+            average=("avg", "amount"),
+            greatest=("max", "amount"),
+            priced=("count", "amount"),
+        ) == {"total": None, "average": None, "greatest": None, "priced": 0}
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        ("total", ["overdue", "open", "paid"]),
+        ("-total", ["paid", "open", "overdue"]),
+        ("-count,total", ["open", "overdue", "paid"]),
+    ],
+)
+def test_a_group_with_no_number_is_placed_as_a_null_is(quotes: Any, order, expected):
+    """First ascending and last descending, on every engine: left to itself PostgreSQL opens
+    «the greatest first» with the group that has none."""
+    got = in_the_order_of(quotes, order, GroupingLevel(field="state"))
+
+    assert [one.value for one in got] == expected
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [("asked_at", list(range(1, 13))), ("-asked_at", list(range(12, 0, -1)))],
+)
+def test_a_filled_axis_stays_in_order_when_its_own_order_is_asked(
+    quotes: Any, order, expected
+):
+    """The months with no quote are in their place, not after the ones that have them."""
+    every_month = GroupingLevel(field="asked_at", part=Part.MONTH, fill=True)
+
+    got = in_the_order_of(quotes, order, every_month)
+
+    assert [one.value for one in got] == expected
+
+
+@pytest.mark.parametrize("order", ["count", "-count", "total", "-total"])
+def test_a_filled_group_follows_the_others_when_a_number_orders_them(bills: Any, order):
+    """It has no number to be placed by."""
+    total = Measure(function=MeasureFunction.SUM, field="total")
+    grouping = Grouping(
+        group_by=(GroupingLevel(field="state", fill=True),),
+        measures={"total": total},
+        order=Sort.parse(order),
+    )
+
+    got = bills.group_by_levels(Bill, Criteria(grouping=grouping))
+
+    assert [one.count for one in got][-1] == 0
+    assert got[-1].value == "overdue"
+    assert {one.value for one in got[:-1]} == {"open", "paid"}
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        ("asked_at", ["2026-01", "2026-02", "2026-03", "2026-04"]),
+        ("-asked_at", ["2026-04", "2026-03", "2026-02", "2026-01"]),
+        ("-total", ["2026-04", "2026-01", "2026-02", "2026-03"]),
+    ],
+)
+def test_the_months_of_a_range_are_filled_in_the_order_asked(order, expected):
+    store = Repository(fresh("sqlite://", analytics.metadata))
+    with store.context() as repository:
+        for state, asked_at, amount in QUOTES:
+            repository.save(Quote(state=state, asked_at=asked_at, amount=amount))
+    first_months = Condition(
+        field="asked_at",
+        operator=Operator.BETWEEN,
+        value=[datetime(2026, 1, 1), datetime(2026, 4, 30)],
+    )
+
+    got = in_the_order_of(
+        store,
+        order,
+        GroupingLevel(field="asked_at", grain=Grain.MONTH, fill=True),
+        where=first_months,
+    )
+
+    assert [one.value for one in got] == expected
 
 
 # ── the folds a closed list adds ──────────────────────────────────────────────

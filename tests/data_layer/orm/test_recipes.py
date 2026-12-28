@@ -157,7 +157,7 @@ def test_a_list_column_needs_no_column_type_of_its_own(store):
 
     profile = Profile(columns=["a", "b"])
     store.save(profile)
-    assert store.get(Profile, profile.id).columns == ["a", "b"]  # type: ignore[union-attr]
+    assert store.get(Profile, profile.id).columns == ["a", "b"]
 
     with store.database.session() as session:
         session.execute(sa.text("UPDATE profile SET columns = NULL"))

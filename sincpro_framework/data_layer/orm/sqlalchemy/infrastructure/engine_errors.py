@@ -9,6 +9,7 @@
     40001, 40P01 · 1213, 1205 · BUSY, LOCKED         →  TransactionConflict    run it again
     55P03, 57014 · 3572                              →  TimedOut               the bound it was given
     a newer version than the one written over        →  StaleAggregate         read again
+    a block that goes on after a refused write       →  ProgrammingError       savepoint()
 
 Read in the order the drivers make reliable: the SQLSTATE Postgres drivers carry, the error
 number MySQL ones carry, the name SQLite gives since Python 3.11, and the message last. An error
@@ -19,7 +20,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
 
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, PendingRollbackError
 from sqlalchemy.orm.exc import StaleDataError
 
 from sincpro_framework.data_layer import exceptions
@@ -112,10 +113,18 @@ def named(subject: str) -> Generator[None]:
         with named("the unit of work"): session.commit()   # a version written over
             ->  StaleAggregate("the unit of work changed since it was read; read it again …")
 
-    A driver error none of the tables names is re-raised as SQLAlchemy raised it.
+    A driver error none of the tables names is re-raised as SQLAlchemy raised it. A refused
+    write undoes its unit of work whole, so what the block asks after catching it is a mistake in
+    the block, and named as one.
     """
     try:
         yield
+    except PendingRollbackError as error:
+        raise exceptions.ProgrammingError(
+            "a write of this unit of work was refused, and undid all of it: nothing more runs "
+            "in it. Let that error leave the block, or give the write that may be refused a "
+            "savepoint() of its own"
+        ) from error
     except StaleDataError as error:
         raise exceptions.StaleAggregate(
             f"{subject} changed since it was read; read it again before writing — {error}"

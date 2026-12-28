@@ -18,19 +18,17 @@ from email.utils import parsedate_to_datetime
 from typing import Any, Protocol
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import Field, field_validator
 
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 MAX_RETRY_AFTER = timedelta(minutes=5)
 """The longest wait an endpoint's `Retry-After` is taken for — a misconfigured endpoint never
 parks a client for a day."""
 
 
-class HttpRequest(DataTransferObject):
+class HttpRequest(ImmutableDataTransferObject):
     """What is sent: method, URL, headers, body and how long to wait for the whole answer."""
-
-    model_config = ConfigDict(frozen=True)
 
     url: str
     method: str = "GET"
@@ -94,10 +92,8 @@ def redact_url(url: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
 
-class HttpAnswer(DataTransferObject):
+class HttpAnswer(ImmutableDataTransferObject):
     """What came back: a status, the headers with lower-case names, the body."""
-
-    model_config = ConfigDict(frozen=True)
 
     status: int
     headers: Mapping[str, str] = Field(default_factory=dict)

@@ -53,7 +53,7 @@ def test_the_session_is_the_escape_hatch_for_what_the_criteria_cannot_say(store)
     """A join, a window, an aggregate over a projection: SQLAlchemy whole, same transaction."""
     with store.context() as repository:
         # Pyright sees the dataclass field; at runtime it is the instrumented column.
-        size = Thing.size  # type: ignore[assignment]
+        size = Thing.size
         rows = repository.session.execute(
             select(size, func.count()).group_by(size).order_by(size)  # type: ignore[arg-type]
         ).all()
@@ -111,9 +111,7 @@ def test_flush_makes_a_write_visible_to_the_next_read_before_the_commit(store):
 
 
 def test_a_lock_is_refused_outside_a_unit_of_work(store):
-    with pytest.raises(
-        exceptions.ProgrammingError, match="for_update only means something inside"
-    ):
+    with pytest.raises(exceptions.ProgrammingError, match="for_update needs a unit of work"):
         store.get(Thing, "th_0001", for_update=True)
     with pytest.raises(exceptions.ProgrammingError, match="for_update"):
         store.search(Things, for_update=True)
@@ -147,7 +145,7 @@ def test_the_engine_options_are_the_providers(tmp_path):
     """Whatever `create_engine` takes passes through: the framework picks no pool."""
     database = Database(f"sqlite:///{tmp_path}/tuned.sqlite3", pool_pre_ping=True)
 
-    assert database.engine.pool._pre_ping is True  # type: ignore[attr-defined]
+    assert database.engine.pool._pre_ping is True
 
 
 def test_a_provider_registers_the_grain_translation_for_its_engine():

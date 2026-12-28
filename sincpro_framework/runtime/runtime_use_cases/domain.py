@@ -3,15 +3,11 @@
 import hashlib
 from abc import ABC, abstractmethod
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-class RuntimeUseCase(DataTransferObject):
+class RuntimeUseCase(ImmutableDataTransferObject):
     """A DTO: it is saved in a store and arrives from outside the process, as an HTTP body."""
-
-    model_config = ConfigDict(frozen=True)
 
     name: str
     """Unique in its bounded context; its module is `sincpro_runtime.<context>.<name>`. Its

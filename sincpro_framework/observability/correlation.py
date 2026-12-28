@@ -24,10 +24,10 @@ Nothing here imports a backend, and nothing here raises.
 
 import sys
 from collections.abc import Iterable, Mapping
-from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Generator, Protocol
+from typing import Any, Protocol
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context import (
     ContextKey,
     context_executions,
@@ -68,27 +68,15 @@ class ExecutionSource(Protocol):
 _running: ContextVar[ExecutionSource | None] = ContextVar("sincpro_execution", default=None)
 
 
-@contextmanager
-def running(source: ExecutionSource) -> Generator[None, None, None]:
+def running(source: ExecutionSource) -> ScopedValue[ExecutionSource]:
     """The execution of a use case of `source`'s bus, from its span's opening to its closing.
 
-        with running(observability):
-            current()              ->  observability
-            running_identity()     ->  observability.identity
-        current()                  ->  None — or the source running before it, put back
-
-    What the scopes opened inside the block say is collected (`context_scopes.collecting()`), so the
-    signals that close the execution still read it.
+    with running(observability):
+        current()              ->  observability
+        running_identity()     ->  observability.identity
+    current()                  ->  None — or the source running before it, put back
     """
-    token = _running.set(source)
-    try:
-        with context_scopes.collecting():
-            yield
-    finally:
-        try:
-            _running.reset(token)
-        except ValueError:
-            pass
+    return ScopedValue(_running, source)
 
 
 def current() -> ExecutionSource | None:
@@ -198,10 +186,11 @@ def log_fields(identity: ObservabilityIdentity) -> dict[str, str]:
         fields["service_version"] = identity.service_version
     if identity.artifact != UNKNOWN and identity.release:
         fields["release"] = identity.release
-    who = tenant()
+    context = execution_context()
+    who = tenant(context)
     if who:
         fields["tenant"] = who
-    user = user_id()
+    user = user_id(context)
     if user:
         fields["user_id"] = user
     return fields

@@ -21,12 +21,12 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria.domain.local_time import local_time
 from sincpro_framework.ddd.criteria.domain.resolution import ResolutionContext
-from sincpro_framework.ddd.criteria.domain.strict import Strict
+from sincpro_framework.ddd.criteria.domain.strict import Strict, StrictValue
 
 
 class Grain(StrEnum):
@@ -241,14 +241,12 @@ def _is_none(value: Any) -> bool:
     return value is None
 
 
-class Span(Strict):
+class Span(StrictValue):
     """A signed amount of time, by unit. Only the units asked for travel.
 
     {"days": -30}                       thirty days back
     {"months": 1, "days": -1}           a month ahead, a day back
     """
-
-    model_config = ConfigDict(frozen=True)
 
     minutes: int | None = Field(default=None, exclude_if=_is_none)
     hours: int | None = Field(default=None, exclude_if=_is_none)
@@ -287,10 +285,8 @@ class Span(Strict):
         return wall.replace(tzinfo=timezone).astimezone(UTC) + elapsed
 
 
-class Shiftable(Strict):
+class Shiftable(StrictValue):
     """A value that is a date, and so can be moved and snapped. `plus` is applied first."""
-
-    model_config = ConfigDict(frozen=True, populate_by_name=True, serialize_by_alias=True)
 
     plus: Span | None = Field(default=None, exclude_if=_is_none)
     """How far to move it, signed: `{"days": -30}` is thirty days ago."""
@@ -377,7 +373,7 @@ class Param(Shiftable):
     """The parameter, or a path into it with dots: `steps.order.total`."""
 
 
-class FromField(Strict):
+class FromField(StrictValue):
     """Another field of the same row: a column compared with a column.
 
         {"field": "total", "operator": ">", "value": {"$": "field", "name": "credit_limit"}}
@@ -386,15 +382,13 @@ class FromField(Strict):
     operators that compare (`=`, `!=`, `<`, `<=`, `>`, `>=`) and a field of the same type.
     """
 
-    model_config = ConfigDict(frozen=True, populate_by_name=True, serialize_by_alias=True)
-
     resolver: Literal[ValueKind.FIELD] = Field(default=ValueKind.FIELD, alias="$")
 
     name: str
     """The field it reads, of the same entity."""
 
 
-class Period(Strict):
+class Period(StrictValue):
     """A span of the calendar as a range `[start, end)`: only with the operator `between`.
 
     Either a named one, or a window of whole units counted from the current one:
@@ -405,8 +399,6 @@ class Period(Strict):
 
     `last` and `next` leave the current unit out unless `include_current` is set.
     """
-
-    model_config = ConfigDict(frozen=True, populate_by_name=True, serialize_by_alias=True)
 
     resolver: Literal[ValueKind.PERIOD] = Field(default=ValueKind.PERIOD, alias="$")
 

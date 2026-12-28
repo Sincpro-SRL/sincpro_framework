@@ -6,12 +6,14 @@ verifies, so a key rotates without a window where tokens fail.
                                                                       the published JWKS
 
 Context: with HMAC every verifier holds the secret — fine for one service; with a private key,
-other services verify with `jwks()` and no secret is shared.
+other services verify with `jwks()` and no secret is shared. A service moves from one to the other,
+or to another algorithm, with `accepting`: the tokens signed before go on being good.
 """
 
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from sincpro_framework.auth.common.adapters.key_sources import KeySources
 from sincpro_framework.auth.common.adapters.shared_secrets import SharedSecrets
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.keys import KeySource
@@ -32,7 +34,7 @@ class SigningKeys:
             raise exceptions.ProgrammingError("SigningKeys needs at least one key")
         self.algorithm = algorithm
         self._signers = dict(signers)
-        self.key_id = list(self._signers)[-1]
+        self.key_id: str = list(self._signers)[-1]
         self._verification = verification
         self._public = public
 
@@ -69,6 +71,24 @@ class SigningKeys:
             {kid: one.sign for kid, one in loaded.items()},
             public,
             lambda: {"keys": [one.jwk() for one in loaded.values()]},
+        )
+
+    def accepting(self, previous: "SigningKeys") -> "SigningKeys":
+        """These keys, which sign, and those of `previous`, which verify what they signed before
+        — drop them once their last token expired.
+
+            SigningKeys.private({"2026-12": pem}).accepting(SigningKeys.hmac({"2026-09": secret}))
+        """
+        published = [one for one in (self._public, previous._public) if one is not None]
+        return SigningKeys(
+            self.algorithm,
+            self._signers,
+            KeySources(self._verification, previous._verification),
+            (
+                (lambda: {"keys": [key for one in published for key in one()["keys"]]})
+                if published
+                else None
+            ),
         )
 
     def sign(self, claims: Mapping[str, Any]) -> str:

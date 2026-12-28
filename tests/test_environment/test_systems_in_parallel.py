@@ -139,7 +139,7 @@ def test_a_system_that_does_not_start_ends_the_ones_beside_it_before_its_own_end
     failing = RunningProcesses({"web": ends}, tmp_path)
     when_it_stopped = []
     stop = failing.stop
-    failing.stop = lambda: (when_it_stopped.append(cancelled.is_set()), stop())[1]  # type: ignore[method-assign]
+    failing.stop = lambda: (when_it_stopped.append(cancelled.is_set()), stop())[1]
 
     with pytest.raises(ProgrammingError, match="web ended with 3"):
         failing.start(cancelled)

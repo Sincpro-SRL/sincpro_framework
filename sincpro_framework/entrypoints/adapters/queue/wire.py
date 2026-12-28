@@ -21,7 +21,7 @@ from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from sincpro_framework import exceptions
 from sincpro_framework.aio.async_threads import on_async_thread
@@ -67,7 +67,7 @@ from sincpro_framework.event_driven import ATTEMPTS_HEADER, Broker, Delivery, En
 from sincpro_framework.introspection.schemas import adapter
 from sincpro_framework.observability.metrics import Instrument, InstrumentKind, metrics
 from sincpro_framework.observability.tracing.propagation import within_trace
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 QUEUE_DELIVERIES = Instrument(
@@ -131,10 +131,8 @@ def queue_context(envelope: Envelope, headers: Mapping[str, str]) -> dict[str, A
     return carried
 
 
-class QueueOptions(DataTransferObject):
+class QueueOptions(ImmutableDataTransferObject):
     """How the queue wire settles — `None` is the broker's default (`flavours`)."""
-
-    model_config = ConfigDict(frozen=True)
 
     inbox: IdempotencyRecords | None = Field(default_factory=_default_records)
     """Where deliveries are claimed — in memory by default (one replica); a shared store
@@ -189,12 +187,10 @@ class QueueOptions(DataTransferObject):
     exchange, a Redis Stream (`flavours.SubscriptionOf`)."""
 
 
-class Subscription(DataTransferObject):
+class Subscription(ImmutableDataTransferObject):
     """One subscription the wire registered: a channel, a consumer group, and what it runs by
     message type — one Command, or the events heard in that group, each by every context of this
     process that hears it there."""
-
-    model_config = ConfigDict(frozen=True)
 
     channel: str
     group: str
@@ -230,7 +226,7 @@ def binding_name(resolved: Resolved[QueueBinding]) -> str:
 def _decoded(command: type, body: bytes) -> Any:
     """The body as `command`: a DomainEvent from its JSON, a DTO validated once."""
     if isinstance(command, type) and issubclass(command, DomainEvent):
-        return command.from_json(body.decode())  # type: ignore[attr-defined]
+        return command.from_json(body.decode())
     if issubclass(command, BaseModel):
         return command.model_validate_json(body)
     return adapter(command).validate_json(body)
@@ -254,7 +250,7 @@ def _validated(command: type, value: Any) -> Any:
         and issubclass(command, DomainEvent)
         and isinstance(value, dict)
     ):
-        return command.from_json(json.dumps(value))  # type: ignore[attr-defined]
+        return command.from_json(json.dumps(value))
     if issubclass(command, BaseModel):
         return command.model_validate(value)
     return adapter(command).validate_python(value)
@@ -319,14 +315,16 @@ class QueueWire(Wire[QueueBinding]):
         Final: nothing subscribed yet.
         """
         self.broker = broker
-        self.options = options or QueueOptions()
+        self.options: QueueOptions = options or QueueOptions()
         flavour = flavour_of(broker)
         self.flavour = flavour
         self.broker_name: BrokerName = flavour.name
-        self.acknowledges = flavour.acknowledges
-        self.retry_by = self.options.retry_by or flavour.retry_by
-        self.dead_letter_by = self.options.dead_letter_by or flavour.dead_letter_by
-        self.inbox = (
+        self.acknowledges: bool = flavour.acknowledges
+        self.retry_by: RetryBy = self.options.retry_by or flavour.retry_by
+        self.dead_letter_by: DeadLetterBy = (
+            self.options.dead_letter_by or flavour.dead_letter_by
+        )
+        self.inbox: Inbox | None = (
             None
             if self.options.inbox is None
             else Inbox(
@@ -415,7 +413,10 @@ class QueueWire(Wire[QueueBinding]):
         Context: contexts that hear one event in one group share a subscription — the broker
         delivers once to the group, and `process` runs every context.
         """
-        grouped: dict[tuple[str, str, str], dict[str, list[Resolved[QueueBinding]]]] = {}
+        grouped: dict[
+            tuple[str, str, Literal["consumes", "hears"]],
+            dict[str, list[Resolved[QueueBinding]]],
+        ] = {}
         for one in surface:
             key = (channel_of(one), consumer_group_of(one), one.binding.kind)
             grouped.setdefault(key, {}).setdefault(
@@ -425,7 +426,7 @@ class QueueWire(Wire[QueueBinding]):
             Subscription(
                 channel=channel,
                 group=group,
-                kind=kind,  # type: ignore[arg-type]
+                kind=kind,
                 by_type={name: tuple(handlers) for name, handlers in by_type.items()},
             )
             for (channel, group, kind), by_type in grouped.items()

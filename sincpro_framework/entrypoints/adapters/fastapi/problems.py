@@ -26,7 +26,7 @@ from typing import Any
 import starlette.exceptions
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -72,10 +72,8 @@ class ProblemError(BaseModel):
     detail: str
 
 
-class Problem(BaseModel):
+class Problem(BaseModel, extra="allow", title="Problem"):
     """RFC 9457 problem details, with the extensions every wire carries."""
-
-    model_config = ConfigDict(extra="allow", title="Problem")
 
     type: str
     title: str
@@ -375,7 +373,7 @@ def install_problem_handlers(app: FastAPI) -> FastAPI:
     """
     app.add_exception_handler(RequestValidationError, _handled)
     app.add_exception_handler(starlette.exceptions.HTTPException, _handled)
-    app.add_middleware(ProblemMiddleware)  # pyright: ignore[reportArgumentType]
+    app.add_middleware(ProblemMiddleware)
     generate = app.openapi
 
     def openapi() -> dict[str, Any]:
@@ -383,7 +381,7 @@ def install_problem_handlers(app: FastAPI) -> FastAPI:
         `referenced_document` over it."""
         return referenced_document(contracted_document(problem_document(generate())))
 
-    app.openapi = openapi  # pyright: ignore[reportAttributeAccessIssue]
+    app.openapi = openapi
     setattr(app.state, INSTALLED, True)
     return app
 

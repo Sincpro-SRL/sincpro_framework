@@ -1,15 +1,14 @@
 """What a test reads of a service beside its executions: an event its database stored, a message its
 broker carried."""
 
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from sincpro_framework.event_driven import Envelope
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-@dataclass
-class StoredEvent:
+class StoredEvent(ImmutableDataTransferObject):
     """A domain event as a service's database stored it — read straight from its event
     table."""
 
@@ -22,13 +21,12 @@ class StoredEvent:
     entity_id: str
     correlation_id: str | None
     causation_id: str | None
-    actor: str | None
+    actor: str | None = None
     created_at: datetime
     payload: dict[str, Any]
 
 
-@dataclass
-class HeardMessage:
+class HeardMessage(ImmutableDataTransferObject):
     """A message a `BrokerListener` heard on a channel, with the envelope it travelled in."""
 
     channel: str

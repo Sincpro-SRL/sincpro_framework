@@ -10,7 +10,7 @@ the Starlette routes, app and uvicorn its serving.
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from functools import partial
-from typing import Any
+from typing import Any, ClassVar
 
 from sincpro_framework.auth import Credentials, security
 from sincpro_framework.entrypoints.adapters.rpc import serving
@@ -46,7 +46,7 @@ class RpcGateway(Gateway):
     is read before answering 413. Given a `port`, those are the port's to say.
     """
 
-    wire = "rpc"
+    wire: ClassVar[str | None] = "rpc"
 
     def __init__(
         self,

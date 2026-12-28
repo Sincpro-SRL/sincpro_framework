@@ -23,7 +23,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, ClassVar, Self
 
-from pydantic import BaseModel, ConfigDict, field_serializer, field_validator, model_validator
+from pydantic import BaseModel, field_serializer, field_validator, model_validator
 
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.money import (
@@ -33,14 +33,12 @@ from sincpro_framework.ddd.money import (
     Money,
     currency_of,
 )
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-class Equivalent(DataTransferObject):
+class Equivalent(ImmutableDataTransferObject):
     """What the origin is worth in one other currency, and the rate it was converted by — no
     rate when it was set by hand."""
-
-    model_config = ConfigDict(frozen=True)
 
     amount: Decimal
     rate: Decimal | None = None
@@ -57,10 +55,8 @@ class Equivalent(DataTransferObject):
         return None if value is None else format(value, "f")
 
 
-class MultiCurrency(DataTransferObject):
+class MultiCurrency(ImmutableDataTransferObject):
     """An amount in the currency it happened in, and its equivalents. See the module."""
-
-    model_config = ConfigDict(frozen=True)
 
     origin: Money
     equivalents: dict[str, Equivalent] = {}
@@ -234,7 +230,7 @@ class MultiCurrency(DataTransferObject):
         return self.__add__(other)
 
     @classmethod
-    def total(cls, values: Iterable["MultiCurrency"]) -> Self:
+    def total(cls, values: Iterable[Self]) -> Self:
         """Their sum, currency by currency — `ValueError` for none."""
         items = list(values)
         if not items:
@@ -242,7 +238,7 @@ class MultiCurrency(DataTransferObject):
         added = items[0]
         for one in items[1:]:
             added = added + one
-        return added  # type: ignore[return-value]
+        return added
 
     # reading it out
 

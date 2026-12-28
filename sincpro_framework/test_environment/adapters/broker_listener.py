@@ -52,8 +52,8 @@ class BrokerListener:
         broker serves the subscribers it has when it connects. A channel is its name, or what
         FastStream takes for one: a `RabbitQueue`, a `StreamSub`."""
         self.broker = broker
-        self.channels = list(channels)
-        self.options = dict(options or {})
+        self.channels: list[Any] = list(channels)
+        self.options: dict[str, Any] = dict(options or {})
         self._heard: list[HeardMessage] = []
         self._arrived = threading.Condition()
         for channel in self.channels:
@@ -66,19 +66,21 @@ class BrokerListener:
         except ValueError:
             body = raw
         with self._arrived:
-            self._heard.append(HeardMessage(channel, Envelope.of(headers), body))
+            self._heard.append(
+                HeardMessage(channel=channel, envelope=Envelope.of(headers), body=body)
+            )
             self._arrived.notify_all()
 
     def _subscribe(self, channel: Any) -> None:
         """One subscriber on `channel` that keeps every message as it came, under the channel's
         name."""
-        from faststream import Context, StreamMessage  # pyright: ignore[reportMissingImports]
+        from faststream import Context, StreamMessage
 
         listener = self
         name = str(getattr(channel, "name", channel))
 
         @self.broker.subscriber(channel, **self.options)
-        async def heard(message: StreamMessage = Context("message")) -> None:  # type: ignore[type-arg]
+        async def heard(message: StreamMessage[Any] = Context("message")) -> None:
             listener._keep(name, message.headers, message.body)
 
     def heard(self, correlation_id: str | None = None) -> list[HeardMessage]:

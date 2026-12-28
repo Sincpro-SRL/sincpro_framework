@@ -1,9 +1,11 @@
 """The columns an `AuditedMixin` aggregate adds."""
 
+from typing import Any
+
 from sqlalchemy import Column, Text
 
 
-def audit_columns() -> list[Column]:
+def audit_columns() -> list[Column[Any]]:
     """The two columns an `AuditedMixin` aggregate adds.
 
         out     created_by TEXT · updated_by TEXT

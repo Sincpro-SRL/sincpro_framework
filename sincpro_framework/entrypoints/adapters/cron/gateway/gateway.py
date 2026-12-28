@@ -15,6 +15,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from threading import BoundedSemaphore, Lock, Thread, current_thread
+from typing import Any
 
 from sincpro_framework.common.ordering import name_of, refused
 from sincpro_framework.entrypoints.adapters.cron.adapters.clocks import InProcessClock
@@ -29,14 +30,14 @@ from sincpro_framework.entrypoints.adapters.cron.domain.cron import (
 )
 from sincpro_framework.entrypoints.adapters.cron.domain.runs import CronRuns, Run, RunOutcome
 from sincpro_framework.entrypoints.adapters.cron.registry import Crons
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 LATE_AFTER = timedelta(minutes=1)
 """A tick this far behind the clock counts as missed, and its `missed` policy decides."""
 
 
-@dataclass(frozen=True)
-class CronStatus:
+class CronStatus(ImmutableDataTransferObject):
     """What `CronGateway.status()` answers per cron — a health page, an admin screen.
 
         status()["cron-payments.Reconcile"]
@@ -56,7 +57,7 @@ class _Entry:
     """One cron the gateway runs, with the registry that executes it — several registries
     share one gateway."""
 
-    registry: Crons
+    registry: Crons[Any]
     definition: CronDefinition
 
 
@@ -111,7 +112,7 @@ class CronGateway:
 
     def __init__(
         self,
-        crons: Sequence[Crons],
+        crons: Sequence[Crons[Any]],
         runs: CronRuns | None = None,
         workers: int | None = None,
         look_every: timedelta = timedelta(seconds=5),
@@ -139,7 +140,7 @@ class CronGateway:
             registry.build()
             self._entries += [_Entry(registry, one) for one in registry.definitions]
         self._cursors: dict[str, datetime] = {}
-        self._slots: AbstractContextManager = (
+        self._slots: AbstractContextManager[Any] = (
             BoundedSemaphore(workers) if workers else nullcontext()
         )
         self._lock = Lock()

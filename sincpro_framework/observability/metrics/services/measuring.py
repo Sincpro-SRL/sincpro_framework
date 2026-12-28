@@ -24,13 +24,14 @@ across it. Join it when asked: `* on (sincpro_context) group_left (sincpro_versi
 
 import threading
 import time
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Generator, Mapping
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from typing import Any
 from weakref import WeakKeyDictionary
 
 from sincpro_framework.common.naming import registered_name
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.observability import correlation
 from sincpro_framework.observability.domain import FAULT, OUTCOME, ObservabilityIdentity
 from sincpro_framework.observability.metrics.domain.bus_observability import BusObservability
@@ -197,7 +198,7 @@ class MeasuredExecution:
 
     def __init__(self) -> None:
         """Start the clock — no error, no response yet, nothing replayed."""
-        self.started = time.perf_counter()
+        self.started: float = time.perf_counter()
         self.error: BaseException | None = None
         self.response: Any = None
         self.replayed = False
@@ -278,39 +279,42 @@ def _finish(
 
 
 @contextmanager
+def _recorded(
+    context: str, dto: Any, handler: Any, layer: str, who: BusObservability | None
+) -> Generator[MeasuredExecution]:
+    """The run timed; an exception crossing it is its failure; the metrics recorded, shielded,
+    whatever happened."""
+    execution = MeasuredExecution()
+    try:
+        with ScopedValue(_running, execution):
+            yield execution
+    except BaseException as error:
+        execution.failed(error)
+        raise
+    finally:
+        try:
+            _finish(execution, context, dto, handler, layer, who)
+        except Exception as error:
+            logger.warning(f"metrics: {type(dto).__name__} not recorded — {error}")
+
+
 def measured(
     context: str,
     dto: Any,
     handler: Any,
     layer: str,
     who: BusObservability | None = None,
-) -> Iterator[MeasuredExecution]:
+) -> AbstractContextManager[MeasuredExecution]:
     """`who` answers `.identity` — the bus's `Observability`, read only when something records.
-
-    1. Nothing to record to: the run goes through untouched.
-    2. Final: the run is timed; an exception crossing it is its failure; the metrics are
-       recorded, shielded, whatever happened.
 
         with measured("billing", command, IssueInvoice(), "feature", who) as run:
             run.answered(response)
         ->  sincpro.use_case.duration {"sincpro.context": "billing", "sincpro.layer":
             "feature", "sincpro.outcome": "ok", ...}, then IssueInvoice's declared metrics
 
-    A failure records the duration with its kind and no declared metric; a recorder that
-    fails is logged as a warning and never reaches the run."""
-    execution = MeasuredExecution()
+    With nothing to record to, the run goes through untouched. A failure records the duration
+    with its kind and no declared metric; a recorder that fails is logged as a warning and never
+    reaches the run."""
     if active_recorder.get() is None:
-        yield execution
-        return
-    token = _running.set(execution)
-    try:
-        yield execution
-    except BaseException as error:
-        execution.failed(error)
-        raise
-    finally:
-        _running.reset(token)
-        try:
-            _finish(execution, context, dto, handler, layer, who)
-        except Exception as error:
-            logger.warning(f"metrics: {type(dto).__name__} not recorded — {error}")
+        return nullcontext(MeasuredExecution())
+    return _recorded(context, dto, handler, layer, who)

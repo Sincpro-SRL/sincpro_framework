@@ -28,9 +28,10 @@ from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.keys import JwsAlgorithm, VerificationKey
 from sincpro_framework.auth.common.infrastructure.digests import reveal_secret
 
-MAX_TOKEN_LENGTH = 16_384
-"""Longer than any token an identity provider issues: a bigger one is refused before it is
-decoded, so nobody makes the process parse megabytes of JSON."""
+MAX_TOKEN_LENGTH = 65_536
+"""What a server takes in the headers of a request: a token that arrives in one fits, however many
+permissions it embeds. A longer one — in a body — is refused before it is decoded, so nobody makes
+the process parse megabytes of JSON."""
 
 HMAC_DIGESTS: Mapping[str, Callable[..., Any]] = {
     JwsAlgorithm.HS256: hashlib.sha256,
@@ -303,7 +304,7 @@ def claim_names(value: Any) -> frozenset[str]:
     return frozenset()
 
 
-THUMBPRINT_MEMBERS = {
+THUMBPRINT_MEMBERS: Mapping[str, tuple[str, ...]] = {
     "EC": ("crv", "kty", "x", "y"),
     "RSA": ("e", "kty", "n"),
     "OKP": ("crv", "kty", "x"),

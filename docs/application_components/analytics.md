@@ -86,11 +86,11 @@ assert again is more and repository.reads == 2
 from sincpro_framework import exceptions
 
 sales = cache.fetch_all(repository, InvoiceLine, posted)
-assert (len(sales), sales.complete, repository.reads) == (1_875, True, 4)
+assert (len(sales), sales.complete, repository.reads) == (1_875, True, 3)     # the rest, at once
 
 september = sales.narrow({"field": "posted_at", "operator": ">=", "value": "2026-09-01"})
 sal = september.narrow({"field": "journal", "operator": "=", "value": "SAL"})
-assert repository.reads == 4
+assert repository.reads == 3
 assert all(line["journal"] == "SAL" for line in sal.rows())
 
 try:

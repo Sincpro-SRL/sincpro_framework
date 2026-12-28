@@ -11,7 +11,7 @@ reached through the repository's escape hatch.
 import json
 from collections.abc import Iterator
 from enum import StrEnum
-from typing import Any, cast
+from typing import Any
 
 from pydantic import (
     Field,
@@ -57,7 +57,7 @@ class Bucket(DataTransferObject):
     """One group: what its rows share, how many there are, and how to see them.
 
         out     Bucket(field='produced_by', value=None, count=187,
-                       measures={'filas': 4012933}, criteria=Criteria(selection=…))
+                       measures={'rows': 4012933}, criteria=Criteria(selection=…))
 
     `criteria` is the whole point. It is this reading plus «and this bucket's value», so
     opening the group is `self.repository.search(Dataset, bucket.criteria)` and nothing else — no client
@@ -234,8 +234,8 @@ class Criteria(Strict):
     def _reads_the_grouping(cls, value: Any, info: ValidationInfo) -> Any:
         """The levels and the measures of the object, each to its type.
 
-        in      {"group_by": [{"field": "produced_by"}], "measures": {"filas": ["sum", "row_count"]}}
-        out     Grouping(group_by=(GroupingLevel(produced_by),), measures={'filas': Measure(sum, row_count)})
+        in      {"group_by": [{"field": "produced_by"}], "measures": {"rows": ["sum", "row_count"]}}
+        out     Grouping(group_by=(GroupingLevel(produced_by),), measures={'rows': Measure(sum, row_count)})
         """
         if isinstance(value, dict):
             tolerant = tolerates(info)
@@ -305,7 +305,7 @@ class Criteria(Strict):
         >>> Criteria().expression is None
         True
         """
-        return cast(Expression | None, self.selection)
+        return self.selection
 
     def merged_with(self, other: "Criteria") -> "Criteria":
         """This criteria plus a more specific one.
@@ -374,6 +374,20 @@ class Criteria(Strict):
         }
         values["selection"] = Node.combined(self.expression, other.expression)
         return Criteria.model_construct(self.model_fields_set | asked, **values)
+
+
+def every_match(criteria: Criteria, pagination: Pagination) -> Criteria:
+    """The reading of every record `criteria` matches, one page of `pagination` after another.
+
+        in      Criteria(selection=…, order=…, grouping=<by state>, limit=20), Pagination(limit=1000)
+        out     Criteria(selection=…, order=…, limit=1000)
+
+    The groups a screen asks for are left out: with them a page holds the first rows of each
+    one, and no page the rest. So is the count, a query per page that nobody reads.
+    """
+    return criteria.model_copy(
+        update={"pagination": pagination, "grouping": Grouping(), "count": CountMode.NONE}
+    )
 
 
 Specification.model_rebuild()

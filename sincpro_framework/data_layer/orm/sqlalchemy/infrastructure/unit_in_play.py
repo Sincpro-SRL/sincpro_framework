@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.common.units import units_in_play
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Transaction
 
@@ -68,11 +69,11 @@ def playing(database: object, session: Session, transaction: Transaction) -> Gen
     Also in play for any store (`units_in_play`): what leaves the process asks it.
     """
     unit = InPlay(session, transaction)
-    token = _in_play.set((*_in_play.get(), (database, unit)))
-    in_any_store = units_in_play.set((*units_in_play.get(), unit))
-    try:
-        yield
-    finally:
-        unit.ended = True
-        units_in_play.reset(in_any_store)
-        _in_play.reset(token)
+    with (
+        ScopedValue(_in_play, (*_in_play.get(), (database, unit))),
+        ScopedValue(units_in_play, (*units_in_play.get(), unit)),
+    ):
+        try:
+            yield
+        finally:
+            unit.ended = True

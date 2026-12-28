@@ -86,16 +86,16 @@ class TestDatabaseRefreshTokens(RefreshTokensContract):
 def test_the_token_issuer_on_a_database_signs_in_refreshes_and_logs_out() -> None:
     shared = database()
     sessions = TokenIssuer(
-        "https://colegio.bo",
-        audience="colegio",
+        "https://example.com",
+        audience="portal",
         keys=SigningKeys.hmac({"k": "a token secret of thirty-two bytes!"}),
         refresh_tokens=DatabaseRefreshTokens(shared, refresh_tokens),
         revocations=KeyValueRevocations(DatabaseKeyValue(shared, key_values)),
     )
-    tokens = sessions.issue(Identity.user("user:MFAQ0123", tenant="cauor"))
+    tokens = sessions.issue(Identity.user("user:ana", tenant="acme"))
     assert tokens.refresh_token is not None
     renewed = sessions.refresh(tokens.refresh_token.get_secret_value())
-    assert [one.session for one in sessions.sessions_of("user:MFAQ0123")] == [tokens.session]
+    assert [one.session for one in sessions.sessions_of("user:ana")] == [tokens.session]
     sessions.revoke(renewed.access_token.get_secret_value())
     caller = Credentials(
         transport="http",

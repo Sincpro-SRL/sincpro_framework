@@ -177,7 +177,7 @@ def test_the_context_is_read_only_from_outside():
     bus = UseFramework("readonly", log_after_execution=False)
     with bus.context({"user.id": "ana"}):
         with pytest.raises(TypeError):
-            bus.current_context()["user.id"] = "somebody else"  # type: ignore[index]
+            bus.current_context()["user.id"] = "somebody else"
 
 
 # --- a NULL column for a field that never said it could be absent --------------------------

@@ -276,7 +276,7 @@ class AlembicEngine(MigrationEngine):
         self.render_types: RenderTypes = dict(render_types or {})
         self.neighbours: list[MetaData] = []
         dialect = database.engine.dialect
-        self.transactional = DefaultImpl.get_by_dialect(dialect).transactional_ddl
+        self.transactional: bool = DefaultImpl.get_by_dialect(dialect).transactional_ddl
 
     def coexist(self, neighbours: Sequence[MigrationEngine]) -> None:
         """The other Alembic chains on this database: what they declare of a table is theirs."""

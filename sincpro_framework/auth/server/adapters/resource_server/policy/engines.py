@@ -39,7 +39,7 @@ class AuthZenEngine(PolicyEngine):
         headers: Headers = None,
         describe_resource: DescribeResource = resource_of,
     ) -> None:
-        self.base_url = base_url.rstrip("/")
+        self.base_url: str = base_url.rstrip("/")
         self.http: HttpClient = http or UrllibHttp()
         self.headers = headers
         self.describe_resource = describe_resource
@@ -104,8 +104,8 @@ class OpaEngine(PolicyEngine):
         headers: Headers = None,
         describe_resource: DescribeResource = resource_of,
     ) -> None:
-        self.base_url = base_url.rstrip("/")
-        self.path = path.strip("/")
+        self.base_url: str = base_url.rstrip("/")
+        self.path: str = path.strip("/")
         self.http: HttpClient = http or UrllibHttp()
         self.headers = headers
         self.describe_resource = describe_resource
@@ -155,10 +155,10 @@ class OpenFgaEngine(PolicyEngine):
     ) -> None:
         """`relations` names the relation each permission is — the permission itself when not
         named; `types` names the OpenFGA type of an aggregate, for `scope`."""
-        self.base_url = f"{base_url.rstrip('/')}/stores/{store_id}"
+        self.base_url: str = f"{base_url.rstrip('/')}/stores/{store_id}"
         self.model_id = model_id
-        self.relations = dict(relations or {})
-        self.types = dict(types or {})
+        self.relations: dict[str, str] = dict(relations or {})
+        self.types: dict[type, str] = dict(types or {})
         self.scope_relation = scope_relation
         self.max_objects = max_objects
         self.http: HttpClient = http or UrllibHttp()

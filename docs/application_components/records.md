@@ -69,6 +69,12 @@ writes is refused while the user is still typing. Two tabs that edit the same dr
 `DraftConflict`; a save over a record that moved meets `StaleAggregate`. The values pass through
 the entity's own computations and checks on save.
 
+**A form works on the record whole.** A list a form sends is every line there is: one left out
+of it is taken out, as the relation's `orphans=` says. What nobody read is never told — the field
+is absent, not empty — and never taken out. The record of another aggregate is changed by the key
+that names it, `customer_id` on an order or `product_id` on a line; what is computed, judged and
+shown after that is of the record the key names now, read once for every line of the form.
+
 **Transitions stay explicit.** A command of the project edits the same way by overriding
 `change(record, dto)` with the domain's methods, and an intent such as posting an invoice is its
 own Feature that checks the invariant. Record operations cover the edits their policies cover;
@@ -243,6 +249,139 @@ with sales.context(ANA):
     assert sales(QueryGetCustomer(id="C-1")).customer.name == "Acme SRL"      # by its natural key
 ```
 
+### A form with lines, and a key that names another record
+
+An order owns its lines. The product of a line is another aggregate: the line names it by its key,
+and the amount is computed over the product that key names, though the form never sent its price.
+
+```python
+from dataclasses import field
+
+from sqlalchemy import Column, ForeignKey, Integer, Text
+from sqlalchemy.orm import registry
+
+from sincpro_framework.data_layer.orm import (
+    Database,
+    Orphans,
+    Repository,
+    TableRelation,
+    map_aggregates,
+)
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
+from sincpro_framework.ddd import (
+    PreviewEntity,
+    ResponsePreviewEntity,
+    Specification,
+    compute,
+)
+
+
+@dataclass
+class Product(Entity):
+    name: str = ""
+    price: int = 0
+
+
+@dataclass
+class OrderLine(Entity):
+    order_id: str | None = None
+    product_id: str | None = None
+    product: Product | None = None
+    quantity: int = 1
+    amount: int = 0
+
+    @compute(lambda line: line.amount, depends=lambda line: [line.product, line.quantity])
+    def amount_of(self) -> int:
+        return self.quantity * self.product.price if self.product else 0
+
+
+@dataclass
+class Order(Entity):
+    note: str = ""
+    lines: list[OrderLine] = field(default_factory=list)
+    total: int = 0
+
+    @compute(lambda order: order.total, depends=lambda order: order.lines)
+    def total_of(self) -> int:
+        return sum(line.amount for line in self.lines)
+
+    @classmethod
+    def DEFAULT_READING(cls) -> Specification:
+        return Specification.model_validate({"note": {}, "total": {}, "lines": {}})
+
+
+tables = registry()
+map_aggregates(
+    tables,
+    {
+        Product: entity_table(
+            "product", tables.metadata, Column("name", Text), Column("price", Integer)
+        ),
+        Order: entity_table(
+            "customer_order", tables.metadata, Column("note", Text), Column("total", Integer)
+        ),
+        OrderLine: entity_table(
+            "order_line",
+            tables.metadata,
+            Column("order_id", Text, ForeignKey("customer_order.id")),
+            Column("product_id", Text, ForeignKey("product.id")),
+            Column("quantity", Integer),
+            Column("amount", Integer),
+        ),
+    },
+    relations={
+        Order: {
+            "lines": TableRelation.foreign_key(OrderLine, "order_id", orphans=Orphans.DELETE)
+        }
+    },
+)
+database = Database("sqlite://")
+tables.metadata.create_all(database.engine)
+store = Repository(database)
+store.save([Product(id="desk", name="Desk", price=100), Product(id="chair", price=40)])
+
+
+class ResponseEditOrder(ResponseEdit):
+    order: Order
+
+
+class QueryPreviewOrder(PreviewEntity[Order, ResponsePreviewEntity]):
+    pass
+
+
+class CommandEditOrder(Edit[Order, ResponseEditOrder]):
+    pass
+
+
+orders = UseFramework("orders", log_after_execution=False)
+orders.add_dependency("repository", store)
+orders.store_context_in(InMemoryContexts())
+
+
+@orders.feature([QueryPreviewOrder, CommandEditOrder])
+class OrderForms(EntityEdits[Order]):
+    pass
+
+
+with orders.context(ANA):
+    typed = [{"id": "l1", "product_id": "desk", "quantity": 2}, {"id": "l2", "product_id": "chair"}]
+    orders(CommandEditOrder(id="o1", values={"lines": typed}, action=EditAction.SAVE))
+
+    # the second line picks the desk too: nothing is stored, and its amount is the desk's
+    typed[1]["product_id"] = "desk"
+    preview = orders(QueryPreviewOrder(id="o1", values={"lines": typed}, changed=["lines"]))
+    assert [line["amount"] for line in preview.values["lines"]] == [200, 100]
+    assert preview.values["total"] == 300
+
+    # the list sent is every line there is: the first one is taken out
+    saved = orders(
+        CommandEditOrder(
+            id="o1", values={"lines": typed[1:]}, changed=["lines"], action=EditAction.SAVE
+        )
+    )
+    assert ([line.id for line in saved.order.lines], saved.order.total) == (["l2"], 100)
+```
+
 ### Version checks, the trash and deletion
 
 ```python
@@ -306,6 +445,11 @@ with sales.context(ANA):
 | `PreviewEntity[T, R]` | What the record becomes with a form's values, computed, nothing stored | `POST /customers/preview` |
 | `Export[T, R]` | Every record the criteria matches, streamed as Parquet, Arrow, JSON Lines, CSV or Excel | `GET /customers/export` |
 
+A key its field cannot hold — `"seventeen"` for a number — names no record: `AggregateNotFound`,
+or one more of `missing`. So does a word of a `LiteralSearch`: it is looked up in the fields of
+the template that could hold it and the caller may read, its related records included
+(`Through("customer", …)`), and one no field could hold finds an empty page.
+
 `reads_from()` is the dependency named `repository` unless overridden. Each read is a method
 (`get`, `get_many`, `literal_search`, `search`, `domain_events`, `preview`, `export`) that a
 subclass overrides and completes with `super()`. `drafts_by` says whose drafts a form reads:
@@ -322,7 +466,19 @@ subclass overrides and completes with `super()`. `drafts_by` says whose drafts a
 
 `Delete`, `Archive`, `Restore` and `Purge` are `DryRunnable`: `dry_run=True` answers a `Preview`
 of what would happen. `ResponseEdit` carries the record, `states` (each field's read-only,
-required and visible state), `warnings` and `draft`.
+required and visible state), `warnings` and `draft`; a relation nobody read is left out of it.
+
+What a value of `values` means, in an `Edit` as in a `PreviewEntity`:
+
+| Sent | Means |
+|---|---|
+| a field | The value typed. A field left out stays as it is |
+| a list of the records it owns (`lines`) | Every one of them, however many: an `id` it holds is edited in place, any other is a new one under that `id`, one left out is taken out as `orphans=` says |
+| a page a read cut: a `cursor` beside the records, or a `count` that is not exact | Refused, pointing at the field (`InvalidValue`): the form never saw the rest, and saving it would take them out |
+| an empty list | Every record out, when `changed` names the list or the form's reading brings it. Otherwise nothing: a client whose class starts each list empty sends back one it never read |
+| a key (`customer_id`, `product_id` of a line) | The record it names: read again before anything is computed, judged or shown |
+| the record of another aggregate (`customer`) | Nothing: it is shown beside its key, and edited in its own form |
+| a many-to-many (`labels`) | The records named by their ids, as ids or as the page a read answered |
 
 | Override | Default |
 |---|---|

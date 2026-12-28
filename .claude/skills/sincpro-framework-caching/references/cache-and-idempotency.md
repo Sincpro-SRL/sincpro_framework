@@ -151,5 +151,3 @@ class IssueReceipt(Feature): ...
   unit of work every repository on that database joins, and the answer commits with the write —
   a crash before the commit leaves neither. Records of yours answer `transaction()` and prove
   themselves with `IdempotencyRecordsContract`. Inside the write, `Idempotency.current_key()` is the key.
-- Across the upgrade: an answer an `Idempotency(store)` of the previous release completed is
-  replayed by `bus.idempotency` on the same store.

@@ -7,13 +7,15 @@
 is written and read with `common.serialization`.
 """
 
-import dataclasses
 import json
 from collections.abc import Mapping
 from typing import Any
 
+from pydantic import field_validator
+
 from sincpro_framework.common.serialization import read_values, values_of
 from sincpro_framework.context import ContextKey
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 
@@ -29,8 +31,7 @@ def _json_writable(context: Mapping[str, Any]) -> dict[str, Any]:
     return written
 
 
-@dataclasses.dataclass(frozen=True)
-class Payload:
+class Payload(ImmutableDataTransferObject):
     """One call or one answer, as it leaves the process and as it is read back.
 
     Context: `correlation_id` and `causation_id` are lifted out of the context that carries
@@ -41,7 +42,13 @@ class Payload:
     data: Any = None
     correlation_id: str | None = None
     causation_id: str | None = None
-    context: dict[str, Any] = dataclasses.field(default_factory=dict)
+    context: dict[str, Any] = {}
+
+    @field_validator("correlation_id", "causation_id", mode="before")
+    @classmethod
+    def _as_text(cls, flow_id: Any) -> str | None:
+        """An id is its text, whatever wrote it — a number, a UUID —; an empty one is none."""
+        return None if flow_id is None or flow_id == "" else str(flow_id)
 
     @classmethod
     def of(

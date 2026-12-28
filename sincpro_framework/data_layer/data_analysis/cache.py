@@ -22,7 +22,9 @@ from decimal import Decimal
 from typing import Any
 
 from sincpro_framework.data_layer.data_analysis.frame import DataFrame
-from sincpro_framework.ddd.criteria import CountMode, Criteria
+from sincpro_framework.ddd.criteria import Criteria, Cursor, Pagination
+from sincpro_framework.ddd.criteria.domain.criteria import every_match
+from sincpro_framework.ddd.criteria.domain.pagination import WHOLE_READ_LIMIT
 from sincpro_framework.ddd.entity.entity_collection import identity_name, model_and_collection
 from sincpro_framework.ddd.entity.entity_meta import (
     FieldType,
@@ -60,7 +62,7 @@ def _column_type(annotation: Any) -> str:
     return FRAME_TYPES.get(logical_type(annotation), "string")
 
 
-def _no_rows(model: type, criteria: Criteria, where: dict | None) -> DataFrame:
+def _no_rows(model: type, criteria: Criteria, where: dict[str, Any] | None) -> DataFrame:
     """A read before its first row, with the columns a row of it has — the identity and what the
     specification selects, or every field the model describes — typed by the model, so a read that
     answers nothing still joins, and goes to Arrow and Parquet, with its columns."""
@@ -83,12 +85,13 @@ def _page(
     target: type,
     criteria: Criteria,
     cursor: str | None,
-    where: dict | None,
+    where: dict[str, Any] | None,
+    limit: int,
 ) -> DataFrame:
-    """One page, from `cursor` — from the first row when there is none, whatever page the
-    `Criteria` was asked from: the page is not part of the read."""
-    asked = criteria.model_copy(update={"count": CountMode.NONE})
-    collection = repository.search(target, asked.resuming_from(cursor))
+    """One page of `limit` rows, from `cursor` — from the first row when there is none, whatever
+    page the `Criteria` was asked from: the page is not part of the read."""
+    page = Pagination(limit=limit, strategy=Cursor(token=cursor))
+    collection = repository.search(target, every_match(criteria, page))
     rows = collection.to_records(criteria.specification)
     return DataFrame.from_rows(
         rows, where=where, complete=collection.cursor is None, cursor=collection.cursor
@@ -154,8 +157,8 @@ class QueryCache:
         held read.
 
         1. What is held for this read, or one with its columns and no row yet.
-        2. Each missing page, from where the held ones stopped — outside the lock, so a read
-           never waits on another one.
+        2. Each missing page, from where the held ones stopped — larger ones when every page is
+           asked for —, outside the lock, so a read never waits on another one.
         3. The pages read merged into what is held, once.
         4. Final: cached as the read used last; older reads let go past `max_rows`.
         """
@@ -166,10 +169,11 @@ class QueryCache:
             held = self._held.get(key)
         if held is None:
             held = _Held(model, _no_rows(model, criteria, where), 0)
+        limit = criteria.limit if pages is not None else max(criteria.limit, WHOLE_READ_LIMIT)
         read: list[DataFrame] = []
         cursor, complete, count = held.frame.cursor, held.frame.complete, held.pages
         while not complete and (pages is None or count < pages):
-            page = _page(repository, target, criteria, cursor, where)
+            page = _page(repository, target, criteria, cursor, where, limit)
             read.append(page)
             cursor, complete, count = page.cursor, page.complete, count + 1
         if read:
@@ -192,8 +196,8 @@ class QueryCache:
     def fetch_all(
         self, repository: IRepository, target: type, criteria: Criteria
     ) -> DataFrame:
-        """Every row of this read — the pages not held yet read now — so the frame is complete
-        and can answer a narrower filter by itself."""
+        """Every row of this read — the ones not held yet read now, 1 000 at a time or more —, so
+        the frame is complete and can answer a narrower filter by itself."""
         return self._read(repository, target, criteria, None)
 
     def invalidate(self, target: type | None = None) -> None:

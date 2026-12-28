@@ -42,12 +42,6 @@ from sincpro_framework.data_layer.store import (
 from sincpro_framework.rate_limiter import RateLimited
 from sincpro_framework.sincpro_logger import logger
 
-TURN_TTL = timedelta(seconds=30)
-"""How long an attempt holds its account's turn at most — a replica that dies mid-attempt
-frees it then."""
-TURN_TIMEOUT = timedelta(seconds=5)
-"""How long an attempt waits for the one before it on the same account."""
-
 
 class LoginAttempts(KeyValueStoreMixin):
     """Attempts per key, one at a time, and the lock too many failures lead to."""
@@ -60,17 +54,23 @@ class LoginAttempts(KeyValueStoreMixin):
         max_failures: int = 5,
         failure_ttl: timedelta = timedelta(minutes=15),
         lock_ttl: timedelta = timedelta(minutes=15),
+        turn_ttl: timedelta = timedelta(seconds=30),
+        turn_timeout: timedelta = timedelta(seconds=5),
         prefix: str = "sincpro:auth:login",
         clock: Callable[[], float] = time.time,
         publisher: EventPublisher | None = None,
     ) -> None:
         """`failure_ttl` is how long failures are counted from the last one; `lock_ttl` how
-        long the lock lasts once `max_failures` is reached; `publisher` is told every lock
+        long the lock lasts once `max_failures` is reached; `turn_ttl` how long an attempt holds
+        its key's turn at most — a replica that dies in the middle frees it then —, and
+        `turn_timeout` how long the next one waits for it; `publisher` is told every lock
         (`AccountLocked`)."""
         self._init_key_value_store(store, prefix)
         self.max_failures = max_failures
         self.failure_ttl = failure_ttl
         self.lock_ttl = lock_ttl
+        self.turn_ttl = turn_ttl
+        self.turn_timeout = turn_timeout
         self.clock = clock
         self._bypass = StoreBypass(timedelta(seconds=30), clock)
         self.publisher = publisher
@@ -97,22 +97,24 @@ class LoginAttempts(KeyValueStoreMixin):
         return timedelta(seconds=left) if left > 0 else None
 
     def _acquire_turn(self, key: str) -> Lease | None:
-        """The lease on `key`'s turn — waiting up to `TURN_TIMEOUT` for the attempt holding
+        """The lease on `key`'s turn — waiting up to `turn_timeout` for the attempt holding
         it; `None` when the store does not answer: the attempt goes on without one.
         `RateLimited` for a second when the wait runs out.
 
         Context: the lease is owned — releasing it is a compare-and-set on what this attempt
-        wrote — so an attempt slower than `TURN_TTL` never releases the turn the next one took.
+        wrote — so an attempt slower than `turn_ttl` never releases the turn the next one took.
         """
         if self._bypass.is_open():
             return None
-        leases = Leases(self.store(), prefix=f"{self.prefix}:turn", remember_for=TURN_TTL)
+        leases = Leases(
+            self.store(), prefix=f"{self.prefix}:turn", remember_for=self.turn_ttl
+        )
         name = digest(key.strip().casefold())
         owner = new_entity_id()
-        deadline = time.monotonic() + TURN_TIMEOUT.total_seconds()
+        deadline = time.monotonic() + self.turn_timeout.total_seconds()
         try:
             while True:
-                lease = leases.take(name, owner, TURN_TTL)
+                lease = leases.take(name, owner, self.turn_ttl)
                 if lease is not None:
                     return lease
                 if time.monotonic() >= deadline:
@@ -170,7 +172,7 @@ class LoginAttempts(KeyValueStoreMixin):
         asks. `True` when it was locked, then `AccountUnlocked` is published; `False` when it
         was not, or the store does not answer.
 
-            attempts.unlock("ana@colegio.bo")   ->  True, its next attempt runs
+            attempts.unlock("ana@example.com")   ->  True, its next attempt runs
         """
         if self._bypass.is_open():
             return False

@@ -37,6 +37,7 @@ from sincpro_framework.auth.accounts import (
     SigningKeys,
     TenantSwitched,
     TokenIssuer,
+    WhenReused,
 )
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.infrastructure import jws
@@ -215,7 +216,7 @@ def test_a_subject_taken_out_of_one_tenant_is_signed_out_of_its_sessions_there_o
 def test_every_session_event_says_the_tenant_it_worked_in():
     told = Recorder()
     clock = [1_900_000_000.0]
-    tokens = issuer(told, clock=lambda: clock[0])
+    tokens = issuer(told, clock=lambda: clock[0], when_reused=WhenReused.REVOKE_SESSION)
     signed_in = tokens.issue(ANA)
     first = tokens.refresh(refresh_of(signed_in))
     clock[0] += 60

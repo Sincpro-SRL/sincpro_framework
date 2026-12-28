@@ -30,9 +30,9 @@ names live in the framework repository, not in the package.
 | `uses` / `requires` | What a module reads from the core / the contract it was written against; checked when it is mapped | parameters | `map_aggregates(…, uses={Move: ("total",)}, requires={Move: "2.1"})` |
 | `strict` / `delegated` | A core that answers only itself / whose answers nest each extension under its key | parameters | `map_aggregates(…, strict=[Move])`, `delegated=[Move]` |
 | `overlay` | How a module shows a field of the core: `label`, `help`, `readonly`, `required` | parameter | `map_aggregates(…, overlay={Move: {"total": {"readonly": True}}})` |
-| `TableRelation.foreign_key(…, many=False)` | A relation an extension installs on a class it does not own, saying its own cardinality | function | `from sincpro_framework.data_layer.orm import Relation` |
+| `TableRelation.foreign_key(…, many=False)` | A relation an extension installs on a class it does not own, saying its own cardinality | function | `from sincpro_framework.data_layer.orm import TableRelation` |
 | `properties_column` / `slot_field` | The JSON slot a core reserves, and a key of it as a field | functions | `from sincpro_framework.data_layer.orm import template_table` |
-| `Repository.extend` / `reclassify` | Give a stored record the rows of an extension / write the stored type of every row | methods | on the `Repository` (capability `Extends`) |
+| `Repository.extend` / `reclassify` | A stored record as one of its extensions, given the rows it lacks, to be changed and saved / write the stored type of every row | methods | `delivery = unit.extend(move, MoveDelivery)` (capability `Extends`) |
 | `ExtensionContract` | What a module runs in its CI against the core it will be installed on | test base class | `from sincpro_framework.runtime.testing.contracts.extension import ExtensionContract` |
 | `FieldMeta.owner` | The extension that adds a field (`"MoveDelivery"`); `None` for the entity's own | field | `ModelIntrospection.describe(Move).fields["route"].owner` |
 
@@ -44,7 +44,7 @@ data_layer/orm/sqlalchemy/
   entrypoint/mapping.py             map_aggregates — a facade
   services/extension_mapping.py     how the mapper is told; uses / requires / clashing column; Consolidated
   services/extension_typing.py      ExtensionType: the SQL expression that says what a row is
-  services/extension_writing.py     the rows of an extension: give, remove, complete, reclassify
+  services/extension_writing.py     the rows of an extension: give, change, remove, complete, reclassify
 ```
 
 **Reading.** `search(Move)` returns each row as the most derived extension it has (`Move`,
@@ -53,7 +53,19 @@ per type found, not a join per extension. A core whose table has a nullable `ext
 column stores it instead, and the cost stops depending on how many extensions are installed.
 
 **Writing.** Saving the deepest class writes every table, the core's first, in one transaction.
-`Edit` written for the core creates and edits as the class the values need.
+`Edit`, its drafts and `PreviewEntity`, written for the core, create, edit and show the class the
+values need. `unit.extend(move, MoveDelivery)` takes a stored record up as a module's class, and
+`unit.extend(delivery, MoveFiscal)` goes on with it as another's: a unit of work holds one object per
+record, with the relations, the events and the unsaved changes of the one before. `update_all` over an
+extension or a consolidated class sets the fields of all its tables; `upsert` does not write a
+record of several tables — `save` does.
+
+**Relations.** An extension has the relations of what it extends, and may install its own; a
+consolidated class has each one it declares a field for. A filter crosses to an extension as to any
+other class (`Through(through="deliveries", …)`).
+
+**Removing.** `remove` and `remove_all`, given the core or any extension, remove the record: the
+rows and the owned parts every module has of it. No module's data can be taken away on its own.
 
 ## Mistakes an agent makes
 
@@ -61,6 +73,10 @@ column stores it instead, and the cost stops depending on how many extensions ar
   class you do not own is invisible to the type checker and to the next release. Subclass it.
 - **Two sibling extensions as one subclass** — a class cannot inherit two mapped entities. A module
   that knows both declares `Consolidated(Core, A, B)`; otherwise they are two edits.
+- **Reading one record as two sibling extensions in one unit of work** — refused: it holds one
+  object per record. Go on with `extend`, or read the `Consolidated` of both.
+- **Dropping what `extend` answers** — the record given to it is no longer the one the unit holds;
+  change and save the one it answers.
 - **Giving an extension a column the core also has** — refused when it is mapped, naming both tables:
   a core release adding a field an extension already had would otherwise overwrite the core's data.
 - **Ordering the core by a field of an extension** — refused (a record may lack it). Filtering and

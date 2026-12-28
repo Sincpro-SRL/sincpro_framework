@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
+
 
 @dataclass(frozen=True)
 class Chain:
@@ -26,8 +28,7 @@ class Chain:
         return f"{self.context}/{self.store}"
 
 
-@dataclass(frozen=True)
-class Step:
+class Step(ImmutableDataTransferObject):
     """One migration of one chain. `id` is a UUIDv7 in hex, so ids sort by when they were made;
     `file` is its body, relative to its chain's folder — `chain.folder / step.file`; `requires`
     names steps of other chains — `context/store/id` — that must run first."""

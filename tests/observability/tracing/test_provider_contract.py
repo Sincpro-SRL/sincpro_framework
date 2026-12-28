@@ -373,6 +373,45 @@ def test_tracer_comes_from_the_bus_provider_when_configured(monkeypatch):
     assert setup.tracer_for("payment") is provider.get_tracer.return_value
 
 
+def test_a_provider_is_asked_for_a_tracer_once():
+    """The SDK builds and compares a scope each time it is asked: a span per use case asks once."""
+    provider = MagicMock(name="provider")
+    observability_registry.register_tracer_provider("payment", provider)
+
+    tracers = {id(setup.tracer_for("payment")) for _ in range(3)}
+    another = setup.tracer_for("payment", "payment.adapter")
+
+    assert len(tracers) == 1
+    assert another is provider.get_tracer.return_value
+    assert [call.args[0] for call in provider.get_tracer.call_args_list] == [
+        "sincpro_framework",
+        "payment.adapter",
+    ]
+
+
+def test_a_provider_put_in_place_of_another_gives_its_own_tracer():
+    first, second = MagicMock(name="first"), MagicMock(name="second")
+    observability_registry.register_tracer_provider("payment", first)
+    before = setup.tracer_for("payment")
+
+    observability_registry.register_tracer_provider("payment", second)
+
+    assert before is first.get_tracer.return_value
+    assert setup.tracer_for("payment") is second.get_tracer.return_value
+
+
+def test_a_provider_nothing_can_hold_weakly_still_gives_its_tracer(monkeypatch):
+    class HostProvider:
+        __slots__ = ()
+
+        def get_tracer(self, name: str, version: str) -> str:
+            return f"the tracer of {name}"
+
+    stub_host_provider(monkeypatch, HostProvider())
+
+    assert setup.tracer_for("never-set-up") == "the tracer of sincpro_framework"
+
+
 def test_tracer_falls_back_to_the_host_provider():
     """Without our own setup, piggyback on whatever provider the host installed."""
     assert setup.tracer_for("never-set-up") is not None

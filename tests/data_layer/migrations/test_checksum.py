@@ -6,7 +6,6 @@ checksums of the bytes, keep verifying.
 """
 
 import hashlib
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -143,7 +142,7 @@ def _hashed_with_v1(migrations: Migrations) -> None:
     manifest = Manifest.read(context.folder, "common")
     entry = manifest.stores["main"]
     entry.steps = [
-        replace(step, checksum=_v1(context.folder / "main" / step.file))
+        step.model_copy(update={"checksum": _v1(context.folder / "main" / step.file)})
         for step in entry.steps
     ]
     manifest.write(context.folder)

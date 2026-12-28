@@ -192,10 +192,10 @@ class Responses:
         Move = world.Move
 
         class ResponseMove(ResponseRecord):
-            move: Move  # type: ignore[valid-type]
+            move: Move
 
         class ResponseMoves(ResponsePaginatedQuery):
-            moves: list[Move]  # type: ignore[valid-type]
+            moves: list[Move]
 
         self.one, self.many = ResponseMove, ResponseMoves
 
@@ -267,15 +267,15 @@ def forms(world: World):
     Move = world.Move
 
     class ResponseEditMove(ResponseEdit):
-        move: Move  # type: ignore[valid-type]
+        move: Move
 
-    class QueryGetMove(Get[Move, Responses(world).one]):  # type: ignore[misc, valid-type]
+    class QueryGetMove(Get[Move, Responses(world).one]):
         pass
 
-    class QuerySearchMoves(Search[Move, Responses(world).many]):  # type: ignore[misc, valid-type]
+    class QuerySearchMoves(Search[Move, Responses(world).many]):
         pass
 
-    class CommandEditMove(Edit[Move, ResponseEditMove]):  # type: ignore[valid-type]
+    class CommandEditMove(Edit[Move, ResponseEditMove]):
         pass
 
     bus = UseFramework("accounting", log_after_execution=False)
@@ -283,7 +283,7 @@ def forms(world: World):
     bus.store_context_in(InMemoryContexts())
 
     @bus.feature([QueryGetMove, QuerySearchMoves, CommandEditMove])
-    class MoveForms(EntityEdits[Move]):  # type: ignore[valid-type]
+    class MoveForms(EntityEdits[Move]):
         pass
 
     return bus, CommandEditMove, ResponseEditMove, QueryGetMove
@@ -357,7 +357,7 @@ def test_an_edit_of_a_draft_with_a_field_of_an_extension_is_kept_and_answered(en
     with bus.context({"user_id": "u1"}):
         answer = bus(Edit_(id="B", values={"route": "R3"}), Response)
 
-    assert answer.move.route == "R3"  # type: ignore[attr-defined]
+    assert answer.move.route == "R3"
     assert world.store.get(world.MoveDelivery, "B").route == "R7"  # type: ignore[union-attr]  # nothing stored
 
 
@@ -495,7 +495,7 @@ def test_the_fields_a_form_reports_changed_are_taken_nested_or_flat(engine_url):
                 Response,
             )
             version = answer.draft.version  # type: ignore[union-attr]
-            assert answer.move.route == "R3"  # type: ignore[attr-defined]
+            assert answer.move.route == "R3"
 
 
 def test_two_extensions_that_would_nest_under_one_key_are_refused_naming_both(engine_url):

@@ -124,6 +124,12 @@ What the engine refuses, in the layer's own words — catch these, never a drive
 | `TransactionConflict` | serialization failure, deadlock | yes, on a fresh read |
 | `TimedOut` | `nowait` on a held row, a statement past `timeout` | no — the bound was yours |
 
+The record in hand still answers after any of them — read in the block, as it was read; handed to
+it, as you had it, its changes still to be saved; new, new again — so name it in the message, or
+correct it and save it again. The unit of work does not go on: a refused write undid it, and the
+next call in the block raises `ProgrammingError`. What may be refused goes in
+`with unit.savepoint():`, undone alone.
+
 Every gateway already maps these, do not remap them by hand: `InvalidCriteria` → 400 (kind `invalid`), `ConstraintViolation` → 422 (kind `domain`),
 the three conflicts → 409, `TimedOut` → 503 (kind `unavailable`).
 
@@ -144,7 +150,7 @@ return self.repository.retrying(post)
 **Removing and archiving.**
 
 ```python
-repository.remove(temporary)                # DELETE; takes records, never ids
+repository.remove(temporary)                # DELETE; takes records, never ids; a stale copy is refused
 repository.archive(luis)                    # ArchivableMixin only: stamps archived_at, leaves the row in place
 ```
 
@@ -187,9 +193,12 @@ This is not a transaction spanning different databases.
 Only inside the block:
 
 - relations load lazily on first touch (outside, only what a `specification` named);
-- `get(…, for_update=True)` / `search(…, for_update=True)` hold row locks until the block commits;
-  `skip_locked=True` passes over held rows, `nowait=True` raises `TimedOut` at once —
-  never both (ignored on SQLite; refused outside a block);
+- `for_update=True` on `get` / `get_by` / `one` / `first` / `search` locks **the rows handed over
+  and no other** until the block commits — `first` one, `search` its page, with a `grouping` the
+  first `limit` of each group. A held row is waited for; `skip_locked=True` passes over it,
+  `nowait=True` raises `TimedOut` at once — never both (ignored on SQLite; refused outside a block
+  and inside a preview). The record comes as its row is then, even when the block had read it before;
+  changed in the block and not saved, it is `StaleAggregate`;
 - `unit.after_commit(fn)` / `unit.after_rollback(fn)`: what runs once **this** transaction
   committed or was undone — where a Feature publishes. Dropped with a savepoint that rolls back;
   a raising callback is logged, the rest still run;
@@ -233,7 +242,8 @@ taken = repository.update_all(Show, in_stock, {"available": Increment(-1)})   # 
 - `upsert`: answers `Upserted(written, skipped)`; the key must be unique in the table; no
   version check; `before_save`/`after_save` run, `before_create`/`before_update` do not; the
   records handed in are not refreshed; Postgres and SQLite only.
-- `update_all`/`remove_all`: one statement, the count back; no hooks, no cascade, no change
+- `update_all`/`remove_all`: one statement — one per table for a class a module extends —, the
+  count back; no hooks, no cascade, no change
   tracking; `version` raised and `updated_at` stamped; scope and archived apply as in a read; a
   page or a condition the aggregate cannot answer is **refused** (it would widen the write).
 - `Increment(by)` (`sincpro_framework.ddd`) adds to what each row holds inside the `UPDATE`: the
@@ -289,9 +299,14 @@ custom repository class for every aggregate. Consult `repository.capabilities` b
 relying on `row_locks`, `skip_locked`, `nowait`, `savepoints` or `percentiles`.
 
 `MemoryRepository(*records, hooks=None, actor=None)` implements the abstract surface over a dict:
-version check, `updated_at`/actor stamping, archived rows left out of a list, hooks. It has **no**
-`context()`, no relations and no date grains, and refuses `for_update=True`. Hooks are keyword-only there
-(`MemoryRepository(hooks=billing_hooks)`); passing them positionally is refused.
+version check, `updated_at`/actor stamping, archived rows left out of a list, hooks, and the unit
+of work — `context()` commits or puts everything back, `for_update` holds a row until it ends,
+`after_commit` waits for it. Hooks are keyword-only there (`MemoryRepository(hooks=billing_hooks)`);
+passing them positionally is refused. What starts with a database:
+
+- A relation is the attribute the record holds: nothing resolves it by its key, and a data filter
+  that hides the record it points at does not empty it (on SQL `order.customer` is `None`).
+- Groups cut a date to no grain and cross no relation; both are refused by name.
 
 ```python
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -305,7 +320,7 @@ def test_registering_a_customer_stores_it():
     assert in_memory.get(Customer, answer.customer_id).name == "Eva"
 ```
 
-It hands back the record it holds, not a copy: a change without `save` is visible to the test
-and lost in production. To exercise a stale write, hold `copy.deepcopy(...)` of two reads. What
+It hands back the record it holds, not a copy: outside a `context()`, a change without `save` is
+visible to the test and lost in production. To exercise a stale write, hold `copy.deepcopy(...)` of two reads. What
 only a database proves — a unique index, a foreign key, a lock, a missing column — needs the real
 one (SQLite in tests is enough for most).

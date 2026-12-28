@@ -8,15 +8,11 @@ the store that holds them — only what was assigned; the closure is the catalog
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-class Assignment(DataTransferObject):
+class Assignment(ImmutableDataTransferObject):
     """A role given to a subject in a tenant — until `valid_until`, when it is temporary."""
-
-    model_config = ConfigDict(frozen=True)
 
     subject: str
     tenant: str | None = None
@@ -28,11 +24,9 @@ class Assignment(DataTransferObject):
         return self.valid_until is None or now < self.valid_until
 
 
-class SubjectGrants(DataTransferObject):
+class SubjectGrants(ImmutableDataTransferObject):
     """What a subject holds in a tenant, as a store records it: the roles assigned, and what the
     tenant is entitled to — `None` when the store records no entitlements."""
-
-    model_config = ConfigDict(frozen=True)
 
     roles: frozenset[str] = frozenset()
     entitlements: frozenset[str] | None = None
@@ -82,14 +76,18 @@ class GrantStore(GrantSource):
         """The moment assignments are judged in force at — UTC now unless overridden."""
         return datetime.now(UTC)
 
+    def active_roles(self, subject: str, tenant: str | None) -> frozenset[str]:
+        """The roles assigned to `subject` in `tenant` and in force now."""
+        moment = self.now()
+        return frozenset(
+            one.role
+            for one in self.assignments_of(subject, tenant)
+            if one.is_active_at(moment)
+        )
+
     def grants_of(self, subject: str, tenant: str | None) -> SubjectGrants:
         """The roles assigned and in force now, and the tenant's entitlements."""
-        moment = self.now()
         return SubjectGrants(
-            roles=frozenset(
-                one.role
-                for one in self.assignments_of(subject, tenant)
-                if one.is_active_at(moment)
-            ),
+            roles=self.active_roles(subject, tenant),
             entitlements=self.entitlements_of(tenant),
         )

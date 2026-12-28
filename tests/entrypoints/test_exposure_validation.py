@@ -52,7 +52,7 @@ def _bus(declare_on_handler, command: type = CommandIssueInvoice, answers: objec
     response = ResponseIssueInvoice if answers is None else answers
 
     class Handler(Feature):
-        def execute(self, dto: DataTransferObject) -> response:  # type: ignore[valid-type]
+        def execute(self, dto: DataTransferObject) -> response:
             return None
 
     bus.feature(command)(declare_on_handler(Handler))

@@ -65,6 +65,27 @@ class TestTypingAndLinter:
         assert result.returncode != 0
         assert 'cannot be assigned to parameter "partner"' in result.stdout
 
+    def test_pyright_rejects_a_change_to_an_immutable_value(self, tmp_path: Path):
+        """What fails when it runs is an error in the editor, on every class declared on it."""
+        case = tmp_path / "changed_value.py"
+        case.write_text(
+            "from sincpro_framework import DataTransferObject, ImmutableDataTransferObject\n"
+            "\n"
+            "class DeliverySlot(ImmutableDataTransferObject):\n"
+            "    warehouse: str\n"
+            "\n"
+            "class CommandReserve(DataTransferObject):\n"
+            "    warehouse: str\n"
+            "\n"
+            "CommandReserve(warehouse='north').warehouse = 'south'\n"
+            "DeliverySlot(warehouse='north').warehouse = 'south'\n"
+        )
+
+        result = self._run_pyright(case)
+
+        assert 'Attribute "warehouse" is read-only' in result.stdout
+        assert "1 error" in result.stdout
+
     def test_pyright_rejects_a_response_type_that_is_neither(self, tmp_path: Path):
         """The bound is widened, not dropped: a scalar is still refused.
 

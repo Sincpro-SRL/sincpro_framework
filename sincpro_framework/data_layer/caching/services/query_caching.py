@@ -69,7 +69,7 @@ if TYPE_CHECKING:
     from sincpro_framework.ddd.events import DomainEvent
     from sincpro_framework.use_bus import UseFramework
 
-logger = logging.getLogger("sincpro_framework.data_layer.caching")
+logger: logging.Logger = logging.getLogger("sincpro_framework.data_layer.caching")
 
 EVERYTHING = "*"
 """The tag every answer carries — `invalidate()` with no aggregate lets go of all of them."""

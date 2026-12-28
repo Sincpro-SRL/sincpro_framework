@@ -53,7 +53,7 @@ class InMemoryContexts(ContextStore):
         self._stored: dict[str, tuple[dict[str, Any], datetime | None]] = {}
         self._versions: dict[str, int] = {}
         self._lock = threading.Lock()
-        self.entry_ttl = entry_ttl
+        self.entry_ttl: timedelta | None = entry_ttl
         self._entries = InMemoryEntries(entry_ttl, now)
         self._leases = Leases(InMemoryKeyValue(now))
 
@@ -126,6 +126,10 @@ class InMemoryContexts(ContextStore):
         """Listed by `InMemoryEntries`."""
         return self._entries.listed(folder)
 
+    def read_entries(self, folder: str) -> list[Entry]:
+        """Read by `InMemoryEntries`, a copy of each."""
+        return self._entries.in_folder(folder)
+
     def leases(self) -> Leases:
         """The leases of this process: held across its threads, not across replicas."""
         return self._leases
@@ -156,9 +160,9 @@ class KeyValueContexts(ContextStore):
 
         Nothing is written here: the store is first touched by a save or a read."""
         self.store = store
-        self.codec = codec or PlainCodec()
+        self.codec: ContextCodec = codec or PlainCodec()
         self.prefix = prefix
-        self.entry_ttl = entry_ttl
+        self.entry_ttl: timedelta | None = entry_ttl
         self._entries = KeyValueEntries(store, entry_ttl, prefix=f"{prefix}:entries", now=now)
         self._leases = Leases(store, prefix=f"{prefix}:lease")
 
@@ -250,6 +254,10 @@ class KeyValueContexts(ContextStore):
     def list_entries(self, folder: str) -> list[str]:
         """Listed by `KeyValueEntries`."""
         return self._entries.listed(folder)
+
+    def read_entries(self, folder: str) -> list[Entry]:
+        """Read by `KeyValueEntries`, all of them in the same few calls to the store."""
+        return self._entries.in_folder(folder)
 
     def leases(self) -> Leases:
         """The leases of every replica that shares the store, under `{prefix}:lease`."""

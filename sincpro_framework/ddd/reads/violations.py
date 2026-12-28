@@ -17,9 +17,9 @@ from typing import Any
 
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import CountMode, Criteria
+from sincpro_framework.ddd.editing.form_record import with_rule_relations
 from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.metamodel import model_of
-from sincpro_framework.ddd.reads.reads import with_computed_relations
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 
@@ -59,7 +59,7 @@ def violations_of(
             f"checks, as in violations_of(repository, {entity.__name__}, "
             f"{entity.__name__}.<method>)"
         )
-    asked = with_computed_relations(
+    asked = with_rule_relations(
         entity, (criteria or Criteria()).model_copy(update={"count": CountMode.NONE})
     )
     key = identity_name(entity)

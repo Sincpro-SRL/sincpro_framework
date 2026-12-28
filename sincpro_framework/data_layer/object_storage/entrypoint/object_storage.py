@@ -121,15 +121,17 @@ class ObjectStorage:
         `put_image`; `public_prefix` the folder anybody may read (`"public/"`), at
         `public_base_url` — the bucket's or the CDN's — else where the gateway serves it."""
         self.store = store
-        self.objects = Objects(store, now)
-        self.contents = Contents(store, context_store, now)
-        self.transfers = Transfers(store, now, self.objects)
-        self.ids = PublicationIds(secret)
-        self.publications = Publications(self.ids, context_store, now)
-        self.links = ObjectLinks(self.ids.secret, now)
-        self.images = None if images is None else Images(self.objects, images)
-        self.uploads = Uploads(self.objects, self.transfers, self.publications)
-        self.public = PublicObjects(self.transfers, public_prefix, public_base_url)
+        self.objects: Objects = Objects(store, now)
+        self.contents: Contents = Contents(store, context_store, now)
+        self.transfers: Transfers = Transfers(store, now, self.objects)
+        self.ids: PublicationIds = PublicationIds(secret)
+        self.publications: Publications = Publications(self.ids, context_store, now)
+        self.links: ObjectLinks = ObjectLinks(self.ids.secret, now)
+        self.images: Images | None = None if images is None else Images(self.objects, images)
+        self.uploads: Uploads = Uploads(self.objects, self.transfers, self.publications)
+        self.public: PublicObjects = PublicObjects(
+            self.transfers, public_prefix, public_base_url
+        )
 
     def put(
         self,

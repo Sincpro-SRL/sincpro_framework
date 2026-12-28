@@ -20,7 +20,7 @@ class StaticProvider(AuthProvider):
 
     def __init__(self, identities: Mapping[str, Identity], name: str = "static") -> None:
         """The table, copied — a change to the mapping given afterwards is not seen."""
-        self.identities = dict(identities)
+        self.identities: dict[str, Identity] = dict(identities)
         self.name = name
 
     def security_scheme(self) -> dict[str, Any] | None:

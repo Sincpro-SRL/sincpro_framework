@@ -29,7 +29,7 @@ outside a use case, both doors do nothing.
 """
 
 import types
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from enum import Enum
@@ -37,13 +37,11 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 from uuid import UUID
 from weakref import WeakKeyDictionary
 
-from pydantic import ConfigDict
-
 from sincpro_framework import exceptions
 from sincpro_framework.observability import correlation
 from sincpro_framework.observability.field_paths import FieldPath
 from sincpro_framework.observability.tracing.span_execution import use_case_span
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 type SpanScalar = str | bool | int | float | Decimal | Enum | UUID | date
@@ -197,10 +195,8 @@ def span_value(value: Any) -> AttributeValue | None:
 # --- declared: on the class, read off the run's Command and Response -----------------------------
 
 
-class SpanAttribute(DataTransferObject):
+class SpanAttribute(ImmutableDataTransferObject, arbitrary_types_allowed=True):
     """One attribute a use case declared: its key, and the field it is read from."""
-
-    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     key: str
     path: FieldPath
@@ -209,12 +205,19 @@ class SpanAttribute(DataTransferObject):
 _by_class: "WeakKeyDictionary[type, tuple[SpanAttribute, ...]]" = WeakKeyDictionary()
 
 
+_inherited: "WeakKeyDictionary[type, tuple[SpanAttribute, ...]]" = WeakKeyDictionary()
+"""What each class declares with its bases, already put together: read twice per use case run."""
+
+
 def declared_attributes(cls: type) -> tuple[SpanAttribute, ...]:
     """What `cls` declared, and what the classes it inherits from declared."""
-    found: list[SpanAttribute] = []
-    for one in reversed(cls.__mro__):
-        found.extend(_by_class.get(one, ()))
-    return tuple(found)
+    known = _inherited.get(cls)
+    if known is None:
+        known = tuple(
+            attribute for one in reversed(cls.__mro__) for attribute in _by_class.get(one, ())
+        )
+        _inherited[cls] = known
+    return known
 
 
 def _declared(reference: Any, key: str) -> SpanAttribute:
@@ -237,7 +240,7 @@ def _declared(reference: Any, key: str) -> SpanAttribute:
     return SpanAttribute(key=key, path=path)
 
 
-def _declaring(attributes: tuple[SpanAttribute, ...]):  # type: ignore[no-untyped-def]
+def _declaring[T: type](attributes: tuple[SpanAttribute, ...]) -> Callable[[T], T]:
     """The class decorator `traces.attributes` answers.
 
     1. Every path must start at the use case's Command, Response or declared context type.
@@ -245,7 +248,7 @@ def _declaring(attributes: tuple[SpanAttribute, ...]):  # type: ignore[no-untype
     Final: the attributes stored for the class, after the ones it had; the class unchanged.
     """
 
-    def declared[T: type](cls: T) -> T:
+    def declared(cls: T) -> T:
         FieldPath.refuse_foreign(cls, tuple(one.path for one in attributes))
         known = {one.key for one in declared_attributes(cls)}
         for one in attributes:
@@ -255,6 +258,7 @@ def _declaring(attributes: tuple[SpanAttribute, ...]):  # type: ignore[no-untype
                 )
             known.add(one.key)
         _by_class[cls] = (*_by_class.get(cls, ()), *attributes)
+        _inherited.clear()
         return cls
 
     return declared
@@ -319,9 +323,9 @@ def describe(span: Any, use_case: type, source: Any) -> None:
 class Traces:
     """What a use case puts on its own span — declared on the class, or by hand in `execute`."""
 
-    def attributes(  # type: ignore[no-untyped-def]
+    def attributes[T: type](
         self, *references: Any, namespace: str, **named: Any
-    ):
+    ) -> Callable[[T], T]:
         """Attributes of the use case's span, read off its Command (before `execute`, so a
         failed run has them) and its Response (after a success). A reference
         `field_path(X).a.b` is `{namespace}.a.b`; a named one, `{namespace}.{name}`.
@@ -394,4 +398,4 @@ class Traces:
                 _warn_once(key, f"'{key}': {error}")
 
 
-traces = Traces()
+traces: Traces = Traces()

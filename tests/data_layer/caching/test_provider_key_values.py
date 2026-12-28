@@ -152,14 +152,14 @@ class _CasClient:
         self.values: dict[str, bytes] = {}
         self.lose_cas = lose_cas
 
-    def set(self, key, value, expire=0, noreply=False):  # type: ignore[no-untyped-def]
+    def set(self, key, value, expire=0, noreply=False):
         self.values[key] = value
         return True
 
-    def gets(self, key):  # type: ignore[no-untyped-def]
+    def gets(self, key):
         return (self.values.get(key), b"1") if key in self.values else (None, None)
 
-    def cas(self, key, value, cas, expire=0, noreply=False):  # type: ignore[no-untyped-def]
+    def cas(self, key, value, cas, expire=0, noreply=False):
         if self.lose_cas:
             return False
         self.values[key] = value
@@ -167,7 +167,7 @@ class _CasClient:
             del self.values[key]
         return True
 
-    def delete(self, key, noreply=False):  # type: ignore[no-untyped-def]
+    def delete(self, key, noreply=False):
         self.values.pop(key, None)
         return True
 
@@ -195,7 +195,7 @@ class _ReadsInBetween(_CasClient):
         super().__init__(lose_cas=False)
         self.read: list[bytes | None] = []
 
-    def cas(self, key, value, cas, expire=0, noreply=False):  # type: ignore[no-untyped-def]
+    def cas(self, key, value, cas, expire=0, noreply=False):
         written = super().cas(key, value, cas, expire, noreply)
         self.read.append(self.gets(key)[0])
         return written

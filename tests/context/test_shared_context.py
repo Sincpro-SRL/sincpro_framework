@@ -10,6 +10,7 @@ what it reads comes from the headers and the store, never from the sender's tree
 """
 
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping
 from datetime import timedelta
 from typing import Any
@@ -534,3 +535,101 @@ def test_over_redis_every_key_of_a_node_expires_nothing_grows_without_end():
     nodes = [key for key in redis.keys() if b":node:" in key]
     assert read[0]["discount"] == 10 and read[0]["late"] == "yes"
     assert nodes and all(0 < redis.ttl(key) <= 86400 for key in nodes)
+
+
+def _nodes(spy: SpyContexts) -> list[str]:
+    """The places in the chain saved in the store so far — one per node, in order."""
+    return [key for key, _ in spy.kept if key.endswith(":meta")]
+
+
+def test_an_execution_that_hands_nothing_on_writes_nothing_in_the_store():
+    spy = SpyContexts()
+    orders = UseFramework("shared-context-quiet", log_after_execution=False)
+    orders.store_context_in(spy)
+
+    @orders.feature(CommandPublishOrder)
+    class PublishOrder(Feature):
+        def execute(self, dto: CommandPublishOrder) -> None:
+            self.context["discount"] = 10
+            use_context().set("step", 1)
+
+    @orders.app_service(CommandPlaceOrder)
+    class PlaceOrder(ApplicationService):
+        def execute(self, dto: CommandPlaceOrder) -> None:
+            self.feature_bus.execute(CommandPublishOrder())
+
+    with orders.context({"tenant_id": "acme"}):
+        orders(CommandPlaceOrder())
+
+    assert spy.kept == []
+
+
+def test_the_chain_is_saved_once_and_a_later_hand_off_saves_only_what_is_new():
+    spy = SpyContexts()
+    sent: list[dict[str, str]] = []
+    counted: list[int] = []
+    orders = UseFramework("shared-context-once", log_after_execution=False)
+    orders.store_context_in(spy)
+
+    @orders.feature(CommandPublishOrder)
+    class PublishOrder(Feature):
+        def execute(self, dto: CommandPublishOrder) -> None:
+            for _ in range(2):
+                sent.append(inject(use_context()))
+                counted.append(len(_nodes(spy)))
+            with use_context().scoped({"branch": "south"}):
+                sent.append(inject(use_context()))
+                counted.append(len(_nodes(spy)))
+
+    with orders.context({"tenant_id": "acme"}):
+        orders(CommandPublishOrder())
+
+    assert counted == [2, 2, 3]  # the entrance and the Feature; nothing; the scope
+    first, second, inside = (one["x-context-node"] for one in sent)
+    assert first == second != inside
+    above = spy.load(f"node:{inside}:meta")
+    assert above is not None and above["parent"] == first
+
+
+@pytest.mark.parametrize("saving", ["the place in the chain", "the values"])
+def test_what_another_thread_writes_while_the_context_is_handed_on_is_not_lost(saving: str):
+    """A thread of the same execution writes while its node is being saved — before its values
+    are, and while they are —: the store ends with what the node says."""
+
+    class WrittenMeanwhile(InMemoryContexts):
+        """A store that saves the Feature's node once another thread wrote on it."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.writer: threading.Thread | None = None
+
+        def save(
+            self, key: str, values: Mapping[str, Any], ttl: timedelta | None = None
+        ) -> None:
+            place = values.get("level") == "feature"
+            if place if saving == "the place in the chain" else values == {"discount": 10}:
+                assert self.writer is not None
+                self.writer.start()
+                for _ in range(5_000):
+                    if use_context().get("late"):
+                        break
+                    time.sleep(0.001)
+            super().save(key, values, ttl)
+
+    store = WrittenMeanwhile()
+    sent: list[dict[str, str]] = []
+    orders = UseFramework("shared-context-meanwhile", log_after_execution=False)
+    orders.store_context_in(store)
+
+    @orders.feature(CommandPublishOrder)
+    class PublishOrder(Feature):
+        def execute(self, dto: CommandPublishOrder) -> None:
+            context = use_context()
+            context.set("discount", 10)
+            store.writer = threading.Thread(target=lambda: context.set("late", "yes"))
+            sent.append(inject(context))
+            store.writer.join(10)
+
+    orders(CommandPublishOrder())
+
+    assert store.load(f"node:{sent[0]['x-context-node']}") == {"discount": 10, "late": "yes"}

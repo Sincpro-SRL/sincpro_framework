@@ -84,13 +84,14 @@ where each operation runs; neither says how the contexts are built.
   `execute` routes each Command to, and the project's overrides that path reaches — posting a
   message runs `actor_display`, editing one does not.
 - **Effects followed where they happen.** A use case emits what the entity methods it calls
-  record (`pago.aprobar(…)` → `PagoAprobado`), at any depth and through the domain objects that
-  build entities (`plan.cuotas()` → `Cuota.generar(…)` → `CuotaGenerada`), and what an entity
-  names for the framework to record (`change_event`, `event_class`). What a local holds is read
-  off the annotations it reaches — a parameter's, a relation's (`pago.cuotas:
-  EntityCollection[Cuota]`), a helper's return, a tuple's position —, so `repository.save(cuotas)`
-  writes Cuota however `cuotas` was found. What the framework does with no line of the project —
-  the read of a get or a list, the write of an edit, a conversation's message — is told too.
+  record (`payment.approve(…)` → `PaymentApproved`), at any depth and through the domain
+  objects that build entities (`plan.installments()` → `Installment.issue(…)` →
+  `InstallmentIssued`), and what an entity names for the framework to record (`change_event`,
+  `event_class`). What a local holds is read off the annotations it reaches — a parameter's, a
+  relation's (`payment.installments: EntityCollection[Installment]`), a helper's return, a
+  tuple's position —, so `repository.save(installments)` writes Installment however
+  `installments` was found. What the framework does with no line of the project — the read of a
+  get or a list, the write of an edit, a conversation's message — is told too.
 - **Nothing is changed by reading.** The map builds no bus — a build joins the process store —,
   opens no session and closes no hook collection, so it runs in a build with no database and a
   hook registered afterwards is not refused as late.
@@ -386,6 +387,8 @@ without this page.
   not a context of the map.
 
 [Implementation](../../sincpro_framework/entrypoints/services/architecture.py) ·
+[the facts](../../sincpro_framework/entrypoints/services/architecture_facts.py) ·
+[the measures](../../sincpro_framework/entrypoints/services/architecture_measures.py) ·
 [the view](../../sincpro_framework/entrypoints/services/architecture_view.py) ·
 [tests](../../tests/entrypoints/test_architecture.py) ·
 [the view's tests](../../tests/entrypoints/test_architecture_view.py)

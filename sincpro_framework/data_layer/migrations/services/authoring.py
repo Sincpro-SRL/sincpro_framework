@@ -2,7 +2,6 @@
 checksum taken again."""
 
 from collections.abc import Sequence
-from dataclasses import replace
 
 from sincpro_framework.data_layer.migrations.adapters.manifest import Manifest, StoreSteps
 from sincpro_framework.data_layer.migrations.domain import exceptions
@@ -28,7 +27,7 @@ class Authoring:
     def __init__(self, system: MigrationSystem) -> None:
         """The system whose manifests it writes, and a fresh id generator."""
         self.system = system
-        self.step_ids = StepIds()
+        self.step_ids: StepIds = StepIds()
 
     def revision(
         self,
@@ -59,24 +58,25 @@ class Authoring:
                 f"requires {', '.join(unknown)}, which no chain has"
             )
         manifest = self.system.manifest(registry)
-        entry = manifest.stores.setdefault(store, StoreSteps(engine.name))
+        entry = manifest.stores.setdefault(store, StoreSteps(engine=engine.name, steps=[]))
         parent = entry.steps[-1].id if entry.steps else None
         draft = Step(
-            self.step_ids.new(),
-            context,
-            store,
-            parent,
-            message,
-            "",
-            "",
-            tuple(requires),
-            irreversible,
+            id=self.step_ids.new(),
+            context=context,
+            store=store,
+            parent=parent,
+            message=message,
+            file="",
+            checksum="",
+            requires=tuple(requires),
+            irreversible=irreversible,
         )
         body = engine.scaffold(chain, draft)
-        step = replace(
-            draft,
-            file=body.relative_to(chain.folder).as_posix(),
-            checksum=Manifest.checksum(body),
+        step = draft.model_copy(
+            update={
+                "file": body.relative_to(chain.folder).as_posix(),
+                "checksum": Manifest.checksum(body),
+            }
         )
         entry.steps.append(step)
         manifest.write(registry.folder)
@@ -117,7 +117,7 @@ class Authoring:
                     if not Manifest.matches(body, step.checksum)
                 ]
                 entry.steps = [
-                    replace(step, checksum=Manifest.checksum(body))
+                    step.model_copy(update={"checksum": Manifest.checksum(body)})
                     for step, body in zip(entry.steps, bodies)
                 ]
             manifests.append((context, manifest))

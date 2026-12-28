@@ -46,9 +46,9 @@ class Drafts:
         owner is read once, here, so a later change of the context never moves these drafts.
         """
         self.store = store
-        self.owner = Owner.of(context, by)
+        self.owner: str = Owner.of(context, by)
         """Whose these drafts are: `tenant_id=acme,tenant_ids=,user_id=ana`."""
-        self.folder = f"{ContextKey.ENTITY_DRAFT_CONTEXT}:{self.owner}"
+        self.folder: str = f"{ContextKey.ENTITY_DRAFT_CONTEXT}:{self.owner}"
 
     def _key(self, subject: str) -> str:
         """The entry key of `subject`'s draft — the subject encoded, so a `:` in it never
@@ -104,6 +104,17 @@ class Drafts:
         """Drop the draft of `subject`; a tab still holding it cannot bring it back. One with
         none is not an error."""
         self.store.delete_entry(self._key(subject))
+
+    def live(self) -> list[Draft]:
+        """Every live draft of this owner, the most recently saved first — read together.
+
+        use_context().drafts().live()
+            ->  [Draft(key="billing.Invoice:9", …), Draft(key="billing.Invoice:7", …)]
+        """
+        return [
+            self._draft(unquote(entry.key.rsplit(":", 1)[1]), entry)
+            for entry in self.store.read_entries(self.folder)
+        ]
 
     def subjects(self) -> list[str]:
         """What this owner has a live draft of, the most recently saved first."""

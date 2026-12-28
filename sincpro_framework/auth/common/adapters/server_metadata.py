@@ -10,7 +10,9 @@ Context: one component both halves share — `JwtProvider.from_issuer` finds the
 `discovery=` asks the process's own (`resolve_discovery`), so an issuer is discovered once per
 process, not once per component.
 OpenID Connect Discovery is tried first, RFC 8414 next. A document that names another issuer is
-refused (a mix-up attack: a server answering for another), never trusted. The document is cached
+refused (RFC 8414 §3.3: a server answering for another) — unless the provider is known to name
+itself another way, as Entra's `common` endpoint or one reached by an internal address do:
+`OidcDiscovery(verify_issuer=False)`. The document is cached
 an hour and, while the server is down, the last good one is served for a day (`FailSafe`) — an
 identity provider restarting never refuses every token.
 """
@@ -21,7 +23,7 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import ConfigDict, Field
+from pydantic import Field
 
 from sincpro_framework.auth.common.adapters.urllib_http import UrllibHttp
 from sincpro_framework.auth.common.domain import exceptions
@@ -34,14 +36,12 @@ from sincpro_framework.data_layer.caching import (
     TimeToLive,
 )
 from sincpro_framework.exceptions import ServiceUnavailableError
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 
-class ServerMetadata(DataTransferObject):
+class ServerMetadata(ImmutableDataTransferObject):
     """An authorization server's metadata — the fields auth reads, and the whole document."""
-
-    model_config = ConfigDict(frozen=True)
 
     issuer: str
     jwks_uri: str | None = None
@@ -102,14 +102,17 @@ class OidcDiscovery:
         ttl: timedelta = timedelta(hours=1),
         serve_stale_for: timedelta = timedelta(hours=24),
         timeout: timedelta = timedelta(seconds=10),
+        verify_issuer: bool = True,
     ) -> None:
         """`http` is `UrllibHttp` unless given; `cache` holds the documents in this process
         unless one on a shared store is given; `ttl` is how long a document is believed and
-        `serve_stale_for` how long past it the last good one stands in while the server is down.
+        `serve_stale_for` how long past it the last good one stands in while the server is down;
+        `verify_issuer=False` takes the document of a provider that names itself another way.
         """
         self.http: HttpClient = http or UrllibHttp()
-        self.cache = cache or Cache(namespace="auth-discovery")
+        self.cache: Cache = cache or Cache(namespace="auth-discovery")
         self.timeout = timeout
+        self.verify_issuer = verify_issuer
         self._policy: CachePolicy[ServerMetadata] = CachePolicy(
             freshness=TimeToLive(ttl=ttl),
             failure=FailSafe(serve_for=serve_stale_for, errors=ServiceUnavailableError),
@@ -121,8 +124,8 @@ class OidcDiscovery:
 
         1. Each discovery URL in turn; a 404 tries the next.
         2. Another failure, or a body that is not a JSON object: `EndpointUnavailable`.
-        3. A document whose `issuer` is not exactly `issuer`: logged as an error and refused
-           with `EndpointUnavailable` — never used.
+        3. A document whose `issuer` is not exactly `issuer`, with `verify_issuer`: logged as an
+           error and refused with `EndpointUnavailable` — never used.
         Final: the metadata; `EndpointUnavailable` when no URL published any.
         """
         for url in discovery_urls(issuer):
@@ -145,7 +148,7 @@ class OidcDiscovery:
                 raise exceptions.EndpointUnavailable(
                     redact_url(url), "answered no JSON object"
                 )
-            if document.get("issuer") != issuer:
+            if self.verify_issuer and document.get("issuer") != issuer:
                 logger.error(
                     "a discovery document names another issuer — refused",
                     url=redact_url(url),
@@ -154,7 +157,8 @@ class OidcDiscovery:
                 )
                 raise exceptions.EndpointUnavailable(
                     redact_url(url),
-                    f"names issuer {document.get('issuer')!r}, not {issuer!r}",
+                    f"names issuer {document.get('issuer')!r}, not {issuer!r} "
+                    "(OidcDiscovery(verify_issuer=False) takes it)",
                 )
             return ServerMetadata.from_document(document)
         raise exceptions.EndpointUnavailable(issuer, "publishes no discovery document")

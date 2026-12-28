@@ -14,7 +14,7 @@ from typing import Any
 import grpc as grpcio
 import pytest
 from google.protobuf import descriptor_pb2
-from grpc_reflection.v1alpha import reflection_pb2  # pyright: ignore[reportMissingImports]
+from grpc_reflection.v1alpha import reflection_pb2
 
 from sincpro_framework import (
     ApplicationService,
@@ -222,7 +222,7 @@ def test_the_new_path_answers_and_the_layer_path_is_gone(served: GrpcClient) -> 
     }
     with pytest.raises(grpcio.RpcError) as gone:
         served.call("/billing.Features/CommandIssueInvoice", {"total": 3})
-    assert gone.value.code() is grpcio.StatusCode.UNIMPLEMENTED  # pyright: ignore
+    assert gone.value.code() is grpcio.StatusCode.UNIMPLEMENTED
 
 
 def test_reflection_describes_the_package_its_services_and_methods(

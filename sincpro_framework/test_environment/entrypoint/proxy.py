@@ -279,12 +279,16 @@ class TestProxy[Dependencies, Executions: ApplicationExecutions]:
         self._apply_replacement = apply_replacement
         self.dependencies = dependencies
         self.executions = executions
-        self.context = ContextProxy(self.executions)
-        self.cache = StoredValuesProxy(operations, StoredSection.CACHE)
-        self.sessions = StoredValuesProxy(operations, StoredSection.SESSIONS)
-        self.drafts = StoredValuesProxy(operations, StoredSection.DRAFTS)
-        self.interactions = StoredValuesProxy(operations, StoredSection.INTERACTIONS)
-        self.domain_events = DomainEventsProxy(operations, current)
+        self.context: ContextProxy = ContextProxy(self.executions)
+        self.cache: StoredValuesProxy = StoredValuesProxy(operations, StoredSection.CACHE)
+        self.sessions: StoredValuesProxy = StoredValuesProxy(
+            operations, StoredSection.SESSIONS
+        )
+        self.drafts: StoredValuesProxy = StoredValuesProxy(operations, StoredSection.DRAFTS)
+        self.interactions: StoredValuesProxy = StoredValuesProxy(
+            operations, StoredSection.INTERACTIONS
+        )
+        self.domain_events: DomainEventsProxy = DomainEventsProxy(operations, current)
 
     def apply_monkey_patch(self, monkey_patch: MonkeyPatch[Any]) -> None:
         """What a method does from its next call on, for this test alone; refused when it could

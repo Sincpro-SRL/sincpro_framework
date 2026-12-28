@@ -1,55 +1,82 @@
 """Writing what extends an entity: the rows an extension holds, apart from the entity's own.
 
-    give_rows             a stored record gets the rows of an extension it does not have
+    unsaved_values        what was changed on a record that is to be one of its extensions
+    as_extension          a stored record as one of its extensions, given the rows it lacks
+    hand_over             what the record held and was never stored, on the one that takes its place
     type_as               a core that stores the type of its rows says what a record is now
     complete_consolidated a consolidated record gets the row of an extension it changed and lacks
-    remove_rows           a record removed as the entity takes the rows of its extensions with it
+    update_rows           values set by criteria, in whichever table holds each
+    remove_rows           a removed record takes every row of its own with it
     reclassify_rows       the stored type of every row, worked out from the extension rows
 
 `Writing` opens the unit of work and refuses what must not be written; these write inside it.
 """
 
 import dataclasses
+from collections.abc import Mapping, Sequence
+from itertools import batched
 from typing import Any
 
 import sqlalchemy
-from sqlalchemy import delete, insert, literal, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import Table, delete, insert, or_, select, update
+from sqlalchemy.orm import Session, attributes, make_transient_to_detached
 
 from sincpro_framework.data_layer import exceptions
+from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import HeldRelations
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes import (
+    changed_in_place,
+    copy_values,
+)
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_before_commit import (
+    CHUNK,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services import extension_typing
+from sincpro_framework.data_layer.orm.sqlalchemy.services.cascade import unsaved_relations
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
+    column_attribute,
+)
+from sincpro_framework.ddd.editing.form_record import blank
 from sincpro_framework.ddd.entity import extensions
+from sincpro_framework.ddd.entity.entity import RECORDED
+from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.extensions import identity_of
 
 
 def type_as(session: Session, extension: type, identity: Any) -> None:
-    """A core whose table stores the type of its rows says the record is now `extension`."""
+    """A core whose table stores the type of its rows says the record is now `extension`; one that
+    says it is something that extends it already does."""
     stored = extension_typing.STORED_TYPE.get(
         extension_typing.ROOT_OF.get(extension, extension)
     )
     if stored is None:
         return
+    says_it = [identity_of(extension), *(one.identity for one in extensions.under(extension))]
     session.execute(
         update(stored.table)
-        .where(list(stored.table.primary_key.columns)[0] == identity)
+        .where(
+            list(stored.table.primary_key.columns)[0] == identity,
+            or_(stored.is_(None), stored.not_in(says_it)),
+        )
         .values({stored.name: identity_of(extension)})
     )
 
 
-def retype(connection: Any, root: type, identity: Any) -> None:
-    """A core whose table stores the type of its rows works it out again for one record, from the
-    extension rows it has now: after a consolidated record wrote several of them at once."""
+def retype(connection: Any, root: type, identities: Sequence[Any]) -> None:
+    """A core whose table stores the type of its rows works it out again for these records, from
+    the extension rows they have now: after a consolidated record wrote several at once."""
     stored = extension_typing.STORED_TYPE.get(root)
     if stored is None:
         return
-    connection.execute(
-        update(stored.table)
-        .where(list(stored.table.primary_key.columns)[0] == identity)
-        .values({stored.name: extension_typing.derived(root)})
-    )
+    key = list(stored.table.primary_key.columns)[0]
+    for chunk in batched(identities, CHUNK):
+        connection.execute(
+            update(stored.table)
+            .where(key.in_(chunk))
+            .values({stored.name: extension_typing.derived(root)})
+        )
 
 
 def defaults_of(level: type, names: tuple[str, ...]) -> dict[str, Any]:
@@ -65,38 +92,151 @@ def defaults_of(level: type, names: tuple[str, ...]) -> dict[str, Any]:
     }
 
 
+def _insert_missing(
+    session: Session, extension: type, rows: Mapping[Any, dict[str, Any]]
+) -> list[Any]:
+    """The rows an extension does not have yet, by their key: asked once for all and inserted
+    together. Answers whose they are."""
+    table, key = extension_typing.STORED_IN[extension]
+    assert key is not None  # an extension with a table of its own has a key of its own
+    missing = dict(rows)
+    for chunk in batched(rows, CHUNK):
+        for present in session.scalars(select(key).where(key.in_(chunk))).all():
+            missing.pop(present, None)
+    if missing:
+        session.execute(
+            insert(table), [{key.name: one, **row} for one, row in missing.items()]
+        )
+    return list(missing)
+
+
 def give_rows(session: Session, record: Any, extension: type) -> None:
-    """Gives a stored record the rows of an extension it does not have: one per level between its
-    class and `extension`, the shallowest first, each with the defaults of its fields.
+    """Gives a stored record what it lacks of an extension, one level at a time from the one that
+    extends its class: a row with the defaults of its fields.
 
         give_rows(session, move, MoveDelivery)    # the Move `get` returned, no delivery
             ->  INSERT INTO move_delivery (id, route) VALUES (move.id, NULL)
         give_rows(session, move, MoveTracking)    # MoveTracking extends MoveDelivery
             ->  a move_delivery row, then a move_tracking row; the move itself not touched
+        give_rows(session, move, MoveDelivery)    # one another module gave it since
+            ->  nothing
 
-    An extension that stores its columns in the entity's own table has nothing to insert. A
-    core that stores the type of its rows is told the record is `extension` now.
+    A level whose columns are in the table of what it extends writes its defaults there, on a row
+    where none of them holds a value. A core that stores the type of its rows is told the record is
+    `extension` now.
     """
-    missing = sorted(
-        (
-            level
-            for level in extension.__mro__
-            if level in extension_typing.STORED_IN and not isinstance(record, level)
-        ),
-        key=lambda level: len(level.__mro__),
-    )
-    identity = getattr(record, ModelIntrospection.describe(type(record)).identity)
-    for level in missing:
+    identity = getattr(record, identity_name(type(record)))
+    levels = [
+        level
+        for level in reversed(extension.__mro__)
+        if level in extension_typing.STORED_IN and not isinstance(record, level)
+    ]
+    for level in levels:
         table, key = extension_typing.STORED_IN[level]
-        if key is None:
-            continue
         added = next(
             one.fields for one in extensions.under(level.__mro__[1]) if one.entity is level
         )
-        session.execute(
-            insert(table).values({key.name: identity, **defaults_of(level, added)})
-        )
+        defaults = defaults_of(level, added)
+        if key is not None:
+            _insert_missing(session, level, {identity: defaults})
+        elif any(value is not None for value in defaults.values()):
+            its_row = list(table.primary_key.columns)[0] == identity
+            empty = [table.c[name].is_(None) for name in added]
+            session.execute(update(table).where(its_row, *empty).values(defaults))
     type_as(session, extension, identity)
+
+
+def _unrecognised(session: Session, extension: type, identity: Any) -> Any:
+    """A record as an extension its row is not recognised as yet: the columns are in the table of
+    the core, none holds a value, and no column stores the type. What the row holds is put in an
+    object of the extension; saved with a value in one of those columns, the row is recognised.
+    """
+    core = extension_typing.ROOT_OF[extension]
+    key = column_attribute(core, identity_name(core))
+    stored = session.scalars(select(core).where(key == identity)).one()
+    session.expunge(stored)
+    record = blank(extension)
+    names = {one.name for one in dataclasses.fields(extension)}
+    for one in sqlalchemy.inspect(type(stored)).column_attrs:
+        if one.key in names:
+            setattr(record, one.key, getattr(stored, one.key))
+    make_transient_to_detached(record)
+    copy_values(attributes.instance_state(record))
+    session.add(record)
+    return record
+
+
+def unsaved_values(session: Session, record: Any, extension: type) -> dict[str, Any]:
+    """What was changed on a record and never saved, by field — and the record let go of, for a
+    session holds one object per row and another is to take its place.
+
+        order.state = "sent"; unsaved_values(session, order, OrderDelivery)
+            ->  {"state": "sent"}
+        delivery.route = "north"; unsaved_values(session, delivery, OrderFiscal)
+            ->  raises ProgrammingError: OrderFiscal has no such field, the change would be lost;
+                a relation of its own changed and never saved, the same
+    """
+    session.add(record)
+    changed_in_place(session, [record])
+    changed = {
+        one.key: one.value
+        for one in sqlalchemy.inspect(record).attrs
+        if one.history.has_changes()
+    }
+    fields = {one.name for one in dataclasses.fields(extension)}
+    apart = sorted({*changed, *unsaved_relations(record)} - fields)
+    if apart:
+        raise exceptions.ProgrammingError(
+            f"{type(record).__name__} {getattr(record, identity_name(type(record)))} was changed "
+            f"and never saved ({', '.join(apart)}), and {extension.__name__} has no such field: "
+            "save it first"
+        )
+    session.expunge(record)
+    return changed
+
+
+def as_extension(session: Session, record: Any, extension: type) -> Any:
+    """A stored record as one of its extensions, given the rows of it that it lacks.
+
+        as_extension(session, move, MoveDelivery)       # no delivery yet
+            ->  MoveDelivery(number="F-1", route=None), a move_delivery row inserted
+        as_extension(session, delivery, MoveFiscal)     # read as the class of another module
+            ->  MoveFiscal(number="F-1", cufd=None); its move_delivery row as it was
+        as_extension(session, move, MoveDelivery)       # saved elsewhere since it was read
+            ->  raises StaleAggregate, no row inserted
+
+    1. Its row is there, at the version the record was read at.
+    2. The rows it lacks given (`give_rows`).
+    Final: its row read as the extension, recognised as one or not yet (`_unrecognised`).
+    """
+    identity = getattr(record, identity_name(type(record)))
+    core = sqlalchemy.inspect(extension_typing.ROOT_OF[extension])
+    its_key = core.primary_key[0]
+    checked = its_key if core.version_id_col is None else core.version_id_col
+    stored = session.scalar(select(checked).where(its_key == identity))
+    if stored is None or (checked is not its_key and stored != record.version):
+        raise exceptions.StaleAggregate(
+            f"{type(record).__name__} {identity} changed since it was read (version "
+            f"{getattr(record, 'version', None)}, stored {stored}); read it again before "
+            "extending it"
+        )
+    give_rows(session, record, extension)
+    key = column_attribute(extension, identity_name(extension))
+    found = session.scalars(select(extension).where(key == identity)).first()
+    if found is None:
+        return _unrecognised(session, extension, identity)
+    extension_typing.refuse_another_class(extension, [found])
+    return found
+
+
+def hand_over(record: Any, found: Any, unsaved: Mapping[str, Any]) -> None:
+    """What a record held and was never stored, on the object that takes its place: the relations
+    it had read or changed, the events it recorded and the values nobody saved."""
+    HeldRelations(record).handed_to(found)
+    if RECORDED in vars(record):
+        vars(found)[RECORDED] = list(vars(record)[RECORDED])
+    for name, value in unsaved.items():
+        setattr(found, name, value)
 
 
 def complete_consolidated(session: Session, records: list[Any]) -> None:
@@ -108,59 +248,90 @@ def complete_consolidated(session: Session, records: list[Any]) -> None:
             ->  INSERT INTO move_fiscal (id, cufd) VALUES (record.id, 'A1'); type redone
         record.route changed and its move_delivery row exists   ->  nothing inserted
 
-    1. Each record that is a stored consolidated class — anything else is skipped.
-    2. Per extension it spans: skipped when none of the fields that table holds changed, or
-       when the table already has the record's row.
-    3. Otherwise a row under the record's identity, with the record's values of those fields.
-    Final: the root's stored type of the record worked out again, when it stores one.
+    1. The records of each stored consolidated class together — anything else is skipped.
+    2. Per extension it spans: the ones where a field that table holds changed, and which of
+       them the table has a row of, asked once for all.
+    3. The others get a row under their identity, with their values of those fields.
+    Final: the root's stored type of those records worked out again, when it stores one.
     """
+    by_class: dict[type, list[Any]] = {}
     for record in records:
-        parts = extension_typing.CONSOLIDATED.get(type(record))
-        state = sqlalchemy.inspect(record, raiseerr=False)
-        if not parts or state is None or not state.has_identity:
-            continue
-        identity = getattr(record, ModelIntrospection.describe(type(record)).identity)
-        for table, key, names, level in parts:
-            if not any(state.attrs[name].history.has_changes() for name in names):
-                continue
-            if session.execute(
-                select(literal(1)).where(key == identity).select_from(table)
-            ).first():
-                continue
-            values = {name: getattr(record, name) for name in names}
-            session.execute(insert(table).values({key.name: identity, **values}))
-            retype(session, extension_typing.ROOT_OF.get(level, level), identity)
+        consolidated = type(record) in extension_typing.CONSOLIDATED
+        if consolidated and sqlalchemy.inspect(record).has_identity:
+            by_class.setdefault(type(record), []).append(record)
+    for entity, its_records in by_class.items():
+        identity = ModelIntrospection.describe(entity).identity
+        for _, _, names, extension in extension_typing.CONSOLIDATED[entity]:
+            changed = {
+                getattr(record, identity): {name: getattr(record, name) for name in names}
+                for record in its_records
+                if any(
+                    sqlalchemy.inspect(record).attrs[name].history.has_changes()
+                    for name in names
+                )
+            }
+            given = _insert_missing(session, extension, changed)
+            retype(session, extension_typing.ROOT_OF[entity], given)
 
 
-def remove_rows(session: Session, records: list[Any]) -> None:
-    """A record removed as the entity, while rows of an extension still hold its key, takes them
-    with it: the extension's rows are the entity's, and nothing else points at them. The deepest
-    go first, because each points up the chain.
+def update_rows(
+    session: Session, entity: type, identities: Sequence[Any], values: Mapping[str, Any]
+) -> None:
+    """These values on the records of a class read from several tables: one `UPDATE` per table
+    that holds any of them.
 
-        remove_rows(session, [move])    # read as Move; rows in move_delivery, move_tracking
-            ->  DELETE FROM move_tracking WHERE id = :id; DELETE FROM move_delivery WHERE …
-        remove_rows(session, [tracking_move])   ->  nothing: it is the deepest class
+        update_rows(session, MoveDelivery, ["m1", "m2"], {"route": "north", "version": …})
+            ->  UPDATE move SET version = … WHERE id IN ('m1', 'm2')
+                UPDATE move_delivery SET route = 'north' WHERE id IN ('m1', 'm2')
 
-    An extension that stores its columns in the entity's table goes with the entity's row; an
-    unmapped record is skipped.
+    A consolidated record with no row of the extension a value is of gets it first, with the
+    defaults of its other fields.
     """
-    for record in records:
-        if sqlalchemy.inspect(type(record), raiseerr=False) is None:
-            continue
-        identity = getattr(record, ModelIntrospection.describe(type(record)).identity)
-        below = sorted(
-            (
-                one
-                for registered in extensions.EXTENSIONS.values()
-                for one in registered
-                if not isinstance(record, one.entity) and issubclass(one.entity, type(record))
-            ),
-            key=lambda one: -one.depth,
-        )
-        for one in below:
-            table, key = extension_typing.STORED_IN[one.entity]
-            if key is not None:
-                session.execute(delete(table).where(key == identity))
+    mapper = sqlalchemy.inspect(entity)
+    by_table: dict[Table, dict[str, Any]] = {}
+    for name, value in values.items():
+        column = mapper.get_property(name).columns[0]
+        by_table.setdefault(column.table, {})[column.name] = value
+    for table, _, names, extension in extension_typing.CONSOLIDATED.get(entity, ()):
+        if table in by_table:
+            defaults = defaults_of(extension, names)
+            given = _insert_missing(session, extension, dict.fromkeys(identities, defaults))
+            retype(session, extension_typing.ROOT_OF[entity], given)
+    for table, its_values in by_table.items():
+        key = list(table.primary_key.columns)[0]
+        for chunk in batched(identities, CHUNK):
+            session.execute(update(table).where(key.in_(chunk)).values(its_values))
+
+
+def tables_beside(entity: type) -> list[Table]:
+    """The tables where the extensions a record is not read as hold their rows of it — what
+    extends its class, and its siblings —, the deepest first, because each points up the chain.
+
+        tables_beside(Move)           ->  [move_tracking, move_delivery, move_fiscal]
+        tables_beside(MoveDelivery)   ->  [move_tracking, move_fiscal]
+        tables_beside(MoveAll)        ->  [move_tracking], when it consolidates the other two
+
+    An extension that stores its columns in the entity's own table has no row apart.
+    """
+    read_from = {*entity.__mro__, *extension_typing.MADE_OF.get(entity, ())}
+    beside = [
+        extension_typing.STORED_IN[one]
+        for one in extension_typing.classes_of_row(entity)
+        if one in extension_typing.STORED_IN and one not in read_from
+    ]
+    return list(dict.fromkeys(table for table, key in beside if key is not None))
+
+
+def remove_rows(session: Session, tables: Sequence[Table], identities: Sequence[Any]) -> None:
+    """The rows these tables hold of the records being removed, table by table as given.
+
+    remove_rows(session, tables_beside(Move), ["m1", "m2"])
+        ->  DELETE FROM move_delivery WHERE id IN (…); DELETE FROM move_fiscal WHERE …
+    """
+    for table in tables:
+        key = list(table.primary_key.columns)[0]
+        for chunk in batched(identities, CHUNK):
+            session.execute(delete(table).where(key.in_(chunk)))
 
 
 def reclassify_rows(session: Session, entity: type) -> int:

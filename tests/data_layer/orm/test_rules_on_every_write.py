@@ -7,7 +7,7 @@ reach; a write to the rows an aggregate owns refuses the owner's rules over them
 `ContextKey.SKIP_CHECKS` with a reason, lets any of them through, logged. Memory and SQL agree.
 """
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
@@ -123,7 +123,7 @@ framework = UseFramework("rules-on-every-write", log_after_execution=False)
 
 
 @contextmanager
-def skipping(reason: str = "legacy import 2026-11") -> Iterator[str]:
+def skipping(reason: str = "legacy import 2026-11") -> Generator[str, None, None]:
     """A call that skips the rules. The skip is said once per execution, or per thread for the
     same reason outside one — so each call here gets a reason of its own."""
     said = f"{reason} #{uuid4().hex[:8]}"

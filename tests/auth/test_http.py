@@ -1,5 +1,5 @@
 """The standard library's HTTP client auth speaks through: any status comes back as an answer, a
-redirect is never followed, plain http only reaches the loopback, and a server that does not
+redirect is never followed, plain http to another host is warned about, and a server that does not
 answer — or answers too much — is `EndpointUnavailable`, never a refusal of the caller."""
 
 import json
@@ -105,11 +105,25 @@ def test_too_much_too_late_or_nobody_there_is_unavailable(server: str) -> None:
         UrllibHttp().send(HttpRequest(url="http://127.0.0.1:9/nobody"))
 
 
-def test_plain_http_reaches_only_the_loopback() -> None:
+def test_plain_http_to_another_host_is_warned_about_once_and_refused_only_when_asked(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """`.invalid` is never resolved (RFC 2606): reaching it is what is tried, not what works."""
+    request = HttpRequest(url="http://auth.invalid/token")
+    client = UrllibHttp()
+    for _ in range(3):
+        with pytest.raises(EndpointUnavailable):
+            client.send(request)
+    assert capfd.readouterr().out.count("over plain http") == 1
+    with pytest.raises(exceptions.ProgrammingError, match="allow_insecure=False refuses it"):
+        UrllibHttp(allow_insecure=False).send(request)
     with pytest.raises(exceptions.ProgrammingError, match="not https"):
-        UrllibHttp().send(HttpRequest(url="http://auth.acme.bo/token"))
-    with pytest.raises(exceptions.ProgrammingError):
-        UrllibHttp().send(HttpRequest(url="ftp://auth.acme.bo/token"))
+        client.send(HttpRequest(url="ftp://auth.invalid/token"))
+
+
+def test_this_machine_is_reached_over_plain_http_whatever_the_option(server: str) -> None:
+    answer = UrllibHttp(allow_insecure=False).send(HttpRequest(url=f"{server}/ok"))
+    assert answer.ok
 
 
 def test_a_request_never_says_its_secrets() -> None:

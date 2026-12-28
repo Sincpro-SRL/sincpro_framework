@@ -69,7 +69,7 @@ def chain_world(engine_url: str, strict: bool = False, stored: bool = False):
 
 
 def install_chain(world):
-    Move, MoveDelivery, MoveTracking, (reg, delivery_t, tracking_t), database = world
+    _, MoveDelivery, MoveTracking, (reg, delivery_t, tracking_t), database = world
     map_aggregates(reg, {MoveDelivery: delivery_t})
     map_aggregates(reg, {MoveTracking: tracking_t})
     return Repository(database)
@@ -83,7 +83,7 @@ def rows(database, *statements):
 
 def test_reading_the_core_answers_each_row_as_the_most_derived_extension_it_has(engine_url):
     world = chain_world(engine_url)
-    Move, MoveDelivery, MoveTracking, _, database = world
+    Move, MoveDelivery, MoveTracking, _, _ = world
     store = install_chain(world)
     for one in (
         Move(id="A", number="F-A"),
@@ -144,7 +144,7 @@ def test_reading_an_extension_answers_the_levels_below_it(engine_url):
 
 def test_one_save_of_the_deepest_class_writes_every_level_in_one_transaction(engine_url):
     world = chain_world(engine_url)
-    Move, _, MoveTracking, _, database = world
+    _, _, MoveTracking, _, database = world
     store = install_chain(world)
 
     store.save(
@@ -231,7 +231,7 @@ def test_an_extension_in_the_core_table_is_read_as_the_extension_when_a_column_i
 
 
 def test_a_column_the_extension_owns_is_filtered_like_any_other(engine_url):
-    Move, MoveZone, database = same_table_world(engine_url)
+    _, MoveZone, database = same_table_world(engine_url)
     store = Repository(database)
     store.save(MoveZone(id="B", number="F-B", zone="Z1"))
     store.save(MoveZone(id="C", number="F-C", zone="Z2"))
@@ -354,7 +354,7 @@ def test_reading_an_extension_of_a_core_that_stores_the_type_answers_its_levels_
 
 def test_a_stored_record_given_an_extension_is_typed_as_it(engine_url):
     world = chain_world(engine_url, stored=True)
-    Move, MoveDelivery, _, _, database = world
+    Move, MoveDelivery, _, _, _ = world
     store = install_chain(world)
     store.save(Move(id="A", number="F-A"))
     plain = store.get(Move, "A")
@@ -366,7 +366,7 @@ def test_a_stored_record_given_an_extension_is_typed_as_it(engine_url):
 
 def test_rows_an_extension_wrote_outside_the_framework_are_typed_by_reclassifying(engine_url):
     world = chain_world(engine_url, stored=True)
-    Move, MoveDelivery, _, _, database = world
+    Move, _, _, _, database = world
     store = install_chain(world)
     store.save(Move(id="A", number="F-A"))
     store.save(Move(id="B", number="F-B"))

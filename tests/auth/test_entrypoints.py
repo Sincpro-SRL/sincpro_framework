@@ -216,7 +216,7 @@ def test_grpc_answers_the_codes_its_clients_branch_on(grpc_channel: grpc.Channel
     ):
         with pytest.raises(grpc.RpcError) as refused:
             _grpc_call(grpc_channel, token)
-        assert refused.value.code() == code  # pyright: ignore[reportAttributeAccessIssue]
+        assert refused.value.code() == code
     with pytest.raises(grpc.RpcError) as nobody:
         _grpc_call(grpc_channel, None)
     refusal: Any = nobody.value

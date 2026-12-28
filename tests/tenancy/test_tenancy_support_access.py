@@ -123,7 +123,7 @@ def tenancy(clock, told) -> Tenancy:
 
 def where(bus: UseFramework) -> str | None:
     with bus.context(IN_ACME, kind=CALLER):
-        answer = bus(QueryWhere(), ResponseWhere)
+        answer: Any = bus(QueryWhere(), ResponseWhere)
     return None if answer is None else answer.active
 
 

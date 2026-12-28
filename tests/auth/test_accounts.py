@@ -22,7 +22,6 @@ from sincpro_framework.auth.accounts import (
     ScryptCost,
 )
 from sincpro_framework.auth.accounts.adapters import password_hasher
-from sincpro_framework.auth.accounts.services.login_attempts import TURN_TTL
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.infrastructure.digests import digest
 from sincpro_framework.data_layer.store import (
@@ -152,12 +151,21 @@ def test_an_attempt_slower_than_its_turn_never_releases_the_next_attempts_turn()
     turn = digest("ana")
     with contextlib.ExitStack() as slow:
         slow.enter_context(attempts.attempt("ana"))
-        now[0] += TURN_TTL + timedelta(seconds=1)
+        now[0] += attempts.turn_ttl + timedelta(seconds=1)
         with contextlib.ExitStack() as next_attempt:
             next_attempt.enter_context(attempts.attempt("ana"))
             slow.close()
             assert turns.state(turn) == LeaseState.HELD
         assert turns.state(turn) == LeaseState.FREE
+
+
+def test_how_long_an_attempt_waits_for_its_turn_is_the_projects() -> None:
+    attempts = LoginAttempts(InMemoryKeyValue(), turn_timeout=timedelta(0))
+    with attempts.attempt("ana"), pytest.raises(RateLimited):
+        with attempts.attempt("ana"):
+            pytest.fail("the first one holds the turn")
+    with attempts.attempt("ana"):
+        pass
 
 
 def test_a_success_starts_the_count_over_and_unknown_names_lock_alike() -> None:

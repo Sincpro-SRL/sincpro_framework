@@ -248,6 +248,17 @@ def test_an_issuer_that_cannot_be_trusted_is_a_programming_error() -> None:
         JwtProvider([issuer(), issuer()])
 
 
+@pytest.mark.parametrize("audience", ["another-api", ["a", "b"], None])
+def test_a_service_that_names_no_audience_accepts_a_token_issued_for_any(audience) -> None:
+    anywhere = JwtProvider(
+        TrustedIssuer(KEYCLOAK, audience=None, keys=SharedSecrets({"2026-09": SECRET}))
+    )
+    asked = bearer(mint(claims(aud=audience)))
+    assert anywhere.authenticate(asked) is not None
+    with pytest.raises(exceptions.Unauthenticated, match="another audience"):
+        JwtProvider(issuer()).authenticate(asked)
+
+
 def test_only_the_clients_allowed_are_accepted() -> None:
     provider = JwtProvider(issuer(authorized_parties=frozenset({"billing-web"})))
     assert provider.authenticate(bearer(mint(claims()))) is not None

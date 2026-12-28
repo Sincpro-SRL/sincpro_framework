@@ -13,7 +13,7 @@ global, feature and application service, each run first-registered-first.
 A handler that only watches errors must end with `raise`: what it returns is the bus's answer.
 """
 
-from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence, TypeAlias
+from typing import TYPE_CHECKING, Any, Callable, Sequence, TypeAlias
 
 from sincpro_framework.common.ordering import DEFAULT_SEQUENCE, Placement, name_of, ordered
 
@@ -38,7 +38,7 @@ Example::
 
 def compose_handler(
     handler: ErrorHandler,
-    next_handler: Optional[ErrorHandler],
+    next_handler: ErrorHandler | None,
 ) -> ErrorHandler:
     """Wrap ``handler`` so that on re-raise ``next_handler`` is called automatically.
 
@@ -62,7 +62,7 @@ def compose_handler(
     return _wrapped
 
 
-def build_error_handler_chain(handlers: list[ErrorHandler]) -> Optional[ErrorHandler]:
+def build_error_handler_chain(handlers: list[ErrorHandler]) -> ErrorHandler | None:
     """Build a handler chain where the first handler in `handlers` executes first — or `None`
     for no handlers, which the bus reads as "raise".
 
@@ -76,7 +76,7 @@ def build_error_handler_chain(handlers: list[ErrorHandler]) -> Optional[ErrorHan
     """
     if not handlers:
         return None
-    chain: Optional[ErrorHandler] = None
+    chain: ErrorHandler | None = None
     for h in reversed(handlers):
         chain = compose_handler(h, chain)
     return chain
@@ -100,9 +100,9 @@ class BusErrorHandlersMixin:
         self._feature_error_handlers: list[Placement] = []
         self._app_service_error_handlers: list[Placement] = []
         self._error_handlers_off: list[ErrorHandler] = []
-        self.global_error_handler: Optional[ErrorHandler] = None
-        self.feature_error_handler: Optional[ErrorHandler] = None
-        self.app_service_error_handler: Optional[ErrorHandler] = None
+        self.global_error_handler: ErrorHandler | None = None
+        self.feature_error_handler: ErrorHandler | None = None
+        self.app_service_error_handler: ErrorHandler | None = None
 
     def _add_error_handlers_provided_by_user(self):
         """Each chain handed to the bus it answers for — `None` too, so a generation built after
@@ -137,7 +137,7 @@ class BusErrorHandlersMixin:
             if handler not in registered
         ]
 
-    def _error_chain(self, placements: list[Placement]) -> Optional[ErrorHandler]:
+    def _error_chain(self, placements: list[Placement]) -> ErrorHandler | None:
         """One chain composed from its placements, in the order they ask for (`sequence`,
         `before`, `after`, `replaces`), without the handlers switched off — only those of this
         chain, so switching one off never touches another chain it is not in."""

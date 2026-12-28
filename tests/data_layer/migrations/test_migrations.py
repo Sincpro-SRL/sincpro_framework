@@ -6,7 +6,6 @@ are small files in the context's folder, and `applied` records what ran, in orde
 
 import json
 import time
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -455,7 +454,9 @@ def test_a_checksum_recorded_by_a_newer_framework_is_not_compared(tmp_path):
     migrations.upgrade()
     chain = migrations.chain("common", "main")
 
-    engine.record_checksums(chain, [replace(step, checksum="v9:of-a-later-release")])
+    engine.record_checksums(
+        chain, [step.model_copy(update={"checksum": "v9:of-a-later-release"})]
+    )
 
     assert migrations.check() == []
 
@@ -480,6 +481,88 @@ def test_a_manifest_written_by_another_context_is_refused(tmp_path):
         exceptions.MigrationRefused, match="meta_migration.json.*billing.*common"
     ):
         migrations.status()
+
+
+@pytest.mark.parametrize(
+    ("damage", "named"),
+    [
+        (
+            lambda manifest: manifest["stores"]["main"]["steps"][1].pop("parent"),
+            "main.steps.1",
+        ),
+        (lambda manifest: manifest["stores"]["main"].pop("steps"), "stores.main.steps"),
+        (lambda manifest: manifest.pop("stores"), "stores"),
+    ],
+)
+def test_a_manifest_that_lost_a_field_in_a_merge_is_refused_by_its_place(
+    tmp_path, damage, named
+):
+    migrations, _ = _project(tmp_path)
+    migrations.revision("common", "main", "create partner")
+    migrations.revision("common", "main", "add tax id")
+    manifest_path = tmp_path / "common" / "meta_migration.json"
+    manifest = json.loads(manifest_path.read_text())
+    damage(manifest)
+    manifest_path.write_text(json.dumps(manifest))
+
+    with pytest.raises(exceptions.MigrationRefused) as refused:
+        migrations.status()
+
+    assert str(manifest_path) in str(refused.value)
+    assert named in str(refused.value) and "required" in str(refused.value).lower()
+
+
+def test_a_manifest_with_the_marks_of_a_merge_conflict_is_refused(tmp_path):
+    migrations, _ = _project(tmp_path)
+    migrations.revision("common", "main", "create partner")
+    manifest_path = tmp_path / "common" / "meta_migration.json"
+    manifest_path.write_text("<<<<<<< HEAD\n" + manifest_path.read_text())
+
+    with pytest.raises(exceptions.MigrationRefused, match="meta_migration.json.*line 1"):
+        migrations.status()
+
+
+def test_the_manifest_is_written_with_only_what_each_step_says(tmp_path):
+    migrations, _ = _project(tmp_path)
+    partner = migrations.revision("common", "main", "create partner")
+    invoice = migrations.revision(
+        "billing", "main", "drop legacy", requires=[partner.key], irreversible=True
+    )
+
+    first = (tmp_path / "common" / "meta_migration.json").read_text()
+    second = (tmp_path / "billing" / "meta_migration.json").read_text()
+
+    assert first == f"""{{
+  "format": 1,
+  "context": "common",
+  "stores": {{
+    "main": {{
+      "engine": "memory",
+      "steps": [
+        {{
+          "id": "{partner.id}",
+          "parent": null,
+          "message": "create partner",
+          "file": "{partner.file}",
+          "checksum": "{partner.checksum}"
+        }}
+      ]
+    }}
+  }},
+  "sum": "{json.loads(first)["sum"]}"
+}}
+"""
+    assert json.loads(second)["stores"]["main"]["steps"] == [
+        {
+            "id": invoice.id,
+            "parent": None,
+            "message": "drop legacy",
+            "file": invoice.file,
+            "checksum": invoice.checksum,
+            "requires": [partner.key],
+            "irreversible": True,
+        }
+    ]
 
 
 def test_a_store_whose_steps_were_written_for_another_engine_fails_the_check(tmp_path):

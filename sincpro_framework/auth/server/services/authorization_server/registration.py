@@ -20,8 +20,6 @@ import time
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from pydantic import ConfigDict
-
 from sincpro_framework.auth.common.domain.exceptions import OAuthError, OAuthErrorCode
 from sincpro_framework.auth.common.infrastructure.digests import digest, random_token
 from sincpro_framework.auth.server.domain.authorization_server.clients import (
@@ -36,13 +34,11 @@ from sincpro_framework.auth.server.domain.authorization_server.endpoints import 
 from sincpro_framework.auth.server.services.authorization_server.core import (
     AuthorizationServerCore,
 )
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-class RegisteredClient(DataTransferObject):
+class RegisteredClient(ImmutableDataTransferObject):
     """A client just registered, and its secret — shown once, `None` for a public client."""
-
-    model_config = ConfigDict(frozen=True)
 
     client: OAuthClient
     secret: str | None = None

@@ -50,6 +50,17 @@ def test_a_document_naming_another_issuer_is_refused() -> None:
         OidcDiscovery(http=http).fetch(ISSUER)
 
 
+def test_a_provider_known_to_name_itself_another_way_is_taken_when_the_project_says_so() -> (
+    None
+):
+    """Entra's `common` endpoint, or a provider reached by an address inside the network."""
+    named_by_tenant = {**DOCUMENT, "issuer": "https://login.example/{tenantid}/v2.0"}
+    discovery = OidcDiscovery(http=ScriptedHttp({OIDC: named_by_tenant}), verify_issuer=False)
+    metadata = discovery.fetch(ISSUER)
+    assert metadata.issuer == "https://login.example/{tenantid}/v2.0"
+    assert metadata.endpoint("jwks_uri") == DOCUMENT["jwks_uri"]
+
+
 def test_what_the_server_does_not_publish_is_a_programming_error() -> None:
     metadata = OidcDiscovery(http=ScriptedHttp({OIDC: DOCUMENT})).fetch(ISSUER)
     with pytest.raises(exceptions.ProgrammingError, match="device_authorization_endpoint"):

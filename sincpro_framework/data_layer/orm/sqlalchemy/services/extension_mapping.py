@@ -20,6 +20,9 @@ from sqlalchemy.orm import Mapper, column_property, registry
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.consolidation import Consolidated
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry import (
+    mapping_registry,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services import (
     extension_typing,
     extension_writing,
@@ -33,6 +36,8 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection im
 )
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.extensions import identity_of
+from sincpro_framework.ddd.entity.relations import Relation
+from sincpro_framework.ddd.metamodel import model_of
 
 SHARED_COLUMNS = frozenset({"id", "created_at", "updated_at", "version"})
 """What an entity and each of its extensions all have: written to each table, read from the core's."""
@@ -133,7 +138,7 @@ def refuse_a_contract_out_of_range(entity: type, wanted: str) -> None:
 
 def consolidated_columns(
     mapper_registry: registry, entity: type, consolidation: Consolidated
-) -> tuple[Join, dict[str, Any], set[str], Table]:
+) -> tuple[Join | Table, dict[str, Any], set[str], Table]:
     """The join a consolidated class is mapped against, how each of its fields maps, the columns
     it leaves out, and the core's table (its key identifies the record, its version guards the
     write).
@@ -168,7 +173,7 @@ def consolidated_columns(
         if dataclasses.is_dataclass(entity)
         else set()
     )
-    owners: dict[str, list[Column]] = {}
+    owners: dict[str, list[Column[Any]]] = {}
     for table in tables:
         for column in table.c:
             owners.setdefault(column.name, []).append(column)
@@ -187,7 +192,7 @@ def consolidated_columns(
                 f"{entity.__name__} would read {name} from {holders}: a field of an entity, "
                 "an extension and another extension cannot share a name; rename one"
             )
-    return joined, properties, unread, core_table  # type: ignore[return-value]
+    return joined, properties, unread, core_table
 
 
 def map_consolidated(
@@ -195,7 +200,7 @@ def map_consolidated(
     entity: type,
     consolidation: Consolidated,
     properties: dict[str, Any],
-) -> Mapper:
+) -> Mapper[Any]:
     """Maps one flat class over the outer join of an entity and its extensions, and notes which
     table holds which of its fields, so a save can give a record the row it lacks.
 
@@ -220,6 +225,8 @@ def map_consolidated(
         version_id_col=core_table.c.version,
         confirm_deleted_rows=False,  # an extension the record never had has no row to delete
     )
+    extension_typing.ROOT_OF[entity] = extension_typing.ROOT_OF[consolidation.core]
+    extension_typing.MADE_OF[entity] = (consolidation.core, *consolidation.extensions)
     extension_typing.CONSOLIDATED[entity] = [
         (
             table,
@@ -243,11 +250,27 @@ def map_consolidated(
             """After a consolidated record is inserted: the stored type of its row
             rewritten, now that every extension's row exists."""
             extension_writing.retype(
-                connection, consolidation.core, getattr(record, identity_name)
+                connection, consolidation.core, [getattr(record, identity_name)]
             )
 
         event.listen(mapper, "after_insert", typed_after_insert)
     return mapper
+
+
+def relations_consolidated(entity: type) -> dict[str, Relation]:
+    """The relations of an entity and its extensions that a consolidated class has a field for:
+    it reads and writes them as they do. Nothing for any other class.
+
+        relations_consolidated(OrderWhole)
+            ->  {"customer": Order's, "lines": Order's, "stops": OrderDelivery's}
+    """
+    declared = model_of(entity).annotations
+    return {
+        name: relation
+        for level in extension_typing.MADE_OF.get(entity, ())
+        for name, relation in mapping_registry.relations_of(level).items()
+        if name in declared
+    }
 
 
 def root_options(entity: type, table: Table, strict: Collection[type]) -> dict[str, Any]:
@@ -256,7 +279,8 @@ def root_options(entity: type, table: Table, strict: Collection[type]) -> dict[s
 
         root_options(Move, move_table, strict=())
             ->  {"polymorphic_on": "_extension_type", "polymorphic_identity": "billing.Move",
-                 "properties": {"_extension_type": column_property(ExtensionType(Move))}}
+                 "properties": {"_extension_type":
+                                    column_property(ExtensionType(move_table.c.id, Move))}}
 
     Noted on the way: Move is its own root, strict when `strict` names it, and its rows' type
     stored when its table has an `extension_type` column.
@@ -264,12 +288,13 @@ def root_options(entity: type, table: Table, strict: Collection[type]) -> dict[s
     The type never expires on a flush: a record is the class it was loaded as, and reading the
     type again before the commit would hold every locked row one more round trip.
     """
+    root_key = list(table.primary_key.columns)[0]
     options: dict[str, Any] = {
         "polymorphic_on": extension_typing.TYPE_ATTRIBUTE,
         "polymorphic_identity": identity_of(entity),
         "properties": {
             extension_typing.TYPE_ATTRIBUTE: column_property(
-                extension_typing.ExtensionType(entity), expire_on_flush=False
+                extension_typing.ExtensionType(root_key, entity), expire_on_flush=False
             )
         },
     }
@@ -308,13 +333,16 @@ def extension_options(
     3. A table of its own:
        3.1 refused when it does not reference the parent's key, or repeats a column of the
            parents;
-       3.2 a row has it when its table has the row; unless the root is strict, the class
-           reads the type of a row from its own place in the chain down.
-    4. Its root, its proof and where it is stored registered; its added fields too.
+       3.2 a row has it when its table has the row.
+    4. Unless the root is strict, the class reads the type of a row from its own place in the
+       chain down: a row other modules extend too is one of its own all the same.
+    5. Its root, its proof and where it is stored registered; its added fields too.
     Final: its own table — `None` when it shares the parent's — and the mapper's options.
     """
     above = parent_table(mapper_registry, parent)
     root = extension_typing.ROOT_OF[parent]
+    root_table = parent_table(mapper_registry, root)
+    root_key = list(root_table.primary_key.columns)[0]
     shared = table is above
     options: dict[str, Any] = {
         "inherits": parent,
@@ -342,16 +370,19 @@ def extension_options(
             if not own and stored is not None
             else or_(*[table.c[name].isnot(None) for name in own])
         )
+        if own and table is not root_table:
+            proof = extension_typing.has_the_row_of(root_table, table, proof)
     else:
         refuse_a_table_that_does_not_extend(entity, table, parent, above)
         refuse_a_column_the_parents_have(entity, table, parent)
-        proof = extension_typing.has_the_row_of(parent_table(mapper_registry, root), table)
-        if root not in strict:
-            options["properties"] = {
-                extension_typing.TYPE_ATTRIBUTE: column_property(
-                    extension_typing.ExtensionType(root, within=entity), expire_on_flush=False
-                )
-            }
+        proof = extension_typing.has_the_row_of(root_table, table)
+    if root not in strict:
+        options["properties"] = {
+            extension_typing.TYPE_ATTRIBUTE: column_property(
+                extension_typing.ExtensionType(root_key, root, within=entity),
+                expire_on_flush=False,
+            )
+        }
     extension_typing.ROOT_OF[entity] = root
     extension_typing.register(
         entity, proof, table, None if shared else list(table.primary_key.columns)[0]
@@ -361,29 +392,28 @@ def extension_options(
     return (None if shared else table), options
 
 
-def finished(mapper: Mapper, entity: type, parent: type | None) -> None:
+def finished(mapper: Mapper[Any], entity: type, parent: type | None) -> None:
     """What is left to say once the mapper exists: a core that stores the type writes it on
-    insert, and an extension reads the discriminator of its root.
+    insert, and an extension tells its rows by the type it reads itself, from its place in the
+    chain down.
 
         finished(move_mapper, Move, None)               # move has extension_type
             ->  None; each insert writes "billing.Move" — or the subclass's — in the column
         finished(delivery_mapper, MoveDelivery, Move)
             ->  None; delivery_mapper.polymorphic_on is its `_extension_type` expression
 
-    An extension of a strict root, or one whose mapper already has a discriminator, is left
-    as it is.
+    An extension of a strict root is left as it is.
+
+    Context: left to SQLAlchemy, a subclass with a table of its own gets no discriminator — ours
+    is an expression, not a column of its selectable —, so a read that starts at it would never
+    go further down its chain; and one in its parent's table gets the parent's, which says one
+    class per row, so an order two modules extend would be read by the first one only.
     """
     if parent is None:
         if entity in extension_typing.STORED_TYPE:
             event.listen(mapper, "before_insert", stored_type_of_the_row, propagate=True)
         return
-    if (
-        mapper.polymorphic_on is None
-        and extension_typing.ROOT_OF[entity] not in extension_typing.STRICT
-    ):
-        # SQLAlchemy hands a subclass the parent's discriminator only when it is a column of
-        # the subclass's own selectable; ours is an expression, so a read that starts at an
-        # extension would never go further down its chain.
+    if extension_typing.ROOT_OF[entity] not in extension_typing.STRICT:
         mapper.polymorphic_on = mapper.get_property(extension_typing.TYPE_ATTRIBUTE).columns[
             0
         ]

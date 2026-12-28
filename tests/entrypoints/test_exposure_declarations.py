@@ -114,7 +114,7 @@ def test_a_binding_is_frozen_and_refuses_a_field_it_does_not_have():
     binding = RestBinding(path="/invoices")
 
     with pytest.raises(ValidationError):
-        binding.path = "/other"  # type: ignore[misc]
+        setattr(binding, "path", "/other")
     with pytest.raises(ValidationError):
         RestBinding(stauts=201)  # type: ignore[call-arg]
 

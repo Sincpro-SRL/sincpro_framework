@@ -87,7 +87,7 @@ class Crons[TDeps]:
         """
         self.name = name
         self.logger: LoggerProxy = create_logger(name)
-        self.observability = Observability(name)
+        self.observability: Observability = Observability(name)
         self._dependencies: dict[str, Any] = {}
         self._deps_locator = DependencyLocator(self._dependencies)
         self._definitions: dict[str, CronDefinition] = {}

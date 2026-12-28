@@ -52,7 +52,8 @@ a row inserted while the user scrolls shifts every later page and one invoice ap
   `Offset` exists for "go to page 7"; it is a different strategy, not a different object.
 - **Counting has a price, so the caller chooses it.** `CountMode.CAPPED` (default) counts up to a
   ceiling and answers `Count(exact=False)` past it (a client shows `10000+`); `EXACT` counts to the
-  end; `NONE` skips it.
+  end; `NONE` skips it. When nothing follows the page read — the first page, or one by `Offset` —
+  its rows say the total: it is exact in every mode but `NONE`, with no second query.
 - **The caller's selection is never the security boundary.** Tenant filters and record rules are
   added by the repository on every read ([access](access.md)); a client cannot remove them by
   sending a different `Criteria`.
@@ -164,13 +165,52 @@ assert [one.customer for one in following] == ["C13", "C14", "C16", "C17", "C19"
 | `order` | `tuple[Sort, ...]` | the entity's `DEFAULT_ORDER` | `{"field": "due", "descending": false}`; the identity is always appended as tie-breaker |
 | `pagination` | `Pagination(limit, strategy)` | `Cursor()` | `strategy`: `Cursor(token=…)` (keyset) or `Offset(rows=…)` |
 | `specification` | field → how to bring it | the entity's `DEFAULT_READING` | Which fields and relations each record carries |
-| `grouping` | `Grouping(group_by, measures, where_measures)` | none | Levels like `"due:month"`, measures like `["sum", "total"]`; one statement per level |
+| `grouping` | `Grouping(group_by, measures, where_measures, order, pagination)` | none | Levels like `{"field": "due", "grain": "month"}`, measures like `["sum", "total"]`; one statement per level |
 | `count` | `CountMode` | `CAPPED` | `NONE`, `CAPPED`, `EXACT` |
 | `archived` | `Archived` | `EXCLUDED` | `EXCLUDED`, `ONLY`, `INCLUDED` |
 
 Operators (`Operator`): `=`, `!=`, `in`, `not in`, `like`, `starts with`, `>`, `>=`, `<`, `<=`,
 `between`, `is null`, `contains`, `not contains`. Which ones a field accepts depends on its type and
-is published per field by the metamodel.
+is published per field by the metamodel. Some have a rule of their own, the same in memory and on
+every engine:
+
+- `like` and `starts with` ignore case and accents — `impresion` finds `Impresión` — and read `%` and
+  `_` as text.
+- `contains` asks for one member of a list, as it was written: `"raw"` is not `"Raw"`. On PostgreSQL a
+  `jsonb` column, which is what `TypedJson(list[str])` declares, is asked with `@>`, and a GIN index
+  serves it: over 200,000 rows, 0.3 ms with one and 15 ms without.
+- `in []` is nobody, and `not in []` leaves nobody out, the records with no value neither.
+
+```python
+from sqlalchemy import Column, Index, MetaData, Table, Text
+
+from sincpro_framework.data_layer.orm import TypedJson
+
+groups = Table(
+    "group",
+    MetaData(),
+    Column("id", Text, primary_key=True),
+    Column("member_ids", TypedJson(list[str]), nullable=False),
+    Index("group_member_ids", "member_ids", postgresql_using="gin"),
+)
+```
+
+**A value is read as what its field holds**, whoever wrote it: a URL sends every value as text, a
+form sends an empty box as `null`. Memory and every engine read it alike, before asking:
+
+| Written | Asked |
+|---|---|
+| `boxes > "7"` | `boxes > 7` |
+| `code = 7`, a text field | `code = "7"` |
+| `sent_at > "2026-03-07T12:00:00"` | noon in UTC, when no zone is written |
+| `note = null`, `note != null` | the records without a note, the ones with one |
+| `floor not in [null, 1]` | the floors that are not 1; `null` is no member of a list |
+| `boxes = 59171234567`, larger than the column holds | none — and every one is below it |
+| `boxes > "seven"`, `due = [7]` | dropped, `bad_value`: no field of that type could hold it |
+
+A dropped condition is answered without, and the page says so, because a criteria lives in links
+that outlive the schema. A filter over the groups (`where_measures`) reads its values as what each
+measure answers, and refuses the ones it cannot (`InvalidCriteria`): groups have nowhere to say it.
 
 A page (`EntityCollection`) carries `count` (`Count(value, exact)`), `cursor` (the token for the
 next page, `None` at the end) and `dropped` (parts of the criteria a reader could not apply).

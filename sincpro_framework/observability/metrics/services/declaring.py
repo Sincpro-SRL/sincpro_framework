@@ -14,7 +14,7 @@ case's, all refused at import.
 """
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from typing import Any
 
@@ -60,13 +60,13 @@ def label_paths(by: Labels) -> tuple[FieldPath, ...]:
     return tuple(bounded_label(FieldPath.required(one, "a label")) for one in references)
 
 
-def declaring(declaration: MetricDeclaration):  # type: ignore[no-untyped-def]
+def declaring[T: type](declaration: MetricDeclaration) -> Callable[[T], T]:
     """The class decorator `counts`/`sums`/`measures` answer: it refuses, at import, a
     declaration whose labels or value start anywhere but the decorated use case's own Command,
     Response or declared context type, and registers `declaration` on it, answering the class
     unchanged."""
 
-    def declared[T: type](cls: T) -> T:
+    def declared(cls: T) -> T:
         FieldPath.refuse_foreign(
             cls,
             (
@@ -116,7 +116,7 @@ class BoundInstrument:
         active_recorder.emit(self.instrument, value, self._read(sources))
 
     @contextmanager
-    def time(self, *sources: Any) -> Iterator[None]:
+    def time(self, *sources: Any) -> Generator[None, None, None]:
         """The block's duration, in seconds, with its outcome — a failure as its kind.
 
             with self.pricing.time():
@@ -165,13 +165,13 @@ class DeclaredInstrument:
         The labels are checked here, as written (`label_paths`): a value instead of a field
         reference is refused, an unbounded one warned about."""
         self.kind = kind
-        self.labels = label_paths(by)
+        self.labels: tuple[FieldPath, ...] = label_paths(by)
         self.unit = unit
         self.description = description
         self.buckets = buckets
         self.timed = timed
         self.owner: type | None = None
-        self.attribute = ""
+        self.attribute: str = ""
         self._bound: dict[str, BoundInstrument] = {}
 
     def __set_name__(self, owner: type, name: str) -> None:

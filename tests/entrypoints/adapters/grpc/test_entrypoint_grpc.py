@@ -69,7 +69,7 @@ class LeakSecret(DataTransferObject):
 
 def rpc_details(error: grpc.RpcError) -> str:
     """The status details a failed call carried, never None in these cases."""
-    details = error.details()  # pyright: ignore[reportAttributeAccessIssue]
+    details = error.details()
     assert isinstance(details, str)
     return details
 

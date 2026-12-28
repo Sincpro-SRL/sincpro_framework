@@ -124,7 +124,9 @@ Silent ones first — the runtime gives no error for these.
   the identity and, when the entity names one, its display field.
 - **`matching` does not search.** It builds the criteria; `search(Model, matching(Model, text))`
   runs it. A blank literal drops the conditions holding `TEXT` and lists the first 8 in the
-  list order; an entity with nothing to search answers an empty page. A literal is read as itself: `%` and `_` are not wildcards.
+  list order; an entity with nothing to search answers an empty page. A word is looked up only in
+  the fields that could hold it, so `"ana"` over a template of `number = TEXT` finds nobody. A
+  literal is read as itself: `%` and `_` are not wildcards.
 - **An entity's `DEFAULT_*` are checked when the class is described.** A field that does not
   exist, a template without `TEXT`, a reading that is not a `Specification` or a prefix on a
   number is refused naming it. Form hints in `presentation` name fields through the entity
@@ -184,8 +186,9 @@ class ListInvoices(Feature):
 - **Only NOT NULL fields are orderable** (nor lists or translated text): a keyset over a nullable
   column silently drops rows, so it is refused. Give each ordering a composite index in that
   order with `id` last, or the cursor buys nothing.
-- **A count is capped by default** (10 000, `count.exact is False` past it) and free when the
-  first page came back short. `count: "exact"` pays the full price; `"none"` skips it.
+- **A count is capped by default** (10 000, `count.exact is False` past it) and free when nothing
+  follows the page read (the first one, or one by `offset`). `count: "exact"` pays the full price;
+  `"none"` skips it.
 - **`dropped` applies to `selection` and `specification`, never a 400.** `order`, `grouping` and
   measures that cannot be answered raise `InvalidCriteria` instead.
 - **A specification is a mask** and can only take away, at any depth — safe as a permission.

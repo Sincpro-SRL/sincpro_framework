@@ -73,7 +73,10 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.cache_invalidation imp
 )
 
 if TYPE_CHECKING:
-    from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations import AlembicEngine
+    from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations import (
+        AlembicEngine,
+        version_table,
+    )
 
 __all__ = [
     "AlembicEngine",
@@ -105,6 +108,7 @@ __all__ = [
     "register_local_time_translator",
     "register_part_translator",
     "template_table",
+    "version_table",
 ]
 
 

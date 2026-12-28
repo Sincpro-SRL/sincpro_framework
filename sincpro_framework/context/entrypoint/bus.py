@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from sincpro_framework.context.domain.level import EntrypointKind
 from sincpro_framework.context.domain.node import ContextNode
 from sincpro_framework.context.infrastructure.closed_scopes import CLOSED_SCOPES
+from sincpro_framework.sincpro_logger import writes_debug
 
 if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework
@@ -84,7 +85,8 @@ class FrameworkContext:
         else:
             self._block = framework._scope(framework._coerced(self.context), self.kind)
             self._node = self._block.__enter__()
-        framework.logger.debug(f"with context: {sorted(map(str, self.context))}")
+        if writes_debug(framework.logger):
+            framework.logger.debug(f"with context: {sorted(map(str, self.context))}")
         return framework
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> Literal[False]:

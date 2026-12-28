@@ -127,8 +127,8 @@ class When:
     """The fields a hint covers while a condition holds — a condition of the language, written
     as Python over the entity or built.
 
-    When(i.state != InvoiceState.DRAFT, i.partner_id, i.amount)
-    When(i.state != InvoiceState.DRAFT, i.partner_id, i.amount)
+        When(i.state != InvoiceState.DRAFT, i.partner_id, i.amount)
+        When(Condition.on(i.state, Operator.NE, InvoiceState.DRAFT), i.partner_id, i.amount)
     """
 
     condition: Expression
@@ -153,9 +153,10 @@ class Presentation[T]:
     while a condition holds over the record (`When(...)`); `totals`, the function a list folds
     each field with at its foot — one of the field's own `aggregates` (`sum`, `avg`, …);
     `widgets`, the widget a field is shown with instead of the one its type gives (`Widget`, or
-    any name a screen registers). Left
-    alone, the fields the framework writes or computes (`id`, `version`, a `computed` one, one
-    a `Compute` computes) are read-only, a field with no default that cannot be `None` is
+    any name a screen registers).
+
+    Left alone, the fields the framework writes or computes (`id`, `version`, a `computed` one,
+    one a `Compute` computes) are read-only, a field with no default that cannot be `None` is
     required, and nothing is added up: an amount is summed, a unit price is not, and only the
     entity knows which is which.
     """

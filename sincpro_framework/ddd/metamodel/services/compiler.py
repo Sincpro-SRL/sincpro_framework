@@ -17,16 +17,20 @@ from sincpro_framework.common.naming import type_name
 from sincpro_framework.ddd.criteria import Formulas
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.computed import computed_fields_of
-from sincpro_framework.ddd.entity.entity_meta import (
-    annotations_of,
+from sincpro_framework.ddd.entity.declarations import (
     checks_of,
     computations_of,
     defaults_of,
-    field_translations,
     framework_fields,
     presentation_of,
+)
+from sincpro_framework.ddd.entity.entity import Entity
+from sincpro_framework.ddd.entity.entity_meta import (
+    annotations_of,
+    field_translations,
     related_class,
 )
+from sincpro_framework.ddd.entity.relation_attribute import relation_attribute
 from sincpro_framework.ddd.metamodel.domain.declaration import Declaration
 from sincpro_framework.ddd.metamodel.domain.model import Model
 from sincpro_framework.ddd.multi_language import MultiLanguage
@@ -81,12 +85,35 @@ def declaration_of(declared: type) -> Declaration:
     )
 
 
+def _rules_inside(kind: type, above: tuple[type, ...] = ()) -> bool:
+    """Whether a record of `kind`, or one it holds in its lists at any depth, computes or checks
+    something. `above` are the classes on the way to it, each looked into once: a tree of one
+    class ends here.
+
+        _rules_inside(SaleLine)    ->  True      it computes its amount
+        _rules_inside(Line)        ->  True      it declares nothing, and each of its taxes does
+        _rules_inside(Item)        ->  False
+    """
+    if computations_of(kind) or checks_of(kind):
+        return True
+    path = (*above, kind)
+    return any(
+        many
+        and held is not None
+        and held not in path
+        and dataclasses.is_dataclass(held)
+        and _rules_inside(held, path)
+        for held, many in map(related_class, annotations_of(kind).values())
+    )
+
+
 def _owned(declaration: Declaration) -> tuple[str, ...]:
     """The fields holding records a pass over the entity runs first: those its computations read
-    or its checks watch, and the lists of records that compute or check something themselves.
-    Never another class that declares nothing.
+    or its checks watch, and the lists of records that compute or check something, themselves or
+    in the lists they hold. Never another class that declares nothing.
 
         Sale(lines: list[SaleLine])     ->  ("lines",)   SaleLine computes its amount
+        Order(lines: list[Line])        ->  ("lines",)   each tax of a line computes its own
         Box(items: list[Item])          ->  ()           neither computes nor checks
 
     Context: a single record field counts only when a computation reads it or a check watches it;
@@ -100,22 +127,60 @@ def _owned(declaration: Declaration) -> tuple[str, ...]:
         kind, many = related_class(annotation)
         if kind is None or not dataclasses.is_dataclass(kind):
             continue
-        if name in read or (many and (computations_of(kind) or checks_of(kind))):
+        if name in read or (many and _rules_inside(kind)):
             found.append(name)
     return tuple(found)
 
 
+def _relations(declaration: Declaration) -> frozenset[str]:
+    """The fields that hold records with an identity of their own: each relation a store manages on
+    the class, and each field holding an entity, or a list of them, where none does.
+
+        Sale(customer: Customer, lines: list[SaleLine], total: Money)
+            ->  frozenset({"customer", "lines"})
+    """
+    found: set[str] = set()
+    for name, annotation in declaration.annotations.items():
+        kind, _ = related_class(annotation)
+        if relation_attribute(declaration.entity, name) is not None or (
+            kind is not None and issubclass(kind, Entity)
+        ):
+            found.add(name)
+    return frozenset(found)
+
+
+def _foreign_keys(declaration: Declaration) -> dict[str, tuple[str, str]]:
+    """For each relation that points at one record, the field of the entity that names it and the
+    field of that record it is matched with — where a store manages the relation: in memory, over
+    a class never mapped, nothing says which field names which record.
+
+        Sale(customer_id: str, customer: Customer, lines: list[SaleLine])
+            ->  {"customer": ("customer_id", "id")}
+    """
+    found: dict[str, tuple[str, str]] = {}
+    for name, annotation in declaration.annotations.items():
+        attribute = relation_attribute(declaration.entity, name)
+        if attribute is None or related_class(annotation)[1]:
+            continue
+        pair = attribute.pointed_by(declaration.entity)
+        if pair is not None:
+            found[name] = pair
+    return found
+
+
 def _reach(
-    declaration: Declaration,
+    declaration: Declaration, foreign_keys: Mapping[str, tuple[str, str]]
 ) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
     """For each field, the computed fields a change of it reaches, in the order they run, and
     the checks that judge it or what it reaches.
 
         Sale: total ← lines; payment_term ← customer (editable); check delivery ← [delivery, state]
-        ->  affects   {"lines": ("total",), "customer": ("payment_term",)}
+        ->  affects   {"lines": ("total",), "customer": ("payment_term",),
+                       "customer_id": ("payment_term",)}
             judged_by {"delivery": ("delivery_when_confirmed",), "state": (…)}
 
-    1. A field reaches itself.
+    1. A field reaches itself, and a key the records it names (`foreign_keys`): a form changes
+       the customer of a sale by its `customer_id`.
     2. Each computation, in order, that reads a reached field is reached too, so a computation of
        a computation follows.
     3. A check judges the field when it watches the field or anything it reached.
@@ -124,7 +189,7 @@ def _reach(
     affects: dict[str, tuple[str, ...]] = {}
     judged_by: dict[str, tuple[str, ...]] = {}
     for name in declaration.annotations:
-        reached = {name}
+        reached = {name, *(one for one, (key, _) in foreign_keys.items() if key == name)}
         computed: list[str] = []
         for computation in declaration.computations:
             if not reached.isdisjoint(computation.depends):
@@ -216,12 +281,14 @@ def compiled(declaration: Declaration) -> Model:
             ->  Model(name="Sale", owned=("lines",), affects={"lines": ("total",)}, …)
 
     1. What it declares is carried as the declaration says it.
-    2. The fields a pass runs first (`_owned`).
+    2. The fields a pass runs first (`_owned`), the ones that hold other records
+       (`_relations`) and the keys that name one of them (`_foreign_keys`).
     3. What each field's change reaches and what judges it (`_reach`).
     4. The formulas of the computations the language writes down (`_formulas`).
     Final: the model, with its fingerprint.
     """
-    affects, judged_by = _reach(declaration)
+    foreign_keys = _foreign_keys(declaration)
+    affects, judged_by = _reach(declaration, foreign_keys)
     return Model(
         declaration=declaration,
         entity=declaration.entity,
@@ -239,6 +306,8 @@ def compiled(declaration: Declaration) -> Model:
         ungroupable=declaration.ungroupable,
         overlays=declaration.overlays,
         owned=_owned(declaration),
+        relations=_relations(declaration),
+        foreign_keys=foreign_keys,
         formulas=_formulas(declaration),
         affects=affects,
         judged_by=judged_by,

@@ -12,6 +12,7 @@ fails is logged once per instrument and skipped.
 
 import threading
 from collections.abc import Callable, Mapping
+from enum import Enum
 
 from sincpro_framework.observability import correlation
 from sincpro_framework.observability.metrics.domain.instruments import (
@@ -21,7 +22,15 @@ from sincpro_framework.observability.metrics.domain.instruments import (
 from sincpro_framework.observability.metrics.domain.recorder import Recorder
 from sincpro_framework.sincpro_logger import logger
 
-_UNSET = object()
+
+class _Unset(Enum):
+    """No recorder was chosen yet, which is not the same as having chosen none."""
+
+    UNSET = "unset"
+
+
+type Choice = Recorder | None | _Unset
+"""What records the process's measurements: a recorder, none, or not chosen yet."""
 
 
 class ActiveRecorder:
@@ -32,7 +41,7 @@ class ActiveRecorder:
         """Nothing chosen yet — `choose` is asked on the first `get`."""
         self._choose = choose
         self._lock = threading.Lock()
-        self._chosen: object = _UNSET
+        self._chosen: Choice = _Unset.UNSET
         self._failing: set[str] = set()
 
     def get(self) -> Recorder | None:
@@ -46,25 +55,26 @@ class ActiveRecorder:
         `set` replaces the choice; `restore` of the "not chosen yet" marker asks `choose` again.
         """
         chosen = self._chosen
-        if chosen is _UNSET:
+        if chosen is _Unset.UNSET:
             with self._lock:
-                if self._chosen is _UNSET:
+                chosen = self._chosen
+                if chosen is _Unset.UNSET:
                     try:
-                        self._chosen = self._choose()
+                        chosen = self._choose()
                     except Exception as error:
                         logger.warning(f"metrics: no recorder — {error}")
-                        self._chosen = None
-                chosen = self._chosen
-        return chosen  # type: ignore[return-value]
+                        chosen = None
+                    self._chosen = chosen
+        return chosen
 
-    def set(self, recorder: Recorder | None) -> object:
+    def set(self, recorder: Recorder | None) -> Choice:
         """Replace the recorder; answers the previous choice, to hand back to `restore`."""
         with self._lock:
             previous, self._chosen = self._chosen, recorder
             self._failing.clear()
             return previous
 
-    def restore(self, previous: object) -> None:
+    def restore(self, previous: Choice) -> None:
         """Put back what `set` answered — even the "not chosen yet" marker, so `choose` is asked
         again after a test that swapped the recorder."""
         with self._lock:

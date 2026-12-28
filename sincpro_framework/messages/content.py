@@ -90,6 +90,15 @@ class MessageContent:
         default_factory=list, metadata={"label": {"default": "Mentions", "es": "Menciones"}}
     )
 
+    def _set_content(self, content: "MessageContent") -> None:
+        """Says what `content` says from now on."""
+        self.body, self.format = content.body, content.format
+        self.files, self.blocks, self.mentions = (
+            content.files,
+            content.blocks,
+            content.mentions,
+        )
+
     def says_something(self) -> bool:
         """Whether there is a text, a file or a card."""
         return bool(self.body.strip() or self.files or self.blocks)

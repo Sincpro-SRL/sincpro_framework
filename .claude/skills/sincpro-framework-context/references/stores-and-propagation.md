@@ -16,7 +16,9 @@ use_context().at(ContextLevel.GLOBAL).set("maintenance", True)   # every service
 ```
 
 - Each node of an execution (entrypoint, application, feature, hook, scope) is stored under its own
-  id, for `ttl` (default 24 h): concurrent requests never collide.
+  id, for `ttl` (default 24 h): concurrent requests never collide. It is stored when the context is
+  handed on (the remote bus, `inject`), its later writes too; an execution that hands nothing on
+  never asks the store.
 - The flow travels as the headers' snapshot and as the id of the node in play (`x-context-node`,
   `sincpro.context_node` in the remote bus's context); a receiver on the same store opens under the
   sender's chain read back from it — live, read-only there, its own writes stay on its own nodes.

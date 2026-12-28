@@ -273,7 +273,7 @@ class GrantCatalog:
            that does not is a `ProgrammingError` — one level must hold the ones under it.
         Final: entitlements by key.
         """
-        self.roles = _every_role(roles)
+        self.roles: dict[str, Role] = _every_role(roles)
         for role in self.roles.values():
             unknown = role.disjoint - self.roles.keys()
             if unknown:
@@ -297,7 +297,7 @@ class GrantCatalog:
                         f"privilege {privilege}: {higher.key} does not imply {lower.key}, the "
                         "level below it"
                     )
-        self.entitlements = {one.key: one for one in entitlements}
+        self.entitlements: dict[str, Entitlement] = {one.key: one for one in entitlements}
         self._cached = lru_cache(maxsize=4096)(self._permissions_of)
 
     def cached(self, tenant: str | None = None) -> EffectiveCatalog:
@@ -365,6 +365,21 @@ class GrantCatalog:
             given = [one.key for one in levels if one.key in assigned]
             if len(given) > 1:
                 found.append(f"{privilege} is given at several levels: {', '.join(given)}")
+        return found
+
+    def new_conflicts(self, role: str, before: "GrantCatalog") -> dict[str, str]:
+        """The roles that could be held with `role` in the catalog `before` and cannot in this
+        one, each with why — what changing a role does to whoever holds it with another.
+
+            after.new_conflicts("cash.desk@bo", before)
+                ->  {"portal": "billing.clerk and portal are never held together"}
+        """
+        found: dict[str, str] = {}
+        for other in self.roles:
+            together = {role, other}
+            conflicts = self.conflicts(together)
+            if conflicts and not before.conflicts(together):
+                found[other] = conflicts[0]
         return found
 
     def level_of(self, privilege: str, roles: Iterable[str]) -> Role | None:

@@ -9,8 +9,8 @@ shares (`KeyValueRefreshTokens`), or in this process (`InMemoryRefreshTokens`, t
 Context: stored by digest, the live record of a session lives until the session ends — at least a
 second, never without an expiry — so the store sweeps what ended; a rotated one, `rotated_ttl`
 more, so a session takes the same room whether it was refreshed once or ten thousand times. Rotating is a compare-and-set on the record,
-so of two refreshes racing with one token exactly one wins — the other is told the token was
-already used. The live token of each session is indexed per subject for a "signed in on" screen:
+so of two refreshes racing with one token exactly one wins — the other finds the token
+used. The live token of each session is indexed per subject for a "signed in on" screen:
 the index drops the sessions that ended and lives as long as its last one, so it never grows with
 every session a person ever opened.
 """
@@ -157,19 +157,18 @@ class KeyValueRefreshTokens(KeyValueStoreMixin, RefreshTokens):
         return True
 
     def sessions_of(self, subject: str) -> list[RefreshRecord]:
-        """The subject's index read, and of its tokens the ones not rotated, nor past their
-        expiry or their session's end — oldest first."""
+        """The subject's index read, then its tokens together: the ones not rotated, nor past
+        their expiry or their session's end — oldest first."""
         raw = self.store().get(self._index_key(subject))
         if raw is None:
             return []
         now = self.now()
-        found = [self.find(one["token"]) for one in json.loads(raw).values()]
+        stored = self.store().get_many(
+            [self._key(one["token"]) for one in json.loads(raw).values()]
+        )
+        found = [RefreshRecord.model_validate_json(one) for one in stored if one is not None]
         return sorted(
-            (
-                one
-                for one in found
-                if one is not None and one.rotated_at is None and now < one.ends_at
-            ),
+            (one for one in found if one.rotated_at is None and now < one.ends_at),
             key=lambda one: one.issued_at,
         )
 

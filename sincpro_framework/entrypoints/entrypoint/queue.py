@@ -20,7 +20,7 @@ one event in one group share one subscription that runs them all.
 """
 
 from collections.abc import Iterable
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 from sincpro_framework import exceptions
 from sincpro_framework.ddd.events import DomainEvent
@@ -66,7 +66,7 @@ class QueueGateway(Gateway):
     Feature for it is the declaration) and a Command never is.
     """
 
-    wire = "queue"
+    wire: ClassVar[str | None] = "queue"
 
     def __init__(
         self,

@@ -16,10 +16,11 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from sqlalchemy import JSON, Column, select, text
+from sqlalchemy import JSON, Column, Text, TypeDecorator, select, text
 from sqlalchemy.exc import StatementError
 from sqlalchemy.orm import registry
 
@@ -59,6 +60,7 @@ class Line:
 class Shipment(ChangeTrackingMixin, Entity):
     address: Address | None = None
     lines: list[Line] = field(default_factory=list)
+    stops: tuple[Address, ...] = ()
     notes: dict[str, str] = field(default_factory=dict)
     tags: list[str] = field(default_factory=list)
 
@@ -69,6 +71,7 @@ shipment_table = entity_table(
     warehouse.metadata,
     Column("address", TypedJson(Address)),
     Column("lines", TypedJson(list[Line]), nullable=False),
+    Column("stops", TypedJson(tuple[Address, ...]), nullable=False),
     Column("notes", JsonText, nullable=False),
     Column("tags", JSON, nullable=False),
 )
@@ -84,6 +87,7 @@ def a_shipment() -> Shipment:
     return Shipment(
         address=Address(city="La Paz", street="Prado"),
         lines=[Line(product="P-1", quantity=Decimal("2.50"), due_on=date(2026, 10, 24))],
+        stops=(Address(city="El Alto"),),
         notes={"door": "blue"},
         tags=["fragile"],
     )
@@ -197,6 +201,11 @@ def test_a_field_changed_inside_a_model_is_written_by_a_save(shipments):
             lambda one: setattr(one.lines[0], "quantity", Decimal("9")),
             lambda one: one.lines[0].quantity == Decimal("9"),
             id="a field of an item",
+        ),
+        pytest.param(
+            lambda one: setattr(one.stops[0], "city", "Oruro"),
+            lambda one: one.stops == (Address(city="Oruro"),),
+            id="a field of a model in a tuple",
         ),
         pytest.param(
             lambda one: one.notes.update(door="red"),
@@ -349,3 +358,50 @@ def test_a_plain_session_of_the_database_commits_a_change_inside(shipments):
         loaded.tags.append("cold")
 
     assert stored(shipments, shipment.id).tags == ["fragile", "cold"]
+
+
+def test_a_column_that_answers_an_array_is_written_when_it_changed_and_only_then(engine_url):
+    """What the type of a vector column hands back: two arrays are compared item by item."""
+    numpy = pytest.importorskip("numpy")
+
+    class Embedding(TypeDecorator[Any]):
+        impl = Text
+        cache_ok = True
+
+        def process_bind_param(self, value: Any, dialect: Any) -> str | None:
+            return None if value is None else json.dumps(value.tolist())
+
+        def process_result_value(self, value: Any, dialect: Any) -> Any:
+            return None if value is None else numpy.array(json.loads(value))
+
+    @dataclass
+    class Passage(ChangeTrackingMixin, Entity):
+        text: str = ""
+        embedding: Any = None
+
+    library = registry()
+    passage_table = entity_table(
+        "passage",
+        library.metadata,
+        Column("text", Text),
+        Column("embedding", Embedding),
+    )
+    map_aggregates(library, {Passage: passage_table})
+    passages = Repository(fresh(engine_url, library.metadata))
+    passage = Passage(text="one", embedding=numpy.array([0.1, 0.2]))
+    passages.save(passage)
+
+    with passages.context() as unit:
+        loaded = unit.get(Passage, passage.id)
+        assert loaded is not None
+        loaded.text = "two"
+        unit.save(loaded)
+        loaded.embedding[0] = 0.9
+        unit.save(loaded)
+
+    texts, embeddings = loaded.pull_events()
+    assert isinstance(texts, EntityUpdated) and texts.changes == {"text": ("one", "two")}
+    assert isinstance(embeddings, EntityUpdated) and set(embeddings.changes) == {"embedding"}
+    found = passages.get(Passage, passage.id)
+    assert found is not None
+    assert (found.text, found.embedding.tolist()) == ("two", [0.9, 0.2])

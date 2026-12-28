@@ -24,20 +24,16 @@ from collections.abc import Callable, Mapping
 from datetime import timedelta
 from typing import Any, Protocol
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 ACTIVE_TENANT = "sincpro:active_tenant"
 """The attribute holding the tenant a session was moved to — written by `TokenIssuer` alone, and
 never shown as a claim. Absent, the session works in the tenant its tokens name."""
 
 
-class SessionLifetime(DataTransferObject):
+class SessionLifetime(ImmutableDataTransferObject):
     """How long one session lives: `idle` after its last refresh, and never past `at_most` after
     it began — `None`, no absolute end: it lasts while it is used."""
-
-    model_config = ConfigDict(frozen=True)
 
     idle: timedelta
     at_most: timedelta | None = None

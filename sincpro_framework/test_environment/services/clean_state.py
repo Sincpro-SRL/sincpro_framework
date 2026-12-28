@@ -83,7 +83,7 @@ class CleanState:
         registered after this. `files` is the object storage of the project."""
         self.databases = databases
         self.buses = buses
-        self.files = [_emptied_between_tests(one) for one in files]
+        self.files: list[ObjectStore] = [_emptied_between_tests(one) for one in files]
         self._cannot_be_listed: set[int] = set()
         self._collection_paused = False
 

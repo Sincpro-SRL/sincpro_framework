@@ -4,11 +4,12 @@ aggregate's rules where they can and refuse where they cannot (`ddd/editing/bulk
 """
 
 from collections.abc import Mapping, Sequence
+from itertools import batched
 from typing import Any, cast
 
 import sqlalchemy
-from sqlalchemy import Table, delete, update
-from sqlalchemy.orm import Session
+from sqlalchemy import CursorResult, Table, delete, insert, select, update
+from sqlalchemy.orm import Mapper, Session, attributes
 from sqlalchemy.schema import sort_tables
 
 from sincpro_framework.data_layer import exceptions
@@ -21,9 +22,21 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.flushing import 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes import (
     changed_in_place,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_after_rollback import (
+    in_hand,
+    remember,
+)
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_before_commit import (
+    CHUNK,
+    read_now,
+)
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_hooks import (
+    register,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services import (
+    data_filtering,
+    extension_typing,
     extension_writing,
-    sql_translator,
     upsert,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.cascade import (
@@ -31,6 +44,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.cascade import (
     owners_of,
     planned_removal,
     planned_save,
+    unsaved_relations,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.event_mapping import (
     is_mapped_event,
@@ -53,6 +67,7 @@ from sincpro_framework.ddd.editing import bulk_rules
 from sincpro_framework.ddd.editing.editing import recompute_row
 from sincpro_framework.ddd.entity import EventSourcedMixin, utc_now
 from sincpro_framework.ddd.entity.entity_collection import (
+    identity_of,
     model_and_collection,
 )
 from sincpro_framework.ddd.events import DomainEvent
@@ -64,6 +79,7 @@ from sincpro_framework.ddd.repositories.capabilities import (
 )
 from sincpro_framework.ddd.repositories.repository import (
     records_of,
+    refuse_never_stored,
     refuse_unarchivable,
     refuse_writing_in_preview,
 )
@@ -99,20 +115,68 @@ def _stored_columns(model: type) -> dict[str, str]:
     }
 
 
+def _computed_columns(model: type) -> list[str]:
+    """The attributes of `model` the database works out from the others, which nothing sets: a
+    `computed(sql=…)` field, a generated column.
+
+        _computed_columns(Bill)   ->  ["balance"]
+    """
+    return [
+        prop.key
+        for prop in sqlalchemy.inspect(model).column_attrs
+        if prop.key not in HIDDEN
+        and (
+            not isinstance(prop.columns[0], sqlalchemy.Column)
+            or prop.columns[0].computed is not None
+        )
+    ]
+
+
 def _by_dependency(records: list[Any]) -> list[list[Any]]:
-    """The records grouped by table, each table before the ones whose foreign keys point at it.
+    """The records grouped by entity, each group before the ones whose foreign keys point at it.
+
+        [address, zone]                    ->  [[zone], [address]]
+        [entry, move delivered, move]      ->  [[move delivered, move], [entry]]
 
     Context: SQLAlchemy orders a flush by the relationships a mapping declares, and the
     framework's relations are its own, so without this one `save` of a zone and an address
-    wrote them in class-name order — the address first, an orphan Postgres refuses. One table
-    is one group: the common save is still one flush.
+    wrote them in class-name order — the address first, an orphan Postgres refuses. An entity is
+    one group with whatever extends it: the common save is still one flush. Two that point at
+    each other come in the order given.
     """
-    by_table: dict[Table, list[Any]] = {}
+    by_entity: dict[Mapper[Any], list[Any]] = {}
     for one in records:
-        by_table.setdefault(sqlalchemy.inspect(one).mapper.local_table, []).append(one)
-    if len(by_table) == 1:
-        return list(by_table.values())
-    return [by_table[table] for table in sort_tables(by_table)]
+        by_entity.setdefault(sqlalchemy.inspect(one).mapper.base_mapper, []).append(one)
+    if len(by_entity) == 1:
+        return list(by_entity.values())
+    tables = {
+        entity: {table for level in entity.self_and_descendants for table in level.tables}
+        for entity in by_entity
+    }
+    points_at = {
+        entity: {
+            constraint.referred_table
+            for written in {type(one) for one in group}
+            for table in sqlalchemy.inspect(written).tables
+            for constraint in table.foreign_key_constraints
+        }
+        for entity, group in by_entity.items()
+    }
+    ordered: dict[Mapper[Any], list[Any]] = {}
+    met: set[Mapper[Any]] = set()
+
+    def place(entity: Mapper[Any]) -> None:
+        """An entity after every one its rows point at."""
+        met.add(entity)
+        for other in by_entity:
+            if other not in met and not tables[other].isdisjoint(points_at[entity]):
+                place(other)
+        ordered[entity] = by_entity[entity]
+
+    for entity in by_entity:
+        if entity not in met:
+            place(entity)
+    return list(ordered.values())
 
 
 class Writing(RepositoryState, Extends):
@@ -167,20 +231,27 @@ class Writing(RepositoryState, Extends):
         """The events not stored yet, each once — by id, in the order given.
 
         Context: an event-sourced entity hands its unsaved events on every save; one already
-        in the event table (or twice in the batch) would break its primary key.
+        in the event table (or twice in the batch) would break its primary key. The ones a
+        session wrote are known; the others are looked for together.
 
             [e1, e2, e1] with e1 stored   ->  [e2]
         """
         map_new_event_classes()
-        fresh: list[Any] = []
-        seen: set[str] = set()
+        fresh = {
+            event.id: event
+            for event in reversed(events)
+            if sqlalchemy.inspect(event).key is None
+        }
+        by_key: dict[Any, list[str]] = {}
+        for identity, event in fresh.items():
+            [key] = sqlalchemy.inspect(type(event)).primary_key
+            by_key.setdefault(key, []).append(identity)
         with session.no_autoflush:
-            for event in events:
-                if event.id in seen or session.get(type(event), event.id) is not None:
-                    continue
-                seen.add(event.id)
-                fresh.append(event)
-        return fresh
+            for key, identities in by_key.items():
+                for chunk in batched(identities, CHUNK):
+                    for stored in session.scalars(select(key).where(key.in_(chunk))).all():
+                        del fresh[stored]
+        return [fresh.pop(event.id) for event in events if event.id in fresh]
 
     def _store_facts(self, session: Session, records: list[Any]) -> None:
         """What the records of this write recorded, stored in their context's event table in the
@@ -204,16 +275,54 @@ class Writing(RepositoryState, Extends):
             with named(_named(fresh)):
                 flush_only(session, fresh)
 
+    def _let_go_of_others(self, session: Session, records: Sequence[Any]) -> None:
+        """The other objects a unit of work read of the records it is handed to write, let go of: a
+        session holds one object per row, and the one handed over is the one to write.
+
+            order read before the block, saved in one that read it too   ->  the one saved is
+                                                                             written
+            … which had changed the one it read, and not saved it        ->  ProgrammingError
+
+        Context: the version still says whether somebody wrote the row since the one handed over
+        was read (`StaleAggregate`). Under `Writes.CHANGED` a change of the one the unit read is
+        to be written too, so neither may be let go of.
+        """
+        others: dict[int, Any] = {}
+        for one in records:
+            state = attributes.instance_state(one)
+            if state.key is not None and state.session_id != session.hash_key:
+                held = session.identity_map.get(state.key)
+                if held is not None:
+                    others[id(held)] = held
+        if not others:
+            return
+        changed_in_place(session, others.values())
+        for held in others.values():
+            if (
+                self._transaction.writes is Writes.CHANGED
+                or session.is_modified(held)
+                or unsaved_relations(held)
+            ):
+                raise exceptions.ProgrammingError(
+                    f"this unit of work read {type(held).__name__} {identity_of(held)} and may "
+                    f"still write what was changed on it: change and save that one, not another "
+                    "object of the same record"
+                )
+        for held in others.values():
+            session.expunge(held)
+
     def _carried_out(self, session: Session, plan: Plan) -> list[bool]:
         """Writes a plan in the one order every write needs, and answers what the before-moments
         worked out about each record.
 
         1. Every new record is stamped by the data filters, every record is checked against the
-           scope and the filters, and the before-moments run for all of them.
+           scope and the filters, and the before-moments run for all of them. Another object the
+           unit of work read of one of them is let go of.
         2. The detached first: a child's key is NULL before its root can go.
         3. The pairs of a many-to-many unlinked: a pair points at the root it leaves with.
-        4. The removals, deepest first: an orphan leaves before the child taking its unique
-           value arrives.
+        4. The removals, deepest first, and in a level what points at another before it; each
+           after the rows its extensions hold: an orphan leaves before the child taking its
+           unique value arrives.
         5. The rest, parents before children — a root whose parts move is updated with its
            version checked and raised.
         6. The pairs linked, once the roots they point at are rows.
@@ -229,6 +338,7 @@ class Writing(RepositoryState, Extends):
         for one in removed:
             self._before_remove(one)
         newness = self._before_writes(stored)
+        self._let_go_of_others(session, [*stored, *removed])
         plan.version_moves()
         for batch in _by_dependency(plan.detached):
             session.add_all(batch)
@@ -237,15 +347,22 @@ class Writing(RepositoryState, Extends):
             with session.no_autoflush, named(f"a pair of {statement.table.name}"):
                 session.execute(statement)
         for level in reversed(plan.removals):
-            for one in level:
-                session.delete(one)
-            self._written(session, level)
+            for batch in reversed(_by_dependency(level)):
+                for entity in dict.fromkeys(type(one) for one in batch):
+                    extension_writing.remove_rows(
+                        session,
+                        extension_writing.tables_beside(entity),
+                        [identity_of(one) for one in batch if type(one) is entity],
+                    )
+                for one in batch:
+                    session.delete(one)
+                self._written(session, batch)
         for batch in _by_dependency(plan.writes):
             session.add_all(batch)
             self._written(session, batch)
-        for statement in plan.links:
-            with session.no_autoflush, named(f"a pair of {statement.table.name}"):
-                session.execute(statement)
+        for through, pairs in plan.links.items():
+            with session.no_autoflush, named(f"a pair of {through.name}"):
+                session.execute(insert(through), pairs)
         plan.written()
         self._store_facts(session, [*plan.stored, *plan.removed])
         return newness
@@ -346,8 +463,10 @@ class Writing(RepositoryState, Extends):
     def remove(self, record: Any) -> None:
         """Deletes one aggregate or several, read from this database.
 
-            in      the Note that `get` returned   →  DELETE … WHERE id = :id
+            in      the Note that `get` returned   →  DELETE … WHERE id = :id AND version = 1
             in      a list, or a page              →  one flush
+            in      one saved by somebody since    →  StaleAggregate
+            in      one never stored               →  ProgrammingError
 
         Takes records and not ids, so nothing is deleted that was not first loaded — and so a
         `version` check applies to a delete the way it does to an update.
@@ -357,10 +476,10 @@ class Writing(RepositoryState, Extends):
         and a name that lies about which of the two happened is worse than two names.
 
         1. Refused in a preview, inside another write's hook, and in a read-only unit.
-        2. One record or several as a list; nothing given is nothing done.
-        3. In the call's session: the rows of extensions below each record's class deleted.
-        4. The removal planned (`planned_removal`) — the parts each root owns taken along,
-           detached or refused as its relations say — and carried out.
+        2. One record or several as a list; nothing given is nothing done, and one never stored
+           is refused.
+        3. In the call's session, the removal planned (`planned_removal`) — the parts each root
+           owns taken along, detached or refused as its relations say — and carried out.
         Final: after the session closed, the after-hooks of everything removed and detached.
         """
         refuse_writing_in_preview("remove")
@@ -369,39 +488,82 @@ class Writing(RepositoryState, Extends):
         records = records_of(record)
         if not records:
             return
+        for one in records:
+            if sqlalchemy.inspect(one).key is None:
+                refuse_never_stored(one)
         with self._session() as session:
-            extension_writing.remove_rows(session, records)
+            for one in records:
+                remember(session, one)
             plan = planned_removal(session, records)
             newness = self._carried_out(session, plan)
         self._announced(plan, newness)
 
-    def extend(self, record: Any, extension: type) -> None:
-        """Gives a stored record the rows of an extension it does not have: one per level between
-        its class and `extension`, each with the defaults of its fields. The record is then read
-        again as the extension and saved as any other.
+    def extend[T](self, record: Any, extension: type[T]) -> T:
+        """A stored record as one of its extensions, given the rows of it that it does not have:
+        one per level between its class and `extension`, each with the defaults of its fields.
 
-            move = repository.get(Move, move_id)              no delivery yet
-            repository.extend(move, MoveDelivery)             ->  None; a move_delivery row
-            repository.get(Move, move_id)                     ->  MoveDelivery(…, route=None)
+            move = repository.get(Move, move_id)                  no delivery yet
+            delivery = repository.extend(move, MoveDelivery)      ->  MoveDelivery(…, route=None)
+            delivery.route = "north"
+            repository.save(delivery)
 
-        No hook runs: the rows given are empty until the record is saved as the extension.
+        The one it answers has the relations the record held, the events it recorded and what was
+        changed on it, still to be saved; a unit of work holds it from here on in the place of the
+        record. One that already has the rows is answered as the extension, with nothing written:
+        how two modules that extend a record work on it in one unit of work. No hook of a write
+        runs: the rows given are empty until the record is saved.
+
+        1. Refused in a preview, inside another write's hook, in a read-only unit, outside the
+           scope, for a record never stored and for a class that does not extend it.
+        2. In the call's session, the record let go of and its row read as the extension, given
+           the rows it lacks — `StaleAggregate` when somebody saved it since it was read.
+        3. In a unit of work, let go of if a savepoint takes the rows back: the record is then
+           read as it is.
+        Final: what the record held and was never stored, on the one answered.
         """
         refuse_writing_in_preview("extend")
         self._refuse_reentrant_write()
         self._refuse_read_only()
-        with self._session() as session:
-            extension_writing.give_rows(session, record, extension)
+        if isinstance(record, extension):
+            return record
+        root = extension_typing.ROOT_OF.get(type(record))
+        if extension not in extension_typing.PROOFS or (
+            extension_typing.ROOT_OF[extension] is not root
+        ):
+            raise exceptions.ProgrammingError(
+                f"{extension.__name__} is not mapped as an extension of {type(record).__name__}"
+            )
+        if sqlalchemy.inspect(record).key is None:
+            raise exceptions.ProgrammingError(
+                f"{type(record).__name__} {identity_of(record)} was never stored here, so there "
+                f"is nothing to extend; save it as a {extension.__name__}"
+            )
+        self._refuse_outside(record)
+        with self._session() as session, named(_named([record])):
+            self._let_go_of_others(session, [record])
+            unsaved = extension_writing.unsaved_values(session, record, extension)
+            found = self._read(extension_writing.as_extension(session, record, extension))
+
+            def let_go() -> None:
+                if found in session:
+                    session.expunge(found)
+
+            if self._bound is not None:
+                register(session, "after_rollback", let_go)
+        extension_writing.hand_over(record, found, unsaved)
+        return found
 
     def archive(self, record: Any) -> None:
         """Stamps when it left and leaves the row in place — one aggregate or several.
 
         What a business usually means by deleting: it has to stop appearing and cannot be
-        lost, because invoices point at it. A reading leaves it out unless its criteria names
-        `archived_at`. Refused for an aggregate that is not `ArchivableMixin`, which has
-        nowhere to write it.
+        lost, because invoices point at it. A search leaves it out unless its criteria asks for
+        the archived; a read by its identity still answers it. Refused for an aggregate that is
+        not `ArchivableMixin`, which has nowhere to write it.
 
             repository.archive(partner)                 ->  None; partner.archived_at = now
-            repository.get(Partner, partner.id)         ->  None, it no longer appears
+            repository.search(Partners)                 ->  left out
+            repository.get(Partner, partner.id)         ->  partner, archived
             repository.archive(invoice_line)            ->  ProgrammingError, not archivable
 
         Each record's `before_archive` hook, then `archive()`, then one `save` of all of them
@@ -434,13 +596,66 @@ class Writing(RepositoryState, Extends):
                 f"{verb} cannot answer {', '.join(one.field for one in dropped)} on "
                 f"{model.__name__}; a write never runs wider than it was asked"
             )
-        return sql_translator.where_clause(model, expression)
+        return self._where(model, expression)
 
-    def _executed(self, statement: Any, subject: str) -> Any:
-        """One bulk statement run in the call's session, an engine refusal named after
-        `subject`."""
-        with self._session() as session, named(subject):
-            return session.execute(statement)
+    def _written_by_criteria(self, statement: Any, model: type, verb: str) -> int:
+        """One write by criteria run in the call's session — an engine refusal named after it —, and
+        how many rows it reached. The engine sets on the records in hand what it wrote on their
+        rows; what the database computes from it is read again, and so is a value it wrote over a
+        change never saved."""
+        with self._session() as session, named(f"{verb} over {model.__name__}"):
+            held = in_hand(session, model)
+            reached = cast(CursorResult[Any], session.execute(statement))
+            read_now(session, held, _computed_columns(model))
+            return reached.rowcount
+
+    def _reached(self, session: Session, model: type, clause: Any) -> list[Any]:
+        """The identities of the records a write by criteria reaches, for one whose rows are in
+        several tables: once the first is written, the same filter would answer something else.
+        The row of each one's root is held until the block ends, where the engine locks rows.
+        """
+        mapper = sqlalchemy.inspect(model)
+        statement = select(getattr(model, ModelIntrospection.describe(model).identity))
+        writable = data_filtering.clause_for(self.database.filters, model, writing=True)
+        for one in (clause, writable):
+            if one is not None:
+                statement = statement.where(one)
+        held = statement.select_from(model).with_for_update(of=mapper.primary_key[0].table)
+        return list(session.scalars(held))
+
+    def _updated_in_every_table(
+        self, model: type, clause: Any, changes: Mapping[str, Any]
+    ) -> int:
+        """`update_all` over a class whose rows are in several tables — an extension, a
+        consolidated one —: the records the filter reaches, then one `UPDATE` per table that holds
+        any of the values. The ones in hand are read again."""
+        with self._session() as session, named(f"update_all over {model.__name__}"):
+            held = in_hand(session, model)
+            identities = self._reached(session, model, clause)
+            extension_writing.update_rows(session, model, identities, changes)
+            changed = set(identities)
+            read_now(
+                session,
+                [one for one in held if identity_of(one) in changed],
+                [*changes, *_computed_columns(model)],
+            )
+            return len(identities)
+
+    def _removed_from_every_table(
+        self, model: type, clause: Any, tables: Sequence[Table]
+    ) -> int:
+        """`remove_all` over records whose rows are in several tables: the ones the filter
+        reaches, then one `DELETE` per table, in the order given. The session lets go of the ones
+        in hand, so nothing reads them as if they were there."""
+        with self._session() as session, named(f"remove_all over {model.__name__}"):
+            held = in_hand(session, model)
+            identities = self._reached(session, model, clause)
+            extension_writing.remove_rows(session, tables, identities)
+            removed = set(identities)
+            for one in held:
+                if identity_of(one) in removed:
+                    session.expunge(one)
+            return len(identities)
 
     def update_all(self, target: type, criteria: Criteria, values: Mapping[str, Any]) -> int:
         """Sets these values on every row the filter matches, in one statement; the number of
@@ -469,7 +684,8 @@ class Writing(RepositoryState, Extends):
            rows (`bulk_rules`), unless the call skips the checks.
         5. The values — an `Increment` added to the column in the statement itself —, with
            `version` raised by one and `updated_at` stamped now when the table has them.
-        Final: one `UPDATE` in the call's session, and the number of rows it changed.
+        Final: one `UPDATE` in the call's session — one per table for a class whose rows are in
+        several (`_updated_in_every_table`) —, and the number of records it changed.
         """
         refuse_writing_in_preview("update_all")
         self._refuse_reentrant_write()
@@ -508,11 +724,12 @@ class Writing(RepositoryState, Extends):
             changes["version"] = cast(Any, model).version + 1
         if "updated_at" in columns:
             changes["updated_at"] = utc_now()
+        if len(sqlalchemy.inspect(model).tables) > 1:
+            return self._updated_in_every_table(model, clause, changes)
         statement = update(model).values(changes)
         if clause is not None:
             statement = statement.where(clause)
-        result = self._executed(statement, f"update_all over {model.__name__}")
-        return result.rowcount
+        return self._written_by_criteria(statement, model, "update_all")
 
     def remove_all(self, target: type, criteria: Criteria) -> int:
         """Deletes every row the filter matches, in one statement; the number of rows is the
@@ -527,6 +744,9 @@ class Writing(RepositoryState, Extends):
         a rule over them — a total of its lines — unless the call skips the checks. The scope
         and the archived apply as in a read; a page, or a condition that cannot be answered, is
         refused.
+
+        A record whose rows are in several tables — one a module extends, read as the entity or
+        as its extension — leaves from all of them (`_removed_from_every_table`).
         """
         refuse_writing_in_preview("remove_all")
         self._refuse_reentrant_write()
@@ -539,16 +759,28 @@ class Writing(RepositoryState, Extends):
             bulk_rules.unjudged_through(owners_of(model)),
             bulk_rules.REMOVE_REMEDY,
         )
+        own = sort_tables(sqlalchemy.inspect(model).tables)
+        tables = [*extension_writing.tables_beside(model), *reversed(own)]
+        if len(tables) > 1:
+            return self._removed_from_every_table(model, clause, tables)
         statement = delete(model)
         if clause is not None:
             statement = statement.where(clause)
-        result = self._executed(statement, f"remove_all over {model.__name__}")
-        return result.rowcount
+        return self._written_by_criteria(statement, model, "remove_all")
 
-    def _returned(self, statement: Any, subject: str) -> int:
-        """Runs a statement that writes back what it wrote, and counts it."""
-        with self._session() as session, named(subject):
-            return len(session.execute(statement).all())
+    def _upserted_rows(self, statement: Any, model: type, overwritten: list[str]) -> int:
+        """One upsert run in the call's session — an engine refusal named after it —, and how many
+        rows it wrote: it answers the identity of each. It touches no record, so the ones in hand
+        whose row it wrote are read again, or they would go on saying what the row held."""
+        with self._session() as session, named(f"upsert of {model.__name__}"):
+            held = in_hand(session, model)
+            identities = set(session.scalars(statement))
+            read_now(
+                session,
+                [one for one in held if identity_of(one) in identities],
+                [*overwritten, *_computed_columns(model)],
+            )
+            return len(identities)
 
     def _upserted(
         self,
@@ -579,10 +811,11 @@ class Writing(RepositoryState, Extends):
         names = _stored_columns(model)
         meta = ModelIntrospection.describe(model)
         identity = meta.identity
-        fixed = {identity, "created_at", "version", "updated_at"}
-        upsert.refuse(
-            model, table, mapper.inherits is not None, dialect, names, on, overwrite, fixed
+        fixed = {identity, *bulk_rules.SET_BY_FRAMEWORK}
+        in_one_row = len(mapper.tables) == 1 and (
+            mapper.inherits is None or model in extension_typing.STORED_IN
         )
+        upsert.refuse(model, table, in_one_row, dialect, names, on, overwrite, fixed)
         scope = Node.combined(
             self._scope.expression if self._scope is not None else None,
             self.database.filters.write_expression_for(model),
@@ -590,8 +823,7 @@ class Writing(RepositoryState, Extends):
         scope_fields = (
             {one.field for one in scope.conditions()} if scope is not None else set()
         )
-        columns = upsert.overwritten(names, on, overwrite, fixed, scope_fields)
-        overwritten = {name for name, column in names.items() if column in columns}
+        overwritten = bulk_rules.overwritten(names, on, overwrite, identity, scope_fields)
         bulk_rules.keep_or_skip(
             model,
             "upsert",
@@ -604,30 +836,27 @@ class Writing(RepositoryState, Extends):
         for one in records:
             self.database.filters.stamp(one)
             self._refuse_outside(one)
-        latest = upsert.one_per_key(records, on)
+        latest = bulk_rules.one_per_key(records, on)
         apart = bulk_rules.kept_apart(meta)
         for one in latest:
             bulk_rules.refuse_held_apart(one, apart, "upsert")
             recompute_row(one, names)
         for one in latest:
             self._fire("before_save", one)
-        bound = (
-            sql_translator.where_clause(model, meta.accept(scope)[0])
-            if scope is not None
-            else None
-        )
+        bound = self._where(model, meta.accept(scope)[0]) if scope is not None else None
         now = utc_now()
         statement = upsert.statement(
             dialect,
             table,
             upsert.rows(latest, names, now),
             {names[name] for name in on},
-            columns,
+            [names[name] for name in overwritten],
             now,
             bound,
             names[identity],
         )
-        written = self._returned(statement, f"upsert of {model.__name__}")
+        stamped = [name for name in bulk_rules.SET_BY_FRAMEWORK if name in names]
+        written = self._upserted_rows(statement, model, [*overwritten, *stamped])
         for one in latest:
             self._fire("after_save", one)
         return Upserted(written=written, skipped=len(latest) - written)

@@ -39,11 +39,10 @@ class ContextScopes:
         saved: bool = True,
         transparent: bool = False,
     ) -> AbstractContextManager[ContextNode]:
-        """A node of `level` under the one in play, in play for the block — saved where the bus
-        above it shares its context, unless `saved=False` keeps it in this process: what runs
-        once per row read is no write to the store each. A `transparent` scope is never the
-        call's scope: a write as a mapping passes it — a block that only changes how what it
-        calls runs.
+        """A node of `level` under the one in play, in play for the block — shared where the bus
+        above it shares its context, unless `saved=False` leaves it in this process, whatever is
+        handed on from inside. A `transparent` scope is never the call's scope: a write as a
+        mapping passes it — a block that only changes how what it calls runs.
 
             with context_scopes.child(ContextLevel.HOOK, label="audit") as node:
                 node.level   ->  ContextLevel.HOOK
@@ -95,7 +94,7 @@ class ContextScopes:
         finally:
             ROOT.values, ROOT.parent = values, parent
 
-    def collecting(self) -> AbstractContextManager[None]:
+    def collecting(self) -> AbstractContextManager[dict[str, Any]]:
         """Remember, for the block, what every `bus.context(...)` scope closing inside it said —
         the block an execution's signals are recorded in."""
         return CLOSED_SCOPES.collecting()
@@ -110,5 +109,5 @@ class ContextScopes:
         return CLOSED_SCOPES.collected()
 
 
-context_scopes = ContextScopes()
+context_scopes: ContextScopes = ContextScopes()
 """The one `ContextScopes` of the process — what the guards, the hooks and the signals use."""

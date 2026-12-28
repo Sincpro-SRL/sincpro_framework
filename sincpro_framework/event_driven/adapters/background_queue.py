@@ -22,7 +22,7 @@ from sincpro_framework.event_driven.domain.subscribes import Subscribes
 from sincpro_framework.observability import process, trace_carrier, within_trace
 from sincpro_framework.sincpro_logger import logger
 
-STOP = ("", {})
+STOP: tuple[str, dict[str, str]] = ("", {})
 """What `stop()` puts in so the worker returns. The same two parts every event travels in — its
 JSON and the trace — so the consumer unpacks one shape and nothing else."""
 

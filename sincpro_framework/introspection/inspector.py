@@ -29,6 +29,9 @@ from sincpro_framework.use_bus import UseFramework
 NOT_BUILT = "Framework must be built before introspection"
 
 type DtoName = str
+type AnyClass = type
+"""Any class. The two descriptions have a field named `type`, which hides the builtin from the
+fields declared after it."""
 
 
 def _own_docstring(cls: type) -> str | None:
@@ -53,17 +56,17 @@ class FeatureOrAppServiceMetadata(DataTransferObject):
     """
 
     name: DtoName
-    type: type
+    type: AnyClass
     instance: Feature | ApplicationService | None
     """`None` for a reference — nothing of a context hosted elsewhere is built here."""
-    dto: type
+    dto: AnyClass
     description: str
     response: Any | None = None
     interceptors: tuple[str, ...] = ()
     """What wraps it, outermost first, as `module.function`."""
     replaces: tuple[str, ...] = ()
     """The handlers it replaced, oldest first, as `module.Class` — empty for the core's own."""
-    entities: tuple[type, ...] = ()
+    entities: tuple[AnyClass, ...] = ()
     """The entities it concerns (`entity_tags`, or what its DTO names in its type) — a
     category to group it by, nothing more; empty when it belongs to its context alone."""
 

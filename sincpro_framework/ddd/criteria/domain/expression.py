@@ -210,7 +210,8 @@ class Node(Strict):
                 return self.negate.conditions()
             case Through():
                 return []
-        raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
+            case _:
+                raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
 
     def canonical(self) -> "Expression":
         """The one form of a filter: its parts in a fixed order and its values in one spelling.
@@ -240,7 +241,8 @@ class Node(Strict):
                 return Not(negate=self.negate.canonical())
             case Through():
                 return Through(through=self.through, selection=self.selection.canonical())
-        raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
+            case _:
+                raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
 
     def mapped(
         self,
@@ -283,7 +285,8 @@ class Node(Strict):
                 return Not(negate=inner) if inner is not None else None
             case Through():
                 return through(self) if through is not None else self
-        raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
+            case _:
+                raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
 
     def with_text(self, text: str) -> "Expression | None":
         """A search template's filter with what a person typed in place of every `TEXT`, read
@@ -298,7 +301,8 @@ class Node(Strict):
             out  active = true                        a blank text asks nothing of the text
 
         1. The text split on whitespace: a code such as `T-1` or `1.2.3` stays one word.
-        2. Each word put where `TEXT` stood — the whole value, or each `TEXT` member of a list.
+        2. Each word put where `TEXT` stood — the whole value, or each `TEXT` member of a list —,
+           in what a `Through` asks of the records it crosses to as well.
         3. No word: every condition holding `TEXT` is dropped, the rest of the template stays.
         Final: the template filled once per word, joined by `and`. The template never changes.
         """
@@ -322,7 +326,11 @@ class Node(Strict):
                     }
                 )
 
-            return self.mapped(leaf)
+            def crossed(node: Through) -> Through | None:
+                inner = node.selection.mapped(leaf, crossed)
+                return node.model_copy(update={"selection": inner}) if inner else None
+
+            return self.mapped(leaf, crossed)
 
         words = text.split()
         return Node.combined(*(filled(word) for word in words)) if words else filled("")

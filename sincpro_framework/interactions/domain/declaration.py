@@ -53,7 +53,7 @@ RESERVED = {
 """The method names whose kind is their name. Every other method is a write, or a read when
 its DTO is an `InteractionQuery`."""
 
-GENERATED = {
+GENERATED: Mapping[MethodKind, tuple[type[DataTransferObject], Any]] = {
     MethodKind.START: (InteractionCommand, None),
     MethodKind.READ: (InteractionRead, None),
     MethodKind.HEARTBEAT: (HeartbeatCall, list[ClientPresent]),
@@ -70,7 +70,7 @@ OPERATIONS = frozenset({*RESERVED, *(str(kind) for kind in GENERATED)})
 """The operation names the base declares as methods: a class that writes one has it instead of
 the generated one."""
 
-TAKES = {
+TAKES: Mapping[MethodKind, type[DataTransferObject]] = {
     MethodKind.START: InteractionCommand,
     MethodKind.WRITE: InteractionCommand,
     MethodKind.RELEASE: InteractionCommand,

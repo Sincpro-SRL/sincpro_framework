@@ -216,6 +216,16 @@ class DataFilterState:
                 return True
         return False
 
+    def expression_for(self, aggregate: type) -> Expression | None:
+        """What every filter the execution applied asks of a read of `aggregate`, together —
+        `None` when none asks anything."""
+        expression: Expression | None = None
+        for one in self.applied:
+            added = one.criteria(aggregate)
+            if added is not None and added.expression is not None:
+                expression = Node.combined(expression, added.expression)
+        return expression
+
     def admits(self, record: Any) -> bool:
         """Whether every filter the execution applied lets a read hand `record` back — what a
         record no store answered asks: one built from a draft.
@@ -223,12 +233,7 @@ class DataFilterState:
             with DataFilters.applied(RecordRules(...)):        # a seller, own orders
                 DataFilterState.current().admits(Order(seller_id="user:bea"))   ->  False
         """
-        expression: Expression | None = None
-        for one in self.applied:
-            added = one.criteria(type(record))
-            if added is not None and added.expression is not None:
-                expression = Node.combined(expression, added.expression)
-        return holds_for(record, expression)
+        return holds_for(record, self.expression_for(type(record)))
 
 
 def _resolved(expression: Expression | None) -> Expression | None:

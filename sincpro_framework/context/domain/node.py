@@ -108,9 +108,9 @@ class ContextSharing(Protocol):
     """How a bus shares its context, as a node reads it: a node saved where every service that
     set the same store reads it."""
 
-    def saved(self, node: "ContextNode", node_id: str) -> "ContextNode":
-        """`node` saved under `node_id` — the same node object, its values written through
-        from now on."""
+    def share(self, node: "ContextNode", node_id: str) -> "ContextNode":
+        """`node`, saved under `node_id` once its context is handed on — the same node object,
+        its values written through from then on."""
         ...
 
 
@@ -169,18 +169,18 @@ class ContextNode:
         `transparent` scope is never the call's scope: a write as a mapping passes it, to the
         scope above — a block that only changes how what it calls runs (data filters).
         """
-        self.level = level
-        self.parent = parent
-        self.label = label
-        self.owner = owner
+        self.level: ContextLevel = level
+        self.parent: ContextNode | None = parent
+        self.label: str = label
+        self.owner: ContextBus | None = owner
         """The bus this node belongs to — `None` for the process and for a scope opened by code
         beside the buses."""
-        self.kind = kind
-        self.execution = execution
-        self.values = values if isinstance(values, Values) else Values(values)
+        self.kind: EntrypointKind | None = kind
+        self.execution: Execution | None = execution
+        self.values: Values = values if isinstance(values, Values) else Values(values)
         self.key: str | None = None
         """Where a store saves this node — `None` when it lives in this process only."""
-        self.transparent = transparent
+        self.transparent: bool = transparent
         """Whether a write as a mapping passes this scope, to the call's scope above it."""
 
     @property
@@ -204,11 +204,13 @@ class ContextNode:
             feature.holding("tenant_id")   ->  the entrypoint node, which set "acme"
             feature.holding("lang")        ->  None — the application node wrote REMOVED
 
-        Walked from this node up (`chain`); the first that has the key decides."""
-        for node in self.chain():
+        Walked from this node up, as `chain` does; the first that has the key decides."""
+        node: ContextNode | None = self
+        while node is not None:
             values = node.values.current
             if key in values:
                 return None if values[key] is REMOVED else node
+            node = node.parent
         return None
 
     def flattened(self) -> dict[Any, Any]:

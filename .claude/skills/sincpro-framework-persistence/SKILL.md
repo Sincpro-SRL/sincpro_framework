@@ -43,20 +43,20 @@ This skill stands alone. The framework repo also has a longer, test-backed walkt
 | `ReadsAggregates` / `WritesAggregates` / `Analyzes` / `WritesInBulk` / `Transacts` | Declare the operations a consumer actually requires; `StoreCapabilities` describes backend support | capability ports | `sincpro_framework.ddd` |
 | `AggregateRepository[T]` / `DatabaseAggregateRepository[T]` | Typed view bound to one aggregate; the database view additionally exposes SQL capabilities | adapter views | `sincpro_framework.ddd` / `sincpro_framework.data_layer.orm` |
 | `Repository` (orm) | The SQLAlchemy implementation; adds `context()`, `narrowed()`, `retrying()`, `statement()`/`run()`, `pivot`, `export`, `explain`, `session` | adapter | `from sincpro_framework.data_layer.orm import Repository` |
-| `MemoryRepository` | Same vocabulary over a dict, for tests; `context()` commits or undoes, puts back what was not saved, `for_update` holds rows across threads; no relations | adapter (in-memory) | `from sincpro_framework.data_layer.repositories import MemoryRepository` |
+| `MemoryRepository` | Same vocabulary over a dict, for tests; `context()` commits or undoes, puts back what was not saved, `for_update` holds rows across threads; a relation is the attribute the record holds | adapter (in-memory) | `from sincpro_framework.data_layer.repositories import MemoryRepository` |
 | `Database` | One engine + session factory; stamps `updated_at`/`created_by`, logs and traces every statement | adapter | `from sincpro_framework.data_layer.orm import Database` |
 | `entity_table` | `Table` with the four `Entity` columns prepended | function | `from sincpro_framework.data_layer.orm import template_table` → `template_table.entity_table` |
 | `TypedJson(Shape)` | Column type for a value with a shape — a model, a dataclass, `list[Line]`: validated on write, read back as the type, `jsonb` on Postgres, `None` as NULL; a migration writes the store's JSON type | column type | `from sincpro_framework.data_layer.orm import TypedJson` |
 | `ByTenant[T]` | A value per tenant (Odoo's company-dependent: a cost, an account per company): `cost: ByTenant[Decimal] = field(default_factory=ByTenant[Decimal])` + `Column("cost", TypedJson(ByTenant[Decimal]))`; `.current` is the tenant in play's (the default where it has none), `.set(v)` writes it alone; answers and forms carry the tenant in play's value only; criteria filter, order and page by it (memory, SQLite, Postgres, DuckDB); never grouped — `docs/core/by-tenant.md` | value type | `from sincpro_framework.ddd import ByTenant` |
 | `archive_columns` / `audit_columns` | The columns `ArchivableMixin` / `AuditedMixin` need | function | `from sincpro_framework.data_layer.orm import template_table` → `template_table.archive_columns` / `template_table.audit_columns` |
 | `map_aggregates` | Imperative mapping class → table; switches on the version check; infers relations from FKs; idempotent | function | `from sincpro_framework.data_layer.orm import map_aggregates` |
-| `Relation` (orm) | Declares what the tables cannot say: `many_to_many`, `id_list`, `foreign_key`, `bus`, `resolved_by` | registry (declared into `map_aggregates(relations=…)`) | `from sincpro_framework.data_layer.orm import Relation` |
-| `Relation` (ddd) | Same declaration without the database kinds (`bus`, `resolved_by` only) | registry | `from sincpro_framework.ddd import Relation` |
+| `TableRelation` | Declares what the tables cannot say: `many_to_many`, `id_list`, `foreign_key`, `bus`, `resolved_by` | registry (declared into `map_aggregates(relations=…)`) | `from sincpro_framework.data_layer.orm import TableRelation` |
+| `Relation` | Same declaration without the database kinds (`bus`, `resolved_by` only) | registry | `from sincpro_framework.ddd import Relation` |
 | unit of work | `with repository.context() as unit:` — one session, one transaction, lazy relations | method (orm) | — |
 | `Writes.SAVED` / `Writes.CHANGED` | Default explicit saves / opt-in session-tracked writes at commit | enum | `sincpro_framework.data_layer.orm` |
-| `INumbering` / `MemoryNumbering` | `next_number(series, scope="")`, `take(series, count=1, scope="") -> range` | port / test double | `sincpro_framework.ddd` |
-| `DatabaseNumbering` / `numbering_table` | Number allocation participating in the database unit of work | adapter / table factory | `sincpro_framework.data_layer.orm` |
-| `DatabaseIdempotencyRecords` / `idempotency_table` | A write run exactly once: the claim commits on its own, the answer in the write's unit of work — `@bus.idempotency.exactly_once(records)` (`sincpro-framework-caching`) | adapter / table factory | `sincpro_framework.data_layer.orm` |
+| `INumbering` / `MemoryNumbering` | `next_number(series, scope="")`, `take(series, count=1, scope="") -> range` | port / test double | `from sincpro_framework.ddd import INumbering`; `from sincpro_framework.data_layer.repositories import MemoryNumbering` |
+| `DatabaseNumbering` / `numbering_table` | Number allocation participating in the database unit of work | adapter / table factory | `from sincpro_framework.data_layer.orm import DatabaseNumbering, template_table` → `template_table.numbering_table` |
+| `DatabaseIdempotencyRecords` / `idempotency_table` | A write run exactly once: the claim commits on its own, the answer in the write's unit of work — `@bus.idempotency.exactly_once(records)` (`sincpro-framework-caching`) | adapter / table factory | `from sincpro_framework.data_layer.orm import DatabaseIdempotencyRecords, template_table` → `template_table.idempotency_table` |
 | `Hooks` | A bounded context's collection of hooks, handed to a repository | registry | `from sincpro_framework.ddd import Hooks` |
 | `Hook` | One rule class; its methods are moments (`before_save`, `after_create`…) | base class | `from sincpro_framework.ddd import Hook` |
 | `ArchivableMixin` | `archived_at`; `archive()` puts away instead of deleting — out of lists, found by id | dataclass mixin | `from sincpro_framework.ddd import ArchivableMixin` |
@@ -75,7 +75,7 @@ This skill stands alone. The framework repo also has a longer, test-backed walkt
 | `EntityReads[T]` | The Feature that answers those four DTOs from the entity's `DEFAULT_*`; the caller's criteria wins part by part (`Criteria.replaced_by`); extend by overriding `get`/`get_many`/`literal_search`/`search` | Feature base | `from sincpro_framework.ddd import EntityReads` |
 | `ResponseRecord` / `ResponseRecords` | One record / a list by key (with `missing`), cut by the specification on the wire | response bases | `sincpro_framework.ddd` |
 | `AggregateNotFound` | `Get` named a key with no record; `not_found` on every wire (404 REST) | exception | `from sincpro_framework.ddd import exceptions` → `exceptions.AggregateNotFound` |
-| `@compute` | Method decorator: the field the method computes and what it reads, run in dependency order by `recompute` and by `save` (children first); `editable=True` proposes only when a change reaches it, never on save; `upsert`/`update_all` compute nothing — recipe [rules.md](references/rules.md) | decorator | `sincpro_framework.ddd` |
+| `@compute` | Method decorator: the field the method computes and what it reads, run in dependency order by `recompute` and by `save` (children first); `editable=True` proposes only when a change reaches it — a change of `customer_id` reaches what reads `customer` —, never on save; `upsert` computes what its row decides, `update_all` refuses a field a rule reads — recipe [rules.md](references/rules.md) | decorator | `sincpro_framework.ddd` |
 | `@check` | Method decorator: a rule over the entity's own fields (raises `InvalidValue`); warns a form (`FormWarning`) for what a change reaches, refuses a save with `ChecksFailed` (all failures, lines first); `ContextKey.SKIP_CHECKS` for imports — recipe [rules.md](references/rules.md) | decorator | `sincpro_framework.ddd` |
 | `apply_values` / `recompute` | Put a form's values on a record (read as each field's type) / run the computations a change reaches | functions | `sincpro_framework.ddd` |
 | `Edit` / `EditAction` / `ResponseEdit` / `EntityEdits[T]` | A form's whole life in one command: `SAVE_DRAFT` the caller's draft (version + preview), `SAVE` it to the store, `DISCARD` it; `Get(draft=True)` / `Search(drafts=True)` find it again; the record sent back whole, its `id`/`version`/stamps left out (`assignable`); a project's command overrides `change` | DTO bases / StrEnum / Feature base | `sincpro_framework.ddd` |
@@ -89,7 +89,7 @@ This skill stands alone. The framework repo also has a longer, test-backed walkt
 | `MessageContent` / `BodyFormat` / blocks | What any message says: `body` + `format` (TEXT/MARKDOWN/HTML), `files` (`StoredFile`), `blocks` (cards discriminated by `kind`: record, actions, fields, approval, audio, video, event, link, template, custom), `mentions` (`EntityRef`); `checked()`, `plain()` | dataclass / StrEnum / DTOs | `sincpro_framework.messages` |
 | `PreviewEntity` / `ResponsePreviewEntity` / `FieldState` | DTO base answered by `EntityReads.preview`: values that moved, field states, warnings — nothing stored | DTO bases | `sincpro_framework.ddd` |
 | `refuse_stale` | Activating a draft (stored by the context: `self.context.drafts()`, skill `sincpro-framework-context`): `StaleAggregate` when the record changed since the draft started | function | `sincpro_framework.ddd.editing.drafts` |
-| `read_only` / `warn_form` / `FormWarning` / `ProgrammingError` | The block where every store write, numbering `take` and SQL session flush raises; warnings collected inside it | context manager / function / exception | `sincpro_framework.ddd` |
+| `read_only` / `warn_form` / `FormWarning` | The block where every store write, numbering `take` and SQL session flush raises; warnings collected inside it | context manager / function / exception | `sincpro_framework.ddd` |
 
 "Aggregate" is the DDD root; a sum or a count is a **measure** (`sincpro-framework-criteria`).
 A `Hook` is your rule for one aggregate; a repository mixin (`ChangeTrackingRepositoryMixin`) is
@@ -154,10 +154,12 @@ Silent ones first — the runtime gives no error for these.
   hints at it). `AuditedMixin` needs `*audit_columns()` **and** `Database(url, actor=lambda: …)`,
   otherwise `created_by`/`updated_by` stay `None`.
 - **Changing an aggregate without `save`.** It is never written: outside `context()` the change
-  is lost, inside it the change is put back at the end of the block and a warning names it
-  ("Account changed inside context() and was never saved"). `MemoryRepository` does the same
-  inside its `context()`; outside one it hands back the very object it holds, so a change there
-  passes a test unsaved. Always `save`;
+  is lost, inside it the change is put back at the end of the block and a warning names the class
+  ("Account changed inside context() and was never saved"). So is what changed after the last
+  `save`, and a line added to a relation or taken out of it. A save writes the root and its parts,
+  never another aggregate it points at: `invoice.customer` has its own `save`. `MemoryRepository`
+  does the same inside its `context()`; outside one it hands back the very object it holds, so a
+  change there passes a test unsaved. Always `save`;
   `context(writes=Writes.CHANGED)` exists for a block that wants the session to write what it
   tracked.
 - **A `dict`/`list` column for a value with a shape.** `Column("address", JsonText)` reads back a

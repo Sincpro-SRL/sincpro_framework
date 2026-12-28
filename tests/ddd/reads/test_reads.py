@@ -210,7 +210,7 @@ def test_without_a_repository_the_feature_says_which_dependency_it_needs():
 
 
 def test_a_dto_that_does_not_name_its_entity_is_refused():
-    class QueryBare(Get):  # type: ignore[type-arg]
+    class QueryBare(Get):
         pass
 
     with pytest.raises(
