@@ -20,6 +20,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from itertools import takewhile
 from typing import Any
 
 from pydantic_core import to_jsonable_python
@@ -115,9 +116,17 @@ class InMemoryEntries(Entries):
             return None
         return entry
 
+    def _remember(self, key: str, version: int, until: datetime) -> None:
+        """`version` as the last one of `key`, remembered until `until` — at the end of
+        `_versions`, which holds the one to forget first at its start."""
+        self._versions.pop(key, None)
+        self._versions[key] = (version, until)
+
     def _forget_expired(self, moment: datetime) -> None:
-        """Drop the versions nobody can still present: remembered past their TTL, no entry."""
-        for key in [key for key, (_, until) in self._versions.items() if until <= moment]:
+        """Drop the versions nobody can still present — remembered past their TTL, no entry — from
+        the oldest up to the first one still remembered."""
+        expired = takewhile(lambda held: held[1][1] <= moment, self._versions.items())
+        for key in [key for key, _ in expired]:
             if self._live(key) is None:
                 del self._versions[key]
 
@@ -152,7 +161,7 @@ class InMemoryEntries(Entries):
             self._floor = max(self._floor, version)
             entry = self._entry(key, values, version, moment)
             self._stored[key] = (entry, moment + self.ttl)
-            self._versions[key] = (version, moment + self.ttl)
+            self._remember(key, version, moment + self.ttl)
             return entry.model_copy(deep=True)
 
     def get(self, key: str) -> Entry | None:
@@ -186,7 +195,7 @@ class InMemoryEntries(Entries):
         with self._lock:
             if self._stored.pop(key, None) is not None:
                 version, _ = self._versions[key]
-                self._versions[key] = (version, self.now() + self.ttl)
+                self._remember(key, version, self.now() + self.ttl)
 
 
 GONE = b"gone"

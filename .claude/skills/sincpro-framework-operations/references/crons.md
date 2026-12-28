@@ -109,7 +109,8 @@ Before a cron runs, its tick is claimed in `runs`: the first claim of `(name, sc
 every other caller does nothing. That claim is the whole mechanism — no lock, no leader.
 
 - **One replica runs the crons**: `InMemoryRuns` (the default) is enough. A restart starts from
-  now, so a tick that fell while it was down is not run.
+  now, so a tick that fell while it was down is not run. It remembers a day of each cron's ticks
+  (`InMemoryRuns(retention=timedelta(...))`), and its latest run and latest success however old.
 - **Several replicas run the crons**: each would run every tick on `InMemoryRuns`. Give them a
   shared `CronRuns`:
 
