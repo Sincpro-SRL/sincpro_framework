@@ -27,7 +27,7 @@ from sincpro_framework.conversations.domain.subscription import (
     Subscription,
     SubscriptionReason,
 )
-from sincpro_framework.conversations.services.committed import apart
+from sincpro_framework.conversations.services.committed import saved_apart
 from sincpro_framework.ddd import IRepository
 from sincpro_framework.ddd.criteria import (
     All,
@@ -37,7 +37,6 @@ from sincpro_framework.ddd.criteria import (
     Operator,
     Pagination,
 )
-from sincpro_framework.ddd.exceptions import DuplicateAggregate
 from sincpro_framework.messages import MessageContent
 
 EXCERPT_MAX = 140
@@ -67,25 +66,22 @@ def _followed(
     event: MessageEvent,
     following: list[Subscription],
     who: list[tuple[str, SubscriptionReason]],
-) -> None:
+) -> bool:
     """Each of `who` follows the record with its reason — unless they already follow it,
-    whatever their level."""
+    whatever their level, or another delivery of the event followed them first. Whether
+    anybody new does."""
     known = {one.subscriber for one in following}
+    new: dict[str, Subscription] = {}
     for subscriber, reason in who:
-        if subscriber and subscriber not in known:
-            try:
-                with apart(repository):
-                    repository.save(
-                        subscription_class(
-                            subject_type=event.subject_type,
-                            subject_id=event.subject_id,
-                            subscriber=subscriber,
-                            reason=reason,
-                        )
-                    )
-            except DuplicateAggregate:
-                pass  # another delivery of the event followed them first
-            known.add(subscriber)
+        if subscriber and subscriber not in known and subscriber not in new:
+            new[subscriber] = subscription_class(
+                subject_type=event.subject_type,
+                subject_id=event.subject_id,
+                subscriber=subscriber,
+                reason=reason,
+            )
+    saved_apart(repository, list(new.values()))
+    return bool(new)
 
 
 def _content(
@@ -142,15 +138,13 @@ def _taken_back(repository: IRepository, event: MessageEvent) -> bool:
 
 
 def _notification(
-    repository: IRepository,
     notification_class: type[Notification],
     event: MessageEvent,
     subscription: Subscription,
     excerpt: str,
-) -> Notification | None:
-    """`subscription`'s notification of `event`, saved — none when another delivery of the
-    event saved it first."""
-    notification = notification_class(
+) -> Notification:
+    """What `subscription`'s follower is told of `event`."""
+    return notification_class(
         recipient=subscription.subscriber,
         subject_type=event.subject_type,
         subject_id=event.subject_id,
@@ -162,12 +156,6 @@ def _notification(
         actor=event.actor or "",
         excerpt=excerpt,
     )
-    try:
-        with apart(repository):
-            repository.save(notification)
-    except DuplicateAggregate:
-        return None
-    return notification
 
 
 def outbound_of(
@@ -198,17 +186,19 @@ def _queued(
     reached: list[tuple[Subscription, Notification]],
     channels_for: Callable[[Subscription], list[tuple[Channel, str]]],
 ) -> list[Queued]:
-    """Each notification through each of its channels: the delivery there, or a new one queued
-    — what is still queued, with what it sends. No channel, no read: a context that tells
-    through none never touches the deliveries."""
-    routes = [
-        (notification, channel, address)
-        for subscription, notification in reached
-        for channel, address in channels_for(subscription)
-    ]
+    """Each notification through each of its channels — one delivery there, to the first address
+    `channels_for` names —: the one it has, or a new one queued. What is still queued, with what
+    it sends; not one another delivery of the event queued first. No channel, no read: a context
+    that tells through none never touches the deliveries."""
+    routes: dict[tuple[str, str], tuple[Notification, Channel, str]] = {}
+    for subscription, notification in reached:
+        for channel, address in channels_for(subscription):
+            routes.setdefault(
+                (notification.id, channel.name), (notification, channel, address)
+            )
     if not routes:
         return []
-    held: dict[tuple[str, str], Any] = {
+    deliveries: dict[tuple[str, str], Any] = {
         (one.notification_id, one.channel): one
         for one in repository.fetch_all(
             delivery_class,
@@ -216,33 +206,32 @@ def _queued(
                 selection=Condition(
                     field="notification_id",
                     operator=Operator.IN,
-                    value=sorted({notification.id for notification, _, _ in routes}),
+                    value=sorted({notification.id for notification, _, _ in routes.values()}),
                 )
             ),
         )
     }
+    new = [
+        delivery_class(
+            notification_id=notification.id,
+            recipient=notification.recipient,
+            channel=channel.name,
+            address=address,
+            subject_type=event.subject_type,
+            subject_id=event.subject_id,
+            message_id=event.entity_id,
+        )
+        for route, (notification, channel, address) in routes.items()
+        if route not in deliveries
+    ]
+    for delivery in saved_apart(repository, new):
+        deliveries[(delivery.notification_id, delivery.channel)] = delivery
     queued: list[Queued] = []
-    for notification, channel, address in routes:
-        delivery = held.get((notification.id, channel.name))
-        if delivery is None:
-            delivery = delivery_class(
-                notification_id=notification.id,
-                recipient=notification.recipient,
-                channel=channel.name,
-                address=address,
-                subject_type=event.subject_type,
-                subject_id=event.subject_id,
-                message_id=event.entity_id,
-            )
-            try:
-                with apart(repository):
-                    repository.save(delivery)
-            except DuplicateAggregate:
-                continue  # another delivery of the event queued it first
-        if delivery.status is DeliveryStatus.QUEUED:
-            queued.append(
-                (channel, delivery, outbound_of(delivery, event.thread_id, content))
-            )
+    for route, (_, channel, _) in routes.items():
+        delivery = deliveries.get(route)
+        if delivery is not None and delivery.status is DeliveryStatus.QUEUED:
+            outbound = outbound_of(delivery, event.thread_id, content)
+            queued.append((channel, delivery, outbound))
     return queued
 
 
@@ -288,8 +277,10 @@ def notify(
         repository.fetch_all(subscription_class, Criteria(selection=_about(event)))
     )
     a_chat = any(one.reason in CHAT_REASONS for one in following)
-    if event.change == MessageChange.POSTED and not a_chat:
-        _followed(
+    if (
+        event.change == MessageChange.POSTED
+        and not a_chat
+        and _followed(
             repository,
             subscription_class,
             event,
@@ -297,28 +288,28 @@ def notify(
             [(event.actor or "", SubscriptionReason.AUTHOR)]
             + [(one, SubscriptionReason.MENTIONED) for one in mentioned],
         )
+    ):
         following = list(
             repository.fetch_all(subscription_class, Criteria(selection=_about(event)))
         )
     content = _content(repository, message_class, event)
     text = " ".join(content.plain().split())
     excerpt = text if len(text) <= EXCERPT_MAX else f"{text[:EXCERPT_MAX]}…"
-    made: list[Notification] = []
-    reached: list[tuple[Subscription, Notification]] = []
-    for subscription in following:
-        if not _lets_in(
-            subscription, event.actor or "", mentioned, participants
-        ) or not receives(subscription):
-            continue
-        notification = told.get(subscription.subscriber)
-        if notification is None:
-            notification = _notification(
-                repository, notification_class, event, subscription, excerpt
-            )
-            if notification is None:
-                continue
-            made.append(notification)
-        reached.append((subscription, notification))
+    let_in = [
+        one
+        for one in following
+        if _lets_in(one, event.actor or "", mentioned, participants) and receives(one)
+    ]
+    made = saved_apart(
+        repository,
+        [
+            _notification(notification_class, event, one, excerpt)
+            for one in let_in
+            if one.subscriber not in told
+        ],
+    )
+    told |= {one.recipient: one for one in made}
+    reached = [(one, told[one.subscriber]) for one in let_in if one.subscriber in told]
     return made, _queued(repository, delivery_class, event, content, reached, channels_for)
 
 

@@ -179,6 +179,13 @@ def _refused(english: str, spanish: str) -> exceptions.MessageRefused:
     return exceptions.MessageRefused(str(MultiLanguage(english, es=spanish)))
 
 
+_membership: ContextVar[tuple[Chat, Subscription | None] | None] = ContextVar(
+    "sincpro_chat_membership", default=None
+)
+"""The chat the call in play is about, and the caller's membership of it — read once, asked by
+every `may` of the call."""
+
+
 class ChatDirectory[C](EntityReads[C]):
     """The chats: opened, a direct one found or opened, members changed, edited, and the caller's
     list. Inherit it with the chat class, register it with the DTOs it answers; every read
@@ -227,6 +234,19 @@ class ChatDirectory[C](EntityReads[C]):
         bounded_context = bus.label if bus is not None else ""
         return f"{bounded_context}.{type(chat).__name__}", chat.id
 
+    def membership_in(self, chat: Chat) -> Subscription | None:
+        """The caller's membership of `chat`, none when they are not a member: the one held for
+        this answer (`answered`), or read."""
+        held = _membership.get()
+        if held is not None and held[0] is chat:
+            return held[1]
+        return chats.membership(
+            self.reads_from(),
+            type(self).subscription_class,
+            self.subject_of(chat),
+            self.viewer(),
+        )
+
     def may(self, action: ChatAction, chat: Chat | None, dto: Any) -> bool:
         """Whether this caller may do `action` — to `chat`, none for `OPEN`. A member adds people,
         renames and leaves; anyone joins a channel; the one who opened it removes people and
@@ -236,12 +256,7 @@ class ChatDirectory[C](EntityReads[C]):
             return True
         if chat is None:
             return False
-        member = chats.membership(
-            self.reads_from(),
-            type(self).subscription_class,
-            self.subject_of(chat),
-            self.viewer(),
-        )
+        member = self.membership_in(chat)
         open_ = not chat.is_archived
         direct = chat.kind is ChatKind.DIRECT
         return {
@@ -255,19 +270,18 @@ class ChatDirectory[C](EntityReads[C]):
 
     def answered(self, dto: Any, chat: Chat) -> Any:
         """The response `dto` names: the chat, its first members and how many, and what the
-        caller may do with it now."""
-        members = chats.members_of(
+        caller may do with it now — their membership read once for every action asked."""
+        members, member_count = chats.members_of(
             self.reads_from(), type(self).subscription_class, self.subject_of(chat)
         )
-        return declared_by(type(dto))[1](
-            chat=chat,
-            members=[one.subscriber for one in members[: chats.MEMBERS_SHOWN]],
-            member_count=len(members),
-            viewer_can=[
+        with ScopedValue(_membership, (chat, self.membership_in(chat))):
+            viewer_can = [
                 action
                 for action in ChatAction
                 if action is not ChatAction.OPEN and self.may(action, chat, dto)
-            ],
+            ]
+        return declared_by(type(dto))[1](
+            chat=chat, members=members, member_count=member_count, viewer_can=viewer_can
         )
 
     def chat_named(self, dto: Any) -> Chat:
@@ -275,15 +289,7 @@ class ChatDirectory[C](EntityReads[C]):
         group chat the caller is not a member of is not found: they never learn it exists, nor
         who is in it."""
         chat: Any = self.record_within_reach(self.chat_class(dto), dto.id.strip())
-        if chat.kind is not ChatKind.CHANNEL and (
-            chats.membership(
-                self.reads_from(),
-                type(self).subscription_class,
-                self.subject_of(chat),
-                self.viewer(),
-            )
-            is None
-        ):
+        if chat.kind is not ChatKind.CHANNEL and self.membership_in(chat) is None:
             raise exceptions.MessageNotFound(
                 str(MultiLanguage("There is no such chat.", es="No existe ese chat."))
             )
@@ -458,13 +464,6 @@ class ChatDirectory[C](EntityReads[C]):
         )
         with DataFilters.applied(visible):
             return super().execute(dto)
-
-
-_membership: ContextVar[tuple[Chat, Subscription | None] | None] = ContextVar(
-    "sincpro_chat_membership", default=None
-)
-"""The chat the call in play is about, and the caller's membership of it — read once per call
-by `about`, asked by every `may` of the call."""
 
 
 class ChatConversation[C](EntityConversation[C]):

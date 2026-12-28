@@ -3,7 +3,8 @@ once it committed, never before nor after a rollback —, and a write that may c
 
     once_committed(repository, lambda: notices.notify(topic, position))
     with apart(repository):
-        repository.save(notification)          a DuplicateAggregate leaves the unit going
+        repository.save(chat)                  a DuplicateAggregate leaves the unit going
+    saved_apart(repository, notifications)     the ones nobody else saved first
 
 Context: inside a unit of work an action waits for its commit and a rollback drops it; outside
 one every save committed on its own, so it runs at once — as `PublishOnCommit` hands on events.
@@ -14,6 +15,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from sincpro_framework.ddd import IRepository
+from sincpro_framework.ddd.exceptions import DuplicateAggregate
 from sincpro_framework.ddd.repositories.capabilities import Transacts
 from sincpro_framework.exceptions import ProgrammingError
 
@@ -50,3 +52,32 @@ def apart(repository: IRepository) -> Generator[None]:
         return
     with savepoint():
         yield
+
+
+def saved_apart[T](repository: IRepository, records: list[T]) -> list[T]:
+    """The new `records` this call saved, in the order given: one whose unique value another
+    call saved first is left out, and the unit of work goes on.
+
+        saved_apart(repository, [<ana's notification>, <beatriz's>])    ->  both
+        … another delivery of the event told beatriz meanwhile          ->  [<ana's>]
+
+    Together, in one savepoint — a message told to three hundred people is one insert —, and
+    each in its own only once one of them collided: nothing says which one did.
+    """
+    if not records:
+        return []
+    try:
+        with apart(repository):
+            repository.save(records)
+        return records
+    except DuplicateAggregate:
+        pass
+    saved: list[T] = []
+    for record in records:
+        try:
+            with apart(repository):
+                repository.save(record)
+        except DuplicateAggregate:
+            continue
+        saved.append(record)
+    return saved
