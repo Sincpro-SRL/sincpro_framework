@@ -1,8 +1,8 @@
-"""What is done with the node in play: a child opened under it, a node saved where its bus shares
+"""What is done with the node in play: a child opened under it, a node shared where its bus shares
 the context, what it sees, and what its bus hides from the signals.
 
     with entered_child(ContextLevel.HOOK, label="audit"):   a node under the one in play
-    shared(node)                                            saved when a bus above shares
+    shared(node)                                            shared when a bus above shares
     live_context()                                          what the node in play sees, now
     hidden_keys()                                           what its bus hides from every signal
 """
@@ -20,20 +20,20 @@ from sincpro_framework.context.infrastructure.tree import current, entered
 
 
 def shared(node: ContextNode, node_id: str | None = None) -> ContextNode:
-    """`node`, saved in the store of the nearest bus that shares its context — as it is, when
-    none does.
+    """`node`, shared through the store of the nearest bus that shares its context — saved there
+    once the context is handed on from under it; as it is, when none does.
 
         shared(node)            ->  node, untouched — no bus above it shares
-        shared(node, "01J9")    ->  node saved as "node:01J9", under billing's store
-        shared(node)            ->  node saved under a new entity id
+        shared(node, "01J9")    ->  node, for "node:01J9" of billing's store
+        shared(node)            ->  node, under a new entity id
 
-    The same node object is answered either way: being saved changes how it writes, not what
+    The same node object is answered either way: being shared changes how it writes, not what
     it is. Context: asked of the bus above the node, never of the process — a bounded context
     with a store of its own shares its executions whether the process set one or not."""
     sharing = sharing_of(node)
     if sharing is None:
         return node
-    return sharing.saved(node, node_id or new_entity_id())
+    return sharing.share(node, node_id or new_entity_id())
 
 
 def entered_child(
@@ -45,15 +45,15 @@ def entered_child(
     saved: bool = True,
     transparent: bool = False,
 ) -> ScopedValue[ContextNode]:
-    """A node under the one in play, in play for the block — saved in the store of the bus above
-    it, when that bus shares its context and `saved` is left on.
+    """A node under the one in play, in play for the block — shared through the store of the bus
+    above it, when that bus shares its context and `saved` is left on.
 
         with entered_child(ContextLevel.HOOK, label="audit") as node:
             node.level   ->  ContextLevel.HOOK
         with entered_child(ContextLevel.SCOPE, {"tenant_id": "acme"}) as node:
             node.level   ->  ContextLevel.ENTRYPOINT, kind DIRECT   # no entrance opened the flow
         with entered_child(ContextLevel.HOOK, label="mask", saved=False):
-            ...          # this process only: a moment that runs once per row read
+            ...          # this process only, whatever is handed on from inside
 
     A scope asked for where no entrance opened the flow yet is that flow's entrypoint
     (`ContextNode.child_level`). A node left unsaved still isolates what is written in it; a

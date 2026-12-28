@@ -80,7 +80,7 @@ class BusContextMixin:
         1. The bus's node above it, the first time a call reaches this bus.
         2. An entrance of a bus that shares its context opens under the chain the sender handed
            on (`sincpro.context_node`), read back from the store.
-        3. Final: the node, saved in the store when this bus shares its context.
+        3. Final: the node, shared through the store when this bus shares its context.
         """
         parent = current()
         if not self._entered_here():
@@ -95,7 +95,7 @@ class BusContextMixin:
             parent, values = sharing.entrance(values, handed, parent)
         node = ContextNode(level, parent, values, self.name, owner=self, kind=kind)
         if sharing is not None:
-            sharing.saved(node, new_entity_id())
+            sharing.share(node, new_entity_id())
         return entered(node)
 
     def _get_context(self) -> Context:
@@ -223,8 +223,9 @@ class BusContextMixin:
 
         - this bounded context's own level (`ContextLevel.BUS`, under `bus:<name>`) — what
           `global_scope=True` and `use_context().bus.set(...)` write, read by every pod of it;
-        - every node of its executions, for `ttl` — a bus of another service that set the same
-          store reads the chain it was handed on.
+        - the nodes of an execution that hands its context on — to a context another service
+          hosts, on a message —, for `ttl`: a bus of another service that set the same store
+          reads the chain it was handed on. One that hands nothing on writes nothing.
 
         What others wrote is read again at most once per `every`. The process and the global
         levels are the process's (`store_context_in(...)`), never a bounded context's: a

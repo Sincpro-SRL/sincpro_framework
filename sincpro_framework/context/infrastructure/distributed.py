@@ -8,8 +8,8 @@ the process in the process's store, a bounded context in its own.
      └ process      "process:<service>"         the process's store: this service's replicas
         └ bus       "bus:<name>"                the bounded context's store: its N pods
            └ entrypoint → application → feature → hook → scope
-                    "node:<id>" + "node:<id>:meta"     the bounded context's store: one node per
-                                                       execution, written through
+                    "node:<id>" + "node:<id>:meta"     the bounded context's store: the nodes of
+                                                       an execution that hands its context on
 
 A bounded context may grow into a service of its own: its level and its executions never live in
 another context's store, nor in the process's — a Redis of its own is one line in its own wiring.
@@ -22,9 +22,12 @@ after the hand-off is read fresh; on a store of its own it reads the flow as it 
 sender's nodes are read here, never written; the sender's process, global and bounded context's
 level never reach the receiver.
 
-**Reads stay local.** A node of this execution is written through on each write; the sender's
-nodes, the bounded context's level, the process and the global are refreshed by their version at
-most once per `every`.
+**A node is saved when its context is handed on**, never before: until then no other process can
+name it, so an execution that hands nothing on — most of them — never asks the store. The first
+hand-off saves the chain (`saved_chain`), and from there each node is written through.
+
+**Reads stay local.** The sender's nodes, the bounded context's level, the process and the global
+are refreshed by their version at most once per `every`.
 
 **A store that does not answer fails no call** (`outage`): a node whose place cannot be saved
 stays in this process — nothing points at it, so a context handed on from it carries the nearest
@@ -34,6 +37,7 @@ sender's chain that cannot be read leaves the entrance with what the headers car
 Only the standard library and the domain: the buses import this, nothing here imports a bus.
 """
 
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
@@ -53,42 +57,73 @@ CHAIN_LIMIT = 64
 """Nodes read back from a sender's chain at most — a guard against a cycle in what was saved."""
 
 
-class WrittenThrough(Values):
-    """A node of this execution: read locally, saved in the store on each write."""
+def node_key(node_id: str) -> str:
+    """Where a node's values are saved: `node_key("01J…")  ->  "node:01J…"` — its place in the
+    chain beside them, under `"node:01J…:meta"`."""
+    return f"node:{node_id}"
 
-    __slots__ = ("_store", "_key", "_ttl")
+
+class WrittenThrough(Values):
+    """A node of this execution: read and written in this process, and in the store too from the
+    moment its context is handed on."""
+
+    __slots__ = ("node_id", "_store", "_ttl", "_handed_on", "_saving")
 
     def __init__(
         self,
         store: ContextStore,
-        key: str,
+        node_id: str,
         ttl: timedelta,
         values: Mapping[Any, Any] | None = None,
     ) -> None:
-        """Hold `values` locally and save them under `key` for `ttl` — at once when there are
-        any, so a receiver handed this node finds what it already says.
-
-            WrittenThrough(store, "node:01J…", timedelta(hours=1), {"tenant_id": "acme"})
-                ->  store.save("node:01J…", {"tenant_id": "acme"}, 1h) at once
-            WrittenThrough(store, "node:01J…", timedelta(hours=1))   ->  nothing saved yet
-
-        Only the keys that are text are saved (`named`); one under a type stays here."""
+        """Hold `values` in this process, for `store` to have them under `node_id` once handed on
+        (`hand_on`). Only the keys that are text are saved (`named`); one under a type stays
+        here."""
         super().__init__(values)
+        self.node_id = node_id
         self._store = store
-        self._key = key
         self._ttl = ttl
-        if values:
-            self._saved()
+        self._handed_on = False
+        self._saving = threading.Lock()
 
     def _saved(self) -> None:
-        """Save what this node says now under its key — the whole mapping, its TTL renewed. A
-        store that does not answer leaves it here: the next write saves the whole mapping again.
-        """
-        values = self.named()
-        outage_of(self._store).attempt(
-            lambda: self._store.save(self._key, values, self._ttl),
+        """Save what this node says now under its key — the whole mapping, its TTL renewed —,
+        once handed on. A store that does not answer leaves it here: the next write saves the
+        whole mapping again.
+
+        Context: one save at a time, each reading what the node says when its turn comes — two
+        threads writing at once never leave the older mapping in the store."""
+        if not self._handed_on:
+            return
+        with self._saving:
+            outage_of(self._store).attempt(
+                lambda: self._store.save(node_key(self.node_id), self.named(), self._ttl),
+                "save a node of an execution",
+            )
+
+    def hand_on(self, place: Mapping[str, str]) -> bool:
+        """Saved now — where it stands in the chain, then what it says — and on each write from
+        now on. Whether the store has it.
+
+            values = WrittenThrough(store, "01J9", timedelta(hours=1), {"tenant_id": "acme"})
+            values.hand_on({"parent": "01J8", "level": "feature", "label": "IssueInvoice"})
+                ->  True: "node:01J9:meta" = that place, "node:01J9" = {"tenant_id": "acme"}
+            values.set("step", 1)
+                ->  "node:01J9" = {"tenant_id": "acme", "step": 1}
+
+        A store that does not take its place leaves the node in this process only (`False`).
+        Context: marked before it is read, so what another thread writes meanwhile is saved by
+        one of the two."""
+        placed = outage_of(self._store).attempt(
+            lambda: self._store.save(f"{node_key(self.node_id)}:meta", place, self._ttl),
             "save a node of an execution",
         )
+        if placed is UNREACHED:
+            return False
+        self._handed_on = True
+        if self.current:
+            self._saved()
+        return True
 
     def set(self, key: Any, value: Any) -> None:
         """Written locally, then saved in the store — a key under a type stays here, so writing
@@ -151,40 +186,10 @@ class SharedContext:
     ttl: timedelta
     every: timedelta
 
-    @staticmethod
-    def node_key(node_id: str) -> str:
-        """Where a node's values are saved: `node_key("01J…")  ->  "node:01J…"` — its meta
-        beside them, under `"node:01J…:meta"`."""
-        return f"node:{node_id}"
-
-    def saved(self, node: ContextNode, node_id: str) -> ContextNode:
-        """`node` under `node_id`: its values written through, its place in the chain beside them.
-
-        1. The meta: the nearest saved node above it, its level, its label.
-        2. Final: its values written through from now on.
-
-            sharing.saved(feature_node, "01J9")
-                ->  "node:01J9:meta" = {"parent": "01J8", "level": "feature",
-                                        "label": "IssueInvoice"};  "node:01J9" = its values
-                    and `feature_node.key == "01J9"`
-
-        The same node object is answered, now saved: its `key` set, its values replaced by a
-        `WrittenThrough` seeded with what it said. A store that does not answer leaves it as it
-        was, in this process only — no key, so nothing hands on an id the store does not hold.
-        """
-        above = node.parent
-        parent = next((one.key for one in above.chain() if one.key), None) if above else None
-        meta = {"parent": parent or "", "level": node.level.value, "label": node.label}
-        placed = outage_of(self.store).attempt(
-            lambda: self.store.save(f"{self.node_key(node_id)}:meta", meta, self.ttl),
-            "save a node of an execution",
-        )
-        if placed is UNREACHED:
-            return node
-        node.key = node_id
-        node.values = WrittenThrough(
-            self.store, self.node_key(node_id), self.ttl, node.values.current
-        )
+    def share(self, node: ContextNode, node_id: str) -> ContextNode:
+        """`node`, saved in the store under `node_id` once its context is handed on — the same
+        node object, its values a `WrittenThrough`. Nothing is written yet."""
+        node.values = WrittenThrough(self.store, node_id, self.ttl, node.values.current)
         return node
 
     def chain_from(self, node_id: str, top: ContextNode) -> ContextNode:
@@ -207,7 +212,7 @@ class SharedContext:
         following = node_id
         outage = outage_of(self.store)
         while following and following not in seen and len(found) < CHAIN_LIMIT:
-            key = f"{self.node_key(following)}:meta"
+            key = f"{node_key(following)}:meta"
             meta = outage.attempt(lambda: self.store.load(key), "read a sender's chain")
             if meta is UNREACHED or meta is None:
                 break
@@ -219,7 +224,7 @@ class SharedContext:
             node = ContextNode(
                 ContextLevel(meta.get("level", ContextLevel.SCOPE.value)),
                 node,
-                ReadBack(self.store, self.node_key(one), self.every),
+                ReadBack(self.store, node_key(one), self.every),
                 label=str(meta.get("label", "")),
             )
             node.key = one
@@ -273,6 +278,28 @@ def sharing_of(node: ContextNode | None) -> ContextSharing | None:
         if one.owner is not None and one.owner.shared_context is not None:
             return one.owner.shared_context
     return None
+
+
+def saved_chain(node: ContextNode) -> str | None:
+    """The chain of `node` saved, each node in the store of the bus that shares it — answering
+    the id a receiver reads it from: the nearest one saved.
+
+        saved_chain(feature_node)   ->  "01J9"   its entrance and itself saved now
+        saved_chain(feature_node)   ->  "01J9"   the second time: nothing left to save
+        saved_chain(feature_node)   ->  None     no bus above it shares, or its store is down
+
+    1. From the outermost in, so each says which saved node stands above it.
+    2. Its `key` is set last, once the store has it: nothing hands on an id the store lacks.
+    Final: the last one saved. Two threads handing it on at once write the same twice."""
+    nearest: str | None = None
+    for one in reversed(list(node.chain())):
+        values = one.values
+        if one.key is None and isinstance(values, WrittenThrough):
+            place = {"parent": nearest or "", "level": one.level.value, "label": one.label}
+            if values.hand_on(place):
+                one.key = values.node_id
+        nearest = one.key or nearest
+    return nearest
 
 
 def joined(root: ContextNode, store: ContextStore, every: timedelta, service: str) -> None:

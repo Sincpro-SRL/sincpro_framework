@@ -42,7 +42,7 @@ transaction owns a business write.
 | Configuration | What it controls |
 |---|---|
 | Process `store_context_in(...)` | Process/global state and the inherited backing store for contexts without an override |
-| `billing.store_context_in(...)` | Billing's bus level and shared execution state, plus the default backing for its eligible facilities |
+| `billing.store_context_in(...)` | Billing's bus level and the executions that hand their context on, plus the default backing for its eligible facilities |
 | `billing.store_context_in(..., drafts=..., cache=...)` | Places named sections on their own providers while other Billing sections use Billing's default |
 | `self.context.drafts(store=...)` | Supplies the backing explicitly for that facility |
 
@@ -64,6 +64,11 @@ different store, the carried values can give it a snapshot. If the caller suppli
 those IDs alone cannot recreate missing values. Transport rules control which values travel.
 Keep secrets, adapters and process objects in their local configuration. Correlation tracks
 the flow and causation tracks the parent call or message.
+
+The chain is written in the store when the context is handed on: a call to a context another
+service hosts, a message, a request built with `context_propagation.inject`. From then on, each
+later write of those nodes reaches the store as well, so the receiver reads a value written after
+the hand-off. An execution that hands nothing on makes no request to the store.
 
 A store's namespace and retention are part of the deployment topology. A retained execution
 node has a different lifetime from a draft or a session. Expiring the node does not expire
@@ -88,6 +93,7 @@ from the availability of the core bus and from the availability of the domain da
 |---|---|
 | Nested calls preserve correlation and identify their parent | [Execution tests](../../tests/context/test_executions.py) |
 | Shared, snapshot and ID-only handoffs differ | [Propagation tests](../../tests/context/test_propagation_rules.py) |
+| An execution is written in the store once its context is handed on | [Shared context tests](../../tests/context/test_shared_context.py) |
 | Sections and bounded contexts select their intended backend | [Store selection tests](../../tests/context/test_store_sections.py) |
 | Outage behavior differs by operation | [Outage tests](../../tests/context/test_store_outage.py) |
 

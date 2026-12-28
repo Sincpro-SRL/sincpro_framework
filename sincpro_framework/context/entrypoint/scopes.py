@@ -39,11 +39,10 @@ class ContextScopes:
         saved: bool = True,
         transparent: bool = False,
     ) -> AbstractContextManager[ContextNode]:
-        """A node of `level` under the one in play, in play for the block — saved where the bus
-        above it shares its context, unless `saved=False` keeps it in this process: what runs
-        once per row read is no write to the store each. A `transparent` scope is never the
-        call's scope: a write as a mapping passes it — a block that only changes how what it
-        calls runs.
+        """A node of `level` under the one in play, in play for the block — shared where the bus
+        above it shares its context, unless `saved=False` leaves it in this process, whatever is
+        handed on from inside. A `transparent` scope is never the call's scope: a write as a
+        mapping passes it — a block that only changes how what it calls runs.
 
             with context_scopes.child(ContextLevel.HOOK, label="audit") as node:
                 node.level   ->  ContextLevel.HOOK

@@ -15,6 +15,7 @@ from sincpro_framework.context import (
     EntrypointKind,
     InMemoryContexts,
     carrying,
+    context_propagation,
     use_context,
 )
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -289,8 +290,9 @@ class SavedKeys(InMemoryContexts):
         super().save(key, values, ttl)
 
 
-def test_a_reading_hook_runs_in_a_node_of_its_own_kept_in_this_process():
+def test_a_reading_hook_runs_in_a_node_of_its_own_that_never_leaves_this_process():
     seen: list[Context] = []
+    sent: list[dict[str, str]] = []
     store = SavedKeys()
     billing = UseFramework("context-tree-reading", log_after_execution=False)
     billing.store_context_in(store)
@@ -307,6 +309,7 @@ def test_a_reading_hook_runs_in_a_node_of_its_own_kept_in_this_process():
             context = use_context()
             context.set("paged_by", "hook")
             seen.append(context)
+            sent.append(context_propagation.inject(context))
 
     repository = MemoryRepository(hooks=billing_hooks)
     for total in (1, 2, 3):
@@ -324,7 +327,10 @@ def test_a_reading_hook_runs_in_a_node_of_its_own_kept_in_this_process():
     assert [hook.level for hook in hooks] == [ContextLevel.HOOK] * 4
     assert {hook.label for hook in hooks} == {"Masks"}
     assert "masked_by" not in feature and "paged_by" not in feature
+    # Handed on from inside the hook: the chain above it is saved, and what is carried names it.
     assert len([key for key in store.keys if key.endswith(":meta")]) == 2  # entrance, feature
+    assert feature.execution is not None
+    assert sent[0]["x-context-node"] == feature.execution.execution_id
 
 
 # --- the flow, said by the context --------------------------------------------------------------

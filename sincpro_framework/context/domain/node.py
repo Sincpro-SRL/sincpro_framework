@@ -108,9 +108,9 @@ class ContextSharing(Protocol):
     """How a bus shares its context, as a node reads it: a node saved where every service that
     set the same store reads it."""
 
-    def saved(self, node: "ContextNode", node_id: str) -> "ContextNode":
-        """`node` saved under `node_id` — the same node object, its values written through
-        from now on."""
+    def share(self, node: "ContextNode", node_id: str) -> "ContextNode":
+        """`node`, saved under `node_id` once its context is handed on — the same node object,
+        its values written through from then on."""
         ...
 
 
