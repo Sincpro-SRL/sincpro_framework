@@ -6,44 +6,55 @@ field and a field stored in an extension's slot included.
     bill.balance            ->  Decimal("60"), read before the commit
 
 **Why.** A flush expires what it cannot know without asking the database: an expression mapped
-as a column, and a value the engine generated without handing it back. SQLAlchemy reads such a
-column again on its next access, through the record's session; once the session closed there is
-none, and the access raises `DetachedInstanceError`. A use case answers what it saved after its
-unit of work closed, so an `Edit` of an entity with a computed field failed at its answer.
+as a column, and a value the engine generated without handing it back. A savepoint undone expires
+every record it changed. SQLAlchemy reads such a column again on its next access, through the
+record's session; once the session closed there is none, and the access raises
+`DetachedInstanceError`. A use case answers what it saved after its unit of work closed, so an
+`Edit` of an entity with a computed field failed at its answer.
 
-**How.** Each flush notes what it wrote. Before each commit, what is still pending is flushed —
-the commit's own flush would expire it again — and the columns a flush left expired on what was
-written are read in one statement per mapper and per thousand records, by primary key: the
-values the transaction is about to commit, read while the session can still read. An
-`after_commit` callback reads them too, where the session can no longer run a statement.
+**How.** Each flush notes what it wrote, and a savepoint undone what it had changed. Before each
+commit, what is still pending is flushed — the commit's own flush would expire it again — and the
+columns left expired on what was noted are read in one statement per mapper and per thousand
+records, by primary key: the values the transaction is about to commit, read while the session can
+still read. An `after_commit` callback reads them too, where the session can no longer run a
+statement.
 
-**What it costs.** No statement for a record a flush left nothing expired on — one that maps no
-expression and whose columns the engine handed back. One SELECT per mapper per thousand written
-records otherwise; a hundred thousand `Bill` inserted and read back, measured on SQLite, spend
-under two seconds here.
+**What it costs.** No statement for a record with nothing left expired — a flush leaves nothing on
+one that maps no expression and whose columns the engine handed back. One SELECT per mapper per
+thousand records otherwise; a hundred thousand `Bill` inserted and read back, measured on SQLite,
+spend under two seconds here.
 """
 
 from itertools import batched
 from typing import Any
-from weakref import WeakSet
 
 from sqlalchemy import event, select, tuple_
-from sqlalchemy.orm import InstanceState, Mapper, Session, attributes, load_only, sessionmaker
+from sqlalchemy.orm import Mapper, Session, attributes, load_only, sessionmaker
+
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.flushing import noted
 
 WRITTEN = "sincpro_written"
-"""The key of `session.info` under which the flushes of a transaction note what they wrote."""
+"""The key of `session.info` under which a transaction notes what may be left expired: what its
+flushes wrote, and what its savepoints undid."""
 
 CHUNK = 1000
 """Records read per statement: under the bound parameters every engine accepts."""
 
 
-def _noted(session: Session, _context: Any) -> None:
+def _written(session: Session, _context: Any) -> None:
     """The `after_flush` hook: what this flush wrote, noted for the commit. A record the flush
-    left alone is noted too — nothing expired on it, so the commit reads nothing for it. Noted
-    weakly: a record nobody holds any more is nobody's to read, and a long unit of work (an
-    import of 100k rows) holds only the records still in play."""
-    written: WeakSet[InstanceState[Any]] = session.info.setdefault(WRITTEN, WeakSet())
-    written.update(attributes.instance_state(one) for one in (*session.new, *session.dirty))
+    left alone is noted too — nothing expired on it, so the commit reads nothing for it."""
+    records = noted(session, WRITTEN)
+    records.update(attributes.instance_state(one) for one in (*session.new, *session.dirty))
+
+
+def _savepoint_undone(session: Session) -> None:
+    """The `after_rollback` hook, which runs before SQLAlchemy expires: what a savepoint changed
+    and no flush wrote, about to be expired with what one did."""
+    if session.in_nested_transaction():
+        noted(session, WRITTEN).update(
+            attributes.instance_state(one) for one in session.dirty
+        )
 
 
 def _expired_by_mapper(
@@ -103,7 +114,7 @@ def _read_again(
 
 
 def _read_before_commit(session: Session) -> None:
-    """The `before_commit` hook: the last flush, then what the flushes left expired read again.
+    """The `before_commit` hook: the last flush, then what was left expired read again.
 
     1. What is pending flushed now — nothing when the session is clean — so the commit's own
        flush has nothing left to expire.
@@ -119,7 +130,8 @@ def _read_before_commit(session: Session) -> None:
 
 
 def read_before_commit(sessions: sessionmaker[Session]) -> None:
-    """Every session of `sessions` reads, before it commits, what its flushes left expired.
+    """Every session of `sessions` reads, before it commits, what its flushes and its undone
+    savepoints left expired.
 
         open_session = sessionmaker(bind=engine)
         read_before_commit(open_session)
@@ -127,8 +139,9 @@ def read_before_commit(sessions: sessionmaker[Session]) -> None:
             session.add(bill); session.commit()
         bill.balance        ->  answered, the session closed
 
-    Registered after the in-place watch: its `before_commit` marks a value changed inside, and
-    the flush here writes it.
+    Registered after the in-place watch, whose `before_commit` marks a value changed inside, for
+    the flush here to write it; and after `read_after_rollback`, which marks it on a rollback.
     """
-    event.listen(sessions, "after_flush", _noted)
+    event.listen(sessions, "after_flush", _written)
+    event.listen(sessions, "after_rollback", _savepoint_undone)
     event.listen(sessions, "before_commit", _read_before_commit)

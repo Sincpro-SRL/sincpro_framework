@@ -10,13 +10,17 @@ a double that passes here agrees with the engine by construction. What it is not
 production; it holds everything it was given and offers no transaction.
 
 Four things it deliberately does the way the adapter does, because a Feature can see them: the
-version is raised on every save and a stale one is refused, `updated_at` is stamped, who wrote it
-is stamped when an `actor` was given, and an archived aggregate is left out of a search that did
-not ask for it — never out of a read by identity. **What it hands back is the record it holds, not a copy.** Two callers in one process end up
-with the same object, so one's changes are visible to the other before any save — and a
-`StaleAggregate` race, which needs two holders of two versions, cannot happen between them. It
-is what the store is: a dict. Against a database each session builds its own instance, and the
-race is real.
+version is raised on every save, `updated_at` is stamped, who wrote it is stamped when an `actor`
+was given, and an archived aggregate is left out of a search that did not ask for it — never out of
+a read by identity. And it refuses what the adapter refuses, before anything of the call is
+written: a copy read before somebody saved or removed the record (`StaleAggregate`), a new record
+whose identity is taken (`DuplicateAggregate`), the removal of one never stored.
+
+**What it hands back is the record it holds, not a copy.** Two callers in one process end up with
+the same object, so one's changes are visible to the other before any save — and a `StaleAggregate`
+race, which needs two holders of two versions, cannot happen between them. It is what the store is:
+a dict. Against a database each session builds its own instance, and the race is real. For the same
+reason a save that changes nothing raises the version here, and is no write there.
 
 To exercise that race against this double, hold copies:
 
@@ -56,6 +60,7 @@ from sincpro_framework.data_layer.repositories.memory_grouping import (
     past_cursor,
 )
 from sincpro_framework.data_layer.repositories.memory_unit import (
+    GivenRecords,
     Key,
     MemoryUnit,
     RowLocks,
@@ -130,6 +135,7 @@ from sincpro_framework.ddd.repositories.repository import (
     IRepository,
     records_of,
     refuse_locking,
+    refuse_never_stored,
     refuse_unarchivable,
     refuse_wiring_as_a_record,
     refuse_writing_in_preview,
@@ -144,6 +150,11 @@ def _by(values: dict[str, Any]) -> Criteria:
         for field, value in values.items()
     ]
     return Criteria(selection=Node.combined(*conditions))
+
+
+def _each_once(records: list[Any]) -> list[Any]:
+    """The records of a batch, one given twice written once — as one flush writes it."""
+    return list({id(one): one for one in records}.values())
 
 
 class _Lenient:
@@ -235,16 +246,42 @@ class MemoryRepository(
             return None
         return unit
 
+    def _remember(self, key: Key) -> Any:
+        """What the store holds under `key`, remembered by the block in play as it was."""
+        last_write = self._last_write.get(key, 0)
+        held = self._stored.get(key[0], {}).get(key[1])
+        unit = self._unit_in_play()
+        if unit is not None:
+            unit.remember(key, held, last_write)
+        return held
+
     def _touching(self, kind: type, identity: Any) -> Key:
         """A write is about to reach this record: the block in play remembers it as it was and
         marks it saved. Answers its key — what `_wrote` takes once it is written."""
         key = (kind, identity)
+        self._remember(key)
         unit = self._unit_in_play()
         if unit is not None:
-            last_write = self._last_write.get(key, 0)
-            unit.remember(key, self._stored.get(kind, {}).get(identity), last_write)
             unit.saved.add(key)
         return key
+
+    @contextmanager
+    def _as_given(self, records: list[Any]) -> Generator[None]:
+        """The records of one write remembered before a hook, the stamping or the write touch
+        them. Refused, the ones of the caller's are at once as it gave them; undone later with
+        the block in play, that block gives them back."""
+        given = GivenRecords()
+        unit = self._unit_in_play()
+        for one in records:
+            if self._remember((type(one), identity_of(one))) is not one:
+                given.remember(one)
+                if unit is not None:
+                    unit.given.remember(one)
+        try:
+            yield
+        except BaseException:
+            given.give_back()
+            raise
 
     def _wrote(self, *keys: Key) -> None:
         """One write reached these records: its sequence number is their last, and the block in
@@ -335,6 +372,7 @@ class MemoryRepository(
             DataFilters.refuse_out_of_reach(unit.references, self._found)
         except BaseException:
             unit.ended = True
+            unit.given.give_back()
             for key, before in unit.before.items():
                 if not unit.moved_on(key, self._last_write):
                     restored(self._stored, key, before)
@@ -1260,19 +1298,43 @@ class MemoryRepository(
         elif pending:
             DataFilters.refuse_out_of_reach(pending, found)
 
-    def _save_one(self, record: Any) -> None:
-        """One record written into the store, with what the engine stamps on a save.
+    def _removed_since(self, record: Any) -> bool:
+        """Whether a stored record left the store since this copy of it was read: it was written
+        here once, and nothing holds its identity any more — as its class or an extension."""
+        identity = identity_of(record)
+        written = self._last_write.get((type(record), identity), 0) > 0
+        return written and not any(identity in held for held in self._held_as(type(record)))
 
-        1. The block in play, if any, remembers the record as it was and marks it saved.
-        2. For an `Entity`:
-           2.1 another object held under the same id with a different version is refused as
-               `StaleAggregate` — somebody saved since this one was read;
-           2.2 `updated_at` stamped now on an update, or set to `created_at` on a first save
-               that has none;
-           2.3 `created_by` / `updated_by` stamped from `actor`;
-           2.4 the version raised by one.
-        Final: the record itself held under its id — the caller's object, not a copy —, its
-        write sequence moved on.
+    def _refuse_superseded(self, records: list[Any], verb: str) -> None:
+        """A batch holding a record the database would refuse over what it has is refused, before
+        any of it is written.
+
+            Invoice(id="F-1") never stored, F-1 taken     ->  DuplicateAggregate
+            a copy at version 1, F-1 held at version 2    ->  StaleAggregate
+            a copy at version 1, F-1 removed since        ->  StaleAggregate
+
+        `verb` is what was asked of it. A record of a class without a version is written over
+        what is held: nothing on it says when it was read.
+        """
+        batch: set[Key] = set()
+        for one in records:
+            if not isinstance(one, Entity):
+                continue
+            key = (type(one), identity_of(one))
+            held = self._stored.get(key[0], {}).get(key[1])
+            taken = held is not None and held is not one and held.version != one.version
+            if one.is_new and (taken or key in batch):
+                raise exceptions.DuplicateAggregate(
+                    f"{key[0].__name__} {key[1]} collides with a record already stored"
+                )
+            if taken or key in batch or (not one.is_new and self._removed_since(one)):
+                raise exceptions.StaleAggregate(
+                    f"{key[0].__name__} changed since it was read; read it again before {verb}"
+                )
+            batch.add(key)
+
+    def _check_filters(self, record: Any) -> None:
+        """A record the data filters do not let be written is refused.
 
         Context: what a filter holds once stored (the tenant that owns it) is judged against the
         record held when a copy is saved over it; the held object changed in place has no
@@ -1281,73 +1343,87 @@ class MemoryRepository(
         an identity another caller's record has — is refused when the filters leave the held one
         out (`check_replaced`): the database's unique key refuses it there.
         """
+        held = self._stored.get(type(record), {}).get(identity_of(record))
+        before = None
+        if held is not None and held is not record:
+            self.filters.check_replaced(record, held)
+            names = self.filters.immutable_fields(type(record))
+            before = {name: getattr(held, name, None) for name in names} or None
+        self.filters.check_write(record, False, before)
+
+    def _facts_of(self, records: list[Any]) -> list[Any]:
+        """What the records of a write recorded and this store does not hold yet, to be stored
+        with them — read, never taken, each once — as the database stores them in the context's
+        event table."""
+        recorded = [
+            event
+            for one in records
+            if not isinstance(one, DomainEvent) and hasattr(one, "recorded_events")
+            for event in one.recorded_events()
+            if not self._already_stored(event)
+        ]
+        return list({event.id: event for event in recorded}.values())
+
+    def _store(self, record: Any) -> None:
+        """One record written, everything that could refuse it judged before.
+
+        1. The block in play, if any, remembers what was held and marks it saved.
+        2. For an `Entity`:
+           2.1 `updated_at` stamped now on an update, or set to `created_at` on a first save
+               that has none;
+           2.2 `created_by` / `updated_by` stamped from `actor`;
+           2.3 the version raised by one: 1 on a first save, whatever the record says.
+        Final: the record itself held under its id — the caller's object, not a copy —, its
+        write sequence moved on.
+        """
         stored = self._stored.setdefault(type(record), {})
         identity = identity_of(record)
         held = stored.get(identity)
-        if held is not None and held is not record:
-            self.filters.check_replaced(record, held)
-        names = self.filters.immutable_fields(type(record))
-        before = (
-            {name: getattr(held, name, None) for name in names}
-            if names and held is not None and held is not record
-            else None
-        )
-        self.filters.check_write(record, False, before)
         key = self._touching(type(record), identity)
         if isinstance(record, Entity):
-            if held is not None and held is not record and held.version != record.version:
-                raise exceptions.StaleAggregate(
-                    f"{type(record).__name__} changed since it was read; "
-                    "read it again before writing"
-                )
             if held is not None:
                 record.updated_at = utc_now()
             elif record.updated_at is None:
                 record.updated_at = record.created_at
             self._stamp(record, held is None)
-            record.version += 1
+            record.version = 1 if held is None else record.version + 1
         stored[identity] = record
         self._wrote(key)
-
-    def _store_recorded(self, records: list[Any]) -> None:
-        """What the aggregates written recorded, stored beside them — read, never taken, and each
-        once — the way the database stores them in the context's event table."""
-        for one in records:
-            if isinstance(one, DomainEvent) or not hasattr(one, "recorded_events"):
-                continue
-            for event in one.recorded_events():
-                if not self._already_stored(event):
-                    self._save_one(event)
 
     def save(self, record: Any) -> None:
         """Saves one aggregate or several, raising the version the way the adapter does, and
         refusing a write whose version the stored record has already moved past.
 
-        **Every `before_save` first, then the writes, then every `after_save`** — the shape the
-        engine has, where one flush follows all of them. Interleaved per record, a batch whose
-        third aggregate is refused left the first two written and their `after_save` already
-        fired, while the engine wrote nothing at all. A test against this double would see
-        records that production never stored.
+        **Every `before_save` first, then what may refuse any of them, then the writes, then every
+        `after_save`** — the shape the engine has, where one flush follows all of them.
+        Interleaved per record, a batch whose third aggregate is refused left the first two
+        written and their `after_save` already fired, while the engine wrote nothing at all. A
+        test against this double would see records that production never stored.
 
             repository.save(Invoice(id="F-1"))            ->  None; stored at version 1
             invoice = repository.get(Invoice, "F-1"); invoice.total = 900
             repository.save(invoice)                      ->  None; version 2, updated_at now
             repository.save(stale_copy_at_version_1)      ->  StaleAggregate
+            repository.save(Invoice(id="F-1"))            ->  DuplicateAggregate
 
-        What the aggregates recorded is stored beside them, each event once, between the writes
-        and the `after_save` hooks.
+        What the aggregates recorded is stored with them, each event once, before the
+        `after_save` hooks.
         """
         refuse_writing_in_preview("save")
         self._refuse_reentrant_write()
-        records = self._events_of_sourced(records_of(record))
-        for one in records:
-            if not any(identity_of(one) in held for held in self._held_as(type(one))):
-                self.filters.stamp(one)
-        newness = self._before_writes(records)
-        self._check_references(records)
-        for one in records:
-            self._save_one(one)
-        self._store_recorded(records)
+        records = _each_once(self._events_of_sourced(records_of(record)))
+        with self._as_given(records):
+            for one in records:
+                if not any(identity_of(one) in held for held in self._held_as(type(one))):
+                    self.filters.stamp(one)
+            newness = self._before_writes(records)
+            self._check_references(records)
+            facts = self._facts_of(records)
+            for one in [*records, *facts]:
+                self._check_filters(one)
+            self._refuse_superseded(records, "writing")
+        for one in [*records, *facts]:
+            self._store(one)
         self._after_writes(records, newness)
 
     def _forget(self, record: Any) -> None:
@@ -1365,6 +1441,8 @@ class MemoryRepository(
 
             repository.remove([invoice_1, invoice_2])   ->  None; neither held any more
             repository.get(Invoice, invoice_1.id)       ->  None
+            repository.remove(stale_copy_at_version_1)  ->  StaleAggregate
+            repository.remove(Invoice(id="F-9"))        ->  ProgrammingError, never stored
 
         No cascade here: the children a root owns stay held unless removed with it. What the
         removed recorded — the fact of their deletion — is stored beside them, as the database
@@ -1373,17 +1451,25 @@ class MemoryRepository(
         """
         refuse_writing_in_preview("remove")
         self._refuse_reentrant_write()
-        records = records_of(record)
+        records = _each_once(records_of(record))
         self.filters.check_writes(records, False)
         for one in records:
             held = self._stored.get(type(one), {}).get(identity_of(one))
             if held is not None and held is not one:
                 self.filters.check_replaced(one, held)
-        for one in records:
-            self._before_remove(one)
+            if held is None and not self._removed_since(one):
+                refuse_never_stored(one)
+        self._refuse_superseded(records, "removing")
+        with self._as_given(records):
+            for one in records:
+                self._before_remove(one)
+            facts = self._facts_of(records)
+            for one in facts:
+                self._check_filters(one)
         for one in records:
             self._forget(one)
-        self._store_recorded(records)
+        for one in facts:
+            self._store(one)
         for one in records:
             self._after_remove(one)
 

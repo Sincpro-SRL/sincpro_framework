@@ -42,7 +42,6 @@ from decimal import Decimal
 from enum import Enum
 from typing import Any
 from uuid import UUID
-from weakref import WeakSet
 
 from sqlalchemy import (
     Boolean,
@@ -67,6 +66,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.domain.custom_fields import Typ
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.flushing import (
     FLUSHING,
     goes_out,
+    noted,
 )
 
 IN_PLACE = "sincpro_in_place"
@@ -162,21 +162,12 @@ def _differs(column: TypeEngine[Any], value: Any, copied: Any) -> bool:
     return value != copied
 
 
-def _watched(session: Session) -> WeakSet[InstanceState[Any]]:
-    """Context: held weakly, as the identity map holds its records — a record nobody holds any
-    more leaves the set with its copies, so a long unit of work (an import of 100k rows) keeps
-    only the records still in play, never every record it ever read or wrote."""
-    return session.info.setdefault(WATCHED, WeakSet())
-
-
-def _copy_values(
-    session: Session, state: InstanceState[Any], keys: Iterable[str] | None = None
-) -> None:
-    """Stores a copy of each value of the record that can change inside — of `keys`, or of every
-    column that can hold one — and watches the record when it has one."""
+def copy_values(state: InstanceState[Any], keys: Iterable[str] | None = None) -> bool:
+    """Stores on the record a copy of each of its values that can change inside — of `keys`, or
+    of every column that can hold one. Whether it has any."""
     structured = _structured(state.mapper)
     if not structured:
-        return
+        return False
     copies: dict[str, tuple[Any, Any]] = (
         {} if keys is None else dict(state.info.get(IN_PLACE, {}))
     )
@@ -191,28 +182,30 @@ def _copy_values(
             copies.pop(key, None)
     if copies:
         state.info[IN_PLACE] = copies
-        _watched(session).add(state)
-    elif IN_PLACE in state.info:
-        del state.info[IN_PLACE]
+    else:
+        state.info.pop(IN_PLACE, None)
+    return bool(copies)
 
 
 def _loaded(target: Any, context: Any) -> None:
     """The mapper's `load` hook: a record read by an `IN_PLACE` session gets its copies."""
-    if context.session.info.get(IN_PLACE):
-        _copy_values(context.session, attributes.instance_state(target))
+    state = attributes.instance_state(target)
+    if context.session.info.get(IN_PLACE) and copy_values(state):
+        noted(context.session, WATCHED).add(state)
 
 
 def _refreshed(target: Any, context: Any, keys: Iterable[str] | None) -> None:
     """The mapper's `refresh` hook: the copies of the refreshed `keys` taken again."""
-    if context.session.info.get(IN_PLACE):
-        _copy_values(context.session, attributes.instance_state(target), keys)
+    state = attributes.instance_state(target)
+    if context.session.info.get(IN_PLACE) and copy_values(state, keys):
+        noted(context.session, WATCHED).add(state)
 
 
 def _attached(session: Session, record: Any) -> None:
     """A record read by another session still carries its copies, and is watched by this one."""
     state = attributes.instance_state(record)
     if session.info.get(IN_PLACE) and state.info.get(IN_PLACE):
-        _watched(session).add(state)
+        noted(session, WATCHED).add(state)
 
 
 def changed_in_place(session: Session, records: Iterable[Any] | None = None) -> None:
@@ -231,7 +224,7 @@ def changed_in_place(session: Session, records: Iterable[Any] | None = None) -> 
     A record without copies, already collected, or held by another session is skipped.
     """
     states = (
-        list(_watched(session))
+        list(noted(session, WATCHED))
         if records is None
         else [attributes.instance_state(one) for one in records]
     )
@@ -266,8 +259,9 @@ def _before_flush(session: Session, _context: Any, _instances: Any) -> None:
 def _after_flush(session: Session, _context: Any) -> None:
     """What a flush wrote is what a later change is compared with."""
     for record in (*session.new, *session.dirty):
-        if goes_out(session, record):
-            _copy_values(session, attributes.instance_state(record))
+        state = attributes.instance_state(record)
+        if goes_out(session, record) and copy_values(state):
+            noted(session, WATCHED).add(state)
 
 
 def watch_in_place(sessions: Any) -> None:

@@ -12,7 +12,9 @@ It honours the promises of the database's unit of work that a Feature can see, s
 here behaves as it does on Postgres:
 
 - **Everything or nothing.** Each record is copied the first time the block is handed it or writes
-  it; a block that raises puts every one back, and what it added is gone.
+  it; a block that raises puts every one back, and what it added is gone. A record of the caller's —
+  new, or a copy — is left as it was given: a version raised, a moment stamped, an event recorded
+  are those of a write that never was.
 - **What is written is what was saved.** A record changed in the block but never saved is put back
   when the block ends, as the engine leaves it unwritten.
 - **A row claimed is held.** `for_update` takes the record until the block ends — another block,
@@ -22,25 +24,57 @@ here behaves as it does on Postgres:
   saved, replaced or deleted —, is left as that block wrote it.
 
 What it does not promise is isolation: one block sees what another wrote before it commits — the
-store is one dict. A test of a race claims its rows, as production does.
+store is one dict. A test of a race claims its rows, as production does. Nor does a refused write
+end the block: on a database it undoes the unit whole, and what may be refused goes in a
+`savepoint()`, which this store does not have.
 """
 
 import threading
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from sincpro_framework.data_layer import exceptions
+from sincpro_framework.ddd.entity.entity import RECORDED
 from sincpro_framework.sincpro_logger import logger
 
-ABSENT = object()
-"""What a record was before the block when the block added it."""
 WAIT_FOR_A_ROW = 30.0
 """Seconds a claim waits for another block's row before it gives up — a test that hangs on a
 lock nobody releases fails instead."""
 
 type Key = tuple[type, Any]
+
+
+class HeldRecord(NamedTuple):
+    """A record as the store held it before the block: the object, and a copy of what it was."""
+
+    record: Any
+    copy: Any
+
+
+class GivenRecords:
+    """The records of the caller's a write receives — new, or copies of what the store holds —, as
+    they were given."""
+
+    def __init__(self) -> None:
+        self._given: dict[int, tuple[Any, dict[str, Any]]] = {}
+
+    def remember(self, record: Any) -> None:
+        """`record` as it is now, the first time it is given — with what it had recorded, a list
+        a save adds to."""
+        if id(record) in self._given or not hasattr(record, "__dict__"):
+            return
+        values = dict(record.__dict__)
+        if RECORDED in values:
+            values[RECORDED] = list(values[RECORDED])
+        self._given[id(record)] = (record, values)
+
+    def give_back(self) -> None:
+        """Each one as it was given."""
+        for record, values in self._given.values():
+            record.__dict__.clear()
+            record.__dict__.update(values)
 
 
 @dataclass
@@ -52,7 +86,10 @@ class MemoryUnit:
     """The thread that opened the block — the only one that joins it."""
     ended: bool = False
     """Whether the block ended — a copy of the context may still carry it."""
-    before: dict[Key, Any] = field(default_factory=dict)
+    before: dict[Key, HeldRecord | None] = field(default_factory=dict)
+    """What the store held under each key the block reached — `None` where it held nothing."""
+    given: GivenRecords = field(default_factory=GivenRecords)
+    """The records of the caller's the block wrote."""
     last_write: dict[Key, int] = field(default_factory=dict)
     """The sequence number of each record's last write when the block first reached it."""
     own_write: dict[Key, int] = field(default_factory=dict)
@@ -69,7 +106,7 @@ class MemoryUnit:
         """`held` as it is now, and the sequence number of its last write, the first time the
         block reaches it — the number read before `held`, so a write in between shows."""
         if key not in self.before:
-            self.before[key] = ABSENT if held is None else deepcopy(held)
+            self.before[key] = None if held is None else HeldRecord(held, deepcopy(held))
             self.last_write[key] = last_write
 
     def moved_on(self, key: Key, last_write: Mapping[Key, int]) -> bool:
@@ -80,32 +117,27 @@ class MemoryUnit:
         return last_write.get(key, 0) != known
 
 
-def restored(stored: dict[type, dict[Any, Any]], key: Key, before: Any) -> None:
-    """The record under `key` as it was: the object the store holds retains its identity and takes
-    the values it had, so whoever holds it sees them too; one the block added is gone.
+def restored(stored: dict[type, dict[Any, Any]], key: Key, before: HeldRecord | None) -> None:
+    """What the store held under `key`, as it was: the same object with the values it had, so
+    whoever holds it sees them too; one the block added is gone.
 
-        before: Invoice(id="F-1", total=500); the block set total = 900 on that object
-        restored(stored, (Invoice, "F-1"), copy_before)
-            ->  None; the same object, its total 500 again
-        restored(stored, (Invoice, "F-9"), ABSENT)   ->  None; F-9, added by the block, gone
+        F-1 held with total 500; the block set total = 900 on it, or saved a copy over it
+        restored(stored, (Invoice, "F-1"), before)   ->  None; the object held then, its total 500
+        restored(stored, (Invoice, "F-9"), None)     ->  None; F-9, added by the block, gone
 
-    1. The records stored of the key's class.
-    2. Nothing before the block: the record is removed.
-    3. The store still holds an object of the same class with attributes: its attributes
-       replaced by the ones it had.
-    Final: otherwise the copy from before takes its place.
+    An object with no attributes to put back — a class with slots — gives its place to its copy.
     """
     kind, identity = key
     held = stored.setdefault(kind, {})
-    if before is ABSENT:
+    if before is None:
         held.pop(identity, None)
         return
-    current = held.get(identity)
-    if current is not None and type(current) is type(before) and hasattr(current, "__dict__"):
-        current.__dict__.clear()
-        current.__dict__.update(before.__dict__)
+    if not hasattr(before.record, "__dict__"):
+        held[identity] = before.copy
         return
-    held[identity] = before
+    before.record.__dict__.clear()
+    before.record.__dict__.update(before.copy.__dict__)
+    held[identity] = before.record
 
 
 def ran(callbacks: list[Callable[[], Any]], moment: str) -> None:

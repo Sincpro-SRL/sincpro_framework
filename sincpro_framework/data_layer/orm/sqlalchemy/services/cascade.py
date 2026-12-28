@@ -44,6 +44,9 @@ from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import (
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry import (
     mapping_registry,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_after_rollback import (
+    remember,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services.extension_typing import (
     HIDDEN,
 )
@@ -435,17 +438,17 @@ def _stored_copies_merged(session: Session, relations: Any, name: str, how: Any)
     relations.hold(name, value, how, relations.read_before(name))
 
 
-def _refuse_a_child_removed_before(records: list[Any]) -> None:
-    """A child about to be written that this unit of work already deleted — as the orphan of
-    the root that held it — is refused: writing it again would not bring it back. Moving
-    children between roots is one `save` of both roots."""
+def _refuse_what_was_removed(records: list[Any]) -> None:
+    """A record about to be written after it was removed — by `remove`, or as the orphan of the
+    root that held it — is refused: writing it again would not bring it back. Moving children
+    between roots is one `save` of both roots."""
     for one in records:
         state = sqlalchemy.inspect(one, raiseerr=False)
         if state is not None and (state.deleted or state.was_deleted):
             raise exceptions.ProgrammingError(
-                f"{type(one).__name__} {identity_of(one)} was removed earlier in this unit of "
-                "work, as an orphan of the root that held it; to move children between roots, "
-                "save both in one call — save([old_root, new_root])"
+                f"{type(one).__name__} {identity_of(one)} was removed, by hand or as an orphan "
+                "of the root that held it, and saving it does not bring it back; to move "
+                "children between roots, save both in one call — save([old_root, new_root])"
             )
 
 
@@ -551,7 +554,8 @@ class _SaveWalk:
     def visit(self, record: Any, root: Any) -> None:
         """One record, then its children, depth first; `root` is the one it is saved from.
 
-        1. Each record once; its identity noted as held by this save.
+        1. Each record once, remembered as its caller had it; its identity noted as held by
+           this save.
         2. Written when it is a root or has changed; a changed child marks its root moved.
         Final: per relation it owns that holds a value, its children (`_visit_owned`); per
         many-to-many that holds one, its pairs (`_paired`).
@@ -559,6 +563,7 @@ class _SaveWalk:
         if id(record) in self.visited:
             return
         self.visited.add(id(record))
+        remember(self.session, record)
         self.identities.setdefault(type(record), set()).add(identity_of(record))
         if record is root:
             self.plan.writes.append(record)
@@ -671,7 +676,7 @@ def planned_save(session: Session, records: list[Any]) -> Plan:
     for one in records:
         walk.visit(one, root=one)
     plan = walk.plan
-    _refuse_a_child_removed_before(plan.writes)
+    _refuse_what_was_removed(plan.writes)
     _refuse_a_reference_not_stored(plan, walk.visited)
     orphans = walk.orphans()
     if orphans:

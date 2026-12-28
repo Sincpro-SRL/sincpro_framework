@@ -108,8 +108,8 @@ instance — an aggregate belongs to no bus. Thread the chain where both ends ar
 - **Never map the framework's generic `EntityUpdated`** — mapping it drags every subclass into your
   table. Map your own subclass.
 - Archiving emits nothing (`archived_at` is not tracked). `remove` deletes the row.
-- The event is recorded **before the commit lands**; a rollback leaves the aggregate believing it is
-  unchanged — read it again rather than retrying with the object in hand.
+- The event is recorded **before the commit lands**: publish it once committed (`after_commit`). A
+  rollback takes it off the aggregate with the change, and the save that stands records it again.
 - `EntityUpdated` never says *who*: the actor is `Database(actor=...)`'s callable, stamped as
   `updated_by` by `AuditedMixin` (`sincpro-framework-persistence`).
 - Every tracked aggregate's default event has the same wire name (`ddd.entity.v1.updated`); a

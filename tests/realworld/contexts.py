@@ -21,7 +21,6 @@ from sincpro_framework import (
     exceptions,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
-from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import All, Condition, Criteria, Pagination
 from sincpro_framework.event_driven import (
     Publisher,
@@ -29,10 +28,10 @@ from sincpro_framework.event_driven import (
 
 from .ledger import ZERO, Account, BalanceUpdated, Entry, EntryPosted, Line, Lines
 
-RETRIES = 5
-"""How many times reporting reloads an account another poster moved first. On Postgres the
-row lock makes the retry rare; on SQLite, which ignores the lock, it is what keeps two
-concurrent postings from losing one of them."""
+ATTEMPTS = 10
+"""How many times reporting reads again an account another poster moved first, waiting twice as
+long each time. On Postgres the row lock makes it rare; on SQLite, which ignores the lock, it is
+what keeps two concurrent postings from losing one of them."""
 
 
 class CommandPostEntry(DataTransferObject):
@@ -135,13 +134,9 @@ def reporting_bus(
         def execute(self, dto: CommandRebuildBalance | EntryPosted) -> ResponseBalances:
             if isinstance(dto, CommandRebuildBalance):
                 return self.rebuild(dto.account_id)
-            for attempt in range(RETRIES):
-                try:
-                    return self.apply(dto)
-                except ddd_exceptions.StaleAggregate:
-                    if attempt == RETRIES - 1:
-                        raise
-            raise AssertionError("unreachable")
+            return self.repository.retrying(
+                lambda: self.apply(dto), attempts=ATTEMPTS, wait=0.002
+            )
 
         def apply(self, event: EntryPosted) -> ResponseBalances:
             """Each touched account moves by the entry's lines on it, locked while it does

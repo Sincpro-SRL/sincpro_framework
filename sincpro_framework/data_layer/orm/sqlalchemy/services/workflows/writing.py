@@ -21,6 +21,9 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.flushing import 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes import (
     changed_in_place,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_after_rollback import (
+    remember,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services import (
     extension_writing,
     sql_translator,
@@ -64,6 +67,7 @@ from sincpro_framework.ddd.repositories.capabilities import (
 )
 from sincpro_framework.ddd.repositories.repository import (
     records_of,
+    refuse_never_stored,
     refuse_unarchivable,
     refuse_writing_in_preview,
 )
@@ -346,8 +350,10 @@ class Writing(RepositoryState, Extends):
     def remove(self, record: Any) -> None:
         """Deletes one aggregate or several, read from this database.
 
-            in      the Note that `get` returned   →  DELETE … WHERE id = :id
+            in      the Note that `get` returned   →  DELETE … WHERE id = :id AND version = 1
             in      a list, or a page              →  one flush
+            in      one saved by somebody since    →  StaleAggregate
+            in      one never stored               →  ProgrammingError
 
         Takes records and not ids, so nothing is deleted that was not first loaded — and so a
         `version` check applies to a delete the way it does to an update.
@@ -357,7 +363,8 @@ class Writing(RepositoryState, Extends):
         and a name that lies about which of the two happened is worse than two names.
 
         1. Refused in a preview, inside another write's hook, and in a read-only unit.
-        2. One record or several as a list; nothing given is nothing done.
+        2. One record or several as a list; nothing given is nothing done, and one never stored
+           is refused.
         3. In the call's session: the rows of extensions below each record's class deleted.
         4. The removal planned (`planned_removal`) — the parts each root owns taken along,
            detached or refused as its relations say — and carried out.
@@ -369,7 +376,12 @@ class Writing(RepositoryState, Extends):
         records = records_of(record)
         if not records:
             return
+        for one in records:
+            if sqlalchemy.inspect(one).key is None:
+                refuse_never_stored(one)
         with self._session() as session:
+            for one in records:
+                remember(session, one)
             extension_writing.remove_rows(session, records)
             plan = planned_removal(session, records)
             newness = self._carried_out(session, plan)
@@ -396,12 +408,13 @@ class Writing(RepositoryState, Extends):
         """Stamps when it left and leaves the row in place — one aggregate or several.
 
         What a business usually means by deleting: it has to stop appearing and cannot be
-        lost, because invoices point at it. A reading leaves it out unless its criteria names
-        `archived_at`. Refused for an aggregate that is not `ArchivableMixin`, which has
-        nowhere to write it.
+        lost, because invoices point at it. A search leaves it out unless its criteria asks for
+        the archived; a read by its identity still answers it. Refused for an aggregate that is
+        not `ArchivableMixin`, which has nowhere to write it.
 
             repository.archive(partner)                 ->  None; partner.archived_at = now
-            repository.get(Partner, partner.id)         ->  None, it no longer appears
+            repository.search(Partners)                 ->  left out
+            repository.get(Partner, partner.id)         ->  partner, archived
             repository.archive(invoice_line)            ->  ProgrammingError, not archivable
 
         Each record's `before_archive` hook, then `archive()`, then one `save` of all of them

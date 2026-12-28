@@ -17,6 +17,7 @@ A callback after commit is downstream of the durable decision. Failure there can
 | Call a Feature that uses a repository on the same database | Its repository can join the unit in play |
 | Request `separate=True` | Open an independent unit. The database and pool must support the concurrent connections. |
 | Raise from the outer unit | Roll back the transaction |
+| Catch a refused write and go on in the block | Refused: the write undid the unit whole. Give what may be refused a `savepoint()` of its own |
 | Finish the outer unit successfully | Commit under the selected write mode; eligible commit callbacks run afterwards |
 
 The default saved-write policy persists changes passed to repository operations. The
@@ -176,6 +177,34 @@ try:
 except exceptions.ConstraintViolation as refused:
     assert "a rule the table holds" in str(refused)
 ```
+
+A refused write undoes its unit of work, and the records in hand still answer, so whoever
+catches the error can say which one it was, or correct it and save it again:
+
+| The record was | Once its unit of work was undone |
+|---|---|
+| Read in the block | As it was read: what the block did to it is undone with the block |
+| Changed by the caller, then saved in the block | As the caller had it, its changes still to be saved |
+| New | New again, never stored |
+
+What it recorded meanwhile is undone too: its event is told by the save that stands.
+
+```python
+assert (overdrawn.holder, overdrawn.balance) == ("bob", -1)      # in hand, still to be saved
+overdrawn.balance = 30
+repository.save(overdrawn)
+
+with repository.context() as unit:
+    try:
+        with unit.savepoint():                                    # only this part is undone
+            unit.save(Account(holder="ana", balance=1))
+    except exceptions.DuplicateAggregate:
+        assert unit.count(Account).value == 2                     # and the unit goes on
+```
+
+`MemoryRepository` refuses the same writes with the same errors, so a Feature that catches one is
+tested without a database. Two things differ: it has no `savepoint()`, and a refused write leaves
+its block open, where a database ends it.
 
 ```python
 def pay_rent() -> None:

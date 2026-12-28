@@ -123,6 +123,11 @@ class HeldRelations:
         if read is not None:
             self._state.setdefault(self.READ, {})[name] = read
 
+    def forget(self) -> None:
+        """Lets go of every relation: the record answers as one nobody asked them of."""
+        for key in (self.RESOLVED, self.HELD, self.READ):
+            self._state.pop(key, None)
+
 
 class TableRelation(relations.Relation):
     """The declaration from `sincpro_framework.ddd.entity.relations`, plus the kinds only a database

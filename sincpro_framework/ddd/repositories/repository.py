@@ -39,7 +39,7 @@ because the alternative is a loop nobody sees until production.
 
 from collections.abc import Iterable
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, NoReturn
 
 from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context import context_executions
@@ -48,6 +48,7 @@ from sincpro_framework.ddd.editing.editing import recompute_whole
 from sincpro_framework.ddd.editing.preview import is_read_only
 from sincpro_framework.ddd.entity import ArchivableMixin
 from sincpro_framework.ddd.entity.entity_collection import (
+    identity_of,
     model_and_collection,
 )
 from sincpro_framework.ddd.events import DomainEvent
@@ -154,6 +155,14 @@ def refuse_unarchivable(records: list[Any]) -> None:
             f"{', '.join(sorted(wrong))} cannot be archived: it does not inherit "
             "ArchivableMixin, so there is nowhere to stamp when it left — `remove` deletes it"
         )
+
+
+def refuse_never_stored(record: Any) -> NoReturn:
+    """The removal of a record this store never had is refused: there is no row to delete."""
+    raise exceptions.ProgrammingError(
+        f"{type(record).__name__} {identity_of(record)} was never stored here, so there is "
+        "nothing to remove; a record is read, then removed"
+    )
 
 
 class IRepository(ReadsAggregates, WritesAggregates):

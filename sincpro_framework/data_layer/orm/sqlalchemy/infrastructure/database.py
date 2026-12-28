@@ -32,6 +32,10 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes
     watch_in_place,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.observability import observe
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_after_rollback import (
+    read_after_rollback,
+    records_put_back,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_before_commit import (
     read_before_commit,
 )
@@ -201,7 +205,8 @@ class Database:
            guard.
         5. On each ORM statement: the preview guard and the note of what it reads.
         6. Before each commit, the columns a flush left expired on what it wrote read again
-           (`read_before_commit.py`).
+           (`read_before_commit.py`); after a rollback, the records put back as they were
+           (`read_after_rollback.py`).
         Final: the hooks a transaction runs on commit and rollback attached to the factory.
         """
         self.url = url
@@ -227,6 +232,8 @@ class Database:
         # First of what a write runs: a value changed inside is a change like any other by the
         # time the stamping and the change tracking look.
         watch_in_place(self.open_session)
+        # A record answers after its unit of work was undone: seen before the stamping moves it.
+        read_after_rollback(self.open_session)
         # The two things the framework guarantees about a write, through the same door anybody
         # else uses. On the moment that sees every write, rather than on the repository, because
         # a use case holding a plain session must not be able to step around them.
@@ -309,18 +316,20 @@ class Database:
 
         Nothing above this line can write a half-finished change. What the engine refuses — a
         lock it would not wait for, a serialization failure at the commit — leaves named by
-        what happened (`engine_errors.py`).
+        what happened (`engine_errors.py`), and the records in hand are left as they were when
+        the unit first had them.
         """
         session = self.open_session()
         try:
             with named("the unit of work"):
                 yield session
                 session.commit()
-        except Exception:
+        except BaseException:
             session.rollback()
             raise
         finally:
             session.close()
+            records_put_back(session)
 
 
 def _refused_in_preview(session: Session) -> None:

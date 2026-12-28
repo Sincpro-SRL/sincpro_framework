@@ -124,6 +124,12 @@ What the engine refuses, in the layer's own words — catch these, never a drive
 | `TransactionConflict` | serialization failure, deadlock | yes, on a fresh read |
 | `TimedOut` | `nowait` on a held row, a statement past `timeout` | no — the bound was yours |
 
+The record in hand still answers after any of them — read in the block, as it was read; handed to
+it, as you had it, its changes still to be saved; new, new again — so name it in the message, or
+correct it and save it again. The unit of work does not go on: a refused write undid it, and the
+next call in the block raises `ProgrammingError`. What may be refused goes in
+`with unit.savepoint():`, undone alone.
+
 Every gateway already maps these, do not remap them by hand: `InvalidCriteria` → 400 (kind `invalid`), `ConstraintViolation` → 422 (kind `domain`),
 the three conflicts → 409, `TimedOut` → 503 (kind `unavailable`).
 
@@ -144,7 +150,7 @@ return self.repository.retrying(post)
 **Removing and archiving.**
 
 ```python
-repository.remove(temporary)                # DELETE; takes records, never ids
+repository.remove(temporary)                # DELETE; takes records, never ids; a stale copy is refused
 repository.archive(luis)                    # ArchivableMixin only: stamps archived_at, leaves the row in place
 ```
 

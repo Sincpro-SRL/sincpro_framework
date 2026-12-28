@@ -62,6 +62,16 @@ def test_a_new_record_is_stamped_and_one_outside_is_refused(filtered):
             filtered.save(theirs)
 
 
+def test_a_batch_with_one_outside_leaves_nothing_of_it_written(filtered):
+    mine, theirs = a_thing(ROW_COUNT + 1), a_thing(ROW_COUNT + 2)
+    mine.owner, theirs.owner = None, "owner-2"
+    with use_context().scoped({"owner": "owner-1"}):
+        with pytest.raises(exceptions.ProgrammingError, match="data filter owner"):
+            filtered.save([mine, theirs])
+        assert filtered.get(Things, mine.thing_id) is None
+    assert mine.owner is None  # the stamp of a write that was refused
+
+
 def test_a_write_by_criteria_reaches_only_what_it_can_read(filtered, things):
     with use_context().scoped({"owner": "owner-1"}):
         changed = filtered.update_all(Things, Criteria(), {"name": "renamed"})
