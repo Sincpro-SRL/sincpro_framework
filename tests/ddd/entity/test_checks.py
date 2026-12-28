@@ -36,7 +36,7 @@ from sincpro_framework.ddd import (
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd import presentation_of, read_only, recompute
-from sincpro_framework.ddd.entity.entity_meta import checks_of
+from sincpro_framework.ddd.entity.declarations import checks_of
 
 PRICES = {"desk": Decimal("100"), "chair": Decimal("40")}
 TERMS = {"acme": "30 days", "walk-in": "cash"}

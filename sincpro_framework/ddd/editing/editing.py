@@ -26,6 +26,7 @@ from sincpro_framework.ddd.editing.preview import (
     warn_form_at,
     warnings_at,
 )
+from sincpro_framework.ddd.entity.declarations import Check, Computation
 from sincpro_framework.ddd.entity.entity import Entity
 from sincpro_framework.ddd.entity.entity_collection import (
     EntityCollection,
@@ -33,8 +34,6 @@ from sincpro_framework.ddd.entity.entity_collection import (
     identity_of,
 )
 from sincpro_framework.ddd.entity.entity_meta import (
-    Check,
-    Computation,
     collection_class,
     records_class,
     without_optional,

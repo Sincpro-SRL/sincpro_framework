@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sincpro_framework.ddd.entity.computed import ComputedField
-from sincpro_framework.ddd.entity.entity_meta import Check, Computation, Presented
+from sincpro_framework.ddd.entity.declarations import Check, Computation, Presented
 from sincpro_framework.ddd.metamodel.domain.declaration import Declaration
 
 

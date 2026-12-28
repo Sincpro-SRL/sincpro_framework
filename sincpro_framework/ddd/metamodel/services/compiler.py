@@ -17,14 +17,16 @@ from sincpro_framework.common.naming import type_name
 from sincpro_framework.ddd.criteria import Formulas
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.computed import computed_fields_of
-from sincpro_framework.ddd.entity.entity_meta import (
-    annotations_of,
+from sincpro_framework.ddd.entity.declarations import (
     checks_of,
     computations_of,
     defaults_of,
-    field_translations,
     framework_fields,
     presentation_of,
+)
+from sincpro_framework.ddd.entity.entity_meta import (
+    annotations_of,
+    field_translations,
     related_class,
 )
 from sincpro_framework.ddd.metamodel.domain.declaration import Declaration

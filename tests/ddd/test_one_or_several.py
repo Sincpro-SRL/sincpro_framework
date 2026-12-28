@@ -24,7 +24,7 @@ from sincpro_framework.ddd import (
     presentation_of,
 )
 from sincpro_framework.ddd.criteria import Operator, Sort
-from sincpro_framework.ddd.entity.entity_meta import checks_of, computations_of
+from sincpro_framework.ddd.entity.declarations import checks_of, computations_of
 from sincpro_framework.ddd.repositories import Hook, Hooks
 
 

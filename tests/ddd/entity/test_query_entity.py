@@ -27,7 +27,7 @@ from sincpro_framework.ddd.criteria import (
     Sort,
     Specification,
 )
-from sincpro_framework.ddd.entity.entity_meta import presentation_of
+from sincpro_framework.ddd.entity.declarations import presentation_of
 from sincpro_framework.ddd.metamodel import StoreFacts, description_of, model_of
 from sincpro_framework.ddd.query import ResponsePaginatedQuery
 from sincpro_framework.ddd.repositories import AggregateRepository
