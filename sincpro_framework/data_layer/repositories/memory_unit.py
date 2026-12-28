@@ -330,6 +330,16 @@ class MemoryUnit:
         self.written.pop(key, None)
         self.written[key] = AggregateSnapshot(record, self.last_write[key], records)
 
+    def takes_the_place(self, record: Any, key: Key, of: Key) -> None:
+        """`record` is to be held under `key` in the place of the one under `of`: the same record,
+        of a class that extends its own. What that one was last written as, or first reached, is
+        what this one was: a change nobody saved is still to be saved."""
+        known = self.written.get(of) or self.reached[of]
+        itself, *parts = known.records
+        snapshot = RecordSnapshot(record)
+        snapshot.values = snapshot.values | itself.values
+        self.written[key] = AggregateSnapshot(record, known.last_write, [snapshot, *parts])
+
     def waited_for(self, key: Key) -> None:
         """Another block let go of this row, and may have written it: what this one knew of the
         record is old, and is remembered again when it is next read. One it wrote stays."""

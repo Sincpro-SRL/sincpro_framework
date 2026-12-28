@@ -81,6 +81,7 @@ from sincpro_framework.ddd.editing.editing import (
     recompute,
 )
 from sincpro_framework.ddd.editing.preview import FormWarning, read_only
+from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_collection import (
     Count,
     EntityCollection,
@@ -672,6 +673,33 @@ class EntityReads[T](Feature):
         except exceptions.AggregateNotFound:
             return None
 
+    def shaped(
+        self, entity: type, key: str | None, record: Any, *values: dict[str, Any]
+    ) -> Any:
+        """The record as the class its values need, on a record nobody saves.
+
+            values with a field of an extension (`route`)    ->  the extension's class
+            a new record                                      ->  built as that class, under `key`
+            a stored record that is of that class too         ->  a copy of it, read as that class
+            a stored record that is not                       ->  a copy of it as that class, the
+                                                                  extension's fields at their
+                                                                  defaults
+
+        A form of the entity sends the fields of every extension installed, and the extension's
+        class is what holds them: `Move` has no field `route`, `MoveDelivery` does. Fields that
+        belong to siblings no one class holds are refused, naming them.
+        """
+        needed = extensions.class_for(entity, set().union(*values))
+        if record is None:
+            new = blank(needed)
+            return new if key is None else keyed(new, entity, key)
+        if isinstance(record, needed):
+            return record
+        stored = self.stored(needed, getattr(record, key_of(entity)))
+        if stored is not None:
+            return stored
+        return promoted(record, needed)
+
     def drafted(
         self, entity: type, response: type, key: str, draft: Draft, criteria: Criteria
     ) -> Any:
@@ -692,7 +720,7 @@ class EntityReads[T](Feature):
         otherwise, as for a stored record out of reach.
         """
         stored = self.stored(entity, key)
-        record = stored if stored is not None else keyed(blank(entity), entity, key)
+        record = self.shaped(entity, key, stored, draft.values)
         with FieldAccess.applied(UNRESTRICTED):
             apply_values(record, self.referenced(type(record), draft.values))
         if not DataFilterState.current().admits(record):
@@ -809,7 +837,7 @@ class EntityReads[T](Feature):
                 continue
             key = draft.key.removeprefix(prefix)
             stored = self.stored(entity, key)
-            record = stored if stored is not None else keyed(blank(entity), entity, key)
+            record = self.shaped(entity, key, stored, draft.values)
             with FieldAccess.applied(UNRESTRICTED):
                 apply_values(record, self.referenced(type(record), draft.values))
             if reach.admits(record):
@@ -1002,7 +1030,8 @@ class EntityReads[T](Feature):
         entity, response = declared_by(type(dto))
         values = self.assignable(entity, dto.id, dto.values)
         with read_only() as warnings:
-            record = self.previewed(entity, dto.id)
+            stored = None if dto.id is None else self.previewed(entity, dto.id)
+            record = self.shaped(entity, dto.id, stored, values)
             sent = held(record)
             apply_values(record, self.referenced(type(record), values))
             sent.update({name: getattr(record, name) for name in values})
@@ -1242,6 +1271,19 @@ def blank(entity: type) -> Any:
         and one.default_factory is dataclasses.MISSING
     }
     return entity(**required)
+
+
+def promoted(record: Any, extension: type) -> Any:
+    """A new record of a class that extends the one of `record`: every field `record` has, and the
+    ones the extension adds at their defaults.
+
+        promoted(Move(id="0192…", number="F-1"), MoveDelivery)
+            ->  MoveDelivery(id="0192…", number="F-1", route=None)
+    """
+    extended = blank(extension)
+    for one in dataclasses.fields(record):
+        setattr(extended, one.name, getattr(record, one.name))
+    return extended
 
 
 def dumped(record: Any) -> dict[str, Any]:

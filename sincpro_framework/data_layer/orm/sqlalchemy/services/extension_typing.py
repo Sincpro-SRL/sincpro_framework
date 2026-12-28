@@ -15,17 +15,20 @@ An extension whose columns live in the root's own table has no row to look for: 
 any column it owns is not NULL.
 """
 
+from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import Column, String, Table, case, exists, literal, select
+from sqlalchemy import Column, String, Table, case, exists, literal, null, select
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.util import ClauseAdapter
 from sqlalchemy.sql.visitors import InternalTraversal
 from sqlalchemy.types import TypeEngine
 
+from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import ENGINES
 from sincpro_framework.ddd.entity import extensions
+from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.extensions import identity_of
 
 STRICT: set[type] = set()
@@ -72,6 +75,28 @@ def classes_of_row(entity: type) -> list[type]:
     root = ROOT_OF.get(entity, entity)
     others = [root, *(one.entity for one in extensions.chain(root, root))]
     return [entity, *(one for one in others if one is not entity)]
+
+
+def refuse_another_class(entity: type, records: Iterable[Any]) -> None:
+    """The records of a read of an extension are of its class.
+
+        an order two modules extend, in hand in this unit of work as OrderDelivery
+        unit.get(OrderFiscal, order.id)   ->  ProgrammingError, naming how to go on with it
+
+    Context: a session holds one object per row, whatever class it is read as, so the row of a
+    record in hand as one extension comes back as that object to whoever reads another.
+    """
+    if entity not in PROOFS:
+        return
+    for one in records:
+        if not isinstance(one, entity):
+            identity = getattr(one, identity_name(type(one)))
+            raise exceptions.ProgrammingError(
+                f"this unit of work holds {ROOT_OF[entity].__name__} {identity} as "
+                f"{type(one).__name__}, and one object stands for a record in it: go on with it "
+                f"as {entity.__name__} through extend(record, {entity.__name__}), or read a "
+                "Consolidated class of both"
+            )
 
 
 def has_the_row_of(
@@ -149,6 +174,14 @@ class ExtensionType(ColumnElement[Any]):
         )
 
 
+def fallback_type(within: Entities) -> ColumnElement[Any]:
+    """The type of a row nothing says is any of the classes asked about: the class read, whose
+    rows are what the statement reads — or `NULL` for one whose columns are in the table of what
+    it extends, where a row that holds none of them is not one of its own."""
+    _, key = STORED_IN.get(within, (None, within))
+    return null() if key is None else literal(identity_of(within), String())
+
+
 def derived(root: Entities, within: Entities | None = None) -> ColumnElement[Any]:
     """The type of a row worked out from the rows that exist: what `ExtensionType` is when the
     table stores nothing, and what `reclassify` writes when it does.
@@ -169,7 +202,7 @@ def derived(root: Entities, within: Entities | None = None) -> ColumnElement[Any
     ]
     if not branches:
         return literal(identity_of(within), String())
-    return case(*branches, else_=literal(identity_of(within), String()))
+    return case(*branches, else_=fallback_type(within))
 
 
 @compiles(ExtensionType)
@@ -181,8 +214,8 @@ def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> 
     3. A stored type column: only the extensions sharing the root's table (no row of their
        own) are worked out; otherwise the stored value, when it names the class read or one
        below it.
-    Final: the class read itself, for a value of a class no longer installed — all of it about
-    the row the element names, whatever alias it is read through.
+    Final: the class read itself, for a value of a class no longer installed (`fallback_type`) — all
+    of it about the row the element names, whatever alias it is read through.
 
         select(Move) on a row in move and move_delivery   ->  'MoveDelivery'
     """
@@ -205,6 +238,6 @@ def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> 
     resolved = case(
         *shared,
         (stored.in_([identity_of(within), *(one.identity for one in below)]), stored),
-        else_=literal(identity_of(within), String()),
+        else_=fallback_type(within),
     )
     return compiler.process(element.of_its_row(resolved), **kw)

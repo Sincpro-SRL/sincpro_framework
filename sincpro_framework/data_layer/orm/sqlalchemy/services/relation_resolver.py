@@ -33,7 +33,10 @@ from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import (
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry import (
     mapping_registry,
 )
-from sincpro_framework.data_layer.orm.sqlalchemy.services import sql_translator
+from sincpro_framework.data_layer.orm.sqlalchemy.services import (
+    extension_typing,
+    sql_translator,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
     is_mapped,
@@ -591,6 +594,7 @@ class RelationResolver:
             case _:
                 raise ValueError(f"unknown relation kind {relation.kind!r}")
         groups, records, definition = found
+        extension_typing.refuse_another_class(relation.related, records)
         nested = self.resolve(relation.related, records, node.specification, definition)
         return groups, nested.only(node.specification)
 

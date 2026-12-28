@@ -1,6 +1,8 @@
 """Writing what extends an entity: the rows an extension holds, apart from the entity's own.
 
-    give_rows             a stored record gets the rows of an extension it does not have
+    unsaved_values        what was changed on a record that is to be one of its extensions
+    as_extension          a stored record as one of its extensions, given the rows it lacks
+    hand_over             what the record held and was never stored, on the one that takes its place
     type_as               a core that stores the type of its rows says what a record is now
     complete_consolidated a consolidated record gets the row of an extension it changed and lacks
     update_rows           values set by criteria, in whichever table holds each
@@ -16,31 +18,48 @@ from itertools import batched
 from typing import Any
 
 import sqlalchemy
-from sqlalchemy import Table, delete, insert, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import Table, delete, insert, or_, select, update
+from sqlalchemy.orm import Session, attributes, make_transient_to_detached
 
 from sincpro_framework.data_layer import exceptions
+from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import HeldRelations
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes import (
+    changed_in_place,
+    copy_values,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_before_commit import (
     CHUNK,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services import extension_typing
+from sincpro_framework.data_layer.orm.sqlalchemy.services.cascade import unsaved_relations
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
+    column_attribute,
+)
 from sincpro_framework.ddd.entity import extensions
+from sincpro_framework.ddd.entity.entity import RECORDED
+from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.extensions import identity_of
+from sincpro_framework.ddd.reads.reads import blank
 
 
 def type_as(session: Session, extension: type, identity: Any) -> None:
-    """A core whose table stores the type of its rows says the record is now `extension`."""
+    """A core whose table stores the type of its rows says the record is now `extension`; one that
+    says it is something that extends it already does."""
     stored = extension_typing.STORED_TYPE.get(
         extension_typing.ROOT_OF.get(extension, extension)
     )
     if stored is None:
         return
+    says_it = [identity_of(extension), *(one.identity for one in extensions.under(extension))]
     session.execute(
         update(stored.table)
-        .where(list(stored.table.primary_key.columns)[0] == identity)
+        .where(
+            list(stored.table.primary_key.columns)[0] == identity,
+            or_(stored.is_(None), stored.not_in(says_it)),
+        )
         .values({stored.name: identity_of(extension)})
     )
 
@@ -73,47 +92,13 @@ def defaults_of(level: type, names: tuple[str, ...]) -> dict[str, Any]:
     }
 
 
-def give_rows(session: Session, record: Any, extension: type) -> None:
-    """Gives a stored record the rows of an extension it does not have: one per level between its
-    class and `extension`, the shallowest first, each with the defaults of its fields.
-
-        give_rows(session, move, MoveDelivery)    # the Move `get` returned, no delivery
-            ->  INSERT INTO move_delivery (id, route) VALUES (move.id, NULL)
-        give_rows(session, move, MoveTracking)    # MoveTracking extends MoveDelivery
-            ->  a move_delivery row, then a move_tracking row; the move itself not touched
-
-    An extension that stores its columns in the entity's own table has nothing to insert. A
-    core that stores the type of its rows is told the record is `extension` now.
-    """
-    missing = sorted(
-        (
-            level
-            for level in extension.__mro__
-            if level in extension_typing.STORED_IN and not isinstance(record, level)
-        ),
-        key=lambda level: len(level.__mro__),
-    )
-    identity = getattr(record, ModelIntrospection.describe(type(record)).identity)
-    for level in missing:
-        table, key = extension_typing.STORED_IN[level]
-        if key is None:
-            continue
-        added = next(
-            one.fields for one in extensions.under(level.__mro__[1]) if one.entity is level
-        )
-        session.execute(
-            insert(table).values({key.name: identity, **defaults_of(level, added)})
-        )
-    type_as(session, extension, identity)
-
-
 def _insert_missing(
     session: Session, extension: type, rows: Mapping[Any, dict[str, Any]]
-) -> None:
-    """The rows an extension does not have yet, by their key: asked once for all, inserted
-    together, and the stored type of those records worked out again."""
+) -> list[Any]:
+    """The rows an extension does not have yet, by their key: asked once for all and inserted
+    together. Answers whose they are."""
     table, key = extension_typing.STORED_IN[extension]
-    assert key is not None  # a consolidated class reads extensions with a table of their own
+    assert key is not None  # an extension with a table of its own has a key of its own
     missing = dict(rows)
     for chunk in batched(rows, CHUNK):
         for present in session.scalars(select(key).where(key.in_(chunk))).all():
@@ -122,7 +107,136 @@ def _insert_missing(
         session.execute(
             insert(table), [{key.name: one, **row} for one, row in missing.items()]
         )
-        retype(session, extension_typing.ROOT_OF.get(extension, extension), list(missing))
+    return list(missing)
+
+
+def give_rows(session: Session, record: Any, extension: type) -> None:
+    """Gives a stored record what it lacks of an extension, one level at a time from the one that
+    extends its class: a row with the defaults of its fields.
+
+        give_rows(session, move, MoveDelivery)    # the Move `get` returned, no delivery
+            ->  INSERT INTO move_delivery (id, route) VALUES (move.id, NULL)
+        give_rows(session, move, MoveTracking)    # MoveTracking extends MoveDelivery
+            ->  a move_delivery row, then a move_tracking row; the move itself not touched
+        give_rows(session, move, MoveDelivery)    # one another module gave it since
+            ->  nothing
+
+    A level whose columns are in the table of what it extends writes its defaults there, on a row
+    where none of them holds a value. A core that stores the type of its rows is told the record is
+    `extension` now.
+    """
+    identity = getattr(record, identity_name(type(record)))
+    levels = [
+        level
+        for level in reversed(extension.__mro__)
+        if level in extension_typing.STORED_IN and not isinstance(record, level)
+    ]
+    for level in levels:
+        table, key = extension_typing.STORED_IN[level]
+        added = next(
+            one.fields for one in extensions.under(level.__mro__[1]) if one.entity is level
+        )
+        defaults = defaults_of(level, added)
+        if key is not None:
+            _insert_missing(session, level, {identity: defaults})
+        elif any(value is not None for value in defaults.values()):
+            its_row = list(table.primary_key.columns)[0] == identity
+            empty = [table.c[name].is_(None) for name in added]
+            session.execute(update(table).where(its_row, *empty).values(defaults))
+    type_as(session, extension, identity)
+
+
+def _unrecognised(session: Session, extension: type, identity: Any) -> Any:
+    """A record as an extension its row is not recognised as yet: the columns are in the table of
+    the core, none holds a value, and no column stores the type. What the row holds is put in an
+    object of the extension; saved with a value in one of those columns, the row is recognised.
+    """
+    core = extension_typing.ROOT_OF[extension]
+    key = column_attribute(core, identity_name(core))
+    stored = session.scalars(select(core).where(key == identity)).one()
+    session.expunge(stored)
+    record = blank(extension)
+    names = {one.name for one in dataclasses.fields(extension)}
+    for one in sqlalchemy.inspect(type(stored)).column_attrs:
+        if one.key in names:
+            setattr(record, one.key, getattr(stored, one.key))
+    make_transient_to_detached(record)
+    copy_values(attributes.instance_state(record))
+    session.add(record)
+    return record
+
+
+def unsaved_values(session: Session, record: Any, extension: type) -> dict[str, Any]:
+    """What was changed on a record and never saved, by field — and the record let go of, for a
+    session holds one object per row and another is to take its place.
+
+        order.state = "sent"; unsaved_values(session, order, OrderDelivery)
+            ->  {"state": "sent"}
+        delivery.route = "north"; unsaved_values(session, delivery, OrderFiscal)
+            ->  raises ProgrammingError: OrderFiscal has no such field, the change would be lost;
+                a relation of its own changed and never saved, the same
+    """
+    session.add(record)
+    changed_in_place(session, [record])
+    changed = {
+        one.key: one.value
+        for one in sqlalchemy.inspect(record).attrs
+        if one.history.has_changes()
+    }
+    fields = {one.name for one in dataclasses.fields(extension)}
+    apart = sorted({*changed, *unsaved_relations(record)} - fields)
+    if apart:
+        raise exceptions.ProgrammingError(
+            f"{type(record).__name__} {getattr(record, identity_name(type(record)))} was changed "
+            f"and never saved ({', '.join(apart)}), and {extension.__name__} has no such field: "
+            "save it first"
+        )
+    session.expunge(record)
+    return changed
+
+
+def as_extension(session: Session, record: Any, extension: type) -> Any:
+    """A stored record as one of its extensions, given the rows of it that it lacks.
+
+        as_extension(session, move, MoveDelivery)       # no delivery yet
+            ->  MoveDelivery(number="F-1", route=None), a move_delivery row inserted
+        as_extension(session, delivery, MoveFiscal)     # read as the class of another module
+            ->  MoveFiscal(number="F-1", cufd=None); its move_delivery row as it was
+        as_extension(session, move, MoveDelivery)       # saved elsewhere since it was read
+            ->  raises StaleAggregate, no row inserted
+
+    1. Its row is there, at the version the record was read at.
+    2. The rows it lacks given (`give_rows`).
+    Final: its row read as the extension, recognised as one or not yet (`_unrecognised`).
+    """
+    identity = getattr(record, identity_name(type(record)))
+    core = sqlalchemy.inspect(extension_typing.ROOT_OF[extension])
+    its_key = core.primary_key[0]
+    checked = its_key if core.version_id_col is None else core.version_id_col
+    stored = session.scalar(select(checked).where(its_key == identity))
+    if stored is None or (checked is not its_key and stored != record.version):
+        raise exceptions.StaleAggregate(
+            f"{type(record).__name__} {identity} changed since it was read (version "
+            f"{getattr(record, 'version', None)}, stored {stored}); read it again before "
+            "extending it"
+        )
+    give_rows(session, record, extension)
+    key = column_attribute(extension, identity_name(extension))
+    found = session.scalars(select(extension).where(key == identity)).first()
+    if found is None:
+        return _unrecognised(session, extension, identity)
+    extension_typing.refuse_another_class(extension, [found])
+    return found
+
+
+def hand_over(record: Any, found: Any, unsaved: Mapping[str, Any]) -> None:
+    """What a record held and was never stored, on the object that takes its place: the relations
+    it had read or changed, the events it recorded and the values nobody saved."""
+    HeldRelations(record).handed_to(found)
+    if RECORDED in vars(record):
+        vars(found)[RECORDED] = list(vars(record)[RECORDED])
+    for name, value in unsaved.items():
+        setattr(found, name, value)
 
 
 def complete_consolidated(session: Session, records: list[Any]) -> None:
@@ -156,7 +270,8 @@ def complete_consolidated(session: Session, records: list[Any]) -> None:
                     for name in names
                 )
             }
-            _insert_missing(session, extension, changed)
+            given = _insert_missing(session, extension, changed)
+            retype(session, extension_typing.ROOT_OF[entity], given)
 
 
 def update_rows(
@@ -180,7 +295,8 @@ def update_rows(
     for table, _, names, extension in extension_typing.CONSOLIDATED.get(entity, ()):
         if table in by_table:
             defaults = defaults_of(extension, names)
-            _insert_missing(session, extension, dict.fromkeys(identities, defaults))
+            given = _insert_missing(session, extension, dict.fromkeys(identities, defaults))
+            retype(session, extension_typing.ROOT_OF[entity], given)
     for table, its_values in by_table.items():
         key = list(table.primary_key.columns)[0]
         for chunk in batched(identities, CHUNK):

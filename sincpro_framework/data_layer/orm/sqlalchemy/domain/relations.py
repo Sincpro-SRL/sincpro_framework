@@ -142,6 +142,17 @@ class HeldRelations:
             return holds == self.read_before(name)
         return self.held(name) not in (Held.ASSIGNED, Held.BLIND)
 
+    def handed_to(self, record: Any) -> None:
+        """Every relation this object holds and the class of `record` has, on that other object of
+        the same record: what was read is not read again, and what was changed is still to be
+        saved."""
+        for key in (self.RESOLVED, self.HELD, self.READ):
+            if key in self._state:
+                held = self._state[key].items()
+                record.__dict__[key] = {
+                    name: one for name, one in held if hasattr(type(record), name)
+                }
+
     def forget(self, name: str | None = None) -> None:
         """Lets go of one relation, or of every one: the record answers as one nobody asked it
         of."""

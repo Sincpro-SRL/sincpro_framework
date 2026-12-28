@@ -333,9 +333,10 @@ def extension_options(
     3. A table of its own:
        3.1 refused when it does not reference the parent's key, or repeats a column of the
            parents;
-       3.2 a row has it when its table has the row; unless the root is strict, the class
-           reads the type of a row from its own place in the chain down.
-    4. Its root, its proof and where it is stored registered; its added fields too.
+       3.2 a row has it when its table has the row.
+    4. Unless the root is strict, the class reads the type of a row from its own place in the
+       chain down: a row other modules extend too is one of its own all the same.
+    5. Its root, its proof and where it is stored registered; its added fields too.
     Final: its own table — `None` when it shares the parent's — and the mapper's options.
     """
     above = parent_table(mapper_registry, parent)
@@ -375,13 +376,13 @@ def extension_options(
         refuse_a_table_that_does_not_extend(entity, table, parent, above)
         refuse_a_column_the_parents_have(entity, table, parent)
         proof = extension_typing.has_the_row_of(root_table, table)
-        if root not in strict:
-            options["properties"] = {
-                extension_typing.TYPE_ATTRIBUTE: column_property(
-                    extension_typing.ExtensionType(root_key, root, within=entity),
-                    expire_on_flush=False,
-                )
-            }
+    if root not in strict:
+        options["properties"] = {
+            extension_typing.TYPE_ATTRIBUTE: column_property(
+                extension_typing.ExtensionType(root_key, root, within=entity),
+                expire_on_flush=False,
+            )
+        }
     extension_typing.ROOT_OF[entity] = root
     extension_typing.register(
         entity, proof, table, None if shared else list(table.primary_key.columns)[0]
@@ -393,27 +394,26 @@ def extension_options(
 
 def finished(mapper: Mapper[Any], entity: type, parent: type | None) -> None:
     """What is left to say once the mapper exists: a core that stores the type writes it on
-    insert, and an extension reads the discriminator of its root.
+    insert, and an extension tells its rows by the type it reads itself, from its place in the
+    chain down.
 
         finished(move_mapper, Move, None)               # move has extension_type
             ->  None; each insert writes "billing.Move" — or the subclass's — in the column
         finished(delivery_mapper, MoveDelivery, Move)
             ->  None; delivery_mapper.polymorphic_on is its `_extension_type` expression
 
-    An extension of a strict root, or one whose mapper already has a discriminator, is left
-    as it is.
+    An extension of a strict root is left as it is.
+
+    Context: left to SQLAlchemy, a subclass with a table of its own gets no discriminator — ours
+    is an expression, not a column of its selectable —, so a read that starts at it would never
+    go further down its chain; and one in its parent's table gets the parent's, which says one
+    class per row, so an order two modules extend would be read by the first one only.
     """
     if parent is None:
         if entity in extension_typing.STORED_TYPE:
             event.listen(mapper, "before_insert", stored_type_of_the_row, propagate=True)
         return
-    if (
-        mapper.polymorphic_on is None
-        and extension_typing.ROOT_OF[entity] not in extension_typing.STRICT
-    ):
-        # SQLAlchemy hands a subclass the parent's discriminator only when it is a column of
-        # the subclass's own selectable; ours is an expression, so a read that starts at an
-        # extension would never go further down its chain.
+    if extension_typing.ROOT_OF[entity] not in extension_typing.STRICT:
         mapper.polymorphic_on = mapper.get_property(extension_typing.TYPE_ATTRIBUTE).columns[
             0
         ]

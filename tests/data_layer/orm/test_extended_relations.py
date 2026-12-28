@@ -314,6 +314,27 @@ def test_an_extension_may_have_parts_of_its_own_and_the_consolidated_has_them_al
         ] == [(0, 1, 0), (0, 0, 1), (1, 1, 1)]
 
 
+def test_a_part_of_one_module_is_saved_before_another_goes_on_with_the_order(store, rows):
+    """The stops are the delivery's: the fiscal order has nowhere to hold the one just added."""
+    store.save(OrderDelivery(id="1", lines=[Line(id="pen")], stops=[Stop(id="first")]))
+
+    with store.context() as unit:
+        delivery = unit.get(OrderDelivery, "1")
+        delivery.stops = delivery.stops.append(Stop(id="second"))
+        with pytest.raises(data_exceptions.ProgrammingError, match="stops.*save it first"):
+            unit.extend(delivery, OrderFiscal)
+
+        unit.save(delivery)
+        delivery.lines = delivery.lines.append(Line(id="ink"))
+        unit.save(unit.extend(delivery, OrderFiscal))
+
+    assert rows("delivery_stop", "order_line", "order_fiscal") == {
+        "delivery_stop": ["first", "second"],
+        "order_line": ["ink", "pen"],
+        "order_fiscal": ["1"],
+    }
+
+
 def test_a_line_taken_out_leaves_whole_and_the_others_stay(store, rows):
     """The order holds lines of the core and of its extensions: the one taken out leaves with the
     rows both modules have of it, and whatever the class of the others, they stay."""

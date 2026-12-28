@@ -366,6 +366,7 @@ class Reading(RepositoryState):
         """
         page = criteria.pagination
         rows, has_more = self._fetched(session, model, statement, page, lock)
+        extension_typing.refuse_another_class(model, rows)
         items = [self._read(row) for row in rows]
         count = self._counted(
             session,
@@ -703,6 +704,7 @@ class Reading(RepositoryState):
             )
         )
         found = list(session.scalars(statement))
+        extension_typing.refuse_another_class(model, found)
         if lock is not None:
             identity = sql_translator.column_attribute(model, identity_name(model))
             among = select(model).where(identity.in_([identity_of(one) for one in found]))
@@ -810,7 +812,13 @@ class Reading(RepositoryState):
         a row no class is named like answers `None` instead of failing the read."""
         readable = readable_names(model)
         if readable is None and lock is None:
-            return session.get(model, identity)
+            found = session.get(model, identity)
+            if found is not None:
+                return found
+            row = sqlalchemy.inspect(model).identity_key_from_primary_key((identity,))
+            if session.identity_map.get(row) is None:
+                return None
+            # In hand as another class of its row, which says below whether it is this one too.
         key = sql_translator.column_attribute(model, identity_name(model))
         statement = select(model).where(key == identity)
         if readable is not None:
@@ -883,6 +891,7 @@ class Reading(RepositoryState):
             found = self._one(session, model, identity, lock)
             if found is None or not self._in_scope(found):
                 return None
+            extension_typing.refuse_another_class(model, [found])
             read = self._read(found)
             if detail is not None and detail.specification is not None and read is not None:
                 RelationResolver(self.prepare, session).resolve(
@@ -913,9 +922,11 @@ class Reading(RepositoryState):
 
         column = getattr(model, meta.identity)
         with self._session() as session:
+            rows = session.scalars(select(model).where(column.in_(list(ids)))).all()
+            extension_typing.refuse_another_class(model, rows)
             found = {
                 getattr(record, meta.identity): self._read(record)
-                for record in session.scalars(select(model).where(column.in_(list(ids))))
+                for record in rows
                 if self._in_scope(record)
             }
         return self._searched(

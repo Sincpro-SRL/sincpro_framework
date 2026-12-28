@@ -99,7 +99,7 @@ from sincpro_framework.ddd.criteria import (
 )
 from sincpro_framework.ddd.editing import bulk_rules
 from sincpro_framework.ddd.editing.editing import recompute_row
-from sincpro_framework.ddd.entity import Entity, extensions, utc_now
+from sincpro_framework.ddd.entity import RECORDED, Entity, extensions, utc_now
 from sincpro_framework.ddd.entity.entity_collection import (
     Count,
     Dropped,
@@ -118,12 +118,14 @@ from sincpro_framework.ddd.entity.mixins.archivable import archived_mask
 from sincpro_framework.ddd.entity.mixins.event_sourced import EventSourcedMixin
 from sincpro_framework.ddd.events import ChangeTrackingMixin
 from sincpro_framework.ddd.events.domain_event import NAME, DomainEvent
+from sincpro_framework.ddd.events.mixins.change_tracking import BASELINE
 from sincpro_framework.ddd.events.mixins.deliverable import (
     DELIVERY_FIELDS,
     DeliverableEventMixin,
 )
 from sincpro_framework.ddd.metamodel import Model, StoreFacts, description_of, model_of
 from sincpro_framework.ddd.metamodel.services.description import held_relations
+from sincpro_framework.ddd.reads.reads import promoted
 from sincpro_framework.ddd.repositories.capabilities import (
     Analyzes,
     Extends,
@@ -335,6 +337,16 @@ class MemoryRepository(
             for kind, held in self._stored.items()
             if issubclass(kind, aggregate) and held
         ] or [self._stored.setdefault(aggregate, {})]
+
+    def _held(self, record: Any) -> Any:
+        """The record held under the identity of this one: as its class, or as an extension of it
+        since; `None` when nothing is."""
+        identity = identity_of(record)
+        held = self._stored.get(type(record), {}).get(identity)
+        if held is not None:
+            return held
+        kinds = self._held_as(type(record))
+        return next((kind[identity] for kind in kinds if identity in kind), None)
 
     def _found(self, aggregate: type, criteria: Criteria, ids: set[Any]) -> set[Any]:
         """Which of `ids` this store holds of `aggregate` answering `criteria` — what a data
@@ -1208,6 +1220,7 @@ class MemoryRepository(
             Invoice(id="F-1") never stored, F-1 taken     ->  DuplicateAggregate
             a copy at version 1, F-1 held at version 2    ->  StaleAggregate
             a copy at version 1, F-1 removed since        ->  StaleAggregate
+            a Move, held as a MoveDelivery since it was read (`extend`)     ->  StaleAggregate
 
         `verb` is what was asked of it. A record of a class without a version is written over
         what is held: nothing on it says when it was read.
@@ -1217,8 +1230,10 @@ class MemoryRepository(
             if not isinstance(one, Entity):
                 continue
             key = (type(one), identity_of(one))
-            held = self._stored.get(key[0], {}).get(key[1])
-            taken = held is not None and held is not one and held.version != one.version
+            held = self._held(one)
+            taken = held is not None and (
+                type(held) is not key[0] or (held is not one and held.version != one.version)
+            )
             if one.is_new and (taken or key in batch):
                 raise exceptions.DuplicateAggregate(
                     f"{key[0].__name__} {key[1]} collides with a record already stored"
@@ -1350,7 +1365,7 @@ class MemoryRepository(
         records = _each_once(records_of(record))
         self.filters.check_writes(records, False)
         for one in records:
-            held = self._stored.get(type(one), {}).get(identity_of(one))
+            held = self._held(one)
             if held is not None and held is not one:
                 self.filters.check_replaced(one, held)
             if held is None and not self._removed_since(one):
@@ -1395,44 +1410,73 @@ class MemoryRepository(
             extensions.DELEGATED.add(root)
         return self
 
-    def extend(self, record: Any, extension: type) -> None:
-        """Gives a stored record the class of an extension: the record held is replaced by an
-        instance of `extension` with the same fields, and the fields it adds at their defaults. A
-        store of objects holds what a class adds on the object, so there is no row to insert.
+    def extend[T](self, record: Any, extension: type[T]) -> T:
+        """A stored record as one of its extensions: the record held is replaced by an instance of
+        `extension` with the same fields, and the fields it adds at their defaults. A store of
+        objects holds what a class adds on the object, so there is no row to insert.
 
-            repository.extend(move, MoveDelivery)   ->  None
-            repository.get(Move, move.id)           ->  MoveDelivery(id=…, route=None)
-            repository.extend(unsaved_move, MoveDelivery)   ->  None, nothing held to extend
+            repository.extend(move, MoveDelivery)       ->  MoveDelivery(id=…, route="")
+            repository.get(Move, move.id)               ->  that same one
+            repository.extend(unsaved, MoveDelivery)    ->  ProgrammingError, never stored
+            repository.extend(delivery, MoveFiscal)     ->  ProgrammingError, held as one class
+            repository.extend(stale, MoveDelivery)      ->  StaleAggregate
 
-        1. The store holding the record, as its class or an extension of it — nothing done
-           when none holds it, or when it already is the extension.
-        2. An instance of `extension` built from the record's init fields, the rest of the
-           extension's at their defaults.
-        3. Every field of the record copied onto it, the ones `__init__` does not take too.
-        4. Both keys marked touched, so a unit of work in play can put them back.
+        Context: a record is held here as one object of one class, where a database has a row for
+        each extension. Two extensions neither of which is of the other are refused, for what the
+        first one adds would be lost.
+
+        1. The record held, as its class or an extension of it, at the version the one given was
+           read at — answered when it already is the extension.
+        2. An instance of `extension` with every field of the record (`promoted`), the events it
+           recorded, and its next change told from what the record's was to be told from.
+        3. Both keys reached, so a unit of work in play can put them back, and what it knew of the
+           record handed to the one that takes its place.
         Final: the record taken out of its class's store and the instance stored under the
-        extension, same identity.
+        extension, same identity. Only the fields it adds are written.
         """
-        held = self._held_as(type(record))
-        identity = identity_of(record)
-        stored = next((rows for rows in held if identity in rows), None)
-        if stored is None or isinstance(record, extension):
-            return
-        promoted = extension(
-            **{
-                one.name: getattr(record, one.name)
-                for one in dataclasses.fields(extension)
-                if one.init and hasattr(record, one.name)
-            }
-        )
-        for one in dataclasses.fields(record):
-            setattr(promoted, one.name, getattr(record, one.name))
-        moved = self._reaching(key_of(record))
-        promoted_key = self._reaching(key_of(promoted))
-        self._stored[type(record)].pop(identity, None)
-        self._stored.setdefault(extension, {})[identity] = promoted
-        self._wrote(moved, None)
-        self._wrote(promoted_key, promoted)
+        refuse_writing_in_preview("extend")
+        self._refuse_reentrant_write()
+        if isinstance(record, extension):
+            return record
+        name = f"{type(record).__name__} {identity_of(record)}"
+        held = self._held(record)
+        if held is None and not self._removed_since(record):
+            raise exceptions.ProgrammingError(
+                f"{name} was never stored here, so there is nothing to extend; save it as a "
+                f"{extension.__name__}"
+            )
+        version = getattr(record, "version", None)
+        if held is None or getattr(held, "version", None) != version:
+            raise exceptions.StaleAggregate(
+                f"{name} changed since it was read; read it again before extending it"
+            )
+        self._check_filters(record)
+        if isinstance(held, extension):
+            return self._read(held)
+        if not issubclass(extension, type(held)):
+            raise exceptions.ProgrammingError(
+                f"{name} is held as {type(held).__name__}, and a store in memory holds a record "
+                f"as one class: {extension.__name__} does not extend it. Test the two on a "
+                "database, or hold a class that extends both"
+            )
+        extended = promoted(record, extension)
+        notes = vars(record)
+        if RECORDED in notes:
+            vars(extended)[RECORDED] = list(notes[RECORDED])
+        if BASELINE in notes:
+            vars(extended)[BASELINE] = notes[BASELINE]
+        before = self._reaching(key_of(held))
+        after = self._reaching(key_of(extended))
+        unit = self._unit_in_play()
+        if unit is not None:
+            unit.takes_the_place(extended, after, of=before)
+        del self._stored[before[0]][before[1]]
+        self._stored.setdefault(extension, {})[after[1]] = extended
+        own = {one.name for one in dataclasses.fields(record)}
+        added = {one.name for one in dataclasses.fields(extended)} - own
+        self._wrote(before, None)
+        self._wrote(after, extended, only=added)
+        return self._read(extended)
 
     def reclassify(self, entity: type) -> int:
         """A store of objects holds the type of a record in the record: there is none to write."""

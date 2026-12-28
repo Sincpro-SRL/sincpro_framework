@@ -106,7 +106,7 @@ class UnitOfWork(RepositoryState):
         asked for again."""
         changed_in_place(session)
         unsaved = [one for one in session.dirty if session.is_modified(one)]
-        relations = unsaved_relations(session)
+        relations = [(one, name) for one in session for name in unsaved_relations(one)]
         for record, name in relations:
             HeldRelations(record).forget(name)
         for one in unsaved:

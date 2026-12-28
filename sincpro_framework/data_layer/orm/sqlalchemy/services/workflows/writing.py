@@ -9,7 +9,7 @@ from typing import Any, cast
 
 import sqlalchemy
 from sqlalchemy import CursorResult, Table, delete, insert, select, update
-from sqlalchemy.orm import Mapper, Session
+from sqlalchemy.orm import Mapper, Session, attributes
 from sqlalchemy.schema import sort_tables
 
 from sincpro_framework.data_layer import exceptions
@@ -30,6 +30,9 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_before_comm
     CHUNK,
     read_now,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_hooks import (
+    register,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services import (
     data_filtering,
     extension_typing,
@@ -41,6 +44,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.cascade import (
     owners_of,
     planned_removal,
     planned_save,
+    unsaved_relations,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.event_mapping import (
     is_mapped_event,
@@ -279,12 +283,49 @@ class Writing(RepositoryState, Extends):
             with named(_named(fresh)):
                 flush_only(session, fresh)
 
+    def _let_go_of_others(self, session: Session, records: Sequence[Any]) -> None:
+        """The other objects a unit of work read of the records it is handed to write, let go of: a
+        session holds one object per row, and the one handed over is the one to write.
+
+            order read before the block, saved in one that read it too   ->  the one saved is
+                                                                             written
+            … which had changed the one it read, and not saved it        ->  ProgrammingError
+
+        Context: the version still says whether somebody wrote the row since the one handed over
+        was read (`StaleAggregate`). Under `Writes.CHANGED` a change of the one the unit read is
+        to be written too, so neither may be let go of.
+        """
+        others: dict[int, Any] = {}
+        for one in records:
+            state = attributes.instance_state(one)
+            if state.key is not None and state.session_id != session.hash_key:
+                held = session.identity_map.get(state.key)
+                if held is not None:
+                    others[id(held)] = held
+        if not others:
+            return
+        changed_in_place(session, others.values())
+        for held in others.values():
+            if (
+                self._transaction.writes is Writes.CHANGED
+                or session.is_modified(held)
+                or unsaved_relations(held)
+            ):
+                raise exceptions.ProgrammingError(
+                    f"this unit of work read {type(held).__name__} {identity_of(held)} and may "
+                    f"still write what was changed on it: change and save that one, not another "
+                    "object of the same record"
+                )
+        for held in others.values():
+            session.expunge(held)
+
     def _carried_out(self, session: Session, plan: Plan) -> list[bool]:
         """Writes a plan in the one order every write needs, and answers what the before-moments
         worked out about each record.
 
         1. Every new record is stamped by the data filters, every record is checked against the
-           scope and the filters, and the before-moments run for all of them.
+           scope and the filters, and the before-moments run for all of them. Another object the
+           unit of work read of one of them is let go of.
         2. The detached first: a child's key is NULL before its root can go.
         3. The pairs of a many-to-many unlinked: a pair points at the root it leaves with.
         4. The removals, deepest first, and in a level what points at another before it; each
@@ -305,6 +346,7 @@ class Writing(RepositoryState, Extends):
         for one in removed:
             self._before_remove(one)
         newness = self._before_writes(stored)
+        self._let_go_of_others(session, [*stored, *removed])
         plan.version_moves()
         for batch in _by_dependency(plan.detached):
             session.add_all(batch)
@@ -464,22 +506,60 @@ class Writing(RepositoryState, Extends):
             newness = self._carried_out(session, plan)
         self._announced(plan, newness)
 
-    def extend(self, record: Any, extension: type) -> None:
-        """Gives a stored record the rows of an extension it does not have: one per level between
-        its class and `extension`, each with the defaults of its fields. The record is then read
-        again as the extension and saved as any other.
+    def extend[T](self, record: Any, extension: type[T]) -> T:
+        """A stored record as one of its extensions, given the rows of it that it does not have:
+        one per level between its class and `extension`, each with the defaults of its fields.
 
-            move = repository.get(Move, move_id)              no delivery yet
-            repository.extend(move, MoveDelivery)             ->  None; a move_delivery row
-            repository.get(Move, move_id)                     ->  MoveDelivery(…, route=None)
+            move = repository.get(Move, move_id)                  no delivery yet
+            delivery = repository.extend(move, MoveDelivery)      ->  MoveDelivery(…, route=None)
+            delivery.route = "north"
+            repository.save(delivery)
 
-        No hook runs: the rows given are empty until the record is saved as the extension.
+        The one it answers has the relations the record held, the events it recorded and what was
+        changed on it, still to be saved; a unit of work holds it from here on in the place of the
+        record. One that already has the rows is answered as the extension, with nothing written:
+        how two modules that extend a record work on it in one unit of work. No hook of a write
+        runs: the rows given are empty until the record is saved.
+
+        1. Refused in a preview, inside another write's hook, in a read-only unit, outside the
+           scope, for a record never stored and for a class that does not extend it.
+        2. In the call's session, the record let go of and its row read as the extension, given
+           the rows it lacks — `StaleAggregate` when somebody saved it since it was read.
+        3. In a unit of work, let go of if a savepoint takes the rows back: the record is then
+           read as it is.
+        Final: what the record held and was never stored, on the one answered.
         """
         refuse_writing_in_preview("extend")
         self._refuse_reentrant_write()
         self._refuse_read_only()
-        with self._session() as session:
-            extension_writing.give_rows(session, record, extension)
+        if isinstance(record, extension):
+            return record
+        root = extension_typing.ROOT_OF.get(type(record))
+        if extension not in extension_typing.PROOFS or (
+            extension_typing.ROOT_OF[extension] is not root
+        ):
+            raise exceptions.ProgrammingError(
+                f"{extension.__name__} is not mapped as an extension of {type(record).__name__}"
+            )
+        if sqlalchemy.inspect(record).key is None:
+            raise exceptions.ProgrammingError(
+                f"{type(record).__name__} {identity_of(record)} was never stored here, so there "
+                f"is nothing to extend; save it as a {extension.__name__}"
+            )
+        self._refuse_outside(record)
+        with self._session() as session, named(_named([record])):
+            self._let_go_of_others(session, [record])
+            unsaved = extension_writing.unsaved_values(session, record, extension)
+            found = self._read(extension_writing.as_extension(session, record, extension))
+
+            def let_go() -> None:
+                if found in session:
+                    session.expunge(found)
+
+            if self._bound is not None:
+                register(session, "after_rollback", let_go)
+        extension_writing.hand_over(record, found, unsaved)
+        return found
 
     def archive(self, record: Any) -> None:
         """Stamps when it left and leaves the row in place — one aggregate or several.

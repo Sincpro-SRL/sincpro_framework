@@ -557,10 +557,11 @@ class Extends(ABC):
     record the rows of one it does not have yet."""
 
     @abstractmethod
-    def extend(self, record: Any, extension: type) -> None:
-        """Gives the stored `record` the rows of `extension` it lacks, each holding the defaults
-        of its fields: the levels between the record's class and `extension`. The record is then
-        read again as the extension, and saved as any other. Nothing else changes."""
+    def extend[T](self, record: Any, extension: type[T]) -> T:
+        """The stored `record` as `extension`: given the rows of it that it lacks, each holding
+        the defaults of its fields — the levels between the record's class and `extension` —, and
+        answered as that class, to be changed and saved as any other. Nothing else changes; a
+        unit of work holds the one answered in the place of `record` from here on."""
 
     @abstractmethod
     def reclassify(self, entity: type) -> int:

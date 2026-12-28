@@ -215,6 +215,38 @@ assert store.count(Line).value == 0
 `remove_all` does the same with every record its filter matches: it removes the records, not one
 module's data of them.
 
+### A module takes up a record already stored
+
+The core created the move, and a module works on it later. `extend` answers a stored record as the
+class of the module: it gives the record the row it lacks, with the defaults of its fields, and the
+move it answers is changed and saved as any other.
+
+```python
+with store.context() as unit:
+    delivery = unit.extend(unit.get(Move, "A"), MoveDelivery)
+    delivery.route = "R3"
+    unit.save(delivery)
+
+    fiscal = unit.extend(delivery, MoveFiscal)
+    fiscal.cufd = "X2"
+    unit.save(fiscal)
+
+both = store.get(MoveBoth, "A")
+assert (both.number, both.route, both.cufd) == ("F-A", "R3", "X2")
+```
+
+What the record held goes with it: the relations it read, the events it recorded and what was changed
+on it, still to be saved. A record somebody saved since it was read is refused with
+`StaleAggregate`, before any row is given.
+
+A unit of work holds one object per record. While it holds the move as a `MoveFiscal`, reading it as
+a `MoveDelivery` raises a `ProgrammingError` that says how to go on: `extend` again, or read a
+consolidated class of both. A `MemoryRepository` holds a record as one class, so two modules on one
+record are tested on a database.
+
+An `Edit` of the core does the same by itself when its values name a field of a module, in one unit
+of work with the save.
+
 ### What the module proves in its own CI
 
 ```python

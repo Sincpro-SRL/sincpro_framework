@@ -48,8 +48,7 @@ record moved past `origin_version`. A deletion drops the caller's draft of the r
 else's is stale from then on, and saving it is refused.
 """
 
-import dataclasses
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from datetime import timedelta
 from enum import StrEnum
 from typing import Any
@@ -280,27 +279,6 @@ class EntityEdits[T](EntityReads[T]):
             )
         return answer
 
-    def shaped(self, entity: type, key: str, record: Any, *values: dict[str, Any]) -> Any:
-        """The record as the class its values need.
-
-            values with a field of an extension (`route`)    →  the extension's class
-            a new record                                      →  built as that class, under `key`
-            a stored record of another class                  →  a copy of it as that class
-
-        A form of the entity sends the fields of every extension installed, and the extension's
-        class is what holds them: `Move` has no field `route`, `MoveDelivery` does. Fields that
-        belong to siblings no one class holds are refused, naming them.
-        """
-        needed = extensions.class_for(entity, set().union(*values))
-        if record is None:
-            return keyed(blank(needed), entity, key)
-        if isinstance(record, needed):
-            return record
-        promoted = blank(needed)
-        for field in dataclasses.fields(record):
-            setattr(promoted, field.name, getattr(record, field.name))
-        return promoted
-
     def save_draft(self, dto: Any) -> Any:
         """The edit saved as the caller's draft; nothing is stored.
 
@@ -375,10 +353,11 @@ class EntityEdits[T](EntityReads[T]):
         2. The stored record is read as the store holds it — or a new one is made under `id` — and
            refused (`StaleAggregate`) when it moved past the version the edit started from, or
            was deleted since: the draft's, else `origin_version` when the caller gave one.
-           2.1 A stored record whose values need an extension's class it does not have yet is
-               given that extension's rows (`Extends`), then read again.
         3. The draft's values, then this edit's change, on the record itself — the domain's
            methods record their events as on any write — and the record saved.
+           3.1 A stored record whose values need the class of an extension it is not read as is
+               taken as that one (`Extends`), given the rows it lacks, in one unit of work with
+               the save: a change that is refused leaves no row behind.
         Final: the draft dropped; the record as saved, with no draft.
         """
         entity, response = declared_by(type(dto))
@@ -401,27 +380,27 @@ class EntityEdits[T](EntityReads[T]):
         wanted = extensions.class_for(
             entity, set().union(existing.values if existing is not None else {}, dto.values)
         )
-        if record is not None and not isinstance(record, wanted):
-            repository = self.reads_from()
-            if not isinstance(repository, Extends):
-                raise exceptions.ProgrammingError(
-                    f"{type(repository).__name__} cannot give {entity.__name__} {dto.id} the "
-                    f"rows of {wanted.__name__}: it holds no extensions apart from the entity"
-                )
-            repository.extend(record, wanted)
-            record = self.writable(entity, dto.id)
-        elif record is None:
-            record = self.shaped(
-                entity,
-                dto.id,
-                None,
-                existing.values if existing is not None else {},
-                dto.values,
-            )
-        if existing is not None:
-            apply_values(record, self.referenced(type(record), existing.values))
-        self.change(record, dto)
-        self.reads_from().save(record)
+        repository = self.reads_from()
+        extended = record is not None and not isinstance(record, wanted)
+        unit: AbstractContextManager[Any] = nullcontext()
+        if extended and isinstance(repository, Transacts):
+            unit = repository.context()
+        with unit:
+            if record is None:
+                record = keyed(blank(wanted), entity, dto.id)
+            elif extended:
+                if not isinstance(repository, Extends):
+                    raise exceptions.ProgrammingError(
+                        f"{type(repository).__name__} cannot give {entity.__name__} {dto.id} the "
+                        f"rows of {wanted.__name__}: it holds no extensions apart from the entity"
+                    )
+                given = repository.extend(record, wanted)
+                read = self.writable(wanted, dto.id)
+                record = given if read is None else read
+            if existing is not None:
+                apply_values(record, self.referenced(type(record), existing.values))
+            self.change(record, dto)
+            repository.save(record)
         if existing is not None:
             drafts.discard(subject)
         return self.answered(entity, response, record, None, False, [])
