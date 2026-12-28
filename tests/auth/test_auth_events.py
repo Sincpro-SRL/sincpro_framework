@@ -1,5 +1,5 @@
 """What auth publishes for an audit trail: every grant written, every session begun and ended, a
-replayed refresh token, a locked account, a one-time link, a refused call — each a versioned
+refused refresh token, a locked account, a one-time link, a refused call — each a versioned
 `DomainEvent` naming who it is about and who did it, through the framework's own `Publisher`
 when a project hands one; nothing without one."""
 
@@ -35,6 +35,7 @@ from sincpro_framework.auth.accounts import (
     SignedOutEverywhere,
     SigningKeys,
     TokenIssuer,
+    WhenReused,
 )
 from sincpro_framework.auth.grants import (
     Entitlement,
@@ -210,7 +211,7 @@ class Clock:
         return self.now
 
 
-def test_sessions_begun_ended_and_replayed_are_published_never_a_token() -> None:
+def test_sessions_begun_ended_and_refused_are_published_never_a_token() -> None:
     audit, clock = Recorder(), Clock()
     moment = lambda: datetime.fromtimestamp(clock.now, UTC)  # noqa: E731 — the test's clock
     issuer = TokenIssuer(
@@ -219,6 +220,7 @@ def test_sessions_begun_ended_and_replayed_are_published_never_a_token() -> None
         keys=SigningKeys.hmac({"2026-09": "a token secret of thirty-two bytes!"}),
         refresh_tokens=InMemoryRefreshTokens(now=moment),
         revocations=InMemoryRevocations(now=moment),
+        when_reused=WhenReused.REVOKE_SESSION,
         clock=clock,
         publisher=audit,
     )
@@ -229,7 +231,7 @@ def test_sessions_begun_ended_and_replayed_are_published_never_a_token() -> None
     issuer.refresh(spent)
     clock.now += 60
     with pytest.raises(Unauthenticated):
-        issuer.refresh(spent)  # replayed past its grace
+        issuer.refresh(spent)  # used again past its grace
     second = issuer.issue(ana)
     assert second.refresh_token is not None
     issuer.revoke(second.refresh_token.get_secret_value())

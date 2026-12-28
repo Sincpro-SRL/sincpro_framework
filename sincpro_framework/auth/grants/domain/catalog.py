@@ -367,6 +367,21 @@ class GrantCatalog:
                 found.append(f"{privilege} is given at several levels: {', '.join(given)}")
         return found
 
+    def new_conflicts(self, role: str, before: "GrantCatalog") -> dict[str, str]:
+        """The roles that could be held with `role` in the catalog `before` and cannot in this
+        one, each with why — what changing a role does to whoever holds it with another.
+
+            after.new_conflicts("cash.desk@bo", before)
+                ->  {"portal": "billing.clerk and portal are never held together"}
+        """
+        found: dict[str, str] = {}
+        for other in self.roles:
+            together = {role, other}
+            conflicts = self.conflicts(together)
+            if conflicts and not before.conflicts(together):
+                found[other] = conflicts[0]
+        return found
+
     def level_of(self, privilege: str, roles: Iterable[str]) -> Role | None:
         """The highest level of `privilege` held through `roles` — `None` for no access."""
         held = self.closure(roles)

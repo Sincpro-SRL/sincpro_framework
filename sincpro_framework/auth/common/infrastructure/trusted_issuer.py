@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 
 from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.domain.keys import HMAC_ALGORITHMS, KeySource
+from sincpro_framework.auth.common.domain.keys import KeySource
 from sincpro_framework.auth.common.infrastructure import jws
 from sincpro_framework.auth.common.infrastructure.claim_mapping import ClaimMapping
 
@@ -19,7 +19,9 @@ class TrustedIssuer:
     keys are, how its claims read, and how much clock skew is tolerated."""
 
     issuer: str
-    audience: str | Iterable[str]
+    audience: str | Iterable[str] | None
+    """What its tokens must be issued for: one of these — or `None`, whatever they were issued for:
+    a token for any other service of the issuer is then good here."""
     keys: KeySource
     mapping: ClaimMapping = field(default_factory=ClaimMapping)
     leeway: timedelta = timedelta(seconds=60)
@@ -35,20 +37,18 @@ class TrustedIssuer:
     def __post_init__(self) -> None:
         """Checked once, at construction — a `ProgrammingError` each:
 
-        1. No audience: every token of the issuer would be accepted, whichever service it was
-           issued for — the audience check Odoo's `auth_oauth` left as a comment.
-        2. `none`, or an algorithm of the other family than the keys' — HMAC for public keys,
-           public keys for a secret: the algorithm-confusion attack.
+        1. An empty list of audiences: no token could ever name one.
+        2. `none`, or an algorithm its keys do not verify.
         Final: the audience held as a set, the algorithms resolved.
         """
         audiences = (
             frozenset({self.audience})
             if isinstance(self.audience, str)
-            else frozenset(self.audience)
+            else None if self.audience is None else frozenset(self.audience)
         )
-        if not audiences:
+        if audiences is not None and not audiences:
             raise exceptions.ProgrammingError(
-                f"TrustedIssuer {self.issuer!r} names no audience"
+                f"TrustedIssuer {self.issuer!r} names no audience: audience=None accepts any"
             )
         algorithms = self.algorithms if self.algorithms is not None else self.keys.algorithms
         if not algorithms or "none" in algorithms or not algorithms <= self.keys.algorithms:
@@ -56,17 +56,13 @@ class TrustedIssuer:
                 f"TrustedIssuer {self.issuer!r}: algorithms {sorted(algorithms)} are not all ones "
                 f"its keys verify ({sorted(self.keys.algorithms)})"
             )
-        if self.keys.symmetric != (algorithms <= HMAC_ALGORITHMS):
-            raise exceptions.ProgrammingError(
-                f"TrustedIssuer {self.issuer!r}: HMAC and public-key algorithms never share keys"
-            )
         object.__setattr__(self, "audience", audiences)
         object.__setattr__(self, "algorithms", algorithms)
 
     @property
-    def audiences(self) -> frozenset[str]:
-        """The audiences, as a set."""
-        return frozenset(self.audience)
+    def audiences(self) -> frozenset[str] | None:
+        """The audiences, as a set — `None` for any."""
+        return None if self.audience is None else frozenset(self.audience)
 
     def rules(self) -> jws.ClaimRules:
         """The registered-claim rules its tokens are checked by."""

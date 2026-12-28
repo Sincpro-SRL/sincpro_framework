@@ -11,8 +11,9 @@ calling `complete`. A request whose client is unknown or whose redirect is not o
 is refused without redirecting: a redirect nobody verified would make the server an open
 redirector (RFC 6749 §4.1.2.1). Past that, a refusal carries `redirect_uri`, the client's
 redirect with the error, where the transport sends the browser. A code works once, for its
-client, its redirect and its verifier; a code exchanged and presented again is a code stolen,
-and the session it opened is revoked (RFC 6749 §4.1.2).
+client, its redirect and its verifier (RFC 6749 §4.1.2); presented again it is refused, and the
+session it opened goes on — ended only by a `TokenIssuer` that says so (`WhenReused.REVOKE_SESSION`,
+`when_reused_for`).
 
 Consent: a client registered by anyone (open registration) may send a person here. When the
 project's login completes at once for someone already signed in, show which client asks
@@ -36,7 +37,7 @@ from collections.abc import Mapping
 from datetime import timedelta
 from urllib.parse import urlsplit
 
-from sincpro_framework.auth.accounts import IssuedTokens
+from sincpro_framework.auth.accounts import IssuedTokens, WhenReused
 from sincpro_framework.auth.common.domain.exceptions import OAuthError, OAuthErrorCode
 from sincpro_framework.auth.common.domain.identity import Assurance, Identity
 from sincpro_framework.auth.common.domain.resources import (
@@ -278,23 +279,20 @@ class AuthorizationCodeGrant(AuthorizationServerCore):
         )
 
     def _record_exchange(self, code: str, session: str, subject: str) -> None:
-        """What `_revoke_replayed_code` looks for: the session a code opened, and whose."""
+        """What `_revoke_exchanged` looks for: the session a code opened, and whose."""
         self.store().set(
             f"{self.prefix}:redeemed:{digest(code)}",
             json.dumps({"session": session, "subject": subject}).encode(),
             max(self.authorization_ttl, timedelta(seconds=1)),
         )
 
-    def _revoke_replayed_code(self, code: str) -> None:
-        """A code presented after it was exchanged: the session it opened is revoked — its
-        tokens were issued to whoever exchanged it first, maybe a thief (RFC 6749 §4.1.2)."""
-        redeemed_key = f"{self.prefix}:redeemed:{digest(code)}"
-        redeemed = self.store().get(redeemed_key)
-        if redeemed is None or self.token_issuer.revocations is None:
-            return
-        self.store().delete(redeemed_key)
-        opened = json.loads(redeemed)
-        self.token_issuer.revoke_session(opened["session"], opened["subject"])
+    def _revoke_exchanged(self, code: str) -> None:
+        """The session `code` opened ended — nothing when its exchange was not recorded, so
+        neither the client nor the issuer asked for it."""
+        opened = self.store().take(f"{self.prefix}:redeemed:{digest(code)}")
+        if opened is not None:
+            found = json.loads(opened)
+            self.token_issuer.revoke_session(found["session"], found["subject"])
 
     def exchange_code(
         self,
@@ -307,12 +305,12 @@ class AuthorizationCodeGrant(AuthorizationServerCore):
         """The tokens a code stands for — RFC 6749 §4.1.3.
 
         1. The client proves itself and may use the grant (`authenticate_client`).
-        2. The code taken — once, whatever follows: unknown, used or expired is `invalid_grant`;
-           one already exchanged revokes the session it opened.
+        2. The code taken — once, whatever follows: unknown, used or expired is `invalid_grant`.
         3. Issued for this client and this redirect, and the verifier proves its challenge —
            `invalid_grant` otherwise.
-        4. Its exchange recorded for `authorization_ttl`, before any token exists: a replay
-           revokes the session at any moment from here.
+        4. Where the issuer ends the session of a credential used again
+           (`WhenReused.REVOKE_SESSION`), the exchange recorded for `authorization_ttl` before
+           any token exists: the code presented again ends the session at any moment from here.
         Final: `issue_tokens` for the code — the exchange recorded again when an override opened
         a session of its own.
         """
@@ -321,7 +319,7 @@ class AuthorizationCodeGrant(AuthorizationServerCore):
         )
         taken = self._single_use_store(SingleUseValue.CODE).take(code)
         if taken is None:
-            self._revoke_replayed_code(code)
+            self._revoke_exchanged(code)
             raise OAuthError(
                 OAuthErrorCode.INVALID_GRANT, "the code is unknown, used or expired"
             )
@@ -337,12 +335,16 @@ class AuthorizationCodeGrant(AuthorizationServerCore):
             raise OAuthError(
                 OAuthErrorCode.INVALID_GRANT, "the code_verifier does not prove the code"
             )
-        subject = authorization_code.identity.subject
-        if authorization_code.session is not None:
-            self._record_exchange(code, authorization_code.session, subject)
+        identity = authorization_code.identity
+        ends_session = (
+            self.token_issuer.when_reused_for(identity, client_id)
+            is WhenReused.REVOKE_SESSION
+        )
+        if ends_session and authorization_code.session is not None:
+            self._record_exchange(code, authorization_code.session, identity.subject)
         tokens = self.issue_tokens(authorization_code, client)
-        if tokens.session != authorization_code.session:
-            self._record_exchange(code, tokens.session, subject)
+        if ends_session and tokens.session != authorization_code.session:
+            self._record_exchange(code, tokens.session, identity.subject)
         return tokens
 
     def _exchange_code_form(

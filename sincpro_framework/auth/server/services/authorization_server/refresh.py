@@ -1,5 +1,5 @@
 """`RefreshTokenGrant`: a client renewing its tokens with the refresh token it was given — its own
-only (RFC 6749 §6); rotated, a replay revoking the session (the `TokenIssuer`'s rules).
+only (RFC 6749 §6); rotated, and one used again answered as the `TokenIssuer` says (`WhenReused`).
 
 Context: served only when the `TokenIssuer` stores refresh tokens — a server over an issuer
 without them neither answers `grant_type=refresh_token` nor publishes it.
@@ -33,7 +33,7 @@ class RefreshTokenGrant(AuthorizationServerCore):
         tenant: str | None = None,
     ) -> IssuedTokens:
         """A new pair for `refresh_token` — `invalid_grant` when it is unknown, expired, revoked,
-        replayed or another client's; `scopes`, a subset of the grant for the access token
+        another client's, or used before and refused for it; `scopes`, a subset of the grant for the access token
         (RFC 6749 §6) — `invalid_scope` past it; `tenant`, another tenant of the session's
         subject to move it to — `invalid_grant` when the subject is no member of it,
         `invalid_request` when this server moves no session (its issuer has no memberships).

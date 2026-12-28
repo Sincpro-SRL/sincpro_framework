@@ -28,8 +28,6 @@ MINIMUM_SECRET: dict[str, int] = {
 class SharedSecrets(KeySource):
     """HMAC keys by id, all of one algorithm."""
 
-    symmetric = True
-
     def __init__(self, keys: Mapping[str, Any], algorithm: str = JwsAlgorithm.HS256) -> None:
         """`keys` by id, each text or a pydantic `Secret`; at least one, or `ProgrammingError`."""
         if not keys:

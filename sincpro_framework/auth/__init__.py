@@ -58,6 +58,7 @@ from sincpro_framework.auth.administration.domain.policy import (
     DelegatedAdministration,
     UnrestrictedAdministration,
 )
+from sincpro_framework.auth.common.adapters.key_sources import KeySources
 from sincpro_framework.auth.common.adapters.revocations import (
     InMemoryRevocations,
     KeyValueRevocations,
@@ -150,6 +151,7 @@ __all__ = [
     "OAuthError",
     "OAuthErrorCode",
     "TrustedIssuer",
+    "KeySources",
     "SharedSecrets",
     "ClaimTest",
     "ClaimMapping",
@@ -231,8 +233,7 @@ _LAZY = {
 """Names of the `[jwt]` extra, by the module that holds them — loaded on first use."""
 
 if TYPE_CHECKING:
-    from sincpro_framework.auth.common.adapters.jose_keys import PrivateKey, PublicKey
-    from sincpro_framework.auth.common.adapters.public_keys import PublicKeys
+    pass
 
 
 def __getattr__(name: str) -> Any:

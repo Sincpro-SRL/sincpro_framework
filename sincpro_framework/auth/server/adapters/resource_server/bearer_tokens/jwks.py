@@ -54,8 +54,6 @@ def _select_key(
 class Jwks(KeySource):
     """An issuer's published key set, fetched, cached, refetched for a key it does not hold."""
 
-    symmetric = False
-
     def __init__(
         self,
         url: str | Callable[[], str],

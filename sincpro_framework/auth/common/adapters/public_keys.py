@@ -27,8 +27,6 @@ def asymmetric_algorithms(algorithms: Iterable[str]) -> frozenset[str]:
 class PublicKeys(KeySource):
     """Public keys given by hand — a partner's PEM, a JWK copied from its documentation."""
 
-    symmetric = False
-
     def __init__(
         self,
         keys: Sequence[PublicKey | Mapping[str, Any] | str | bytes],

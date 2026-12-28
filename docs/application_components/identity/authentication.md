@@ -273,8 +273,23 @@ except Unauthenticated as refused:
 ```
 
 An opaque token is bound the same way — the introspection answer carries the `cnf` — and is checked
-the same way: `IntrospectionProvider(..., dpop=DpopProofs(...))`. Without `dpop`, a token bound to a
-key is refused, because nothing could verify its proof.
+the same way: `IntrospectionProvider(..., dpop=DpopProofs(...))`.
+
+A service without `dpop` lets a bound token in as any bearer token, so an identity provider can
+start binding its tokens before every service verifies them. `when_unproven=WhenUnproven.REFUSE`
+refuses it instead. A client certificate that is presented and is not the token's is always
+refused.
+
+```python
+from sincpro_framework.auth.server import WhenUnproven
+
+without_proof = Credentials(transport="http", headers={"authorization": f"Bearer {bound}"})
+assert JwtProvider(own).authenticate(without_proof).subject == "user:ana"
+try:
+    JwtProvider(own, when_unproven=WhenUnproven.REFUSE).authenticate(without_proof)
+except Unauthenticated as refused:
+    assert refused.reason == "a DPoP-bound token, and no proofs are verified"
+```
 
 ### Decisions taken outside: policy engines
 

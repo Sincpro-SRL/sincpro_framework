@@ -23,11 +23,12 @@ import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 
 from sincpro_framework.auth.accounts import SignedOut
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.domain.events import SUBJECT, EventPublisher
+from sincpro_framework.auth.common.domain.http import HttpClient
 from sincpro_framework.auth.common.domain.identity import Credentials, Identity
 from sincpro_framework.auth.common.domain.provider import AuthProvider
 from sincpro_framework.auth.common.domain.resolver import IdentityResolver, resolved
@@ -50,9 +51,11 @@ from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.token_
 from sincpro_framework.auth.server.domain.resource_server.protected_resource import (
     ProtectedResource,
 )
+from sincpro_framework.auth.server.domain.resource_server.token_binding import WhenUnproven
 
 if TYPE_CHECKING:
     from sincpro_framework.auth.accounts import TokenIssuer
+    from sincpro_framework.auth.common.adapters.server_metadata import OidcDiscovery
     from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.dpop_proofs import (
         DpopProofs,
     )
@@ -60,6 +63,21 @@ if TYPE_CHECKING:
 
 BACK_CHANNEL_LOGOUT = "http://schemas.openid.net/event/backchannel-logout"
 """The event a logout token's `events` names (OpenID Connect Back-Channel Logout 1.0)."""
+
+
+class JwtProviderOptions(TypedDict, total=False):
+    """What `JwtProvider(...)` takes besides its issuers — each as it is documented there."""
+
+    resolvers: Sequence[IdentityResolver]
+    revocations: Revocations | None
+    resource: ProtectedResource | None
+    realm: str
+    name: str
+    clock: Callable[[], float]
+    dpop: "DpopProofs | None"
+    when_unproven: WhenUnproven
+    publisher: EventPublisher | None
+    session_resolvers: Sequence[IdentityResolver]
 
 
 class JwtProvider(AuthProvider):
@@ -80,6 +98,7 @@ class JwtProvider(AuthProvider):
         name: str = "jwt",
         clock: Callable[[], float] = time.time,
         dpop: "DpopProofs | None" = None,
+        when_unproven: WhenUnproven = WhenUnproven.ADMIT,
         publisher: EventPublisher | None = None,
         session_resolvers: Sequence[IdentityResolver] = (),
     ) -> None:
@@ -87,6 +106,8 @@ class JwtProvider(AuthProvider):
         its call chooses another tenant; `session_resolvers` run before them, once — what the
         session holds on the server; `revocations`
         asked about every token; `resource` named in a 401 (RFC 9728); `clock` in seconds;
+        `dpop` verifies the proofs of tokens bound to a key, and `when_unproven` is what one bound
+        to a key or a certificate gets when nothing verifies it — let in, by default;
         `publisher` told a session an issuer signed out (`logout`). Two issuers of one name are a
         `ProgrammingError`."""
         listed = [issuers] if isinstance(issuers, TrustedIssuer) else list(issuers)
@@ -100,6 +121,7 @@ class JwtProvider(AuthProvider):
         self.name = name
         self.clock = clock
         self.dpop = dpop
+        self.when_unproven = when_unproven
         self.publisher = publisher
         self.session_resolvers = tuple(session_resolvers)
 
@@ -132,14 +154,18 @@ class JwtProvider(AuthProvider):
     def from_issuer(
         cls,
         issuer: str,
-        audience: str | Iterable[str],
+        audience: str | Iterable[str] | None,
         mapping: ClaimMapping | None = None,
         algorithms: Iterable[str] = ("RS256", "PS256", "ES256", "EdDSA"),
-        http: Any = None,
-        discovery: Any = None,
-        **options: Any,
+        http: HttpClient | None = None,
+        discovery: "OidcDiscovery | None" = None,
+        leeway: timedelta = timedelta(seconds=60),
+        required: Iterable[str] = ("exp", "sub"),
+        authorized_parties: Iterable[str] | None = None,
+        **options: Unpack[JwtProviderOptions],
     ) -> "JwtProvider":
-        """A provider for one issuer whose keys are found by OIDC discovery — the `[jwt]` extra.
+        """A provider for one issuer whose keys are found by OIDC discovery — the `[jwt]` extra;
+        `options`, everything `JwtProvider` takes.
 
             JwtProvider.from_issuer("https://auth.sincpro.com.bo/realms/sincpro",
                                     audience="billing-api",
@@ -155,23 +181,16 @@ class JwtProvider(AuthProvider):
         keys = Jwks.from_discovery(
             issuer, algorithms=algorithms, http=http, discovery=discovery
         )
-        provider_options = {
-            name: options.pop(name)
-            for name in (
-                "resolvers",
-                "revocations",
-                "resource",
-                "realm",
-                "dpop",
-                "name",
-                "clock",
-            )
-            if name in options
-        }
-        return cls(
-            TrustedIssuer(issuer, audience, keys, mapping or ClaimMapping(), **options),
-            **provider_options,
+        trusted = TrustedIssuer(
+            issuer,
+            audience,
+            keys,
+            mapping or ClaimMapping(),
+            leeway,
+            frozenset(required),
+            None if authorized_parties is None else frozenset(authorized_parties),
         )
+        return cls(trusted, **options)
 
     def security_scheme(self) -> dict[str, Any] | None:
         """HTTP bearer, a JWT."""
@@ -287,7 +306,7 @@ class JwtProvider(AuthProvider):
         Final: the identity through every resolver — which ask no permission version the
         revocation check already read.
         """
-        token = presented_token(credentials, self.dpop)
+        token = presented_token(credentials, self.dpop, self.when_unproven)
         if token is None or not jws.looks_like_jws(token):
             return None
         parsed = jws.parse(token)
@@ -296,7 +315,7 @@ class JwtProvider(AuthProvider):
             return None
         self._verify_signature(parsed, issuer, issuer.rules())
         self._verify_access_token(parsed, issuer)
-        verify_binding(credentials, token, parsed.claims, self.dpop)
+        verify_binding(credentials, token, parsed.claims, self.dpop, self.when_unproven)
         identity = issuer.mapping.identity(parsed.claims, provider=self.name)
         with cached_permission_versions():
             self._ensure_not_revoked(identity, parsed)

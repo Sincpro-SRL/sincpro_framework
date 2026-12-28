@@ -12,16 +12,21 @@ from sincpro_framework.auth import (
     ClaimMapping,
     Credentials,
     EndpointUnavailable,
+    Identity,
+    IdentityResolver,
     PrivateKey,
     PublicKey,
     PublicKeys,
+    SharedSecrets,
     TrustedIssuer,
 )
+from sincpro_framework.auth.common.adapters.key_sources import KeySources
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.infrastructure import jws
 from sincpro_framework.auth.server import DpopProofs, JwtProvider
 from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.jwks import Jwks
 from sincpro_framework.runtime.testing import ScriptedHttp
+from tests.auth.test_session_tenants_and_logout import Recorder
 
 ISSUER = "https://auth.acme.bo/realms/acme"
 JWKS = f"{ISSUER}/protocol/openid-connect/certs"
@@ -56,6 +61,15 @@ class Clock:
 
     def __call__(self) -> float:
         return self.now
+
+
+class ClaimsOfTheSession(IdentityResolver):
+    """What the session holds on the server, given back to every identity."""
+
+    def resolve(self, identity: Identity) -> Identity:
+        return identity.model_copy(
+            update={"claims": {**identity.claims, "shown": "by the session"}}
+        )
 
 
 def provider(http: ScriptedHttp, clock: Clock | None = None, **jwks: Any) -> JwtProvider:
@@ -133,6 +147,68 @@ def test_a_forged_key_id_while_the_issuer_is_down_never_drops_the_cached_keys() 
     assert jwt.authenticate(bearer(mint(RS))) is not None
 
 
+def test_an_issuer_is_verified_by_both_sources_while_it_moves_from_one_to_the_other() -> None:
+    secret = jws.HmacKey.from_secret("2026-09", "a shared secret of thirty-two by!")
+    keys = KeySources(
+        Jwks(JWKS, http=ScriptedHttp({JWKS: {"keys": [RS.jwk()]}}), clock=Clock()),
+        SharedSecrets({"2026-09": "a shared secret of thirty-two by!"}),
+    )
+    verified = JwtProvider(TrustedIssuer(ISSUER, audience="billing-api", keys=keys))
+    claims = {"iss": ISSUER, "aud": "billing-api", "sub": "4c1d", "exp": NOW + 3600}
+    before = jws.encode({"alg": "HS256", "kid": "2026-09"}, claims, secret.sign)
+    assert verified.authenticate(bearer(before)) is not None
+    assert verified.authenticate(bearer(mint(RS))) is not None
+    signed_with_the_public_key = jws.encode(
+        {"alg": "HS256", "kid": "rs-1"},
+        claims,
+        jws.HmacKey.from_secret("rs-1", RS.public().jwk()["n"]).sign,
+    )
+    with pytest.raises(exceptions.Unauthenticated):
+        verified.authenticate(bearer(signed_with_the_public_key))
+    with pytest.raises(exceptions.Unauthenticated, match="ES512, not accepted"):
+        keys.key_for("es-1", "ES512")
+    with pytest.raises(exceptions.ProgrammingError, match="at least one source"):
+        KeySources()
+
+
+def test_a_private_key_given_as_a_jwk_verifies_with_its_public_half() -> None:
+    from jwt.algorithms import ECAlgorithm
+
+    private = ECAlgorithm(ECAlgorithm.SHA256).to_jwk(ES._key, as_dict=True)
+    assert "d" in private
+    key = PublicKey.from_jwk({**private, "kid": "es-1"}, "ES256")
+    assert "d" not in key.jwk()
+    given_by_hand = PublicKeys([key])
+    verified = JwtProvider(TrustedIssuer(ISSUER, audience="billing-api", keys=given_by_hand))
+    assert verified.authenticate(bearer(mint(ES))) is not None
+
+
+def test_every_option_of_the_provider_and_its_issuer_is_given_to_from_issuer() -> None:
+    http = ScriptedHttp(
+        {DISCOVERY: {"issuer": ISSUER, "jwks_uri": JWKS}, JWKS: {"keys": [RS.jwk()]}}
+    )
+    heard = Recorder()
+    discovered = JwtProvider.from_issuer(
+        ISSUER,
+        audience=None,
+        http=http,
+        authorized_parties=["billing-web"],
+        required=["exp", "sub", "azp"],
+        name="keycloak",
+        realm="acme",
+        publisher=heard,
+        session_resolvers=[ClaimsOfTheSession()],
+    )
+    identity = discovered.authenticate(bearer(mint(RS, aud="another-api", azp="billing-web")))
+    assert identity is not None and identity.provider == "keycloak"
+    assert identity.claims["shown"] == "by the session"
+    assert discovered.publisher is heard and 'realm="acme"' in str(discovered.challenge())
+    with pytest.raises(exceptions.Unauthenticated, match="token lacks azp"):
+        discovered.authenticate(bearer(mint(RS)))
+    with pytest.raises(exceptions.Unauthenticated, match="client not accepted"):
+        discovered.authenticate(bearer(mint(RS, azp="another-web")))
+
+
 def test_a_published_private_key_and_a_key_for_encryption_are_left_out() -> None:
     leaked = {**ES.jwk(), "d": "private", "kid": "es-1"}
     encrypting = {**RS.jwk(), "use": "enc"}
@@ -179,5 +255,3 @@ def test_a_key_that_cannot_verify_the_algorithm_is_a_programming_error() -> None
         PublicKey.from_jwk(ES.jwk(), "RS256")
     with pytest.raises(exceptions.ProgrammingError):
         Jwks(JWKS, algorithms=["HS256"])
-    with pytest.raises(exceptions.ProgrammingError, match="private key"):
-        PublicKey.from_jwk({**ES.jwk(), "d": "x"}, "ES256")

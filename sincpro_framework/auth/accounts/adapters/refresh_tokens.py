@@ -9,8 +9,8 @@ shares (`KeyValueRefreshTokens`), or in this process (`InMemoryRefreshTokens`, t
 Context: stored by digest, the live record of a session lives until the session ends — at least a
 second, never without an expiry — so the store sweeps what ended; a rotated one, `rotated_ttl`
 more, so a session takes the same room whether it was refreshed once or ten thousand times. Rotating is a compare-and-set on the record,
-so of two refreshes racing with one token exactly one wins — the other is told the token was
-already used. The live token of each session is indexed per subject for a "signed in on" screen:
+so of two refreshes racing with one token exactly one wins — the other finds the token
+used. The live token of each session is indexed per subject for a "signed in on" screen:
 the index drops the sessions that ended and lives as long as its last one, so it never grows with
 every session a person ever opened.
 """

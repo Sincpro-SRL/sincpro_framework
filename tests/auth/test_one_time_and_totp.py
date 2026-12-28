@@ -124,6 +124,18 @@ def test_a_code_is_accepted_once_and_never_an_older_one() -> None:
     assert not totp.verify(secret, older, "user:ana")
 
 
+def test_a_project_that_accepts_a_code_as_long_as_it_lasts_stores_nothing() -> None:
+    now = [1_900_000_000.0]
+    store = InMemoryKeyValue()
+    totp = Totp("CAUOR", single_use=False, store=store, clock=lambda: now[0])
+    secret = totp.new_secret()
+    code = totp.current_code(secret)
+    assert totp.verify(secret, code, "user:ana") and totp.verify(secret, code, "user:ana")
+    assert not store._values
+    now[0] += 90
+    assert not totp.verify(secret, code, "user:ana")
+
+
 def test_a_code_is_refused_again_while_it_could_verify_and_forgotten_after() -> None:
     now = [1_900_000_000.0]
     store = InMemoryKeyValue(now=lambda: datetime.fromtimestamp(now[0], UTC))

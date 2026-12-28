@@ -61,7 +61,7 @@ class RoleDefinition(DataTransferObject):
 
     def same_shape(self, other: "RoleDefinition") -> bool:
         """Whether `other` relates to other roles as this one does — implies, privilege, level,
-        disjoint: what a role already assigned may not change under its holders."""
+        disjoint: when it does, whoever holds it with another role goes on being able to."""
         return (self.implies, self.privilege, self.sequence, self.disjoint) == (
             other.implies,
             other.privilege,
@@ -94,17 +94,20 @@ class DefinedRoles(DataTransferObject):
     version: int = 0
     roles: tuple[RoleDefinition, ...] = ()
     retired: frozenset[str] = frozenset()
-    """Keys removed from this scope — never defined in it again."""
+    """Keys removed from this scope: an assignment left of one grants nothing."""
 
     def role(self, key: str) -> RoleDefinition | None:
         """The role of own key `key` defined here — `None` when it is not."""
         return next((one for one in self.roles if one.key == key), None)
 
     def with_role(self, definition: RoleDefinition) -> "DefinedRoles":
-        """The next version, with `definition` new or in place of the one of its key."""
+        """The next version, with `definition` new or in place of the one of its key — a key
+        that is retired no longer."""
         others = tuple(one for one in self.roles if one.key != definition.key)
         return DefinedRoles(
-            version=self.version + 1, roles=(*others, definition), retired=self.retired
+            version=self.version + 1,
+            roles=(*others, definition),
+            retired=self.retired - {definition.key},
         )
 
     def without_role(self, key: str) -> "DefinedRoles":

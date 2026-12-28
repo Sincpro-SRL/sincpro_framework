@@ -1,14 +1,14 @@
 """What happened to the accounts a service manages itself — sessions begun and ended, a refresh
-token replayed, an account locked, a one-time link sent and used — published when the piece
-that saw it was given a publisher.
+token refused for being used again, an account locked, a one-time link sent and used — published
+when the piece that saw it was given a publisher.
 
     issuer = TokenIssuer("https://billing", "billing", keys, refresh_tokens, revocations,
                          publisher=audit)
     issuer.issue(ana)   ->  SignedIn(entity_id="user:ana", session="sid_…", methods=["pwd"])
 
 Context: a token is never in an event, nor what a one-time link carries — a session is named by
-its id, a link by its purpose. `RefreshTokenReused` is an incident: the token was replayed past
-its grace, so it was stolen or leaked, and its whole session was revoked.
+its id, a link by its purpose. `RefreshTokenReused` is told by an issuer that refuses a token used
+again (`WhenReused`): it may have been stolen, or two clients may share it.
 """
 
 from dataclasses import dataclass, field
@@ -78,17 +78,20 @@ class SignedOutEverywhere(DeliverableEventMixin, AuthEvent):
 
 @dataclass(kw_only=True)
 class RefreshTokenReused(DeliverableEventMixin, AuthEvent):
-    """A refresh token used again past its grace — replayed: its session was revoked."""
+    """A refresh token used again past its grace, and refused — its session revoked too when the
+    issuer says so (`WhenReused.REVOKE_SESSION`)."""
 
     name = "auth.session.v1.refresh_token_reused"
     label: dict[str, str] = field(
         default_factory=lambda: {
-            "default": "Refresh token reused — session revoked",
-            "es": "Se reutilizó un token — sesión revocada",
+            "default": "Refresh token used again",
+            "es": "Se volvió a usar un token de sesión",
         }
     )
     tenant: str | None = None
     session: str = ""
+    session_revoked: bool = True
+    """Whether the session ended with it, or only that call was refused."""
 
 
 @dataclass(kw_only=True)

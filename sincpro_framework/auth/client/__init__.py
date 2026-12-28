@@ -122,9 +122,7 @@ _LAZY = {
 """Names of the `[jwt]` extra, by the module that holds them — loaded on first use."""
 
 if TYPE_CHECKING:
-    from sincpro_framework.auth.client.adapters.aes_gcm_encryptor import AesGcmEncryptor
-    from sincpro_framework.auth.client.adapters.dpop_prover import DpopProver
-    from sincpro_framework.auth.client.adapters.private_key_jwt import PrivateKeyJwt
+    pass
 
 
 def __getattr__(name: str) -> Any:

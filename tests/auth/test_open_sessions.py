@@ -1,0 +1,233 @@
+"""No session ends another, and no client of a session ends it for the others, unless the project
+says so (#525): what a refresh token used again gets is `when_reused`, per issuer, per client or
+per tenant — accepted by default, refused, or the session ended."""
+
+from datetime import timedelta
+
+import pytest
+
+from sincpro_framework.auth import Assurance, Identity, Unauthenticated
+from sincpro_framework.auth.accounts import (
+    IssuedTokens,
+    RefreshTokenReused,
+    SessionLifetime,
+    TokenIssuer,
+    WhenReused,
+)
+from sincpro_framework.auth.common.domain import exceptions
+from sincpro_framework.auth.server import JwtProvider
+from tests.auth.test_session_tenants_and_logout import Recorder
+from tests.auth.test_token_issuer import Clock, bearer, issuer, refresh_of
+
+ANA = Identity.user("user:ana", tenant="acme")
+EVERY_ANSWER = pytest.mark.parametrize("answer", list(WhenReused))
+
+
+def is_let_in(sessions: TokenIssuer, tokens: IssuedTokens) -> bool:
+    """Whether a call with the access token of `tokens` runs."""
+    try:
+        found = JwtProvider.for_token_issuer(sessions).authenticate(bearer(tokens))
+    except Unauthenticated:
+        return False
+    return found is not None
+
+
+# --- open by default ------------------------------------------------------------------------
+
+
+@EVERY_ANSWER
+def test_a_person_signed_in_twice_works_on_both_whatever_happens_to_one(answer):
+    clock = Clock()
+    sessions = issuer(clock, when_reused=answer)
+    phone, laptop = sessions.issue(ANA), sessions.issue(ANA)
+    spent = refresh_of(phone)
+    sessions.refresh(spent)
+    clock.advance(timedelta(hours=1))
+    try:
+        sessions.refresh(spent)
+    except Unauthenticated:
+        assert answer is not WhenReused.ACCEPT
+
+    laptop = sessions.refresh(refresh_of(laptop))
+
+    assert is_let_in(sessions, laptop)
+    assert laptop.session in [one.session for one in sessions.sessions_of("user:ana")]
+
+
+def test_two_clients_that_share_a_credential_both_go_on_for_as_long_as_the_session():
+    """Two connectors configured with one refresh token, each storing the new one it gets."""
+    clock = Clock()
+    sessions = issuer(clock)
+    shared = sessions.issue(ANA)
+    one = other = refresh_of(shared)
+    for _ in range(100):
+        clock.advance(timedelta(hours=6))
+        renewed, renewed_too = sessions.refresh(one), sessions.refresh(other)
+        assert is_let_in(sessions, renewed) and is_let_in(sessions, renewed_too)
+        assert renewed.session == renewed_too.session == shared.session
+        one, other = refresh_of(renewed), refresh_of(renewed_too)
+
+
+def test_a_client_that_never_stores_the_new_token_goes_on_with_the_one_it_has():
+    clock = Clock()
+    sessions = issuer(clock)
+    signed_in = sessions.issue(ANA)
+    for _ in range(100):
+        clock.advance(timedelta(hours=6))
+        assert is_let_in(sessions, sessions.refresh(refresh_of(signed_in)))
+
+
+def test_accepting_a_token_again_tells_nobody():
+    clock, told = Clock(), Recorder()
+    sessions = issuer(clock, publisher=told)
+    spent = refresh_of(sessions.issue(ANA))
+    sessions.refresh(spent)
+    clock.advance(timedelta(hours=1))
+    sessions.refresh(spent)
+    assert told.of(RefreshTokenReused) == []
+
+
+@EVERY_ANSWER
+def test_a_session_ends_when_it_should_whatever_a_token_used_again_gets(answer):
+    clock = Clock()
+    sessions = issuer(clock, when_reused=answer, session_ttl=timedelta(days=30))
+    spent = refresh_of(sessions.issue(ANA))
+    clock.advance(timedelta(days=31))
+    with pytest.raises(Unauthenticated):
+        sessions.refresh(spent)
+
+
+def test_refresh_tokens_need_no_revocations():
+    clock = Clock()
+    sessions = issuer(clock, revocations=None)
+    signed_in = sessions.issue(ANA)
+    clock.advance(timedelta(hours=1))
+    renewed = sessions.refresh(refresh_of(signed_in))
+    assert is_let_in(sessions, renewed)
+    assert [one.session for one in sessions.sessions_of("user:ana")] == [signed_in.session]
+    with pytest.raises(exceptions.ProgrammingError, match="needs revocations="):
+        sessions.revoke_session(signed_in.session)
+
+
+# --- what a project may choose instead ------------------------------------------------------
+
+
+def test_refusing_refuses_that_call_and_the_session_goes_on():
+    clock, told = Clock(), Recorder()
+    sessions = issuer(clock, publisher=told, when_reused=WhenReused.REFUSE)
+    first = sessions.issue(ANA)
+    second = sessions.refresh(refresh_of(first))
+    clock.advance(timedelta(minutes=1))
+
+    with pytest.raises(Unauthenticated, match="already used"):
+        sessions.refresh(refresh_of(first))
+
+    assert is_let_in(sessions, sessions.refresh(refresh_of(second)))
+    [reused] = told.of(RefreshTokenReused)
+    assert (reused.entity_id, reused.session, reused.tenant, reused.session_revoked) == (
+        "user:ana",
+        first.session,
+        "acme",
+        False,
+    )
+
+
+def test_revoking_the_session_ends_it_for_everybody_who_holds_a_token_of_it():
+    clock, told = Clock(), Recorder()
+    sessions = issuer(clock, publisher=told, when_reused=WhenReused.REVOKE_SESSION)
+    first = sessions.issue(ANA)
+    second = sessions.refresh(refresh_of(first))
+    clock.advance(timedelta(minutes=1))
+
+    with pytest.raises(Unauthenticated, match="the session was revoked"):
+        sessions.refresh(refresh_of(first))
+
+    assert not is_let_in(sessions, second)
+    with pytest.raises(Unauthenticated, match="session revoked"):
+        sessions.refresh(refresh_of(second))
+    with pytest.raises(Unauthenticated, match="session revoked"):
+        sessions.refresh(refresh_of(first))
+    [reused] = told.of(RefreshTokenReused)
+    assert reused.session_revoked
+
+
+@pytest.mark.parametrize("answer", [WhenReused.REFUSE, WhenReused.REVOKE_SESSION])
+def test_two_tabs_refreshing_at_once_are_one_use(answer):
+    clock = Clock()
+    sessions = issuer(clock, when_reused=answer)
+    shared = refresh_of(sessions.issue(ANA))
+    one_tab = sessions.refresh(shared)
+    clock.advance(timedelta(seconds=5))
+    other_tab = sessions.refresh(shared)
+    clock.advance(timedelta(hours=1))
+    assert sessions.refresh(refresh_of(one_tab)) and sessions.refresh(refresh_of(other_tab))
+
+
+def test_a_session_ended_stays_ended_for_as_long_as_its_newest_token_would_have_worked():
+    """The token used again was issued long before the newest: the revocation outlives the one
+    that would still work."""
+    clock = Clock()
+    sessions = issuer(clock, when_reused=WhenReused.REVOKE_SESSION)
+    first = sessions.issue(ANA)
+    clock.advance(timedelta(days=13))
+    second = sessions.refresh(refresh_of(first))
+    clock.advance(timedelta(minutes=1))
+    with pytest.raises(Unauthenticated, match="the session was revoked"):
+        sessions.refresh(refresh_of(first))
+    clock.advance(timedelta(days=5))
+    with pytest.raises(Unauthenticated, match="session revoked"):
+        sessions.refresh(refresh_of(second))
+
+
+def test_ending_a_session_needs_somewhere_to_write_it():
+    with pytest.raises(exceptions.ProgrammingError, match="needs revocations="):
+        issuer(Clock(), revocations=None, when_reused=WhenReused.REVOKE_SESSION)
+
+
+class DecidedPerSession(TokenIssuer):
+    """Who signs in from the public web is protected; so is a tenant that asks for it; a session
+    opened with a security key lives longer."""
+
+    def when_reused_for(self, identity: Identity, client: str | None) -> WhenReused:
+        if client == "public-web" or identity.tenant == "bank":
+            return WhenReused.REFUSE
+        return super().when_reused_for(identity, client)
+
+    def lifetime_for(self, identity: Identity, client: str | None) -> SessionLifetime:
+        if "hwk" in identity.assurance.methods:
+            return SessionLifetime(idle=timedelta(days=90), at_most=None)
+        return super().lifetime_for(identity, client)
+
+
+@pytest.mark.parametrize(
+    ("identity", "client", "accepted"),
+    [
+        (ANA, "odoo-connector", True),
+        (ANA, "public-web", False),
+        (Identity.user("user:eve", tenant="bank"), "odoo-connector", False),
+    ],
+)
+def test_what_a_token_used_again_gets_is_decided_per_client_and_per_tenant(
+    identity, client, accepted
+):
+    clock = Clock()
+    sessions = issuer(clock, DecidedPerSession)
+    spent = refresh_of(sessions.issue(identity, client=client))
+    sessions.refresh(spent)
+    clock.advance(timedelta(hours=1))
+    if accepted:
+        assert is_let_in(sessions, sessions.refresh(spent))
+        return
+    with pytest.raises(Unauthenticated, match="already used"):
+        sessions.refresh(spent)
+
+
+def test_a_decision_per_session_sees_how_the_person_authenticated():
+    clock = Clock()
+    sessions = issuer(clock, DecidedPerSession)
+    strong = sessions.issue(ANA, assurance=Assurance(methods=frozenset({"hwk"})))
+    usual = sessions.issue(ANA, assurance=Assurance(methods=frozenset({"pwd"})))
+    clock.advance(timedelta(days=60))
+    assert is_let_in(sessions, sessions.refresh(refresh_of(strong)))
+    with pytest.raises(Unauthenticated):
+        sessions.refresh(refresh_of(usual))

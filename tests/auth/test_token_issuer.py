@@ -1,6 +1,7 @@
 """The tokens a service that manages its own accounts hands out: a short access token its own
-provider accepts, an opaque refresh token rotated on every use — a replay revoking the session —
-a logout and "sign out everywhere" holding at once, and other services verifying with the JWKS.
+provider accepts, an opaque refresh token rotated on every use, a logout and "sign out
+everywhere" holding at once, and other services verifying with the JWKS. What a refresh token used
+again gets is in `test_open_sessions.py`.
 """
 
 import json
@@ -54,15 +55,20 @@ class Clock:
     def __call__(self) -> float:
         return self.now
 
+    def advance(self, by: timedelta) -> None:
+        self.now += by.total_seconds()
 
-def issuer(clock: Clock | None = None, **options) -> TokenIssuer:
+
+def issuer(
+    clock: Clock | None = None, issuer_class: type[TokenIssuer] = TokenIssuer, **options
+) -> TokenIssuer:
     clock = clock or Clock()
     moment = lambda: datetime.fromtimestamp(clock.now, UTC)  # noqa: E731 — the test's clock
     stores = {
         "refresh_tokens": InMemoryRefreshTokens(now=moment),
         "revocations": InMemoryRevocations(now=moment),
     }
-    return TokenIssuer(
+    return issuer_class(
         "https://colegio.bo",
         audience="colegio",
         keys=SigningKeys.hmac({"2026-09": SECRET}),
@@ -130,21 +136,6 @@ def test_two_tabs_refreshing_at_once_both_stay_signed_in_on_one_session() -> Non
     assert [one.session for one in sessions.sessions_of(ANA.subject)] == [first.session]
 
 
-def test_a_refresh_token_replayed_later_revokes_the_whole_session() -> None:
-    clock = Clock()
-    sessions = issuer(clock)
-    first = sessions.issue(ANA)
-    spent = refresh_of(first)
-    second = sessions.refresh(spent)
-    clock.now += 60
-    with pytest.raises(exceptions.Unauthenticated, match="session was revoked"):
-        sessions.refresh(spent)
-    with pytest.raises(exceptions.Unauthenticated, match="session revoked"):
-        sessions.refresh(refresh_of(second))
-    with pytest.raises(exceptions.Unauthenticated, match="session revoked"):
-        JwtProvider.for_token_issuer(sessions).authenticate(bearer(second))
-
-
 def test_racing_refreshes_with_one_token_all_get_a_pair_of_its_session() -> None:
     sessions = issuer()
     first = sessions.issue(ANA)
@@ -164,6 +155,35 @@ def test_racing_refreshes_with_one_token_all_get_a_pair_of_its_session() -> None
     assert outcomes == [True] * 16
 
 
+def test_a_change_of_signing_keys_signs_nobody_out() -> None:
+    """From a shared secret to a key it publishes, and then to another algorithm."""
+    secret, stored = SigningKeys.hmac({"2026-09": SECRET}), InMemoryRefreshTokens()
+    rsa = SigningKeys.private({"2026-12": PrivateKey.generate("RS256").pem()}, "RS256")
+    ed = SigningKeys.private({"2027-03": PrivateKey.generate("EdDSA").pem()}, "EdDSA")
+    clock = Clock()
+
+    def signing_with(keys: SigningKeys) -> TokenIssuer:
+        return TokenIssuer(
+            "https://colegio.bo", "colegio", keys=keys, refresh_tokens=stored, clock=clock
+        )
+
+    at_first = signing_with(secret)
+    signed_in = at_first.issue(Identity.user("user:ana"))
+    moved = signing_with(rsa.accepting(secret))
+    provider = JwtProvider.for_token_issuer(moved)
+    assert provider.authenticate(bearer(signed_in)) is not None
+    renewed = moved.refresh(refresh_of(signed_in))
+    assert provider.authenticate(bearer(renewed)) is not None
+    assert [one["kid"] for one in moved.jwks()["keys"]] == ["2026-12"]  # never the secret
+    last = signing_with(ed.accepting(rsa.accepting(secret)))
+    accepted = JwtProvider.for_token_issuer(last)
+    for one in (signed_in, renewed, last.issue(Identity.user("user:ana"))):
+        assert accepted.authenticate(bearer(one)) is not None
+    assert [one["kid"] for one in last.jwks()["keys"]] == ["2027-03", "2026-12"]
+    with pytest.raises(exceptions.Unauthenticated, match="RS256, not accepted"):
+        JwtProvider.for_token_issuer(at_first).authenticate(bearer(renewed))
+
+
 def test_a_logout_refuses_the_access_token_at_once() -> None:
     sessions = issuer()
     tokens, other = sessions.issue(ANA), sessions.issue(ANA)
@@ -174,13 +194,6 @@ def test_a_logout_refuses_the_access_token_at_once() -> None:
     sessions.revoke(refresh_of(other))
     with pytest.raises(exceptions.Unauthenticated):
         JwtProvider.for_token_issuer(sessions).authenticate(bearer(other))
-
-
-def test_refresh_tokens_without_revocations_are_refused_at_construction() -> None:
-    """A replay revokes its session in `revocations`: without them the thief who refreshed
-    first would go on refreshing."""
-    with pytest.raises(exceptions.ProgrammingError, match="needs revocations="):
-        issuer(revocations=None)
 
 
 def test_a_refresh_token_issued_to_one_client_is_refused_to_another_and_left_unused() -> None:

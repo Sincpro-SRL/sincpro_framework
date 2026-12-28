@@ -17,8 +17,9 @@ What it complies with: RFC 6749 (§4.1 the code grant, §6 refresh, §2.3.1 clie
 default, as OAuth 2.1 —, RFC 7591 dynamic registration, RFC 7009 revocation of a client's own
 tokens, RFC 8414 metadata, RFC 9207 `iss` in the answer, RFC 8707 `resource` as the token's
 audience, RFC 8252 loopback redirects on any port. The tokens are the `TokenIssuer`'s: short
-access tokens other services verify with its JWKS, refresh tokens rotated with replay detection
-and bound to their client; a code replayed revokes the session it opened.
+access tokens other services verify with its JWKS, refresh tokens rotated and bound to their
+client. Every sign-in is a session of its own and none ends another; what a refresh token or a
+code used again does to its session is the issuer's `when_reused`.
 
 What it leaves to the project: the login and consent page (`complete` / `deny` are what it
 calls), where the clients live (`ClientRegistry`), and the transport — HTTP routes, FastMCP or a

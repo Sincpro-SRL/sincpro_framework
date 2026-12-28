@@ -82,14 +82,18 @@ class GrantStore(GrantSource):
         """The moment assignments are judged in force at — UTC now unless overridden."""
         return datetime.now(UTC)
 
+    def active_roles(self, subject: str, tenant: str | None) -> frozenset[str]:
+        """The roles assigned to `subject` in `tenant` and in force now."""
+        moment = self.now()
+        return frozenset(
+            one.role
+            for one in self.assignments_of(subject, tenant)
+            if one.is_active_at(moment)
+        )
+
     def grants_of(self, subject: str, tenant: str | None) -> SubjectGrants:
         """The roles assigned and in force now, and the tenant's entitlements."""
-        moment = self.now()
         return SubjectGrants(
-            roles=frozenset(
-                one.role
-                for one in self.assignments_of(subject, tenant)
-                if one.is_active_at(moment)
-            ),
+            roles=self.active_roles(subject, tenant),
             entitlements=self.entitlements_of(tenant),
         )

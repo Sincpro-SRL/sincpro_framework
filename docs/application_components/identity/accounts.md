@@ -127,7 +127,7 @@ session_auth = AccessControl[MembersPermission](providers=[JwtProvider.for_token
 caller = Credentials(transport="http", headers={"authorization": f"Bearer {answer['access_token']}"})
 assert session_auth.authenticate(caller).subject == "user:MFAQ0123"
 
-renewed = sessions.refresh(answer["refresh_token"])          # the old refresh token is spent
+renewed = sessions.refresh(answer["refresh_token"])          # a new pair, of the same session
 sessions.revoke(renewed.access_token.get_secret_value())      # a logout: at once
 try:
     session_auth.authenticate(Credentials(transport="http", headers={
@@ -135,6 +135,67 @@ try:
 except Unauthenticated as refused:
     assert refused.reason == "session revoked"
 ```
+
+### A refresh token used again
+
+Each refresh answers a new refresh token. The one before arrives again when two clients share a
+credential, when a client lost the answer, or when somebody stole it: the server sees the same
+thing. `when_reused` says what it gets.
+
+```python
+from sincpro_framework.auth.accounts import WhenReused
+
+signed_in = sessions.issue(Identity.user("user:MFAQ0123", tenant="cauor"))
+shared = signed_in.refresh_token.get_secret_value()
+first_client, second_client = sessions.refresh(shared), sessions.refresh(shared)
+assert first_client.session == second_client.session         # both go on, on one session
+
+
+class ByClient(TokenIssuer):                                 # one rule per client or tenant
+    def when_reused_for(self, identity, client):
+        return WhenReused.REVOKE_SESSION if client == "portal-web" else self.when_reused
+
+
+strict = ByClient(
+    "https://colegio.bo",
+    audience="colegio",
+    keys=SigningKeys.hmac({"2026-09": "a token secret of thirty-two bytes!"}),
+    refresh_tokens=InMemoryRefreshTokens(),
+    revocations=InMemoryRevocations(),                       # where a session is ended
+    reuse_grace=timedelta(0),                                # 10 seconds when not given
+)
+browser = strict.issue(Identity.user("user:MFAQ0123"), client="portal-web")
+stolen = browser.refresh_token.get_secret_value()
+strict.refresh(stolen, client="portal-web")
+try:
+    strict.refresh(stolen, client="portal-web")
+except Unauthenticated as refused:
+    assert refused.reason == "refresh token reused: the session was revoked"
+```
+
+| `when_reused` | The call that brings it | The session |
+|---|---|---|
+| `WhenReused.ACCEPT`, when nothing is said | a new pair | goes on for everybody who has it |
+| `WhenReused.REFUSE` | 401, once `reuse_grace` passed | goes on for whoever has the newest token |
+| `WhenReused.REVOKE_SESSION` | 401, once `reuse_grace` passed | ends for everybody; needs `revocations=` |
+
+- Two sign-ins are two sessions. None of these options lets one reach the other.
+- A token refused is told to `publisher=` as `RefreshTokenReused`, with `session_revoked`.
+- To end sessions on purpose there is `revoke`, `revoke_session` and `revoke_subject`.
+
+### Changing the signing keys
+
+```python
+from sincpro_framework.auth import PrivateKey
+
+shared_secret = SigningKeys.hmac({"2026-09": "a token secret of thirty-two bytes!"})
+published = SigningKeys.private({"2026-12": PrivateKey.generate("ES256").pem()})
+keys = published.accepting(shared_secret)        # signs with the new one, accepts both
+```
+
+Give `keys` to the issuer and nobody signs in again. Drop `accepting` once the last token of the
+old key expired. A verifier of the project's own does the same with
+`KeySources(Jwks(...), SharedSecrets(...))`.
 
 ### What a session holds, and the tenant it works in
 

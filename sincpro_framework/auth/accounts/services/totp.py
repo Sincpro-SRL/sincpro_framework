@@ -9,7 +9,8 @@ secret shared once by QR code, a six-digit code that changes every thirty second
 Context: a code is accepted within `valid_window` steps either side (clock skew), compared in constant
 time, and once: a step accepted for a subject is never accepted again — nor an older one —
 written by compare-and-set on the store every replica shares, so the same code sent twice at
-once is accepted once (NIST SP 800-63B: an OTP is used once). Six digits can be guessed: check
+once is accepted once (NIST SP 800-63B: an OTP is used once). `single_use=False` accepts it for as
+long as it lasts and needs no store. Six digits can be guessed: check
 each code inside `LoginAttempts.attempt`. The secret cannot be hashed — the server computes codes
 from it — so store it encrypted at rest.
 """
@@ -59,13 +60,14 @@ class Totp(KeyValueStoreMixin):
         period: int = 30,
         algorithm: TotpAlgorithm = TotpAlgorithm.SHA1,
         valid_window: int = 1,
+        single_use: bool = True,
         store: KeyValueStore | None = None,
         clock: Callable[[], float] = time.time,
         prefix: str = "sincpro:auth:totp",
     ) -> None:
         """`valid_window` is how many steps either side of now a code is accepted in — a phone
-        whose clock drifts; `store` holds the last step each subject used — the running
-        context's when not given."""
+        whose clock drifts; `single_use` accepts each code once, by the last step each subject
+        used, held in `store` — the running context's when not given."""
         if algorithm not in ALGORITHMS:
             raise exceptions.ProgrammingError(
                 f"TOTP algorithm is one of {[one.value for one in TotpAlgorithm]}"
@@ -75,6 +77,7 @@ class Totp(KeyValueStoreMixin):
         self.period = period
         self.algorithm = TotpAlgorithm(algorithm)
         self.valid_window = valid_window
+        self.single_use = single_use
         self.clock = clock
         self._init_key_value_store(store, prefix)
 
@@ -136,12 +139,12 @@ class Totp(KeyValueStoreMixin):
         return True
 
     def verify(self, secret: str, code: str, subject: str) -> bool:
-        """Whether `code` is the secret's within `valid_window` steps of now, used by `subject`
-        for the first time. A code of anything but ASCII digits is not."""
+        """Whether `code` is the secret's within `valid_window` steps of now — with `single_use`,
+        used by `subject` for the first time. A code of anything but ASCII digits is not."""
         if not (code.isascii() and code.isdigit()) or len(code) != self.digits:
             return False
         current = int(self.clock() // self.period)
         for step in range(current - self.valid_window, current + self.valid_window + 1):
             if hmac.compare_digest(self.code_at(secret, step), code):
-                return self._consume_step(subject, step)
+                return not self.single_use or self._consume_step(subject, step)
         return False

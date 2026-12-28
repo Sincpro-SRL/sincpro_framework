@@ -295,19 +295,37 @@ def test_a_superadmin_and_a_trusting_policy_are_not_bounded() -> None:
 
 
 @pytest.mark.usefixtures("as_the_platform")
-def test_an_assigned_role_retains_its_shape_and_every_tenants_never_changes_shape() -> None:
+def test_a_held_role_changes_unless_a_holder_would_hold_what_is_never_held_together() -> None:
+    roles, grants = live(), InMemoryGrants()
+    defining, giving = RoleAdministration(roles, grants), GrantAdministration(roles, grants)
+    defining.define(DESK)
+    giving.assign("user:bea", "bo", "cash.desk@bo")
+    with_clerk = DESK.model_copy(update={"implies": frozenset({"billing.clerk"})})
+    defining.define(with_clerk)
+    bea = GrantResolver(roles, grants).resolve(Identity.user("user:bea", tenant="bo"))
+    assert "billing.clerk" in bea.roles  # what it implies now, at once
+    defining.define(DESK)
+    giving.assign("user:ana", "bo", "cash.desk@bo")
+    giving.assign("user:ana", "bo", "portal")
+    with pytest.raises(InvalidGrant, match="user:ana holds cash.desk@bo and portal"):
+        defining.define(with_clerk)
+    defining.define(DESK.model_copy(update={"name": "Front desk"}))
+    giving.unassign("user:ana", "bo", "portal")
+    defining.define(with_clerk)
+
+
+@pytest.mark.usefixtures("as_the_platform")
+def test_a_role_every_tenant_shares_changes_unless_someone_may_hold_it_with_a_disjoint_one() -> (
+    None
+):
     roles, grants = live(), InMemoryGrants()
     defining = RoleAdministration(roles, grants)
-    defining.define(DESK)
-    defining.define(DESK.model_copy(update={"name": "Desk"}))  # unheld: anything may change
-    GrantAdministration(roles, grants).assign("user:ana", "bo", "portal")
-    GrantAdministration(roles, grants).assign("user:ana", "bo", "cash.desk@bo")
-    with pytest.raises(InvalidGrant, match="is held"):  # ana: portal and clerk together
-        defining.define(DESK.model_copy(update={"implies": frozenset({"billing.clerk"})}))
-    defining.define(DESK.model_copy(update={"name": "Front desk"}))  # its shape unchanged
     defining.define(AUDITOR)
-    with pytest.raises(InvalidGrant, match="is held"):
-        defining.define(AUDITOR.model_copy(update={"implies": frozenset()}))
+    GrantAdministration(roles, grants).assign("user:sup", "pe", "billing.auditor")
+    without_clerk = AUDITOR.model_copy(update={"implies": frozenset()})
+    defining.define(without_clerk)  # held with portal or not, nothing is held together
+    with pytest.raises(InvalidGrant, match="someone may hold it with portal"):
+        defining.define(AUDITOR)
 
 
 @pytest.mark.usefixtures("as_the_platform")
@@ -348,15 +366,30 @@ def test_a_role_that_may_take_something_away_refuses_the_tokens_of_its_scope() -
 
 
 @pytest.mark.usefixtures("as_the_platform")
-def test_a_removed_key_never_comes_back_and_a_tenants_role_takes_its_assignments() -> None:
+def test_a_removed_key_is_defined_again_only_where_no_assignment_of_it_is_left() -> None:
     roles, grants, audit = live(), InMemoryGrants(), Recorder()
     defining = RoleAdministration(roles, grants, publisher=audit)
     defining.define(AUDITOR)
     defining.remove("billing.auditor")
-    with pytest.raises(InvalidGrant, match="never reused"):
-        defining.define(AUDITOR)
-    with pytest.raises(InvalidGrant, match="never reused"):
-        defining.define(AUDITOR.model_copy(update={"tenant": "bo"}))
+    with pytest.raises(InvalidGrant, match="assignments of it may be left"):
+        defining.define(AUDITOR)  # every tenant's: left in any of them
+    defining.define(AUDITOR.model_copy(update={"tenant": "bo"}))  # held as billing.auditor@bo
+    defining.define(DESK)
+    GrantAdministration(roles, grants).assign("user:ana", "bo", "cash.desk@bo")
+    defining.remove("cash.desk", "bo")
+    defining.define(DESK)  # a tenant's: its removal took it from ana
+    assert "cash.desk@bo" not in grants.grants_of("user:ana", "bo").roles
+    GrantAdministration(roles, grants).assign("user:cy", "bo", "cash.desk@bo")
+    cy = GrantResolver(roles, grants).resolve(Identity.user("user:cy", tenant="bo"))
+    assert "cash.desk@bo" in cy.roles
+
+
+@pytest.mark.usefixtures("as_the_platform")
+def test_a_tenants_role_removed_takes_its_assignments() -> None:
+    roles, grants, audit = live(), InMemoryGrants(), Recorder()
+    defining = RoleAdministration(roles, grants, publisher=audit)
+    defining.define(AUDITOR)
+    defining.remove("billing.auditor")
     defining.define(DESK)
     GrantAdministration(roles, grants).assign("user:ana", "bo", "cash.desk@bo")
     defining.remove("cash.desk", "bo")
@@ -420,14 +453,14 @@ def test_a_change_never_leaves_another_role_broken() -> None:
 
 
 @pytest.mark.usefixtures("as_the_platform")
-def test_a_role_held_through_another_retains_its_shape() -> None:
+def test_a_role_held_through_another_is_checked_with_what_its_holders_have() -> None:
     roles, grants = live(), InMemoryGrants()
     defining = RoleAdministration(roles, grants)
     defining.define(RoleDefinition(key="r1", tenant="bo"))
     defining.define(RoleDefinition(key="r2", tenant="bo", implies=frozenset({"r1@bo"})))
     GrantAdministration(roles, grants).assign("user:bob", "bo", "portal")
     GrantAdministration(roles, grants).assign("user:bob", "bo", "r2@bo")
-    with pytest.raises(InvalidGrant, match="r1@bo is held"):  # bob: portal and clerk
+    with pytest.raises(InvalidGrant, match="user:bob holds r2@bo and portal"):
         defining.define(
             RoleDefinition(key="r1", tenant="bo", implies=frozenset({"billing.clerk"}))
         )
@@ -460,6 +493,8 @@ def test_a_removal_asked_again_finishes_what_a_failure_left() -> None:
     GrantAdministration(roles, grants).assign("user:ana", "bo", "cash.desk@bo")
     with pytest.raises(StoreUnavailable):
         defining.remove("cash.desk", "bo")
+    with pytest.raises(InvalidGrant, match="assignments of it may be left"):
+        defining.define(DESK)  # ana would hold the new one
     defining.remove("cash.desk", "bo")  # retired already: what was left is finished
     assert grants.grants_of("user:ana", "bo").roles == frozenset()
     assert [type(one) for one in audit.events] == [RoleDefined, RoleRemoved, RoleUnassigned]

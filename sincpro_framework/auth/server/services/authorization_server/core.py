@@ -99,8 +99,8 @@ class AuthorizationServerCore(KeyValueStoreMixin):
         `token_issuer` issues what a grant grants; `client_registry` holds the clients — on the
         context's store when not given; `pkce_policy` says which clients must send a challenge
         and `challenge_methods` the methods accepted; `authorization_ttl` is how long an
-        authorization waits for the person, and how long a code exchanged is remembered to
-        catch its replay; `code_ttl` how long a code may be exchanged (RFC 6749 §4.1.2: short —
+        authorization waits for the person, and how long a code exchanged is remembered when
+        presenting it again ends its session; `code_ttl` how long a code may be exchanged (RFC 6749 §4.1.2: short —
         a minute); `registration_token` the initial access token registration asks for (RFC 7591
         §3) — open registration when `None`; `store` pins the store of the pending
         authorizations, the codes and the redeemed codes instead of the running context's;

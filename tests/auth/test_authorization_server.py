@@ -20,7 +20,13 @@ from sincpro_framework.auth import (
     Resources,
     Unauthenticated,
 )
-from sincpro_framework.auth.accounts import InMemoryRefreshTokens, SigningKeys, TokenIssuer
+from sincpro_framework.auth.accounts import (
+    InMemoryRefreshTokens,
+    IssuedTokens,
+    SigningKeys,
+    TokenIssuer,
+    WhenReused,
+)
 from sincpro_framework.auth.server import (
     AuthorizationCodeGrant,
     AuthorizationRequest,
@@ -47,7 +53,11 @@ def challenge_of(verifier: str) -> str:
     )
 
 
-def server(resources: ResourcePolicy | None = None, **options) -> AuthorizationServer:
+def server(
+    resources: ResourcePolicy | None = None,
+    when_reused: WhenReused = WhenReused.ACCEPT,
+    **options,
+) -> AuthorizationServer:
     tokens = TokenIssuer(
         ISSUER,
         audience="colegio",
@@ -55,10 +65,23 @@ def server(resources: ResourcePolicy | None = None, **options) -> AuthorizationS
         refresh_tokens=InMemoryRefreshTokens(),
         revocations=InMemoryRevocations(),
         resources=resources,
+        when_reused=when_reused,
     )
     return AuthorizationServer(
         ISSUER, token_issuer=tokens, client_registry=InMemoryOAuthClients(), **options
     )
+
+
+def is_let_in(oauth: AuthorizationServer, tokens: IssuedTokens) -> bool:
+    """Whether a call with the access token of `tokens` runs."""
+    bearer = {"authorization": f"Bearer {tokens.access_token.get_secret_value()}"}
+    try:
+        found = JwtProvider.for_token_issuer(oauth.token_issuer).authenticate(
+            Credentials(transport="http", headers=bearer)
+        )
+    except Unauthenticated:
+        return False
+    return found is not None
 
 
 def authorization_request(client_id: str, **fields) -> AuthorizationRequest:
@@ -135,8 +158,10 @@ def test_a_code_works_once_and_only_with_its_verifier_client_and_redirect():
         oauth.exchange_code(code, VERIFIER, client.client_id, CALLBACK)
 
 
-def test_a_code_presented_again_while_it_is_exchanged_takes_its_session_back(monkeypatch):
-    oauth = server()
+def test_a_code_presented_again_while_it_is_exchanged_ends_its_session_where_asked(
+    monkeypatch,
+):
+    oauth = server(when_reused=WhenReused.REVOKE_SESSION)
     client = oauth.register([CALLBACK]).client
     code = signed_in(oauth, client.client_id)
     issue = oauth.token_issuer.issue
@@ -150,11 +175,7 @@ def test_a_code_presented_again_while_it_is_exchanged_takes_its_session_back(mon
 
     tokens = oauth.exchange_code(code, VERIFIER, client.client_id, CALLBACK)
 
-    bearer = {"authorization": f"Bearer {tokens.access_token.get_secret_value()}"}
-    with pytest.raises(Unauthenticated, match="revoked"):
-        JwtProvider.for_token_issuer(oauth.token_issuer).authenticate(
-            Credentials(transport="http", headers=bearer)
-        )
+    assert not is_let_in(oauth, tokens)
     assert tokens.refresh_token is not None
     with pytest.raises(Unauthenticated):
         oauth.token_issuer.refresh(tokens.refresh_token.get_secret_value())
@@ -437,8 +458,18 @@ def test_the_resource_asked_for_is_the_audience_of_every_token_of_the_session():
         assert verified is not None and verified.subject == ANA.subject
 
 
-def test_a_code_presented_again_revokes_the_session_it_opened():
-    oauth = server()
+@pytest.mark.parametrize(
+    ("answer", "goes_on"),
+    [
+        (WhenReused.ACCEPT, True),
+        (WhenReused.REFUSE, True),
+        (WhenReused.REVOKE_SESSION, False),
+    ],
+)
+def test_a_code_presented_again_is_refused_and_ends_its_session_only_where_asked(
+    answer, goes_on
+):
+    oauth = server(when_reused=answer)
     client = oauth.register([CALLBACK]).client
     code = signed_in(oauth, client.client_id)
     tokens = oauth.exchange_code(code, VERIFIER, client.client_id, CALLBACK)
@@ -446,11 +477,7 @@ def test_a_code_presented_again_revokes_the_session_it_opened():
     with refused(OAuthErrorCode.INVALID_GRANT):
         oauth.exchange_code(code, VERIFIER, client.client_id, CALLBACK)
 
-    bearer = {"authorization": f"Bearer {tokens.access_token.get_secret_value()}"}
-    with pytest.raises(Unauthenticated, match="session revoked"):
-        JwtProvider.for_token_issuer(oauth.token_issuer).authenticate(
-            Credentials(transport="http", headers=bearer)
-        )
+    assert is_let_in(oauth, tokens) is goes_on
 
 
 def test_metadata_announces_neither_refresh_nor_revocation_the_issuer_cannot_serve():

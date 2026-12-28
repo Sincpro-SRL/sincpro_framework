@@ -24,7 +24,12 @@ from sincpro_framework.auth.client import (
 )
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.auth.server import CertificateProvider, DpopProofs, JwtProvider
+from sincpro_framework.auth.server import (
+    CertificateProvider,
+    DpopProofs,
+    JwtProvider,
+    WhenUnproven,
+)
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.runtime.testing import FakeTokenEndpoint
 
@@ -163,22 +168,31 @@ def test_the_url_of_a_proof_counts_without_its_query_nor_its_fragment(suffix: st
     assert resource().authenticate(asked) is not None
 
 
-def test_required_proofs_refuse_a_plain_bearer_and_a_bound_token_needs_proofs_checked() -> (
-    None
-):
+def test_required_proofs_refuse_a_plain_bearer() -> None:
     plain = Credentials(transport="http", headers={"authorization": f"Bearer {token()}"})
     assert resource().authenticate(plain) is not None
     with pytest.raises(exceptions.Unauthenticated, match="must be sent as DPoP"):
         resource(required=True).authenticate(plain)
-    unchecked = JwtProvider(
-        TrustedIssuer("colegio", audience="api", keys=SharedSecrets({"k": SECRET}))
-    )
-    bound = Credentials(
-        transport="http", headers={"authorization": f"Bearer {token(cnf={'jkt': 'x'})}"}
-    )
-    with pytest.raises(exceptions.Unauthenticated, match="no proofs are checked"):
-        unchecked.authenticate(bound)
     assert 'DPoP algs="ES256 EdDSA PS256 RS256"' in (resource().challenge() or "")
+
+
+@pytest.mark.parametrize("scheme", ["Bearer", "DPoP"])
+@pytest.mark.parametrize("bound_to", [{"jkt": "a key"}, {"x5t#S256": "a certificate"}])
+def test_a_bound_token_nobody_verifies_here_is_let_in_unless_the_service_refuses_it(
+    scheme: str, bound_to: dict[str, str]
+) -> None:
+    """The identity provider starts binding its tokens before every service verifies them."""
+    colegio = TrustedIssuer("colegio", audience="api", keys=SharedSecrets({"k": SECRET}))
+    bound = Credentials(
+        transport="http", headers={"authorization": f"{scheme} {token(cnf=bound_to)}"}
+    )
+    assert JwtProvider(colegio).authenticate(bound) is not None
+    refusing = JwtProvider(colegio, when_unproven=WhenUnproven.REFUSE)
+    if scheme == "DPoP":
+        assert refusing.authenticate(bound) is None  # a scheme it does not read
+    else:
+        with pytest.raises(exceptions.Unauthenticated, match="bound"):
+            refusing.authenticate(bound)
 
 
 def test_a_client_proves_its_key_for_the_token_and_for_each_request() -> None:
@@ -337,6 +351,14 @@ def test_a_token_bound_to_a_certificate_needs_that_certificate() -> None:
     assert provider.authenticate(over(WORKLOAD[0])) is not None
     with pytest.raises(exceptions.Unauthenticated, match="another client certificate"):
         provider.authenticate(over(CA[0]))
+
+
+@pytest.mark.parametrize("size", [16, 24, 32])
+def test_a_key_of_every_size_of_aes_encrypts(size: int) -> None:
+    encryptor = AesGcmEncryptor(b"k" * size)
+    assert encryptor.decrypt(encryptor.encrypt(b"rt_secret")) == b"rt_secret"
+    with pytest.raises(exceptions.ProgrammingError, match="16, 24 or 32 bytes, not 20"):
+        AesGcmEncryptor(b"k" * 20)
 
 
 def test_what_a_shared_store_keeps_of_a_secret_is_sealed() -> None:

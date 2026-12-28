@@ -17,9 +17,9 @@ holders, so only who may assign it does. What only adds stays so:
 | a role of the code redefined | it changes in code, reviewed with the use cases that require it |
 | a permission no code declares granted | nothing checks it, so it protects nothing |
 | `@` in a key | a tenant's role is named `<key>@<tenant>` by the framework, never by hand |
-| a retired key defined again | assignments left behind would come back to life |
+| a key every tenant shared, removed and defined again | assignments left in any tenant would come back to life; a tenant's own is defined again once nobody holds it |
 | a level (`privilege`) of a tenant's own | a level is every tenant's — the code's or the platform's — so a level added for every tenant never breaks a tenant's role |
-| the shape of a held role changed (implies, privilege, level, disjoint) — held directly or through a tenant role implying it | its holders would hold together what `assign` refuses; a role every tenant shares never changes shape |
+| a role changed so whoever holds it — directly or through another — holds together what the catalog says never is | `assign` would refuse it; of a role every tenant shares, any role that stops fitting beside it, for its holders are in every tenant |
 | a change that leaves another role broken | an administrator would take from other roles' holders what it could not take |
 | more than `max_roles` in a scope, or `max_implies` implied by one | composing stays cheap for every tenant of a replica |
 
@@ -126,15 +126,33 @@ class RoleAdministration:
                 EVERY_TENANT if tenant is None else tenant_subject(tenant)
             )
 
-    def _is_held(self, key: str, tenant: str | None, effective: EffectiveCatalog) -> bool:
-        """Whether anyone holds `key` in `tenant` — assigned it, or a role of the tenant's own
-        that implies it. One every tenant shares always counts as held: its holders are in every
-        tenant, never listed at once."""
-        if tenant is None:
-            return True
-        catalog = effective.catalog
-        through = {one for one in effective.own if key in catalog.closure({one})} | {key}
-        return any(self.store.holders(one, tenant) for one in sorted(through))
+    def _check_holders(
+        self, definition: RoleDefinition, before: EffectiveCatalog, after: EffectiveCatalog
+    ) -> None:
+        """`InvalidGrant` when `definition` makes a holder of its role hold together what the
+        catalog says never is — what `assign` refuses.
+
+        1. Its role and each one it is held through, with the roles that stop fitting beside it
+           (`GrantCatalog.new_conflicts`): none, and no holder is read.
+        2. Of a role every tenant shares, refused: its holders are in every tenant, never listed
+           at once.
+        Final: of a tenant's, refused naming the holder who has one of them now.
+        """
+        key, tenant = definition.catalog_key, definition.tenant
+        catalog = after.catalog
+        for held in sorted(one for one in catalog.roles if key in catalog.closure({one})):
+            conflicts = catalog.new_conflicts(held, before.catalog)
+            if conflicts and tenant is None:
+                other = min(conflicts)
+                raise exceptions.InvalidGrant(
+                    f"{key}: someone may hold it with {other}, and {conflicts[other]}"
+                )
+            for holder in self.store.holders(held, tenant) if conflicts else ():
+                for other in sorted(self.store.active_roles(holder.subject, tenant)):
+                    if other in conflicts:
+                        raise exceptions.InvalidGrant(
+                            f"{holder.subject} holds {held} and {other}, and {conflicts[other]}"
+                        )
 
     def _validate_definition(
         self,
@@ -145,19 +163,25 @@ class RoleAdministration:
     ) -> DefinedRoles:
         """The scope's next document with `definition` — refused when it cannot hold.
 
-        1. `@` in its key, a key retired here or by every tenant, more than the bounds allow.
-        2. Changing a role: who acts may take the one stored away — unless it no longer builds;
-           a held one (`_is_held`), or one every tenant shares, retains its shape.
+        1. `@` in its key, a key retired that assignments may still name, more than the bounds
+           allow.
+        2. Changing a role: who acts may take the one stored away — unless it no longer builds.
         3. Who acts may assign what the new one is made of.
-        Final: the scope with it, composed — refused unless every role that built before, and
-        it, still build.
+        4. The scope with it, composed: every role that built before, and it, still build.
+        Final: a role whose shape changed leaves no holder with what is never held together
+        (`_check_holders`).
         """
         tenant, key = definition.tenant, definition.key
         scope = own if tenant is not None else shared
         if TENANT_SEPARATOR in key:
             raise exceptions.InvalidGrant(f"{key}: `{TENANT_SEPARATOR}` is not part of a key")
-        if key in scope.retired or key in shared.retired:
-            raise exceptions.InvalidGrant(f"{key} was removed: a removed key is never reused")
+        if key in scope.retired and (
+            tenant is None or self.store.holders(definition.catalog_key, tenant)
+        ):
+            raise exceptions.InvalidGrant(
+                f"{key} was removed, and assignments of it may be left: they would give the new "
+                "role — define it with another key"
+            )
         if len(definition.implies) > self.max_implies:
             raise exceptions.InvalidGrant(f"{key} implies more than {self.max_implies} roles")
         previous = scope.role(key)
@@ -165,16 +189,8 @@ class RoleAdministration:
             raise exceptions.InvalidGrant(f"no more than {self.max_roles} roles in a scope")
         before = self.catalog.compose(tenant, shared, own)
         what = f"defining {definition.catalog_key}"
-        if previous is not None:
-            if previous.catalog_key not in before.problems:
-                self.authority.check_definition(actor, before, previous, what)
-            if not previous.same_shape(definition) and self._is_held(
-                previous.catalog_key, tenant, before
-            ):
-                raise exceptions.InvalidGrant(
-                    f"{definition.catalog_key} is held: what it implies, its privilege, "
-                    "level and disjoint roles stay as they are — define a new role instead"
-                )
+        if previous is not None and previous.catalog_key not in before.problems:
+            self.authority.check_definition(actor, before, previous, what)
         self.authority.check_definition(actor, before, definition, what)
         written = scope.with_role(definition)
         after = self.builder.compose(
@@ -189,6 +205,8 @@ class RoleAdministration:
             raise exceptions.InvalidGrant(
                 "; ".join(f"{one}: {after.problems[one]}" for one in broken)
             )
+        if previous is not None and not previous.same_shape(definition):
+            self._check_holders(definition, before, after)
         return written
 
     def _write(

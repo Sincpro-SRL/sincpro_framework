@@ -4,8 +4,8 @@ its `session`.
 
     rt_<session>~<family>~<secret>     what the client holds
 
-Context: a rotated token used again is a replay (RFC 9700 §4.14.2), so a store must recognize it
-for as long as its session lives — without a record per refresh. The token says its session and
+Context: a token used again is recognized for as long as its session lives — without a record per
+refresh —, and what it gets is the project's choice (`WhenReused`). The token says its session and
 its family, a secret only the session's own tokens carry: once the store forgot a rotated token,
 the family still proves it was one of them. The session alone proves nothing — it is in every
 access token.
@@ -13,11 +13,27 @@ access token.
 
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
+from enum import StrEnum
 
 from pydantic import ConfigDict
 
 from sincpro_framework.auth.common.domain.identity import Assurance
 from sincpro_framework.sincpro_abstractions import DataTransferObject
+
+
+class WhenReused(StrEnum):
+    """What a refresh token already used gets when it is presented again —
+    `TokenIssuer(when_reused=...)`, or per client and tenant with `TokenIssuer.when_reused_for`.
+    """
+
+    ACCEPT = "accept"
+    """A new pair of the same session, like any refresh: clients that share a credential all go
+    on, and none of them ends another."""
+    REFUSE = "refuse"
+    """That call is refused, and nothing else: the session goes on with its newest token."""
+    REVOKE_SESSION = "revoke_session"
+    """Refused, and its session ends for everybody who holds a token of it — against a stolen
+    token (RFC 9700 §4.14.2)."""
 
 
 class RefreshRecord(DataTransferObject):
@@ -80,7 +96,7 @@ class RefreshTokens(ABC):
         atomically: of two refreshes racing with one token, exactly one wins."""
 
     def find_session(self, session: str) -> RefreshRecord | None:
-        """The newest live token of `session` — what recognizes the replay of a rotated token the
+        """The newest live token of `session` — what recognizes a token used before that the
         store forgot. `None`, the default, is a store that forgets none."""
         return None
 

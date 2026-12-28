@@ -53,6 +53,7 @@ from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.token_
     presented_token,
     verify_binding,
 )
+from sincpro_framework.auth.server.domain.resource_server.token_binding import WhenUnproven
 from sincpro_framework.data_layer.caching import (
     Cache,
     CachePolicy,
@@ -89,6 +90,7 @@ class IntrospectionProvider(AuthProvider):
         stale_if_error: timedelta | None = None,
         skip_jwts: bool = True,
         dpop: "DpopProofs | None" = None,
+        when_unproven: WhenUnproven = WhenUnproven.ADMIT,
         name: str = "introspection",
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -96,8 +98,9 @@ class IntrospectionProvider(AuthProvider):
         `ProgrammingError`; `audience`, when given, must be named by the answer's `aud`;
         `cache_for` how long an answer counts, `timedelta(0)` to ask at each call;
         `stale_if_error` how much longer it counts while the endpoint does not answer — never
-        past the token's own expiry; `None`, refused at once; `dpop` checks the proof of a token
-        bound to a key, which is refused without it."""
+        past the token's own expiry; `None`, refused at once; `dpop` verifies the proof of a token
+        bound to a key, and `when_unproven` is what one bound to a key or a certificate gets when
+        nothing verifies it — let in, by default."""
         self.client = client
         self.issuer = issuer
         self.audiences = (
@@ -117,6 +120,7 @@ class IntrospectionProvider(AuthProvider):
         self.inactive_cache_ttl = inactive_cache_ttl
         self.skip_jwts = skip_jwts
         self.dpop = dpop
+        self.when_unproven = when_unproven
         self.name = name
         self.clock = clock
         self._policy: CachePolicy[dict[str, Any]] = CachePolicy(
@@ -212,13 +216,13 @@ class IntrospectionProvider(AuthProvider):
         3. Mapped to an identity; refused when revoked.
         Final: through every resolver.
         """
-        token = presented_token(credentials, self.dpop)
+        token = presented_token(credentials, self.dpop, self.when_unproven)
         if token is None or (self.skip_jwts and jws.looks_like_jws(token)):
             return None
         response = self._cached_introspection(token)
         self._validate_response(response)
         claims = {name: value for name, value in response.items() if name != "checked_at"}
-        verify_binding(credentials, token, claims, self.dpop)
+        verify_binding(credentials, token, claims, self.dpop, self.when_unproven)
         identity = self.mapping.identity(claims, provider=self.name)
         with cached_permission_versions():
             if self.revocations is not None:

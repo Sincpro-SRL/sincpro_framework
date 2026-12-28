@@ -13,7 +13,7 @@
 |---|---|
 | a bearer JWT of Keycloak, Entra, Google — several issuers | `JwtProvider` over a `TrustedIssuer`, `ClaimMapping` and keys by `Jwks` (here) or `PublicKeys` / `SharedSecrets` (`sincpro_framework.auth`) |
 | an opaque token (RFC 7662) | `IntrospectionProvider` |
-| a token bound to a key (RFC 9449) or a certificate (RFC 8705) | `DpopProofs`, `CertificateProvider` |
+| a token bound to a key (RFC 9449) or a certificate (RFC 8705) | `DpopProofs`, `CertificateProvider`; one nothing verifies here, `WhenUnproven` |
 | an API key | `ApiKeyProvider`, `ApiKey`, `ApiKeyStore`, `InMemoryApiKeys` |
 | a call from another service of this platform | `ServiceTokenProvider` |
 | a webhook signed with HMAC | `SignatureProvider` |
@@ -88,6 +88,7 @@ from sincpro_framework.auth.server.domain.resource_server.policy import PolicyEn
 from sincpro_framework.auth.server.domain.resource_server.protected_resource import (
     ProtectedResource,
 )
+from sincpro_framework.auth.server.domain.resource_server.token_binding import WhenUnproven
 from sincpro_framework.auth.server.entrypoint.authorization_server import AuthorizationServer
 from sincpro_framework.auth.server.services.authorization_server.authorization_code import (
     AuthorizationCodeGrant,
@@ -156,6 +157,7 @@ __all__ = [
     "StaticProvider",
     "SystemCalls",
     "TokenRevocation",
+    "WhenUnproven",
 ]
 """Every name loaded with the package; the `[jwt]` extra's are in `_LAZY`, imported on first use."""
 
@@ -167,13 +169,7 @@ _LAZY = {
 """Names of the `[jwt]` extra, by the module that holds them — loaded on first use."""
 
 if TYPE_CHECKING:
-    from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.dpop_proofs import (
-        DpopProofs,
-    )
-    from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.jwks import Jwks
-    from sincpro_framework.auth.server.adapters.resource_server.certificates import (
-        CertificateProvider,
-    )
+    pass
 
 
 def __getattr__(name: str) -> Any:

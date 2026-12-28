@@ -7,8 +7,8 @@
 
 Context: a key verifies exactly one algorithm, of its own family — an RSA key never an `ES*`, an
 EC key only the curve it is on — so a token that names another is refused before its signature
-is computed. A published JWK carrying a private part (`d`) is refused: it is a leak to report,
-not a key to use.
+is computed. Of a private key given where a public one is asked — a PEM or a JWK — only the public
+half is read.
 """
 
 import json
@@ -35,6 +35,10 @@ try:  # pragma: no cover - tests/core/test_core_without_extras.py
     from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 except ImportError as error:  # pragma: no cover
     raise ImportError(JWT_MISSING) from error
+
+
+PRIVATE_PARAMETERS = frozenset({"d", "p", "q", "dp", "dq", "qi", "oth"})
+"""The members of a JWK that are its private key — RFC 7518 §6.2.2 and §6.3.2, RFC 8037 §2."""
 
 
 def is_compatible(jwk: Mapping[str, Any], algorithm: str) -> bool:
@@ -79,17 +83,16 @@ class PublicKey(VerificationKey):
 
     @classmethod
     def from_jwk(cls, jwk: Mapping[str, Any], algorithm: str) -> "PublicKey":
-        """The key of a public JWK, for `algorithm` — `ProgrammingError` when the JWK holds a
-        private part or does not fit the algorithm."""
-        if "d" in jwk:
-            raise exceptions.ProgrammingError(
-                "a published JWK holds a private key — refused; rotate it, it leaked"
-            )
+        """The key of a JWK, for `algorithm` — the public half of a private one,
+        `ProgrammingError` when it does not fit the algorithm."""
         if not is_compatible(jwk, algorithm):
             raise exceptions.ProgrammingError(
                 f"the JWK {jwk.get('kid')!r} does not verify {algorithm}"
             )
-        key = _algorithm(algorithm).from_jwk(json.dumps(dict(jwk)))
+        public = {
+            name: value for name, value in jwk.items() if name not in PRIVATE_PARAMETERS
+        }
+        key = _algorithm(algorithm).from_jwk(json.dumps(public))
         return cls(jwk.get("kid"), algorithm, key)
 
     @classmethod
