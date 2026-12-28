@@ -35,7 +35,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_after_rollb
     SNAPSHOT,
 )
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import Entity, computed, exceptions
+from sincpro_framework.ddd import Criteria, Entity, computed, exceptions
 from sincpro_framework.ddd.events import ChangeTrackingMixin, EntityUpdated
 from sincpro_framework.exceptions import ProgrammingError
 
@@ -439,6 +439,55 @@ def test_a_record_of_an_undone_savepoint_answers_after_the_unit_committed(
 
     assert (order.total, order.paid, order.tags) == (100, 40, ["wholesale"])
     assert (order.version, order.balance) == (2, 60)
+
+
+def updated_by_a_statement(unit: Any) -> None:
+    unit.update_all(Order, Criteria(), {"paid": 40, "number": "A-9"})
+
+
+def upserted(unit: Any) -> None:
+    unit.upsert(Order(id="A", number="A-9", total=100, paid=40), on=("id",))
+
+
+@pytest.mark.parametrize("in_hand", [True, False])
+@pytest.mark.parametrize("write", [updated_by_a_statement, upserted])
+def test_what_a_statement_wrote_in_an_undone_savepoint_is_on_no_record(
+    repository: Repository, write: Callable[[Any], None], in_hand: bool
+):
+    """Written past the records of the session: the one in hand said it, and so did the one read
+    after it, inside the savepoint."""
+    with repository.context() as unit:
+        held = [read(unit)] if in_hand else []
+
+        def written_and_read() -> None:
+            write(unit)
+            held.append(read(unit))
+            assert (held[0].paid, held[0].balance) == (40, 60)
+
+        undone_part(unit, written_and_read)
+        order = held[0]
+        assert (order.number, order.paid, order.balance, order.version) == ("A-1", 0, 100, 1)
+        order.total = 120
+        unit.save(order)
+
+    assert (order.total, order.balance, order.version) == (120, 120, 2)
+    assert (read(repository).total, read(repository).number) == (120, "A-1")
+
+
+def test_a_statement_of_a_savepoint_that_ended_well_is_undone_with_the_one_around_it(
+    repository: Repository,
+):
+    with repository.context() as unit:
+        order = unit.get(Order, "A")
+        assert order is not None
+
+        def written_in_a_part_of_its_own() -> None:
+            with unit.savepoint():
+                upserted(unit)
+            assert order.paid == 40
+
+        undone_part(unit, written_in_a_part_of_its_own)
+        assert (order.paid, order.version) == (0, 1)
 
 
 def test_a_new_record_of_an_undone_savepoint_is_new_again(repository: Repository):

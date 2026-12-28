@@ -23,8 +23,8 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes
     changed_in_place,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_after_rollback import (
+    in_hand,
     remember,
-    remember_each,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_before_commit import (
     CHUNK,
@@ -130,14 +130,6 @@ def _computed_columns(model: type) -> list[str]:
             or prop.columns[0].computed is not None
         )
     ]
-
-
-def _in_hand(session: Session, model: type) -> list[Any]:
-    """The records of a class a unit of work holds, remembered as they are: a statement is about
-    to write their rows, and undone with the block they answer as they did."""
-    records = [one for one in session if isinstance(one, model)]
-    remember_each(session, records)
-    return records
 
 
 def _by_dependency(records: list[Any]) -> list[list[Any]]:
@@ -612,9 +604,9 @@ class Writing(RepositoryState, Extends):
         rows; what the database computes from it is read again, and so is a value it wrote over a
         change never saved."""
         with self._session() as session, named(f"{verb} over {model.__name__}"):
-            in_hand = _in_hand(session, model)
+            held = in_hand(session, model)
             reached = cast(CursorResult[Any], session.execute(statement))
-            read_now(session, in_hand, _computed_columns(model))
+            read_now(session, held, _computed_columns(model))
             return reached.rowcount
 
     def _reached(self, session: Session, model: type, clause: Any) -> list[Any]:
@@ -638,13 +630,13 @@ class Writing(RepositoryState, Extends):
         consolidated one —: the records the filter reaches, then one `UPDATE` per table that holds
         any of the values. The ones in hand are read again."""
         with self._session() as session, named(f"update_all over {model.__name__}"):
-            in_hand = _in_hand(session, model)
+            held = in_hand(session, model)
             identities = self._reached(session, model, clause)
             extension_writing.update_rows(session, model, identities, changes)
             changed = set(identities)
             read_now(
                 session,
-                [one for one in in_hand if identity_of(one) in changed],
+                [one for one in held if identity_of(one) in changed],
                 [*changes, *_computed_columns(model)],
             )
             return len(identities)
@@ -656,11 +648,11 @@ class Writing(RepositoryState, Extends):
         reaches, then one `DELETE` per table, in the order given. The session lets go of the ones
         in hand, so nothing reads them as if they were there."""
         with self._session() as session, named(f"remove_all over {model.__name__}"):
-            in_hand = _in_hand(session, model)
+            held = in_hand(session, model)
             identities = self._reached(session, model, clause)
             extension_writing.remove_rows(session, tables, identities)
             removed = set(identities)
-            for one in in_hand:
+            for one in held:
                 if identity_of(one) in removed:
                     session.expunge(one)
             return len(identities)
@@ -781,11 +773,11 @@ class Writing(RepositoryState, Extends):
         rows it wrote: it answers the identity of each. It touches no record, so the ones in hand
         whose row it wrote are read again, or they would go on saying what the row held."""
         with self._session() as session, named(f"upsert of {model.__name__}"):
-            in_hand = _in_hand(session, model)
+            held = in_hand(session, model)
             identities = set(session.scalars(statement))
             read_now(
                 session,
-                [one for one in in_hand if identity_of(one) in identities],
+                [one for one in held if identity_of(one) in identities],
                 [*overwritten, *_computed_columns(model)],
             )
             return len(identities)

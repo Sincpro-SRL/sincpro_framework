@@ -32,8 +32,9 @@ closed. A commit lets go of the snapshots.
     new             as the caller had it, never stored: version 0
 
 A savepoint that fails is SQLAlchemy's own: the session goes on, and reads again what it expired —
-only what was new in it is new again. So is a session somebody opened by hand and rolled back to
-go on with.
+the records it wrote itself; only what was new in it is new again. A statement inside it, an
+`upsert` or an `update_all`, wrote rows past the records: every record of that class is expired
+with them (`in_hand`). So is a session somebody opened by hand and rolled back to go on with.
 
 **What it costs.** Nothing for a read. A copy of the record's columns for each record a transaction
 writes, held on the record until the transaction ends.
@@ -61,6 +62,9 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes
     copies_of,
     copy_values,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_before_commit import (
+    WRITTEN,
+)
 from sincpro_framework.ddd.entity.entity import RECORDED
 
 SNAPSHOT = "_sincpro_snapshot"
@@ -69,6 +73,8 @@ its state, which the session holds, an order and the line that points back at it
 other until the commit, and an import every one it ever wrote."""
 REMEMBERED = "sincpro_remembered"
 """The records of a session that have a snapshot in the transaction in play."""
+WRITTEN_PAST = "sincpro_written_past"
+"""The classes whose rows a statement wrote inside a savepoint, past the records of the session."""
 
 
 class RecordSnapshot(NamedTuple):
@@ -129,17 +135,33 @@ def remember(session: Session, record: Any) -> None:
         _take(session, state, handed_over=True)
 
 
-def remember_each(session: Session, records: Iterable[Any]) -> None:
+def _remember_each(session: Session, records: Iterable[Any]) -> None:
     """The records of a session, as they are: a new one is the caller's, any other it read."""
     for record in records:
         state = attributes.instance_state(record)
         _take(session, state, handed_over=state.key is None)
 
 
+def in_hand(session: Session, model: type) -> list[Any]:
+    """The records of a class a unit of work holds, remembered as they are, for a statement that is
+    about to write their rows.
+
+        unit.get(Seat, "a1"); in_hand(session, Seat)      ->  [seat a1]
+
+    Undone with the block, they answer as they did. Undone with a savepoint, the ones held then are
+    read again: what a statement wrote on them, and what was read after it, is not there any more.
+    """
+    records = [one for one in session if isinstance(one, model)]
+    _remember_each(session, records)
+    if session.in_nested_transaction():
+        session.info.setdefault(WRITTEN_PAST, set()).add(model)
+    return records
+
+
 def _before_flush(session: Session, _context: Any, _instances: Any) -> None:
     """What this flush writes, before the stamping, the version and the engine move it."""
     writes = (*session.new, *session.dirty, *session.deleted)
-    remember_each(session, (one for one in writes if goes_out(session, one)))
+    _remember_each(session, (one for one in writes if goes_out(session, one)))
 
 
 def _before_expiring(session: Session) -> None:
@@ -147,7 +169,7 @@ def _before_expiring(session: Session) -> None:
     session — of a savepoint, only what it changed, the rest is not expired. A value changed
     inside that no flush reached is told apart now, from its copy."""
     changed_in_place(session)
-    remember_each(session, session.dirty if session.in_nested_transaction() else session)
+    _remember_each(session, session.dirty if session.in_nested_transaction() else session)
 
 
 def _put_back(state: InstanceState[Any], still_to_write: bool) -> None:
@@ -207,7 +229,8 @@ def _undone(session: Session, previous: SessionTransaction) -> None:
 
     1. A record whose insert was undone is new again, of a savepoint too: it is no longer the
        session's, and what the flush gave it — a version — would say it is stored.
-    2. A savepoint: the session goes on, and reads the rest again.
+    2. A savepoint: the session goes on, and reads the rest again — with it, every record of a
+       class whose rows a statement wrote inside it.
     3. The transaction itself: left expired, for whoever goes on with the session by hand;
        `Database.session` puts its records back once it closed.
     Final: a flush was refused — the records answer at once, in the block that is still open.
@@ -217,7 +240,13 @@ def _undone(session: Session, previous: SessionTransaction) -> None:
     for state in [one for one in remembered if one.key is None]:
         _put_back(state, still_to_write=True)
         remembered.discard(state)
-    if previous.nested or session.in_nested_transaction():
+    if previous.nested:
+        written_past = tuple(session.info.pop(WRITTEN_PAST, ()))
+        for record in [one for one in session if isinstance(one, written_past)]:
+            session.expire(record)
+            noted(session, WRITTEN).add(attributes.instance_state(record))
+        return
+    if session.in_nested_transaction():
         return
     if previous.parent is None:
         session.expire_all()
@@ -228,7 +257,10 @@ def _undone(session: Session, previous: SessionTransaction) -> None:
 
 def _committed(session: Session) -> None:
     """What was written stands: the snapshots are let go of. A savepoint's commit is not one."""
-    if session.info.get(REMEMBERED) and not session.in_nested_transaction():
+    if session.in_nested_transaction():
+        return
+    session.info.pop(WRITTEN_PAST, None)
+    if session.info.get(REMEMBERED):
         for state in session.info.pop(REMEMBERED):
             state.dict.pop(SNAPSHOT, None)
 
