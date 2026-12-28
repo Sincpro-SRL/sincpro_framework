@@ -250,6 +250,32 @@
       ]
     },
     {
+      "name": "not in nothing leaves nobody out, the nulls neither",
+      "selection": {
+        "field": "owner",
+        "operator": "not in",
+        "value": []
+      },
+      "expected": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g"
+      ]
+    },
+    {
+      "name": "in nothing is nobody",
+      "selection": {
+        "field": "owner",
+        "operator": "in",
+        "value": []
+      },
+      "expected": []
+    },
+    {
       "name": "like is case-insensitive and partial",
       "selection": {
         "field": "name",

@@ -22,12 +22,14 @@ def compare(actual: Any, operator: Operator, value: Any) -> bool:
         compare(None, Operator.IS_NULL, True)         ->  True
         compare(None, Operator.EQ, [])                ->  True     # the empty-list question,
         compare([], Operator.EQ, [])                  ->  True     # both spellings
+        compare(None, Operator.NOT_IN, [])            ->  True     # nobody is left out by none
         compare("Sincpro SRL", Operator.LIKE, "pro")  ->  True     # contained, any case
         compare("Impresión", Operator.LIKE, "impresion") -> True   # and any accent
         compare(5, Operator.BETWEEN, [1, 5])          ->  True     # closed at both ends
 
     1. `IS_NULL`: a true value asks for `None`, a false one for anything else.
     2. `EQ` / `NE` with `[]`: the empty-list question — `None` and `[]` are both empty.
+       `NOT_IN` with `[]`: nothing to leave out, so every record answers, as SQL's do.
     3. Any other operator over `None`: `False`, as SQL's `NULL` answers.
     4. The operator, in Python:
        4.1 `EQ`, `NE`, `GT`, `GTE`, `LT`, `LTE` — the comparison itself;
@@ -45,6 +47,8 @@ def compare(actual: Any, operator: Operator, value: Any) -> bool:
         return actual is None or actual == []
     if operator is Operator.NE and _is_empty_list(value):
         return actual is not None and actual != []
+    if operator is Operator.NOT_IN and not value:
+        return True
 
     if actual is None:
         return False
@@ -101,6 +105,8 @@ def comparator(operator: Operator, value: Any) -> Callable[[Any], bool]:
         return lambda actual: actual is None or actual == []
     if operator is Operator.NE and _is_empty_list(value):
         return lambda actual: actual is not None and actual != []
+    if operator is Operator.NOT_IN and not value:
+        return lambda actual: True
     match operator:
         case Operator.EQ:
             return lambda actual: actual is not None and actual == value

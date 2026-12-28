@@ -5,7 +5,7 @@ import types
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import Select, and_, distinct, func, or_, select
+from sqlalchemy import Numeric, Select, and_, cast, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
 from sincpro_framework.data_layer import exceptions
@@ -98,7 +98,9 @@ def measure_columns(
     2. Its column, then by function:
        2.1 `count_distinct` — `count(DISTINCT column)`;
        2.2 `percentile` and `median` — refused on a dialect without them, otherwise
-           `percentile_cont(fraction) WITHIN GROUP (ORDER BY column)`, 0.5 for the median;
+           `percentile_cont(fraction) WITHIN GROUP (ORDER BY column)`, 0.5 for the median.
+           PostgreSQL interpolates a decimal as a float, so it is asked back as a decimal: read
+           as the column is, the median 49.995 of an amount would be 49.99;
        2.3 `bool_and` and `bool_or` — in the dialect's own words (`_boolean_fold`);
        2.4 anything else — `func.<function>(column)`.
     Final: the columns, each labelled with its measure's name, in the order given.
@@ -120,9 +122,10 @@ def measure_columns(
                     "that does, or answer it in memory"
                 )
             fraction = 0.5 if measure.function is MeasureFunction.MEDIAN else measure.argument
-            columns.append(
-                func.percentile_cont(fraction).within_group(column.asc()).label(name)
-            )
+            interpolated: Any = func.percentile_cont(fraction).within_group(column.asc())
+            if dialect == "postgresql" and meta.field(measure.field).exact:
+                interpolated = cast(interpolated, Numeric)
+            columns.append(interpolated.label(name))
         elif measure.function in (MeasureFunction.BOOL_AND, MeasureFunction.BOOL_OR):
             columns.append(_boolean_fold(measure.function, column, dialect).label(name))
         else:
@@ -450,7 +453,8 @@ def _rows_of_levels(
 
     Context: everything after the first level — the levels below, the ids of each group —
     answers for the groups on its page and for nothing else: a page of groups that dragged the
-    whole tree behind it would cost what the page was asked to save.
+    whole tree behind it would cost what the page was asked to save. A group its
+    `where_measures` leaves out takes the groups under it along, which may answer it themselves.
     """
     # Count first, then each measure: the layout a row is read by, and `filled_levels` writes.
     answered = [measures[GROUP_COUNT], *(measures[name] for name in grouping.measures)]
@@ -468,6 +472,9 @@ def _rows_of_levels(
         if column.display is not None:
             displays.update((tuple(row[:how_deep]), row[-1]) for row in rows)
             rows = [tuple(row[:-1]) for row in rows]
+        if rows_by_level and grouping.where_measures is not None:
+            parents = {tuple(row[: how_deep - 1]) for row in rows_by_level[-1]}
+            rows = [row for row in rows if tuple(row[: how_deep - 1]) in parents]
         rows_by_level.append(rows)
         if page is not None:
             on_the_page = one_of(column.key, [row[0] for row in rows])
@@ -596,8 +603,8 @@ def pivot_cells(
         no rows, no columns
             ->  [PivotCell(row=[], column=[], count=6, measures={"debit": 550})]
 
-    The cells come ordered by the row axes, then the column axes. `joins` adds what the axes'
-    paths need to the statement over the model.
+    The cells come ordered by the row axes, then the column axes, an axis with no value last.
+    `joins` adds what the axes' paths need to the statement over the model.
     """
     keys = [*row_columns, *column_columns]
     statement = joins.joined(
@@ -606,7 +613,9 @@ def pivot_cells(
     if clause is not None:
         statement = statement.where(clause)
     if keys:
-        statement = statement.group_by(*keys).order_by(*keys)
+        statement = statement.group_by(*keys).order_by(
+            *(key.asc().nulls_last() for key in keys)
+        )
     return [
         PivotCell(
             row=list(row[: len(row_columns)]),

@@ -27,9 +27,10 @@ def test_a_pivot_crosses_two_axes_and_folds_the_cells(store: Repository, things,
         matrix = store.pivot(Things, rows=["owner"], columns=["size"], weight=("sum", "size"))
 
     assert len(statements) == 4  # the cells, both margins and the total, whatever the rows
-    assert matrix.rows == [[one] for one in sorted({t.owner for t in things}, key=str)]
+    owners = {t.owner for t in things}
+    assert matrix.rows == [[one] for one in [*sorted(owners - {None}), None]]  # nobody's last
     assert matrix.columns == [[one] for one in sorted({t.size for t in things})]
-    for owner in {t.owner for t in things}:
+    for owner in owners:
         for size in {t.size for t in things}:
             mine = [t for t in things if t.owner == owner and t.size == size]
             cell = matrix.cell([owner], [size])

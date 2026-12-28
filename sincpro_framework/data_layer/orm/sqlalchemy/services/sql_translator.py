@@ -4,6 +4,7 @@ Nothing here plans a query or builds a join — SQLAlchemy does that. Rewriting 
 what a different backend would cost. See `docs/core/persistence/README.md`.
 """
 
+import json
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from functools import partial
@@ -37,6 +38,8 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import QueryableAttribute
 from sqlalchemy.sql.elements import UnaryExpression
+from sqlalchemy.sql.functions import FunctionElement
+from sqlalchemy.types import NullType
 
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.data_layer import exceptions
@@ -91,9 +94,6 @@ def _as_stored_text(column: Any) -> Any:
     Context: a `JsonText` column runs every bind parameter through `json.dumps`, which
     would turn the pattern `%"edad"%` into `"%\\"edad\\"%"` and match nothing. Casting compares
     against the JSON as stored.
-
-    The one non-portable spot in this module: membership in a JSON array is a substring match
-    on SQLite and would be `@>` on Postgres `jsonb`.
     """
     return cast(column, Text)
 
@@ -123,7 +123,71 @@ def _escaped(value: Any) -> str:
     return text
 
 
-class _Folded(ColumnElement[str]):
+class _Member(FunctionElement[bool]):
+    """Whether the list a column holds as JSON has a text among its members, written for the
+    engine that runs it.
+
+        in      _Member(group.member_ids, '"u7"'), a JSONB column   ->  member_ids @> '"u7"'
+        in      _Member(group.member_ids, '"u7"'), SQLite           ->  instr(member_ids, '"u7"') > 0
+        in      _Member(group.member_ids, '"u7"'), any other        ->  member_ids LIKE '%"u7"%'
+
+    The text goes as JSON writes it, quotes included: "age" is not a member because "average" is.
+    A GIN index serves the first form; the others read the JSON as text. SQLite has one of its
+    own because its `LIKE` ignores case, and "Raw" is not the member "raw".
+    """
+
+    name = "member"
+    type = Boolean()
+    inherit_cache = True
+
+    def __init__(self, column: Any, written: str) -> None:
+        """The column, and the member as JSON writes it: itself, and as the pattern of a `LIKE`.
+        Both are parameters, so the statement is compiled once whatever the member."""
+        super().__init__(column, literal(written), literal(f"%{_escaped(written)}%"))
+
+
+@compiles(_Member)
+def _member_by_pattern(element: _Member, compiler: Any, **kw: Any) -> str:
+    """An engine the framework knows nothing of: the JSON as text, holding the member."""
+    column, _, pattern = element.clauses
+    held = _as_stored_text(column).like(pattern, escape=LIKE_ESCAPE)
+    return f"({compiler.process(held, **kw)})"
+
+
+@compiles(_Member, "sqlite")
+def _member_by_position(element: _Member, compiler: Any, **kw: Any) -> str:
+    """SQLite: where the member starts in the JSON as text, each letter in its own case."""
+    column, written, _ = element.clauses
+    held = func.instr(_as_stored_text(column), written) > 0
+    return f"({compiler.process(held, **kw)})"
+
+
+@compiles(_Member, "postgresql")
+def _member_contained(element: _Member, compiler: Any, **kw: Any) -> str:
+    """PostgreSQL: contained in the `jsonb`. A column of another type, and an expression that does
+    not say its own, are read as text."""
+    column, written, _ = element.clauses
+    if (
+        isinstance(column.type, NullType)
+        or column.type.compile(dialect=compiler.dialect) != "JSONB"
+    ):
+        return _member_by_pattern(element, compiler, **kw)
+    held = column.bool_op("@>")(cast(written, postgresql.JSONB))
+    return f"({compiler.process(held, **kw)})"
+
+
+def _holds_member(column: Any, member: str) -> ColumnElement[bool]:
+    """Whether the list a column holds has `member`, however its JSON was written.
+
+    "raw"       ->  the member "raw"
+    "diseño"    ->  the member "diseño" or "dise\\u00f1o": the same text, and which of the two
+                    a column holds depends on who wrote it
+    """
+    written = dict.fromkeys((json.dumps(member, ensure_ascii=False), json.dumps(member)))
+    return or_(*(_Member(column, one) for one in written))
+
+
+class _Folded(FunctionElement[str]):
     """A text read without case or accents — `fold` — written for the engine that runs it. Both
     sides of a `like` are folded by the same engine, the column and the value typed.
 
@@ -137,24 +201,21 @@ class _Folded(ColumnElement[str]):
     keeps what `like` always meant — case-insensitive — and leaves the accents to its collation.
     """
 
-    inherit_cache = False
+    name = "folded"
     type = Text()
-
-    def __init__(self, column: Any) -> None:
-        """The text read folded; how is decided at compile time, by the dialect."""
-        self.column = column
+    inherit_cache = True
 
 
 @compiles(_Folded)
 def _folded_as_lower(element: _Folded, compiler: Any, **kw: Any) -> str:
     """An engine the framework does not fold for: lowercased, as `like` read before accents."""
-    return compiler.process(func.lower(element.column), **kw)
+    return f"lower({compiler.process(element.clauses, **kw)})"
 
 
 @compiles(_Folded, "sqlite")
 def _folded_as_function(element: _Folded, compiler: Any, **kw: Any) -> str:
     """SQLite: the function `Database` registered on the connection."""
-    return f"{FOLDING_FUNCTION}({compiler.process(element.column, **kw)})"
+    return f"{FOLDING_FUNCTION}({compiler.process(element.clauses, **kw)})"
 
 
 @compiles(_Folded, "postgresql")
@@ -162,12 +223,10 @@ def _folded_as_function(element: _Folded, compiler: Any, **kw: Any) -> str:
 def _folded_as_translate(element: _Folded, compiler: Any, **kw: Any) -> str:
     """PostgreSQL and DuckDB: lowercased, then each accented letter replaced by its plain one —
     an uppercase one too, which `lower()` under the `C` collation leaves as it is."""
-    folded = func.translate(
-        func.lower(element.column),
-        literal(FROM_LETTERS, literal_execute=True),
-        literal(TO_LETTERS, literal_execute=True),
-    )
-    return compiler.process(folded, **kw)
+    text = compiler.process(element.clauses, **kw)
+    accented = compiler.render_literal_value(FROM_LETTERS, Text())
+    plain = compiler.render_literal_value(TO_LETTERS, Text())
+    return f"translate(lower({text}), {accented}, {plain})"
 
 
 MANY_MEMBERS = 2000
@@ -241,7 +300,7 @@ def _comparison(column: Any, operator: Operator, value: Any) -> ColumnElement[bo
     out     lower(dataset.name) LIKE 'labs%'       prefix, case-insensitive
 
     in      Dataset.column_names, Operator.CONTAINS, "edad"
-    out     CAST(dataset.column_names AS TEXT) LIKE '%"edad"%'
+    out     CAST(dataset.column_names AS TEXT) LIKE '%"edad"%'      as `_Member` writes it
     """
     match operator:
         case Operator.EQ:
@@ -285,11 +344,11 @@ def _comparison(column: Any, operator: Operator, value: Any) -> ColumnElement[bo
                 _Folded(literal(f"{_escaped(value)}%")), escape=LIKE_ESCAPE
             )
         case Operator.CONTAINS:
-            return _as_stored_text(column).like(f'%"{_escaped(value)}"%', escape=LIKE_ESCAPE)
+            return _holds_member(column, str(value))
         case Operator.NOT_CONTAINS:
-            return not_(
-                _as_stored_text(column).like(f'%"{_escaped(value)}"%', escape=LIKE_ESCAPE)
-            )
+            # `IS false` and not `NOT …`: under another negation PostgreSQL would read
+            # `NOT member IS true` as `NOT (member IS true)`. A list that is NULL holds neither.
+            return _holds_member(column, str(value)).is_(false())
         case _:
             raise exceptions.InvalidCriteria(f"no SQL translation for operator '{operator}'")
 
@@ -599,7 +658,8 @@ def resume_over(
     3. One direction and no field that may be NULL: one row-value comparison, `>` ascending and
        `<` descending, which a planner reads as a range scan over the composite index.
     4. Otherwise the lexicographic disjunction: per sort, the sorts before it tied with their
-       keys and this one past its key.
+       keys and this one past its key. A `True` or a `False` goes as a parameter: written as it
+       is, SQLAlchemy reads the constant, which it only compares by equality.
        4.1 Tied: `=`, or `IS NULL` for a NULL key — `=` never matches a NULL.
        4.2 Past, NULL placed as `order_over` places it — first ascending, last descending:
            ascending   key NULL → IS NOT NULL;           key v → > v
@@ -616,14 +676,14 @@ def resume_over(
         left, right = tuple_(*held), tuple_(*resumed.keys)
         return left < right if sorts[0].descending else left > right
 
+    keys = [
+        literal(key, column.type) if isinstance(key, bool) else key
+        for column, key in zip(held, resumed.keys)
+    ]
     alternatives = []
-    for index, (sort, column, key) in enumerate(zip(sorts, held, resumed.keys)):
+    for index, (sort, column, key) in enumerate(zip(sorts, held, keys)):
         tied = [
-            (
-                held[before].is_(None)
-                if resumed.keys[before] is None
-                else held[before] == resumed.keys[before]
-            )
+            held[before].is_(None) if keys[before] is None else held[before] == keys[before]
             for before in range(index)
         ]
         if key is None:

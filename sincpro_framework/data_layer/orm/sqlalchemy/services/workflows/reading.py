@@ -846,7 +846,7 @@ class Reading(RepositoryState):
 
             in      Dataset, ["produced_by"]
             out     SELECT produced_by, count(*) FROM dataset GROUP BY produced_by
-                    [{'produced_by': None, 'count': 163}, {'produced_by': 'run_…', 'count': 1}]
+                    [{'produced_by': 'run_…', 'count': 1}, {'produced_by': None, 'count': 163}]
 
         Rows are deliberately not returned: opening a bucket is an ordinary search with the
         bucket's values added to the criteria, so it pages inside the bucket. Not
@@ -856,7 +856,7 @@ class Reading(RepositoryState):
         2. Each field checked on the model's definition; the criteria prepared into its
            clause.
         3. One statement: the fields' columns and `count(*)`, over the rows the clause selects,
-           grouped and ordered by those columns.
+           grouped and ordered by those columns, the empty value last on every engine.
         Final: one dict per bucket — each field's value and its `count`.
         """
         if not by:
@@ -876,9 +876,12 @@ class Reading(RepositoryState):
         statement = select(*columns, func.count().label("count")).select_from(model)
         if clause is not None:
             statement = statement.where(clause)
+        statement = statement.group_by(*columns).order_by(
+            *(column.asc().nulls_last() for column in columns)
+        )
 
         with self._session() as session:
-            rows = session.execute(statement.group_by(*columns).order_by(*columns)).all()
+            rows = session.execute(statement).all()
         return [dict(zip(by, row[:-1])) | {"count": row[-1]} for row in rows]
 
     def group_by_levels(self, target: type, criteria: Criteria | None = None) -> list[Bucket]:
@@ -1178,9 +1181,9 @@ class Reading(RepositoryState):
     def distinct(
         self, target: type, field: str, criteria: Criteria | None = None
     ) -> list[Any]:
-        """The values one column actually holds, each once, in order.
+        """The values one column actually holds, each once, in order and the empty one last.
 
-            in      Line, "entry_state"     →  out  ['draft', 'posted']
+            in      Line, "entry_state"     →  out  ['draft', 'posted', None]
 
         What a filter's select offers, answered by the database rather than by a list somebody
         maintains in step with it by hand.
@@ -1190,7 +1193,9 @@ class Reading(RepositoryState):
         prepared = self.prepare(model, criteria)
         prepared.meta.field(field)
         column = sql_translator.column_attribute(model, field)
-        statement = select(column).select_from(model).distinct().order_by(column)
+        statement = (
+            select(column).select_from(model).distinct().order_by(column.asc().nulls_last())
+        )
         if prepared.clause is not None:
             statement = statement.where(prepared.clause)
         with self._session() as session:

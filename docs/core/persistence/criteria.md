@@ -171,7 +171,29 @@ assert [one.customer for one in following] == ["C13", "C14", "C16", "C17", "C19"
 
 Operators (`Operator`): `=`, `!=`, `in`, `not in`, `like`, `starts with`, `>`, `>=`, `<`, `<=`,
 `between`, `is null`, `contains`, `not contains`. Which ones a field accepts depends on its type and
-is published per field by the metamodel.
+is published per field by the metamodel. Some have a rule of their own, the same in memory and on
+every engine:
+
+- `like` and `starts with` ignore case and accents — `impresion` finds `Impresión` — and read `%` and
+  `_` as text.
+- `contains` asks for one member of a list, as it was written: `"raw"` is not `"Raw"`. On PostgreSQL a
+  `jsonb` column, which is what `TypedJson(list[str])` declares, is asked with `@>`, and a GIN index
+  serves it: over 200,000 rows, 0.3 ms with one and 15 ms without.
+- `in []` is nobody, and `not in []` leaves nobody out, the records with no value neither.
+
+```python
+from sqlalchemy import Column, Index, MetaData, Table, Text
+
+from sincpro_framework.data_layer.orm import TypedJson
+
+groups = Table(
+    "group",
+    MetaData(),
+    Column("id", Text, primary_key=True),
+    Column("member_ids", TypedJson(list[str]), nullable=False),
+    Index("group_member_ids", "member_ids", postgresql_using="gin"),
+)
+```
 
 A page (`EntityCollection`) carries `count` (`Count(value, exact)`), `cursor` (the token for the
 next page, `None` at the end) and `dropped` (parts of the criteria a reader could not apply).

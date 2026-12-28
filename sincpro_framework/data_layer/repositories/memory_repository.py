@@ -64,6 +64,7 @@ from sincpro_framework.data_layer.repositories.memory_unit import (
 )
 from sincpro_framework.ddd.by_tenant import ByTenant
 from sincpro_framework.ddd.criteria import (
+    Aggregation,
     Bucket,
     Condition,
     CountMode,
@@ -1038,16 +1039,20 @@ class MemoryRepository(
     def distinct(
         self, target: type, field: str, criteria: Criteria | None = None
     ) -> list[Any]:
-        """The values that field takes across the matches, each once, sorted by their text
-        with `None` last.
+        """The values that field takes across the matches, each once, in the order the groups of
+        that field come in: numbers as numbers, text as text, `None` last.
 
             repository.distinct(Account, "kind")  ->  ["asset", "liability", None]
+            repository.distinct(Line, "days")     ->  [2, 9, 10]
         """
-        seen = []
-        for value in self.pluck(target, field, criteria):
-            if value not in seen:
-                seen.append(value)
-        return sorted(seen, key=lambda value: (value is None, str(value)))
+        values = self.pluck(target, field, criteria)
+        try:
+            found = list(dict.fromkeys(values))
+        except TypeError:  # lists, which only their members tell apart
+            found = [one for at, one in enumerate(values) if one not in values[:at]]
+        level = GroupingLevel(field=field)
+        grouping = Grouping(group_by=(level,))
+        return Aggregation.in_order(found, grouping, level, lambda value: (value, {}))
 
     def measures(
         self, target: type, criteria: Criteria | None = None, **measures: Any

@@ -57,7 +57,7 @@ It is a Python helper: the JSON `order` is always the list form. `Condition.valu
 
 | Type (from the annotation) | Operators |
 |---|---|
-| `str` | `=` `!=` `like` `in` `not in` |
+| `str` | `=` `!=` `like` `starts with` `in` `not in` |
 | `int` | `=` `!=` `<` `<=` `>` `>=` `between` `in` `not in` |
 | `float`, `Decimal`, `date`, `datetime` | `=` `!=` `<` `<=` `>` `>=` `between` |
 | `bool` | `=` |
@@ -69,6 +69,12 @@ It is a Python helper: the JSON `order` is always the list form. `Condition.valu
 
 `page.meta` publishes exactly these per field (`ops`), so a client builds its filter form from the
 answer. A value written as text is read into the field's type (`"1000"` → `1000`).
+
+`contains` asks for one member exactly as written (`"raw"` is not `"Raw"`), while `like` ignores case
+and accents. `in []` is nobody; `not in []` leaves nobody out, the empty ones neither. A list that is
+filtered often wants a GIN index on PostgreSQL —
+`Index("group_member_ids", "member_ids", postgresql_using="gin")` over a `TypedJson(list[str])`
+column —: `contains` is written `@>` there, and reads the index.
 
 ## `dropped`: never a 400 — for `selection` and `specification`
 
