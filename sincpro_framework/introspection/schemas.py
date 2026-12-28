@@ -37,7 +37,7 @@ class ContractSchema(GenerateJsonSchema):
 
 
 @lru_cache(maxsize=None)
-def adapter(annotation: Any) -> TypeAdapter:
+def adapter(annotation: Any) -> TypeAdapter[Any]:
     """A cached Pydantic adapter for any shape the bus admits.
 
     `TypeAdapter` is what makes a dataclass — an `Entity` is one — a `list[Model]`

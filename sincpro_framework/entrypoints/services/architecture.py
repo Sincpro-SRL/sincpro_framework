@@ -1179,7 +1179,9 @@ def _pattern(mechanisms: Counter[str]) -> dict[str, Any]:
     return {"mechanisms": used, "effective": effective_patterns(used)}
 
 
-def _patterns(contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict]) -> dict:
+def _patterns(
+    contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict[str, Any]]
+) -> dict[str, Any]:
     """Per design question, the mechanisms the composition answers it with and how many it
     really leans on (`effective_patterns`)."""
     kinds: Counter[str] = Counter()
@@ -1240,7 +1242,7 @@ def _patterns(contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict
 
 def _complexity(
     contexts: Mapping[str, Mapping[str, Any]],
-    integrations: list[dict],
+    integrations: list[dict[str, Any]],
     patterns: Mapping[str, Mapping[str, Any]],
     problems: list[str],
 ) -> dict[str, Any]:
@@ -1292,7 +1294,7 @@ def _exposure_counts(contexts: Mapping[str, Mapping[str, Any]]) -> dict[str, Any
 
 
 def _summary(
-    contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict]
+    contexts: Mapping[str, Mapping[str, Any]], integrations: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """The map counted by category, for the whole composition: entities (Active Record, hooked,
     ruled), use cases by kind and by the entity they are tagged with, events with how many use
@@ -1379,7 +1381,7 @@ def _summary(
 
 def _problems(
     contexts: Mapping[str, Mapping[str, Any]],
-    integrations: list[dict],
+    integrations: list[dict[str, Any]],
     buses: tuple[UseFramework, ...],
 ) -> list[str]:
     """What the design declares that will hurt, one sentence each: the checks each guard and

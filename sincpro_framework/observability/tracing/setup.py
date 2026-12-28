@@ -50,7 +50,7 @@ def _root_sampler(ratio: float) -> Any:
     return TraceIdRatioBased(ratio)
 
 
-def current_otel_context() -> dict:
+def current_otel_context() -> dict[str, Any]:
     """``trace_id``/``span_id`` of the active span, for the logger to pick up.
 
         current_otel_context()   ->  {"trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",

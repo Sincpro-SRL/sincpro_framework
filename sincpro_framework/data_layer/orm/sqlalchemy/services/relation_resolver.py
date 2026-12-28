@@ -55,7 +55,7 @@ from sincpro_framework.ddd.entity.relations import (
 )
 from sincpro_framework.sincpro_logger import logger
 
-Prepare = Callable[[type, Criteria], tuple[Any, tuple, Meta, list[Dropped]]]
+Prepare = Callable[[type, Criteria], tuple[Any, tuple[Any, ...], Meta, list[Dropped]]]
 """What turns a criteria into its WHERE, its ordering, its definition and what it dropped — the
 one thing a resolution needs from the repository it runs for."""
 
@@ -80,7 +80,7 @@ def _windowed(
     base: Any,
     ids: list[Any],
     clause: Any,
-    sorts: tuple,
+    sorts: tuple[Any, ...],
     limit: int | None,
     count: CountMode,
 ) -> list[tuple[Any, Any, int | None]]:
@@ -129,7 +129,7 @@ def _laterally(
     base: Any,
     ids: list[Any],
     clause: Any,
-    sorts: tuple,
+    sorts: tuple[Any, ...],
     limit: int | None,
     count: CountMode,
 ) -> list[tuple[Any, Any, int | None]]:
@@ -202,7 +202,7 @@ def _partitioned(
     base: Any,
     ids: list[Any],
     clause: Any,
-    sorts: tuple,
+    sorts: tuple[Any, ...],
     limit: int | None,
     count: CountMode,
 ) -> list[tuple[Any, Any, int | None]]:
@@ -232,7 +232,10 @@ def _partitioned(
 
 
 def _grouped(
-    rows: list[tuple[Any, Any, int | None]], node: Criteria, sorts: tuple, limit: int | None
+    rows: list[tuple[Any, Any, int | None]],
+    node: Criteria,
+    sorts: tuple[Any, ...],
+    limit: int | None,
 ) -> Groups:
     """Partitioned rows folded into one collection per parent: cut to `limit`, a cursor when a
     row past it came back, and the count its node asked for (`relations.counted`)."""

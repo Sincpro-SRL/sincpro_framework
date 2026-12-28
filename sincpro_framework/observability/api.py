@@ -525,7 +525,7 @@ class ProcessObservability:
         except Exception:
             return
 
-    def trace_ids(self) -> dict:
+    def trace_ids(self) -> dict[str, Any]:
         """``trace_id``/``span_id`` of the active span, for a process logger.
 
         Hand it to ``logger.add_context_source(...)`` so an access log line, or a

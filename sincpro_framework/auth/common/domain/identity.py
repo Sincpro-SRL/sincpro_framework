@@ -16,9 +16,12 @@ from http.cookies import SimpleCookie
 from typing import Any
 from urllib.parse import parse_qsl
 
-from pydantic import ConfigDict, Field, PrivateAttr, field_validator
+from pydantic import Field, PrivateAttr, field_validator
 
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import (
+    DataTransferObject,
+    ImmutableDataTransferObject,
+)
 
 
 class IdentityKind(StrEnum):
@@ -58,12 +61,10 @@ def _first(values: Iterable[tuple[str, str]]) -> dict[str, str]:
     return found
 
 
-class Credentials(DataTransferObject):
+class Credentials(ImmutableDataTransferObject):
     """What arrived with the call, normalized by the entrypoint whatever the transport — every
     field an `AuthProvider` may need to verify it, and nothing it has to parse out of a request.
     """
-
-    model_config = ConfigDict(frozen=True)
 
     transport: CredentialTransport | str
     """Where the call came from — a `CredentialTransport` (given as the member or its value,
@@ -196,14 +197,12 @@ class Credentials(DataTransferObject):
     __str__ = __repr__
 
 
-class Assurance(DataTransferObject):
+class Assurance(ImmutableDataTransferObject):
     """How strongly the caller proved who they are — OIDC's `acr` and `amr`, what a step-up
     requirement (RFC 9470) asks of an identity.
 
         Assurance(level="urn:sincpro:mfa", methods={"pwd", "otp"})
     """
-
-    model_config = ConfigDict(frozen=True)
 
     level: str | None = None
     """The authentication context class reached — `acr`."""
@@ -211,7 +210,7 @@ class Assurance(DataTransferObject):
     """How the caller authenticated — `amr`: `pwd`, `otp`, `mfa`, `hwk`…"""
 
 
-class Identity(DataTransferObject):
+class Identity(ImmutableDataTransferObject):
     """Who a call acts as, once a provider vouched for it — or as opened by hand.
 
     Identity.user("user:42", tenant="bo", permissions={"billing.invoice.issue"})
@@ -225,8 +224,6 @@ class Identity(DataTransferObject):
     provider filled it. Every one of those fields has a default: an identity opened by hand, or
     by a provider that knows nothing of them, still is one.
     """
-
-    model_config = ConfigDict(frozen=True)
 
     subject: str
     """`user:42`, `service:billing`, `apikey:ops-bot` — what logs and spans show."""

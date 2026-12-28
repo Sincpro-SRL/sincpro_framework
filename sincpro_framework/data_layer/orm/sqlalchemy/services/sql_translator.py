@@ -544,7 +544,7 @@ def where_clause(entity: type, expression: Expression | None) -> ColumnElement[b
 
 def order_over(
     columns: Callable[[str], Any], sorts: tuple[Sort, ...], meta: Meta
-) -> list[UnaryExpression]:
+) -> list[UnaryExpression[Any]]:
     """The sorts as ordering, each field read through `columns` and placed by `meta`.
 
         in      (Sort(row_count, desc), Sort(dataset_id, desc)), neither nullable
@@ -558,7 +558,7 @@ def order_over(
     `id DESC NULLS LAST` as an order no ordinary index gives, and sorts the whole table for every
     page instead of walking the index.
     """
-    clauses: list[UnaryExpression] = []
+    clauses: list[UnaryExpression[Any]] = []
     for sort in sorts:
         column = columns(sort.field)
         if not meta.field(sort.field).nullable:
@@ -570,7 +570,7 @@ def order_over(
     return clauses
 
 
-def order_clauses(entity: type, sorts: tuple[Sort, ...]) -> list[UnaryExpression]:
+def order_clauses(entity: type, sorts: tuple[Sort, ...]) -> list[UnaryExpression[Any]]:
     """`order_over` over the entity's columns, each placed by the entity's definition."""
     return order_over(
         partial(column_attribute, entity), sorts, ModelIntrospection.describe(entity)
@@ -668,7 +668,7 @@ def statement_clause(
     return clause_over(lambda field: source.c[field], expression, refused)
 
 
-def capped_count(source: Any, clause: ColumnElement[bool] | None, cap: int) -> Select:
+def capped_count(source: Any, clause: ColumnElement[bool] | None, cap: int) -> Select[Any]:
     """A count that stops at a ceiling, so its cost does not grow with the table. `source` is a
     mapped class or the subquery of a statement.
 

@@ -39,7 +39,6 @@ from typing import (
 
 from pydantic import (
     BaseModel,
-    ConfigDict,
     Field,
     PrivateAttr,
     Secret,
@@ -62,10 +61,8 @@ type SettingSource = Callable[[str], str | None]
 """A name to its value — `None` when the source holds none: a parameter store, a vault."""
 
 
-class SincproConfig(BaseModel):
+class SincproConfig(BaseModel, arbitrary_types_allowed=True, use_enum_values=True):
     """Base config model"""
-
-    model_config = ConfigDict(arbitrary_types_allowed=True, use_enum_values=True)
 
     env_prefix: ClassVar[str] = ""
     """Set on a root shape — `"PAYMENTS"` — and `PAYMENTS__QR__TIMEOUT` sets `qr.timeout`. Empty:

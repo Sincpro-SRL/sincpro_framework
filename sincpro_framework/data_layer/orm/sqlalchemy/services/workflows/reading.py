@@ -238,11 +238,11 @@ class Reading(RepositoryState):
         session: Session,
         model: type,
         holder: type,
-        statement: Select,
+        statement: Select[Any],
         criteria: Criteria,
         prepared: Prepared,
         source: Any = None,
-    ) -> EntityCollection:
+    ) -> EntityCollection[Any]:
         """Runs a prepared statement and wraps what comes back with honest metadata.
 
             limit   20
@@ -282,7 +282,9 @@ class Reading(RepositoryState):
             meta=meta,
         )
 
-    def _statement_from(self, model: type, criteria: Criteria, prepared: Prepared) -> Select:
+    def _statement_from(
+        self, model: type, criteria: Criteria, prepared: Prepared
+    ) -> Select[Any]:
         """The select a prepared criteria becomes.
 
         in      Dataset, a criteria at the cursor "eyJ…" paging by 20, its prepared parts
@@ -305,7 +307,7 @@ class Reading(RepositoryState):
 
         return statement.order_by(*sql_translator.order_clauses(model, sorts))
 
-    def statement(self, target: type, criteria: Criteria) -> Select:
+    def statement(self, target: type, criteria: Criteria) -> Select[Any]:
         """The escape hatch: this criteria as an ordinary `Select`, to take further.
 
             in      Dataset, Criteria(selection={'field': 'row_count', 'operator': '>', 'value': 1000}, limit=20)
@@ -323,16 +325,16 @@ class Reading(RepositoryState):
         return self._statement_from(model, criteria, self.prepare(model, criteria))
 
     @overload
-    def run[C: EntityCollection](
-        self, target: type[C], statement: Select, criteria: Criteria
+    def run[C: EntityCollection[Any]](
+        self, target: type[C], statement: Select[Any], criteria: Criteria
     ) -> C: ...
 
     @overload
     def run[T](
-        self, target: type[T], statement: Select, criteria: Criteria
+        self, target: type[T], statement: Select[Any], criteria: Criteria
     ) -> EntityCollection[T]: ...
 
-    def run(self, target: type, statement: Select, criteria: Criteria) -> Any:
+    def run(self, target: type, statement: Select[Any], criteria: Criteria) -> Any:
         """A statement built elsewhere — through `statement()` — executed and wrapped.
 
             in      Dataset, <a Select>, the criteria it was built from
@@ -358,7 +360,7 @@ class Reading(RepositoryState):
         return fingerprint_of(model, criteria or Criteria(), scope)
 
     @overload
-    def search[C: EntityCollection](
+    def search[C: EntityCollection[Any]](
         self,
         target: type[C],
         criteria: Criteria | None = None,
@@ -548,7 +550,7 @@ class Reading(RepositoryState):
         holder: type,
         criteria: Criteria,
         prepared: Prepared,
-    ) -> EntityCollection:
+    ) -> EntityCollection[Any]:
         """`grouping` with a page: the first `limit` rows of EVERY group, not of the set.
 
             in      Run, Criteria(selection=dataset_id in (…), order=-started_at,
@@ -605,7 +607,7 @@ class Reading(RepositoryState):
         )
 
     @overload
-    def fetch_all[C: EntityCollection](
+    def fetch_all[C: EntityCollection[Any]](
         self, target: type[C], criteria: Criteria | None = None
     ) -> C: ...
 
@@ -636,7 +638,7 @@ class Reading(RepositoryState):
         )
 
     @overload
-    def stream[C: EntityCollection](
+    def stream[C: EntityCollection[Any]](
         self, target: type[C], criteria: Criteria | None = None
     ) -> Iterator[C]: ...
 
@@ -791,7 +793,7 @@ class Reading(RepositoryState):
         return cast(Any, read)
 
     @overload
-    def browse[C: EntityCollection](self, target: type[C], ids: Sequence[Any]) -> C: ...
+    def browse[C: EntityCollection[Any]](self, target: type[C], ids: Sequence[Any]) -> C: ...
 
     @overload
     def browse[T](self, target: type[T], ids: Sequence[Any]) -> EntityCollection[T]: ...

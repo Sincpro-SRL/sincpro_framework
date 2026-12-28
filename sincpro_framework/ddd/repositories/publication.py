@@ -186,7 +186,7 @@ class PublishOnCommit:
             self._stamped(repository, event, utc_now(), 1, None)
             return
 
-        def forwarded(done: Future) -> None:
+        def forwarded(done: Future[Any]) -> None:
             """The forwarding's report, stamped — read by its fields, whatever forwarded it."""
             report = done.result()
             self._stamped(

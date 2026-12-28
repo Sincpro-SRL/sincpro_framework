@@ -43,7 +43,6 @@ from functools import partial
 from typing import Any, ClassVar
 
 from pydantic import (
-    ConfigDict,
     Field,
     SerializationInfo,
     SerializerFunctionWrapHandler,
@@ -246,7 +245,9 @@ def _message_limits(schema: dict[str, Any], dto: type) -> None:
             fields[name][key] = limit
 
 
-class PostMessage[T, R: DataTransferObject](DataTransferObject):
+class PostMessage[T, R: DataTransferObject](
+    DataTransferObject, json_schema_extra=_message_limits
+):
     """A message posted about one record — or an internal note, or a reply.
 
     CommandPostOrderMessage(id="0192…", body="I paid")
@@ -257,8 +258,6 @@ class PostMessage[T, R: DataTransferObject](DataTransferObject):
     """
 
     entity_role: ClassVar[ConversationRole] = ConversationRole.POST_MESSAGE
-    model_config = ConfigDict(json_schema_extra=_message_limits)
-
     id: str
     """The record's key (`DEFAULT_GET_ID`)."""
     body: str = ""
@@ -274,12 +273,12 @@ class PostMessage[T, R: DataTransferObject](DataTransferObject):
     """The message it replies under, in a thread — empty for the main timeline."""
 
 
-class EditMessage[T, R: DataTransferObject](DataTransferObject):
+class EditMessage[T, R: DataTransferObject](
+    DataTransferObject, json_schema_extra=_message_limits
+):
     """A message of the record says something else from now on: a new revision."""
 
     entity_role: ClassVar[ConversationRole] = ConversationRole.EDIT_MESSAGE
-    model_config = ConfigDict(json_schema_extra=_message_limits)
-
     id: str
     message_id: str
     body: str = ""
@@ -314,7 +313,9 @@ class ReactToMessage[T, R: DataTransferObject](DataTransferObject):
     remove: bool = False
 
 
-class ReceiveMessage[T, R: DataTransferObject](DataTransferObject):
+class ReceiveMessage[T, R: DataTransferObject](
+    DataTransferObject, json_schema_extra=_message_limits
+):
     """A message that arrived through a channel — a WhatsApp reply, an email —, said in the
     record's conversation by `author`, the person as the application names them (a contact's
     id). Taken once per `(channel, external_id)`: a provider that calls its webhook again is
@@ -325,8 +326,6 @@ class ReceiveMessage[T, R: DataTransferObject](DataTransferObject):
     """
 
     entity_role: ClassVar[ConversationRole] = ConversationRole.RECEIVE_MESSAGE
-    model_config = ConfigDict(json_schema_extra=_message_limits)
-
     id: str
     """The record's key (`DEFAULT_GET_ID`)."""
     channel: str

@@ -1,14 +1,35 @@
 import abc
 from abc import ABC, abstractmethod
-from typing import Any, Generic, Type, overload
+from typing import Any, Generic, Type, dataclass_transform, overload
 
 from _typeshed import DataclassInstance
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, PrivateAttr
 from typing_extensions import TypeVar
 
 from .bus import FeatureBus
 
-class DataTransferObject(BaseModel): ...
+@dataclass_transform(kw_only_default=True, field_specifiers=(Field, PrivateAttr))
+class DataTransferObject(BaseModel):
+    """What travels between layers — a Command, an answer, a message, a configuration: its fields
+    are validated as they come in, and it is written to JSON and read back whole.
+
+        class CommandIssueInvoice(DataTransferObject):
+            amount: Decimal
+
+    It is a pydantic model, and pydantic's own options are given where the class is declared:
+    `class Filters(DataTransferObject, extra="forbid")` refuses a field it does not have.
+    """
+
+class ImmutableDataTransferObject(DataTransferObject):
+    """A `DataTransferObject` that never changes once it is built: assigning to a field is an
+    error, two with the same values are equal, and one is a dictionary's key or a member of a
+    set. Its subclasses are immutable too.
+
+        class Money(ImmutableDataTransferObject):
+            amount: Decimal
+            currency: str
+    """
+
 class ReadOnly(DataTransferObject): ...
 
 class DryRunnable(DataTransferObject):
@@ -18,11 +39,13 @@ class Preview(DataTransferObject):
     text: str
     data: dict[str, Any] = ...
 
-TypeDTO = TypeVar("TypeDTO", bound="DataTransferObject | DataclassInstance")
+TypeDTO = TypeVar("TypeDTO", bound="DataTransferObject | DataclassInstance", default=Any)
 TypeDTOResponse = TypeVar(
-    "TypeDTOResponse", bound="DataTransferObject | DataclassInstance | list | dict"
+    "TypeDTOResponse",
+    bound="DataTransferObject | DataclassInstance | list[Any] | dict[str, Any]",
+    default=Any,
 )
-ContextT = TypeVar("ContextT")
+ContextT = TypeVar("ContextT", default=Any)
 
 class Bus(ABC, metaclass=abc.ABCMeta):
     log_after_execution: bool

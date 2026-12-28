@@ -28,7 +28,7 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import Any
 
-from pydantic import ConfigDict, ValidationError
+from pydantic import ValidationError
 
 from sincpro_framework import exceptions
 from sincpro_framework.common.failures.classification import (
@@ -287,11 +287,9 @@ class FieldError(DataTransferObject):
     rule: str | None = None
 
 
-class Problem(DataTransferObject):
+class Problem(DataTransferObject, ser_json_timedelta="float"):
     """One failure, as every wire tells it — as JSON, `retry_after` is a number of seconds, as
     the `Retry-After` header says it."""
-
-    model_config = ConfigDict(ser_json_timedelta="float")
 
     kind: exceptions.FailureKind
     """What kind of failure — the same word on every wire."""

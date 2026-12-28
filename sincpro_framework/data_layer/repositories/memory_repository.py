@@ -231,7 +231,9 @@ def _by(values: dict[str, Any]) -> Criteria:
     return Criteria(selection=Node.combined(*conditions))
 
 
-def _flattened_buckets(buckets: list[Bucket], path: tuple = ()) -> list[tuple[tuple, Bucket]]:
+def _flattened_buckets(
+    buckets: list[Bucket], path: tuple[Any, ...] = ()
+) -> list[tuple[tuple[Any, ...], Bucket]]:
     """The leaves of a bucket tree, each with the path of group values that leads to it — what
     `group_by` turns into one flat row per combination.
 
@@ -940,7 +942,7 @@ class MemoryRepository(
         return self._read(found if found is None else self._with_computed(found))
 
     @overload
-    def browse[C: EntityCollection](self, target: type[C], ids: Sequence[Any]) -> C: ...
+    def browse[C: EntityCollection[Any]](self, target: type[C], ids: Sequence[Any]) -> C: ...
 
     @overload
     def browse[T](self, target: type[T], ids: Sequence[Any]) -> EntityCollection[T]: ...
@@ -978,7 +980,7 @@ class MemoryRepository(
         )
 
     @overload
-    def search[C: EntityCollection](
+    def search[C: EntityCollection[Any]](
         self,
         target: type[C],
         criteria: Criteria | None = None,
@@ -1061,7 +1063,7 @@ class MemoryRepository(
         )
 
     @overload
-    def fetch_all[C: EntityCollection](
+    def fetch_all[C: EntityCollection[Any]](
         self, target: type[C], criteria: Criteria | None = None
     ) -> C: ...
 
@@ -1094,7 +1096,7 @@ class MemoryRepository(
         )
 
     @overload
-    def stream[C: EntityCollection](
+    def stream[C: EntityCollection[Any]](
         self, target: type[C], criteria: Criteria | None = None
     ) -> Iterator[C]: ...
 

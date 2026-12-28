@@ -51,7 +51,7 @@ class Entrypoint:
         self.catalog.exclude(*dtos)
         return self
 
-    def wrap(self, dto: type | str, wrapper: Callable) -> Self:
+    def wrap(self, dto: type | str, wrapper: Callable[..., Any]) -> Self:
         """Decorate one use case's run — the tool calls `wrapper(run)` instead of `run`."""
         self.catalog.wrap(dto, wrapper)
         return self

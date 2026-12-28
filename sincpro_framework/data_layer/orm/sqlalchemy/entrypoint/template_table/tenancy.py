@@ -12,6 +12,7 @@ Citus and django-multitenant use: `tenant_foreign_key`).
 """
 
 from collections.abc import Sequence
+from typing import Any
 
 from sqlalchemy import (
     Column,
@@ -27,7 +28,7 @@ from sqlalchemy import (
 from sincpro_framework.tenancy.domain.catalog import TenantStatus
 
 
-def tenant_columns(field: str = "tenant_id", nullable: bool = True) -> list[Column]:
+def tenant_columns(field: str = "tenant_id", nullable: bool = True) -> list[Column[Any]]:
     """The tenant discriminator of a table, indexed — every read of it filters by it.
 
     out     tenant_id TEXT NULL, INDEX

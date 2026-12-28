@@ -13,16 +13,12 @@ one versioned document, written over the version it was read at. They only ever 
 code declares holds whatever is added here.
 """
 
-from pydantic import ConfigDict
-
 from sincpro_framework.auth.administration.domain.versioned_store import VersionedStore
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-class AccessPolicy(DataTransferObject):
+class AccessPolicy(ImmutableDataTransferObject):
     """What a use case requires besides its code's declaration."""
-
-    model_config = ConfigDict(frozen=True)
 
     command: str
     """The Command's dotted name — `module.CommandApprovePayment`, as `describe()` lists it."""
@@ -34,10 +30,8 @@ class AccessPolicy(DataTransferObject):
     """One of them, when any is named."""
 
 
-class AccessPolicies(DataTransferObject):
+class AccessPolicies(ImmutableDataTransferObject):
     """The requirements added for one scope, and the version they were written under."""
-
-    model_config = ConfigDict(frozen=True)
 
     version: int = 0
     requirements: tuple[AccessPolicy, ...] = ()

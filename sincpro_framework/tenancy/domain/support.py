@@ -12,15 +12,11 @@ Who may open one is auth's to decide — the use case that opens it is guarded l
 
 from datetime import datetime
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-class SupportAccess(DataTransferObject):
+class SupportAccess(ImmutableDataTransferObject):
     """`subject` let into `tenant` for `reason` until `until`."""
-
-    model_config = ConfigDict(frozen=True)
 
     subject: str
     tenant: str

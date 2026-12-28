@@ -24,7 +24,6 @@ from typing import Any, Literal, Self, get_args, get_origin
 
 from pydantic import (
     BaseModel,
-    ConfigDict,
     Field,
     GetJsonSchemaHandler,
     PrivateAttr,
@@ -82,7 +81,7 @@ def writing_out() -> Iterator[None]:
 
 
 @cache
-def _adapter(aggregate: type) -> TypeAdapter:
+def _adapter(aggregate: type) -> TypeAdapter[Any]:
     """The pydantic `TypeAdapter` that dumps a record of this class, built once per class."""
     return TypeAdapter(aggregate)
 
@@ -550,7 +549,7 @@ class ResponsePaginatedQuery(DataTransferObject):
         }
 
     @classmethod
-    def of(cls, page: EntityCollection, criteria: Criteria) -> Any:
+    def of(cls, page: EntityCollection[Any], criteria: Criteria) -> Any:
         """A page as the answer that goes out.
 
             in      EntityCollection(20 records of 197, more), the criteria it answered
@@ -762,7 +761,7 @@ class ResponseRecord(DataTransferObject):
         }
 
     @classmethod
-    def of(cls, record: Any, page: EntityCollection, criteria: Criteria) -> Any:
+    def of(cls, record: Any, page: EntityCollection[Any], criteria: Criteria) -> Any:
         """One record as the answer that goes out, cut as the page it was read in, with the
         version of its model.
 
@@ -869,7 +868,7 @@ class ResponseRecords(DataTransferObject):
 
     @classmethod
     def of(
-        cls, ids: list[str], page: EntityCollection, criteria: Criteria, identity: str
+        cls, ids: list[str], page: EntityCollection[Any], criteria: Criteria, identity: str
     ) -> Any:
         """The records of a page, put back in the order of `ids`.
 
@@ -933,7 +932,9 @@ format; absent inside the process, and ignored by a use case another one calls, 
 is objects."""
 
 
-class Streamed(DataTransferObject):
+class Streamed(
+    DataTransferObject, json_schema_extra={"x-sincpro-streamed": list(MEDIA_TYPES.values())}
+):
     """An answer too large to hold: its bytes as they are produced, what they are, and the name
     to save them under — what an export answers.
 
@@ -945,10 +946,6 @@ class Streamed(DataTransferObject):
     schema says `x-sincpro-streamed` — the media types it may be — so a generated client reads
     the bytes instead of parsing JSON.
     """
-
-    model_config = ConfigDict(
-        json_schema_extra={"x-sincpro-streamed": list(MEDIA_TYPES.values())}
-    )
 
     media_type: str
     filename: str = ""

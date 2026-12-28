@@ -23,7 +23,7 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import ConfigDict, Field
+from pydantic import Field
 
 from sincpro_framework.auth.common.adapters.urllib_http import UrllibHttp
 from sincpro_framework.auth.common.domain import exceptions
@@ -36,14 +36,12 @@ from sincpro_framework.data_layer.caching import (
     TimeToLive,
 )
 from sincpro_framework.exceptions import ServiceUnavailableError
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 
-class ServerMetadata(DataTransferObject):
+class ServerMetadata(ImmutableDataTransferObject):
     """An authorization server's metadata — the fields auth reads, and the whole document."""
-
-    model_config = ConfigDict(frozen=True)
 
     issuer: str
     jwks_uri: str | None = None

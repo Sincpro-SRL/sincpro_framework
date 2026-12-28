@@ -8,10 +8,8 @@ by kind, by the metric every use case gets.
 
 from enum import StrEnum
 
-from pydantic import ConfigDict
-
 from sincpro_framework.observability.field_paths import FieldPath
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 class MetricDecorator(StrEnum):
@@ -25,7 +23,7 @@ class MetricDecorator(StrEnum):
     """The value of a field, as a distribution — percentiles and averages of it."""
 
 
-class MetricDeclaration(DataTransferObject):
+class MetricDeclaration(ImmutableDataTransferObject, arbitrary_types_allowed=True):
     """One metric a use case declared with a decorator — what it measures, read off which
     field, by which labels; its name is derived when the bus first records it.
 
@@ -34,8 +32,6 @@ class MetricDeclaration(DataTransferObject):
             ->  MetricDeclaration(measure=SUMS, value=field_path(ResponseIssueInvoice).total,
                             labels=(field_path(CommandIssueInvoice).currency,))
     """
-
-    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     measure: MetricDecorator
     value: FieldPath | None = None

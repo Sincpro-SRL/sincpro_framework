@@ -218,7 +218,7 @@ class Joins:
             return column
         return cast(ColumnElement[Any], held.traverse(column.expression))
 
-    def joined(self, statement: Select, session: Session) -> Select:
+    def joined(self, statement: Select[Any], session: Session) -> Select[Any]:
         """`statement`, over the model, with every join the paths read so far need, in the order
         they were reached, each one limited to what the data filters of `session` let it read.
         """

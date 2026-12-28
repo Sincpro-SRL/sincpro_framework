@@ -19,6 +19,7 @@ PKCE proves its requests.
 
 import ipaddress
 from datetime import timedelta
+from typing import Any
 from urllib.parse import urlsplit
 
 from sincpro_framework.auth.common.adapters.key_value import KeyValueStoreMixin
@@ -85,7 +86,7 @@ class MetadataDocumentClients(KeyValueStoreMixin, ClientRegistry):
             return True
         return False
 
-    def client_from_document(self, url: str, document: dict) -> OAuthClient | None:
+    def client_from_document(self, url: str, document: dict[str, Any]) -> OAuthClient | None:
         """The client a document describes — `None` when it does not name `url` as its
         `client_id`, registers no redirect or one a client may not have, or is not a public
         client. Override to accept more of the document."""

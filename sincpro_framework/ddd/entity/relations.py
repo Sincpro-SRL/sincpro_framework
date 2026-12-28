@@ -66,7 +66,7 @@ bring before the log says so. Never a refusal: the framework reads what it is as
 warning names the relation, how many it brought, and the cheaper ways to ask (a page, a count,
 each one by cursor)."""
 
-Groups = dict[Any, EntityCollection]
+Groups = dict[Any, EntityCollection[Any]]
 """What every resolution answers: the related records per parent identity."""
 
 
@@ -337,8 +337,8 @@ def counted(
 
 
 def cut(
-    items: list[Any], node: Criteria, sorts: tuple, limit: int | None, exact: bool
-) -> EntityCollection:
+    items: list[Any], node: Criteria, sorts: tuple[Any, ...], limit: int | None, exact: bool
+) -> EntityCollection[Any]:
     """One parent's related records as a collection: cut to the limit, counted as the node
     asked, with a cursor when there is more."""
     total = len(items)

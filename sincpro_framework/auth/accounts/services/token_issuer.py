@@ -58,7 +58,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pydantic import ConfigDict, SecretStr
+from pydantic import SecretStr
 
 from sincpro_framework.auth.accounts.adapters.signing_keys import SigningKeys
 from sincpro_framework.auth.accounts.domain.events import (
@@ -91,7 +91,7 @@ from sincpro_framework.auth.common.infrastructure.digests import digest, random_
 from sincpro_framework.auth.common.infrastructure.event_publishing import publish_event
 from sincpro_framework.auth.common.infrastructure.trusted_issuer import TrustedIssuer
 from sincpro_framework.context import ContextKey, use_context
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 CLAIM_MAPPING = ClaimMapping(
@@ -107,10 +107,8 @@ CLAIM_MAPPING = ClaimMapping(
 """How the tokens a `TokenIssuer` signs read: `sub` is the subject as given (`user:…`)."""
 
 
-class IssuedTokens(DataTransferObject):
+class IssuedTokens(ImmutableDataTransferObject):
     """What was handed out — its secrets as `SecretStr`, shown by no `repr`."""
-
-    model_config = ConfigDict(frozen=True)
 
     access_token: SecretStr
     refresh_token: SecretStr | None = None

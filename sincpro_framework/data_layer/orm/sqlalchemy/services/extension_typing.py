@@ -15,6 +15,8 @@ An extension whose columns live in the root's own table has no row to look for: 
 any column it owns is not NULL.
 """
 
+from typing import Any
+
 from sqlalchemy import Column, String, Table, case, exists, literal, select
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.elements import ColumnElement
@@ -35,7 +37,7 @@ STORED_ATTRIBUTE = "extension_type"
 HIDDEN = frozenset({TYPE_ATTRIBUTE, STORED_ATTRIBUTE})
 """Attributes the engine holds for the type of a row: not fields of the entity."""
 
-STORED_TYPE: dict[type, Column] = {}
+STORED_TYPE: dict[type, Column[Any]] = {}
 """Per root, the column that stores the type of its rows, when its table declares one."""
 
 ROOT_OF: dict[type, type] = {}
@@ -44,10 +46,10 @@ ROOT_OF: dict[type, type] = {}
 PROOFS: dict[type, ColumnElement[bool]] = {}
 """Per extension, the condition that says a row of its root has it."""
 
-STORED_IN: dict[type, tuple[Table, Column | None]] = {}
+STORED_IN: dict[type, tuple[Table, Column[Any] | None]] = {}
 """Where each extension lives: its table and, when the table is its own, its key column."""
 
-CONSOLIDATED: dict[type, list[tuple[Table, Column, tuple[str, ...], type]]] = {}
+CONSOLIDATED: dict[type, list[tuple[Table, Column[Any], tuple[str, ...], type]]] = {}
 """By consolidated class: each extension's table, its key, the fields of the class it holds and
 the extension itself."""
 
@@ -60,7 +62,7 @@ def has_the_row_of(root_table: Table, table: Table) -> ColumnElement[bool]:
 
 
 def register(
-    entity: type, proof: ColumnElement[bool], table: Table, key: Column | None
+    entity: type, proof: ColumnElement[bool], table: Table, key: Column[Any] | None
 ) -> None:
     """Notes how a row of the root is recognised as `entity`, and where `entity` is stored."""
     PROOFS[entity] = proof
@@ -75,12 +77,12 @@ Entities = type
 """`type` is the name of the SQL type inside `ExtensionType`; this one stays the builtin."""
 
 
-class ExtensionType(ColumnElement):
+class ExtensionType(ColumnElement[Any]):
     """The identity of the most derived class a row of `root` has."""
 
     type = String()
     inherit_cache = True
-    _traverse_internals: list = []
+    _traverse_internals: list[Any] = []
 
     def __init__(self, root: Entities, within: Entities | None = None) -> None:
         """`root` is the chain's top entity; `within` the class being read (the root when
@@ -105,7 +107,7 @@ class ExtensionType(ColumnElement):
         )
 
 
-def derived(root: Entities, within: Entities | None = None) -> ColumnElement:
+def derived(root: Entities, within: Entities | None = None) -> ColumnElement[Any]:
     """The type of a row worked out from the rows that exist: what `ExtensionType` is when the
     table stores nothing, and what `reclassify` writes when it does.
 

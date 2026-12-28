@@ -12,12 +12,10 @@ from datetime import date
 from enum import StrEnum
 from typing import Any, ClassVar
 
-from pydantic import ConfigDict
-
 from sincpro_framework.entrypoints.domain.bindings import Binding
 from sincpro_framework.entrypoints.domain.layers import CallFn, Layer, RunFn
 from sincpro_framework.introspection.entity_tags import only_reads
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.use_bus import UseFramework
 
 
@@ -39,11 +37,9 @@ class Profile(StrEnum):
     RPC = "rpc"
 
 
-class Group(DataTransferObject):
+class Group(ImmutableDataTransferObject, extra="forbid"):
     """The conventions of one bounded context on a wire — `None` leaves the wire's default:
     REST a prefix, tags and a version segment; JSON-RPC a namespace; gRPC a package."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     alias: str
     prefix: str | None = None
@@ -53,12 +49,10 @@ class Group(DataTransferObject):
     package: str | None = None
 
 
-class Operation(DataTransferObject):
+class Operation(ImmutableDataTransferObject):
     """One published use case, as facts a wire derives from: which context, which Command and
     handler, its kind and schemas, who may call it, and the bound `run` and `call` every wire
     goes through — the bus, never `execute`, so no guard or stage is skipped."""
-
-    model_config = ConfigDict(frozen=True)
 
     alias: str
     bus: UseFramework
@@ -98,22 +92,18 @@ class Operation(DataTransferObject):
         return only_reads(self.command)
 
 
-class Resolved[B: Binding](DataTransferObject):
+class Resolved[B: Binding](ImmutableDataTransferObject):
     """One operation with its binding resolved by precedence — what a wire builds from."""
-
-    model_config = ConfigDict(frozen=True)
 
     operation: Operation
     group: Group
     binding: B
 
 
-class ManifestEntry(DataTransferObject):
+class ManifestEntry(ImmutableDataTransferObject):
     """One operation of a surface, as an inventory reads it — JSON-safe, so a project snapshots
     `gateway.manifest()` in a test and every change to its public surface shows in the diff.
     """
-
-    model_config = ConfigDict(frozen=True)
 
     wire: str
     context: str

@@ -30,10 +30,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Self
 
-from pydantic import ConfigDict, SerializationInfo, model_serializer
+from pydantic import SerializationInfo, model_serializer
 
 from sincpro_framework.data_layer.object_storage.domain.object_store import ObjectRef
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 LINK = "sincpro_file_link"
 """Where a record answer's serialization context carries the link maker."""
@@ -47,11 +47,9 @@ def _pixels(ref: ObjectRef, side: str) -> int | None:
     return int(said) if said.isdigit() else None
 
 
-class _Stored(DataTransferObject):
+class _Stored(ImmutableDataTransferObject):
     """What is stored and shown by a link: its key, its type, its size, and its `url` only in an
     answer."""
-
-    model_config = ConfigDict(frozen=True)
 
     key: str
     """Where its bytes are, in the project's `ObjectStorage`."""

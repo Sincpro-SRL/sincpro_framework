@@ -193,7 +193,7 @@ def level_statement(
     clause: Any,
     grouping: Grouping,
     measures: dict[str, Any],
-) -> Select:
+) -> Select[Any]:
     """One level of groups: the rows `clause` selects grouped by the keys of `columns`, kept by
     what they measured (`where_measures`) and in the grouping's order. The tree, the count of
     groups and the page of groups are this statement, so the three never disagree on which
@@ -294,7 +294,7 @@ def ids_per_group(
     clause: Any,
     columns: list[Any],
     joins: Joins,
-) -> dict[tuple, tuple[list[Any], str | None]]:
+) -> dict[tuple[Any, ...], tuple[list[Any], str | None]]:
     """The first page of identities of every group of the deepest level, in one statement.
 
         SELECT id, <sort columns>, <group columns> FROM (
@@ -343,8 +343,8 @@ def ids_per_group(
         .order_by(*(sub.c[key.name] for key in keys), sub.c[sql_translator.POSITION])
     )
 
-    pages: dict[tuple, tuple[list[Any], str | None]] = {}
-    last: dict[tuple, tuple[Any, int]] = {}
+    pages: dict[tuple[Any, ...], tuple[list[Any], str | None]] = {}
+    last: dict[tuple[Any, ...], tuple[Any, int]] = {}
     for row in session.execute(statement).all():
         path = tuple(row[len(sorts) + index] for index in range(len(keys)))
         ids, _ = pages.setdefault(path, ([], None))
@@ -468,7 +468,7 @@ def bucketed(
     answered = [measures[GROUP_COUNT], *(measures[name] for name in grouping.measures)]
 
     rows_by_level: list[Sequence[Any]] = []
-    displays: dict[tuple, Any] = {}
+    displays: dict[tuple[Any, ...], Any] = {}
     # Everything after the first level — the levels below, the ids of each group — answers for
     # the groups on its page and for nothing else: a page of groups that dragged the whole tree
     # behind it would cost what the page was asked to save.
@@ -492,7 +492,7 @@ def bucketed(
     if any(level.fill for level in resolved):
         rows_by_level = filled_levels(rows_by_level, columns, grouping, meta, criteria)
 
-    opens: dict[tuple, Criteria] = {(): criteria}
+    opens: dict[tuple[Any, ...], Criteria] = {(): criteria}
     for how_deep, rows in enumerate(rows_by_level, start=1):
         column = columns[how_deep - 1]
         for row in rows:
@@ -524,7 +524,7 @@ def bucketed(
         else {}
     )
 
-    children: dict[tuple, list[Bucket]] = {}
+    children: dict[tuple[Any, ...], list[Bucket]] = {}
     for how_deep in range(len(resolved), 0, -1):
         level = resolved[how_deep - 1]
         for row in rows_by_level[how_deep - 1]:

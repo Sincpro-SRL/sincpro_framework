@@ -19,8 +19,6 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from pydantic import ConfigDict
-
 from sincpro_framework.auth.client.adapters.token_endpoint import TokenEndpointMixin
 from sincpro_framework.auth.client.domain.token_response import TokenResponse, parse_seconds
 from sincpro_framework.auth.common.adapters.server_metadata import (
@@ -33,7 +31,7 @@ from sincpro_framework.auth.common.domain.http import (
     HttpClient,
     HttpRequest,
 )
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 if TYPE_CHECKING:
     from sincpro_framework.auth.client.adapters.dpop_prover import DpopProver
@@ -43,10 +41,8 @@ SLOW_DOWN_STEP = timedelta(seconds=5)
 """What `slow_down` adds to the polling interval — RFC 8628 §3.5."""
 
 
-class DeviceAuthorizationPrompt(DataTransferObject):
+class DeviceAuthorizationPrompt(ImmutableDataTransferObject):
     """What the person is shown: where to go and the code to enter."""
-
-    model_config = ConfigDict(frozen=True)
 
     user_code: str
     verification_uri: str

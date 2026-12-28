@@ -74,7 +74,7 @@ def event_table(name: str, metadata: MetaData, *columns: Any) -> Table:
     )
 
 
-def event_columns() -> list[Column]:
+def event_columns() -> list[Column[Any]]:
     """The envelope every `DomainEvent` carries, for a table that stores one.
 
         out     label JSON · entity_type TEXT · entity_id TEXT · entity_display TEXT

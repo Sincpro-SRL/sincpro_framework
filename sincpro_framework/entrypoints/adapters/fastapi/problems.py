@@ -26,7 +26,7 @@ from typing import Any
 import starlette.exceptions
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -72,10 +72,8 @@ class ProblemError(BaseModel):
     detail: str
 
 
-class Problem(BaseModel):
+class Problem(BaseModel, extra="allow", title="Problem"):
     """RFC 9457 problem details, with the extensions every wire carries."""
-
-    model_config = ConfigDict(extra="allow", title="Problem")
 
     type: str
     title: str

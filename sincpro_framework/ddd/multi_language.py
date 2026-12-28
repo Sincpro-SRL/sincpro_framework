@@ -18,7 +18,7 @@ reads them still. JSON is the dict itself: `{"default": "Factura", "en": "Invoic
 from collections.abc import Iterator, Mapping
 from typing import Any, Self
 
-from pydantic import ConfigDict, RootModel, model_validator
+from pydantic import RootModel, model_validator
 
 from sincpro_framework.context import use_context
 from sincpro_framework.context.domain.keys import language_of
@@ -62,10 +62,8 @@ def fallbacks(tag: str) -> list[str]:
     return [one for one in tried if one != DEFAULT] + [DEFAULT]
 
 
-class MultiLanguage(RootModel[dict[str, str]], Mapping[str, str]):
+class MultiLanguage(RootModel[dict[str, str]], Mapping[str, str], frozen=True):
     """A text in several languages. See the module."""
-
-    model_config = ConfigDict(frozen=True)
 
     def __init__(self, default: str | Mapping[str, str] = "", /, **texts: str) -> None:
         """`default` the text every reader falls back to — or all of them at once, a mapping by

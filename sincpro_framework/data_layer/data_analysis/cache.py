@@ -60,7 +60,7 @@ def _column_type(annotation: Any) -> str:
     return FRAME_TYPES.get(logical_type(annotation), "string")
 
 
-def _no_rows(model: type, criteria: Criteria, where: dict | None) -> DataFrame:
+def _no_rows(model: type, criteria: Criteria, where: dict[str, Any] | None) -> DataFrame:
     """A read before its first row, with the columns a row of it has — the identity and what the
     specification selects, or every field the model describes — typed by the model, so a read that
     answers nothing still joins, and goes to Arrow and Parquet, with its columns."""
@@ -83,7 +83,7 @@ def _page(
     target: type,
     criteria: Criteria,
     cursor: str | None,
-    where: dict | None,
+    where: dict[str, Any] | None,
 ) -> DataFrame:
     """One page, from `cursor` — from the first row when there is none, whatever page the
     `Criteria` was asked from: the page is not part of the read."""

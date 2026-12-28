@@ -147,7 +147,7 @@ class GrantResolver:
 
     def _platform_grants(
         self, identity: Identity, tenant: str | None
-    ) -> tuple[frozenset, frozenset]:
+    ) -> tuple[frozenset[str], frozenset[str]]:
         """Context: an identity of no tenant acting in one keeps what it was assigned in no
         tenant — a platform's support role holds in every tenant it enters.
 

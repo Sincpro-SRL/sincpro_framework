@@ -31,7 +31,10 @@ from sincpro_framework.context import (
 )
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.observability import trace_carrier
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import (
+    DataTransferObject,
+    ImmutableDataTransferObject,
+)
 
 EVENT_HEADER = "sincpro-event"
 """The event's wire name, so a channel several events share still routes each to its class."""
@@ -48,13 +51,11 @@ publishing a copy, read with the broker's own delivery count."""
 type Headers = Mapping[str, Any]
 
 
-class Envelope(DataTransferObject):
+class Envelope(ImmutableDataTransferObject):
     """What a message says about itself: which occurrence (`id`), who produced it (`source`),
     what it is (`type`), about which entity (`subject`), when (`time`), and the chain it belongs
     to (`correlationid`, `causationid`) — every field optional, since a message of a producer
     that writes no envelope is still consumed."""
-
-    model_config = {"frozen": True}
 
     id: str | None = None
     source: str | None = None

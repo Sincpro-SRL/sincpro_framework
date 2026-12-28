@@ -11,7 +11,7 @@ client of another version, asked for where it is read.
 
 from typing import Any
 
-from pydantic import ConfigDict, ValidationInfo, model_validator
+from pydantic import ValidationInfo, model_validator
 
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.sincpro_abstractions import DataTransferObject
@@ -27,10 +27,8 @@ def tolerates(info: ValidationInfo | None) -> bool:
     )
 
 
-class Strict(DataTransferObject):
+class Strict(DataTransferObject, extra="forbid"):
     """A part of the query language: an unknown key is refused, unless the reading tolerates it."""
-
-    model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="before")
     @classmethod
@@ -48,7 +46,7 @@ class Strict(DataTransferObject):
         return {key: value for key, value in data.items() if key in known}
 
     @classmethod
-    def known_keys_of(cls, value: dict, tolerant: bool) -> dict:
+    def known_keys_of(cls, value: dict[str, Any], tolerant: bool) -> dict[str, Any]:
         """A node's mapping with only the keys this model takes — the same rule as the
         validator, for the nodes read by hand before a model is built.
 

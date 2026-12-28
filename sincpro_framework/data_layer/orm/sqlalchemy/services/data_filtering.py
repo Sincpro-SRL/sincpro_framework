@@ -38,7 +38,7 @@ def filters_of(session: Session) -> DataFilters:
 
 
 def clause_for(
-    filters: DataFilters, model: type, active: list | None = None, writing: bool = False
+    filters: DataFilters, model: type, active: list[Any] | None = None, writing: bool = False
 ) -> Any:
     """Context: a filter naming a field the model cannot answer is refused, never dropped — a
     filter silently left out reads wide. `writing`: what a bulk write may reach, which a filter

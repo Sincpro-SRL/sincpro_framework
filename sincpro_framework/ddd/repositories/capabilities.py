@@ -145,7 +145,7 @@ class ReadsAggregates(ABC):
         """
 
     @overload
-    def search[C: EntityCollection](
+    def search[C: EntityCollection[Any]](
         self,
         target: type[C],
         criteria: Criteria | None = None,
@@ -172,7 +172,7 @@ class ReadsAggregates(ABC):
         for_update: bool = False,
         skip_locked: bool = False,
         nowait: bool = False,
-    ) -> EntityCollection:
+    ) -> EntityCollection[Any]:
         """One page of the aggregates the criteria matches — the reading most screens make.
 
         The page is the criteria's `pagination` (fifty rows unless it says otherwise), never
@@ -206,7 +206,7 @@ class ReadsAggregates(ABC):
         """
 
     @overload
-    def browse[C: EntityCollection](self, target: type[C], ids: Sequence[Any]) -> C: ...
+    def browse[C: EntityCollection[Any]](self, target: type[C], ids: Sequence[Any]) -> C: ...
 
     @overload
     def browse[T](self, target: type[T], ids: Sequence[Any]) -> EntityCollection[T]: ...
@@ -217,7 +217,7 @@ class ReadsAggregates(ABC):
         simply absent, which is what makes this the answer to a list of references."""
 
     @overload
-    def fetch_all[C: EntityCollection](
+    def fetch_all[C: EntityCollection[Any]](
         self, target: type[C], criteria: Criteria | None = None
     ) -> C: ...
 
@@ -232,7 +232,7 @@ class ReadsAggregates(ABC):
         does not page, for a result somebody already knows is small."""
 
     @overload
-    def stream[C: EntityCollection](
+    def stream[C: EntityCollection[Any]](
         self, target: type[C], criteria: Criteria | None = None
     ) -> Iterator[C]: ...
 

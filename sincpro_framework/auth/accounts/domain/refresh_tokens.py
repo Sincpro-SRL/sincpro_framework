@@ -15,10 +15,8 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from pydantic import ConfigDict
-
 from sincpro_framework.auth.common.domain.identity import Assurance
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 class WhenReused(StrEnum):
@@ -36,11 +34,9 @@ class WhenReused(StrEnum):
     token (RFC 9700 §4.14.2)."""
 
 
-class RefreshRecord(DataTransferObject):
+class RefreshRecord(ImmutableDataTransferObject):
     """A refresh token this service issued, stored by its digest — never the token. Every token
     rotated from a session's first one shares its `session` (the token family of RFC 9700)."""
-
-    model_config = ConfigDict(frozen=True)
 
     digest: str
     session: str

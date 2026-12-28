@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
-from pydantic import ConfigDict, Field
+from pydantic import Field
 
 from sincpro_framework.auth.client.domain.token_response import (
     TokenResponse,
@@ -25,7 +25,7 @@ from sincpro_framework.auth.client.domain.token_response import (
 )
 from sincpro_framework.auth.common.domain.http import redact_url
 from sincpro_framework.auth.common.domain.identity import Identity
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 def parse_bearer_token(
@@ -40,10 +40,8 @@ def parse_bearer_token(
     return token.strip() or None
 
 
-class OutgoingRequest(DataTransferObject):
+class OutgoingRequest(ImmutableDataTransferObject):
     """The request credentials are asked for — what a source may sign or bind a token to."""
-
-    model_config = ConfigDict(frozen=True)
 
     url: str
     method: str = "GET"
@@ -111,12 +109,10 @@ class Encryptor(Protocol):
         ...
 
 
-class OAuthGrant(DataTransferObject):
+class OAuthGrant(ImmutableDataTransferObject):
     """A grant this service holds from another authorization server — the refresh token, the
     access token it last got, when that one arrived and expires. `version` counts the writes of
     a refresh token: a compare-and-set is judged on it, never on the access token's expiry."""
-
-    model_config = ConfigDict(frozen=True)
 
     refresh_token: str = Field(repr=False)
     access_token: str | None = Field(default=None, repr=False)

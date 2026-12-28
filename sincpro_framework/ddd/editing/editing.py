@@ -54,7 +54,7 @@ UNREAD = object()
 
 
 @cache
-def adapter_of(annotation: Any) -> TypeAdapter:
+def adapter_of(annotation: Any) -> TypeAdapter[Any]:
     """The one pydantic reader and writer of an annotation, built once."""
     return TypeAdapter(annotation)
 

@@ -16,11 +16,9 @@ wire; this module is the queue column of its table.
 from datetime import timedelta
 from enum import StrEnum
 
-from pydantic import ConfigDict
-
 from sincpro_framework import exceptions
 from sincpro_framework.common.failures import PERMANENT
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 class Settlement(StrEnum):
@@ -39,10 +37,8 @@ SECURITY_KINDS = frozenset(
 """Kinds that are also a security event — logged as one."""
 
 
-class Verdict(DataTransferObject):
+class Verdict(ImmutableDataTransferObject):
     """How one delivery was settled, and why — what `QueueGateway.consume` answers."""
-
-    model_config = ConfigDict(frozen=True)
 
     settlement: Settlement
     kind: exceptions.FailureKind | None = None

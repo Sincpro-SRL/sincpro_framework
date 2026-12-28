@@ -28,7 +28,7 @@ from enum import StrEnum
 from typing import Annotated
 from urllib.parse import parse_qs, urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, PlainValidator
+from pydantic import BaseModel, Field, PlainSerializer, PlainValidator
 
 from sincpro_framework.remote_execution.domain import exceptions
 
@@ -276,10 +276,8 @@ Address = Annotated[HostedAt, PlainValidator(HostedAt.of), PlainSerializer(str)]
 """An address in a settings shape: written as a URL, validated when the shape is loaded."""
 
 
-class HostedContext(BaseModel):
+class HostedContext(BaseModel, frozen=True, extra="forbid"):
     """One entry of the context map: a bounded context, by its bus's name, and where it is hosted."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     context: Annotated[str, Field(min_length=1)]
     """The bus's name — the one given to `UseFramework("billing")`."""

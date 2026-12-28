@@ -30,9 +30,7 @@ import math
 from abc import ABC, abstractmethod
 from datetime import timedelta
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 NEVER = math.inf
 """The moment a value with no expiry stops being fresh."""
@@ -63,11 +61,9 @@ class Freshness(ABC):
         return None
 
 
-class TimeToLive(DataTransferObject, Freshness):
+class TimeToLive(ImmutableDataTransferObject, Freshness):
     """A fixed life from the moment a value is cached — spread, stretched stale, and recomputed
     early on demand; the four knobs are in the module header."""
-
-    model_config = ConfigDict(frozen=True)
 
     ttl: timedelta | None = None
     """The safety net — `None` caches the value until its validation says otherwise."""
@@ -114,11 +110,9 @@ class TimeToLive(DataTransferObject, Freshness):
         return now - took * self.early_expiry * math.log(max(roll, 1e-300)) >= fresh_until
 
 
-class Sliding(DataTransferObject, Freshness):
+class Sliding(ImmutableDataTransferObject, Freshness):
     """Fresh for `idle_for` after each time it is served, never past `at_most` after it was
     computed — JCache's `AccessedExpiryPolicy`."""
-
-    model_config = ConfigDict(frozen=True)
 
     idle_for: timedelta
     """How long a value is fresh after the last time it was served."""

@@ -28,7 +28,7 @@ def _default(default: Any) -> str:
     return str(getattr(default, "arg", default)) if default is not None else "none"
 
 
-def _column_difference(difference: tuple, dialect: Dialect) -> str:
+def _column_difference(difference: tuple[Any, ...], dialect: Dialect) -> str:
     """One changed property of a column that is on both sides."""
     kind, _, table, column, _, stored, declared = difference
     name = f"{table}.{column}"
@@ -49,7 +49,7 @@ def _column_difference(difference: tuple, dialect: Dialect) -> str:
     return f"the comment of {name} is {stored!r} in the store and is declared {declared!r}"
 
 
-def _table_difference(difference: tuple) -> str:
+def _table_difference(difference: tuple[Any, ...]) -> str:
     """Something a store lacks, or has in excess."""
     kind = difference[0]
     if kind == "add_table":

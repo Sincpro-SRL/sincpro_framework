@@ -168,7 +168,7 @@ def consolidated_columns(
         if dataclasses.is_dataclass(entity)
         else set()
     )
-    owners: dict[str, list[Column]] = {}
+    owners: dict[str, list[Column[Any]]] = {}
     for table in tables:
         for column in table.c:
             owners.setdefault(column.name, []).append(column)
@@ -195,7 +195,7 @@ def map_consolidated(
     entity: type,
     consolidation: Consolidated,
     properties: dict[str, Any],
-) -> Mapper:
+) -> Mapper[Any]:
     """Maps one flat class over the outer join of an entity and its extensions, and notes which
     table holds which of its fields, so a save can give a record the row it lacks.
 
@@ -361,7 +361,7 @@ def extension_options(
     return (None if shared else table), options
 
 
-def finished(mapper: Mapper, entity: type, parent: type | None) -> None:
+def finished(mapper: Mapper[Any], entity: type, parent: type | None) -> None:
     """What is left to say once the mapper exists: a core that stores the type writes it on
     insert, and an extension reads the discriminator of its root.
 

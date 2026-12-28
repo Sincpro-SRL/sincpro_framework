@@ -30,7 +30,7 @@ from enum import StrEnum
 from itertools import batched, chain
 from typing import Any, ClassVar
 
-from pydantic import ConfigDict, Field
+from pydantic import Field
 
 from sincpro_framework.common.failures.problem import FieldError, pointer
 from sincpro_framework.common.ids import new_entity_id
@@ -155,11 +155,11 @@ class ImportOptions(DryRunnable):
     """How many records are read, resolved and saved at a time."""
 
 
-class Import[T, R: ResponseImport](ImportOptions):
+class Import[T, R: ResponseImport](
+    ImportOptions, ser_json_bytes="base64", val_json_bytes="base64"
+):
     """The records of one entity, from a file the command carries — on the bus: a console, a
     demo loader, a test. A `bytes` field travels on no JSON wire; `ImportUpload` does."""
-
-    model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
 
     content: bytes
     """The file."""

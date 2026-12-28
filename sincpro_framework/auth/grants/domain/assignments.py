@@ -8,15 +8,11 @@ the store that holds them — only what was assigned; the closure is the catalog
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
-class Assignment(DataTransferObject):
+class Assignment(ImmutableDataTransferObject):
     """A role given to a subject in a tenant — until `valid_until`, when it is temporary."""
-
-    model_config = ConfigDict(frozen=True)
 
     subject: str
     tenant: str | None = None
@@ -28,11 +24,9 @@ class Assignment(DataTransferObject):
         return self.valid_until is None or now < self.valid_until
 
 
-class SubjectGrants(DataTransferObject):
+class SubjectGrants(ImmutableDataTransferObject):
     """What a subject holds in a tenant, as a store records it: the roles assigned, and what the
     tenant is entitled to — `None` when the store records no entitlements."""
-
-    model_config = ConfigDict(frozen=True)
 
     roles: frozenset[str] = frozenset()
     entitlements: frozenset[str] | None = None

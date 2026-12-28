@@ -222,7 +222,7 @@ def _cell(field: FieldMeta, kind: Any, value: Any) -> Any:
     return value
 
 
-def record_batch(records: EntityCollection | list[Any], schema: Any, meta: Meta) -> Any:
+def record_batch(records: EntityCollection[Any] | list[Any], schema: Any, meta: Meta) -> Any:
     """One page of records as one Arrow record batch of `schema`."""
     pyarrow = _pyarrow()
     fields = meta.fields
@@ -239,7 +239,7 @@ def record_batch(records: EntityCollection | list[Any], schema: Any, meta: Meta)
     )
 
 
-def _following(asked: Criteria, page: EntityCollection) -> Criteria | None:
+def _following(asked: Criteria, page: EntityCollection[Any]) -> Criteria | None:
     """The criteria of the page after `page`: from its cursor; under an offset, past the rows it
     brought when it came full; none when it was the last."""
     if page.cursor is not None:
@@ -255,7 +255,7 @@ def _following(asked: Criteria, page: EntityCollection) -> Criteria | None:
 
 def pages(
     repository: Any, target: type, criteria: Criteria | None = None, batch: int = EXPORT_BATCH
-) -> Iterator[EntityCollection]:
+) -> Iterator[EntityCollection[Any]]:
     """Every page of what `criteria` matches, `batch` records each, uncounted — a count per
     page is a query nobody reads here —, from where the criteria stands (its cursor, its offset),
     following the cursor or moving the offset."""
@@ -272,7 +272,7 @@ def pages(
         asked = _following(asked, page)
 
 
-def _described(page: EntityCollection, target: type) -> Meta:
+def _described(page: EntityCollection[Any], target: type) -> Meta:
     if page.meta is not None:
         return page.meta
     from sincpro_framework.ddd.metamodel import description_of
@@ -556,7 +556,7 @@ ENVELOPE = b"sincpro"
 
 def _page_walk(
     repository: Any, target: type, criteria: Criteria, batch: int
-) -> Iterator[EntityCollection]:
+) -> Iterator[EntityCollection[Any]]:
     """The pages of one asked page of `criteria.limit` records, `batch` at a time — the last
     one cut to what is left —, so a page of two million is never held at once. The last page
     read carries the cursor the asked page answers."""

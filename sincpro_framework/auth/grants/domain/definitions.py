@@ -18,10 +18,8 @@ name. A role the code declares is never redefined here: it changes in code.
 
 from typing import Any
 
-from pydantic import ConfigDict
-
 from sincpro_framework.auth.administration.domain.versioned_store import VersionedStore
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 TENANT_SEPARATOR = "@"
 """What separates a tenant role's own key from its tenant: `cash.desk@bo`."""
@@ -33,10 +31,8 @@ def catalog_key(key: str, tenant: str | None) -> str:
     return key if tenant is None else f"{key}{TENANT_SEPARATOR}{tenant}"
 
 
-class RoleDefinition(DataTransferObject):
+class RoleDefinition(ImmutableDataTransferObject):
     """A role as data: the catalog keys of what it implies, the key of its privilege."""
-
-    model_config = ConfigDict(frozen=True)
 
     key: str
     """Its own name — never with `@`: a tenant's role is named apart by its `catalog_key`."""
@@ -86,10 +82,8 @@ class RoleDefinition(DataTransferObject):
         }
 
 
-class DefinedRoles(DataTransferObject):
+class DefinedRoles(ImmutableDataTransferObject):
     """The roles defined for one scope, the keys it retired, and the version written under."""
-
-    model_config = ConfigDict(frozen=True)
 
     version: int = 0
     roles: tuple[RoleDefinition, ...] = ()

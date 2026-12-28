@@ -104,7 +104,7 @@ class TypedJson[T](TypeDecorator[T]):
         return self
 
 
-class JsonText(TypeDecorator):
+class JsonText(TypeDecorator[Any]):
     """A list or dict in Python, a JSON string in the column.
 
     write  ['age', 'sex']  →  '["age", "sex"]'
@@ -123,7 +123,7 @@ class JsonText(TypeDecorator):
         return None if value is None else json.loads(value)
 
 
-class TranslatedText(TypeDecorator):
+class TranslatedText(TypeDecorator[Any]):
     """A text in several languages — a `MultiLanguage`, or any mapping by language with a
     `default` — as a JSON object in the column, read back as a `MultiLanguage`.
 

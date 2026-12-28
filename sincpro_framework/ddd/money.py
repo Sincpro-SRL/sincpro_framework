@@ -26,12 +26,12 @@ from datetime import date
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal, localcontext
 from typing import Any, ClassVar, Self
 
-from pydantic import BaseModel, ConfigDict, field_serializer, field_validator
+from pydantic import BaseModel, field_serializer, field_validator
 from pydantic_core import core_schema
 
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.iso_4217 import ISO_4217
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 PRECISION = Context(prec=60)
 """The digits an amount keeps through its arithmetic — past any crypto's or bank's."""
@@ -139,15 +139,13 @@ def currency_of(value: Any, currencies: Mapping[str, Currency]) -> Currency:
     raise ValueError(f"a currency is a Currency or its code, not {value!r}")
 
 
-class ExchangeRate(DataTransferObject):
+class ExchangeRate(ImmutableDataTransferObject):
     """What one `base` is worth in `quote`, on a date, by a source — stored beside what it
     converted, so a conversion is never computed again with another day's rate.
 
         ExchangeRate("USD", "BOB", "6.96", on=date(2026, 10, 27), source="BCB")
         rate.inverse()   ->  BOB in USD, by the same rate
     """
-
-    model_config = ConfigDict(frozen=True)
 
     base: Currency
     quote: Currency
@@ -196,11 +194,9 @@ class ExchangeRate(DataTransferObject):
             return type(self)(self.quote, self.base, 1 / self.rate, self.on, self.source)
 
 
-class Money(DataTransferObject):
+class Money(ImmutableDataTransferObject):
     """An amount in its currency. See the module for what it does; its JSON is
     `{"amount": "10.50", "currency": "BOB"}`, the amount a string."""
-
-    model_config = ConfigDict(frozen=True)
 
     amount: Decimal
     """Exact — every digit kept until it is rounded on purpose."""

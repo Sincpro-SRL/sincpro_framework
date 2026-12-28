@@ -21,9 +21,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from enum import StrEnum
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 class RecordState(StrEnum):
@@ -33,10 +31,8 @@ class RecordState(StrEnum):
     COMPLETED = "completed"
 
 
-class IdempotencyRecord(DataTransferObject):
+class IdempotencyRecord(ImmutableDataTransferObject):
     """What one idempotency key holds: its state, who claimed it, and the answer once done."""
-
-    model_config = ConfigDict(frozen=True)
 
     state: RecordState
     fingerprint: str

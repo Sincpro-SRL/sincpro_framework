@@ -19,9 +19,7 @@ from collections.abc import Iterable
 from enum import StrEnum
 from urllib.parse import urlsplit
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
 class GrantType(StrEnum):
@@ -66,10 +64,8 @@ def is_registrable_redirect_uri(uri: str) -> bool:
     return "." in parts.scheme
 
 
-class OAuthClient(DataTransferObject):
+class OAuthClient(ImmutableDataTransferObject):
     """A client of the authorization server, as it was registered."""
-
-    model_config = ConfigDict(frozen=True)
 
     client_id: str
     redirect_uris: tuple[str, ...]

@@ -66,7 +66,7 @@ RECORDED = "_recorded_events"
 
 
 @lru_cache(maxsize=None)
-def json_serializer(cls: type) -> TypeAdapter:
+def json_serializer(cls: type) -> TypeAdapter[Any]:
     """The pydantic `TypeAdapter` of a dataclass, built once per class — building one is the
     expensive part of dumping or reading an entity or an event as JSON."""
     return TypeAdapter(cls)

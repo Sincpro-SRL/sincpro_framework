@@ -1,6 +1,7 @@
 """The slot an extensible entity reserves for light fields, and the fields read out of it."""
 
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import JSON, Column, Table
 from sqlalchemy.dialects.postgresql import JSONB
@@ -16,7 +17,7 @@ class SlotType(StrEnum):
     BOOLEAN = "boolean"
 
 
-def properties_column() -> Column:
+def properties_column() -> Column[Any]:
     """The column an extensible entity reserves from its first release.
 
         out     properties JSON NULL        JSONB on PostgreSQL
@@ -30,7 +31,9 @@ def properties_column() -> Column:
     return Column("properties", JSON().with_variant(JSONB(), "postgresql"))
 
 
-def slot_field(table: Table, key: str, as_type: SlotType = SlotType.TEXT) -> ColumnProperty:
+def slot_field(
+    table: Table, key: str, as_type: SlotType = SlotType.TEXT
+) -> ColumnProperty[Any]:
     """A key of the slot, mapped as a field of the entity.
 
         map_aggregates(registry, {Invoice: invoice_t},

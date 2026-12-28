@@ -42,13 +42,13 @@ def _noted(session: Session, _context: Any) -> None:
     left alone is noted too — nothing expired on it, so the commit reads nothing for it. Noted
     weakly: a record nobody holds any more is nobody's to read, and a long unit of work (an
     import of 100k rows) holds only the records still in play."""
-    written: WeakSet[InstanceState] = session.info.setdefault(WRITTEN, WeakSet())
+    written: WeakSet[InstanceState[Any]] = session.info.setdefault(WRITTEN, WeakSet())
     written.update(attributes.instance_state(one) for one in (*session.new, *session.dirty))
 
 
 def _expired_by_mapper(
     session: Session,
-) -> dict[Mapper, tuple[set[str], list[tuple[Any, ...]]]]:
+) -> dict[Mapper[Any], tuple[set[str], list[tuple[Any, ...]]]]:
     """The noted records still held by `session` with a column left to read: per mapper, the
     columns expired on any of them and the primary key of each.
 
@@ -56,7 +56,7 @@ def _expired_by_mapper(
 
     A record deleted, detached or collected since its flush is skipped: nobody reads it here.
     """
-    found: dict[Mapper, tuple[set[str], list[tuple[Any, ...]]]] = {}
+    found: dict[Mapper[Any], tuple[set[str], list[tuple[Any, ...]]]] = {}
     for state in session.info.pop(WRITTEN, ()):
         identity = state.identity
         if (
@@ -74,7 +74,10 @@ def _expired_by_mapper(
 
 
 def _read_again(
-    session: Session, mapper: Mapper, expired: set[str], identities: list[tuple[Any, ...]]
+    session: Session,
+    mapper: Mapper[Any],
+    expired: set[str],
+    identities: list[tuple[Any, ...]],
 ) -> None:
     """The `expired` columns of the records of `mapper` named by `identities`, read by primary
     key into the records the session holds.
@@ -115,7 +118,7 @@ def _read_before_commit(session: Session) -> None:
         _read_again(session, mapper, *found[mapper])
 
 
-def read_before_commit(sessions: sessionmaker) -> None:
+def read_before_commit(sessions: sessionmaker[Session]) -> None:
     """Every session of `sessions` reads, before it commits, what its flushes left expired.
 
         open_session = sessionmaker(bind=engine)

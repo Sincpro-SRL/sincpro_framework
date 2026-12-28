@@ -45,7 +45,7 @@ class Interceptor(ContextConsumer):
     def __init__(self) -> None:
         """No bus bound yet: the bus binds it, and sets its dependencies, when it is built."""
         self._context_binder = None
-        self._context_fallback: dict = {}
+        self._context_fallback: dict[str, Any] = {}
 
     @abstractmethod
     def intercept(self, dto: Any, call_next: CallNext[Any]) -> Any:

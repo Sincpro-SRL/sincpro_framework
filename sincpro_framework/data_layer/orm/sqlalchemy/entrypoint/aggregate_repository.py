@@ -202,7 +202,7 @@ class DatabaseAggregateRepository[T](AggregateRepository[T]):
         return self.repository.remove_all(self.aggregate, criteria)
 
     # --- the door underneath ----------------------------------------------------------------
-    def statement(self, criteria: Criteria | None = None) -> Select:
+    def statement(self, criteria: Criteria | None = None) -> Select[Any]:
         """This criteria as an ordinary `Select` over the aggregate's table, to take further."""
         return self.repository.statement(self.aggregate, criteria or Criteria())
 
@@ -213,7 +213,9 @@ class DatabaseAggregateRepository[T](AggregateRepository[T]):
         subquery — with the criteria applied over it. `Repository.search_sql`."""
         return self.repository.search_sql(self.aggregate, statement, criteria)
 
-    def run(self, statement: Select, criteria: Criteria | None = None) -> EntityCollection[T]:
+    def run(
+        self, statement: Select[Any], criteria: Criteria | None = None
+    ) -> EntityCollection[T]:
         """A statement built from `statement()`, executed and wrapped in the usual envelope."""
         return self.repository.run(self.aggregate, statement, criteria or Criteria())
 

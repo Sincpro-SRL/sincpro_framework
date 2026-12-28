@@ -87,7 +87,7 @@ class FeatureBus(Bus):
         self.feature_registry: Dict[type, Feature] = dict()
         self.interceptors: Dict[type, tuple[InterceptorCall, ...]] = dict()
         self.replacements: Dict[type, tuple[str, ...]] = dict()
-        self.handle_error: Optional[Callable] = None
+        self.handle_error: Optional[Callable[..., Any]] = None
         self.logger: Logger = logger_bus or logger  # type: ignore[assignment]
         self.observability = observability or Observability()
         self.incomes = (
@@ -243,7 +243,7 @@ class ApplicationServiceBus(Bus):
         self.app_service_registry: Dict[type, ApplicationService] = dict()
         self.interceptors: Dict[type, tuple[InterceptorCall, ...]] = dict()
         self.replacements: Dict[type, tuple[str, ...]] = dict()
-        self.handle_error: Optional[Callable] = None
+        self.handle_error: Optional[Callable[..., Any]] = None
         self.logger = logger_bus or logger
         self.observability = observability or Observability()
         self.incomes = (
@@ -396,7 +396,7 @@ class FrameworkBus(Bus):
         """
         self.feature_bus = feature_bus
         self.app_service_bus = app_service_bus
-        self.handle_error: Optional[Callable] = None
+        self.handle_error: Optional[Callable[..., Any]] = None
         self.logger = logger_bus or logger
         self.observability = observability or Observability()
         self.outcomes = outcomes if outcomes is not None else feature_bus.outcomes

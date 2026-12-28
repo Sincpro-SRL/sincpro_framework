@@ -6,6 +6,8 @@ client, like one the server never issued, is left alone and answered the same â€
 which tokens exist. Served only when the `TokenIssuer` has revocations to write.
 """
 
+from typing import Any
+
 from sincpro_framework.auth.server.domain.authorization_server.endpoints import (
     AuthorizationServerEndpoint,
 )
@@ -28,7 +30,7 @@ class TokenRevocation(AuthorizationServerCore):
             served.add(AuthorizationServerEndpoint.REVOCATION)
         return served
 
-    def capabilities(self) -> dict:
+    def capabilities(self) -> dict[str, Any]:
         capabilities = super().capabilities()
         if self.token_issuer.revocations is not None:
             capabilities["revocation_endpoint_auth_methods_supported"] = capabilities[

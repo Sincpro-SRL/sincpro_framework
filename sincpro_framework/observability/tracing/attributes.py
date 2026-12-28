@@ -37,13 +37,11 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 from uuid import UUID
 from weakref import WeakKeyDictionary
 
-from pydantic import ConfigDict
-
 from sincpro_framework import exceptions
 from sincpro_framework.observability import correlation
 from sincpro_framework.observability.field_paths import FieldPath
 from sincpro_framework.observability.tracing.span_execution import use_case_span
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 type SpanScalar = str | bool | int | float | Decimal | Enum | UUID | date
@@ -197,10 +195,8 @@ def span_value(value: Any) -> AttributeValue | None:
 # --- declared: on the class, read off the run's Command and Response -----------------------------
 
 
-class SpanAttribute(DataTransferObject):
+class SpanAttribute(ImmutableDataTransferObject, arbitrary_types_allowed=True):
     """One attribute a use case declared: its key, and the field it is read from."""
-
-    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     key: str
     path: FieldPath

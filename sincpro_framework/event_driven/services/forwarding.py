@@ -77,7 +77,7 @@ class Forwarding:
         self.wait = wait
         self.longest_wait = longest_wait
         self.queue: Queue | None = None
-        self._line: deque[tuple[Any, Context, Future]] = deque()
+        self._line: deque[tuple[Any, Context, Future[Any]]] = deque()
         self._arrived = threading.Condition()
         self._pause = threading.Event()
         self._thread: threading.Thread | None = None

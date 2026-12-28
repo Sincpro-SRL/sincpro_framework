@@ -26,7 +26,7 @@ from sincpro_framework.tenancy.domain.memberships import Membership, Memberships
 def _upsert(
     database: Database,
     table: Table,
-    values: dict,
+    values: dict[str, Any],
     keys: list[str],
     insert_only: tuple[str, ...] = (),
 ) -> None:

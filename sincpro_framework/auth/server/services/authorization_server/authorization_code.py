@@ -35,6 +35,7 @@ an authorization, `OAuthClient.allows_redirect_uri` to match redirects another w
 import json
 from collections.abc import Mapping
 from datetime import timedelta
+from typing import Any
 from urllib.parse import urlsplit
 
 from sincpro_framework.auth.accounts import IssuedTokens, WhenReused
@@ -368,7 +369,7 @@ class AuthorizationCodeGrant(AuthorizationServerCore):
     def served_endpoints(self) -> set[AuthorizationServerEndpoint]:
         return super().served_endpoints() | {AuthorizationServerEndpoint.AUTHORIZATION}
 
-    def capabilities(self) -> dict:
+    def capabilities(self) -> dict[str, Any]:
         return {
             **super().capabilities(),
             "response_types_supported": ["code"],

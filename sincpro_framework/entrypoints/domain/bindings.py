@@ -10,34 +10,28 @@ no Starlette, grpc or FastMCP object reaches a `services/` module through here.
 from datetime import date
 from typing import ClassVar, Literal
 
-from pydantic import ConfigDict
-
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 type HttpMethod = Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
 type RestBody = Literal["json", "merge-patch"]
 type RestConcurrency = Literal["if-match"]
 
 
-class Deprecation(DataTransferObject):
+class Deprecation(ImmutableDataTransferObject, extra="forbid"):
     """A binding on its way out: since when, when it stops being answered, and the DTO that
     replaces it. A `sunset` already past fails the build — it forces the removal."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     since: date | None = None
     sunset: date | None = None
     replacement: type | None = None
 
 
-class Binding(DataTransferObject):
+class Binding(ImmutableDataTransferObject, extra="forbid"):
     """What one use case declares for one wire. A project's own transport subclasses it with a
     `wire` of its own and records it with `declare(handler, binding)` (PRD_14 §9).
 
     Context: frozen, and a field it does not have is refused — `override(Command, stauts=201)`
     fails where it is written instead of publishing the default."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     wire: ClassVar[str]
     """The wire this binding is for — one binding per wire per class."""
