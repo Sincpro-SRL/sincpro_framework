@@ -88,7 +88,7 @@ class FeatureBus(Bus):
         self.interceptors: Dict[type, tuple[InterceptorCall, ...]] = dict()
         self.replacements: Dict[type, tuple[str, ...]] = dict()
         self.handle_error: Optional[Callable[..., Any]] = None
-        self.logger: Logger = logger_bus or logger  # type: ignore[assignment]
+        self.logger: Logger = logger_bus or logger
         self.observability = observability or Observability()
         self.incomes = (
             incomes if incomes is not None else Incomes(self.observability.bus_name)

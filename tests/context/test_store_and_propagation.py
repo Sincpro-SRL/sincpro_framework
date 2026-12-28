@@ -51,17 +51,6 @@ class CommandWork(DataTransferObject):
     pass
 
 
-def _bus(name: str, seen: list[Context]) -> UseFramework:
-    bus = UseFramework(name, log_after_execution=False)
-
-    @bus.feature(CommandWork)
-    class Work(Feature):
-        def execute(self, dto: CommandWork) -> None:
-            seen.append(use_context())
-
-    return bus
-
-
 @pytest.fixture(params=["memory", "key_value"])
 def store(request) -> ContextStore:
     return (

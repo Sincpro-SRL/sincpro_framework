@@ -23,7 +23,8 @@ from time import perf_counter
 from typing import Any
 
 from sincpro_log.logger import LoggerProxy, create_logger
-from sqlalchemy import Engine, event
+from sqlalchemy import Connection, Engine, event
+from sqlalchemy.engine import ExceptionContext
 
 from sincpro_framework.observability.api import process
 
@@ -114,7 +115,14 @@ def observe(engine: Engine, database: str, logger: LoggerProxy | None = None) ->
     tracer = process.tracer("sincpro.orm") if process.status.active else None
 
     @event.listens_for(engine, "before_cursor_execute")
-    def _opened(connection, cursor, statement, parameters, context, executemany) -> None:
+    def _opened(
+        connection: Connection,
+        cursor: Any,
+        statement: str,
+        parameters: Any,
+        context: Any,
+        executemany: bool,
+    ) -> None:
         """Before a statement: its start noted, and — when tracing is on — its span opened,
         named `<operation> <table>` (`SELECT dataset`), never after the statement text."""
         connection.info.setdefault(STARTED_AT, []).append(perf_counter())
@@ -135,7 +143,14 @@ def observe(engine: Engine, database: str, logger: LoggerProxy | None = None) ->
         connection.info.setdefault(OPEN_SPANS, []).append(span)
 
     @event.listens_for(engine, "after_cursor_execute")
-    def _closed(connection, cursor, statement, parameters, context, executemany) -> None:
+    def _closed(
+        connection: Connection,
+        cursor: Any,
+        statement: str,
+        parameters: Any,
+        context: Any,
+        executemany: bool,
+    ) -> None:
         """After a statement: one DEBUG line with its duration and row count, its span
         closed."""
         log.debug(
@@ -149,9 +164,11 @@ def observe(engine: Engine, database: str, logger: LoggerProxy | None = None) ->
         _close_span(connection)
 
     @event.listens_for(engine, "handle_error")
-    def _failed(context) -> None:
+    def _failed(context: ExceptionContext) -> None:
         """Context: `after_cursor_execute` never runs for a statement that raised, so this is
-        the only place a failing statement is logged and its span closed."""
+        the only place a failing statement is logged and its span closed. A process told to stop
+        in the middle of one (`KeyboardInterrupt`) is not a failure of the database: nothing is
+        reported."""
         error = context.original_exception
         log.error(
             "sql failed",
@@ -160,4 +177,5 @@ def observe(engine: Engine, database: str, logger: LoggerProxy | None = None) ->
             error=type(error).__name__,
         )
         _close_span(context.connection, error)
-        process.record_error(error, layer="database")
+        if isinstance(error, Exception):
+            process.record_error(error, layer="database")

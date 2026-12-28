@@ -171,7 +171,8 @@ class SincproConfig(BaseModel, arbitrary_types_allowed=True, use_enum_values=Tru
         )
 
     @model_validator(mode="before")
-    def resolve_env_variables(cls, values, info: ValidationInfo):
+    @classmethod
+    def resolve_env_variables(cls, values: Any, info: ValidationInfo) -> Any:
         """Read every value written as a sentinel: `$ENV:NAME` from the environment, any other
         (`$SSM:/path`) from the source the build was handed under that name. A value the source
         does not hold, or the field cannot accept, falls back to the default with a log line.

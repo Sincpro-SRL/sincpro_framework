@@ -12,7 +12,7 @@ from sincpro_framework.exceptions import (
 )
 
 if TYPE_CHECKING:
-    import httpx  # pyright: ignore[reportMissingImports]
+    import httpx
 
 
 class HttpStatusError(ExternalServiceError):

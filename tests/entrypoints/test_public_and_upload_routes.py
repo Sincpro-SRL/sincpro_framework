@@ -218,7 +218,7 @@ def test_the_store_is_read_on_a_worker_thread_never_on_the_event_loop():
     on_the_loop: list[bool] = []
 
     class Watched(InMemoryObjectStore):
-        def stream(self, key, **options):  # type: ignore[no-untyped-def]
+        def stream(self, key, **options):
             try:
                 asyncio.get_running_loop()
                 on_the_loop.append(True)

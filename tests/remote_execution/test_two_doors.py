@@ -47,7 +47,7 @@ def _code_of(address: str, method: str, streaming: bool = False) -> grpc.StatusC
             else:
                 channel.unary_unary(method)(b"", timeout=5)
         except grpc.RpcError as error:
-            return error.code()  # type: ignore[attr-defined]
+            return error.code()
     return grpc.StatusCode.OK
 
 

@@ -92,7 +92,8 @@ def _walk(expression, record) -> bool:
                 _walk(expression.selection, one)
                 for one in getattr(record, expression.through)
             )
-    raise AssertionError(f"not a filter: {expression!r}")
+        case _:
+            raise AssertionError(f"not a filter: {expression!r}")
 
 
 def test_a_program_answers_every_record_as_walking_the_tree_does():

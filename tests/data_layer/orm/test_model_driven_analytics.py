@@ -186,7 +186,7 @@ def test_a_field_says_what_it_can_be_grouped_and_folded_by():
 def test_a_computed_field_is_not_an_argument_of_the_constructor():
     assert SqlOnly(total=2).doubled == 0  # not read from a store: the default it declared
     with pytest.raises(TypeError):
-        Bill(balance=Decimal("1"))  # type: ignore[call-arg]
+        Bill(balance=Decimal("1"))
 
 
 # ── a computed field, in memory and in SQL ────────────────────────────────────

@@ -154,9 +154,7 @@ class TestThreadContext:
         framework.build_root_bus()
 
         with framework.context({"TOKEN": "xyz789", "SIAT_ENV": 1}):
-            response = cast(
-                FanOutResponseDTO, framework(FanOutDTO(workers=5), FanOutResponseDTO)
-            )
+            response = framework(FanOutDTO(workers=5), FanOutResponseDTO)
             assert len(response.results) == 5
             for context_data in response.results:
                 assert context_data == {"TOKEN": "xyz789", "SIAT_ENV": 1}
@@ -180,9 +178,7 @@ class TestThreadContext:
         framework.build_root_bus()
 
         with framework.context({"TOKEN": "xyz789"}):
-            response = cast(
-                FanOutResponseDTO, framework(FanOutDTO(workers=5), FanOutResponseDTO)
-            )
+            response = framework(FanOutDTO(workers=5), FanOutResponseDTO)
             assert all(context_data == {} for context_data in response.results)
 
     def test_thread_context_snapshot_is_independent_per_capture(self):

@@ -121,7 +121,9 @@ def token_verifier(
     except ImportError as error:
         raise ImportError(exceptions.FASTMCP_MISSING) from error
 
-    class AccessControlTokenVerifier(TokenVerifier):
+    class AccessControlTokenVerifier(
+        TokenVerifier  # pyright: ignore[reportUntypedBaseClass]
+    ):
         """FastMCP's bearer check, answered by the bus's `AccessControl` providers."""
 
         async def verify_token(self, token: str) -> Any:

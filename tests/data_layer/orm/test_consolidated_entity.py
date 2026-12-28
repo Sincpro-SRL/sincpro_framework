@@ -146,7 +146,7 @@ def test_the_consolidated_record_is_filtered_by_a_field_of_any_of_them(engine_ur
 
 
 def test_two_extensions_that_name_a_field_alike_are_refused_naming_both(engine_url):
-    reg, md, (Move, MoveDelivery, MoveFiscal, _) = world(
+    reg, _, (Move, MoveDelivery, MoveFiscal, _) = world(
         engine_url, fiscal_columns=(Column("route", Text),)
     )
 

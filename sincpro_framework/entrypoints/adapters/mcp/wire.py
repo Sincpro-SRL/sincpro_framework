@@ -89,7 +89,9 @@ def catalog_hints(operation: PackedFeatureOrAppService) -> dict[str, Any]:
         else {name: getattr(declared, name) for name in declared.model_fields_set}
     )
     fields.pop("name", None)
-    binding = McpBinding(**{"read_only": reads, "destructive": not reads, **fields})
+    binding = McpBinding.model_validate(
+        {"read_only": reads, "destructive": not reads} | fields
+    )
     return hints_of(binding, Idempotency.declared_by(handler))
 
 

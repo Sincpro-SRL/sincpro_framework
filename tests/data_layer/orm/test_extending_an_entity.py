@@ -80,7 +80,7 @@ def core(md: MetaData, version: int = 1) -> tuple[type, Any]:
     elif version == 2:
 
         @dataclass
-        class Invoice(Entity):  # type: ignore[no-redef]  # pyright: ignore[reportRedeclaration]
+        class Invoice(Entity):  # pyright: ignore[reportRedeclaration]
             number: str = ""
             total: Decimal = Decimal("0")
             currency: str = "BOB"
@@ -93,7 +93,7 @@ def core(md: MetaData, version: int = 1) -> tuple[type, Any]:
     else:
 
         @dataclass
-        class Invoice(Entity):  # type: ignore[no-redef]  # pyright: ignore[reportRedeclaration]
+        class Invoice(Entity):  # pyright: ignore[reportRedeclaration]
             number: str = ""
             amount: Decimal = Decimal("0")
 
@@ -260,7 +260,7 @@ def test_an_extension_adds_a_table_and_the_core_class_resolves_it(make):
 
     page = world.store.search(world.invoice, Criteria(specification=ASKING))
 
-    assert [one.fiscal.cufd for one in page] == ["CUFD-A"]  # type: ignore[attr-defined]
+    assert [one.fiscal.cufd for one in page] == ["CUFD-A"]
 
 
 def test_the_extension_is_part_of_the_definition_the_client_reads(make):
@@ -284,7 +284,7 @@ def test_a_page_of_invoices_reads_its_extension_in_one_more_statement(make):
 
     seen = statements(
         world.database,
-        lambda: list(world.store.search(world.invoice, Criteria(specification=ASKING))),  # type: ignore[union-attr]
+        lambda: list(world.store.search(world.invoice, Criteria(specification=ASKING))),
     )
 
     assert (
@@ -304,7 +304,7 @@ def test_two_extensions_of_one_entity_do_not_collide(make):
     asked = Specification({"fiscal": Criteria(), "delivery_note": Criteria()})
     [read] = list(world.store.search(world.invoice, Criteria(specification=asked)))
 
-    assert (read.fiscal.cufd, read.delivery_note.route) == ("C1", "R7")  # type: ignore[attr-defined]
+    assert (read.fiscal.cufd, read.delivery_note.route) == ("C1", "R7")
 
 
 def test_a_field_read_out_of_the_json_slot_is_filtered_and_grouped_like_a_column(make):
@@ -366,7 +366,7 @@ def test_a_minor_release_that_adds_a_field_leaves_the_extension_untouched(make):
 
     [read] = list(new.store.search(new.invoice, Criteria(specification=ASKING)))
 
-    assert read.number == "F-1" and read.fiscal.cufd == "CUFD-A"  # type: ignore[attr-defined]
+    assert read.number == "F-1" and read.fiscal.cufd == "CUFD-A"
     assert "currency" in ModelIntrospection.describe(new.invoice).fields
 
 
@@ -379,7 +379,7 @@ def test_a_major_release_that_renames_a_field_does_not_reach_a_table_that_names_
 
     [read] = list(new.store.search(new.invoice, Criteria(specification=ASKING)))
 
-    assert read.amount == Decimal("100") and read.fiscal.cufd == "CUFD-A"  # type: ignore[attr-defined]
+    assert read.amount == Decimal("100") and read.fiscal.cufd == "CUFD-A"
 
 
 def test_an_extension_is_uninstalled_by_dropping_its_table_and_the_core_does_not_notice(make):
@@ -392,7 +392,7 @@ def test_an_extension_is_uninstalled_by_dropping_its_table_and_the_core_does_not
     bare = make(1, False)
     bare.url, bare.database = world.url, world.database
     map_aggregates(bare.reg, {bare.invoice: bare.invoice_t})
-    bare.store = Repository(bare.database)  # type: ignore[arg-type]
+    bare.store = Repository(bare.database)
     [read] = list(bare.store.search(bare.invoice, Criteria()))
 
     assert read.number == "F-1"
@@ -439,7 +439,7 @@ def distribution_world() -> tuple[Any, Any, list[Criteria], Any]:
         pass
 
     class ResponseSearchDeliveries(ResponsePaginatedQuery):
-        deliveries: list[Delivery]  # type: ignore[valid-type]
+        deliveries: list[Delivery]
 
     bus = UseFramework("distribution", log_after_execution=False)
     bus.add_dependency("repository", repository)
@@ -485,7 +485,7 @@ def test_data_that_lives_in_another_context_is_resolved_by_its_bus_one_call_per_
         world.invoice,
         Criteria(specification=Specification({"number": Criteria(), "delivery": Criteria()})),
     )
-    routes = sorted({one.delivery.route for one in page})  # type: ignore[attr-defined]
+    routes = sorted({one.delivery.route for one in page})
 
     assert routes == ["R0", "R1", "R2"]
     assert len(calls) == 1  # thirty invoices, one question to the other context
@@ -495,7 +495,7 @@ def test_data_that_lives_in_another_context_is_resolved_by_its_bus_one_call_per_
 def test_invoices_are_filtered_by_a_field_the_other_context_owns_by_asking_it_for_the_ids(
     make,
 ):
-    Delivery, bus, calls, (distribution, _) = distribution_world()
+    Delivery, _, _, (distribution, _) = distribution_world()
     world = make().open()
     assert world.store is not None
     with world.store.context() as unit:
@@ -549,7 +549,7 @@ def test_the_module_the_specification_shows_runs_exactly_as_it_is_written(make):
         )
     )
 
-    assert read.fiscal.cufd == "CUFD-DOC"  # type: ignore[attr-defined]
+    assert read.fiscal.cufd == "CUFD-DOC"
 
 
 # ── using the entity's attributes from the extension ──────────────────────────
@@ -579,7 +579,7 @@ def test_an_extension_reaches_every_attribute_of_the_entity_through_a_back_refer
     asked = Criteria(specification=Specification({"cufd": Criteria(), "invoice": Criteria()}))
     [read] = list(world.store.search(world.fiscal, asked))
 
-    assert (read.cufd, read.invoice.number, read.invoice.total) == (  # type: ignore[attr-defined]
+    assert (read.cufd, read.invoice.number, read.invoice.total) == (
         "C1",
         "F-1",
         Decimal("300"),
@@ -627,7 +627,7 @@ def subclass_world(engine_url: str):
 def test_an_extension_declared_as_a_subclass_has_every_attribute_of_the_entity_flat(
     engine_url,
 ):
-    AccountMove, DeliveryMove, _, _, store = subclass_world(engine_url)
+    _, DeliveryMove, _, _, store = subclass_world(engine_url)
     move = DeliveryMove(number="F-2", total=Decimal("200"), route="R7")
     store.save(move)
 
@@ -658,7 +658,7 @@ def test_a_record_the_core_created_becomes_the_extended_kind_once_its_row_exists
 
 
 def test_two_subclass_extensions_of_one_entity_are_two_kinds_and_never_one_object(engine_url):
-    AccountMove, DeliveryMove, FiscalMove, database, store = subclass_world(engine_url)
+    _, DeliveryMove, FiscalMove, database, store = subclass_world(engine_url)
     move = DeliveryMove(number="F-1", total=Decimal("1"), route="R1")
     store.save(move)
     with database.engine.begin() as connection:

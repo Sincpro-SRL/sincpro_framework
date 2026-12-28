@@ -460,7 +460,7 @@ def discover_method_object() -> dict[str, Any]:
     }
 
 
-CONTEXT_EXTENSION = {
+CONTEXT_EXTENSION: dict[str, Any] = {
     "description": "Not part of JSON-RPC 2.0 — a framework extension. A request object may "
     "carry a `context` member beside `params`; its keys are opened as the use case's "
     "`self.context` (`trace_id`, `span_id` and `carrier` as its trace). The client writes it: "

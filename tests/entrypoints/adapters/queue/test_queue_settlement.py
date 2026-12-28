@@ -81,7 +81,7 @@ class Delivery:
         settled = self.settled
 
         class Spy(BaseMiddleware):
-            async def consume_scope(self, call_next, msg):  # type: ignore[no-untyped-def]
+            async def consume_scope(self, call_next, msg):
                 try:
                     return await call_next(msg)
                 finally:
@@ -754,11 +754,11 @@ class _Message:
 def test_a_copy_that_cannot_be_published_leaves_the_message_to_the_broker(amount):
     """A dead letter or a counted retry is a copy then an ack: when the copy fails, the
     delivery is nacked — acking it would lose the message."""
-    gateway = QueueGateway(_Unreachable(), [billing_bus([])])  # type: ignore[arg-type]
+    gateway = QueueGateway(_Unreachable(), [billing_bus([])])
     body, _, headers = issue(amount)
     message = _Message(body, headers)
 
-    asyncio.run(gateway.consume(message, as_=CommandIssueInvoice))  # type: ignore[arg-type]
+    asyncio.run(gateway.consume(message, as_=CommandIssueInvoice))
 
     assert message.settled == ["nack"]
 
@@ -795,11 +795,11 @@ def throttled_bus() -> UseFramework:
 def retried(options: QueueOptions) -> tuple[float, _Message, _Recording]:
     """A delivery the bus refuses with `Throttled`, consumed once over a broker that copies."""
     broker = _Recording()
-    gateway = QueueGateway(broker, [throttled_bus()], options=options)  # type: ignore[arg-type]
+    gateway = QueueGateway(broker, [throttled_bus()], options=options)
     body, _, headers = issue(5)
     message = _Message(body, headers)
     started = time.monotonic()
-    asyncio.run(gateway.consume(message, as_=CommandIssueInvoice))  # type: ignore[arg-type]
+    asyncio.run(gateway.consume(message, as_=CommandIssueInvoice))
     return started, message, broker
 
 
@@ -824,7 +824,7 @@ def test_a_consumer_asked_to_wait_waits_what_the_failure_declared_first():
 def test_a_retry_never_waits_longer_than_its_bound(monkeypatch):
     monkeypatch.setattr(Throttled, "retry_after", timedelta(seconds=5))
 
-    started, message, broker = retried(
+    started, _, broker = retried(
         QueueOptions(consumer_waits=True, max_retry_wait=timedelta(milliseconds=50))
     )
 
@@ -839,13 +839,13 @@ class _Held(_Message):
         super().__init__(body, headers)
         self.delay: float | None = None
 
-    async def nack(self, delay: float | None = None) -> None:  # type: ignore[override]
+    async def nack(self, delay: float | None = None) -> None:
         self.delay = delay
         self.settled.append("nack")
 
 
 def test_a_broker_that_holds_a_retry_is_handed_the_wait_and_the_consumer_goes_on():
-    wire = QueueWire(_Recording(), QueueOptions(retry_jitter=False))  # type: ignore[arg-type]
+    wire = QueueWire(_Recording(), QueueOptions(retry_jitter=False))
     wire.flavour = FLAVOURS["nats"]
     wire.retry_by = RetryBy.NACK
     body, _, headers = issue(5)
@@ -855,7 +855,7 @@ def test_a_broker_that_holds_a_retry_is_handed_the_wait_and_the_consumer_goes_on
     )
 
     started = time.monotonic()
-    asyncio.run(wire._settle(message, verdict, ISSUE_CHANNEL, Envelope.of(headers)))  # type: ignore[arg-type]
+    asyncio.run(wire._settle(message, verdict, ISSUE_CHANNEL, Envelope.of(headers)))
 
     assert time.monotonic() - started < 2.5  # not the wait it hands over
     assert (message.settled, message.delay) == (["nack"], 5.0)  # 3s declared, 2s its own

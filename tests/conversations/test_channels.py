@@ -35,9 +35,9 @@ from tests.conversations.shop import (
     QueryOrderTimeline,
     ShopMessage,
     ShopMessageEvent,
-    _call,
-    _delivered,
     a_shop,
+    call_as,
+    delivered,
 )
 
 WEBHOOK = {"user_id": "whatsapp-webhook"}
@@ -67,7 +67,7 @@ def _bridge(repository: Any, whatsapp: WhatsApp) -> UseFramework:
     bus = a_shop(repository)
     for handler in bus.feature_handlers().values():
         if handler.__name__ == "ShopNotifications":
-            handler.channels_for = lambda self, subscription, event: (  # type: ignore[method-assign]
+            handler.channels_for = lambda self, subscription, event: (
                 [(whatsapp, "+59170000007")]
                 if subscription.subscriber.startswith("contact:")
                 else []
@@ -96,8 +96,8 @@ def test_a_whatsapp_conversation_goes_out_comes_back_once_and_its_receipts_move_
         )
     )
 
-    _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="Tu pedido salió hoy"))
-    _delivered(bus, repository)
+    call_as(bus, STAFF, CommandPostOrderMessage(id=order.id, body="Tu pedido salió hoy"))
+    delivered(bus, repository)
     assert [(one.address, one.body) for one in whatsapp.sent] == [
         ("+59170000007", "Tu pedido salió hoy")
     ]
@@ -110,17 +110,17 @@ def test_a_whatsapp_conversation_goes_out_comes_back_once_and_its_receipts_move_
         author_display="María",
         body="¡Gracias!",
     )
-    first = _call(bus, WEBHOOK, reply)
-    again = _call(bus, WEBHOOK, reply)  # the provider calls its webhook again
-    _delivered(bus, repository, after=_last_event_id(repository, before=first.message.id))
+    first = call_as(bus, WEBHOOK, reply)
+    again = call_as(bus, WEBHOOK, reply)  # the provider calls its webhook again
+    delivered(bus, repository, after=_last_event_id(repository, before=first.message.id))
 
     assert first.message.id == again.message.id
-    timeline = _call(bus, STAFF, QueryOrderTimeline(id=order.id, include_events=False))
+    timeline = call_as(bus, STAFF, QueryOrderTimeline(id=order.id, include_events=False))
     assert [(one.message.body, one.message.channel) for one in timeline.entries] == [
         ("¡Gracias!", "whatsapp"),
         ("Tu pedido salió hoy", "app"),
     ]
-    told = [one.excerpt for one in _call(bus, STAFF, QueryMyInbox()).notifications]
+    told = [one.excerpt for one in call_as(bus, STAFF, QueryMyInbox()).notifications]
     assert told == ["¡Gracias!"]
     assert len(whatsapp.sent) == 1  # her own message is never sent back to her
 
@@ -148,14 +148,14 @@ def test_a_conversation_that_takes_no_channel_refuses_what_a_webhook_brings(repo
     for handler in bus.feature_handlers().values():
         if handler.__name__ == "OrderConversation":
             original = handler.may
-            handler.may = lambda self, action, message, dto: (  # type: ignore[method-assign]
+            handler.may = lambda self, action, message, dto: (
                 action.value != "receive" and original(self, action, message, dto)
             )
     order = Order(number="O-8")
     repository.save(order)
 
     with pytest.raises(MessageRefused):
-        _call(
+        call_as(
             bus,
             WEBHOOK,
             CommandReceiveOrderMessage(
@@ -186,12 +186,12 @@ def test_another_context_hangs_a_bot_on_the_message_event(repository):
     publisher = Publisher(SyncQueue(Subscriber(shop, bots)))
     order = Order(number="O-9")
     repository.save(order)
-    posted = _call(
+    posted = call_as(
         shop, {"user_id": "luis"}, CommandPostOrderMessage(id=order.id, body="¿Y el envío?")
     )
     publisher.publish(repository.fetch_all(ShopMessageEvent, Criteria())[0])
 
-    timeline = _call(
+    timeline = call_as(
         shop, {"user_id": "luis"}, QueryOrderTimeline(id=order.id, include_events=False)
     )
     assert answered == [posted.message.id]
@@ -216,8 +216,8 @@ def test_a_retried_webhook_keeps_the_files_its_message_holds(repository):
         files=["uploads/factura.pdf"],
     )
 
-    _call(bus, WEBHOOK, brought)
-    again = _call(bus, WEBHOOK, brought)
+    call_as(bus, WEBHOOK, brought)
+    again = call_as(bus, WEBHOOK, brought)
 
     assert [one.key for one in again.message.files] == ["uploads/factura.pdf"]
     assert "uploads/factura.pdf" not in DISCARDED

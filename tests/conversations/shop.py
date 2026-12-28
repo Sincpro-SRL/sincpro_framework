@@ -273,14 +273,14 @@ def a_shop(repository: Repository) -> UseFramework:
     return bus
 
 
-def _delivered(bus: UseFramework, repository: Repository, after: str = "") -> None:
+def delivered(bus: UseFramework, repository: Repository, after: str = "") -> None:
     """What a subscriber gets once the messages are committed: each event, in order."""
     for one in repository.fetch_all(ShopMessageEvent, Criteria(order=Sort.parse("id"))):
         if one.id > after:
             bus(one)
 
 
-def _call(bus: UseFramework, who: dict[str, Any], dto: Any) -> Any:
+def call_as(bus: UseFramework, who: dict[str, Any], dto: Any) -> Any:
     with bus.context(who):
         return bus(dto)
 

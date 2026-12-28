@@ -49,7 +49,7 @@ def test_the_in_memory_recorder_keeps_the_contract():
     RecorderContract(recorder, total, count).check()
 
 
-def _prometheus(registry: CollectorRegistry):  # type: ignore[no-untyped-def]
+def _prometheus(registry: CollectorRegistry):
     def sample(name: str, suffix: str, labels: Mapping[str, str]) -> float:
         translated = {key.replace(".", "_"): value for key, value in labels.items()}
         value = registry.get_sample_value(name.replace(".", "_") + suffix, translated)
@@ -71,7 +71,7 @@ def test_the_prometheus_recorder_keeps_the_contract():
 
 
 @pytest.fixture
-def otel_reader():  # type: ignore[no-untyped-def]
+def otel_reader():
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
@@ -79,7 +79,7 @@ def otel_reader():  # type: ignore[no-untyped-def]
     return reader, OtelRecorder(meter_provider=MeterProvider(metric_readers=[reader]))
 
 
-def _otel_points(reader, name: str, labels: Mapping[str, str]) -> list:  # type: ignore[no-untyped-def]
+def _otel_points(reader, name: str, labels: Mapping[str, str]) -> list:
     data = reader.get_metrics_data()
     found = []
     for resource in data.resource_metrics if data else ():

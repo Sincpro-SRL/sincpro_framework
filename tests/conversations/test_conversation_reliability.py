@@ -46,9 +46,9 @@ from tests.conversations.shop import (
     QueryMyInbox,
     ShopMessage,
     ShopMessageEvent,
-    _call,
-    _delivered,
     a_shop,
+    call_as,
+    delivered,
 )
 
 
@@ -98,8 +98,8 @@ def test_a_redelivery_tells_only_who_was_not_told_and_sends_what_stayed_queued(r
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    _call(bus, STAFF, CommandFollowOrder(id=order.id))
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+    call_as(bus, STAFF, CommandFollowOrder(id=order.id))
+    call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
     event = repository.fetch_all(ShopMessageEvent, Criteria())[0]
     notifying.notify(  # what the dead process got to write: notifications and queued sends
         repository,
@@ -112,8 +112,8 @@ def test_a_redelivery_tells_only_who_was_not_told_and_sends_what_stayed_queued(r
     )
     assert EMAIL.sent == []
 
-    _delivered(bus, repository)
-    _delivered(bus, repository)
+    delivered(bus, repository)
+    delivered(bus, repository)
 
     told = repository.fetch_all(Notification, Criteria())
     deliveries = repository.fetch_all(Delivery, Criteria())
@@ -128,9 +128,9 @@ def test_a_receipt_moves_a_delivery_forward_and_never_back(repository):
     _with_deliveries(bus, [EMAIL])
     order = Order(number="O-1")
     repository.save(order)
-    _call(bus, STAFF, CommandFollowOrder(id=order.id))
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
-    _delivered(bus, repository)
+    call_as(bus, STAFF, CommandFollowOrder(id=order.id))
+    call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+    delivered(bus, repository)
     sent = repository.fetch_all(Delivery, Criteria())[0]
 
     read: Any = bus(
@@ -165,14 +165,14 @@ def test_what_failed_is_sent_again_once_the_provider_answers(repository):
     _with_deliveries(bus, [whatsapp])
     for handler in bus.feature_handlers().values():
         if handler.__name__ == "ShopNotifications":
-            handler.channels_for = lambda self, subscription, event: [  # type: ignore[method-assign]
+            handler.channels_for = lambda self, subscription, event: [
                 (whatsapp, "+59170000000")
             ]
     order = Order(number="O-1")
     repository.save(order)
-    _call(bus, STAFF, CommandFollowOrder(id=order.id))
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
-    _delivered(bus, repository)
+    call_as(bus, STAFF, CommandFollowOrder(id=order.id))
+    call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+    delivered(bus, repository)
     failed = repository.fetch_all(Delivery, Criteria())[0]
     assert (failed.status, failed.detail) == (DeliveryStatus.FAILED, "provider unreachable")
 
@@ -193,22 +193,22 @@ def test_a_follower_told_mentions_hears_only_what_names_them(repository):
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    _call(
+    call_as(
         bus,
         {"user_id": "eva"},
         CommandFollowOrder(id=order.id, level=NotificationLevel.MENTIONS),
     )
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
-    _call(
+    call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+    call_as(
         bus,
         CUSTOMER,
         CommandPostOrderMessage(
             id=order.id, body="@eva look", mentions=[EntityRef("auth", "User", "eva")]
         ),
     )
-    _delivered(bus, repository)
+    delivered(bus, repository)
 
-    told = _call(bus, {"user_id": "eva"}, QueryMyInbox())
+    told = call_as(bus, {"user_id": "eva"}, QueryMyInbox())
     assert [one.excerpt for one in told.notifications] == ["@eva look"]
     level = {
         one.subscriber: one.level for one in repository.fetch_all(Subscription, Criteria())
@@ -220,8 +220,10 @@ def test_a_late_event_is_counted_without_moving_the_last_message(repository):
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    first = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="first")).message
-    second = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="second")).message
+    first = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="first")).message
+    second = call_as(
+        bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="second")
+    ).message
     older, newer = repository.fetch_all(ShopMessageEvent, Criteria(order=Sort.parse("id")))
 
     bus(newer)
@@ -240,8 +242,8 @@ def test_the_list_reads_exactly_the_conversations_followed(repository):
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
-    _delivered(bus, repository)
+    call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+    delivered(bus, repository)
     repository.save(
         ConversationSummary(
             subject_type="shop.Invoice", subject_id=order.id, messages=3, last_message_id="z"
@@ -251,7 +253,7 @@ def test_the_list_reads_exactly_the_conversations_followed(repository):
         Subscription(subject_type="shop.Invoice", subject_id="other", subscriber="luis")
     )
 
-    listed = _call(bus, CUSTOMER, QueryMyConversations()).conversations
+    listed = call_as(bus, CUSTOMER, QueryMyConversations()).conversations
 
     assert [(one.summary.subject_type, one.summary.subject_id) for one in listed] == [
         ("shop.Order", order.id)
@@ -264,20 +266,20 @@ def test_the_list_counts_unread_notifications_and_reading_the_conversation_clear
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    _call(bus, STAFF, CommandFollowOrder(id=order.id))
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="a"))
-    last = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="b")).message
-    _delivered(bus, repository)
+    call_as(bus, STAFF, CommandFollowOrder(id=order.id))
+    call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="a"))
+    last = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="b")).message
+    delivered(bus, repository)
 
-    before = _call(bus, STAFF, QueryMyConversations()).conversations
-    _call(bus, STAFF, CommandReadOrder(id=order.id, last_read=last.id))
-    after = _call(bus, STAFF, QueryMyConversations()).conversations
+    before = call_as(bus, STAFF, QueryMyConversations()).conversations
+    call_as(bus, STAFF, CommandReadOrder(id=order.id, last_read=last.id))
+    after = call_as(bus, STAFF, QueryMyConversations()).conversations
 
     assert [(one.unread, one.notified, one.level) for one in before] == [
         (True, 2, NotificationLevel.ALL)
     ]
     assert [(one.unread, one.notified) for one in after] == [(False, 0)]
-    assert _call(bus, STAFF, QueryMyInbox(unread_only=True)).unread == 0
+    assert call_as(bus, STAFF, QueryMyInbox(unread_only=True)).unread == 0
 
 
 def test_an_in_memory_channel_answers_sent_with_an_id_of_its_own():
@@ -315,8 +317,8 @@ def test_a_delivery_is_claimed_before_it_is_sent_so_two_senders_send_once(reposi
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    _call(bus, STAFF, CommandFollowOrder(id=order.id))
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+    call_as(bus, STAFF, CommandFollowOrder(id=order.id))
+    call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
     event = repository.fetch_all(ShopMessageEvent, Criteria())[0]
     _, queued = notifying.notify(
         repository,
@@ -342,15 +344,15 @@ def test_a_resend_hands_over_at_most_its_limit_and_gives_up_after_its_attempts(r
     _with_deliveries(bus, [whatsapp])
     for handler in bus.feature_handlers().values():
         if handler.__name__ == "ShopNotifications":
-            handler.channels_for = lambda self, subscription, event: [  # type: ignore[method-assign]
+            handler.channels_for = lambda self, subscription, event: [
                 (whatsapp, "+59170000000")
             ]
     order = Order(number="O-1")
     repository.save(order)
     for person in ("ana", "eva", "rosa"):
-        _call(bus, {"user_id": person}, CommandFollowOrder(id=order.id))
-    _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
-    _delivered(bus, repository)
+        call_as(bus, {"user_id": person}, CommandFollowOrder(id=order.id))
+    call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Paid?"))
+    delivered(bus, repository)
 
     two: Any = bus(CommandResendShopDeliveries(older_than=timedelta(0), limit=2))
     capped: Any = bus(
@@ -368,11 +370,11 @@ def test_a_message_deleted_before_its_event_is_delivered_again_tells_nobody(repo
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    _call(bus, STAFF, CommandFollowOrder(id=order.id))
-    posted = _call(
+    call_as(bus, STAFF, CommandFollowOrder(id=order.id))
+    posted = call_as(
         bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="My card is 4111")
     ).message
-    _call(
+    call_as(
         bus,
         CUSTOMER,
         CommandChangeOrderMessage(
@@ -380,10 +382,10 @@ def test_a_message_deleted_before_its_event_is_delivered_again_tells_nobody(repo
         ),
     )
 
-    _delivered(bus, repository)
+    delivered(bus, repository)
 
     assert EMAIL.sent == []
-    assert _call(bus, STAFF, QueryMyInbox()).notifications == []
+    assert call_as(bus, STAFF, QueryMyInbox()).notifications == []
 
 
 def test_the_old_channel_keyword_is_refused_by_name():

@@ -68,11 +68,11 @@ def health_route(is_healthy: Callable[[], bool], path: str = "/healthz") -> Any:
     Final: a `GET` route at `path` serving it.
     """
     try:
-        from starlette.requests import Request  # pyright: ignore[reportMissingImports]
-        from starlette.responses import (  # pyright: ignore[reportMissingImports]
+        from starlette.requests import Request
+        from starlette.responses import (
             JSONResponse,
         )
-        from starlette.routing import Route  # pyright: ignore[reportMissingImports]
+        from starlette.routing import Route
     except ImportError as error:
         raise ImportError(RPC_MISSING) from error
 
@@ -102,11 +102,11 @@ def ready_route(
     Final: a `GET` route at `path` serving it.
     """
     try:
-        from starlette.requests import Request  # pyright: ignore[reportMissingImports]
-        from starlette.responses import (  # pyright: ignore[reportMissingImports]
+        from starlette.requests import Request
+        from starlette.responses import (
             JSONResponse,
         )
-        from starlette.routing import Route  # pyright: ignore[reportMissingImports]
+        from starlette.routing import Route
     except ImportError as error:
         raise ImportError(RPC_MISSING) from error
 
@@ -145,12 +145,12 @@ def routes(
     Final: the `probes` after them.
     """
     try:
-        from starlette.requests import Request  # pyright: ignore[reportMissingImports]
-        from starlette.responses import (  # pyright: ignore[reportMissingImports]
+        from starlette.requests import Request
+        from starlette.responses import (
             JSONResponse,
             Response,
         )
-        from starlette.routing import Route  # pyright: ignore[reportMissingImports]
+        from starlette.routing import Route
     except ImportError as error:
         raise ImportError(RPC_MISSING) from error
 
@@ -251,7 +251,7 @@ def app(
     """A standalone Starlette app of `served` — `middleware` (CORS, an auth check, request
     logging), a `lifespan`, and anything else Starlette takes."""
     try:
-        from starlette.applications import Starlette  # pyright: ignore
+        from starlette.applications import Starlette
     except ImportError as error:
         raise ImportError(RPC_MISSING) from error
 
@@ -266,7 +266,7 @@ def app(
 def run(asgi_app: Any, host: str = "127.0.0.1", port: int = 8080, **kwargs: Any) -> None:
     """Serve `asgi_app` with uvicorn until stopped. Extra kwargs go to `uvicorn.run`."""
     try:
-        import uvicorn  # pyright: ignore[reportMissingImports]
+        import uvicorn
     except ImportError as error:
         raise ImportError(RPC_MISSING) from error
     uvicorn.run(asgi_app, host=host, port=port, **kwargs)

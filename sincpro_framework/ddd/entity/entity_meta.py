@@ -460,7 +460,7 @@ def records_class(annotation: Any) -> tuple[type | None, bool]:
     collection = collection_class(base)
     if collection is not None:
         members = get_args(base)
-        held = members[0] if members else collection.holds()  # type: ignore[attr-defined]
+        held = members[0] if members else collection.holds()
         return (held if isinstance(held, type) else None), True
     if get_origin(base) is list:
         members = get_args(base)
@@ -677,7 +677,7 @@ class FieldMeta(DataTransferObject):
     """The shape of the other side: always for an embedded value, and for a relational field
     once it was expanded, cut by the same mask."""
 
-    @computed_field  # type: ignore[prop-decorator]
+    @computed_field
     @property
     def kind(self) -> Literal["scalar", "embedded", "relation"]:
         """The coarse answer to «what is this name», before the finer `type`: a value in the

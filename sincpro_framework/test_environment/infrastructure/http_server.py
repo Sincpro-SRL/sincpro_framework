@@ -41,7 +41,7 @@ class ThreadedHttpServer:
 
     def start(self) -> None:
         """Serve, and return once it answers; raises what kept it from starting."""
-        import uvicorn  # pyright: ignore[reportMissingImports]
+        import uvicorn
 
         listening = socket.create_server((self.host, self.port))
         self.port = listening.getsockname()[1]

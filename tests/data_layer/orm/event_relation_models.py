@@ -182,7 +182,7 @@ def _events_bus(
         pass
 
     class ResponseSearchInvoiceEvents(ResponsePaginatedQuery):
-        entries: list[event]  # type: ignore[valid-type]
+        entries: list[event]
 
     bus = UseFramework("invoice_events", log_after_execution=False)
     bus.add_dependency("repository", repository)
@@ -211,7 +211,7 @@ def _customers_bus(
         pass
 
     class ResponseSearchCustomers(ResponsePaginatedQuery):
-        customers: list[customer]  # type: ignore[valid-type]
+        customers: list[customer]
 
     bus = UseFramework("customers", log_after_execution=False)
     bus.add_dependency("repository", repository)

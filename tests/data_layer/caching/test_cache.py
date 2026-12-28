@@ -259,7 +259,7 @@ def test_a_key_never_carries_its_parameters_in_clear(tier):
 
     store = world.cache.store
     names = (
-        list(store._values)  # type: ignore[union-attr]
+        list(store._values)
         if isinstance(store, InMemoryKeyValue)
         else [one.decode() for one in store.client.keys("*")]  # type: ignore[union-attr]
     )

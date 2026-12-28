@@ -820,4 +820,5 @@ class EntityConversation[T](EntityReads[T]):
                 return self.mark_read(dto)
             case ReceiveMessage():
                 return self.receive_message(dto)
-        return super().execute(dto)
+            case _:
+                return super().execute(dto)

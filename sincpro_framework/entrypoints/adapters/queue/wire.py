@@ -226,7 +226,7 @@ def binding_name(resolved: Resolved[QueueBinding]) -> str:
 def _decoded(command: type, body: bytes) -> Any:
     """The body as `command`: a DomainEvent from its JSON, a DTO validated once."""
     if isinstance(command, type) and issubclass(command, DomainEvent):
-        return command.from_json(body.decode())  # type: ignore[attr-defined]
+        return command.from_json(body.decode())
     if issubclass(command, BaseModel):
         return command.model_validate_json(body)
     return adapter(command).validate_json(body)
@@ -250,7 +250,7 @@ def _validated(command: type, value: Any) -> Any:
         and issubclass(command, DomainEvent)
         and isinstance(value, dict)
     ):
-        return command.from_json(json.dumps(value))  # type: ignore[attr-defined]
+        return command.from_json(json.dumps(value))
     if issubclass(command, BaseModel):
         return command.model_validate(value)
     return adapter(command).validate_python(value)

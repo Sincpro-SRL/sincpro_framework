@@ -12,6 +12,7 @@ import contextvars
 import threading
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -233,7 +234,7 @@ def _issue(bus: UseFramework, tenant: str, times: int = 1) -> None:
 
 def _count(bus: UseFramework, context: dict, dto=None) -> int | None:
     with bus.context(context):
-        answered = bus(dto or CommandCount(), ResponseCount)
+        answered: Any = bus(dto or CommandCount(), ResponseCount)
     return None if answered is None else answered.value
 
 
@@ -589,7 +590,7 @@ def test_a_shared_record_edited_inside_a_tenant_stays_everyone_s(tenancy, store)
         assert found is not None
         found.name = "renamed"
         store.save(found)
-    assert store.get(Product, shared.id).tenant_id is None  # type: ignore[union-attr]
+    assert store.get(Product, shared.id).tenant_id is None
 
 
 def test_a_record_is_never_made_everyone_s_because_no_tenant_was_active(tenancy, store):
@@ -705,9 +706,9 @@ def test_each_tenant_stops_at_the_first_tenant_when_the_use_case_answers(tenancy
 
 def test_an_option_given_in_the_use_case_s_place_is_refused_naming_how_to_write_it(tenancy):
     with pytest.raises(ProgrammingError, match="concurrency=8"):
-        tenancy.each_tenant(8)  # type: ignore[call-overload]
+        tenancy.each_tenant(8)
     with pytest.raises(ProgrammingError, match="when_missing="):
-        tenancy.isolated(WhenMissing.SKIP)  # type: ignore[call-overload]
+        tenancy.isolated(WhenMissing.SKIP)
 
 
 def test_an_upsert_in_memory_never_takes_a_key_another_tenant_holds(tenancy, store):

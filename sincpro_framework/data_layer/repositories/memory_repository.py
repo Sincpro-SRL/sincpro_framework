@@ -1348,7 +1348,7 @@ class MemoryRepository(
         `customer.country`): joining tables, and reading what each relation reads. A **part** is
         extraction — a number a date holds — so it is answered here, by the same arithmetic the
         database does, on the call's clock."""
-        aggregate, holder = model_and_collection(target)
+        aggregate, _ = model_and_collection(target)
         meta = self.definition(aggregate)
         grouping.check_levels(criteria.pagination)
         grouping.check_measures(

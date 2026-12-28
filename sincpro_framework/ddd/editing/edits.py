@@ -550,7 +550,8 @@ class EntityEdits[T](EntityReads[T]):
                 return self.save(dto)
             case EditAction.DISCARD:
                 return self.discard(dto)
-        return self.save_draft(dto)
+            case _:
+                return self.save_draft(dto)
 
     def deleting(self, record: Any, dto: Any, /) -> None:
         """What the deletion does with the record before it goes: nothing, by default. Override
@@ -756,7 +757,8 @@ class EntityEdits[T](EntityReads[T]):
                     days=f"{dto.older_than / timedelta(days=1):g}",
                 )
                 return Preview(text=text, data={"count": count})
-        return super().preview(dto)
+            case _:
+                return super().preview(dto)
 
     def execute(self, dto: Any) -> Any:
         """An `Edit` is edited, a `Delete` deleted, an `Archive` archived, a `Restore` restored
@@ -772,4 +774,5 @@ class EntityEdits[T](EntityReads[T]):
                 return self.restore(dto)
             case Purge():
                 return self.purge(dto)
-        return super().execute(dto)
+            case _:
+                return super().execute(dto)

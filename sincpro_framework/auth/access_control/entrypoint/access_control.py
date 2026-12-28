@@ -219,11 +219,11 @@ class AccessControl[P: Permission]:
 
     # Declaring
 
-    def requires(
+    def requires[T: type](
         self,
         *requirements: P | str | AccessRequirement,
         when_denied: WhenDenied = WhenDenied.RAISE,
-    ):
+    ) -> Callable[[T], T]:
         """Every requirement listed, and every other `requires` stacked on the same class, is
         needed — `any_of` for one among several, `role` for a group, `rule` for a check of the
         project's own. On a Feature, an ApplicationService or a Hook.
@@ -250,7 +250,7 @@ class AccessControl[P: Permission]:
                 requirement=said,
             )
 
-        def declared[T: type](cls: T) -> T:
+        def declared(cls: T) -> T:
             return self.declarations.add(
                 cls,
                 AccessDeclaration(DeclarationKind.REQUIRES, tuple(requirements), when_denied),

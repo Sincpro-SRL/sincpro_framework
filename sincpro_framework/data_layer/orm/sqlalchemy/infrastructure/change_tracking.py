@@ -95,7 +95,7 @@ def archived_moved(record: ChangeTrackingMixin) -> tuple[Any, Any]:
     )
 
 
-def _tracking(session: Session) -> None:
+def record_flushed_changes(session: Session) -> None:
     """Records one event per aggregate that is actually changing, and the facts of the ones
     this flush archives, brings back or removes.
 

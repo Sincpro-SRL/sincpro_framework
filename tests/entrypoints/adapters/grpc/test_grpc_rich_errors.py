@@ -12,8 +12,8 @@ from typing import Any
 import grpc
 import pytest
 from google.protobuf.struct_pb2 import Struct
-from google.rpc import error_details_pb2  # pyright: ignore[reportMissingImports]
-from grpc_status import rpc_status  # pyright: ignore[reportMissingImports]
+from google.rpc import error_details_pb2
+from grpc_status import rpc_status
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.auth.common.domain import exceptions as auth_exceptions

@@ -294,7 +294,8 @@ class NotificationInbox(Feature):
                     list(dto.ids),
                 )
                 return response(marked=marked)
-        raise exceptions.ProgrammingError(
-            f"{type(self).__name__} answers Inbox and MarkNotificationsRead, not "
-            f"{type(dto).__name__}"
-        )
+            case _:
+                raise exceptions.ProgrammingError(
+                    f"{type(self).__name__} answers Inbox and MarkNotificationsRead, not "
+                    f"{type(dto).__name__}"
+                )

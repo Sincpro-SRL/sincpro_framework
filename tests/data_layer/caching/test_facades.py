@@ -181,7 +181,7 @@ def test_an_answer_is_let_go_of_by_its_arguments():
         return Decimal("6.96")
 
     rate("USD")
-    rate.invalidate("USD")  # type: ignore[attr-defined]
+    rate.invalidate("USD")
     rate("USD")
 
     assert asked == ["USD", "USD"]

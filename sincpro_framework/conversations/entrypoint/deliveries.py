@@ -130,7 +130,8 @@ class ChannelDeliveries(Feature):
                     dto.max_attempts,
                 )
                 return response(deliveries=handed)
-        raise exceptions.ProgrammingError(
-            f"{type(self).__name__} answers RecordDelivery and ResendDeliveries, not "
-            f"{type(dto).__name__}"
-        )
+            case _:
+                raise exceptions.ProgrammingError(
+                    f"{type(self).__name__} answers RecordDelivery and ResendDeliveries, not "
+                    f"{type(dto).__name__}"
+                )

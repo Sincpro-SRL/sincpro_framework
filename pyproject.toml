@@ -143,6 +143,46 @@ venvPath = "."
 venv = ".venv"
 reportInvalidTypeVarUse = "none"
 reportInvalidTypeForm = "none"
+# What a type checker proves wrong or useless, beyond its standard rules: a case no `match`
+# answers, a comparison that is always the same, a cast to the type it already has, a name nobody
+# reads, a parameter or a generic with no type.
+strictListInference = true
+strictDictionaryInference = true
+strictSetInference = true
+reportConstantRedefinition = "error"
+reportDeprecated = "error"
+reportDuplicateImport = "error"
+reportIncompleteStub = "error"
+reportInconsistentConstructor = "error"
+reportInvalidStubStatement = "error"
+reportMatchNotExhaustive = "error"
+reportMissingParameterType = "error"
+reportMissingTypeArgument = "error"
+reportUnknownParameterType = "error"
+reportUnnecessaryCast = "error"
+reportUnnecessaryComparison = "error"
+reportUnnecessaryContains = "error"
+reportUntypedBaseClass = "error"
+reportUntypedClassDecorator = "error"
+reportUntypedFunctionDecorator = "error"
+reportUntypedNamedTuple = "error"
+reportUnusedClass = "error"
+reportUnusedFunction = "error"
+reportUnusedVariable = "error"
+
+[[tool.pyright.executionEnvironments]]
+# pytest hands a fixture by its name: a test's parameters say no type.
+root = "tests"
+extraPaths = ["."]
+strictListInference = false
+strictDictionaryInference = false
+strictSetInference = false
+reportMissingParameterType = "none"
+reportMissingTypeArgument = "none"
+reportUnknownParameterType = "none"
+reportUntypedClassDecorator = "none"
+# A class nobody reads is one whose declaration is the test.
+reportUnusedClass = "none"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

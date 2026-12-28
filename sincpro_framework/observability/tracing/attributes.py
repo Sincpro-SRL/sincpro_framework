@@ -29,7 +29,7 @@ outside a use case, both doors do nothing.
 """
 
 import types
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from enum import Enum
@@ -233,7 +233,7 @@ def _declared(reference: Any, key: str) -> SpanAttribute:
     return SpanAttribute(key=key, path=path)
 
 
-def _declaring(attributes: tuple[SpanAttribute, ...]):  # type: ignore[no-untyped-def]
+def _declaring[T: type](attributes: tuple[SpanAttribute, ...]) -> Callable[[T], T]:
     """The class decorator `traces.attributes` answers.
 
     1. Every path must start at the use case's Command, Response or declared context type.
@@ -241,7 +241,7 @@ def _declaring(attributes: tuple[SpanAttribute, ...]):  # type: ignore[no-untype
     Final: the attributes stored for the class, after the ones it had; the class unchanged.
     """
 
-    def declared[T: type](cls: T) -> T:
+    def declared(cls: T) -> T:
         FieldPath.refuse_foreign(cls, tuple(one.path for one in attributes))
         known = {one.key for one in declared_attributes(cls)}
         for one in attributes:
@@ -315,9 +315,9 @@ def describe(span: Any, use_case: type, source: Any) -> None:
 class Traces:
     """What a use case puts on its own span — declared on the class, or by hand in `execute`."""
 
-    def attributes(  # type: ignore[no-untyped-def]
+    def attributes[T: type](
         self, *references: Any, namespace: str, **named: Any
-    ):
+    ) -> Callable[[T], T]:
         """Attributes of the use case's span, read off its Command (before `execute`, so a
         failed run has them) and its Response (after a success). A reference
         `field_path(X).a.b` is `{namespace}.a.b`; a named one, `{namespace}.{name}`.

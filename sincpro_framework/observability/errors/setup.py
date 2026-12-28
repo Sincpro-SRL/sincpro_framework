@@ -58,7 +58,7 @@ def privacy_options() -> dict[str, Any]:
     """
     try:
         from sentry_sdk.consts import (
-            ClientConstructor,  # pyright: ignore[reportMissingImports]
+            ClientConstructor,
         )
 
         accepts_data_collection = (
@@ -104,7 +104,7 @@ def client_for(release: str) -> Optional[Any]:
     if cached is not None:
         return cached
 
-    import sentry_sdk  # pyright: ignore[reportMissingImports]
+    import sentry_sdk
 
     client_kwargs: dict[str, Any] = {
         "dsn": configured_dsn,

@@ -17,9 +17,9 @@ from tests.conversations.shop import (
     Order,
     QueryMyInbox,
     QueryOrderTimeline,
-    _call,
-    _delivered,
     a_shop,
+    call_as,
+    delivered,
 )
 
 EVA = {"user_id": "eva"}
@@ -29,19 +29,21 @@ def test_replies_are_counted_on_their_root_and_read_apart_with_it(repository):
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    root = _call(
+    root = call_as(
         bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="¿Factura?")
     ).message
-    other = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="¿Envío?")).message
-    first = _call(
+    other = call_as(
+        bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="¿Envío?")
+    ).message
+    first = call_as(
         bus, STAFF, CommandPostOrderMessage(id=order.id, body="Sí, hoy", thread_id=root.id)
     ).message
-    second = _call(
+    second = call_as(
         bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="Gracias", thread_id=root.id)
     ).message
 
-    main = _call(bus, CUSTOMER, QueryOrderTimeline(id=order.id, include_events=False))
-    thread = _call(bus, CUSTOMER, QueryOrderTimeline(id=order.id, thread_id=root.id))
+    main = call_as(bus, CUSTOMER, QueryOrderTimeline(id=order.id, include_events=False))
+    thread = call_as(bus, CUSTOMER, QueryOrderTimeline(id=order.id, thread_id=root.id))
 
     assert [(one.message.id, one.replies) for one in main.entries] == [
         (other.id, 0),
@@ -57,17 +59,17 @@ def test_a_thread_is_one_level_deep_and_its_root_is_of_the_record(repository):
     order, another = Order(number="O-1"), Order(number="O-2")
     repository.save(order)
     repository.save(another)
-    root = _call(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="a")).message
-    reply = _call(
+    root = call_as(bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="a")).message
+    reply = call_as(
         bus, STAFF, CommandPostOrderMessage(id=order.id, body="b", thread_id=root.id)
     ).message
 
     with pytest.raises(ClientError, match="one level deep"):
-        _call(
+        call_as(
             bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="c", thread_id=reply.id)
         )
     with pytest.raises(ClientError):
-        _call(
+        call_as(
             bus, CUSTOMER, CommandPostOrderMessage(id=another.id, body="d", thread_id=root.id)
         )
 
@@ -81,12 +83,12 @@ def test_a_reply_tells_the_thread_s_participants_and_the_summary_moves_with_the_
     bus = a_shop(repository)
     order = Order(number="O-1")
     repository.save(order)
-    _call(bus, EVA, CommandFollowOrder(id=order.id, level=NotificationLevel.ALL))
-    root = _call(
+    call_as(bus, EVA, CommandFollowOrder(id=order.id, level=NotificationLevel.ALL))
+    root = call_as(
         bus, CUSTOMER, CommandPostOrderMessage(id=order.id, body="¿Factura?")
     ).message
-    _call(bus, STAFF, CommandPostOrderMessage(id=order.id, body="Hoy", thread_id=root.id))
-    _call(
+    call_as(bus, STAFF, CommandPostOrderMessage(id=order.id, body="Hoy", thread_id=root.id))
+    call_as(
         bus,
         STAFF,
         CommandPostOrderMessage(
@@ -96,14 +98,15 @@ def test_a_reply_tells_the_thread_s_participants_and_the_summary_moves_with_the_
             mentions=[EntityRef("auth", "User", "eva")],
         ),
     )
-    _delivered(bus, repository)
+    delivered(bus, repository)
 
-    luis = [one.excerpt for one in _call(bus, CUSTOMER, QueryMyInbox()).notifications]
-    eva = [one.excerpt for one in _call(bus, EVA, QueryMyInbox()).notifications]
+    luis = [one.excerpt for one in call_as(bus, CUSTOMER, QueryMyInbox()).notifications]
+    eva = [one.excerpt for one in call_as(bus, EVA, QueryMyInbox()).notifications]
     assert sorted(luis) == ["@eva mírala", "Hoy"]
     assert eva == ["@eva mírala", "¿Factura?"]
     assert all(
-        one.thread_id == root.id for one in _call(bus, CUSTOMER, QueryMyInbox()).notifications
+        one.thread_id == root.id
+        for one in call_as(bus, CUSTOMER, QueryMyInbox()).notifications
     )
 
     (summary,) = repository.fetch_all(ConversationSummary, Criteria())

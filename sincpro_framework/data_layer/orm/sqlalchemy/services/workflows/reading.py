@@ -39,7 +39,8 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection im
     ModelIntrospection,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.relation_resolver import (
-    resolve_relations,
+    PreparedCriteria,
+    RelationResolver,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.workflows.repository_state import (
     RepositoryState,
@@ -66,14 +67,12 @@ from sincpro_framework.ddd.entity.entity_collection import (
     identity_name,
     model_and_collection,
 )
-from sincpro_framework.ddd.entity.entity_meta import Meta, ambient_resolution
+from sincpro_framework.ddd.entity.entity_meta import ambient_resolution
 from sincpro_framework.ddd.repositories.fingerprint import fingerprint_of
 from sincpro_framework.ddd.repositories.repository import refuse_writing_in_preview
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 DEFAULT_COUNT_CAP = 10_000
-
-Prepared = tuple[Any, tuple[Sort, ...], Meta, list[Dropped]]
 
 
 class Explained(DataTransferObject):
@@ -150,27 +149,23 @@ class Reading(RepositoryState):
     """Reads are generic because a filter is a filter: one `prepare` per criteria, one statement
     per page, relations resolved once for the whole page."""
 
-    def prepare(self, model: type, criteria: Criteria) -> Prepared:
+    def prepare(self, model: type, criteria: Criteria) -> PreparedCriteria:
         """Everything a criteria becomes before any statement exists.
 
-            in      Dataset, Criteria(selection={'field': 'row_count', 'operator': '>', 'value': '1000'})
-            read    ModelIntrospection.describe(Dataset)                    fields, types, what is orderable
-            accept  Condition(row_count, 1000, GT)       "1000" read as an integer
-            out     (dataset.row_count > 1000, (Sort(dataset_id, desc),), Meta, [])
-                     └ WHERE            └ ordering, tiebreaker included   └ Meta  └ dropped
-
-        Built together because `search`, `count` and `group_by` all need exactly these four, and
-        a count computed from a different clause than the page it labels is silently wrong.
+        in      Dataset, Criteria(selection={'field': 'row_count', 'operator': '>', 'value': '1000'})
+        read    ModelIntrospection.describe(Dataset)                    fields, types, what is orderable
+        accept  Condition(row_count, 1000, GT)       "1000" read as an integer
+        out     PreparedCriteria(clause=dataset.row_count > 1000,
+                                 order=(Sort(dataset_id, desc),), meta=Meta, dropped=[])
         """
         meta = ModelIntrospection.describe(model)
         expression, dropped = meta.accept(self._asked(model, meta, criteria))
         _, unanswerable = meta.accept_specification(criteria.specification)
-        clause = readable_clause(model, sql_translator.where_clause(model, expression))
-        return (
-            clause,
-            meta.ordering(criteria.order),
-            meta,
-            dropped + unanswerable,
+        return PreparedCriteria(
+            clause=readable_clause(model, sql_translator.where_clause(model, expression)),
+            order=meta.ordering(criteria.order),
+            meta=meta,
+            dropped=dropped + unanswerable,
         )
 
     def _unreadable(self, session: Session, model: type, criteria: Criteria) -> list[Dropped]:
@@ -240,7 +235,7 @@ class Reading(RepositoryState):
         holder: type,
         statement: Select[Any],
         criteria: Criteria,
-        prepared: Prepared,
+        prepared: PreparedCriteria,
         source: Any = None,
     ) -> EntityCollection[Any]:
         """Runs a prepared statement and wraps what comes back with honest metadata.
@@ -267,10 +262,9 @@ class Reading(RepositoryState):
         next_cursor = page.next_from(items[-1], sorts) if has_more and items else None
 
         if criteria.specification is not None:
-            dropped = list(dropped)
-            meta = resolve_relations(
-                self.prepare, session, model, items, criteria.specification, meta, dropped
-            )
+            resolver = RelationResolver(self.prepare, session)
+            meta = resolver.resolve(model, items, criteria.specification, meta)
+            dropped = [*dropped, *resolver.dropped]
 
         return holder(
             items=tuple(items),
@@ -283,7 +277,7 @@ class Reading(RepositoryState):
         )
 
     def _statement_from(
-        self, model: type, criteria: Criteria, prepared: Prepared
+        self, model: type, criteria: Criteria, prepared: PreparedCriteria
     ) -> Select[Any]:
         """The select a prepared criteria becomes.
 
@@ -292,20 +286,18 @@ class Reading(RepositoryState):
                 WHERE dataset.row_count > 1000 AND (dataset_id) < ('ds_01a0…')
                 ORDER BY dataset.dataset_id DESC
         """
-        clause, sorts, _, _ = prepared
-
         statement = select(model)
-        if clause is not None:
-            statement = statement.where(clause)
+        if prepared.clause is not None:
+            statement = statement.where(prepared.clause)
 
         # Where the page starts is the PAGINATION's answer, not a cursor's: which strategy is
         # in play is its business. With `Cursor` it is the "past that row" condition; with
         # `Offset` there is no condition and rows are skipped instead, in `_page`.
-        resume = sql_translator.resume_clause(model, criteria.pagination, sorts)
+        resume = sql_translator.resume_clause(model, criteria.pagination, prepared.order)
         if resume is not None:
             statement = statement.where(resume)
 
-        return statement.order_by(*sql_translator.order_clauses(model, sorts))
+        return statement.order_by(*sql_translator.order_clauses(model, prepared.order))
 
     def statement(self, target: type, criteria: Criteria) -> Select[Any]:
         """The escape hatch: this criteria as an ordinary `Select`, to take further.
@@ -484,7 +476,7 @@ class Reading(RepositoryState):
                     holder,
                     page,
                     criteria,
-                    (clause, sorts, meta, dropped + unanswerable),
+                    PreparedCriteria(clause, sorts, meta, dropped + unanswerable),
                     source=source,
                 ),
             )
@@ -549,7 +541,7 @@ class Reading(RepositoryState):
         model: type,
         holder: type,
         criteria: Criteria,
-        prepared: Prepared,
+        prepared: PreparedCriteria,
     ) -> EntityCollection[Any]:
         """`grouping` with a page: the first `limit` rows of EVERY group, not of the set.
 
@@ -772,7 +764,7 @@ class Reading(RepositoryState):
         """
         model, _ = model_and_collection(target)
         if isinstance(model, type) and issubclass(model, EventSourcedMixin):
-            return cast(Any, self._rebuilt(model, identity))
+            return self._rebuilt(model, identity)
         lock = self._locking(for_update, skip_locked, nowait)
         with self._session() as session:
             found = self._one(session, model, identity, lock)
@@ -780,15 +772,8 @@ class Reading(RepositoryState):
                 return None
             read = self._read(found)
             if detail is not None and detail.specification is not None and read is not None:
-                _, _, meta, dropped = self.prepare(model, detail)
-                resolve_relations(
-                    self.prepare,
-                    session,
-                    model,
-                    [read],
-                    detail.specification,
-                    meta,
-                    list(dropped),
+                RelationResolver(self.prepare, session).resolve(
+                    model, [read], detail.specification, self.prepare(model, detail).meta
                 )
         return cast(Any, read)
 
@@ -834,7 +819,7 @@ class Reading(RepositoryState):
         """
         criteria = criteria or Criteria()
         model, _ = model_and_collection(target)
-        clause, _, _, _ = self.prepare(model, criteria)
+        clause = self.prepare(model, criteria).clause
         with self._session() as session:
             return self._counted(session, model, clause, criteria, None) or Count(
                 value=0, exact=True
@@ -872,7 +857,7 @@ class Reading(RepositoryState):
         for field in by:
             meta.field(field)
 
-        clause, _, _, _ = self.prepare(model, criteria)
+        clause = self.prepare(model, criteria).clause
         columns = [sql_translator.column_attribute(model, field) for field in by]
         statement = select(*columns, func.count().label("count")).select_from(model)
         if clause is not None:
@@ -905,7 +890,7 @@ class Reading(RepositoryState):
 
         model, _ = model_and_collection(target)
         with self._session() as session:
-            clause, _, _, _ = self.prepare(model, criteria)
+            clause = self.prepare(model, criteria).clause
             return bucketed(
                 session,
                 model,
@@ -931,7 +916,7 @@ class Reading(RepositoryState):
             return len(self.group_by_levels(target, whole))
         model, _ = model_and_collection(target)
         with self._session() as session:
-            clause, _, _, _ = self.prepare(model, criteria)
+            clause = self.prepare(model, criteria).clause
             return groups_counted(
                 session, model, first, clause, self.database.engine.dialect.name
             )
@@ -965,7 +950,7 @@ class Reading(RepositoryState):
         criteria = criteria or Criteria()
         model, _ = model_and_collection(target)
         meta = ModelIntrospection.describe(model)
-        clause, _, _, _ = self.prepare(model, criteria)
+        clause = self.prepare(model, criteria).clause
 
         statement = select(
             *measure_columns(model, meta, measures, self._dialect())
@@ -987,8 +972,7 @@ class Reading(RepositoryState):
         """
         criteria = criteria or Criteria()
         model, _ = model_and_collection(target)
-        prepared = self.prepare(model, criteria)
-        clause = prepared[0]
+        clause = self.prepare(model, criteria).clause
         statement = select(literal(1)).select_from(model).limit(1)
         if clause is not None:
             statement = statement.where(clause)
@@ -1164,15 +1148,15 @@ class Reading(RepositoryState):
         """
         criteria = criteria or Criteria()
         model, _ = model_and_collection(target)
-        clause, sorts, meta, _ = self.prepare(model, criteria)
-        meta.field(field)
+        prepared = self.prepare(model, criteria)
+        prepared.meta.field(field)
         statement = select(sql_translator.column_attribute(model, field)).select_from(model)
-        if clause is not None:
-            statement = statement.where(clause)
+        if prepared.clause is not None:
+            statement = statement.where(prepared.clause)
         with self._session() as session:
             return list(
                 session.scalars(
-                    statement.order_by(*sql_translator.order_clauses(model, sorts))
+                    statement.order_by(*sql_translator.order_clauses(model, prepared.order))
                 )
             )
 
@@ -1188,12 +1172,12 @@ class Reading(RepositoryState):
         """
         criteria = criteria or Criteria()
         model, _ = model_and_collection(target)
-        clause, _, meta, _ = self.prepare(model, criteria)
-        meta.field(field)
+        prepared = self.prepare(model, criteria)
+        prepared.meta.field(field)
         column = sql_translator.column_attribute(model, field)
         statement = select(column).select_from(model).distinct().order_by(column)
-        if clause is not None:
-            statement = statement.where(clause)
+        if prepared.clause is not None:
+            statement = statement.where(prepared.clause)
         with self._session() as session:
             return list(session.scalars(statement))
 
@@ -1256,11 +1240,12 @@ class Reading(RepositoryState):
             )
         criteria = criteria or Criteria()
         model, _ = model_and_collection(target)
-        clause, _, meta, _ = self.prepare(model, criteria)
+        prepared = self.prepare(model, criteria)
+        clause = prepared.clause
         dialect = self.database.engine.dialect.name
         timezone = ambient_resolution().timezone
         joins = Joins(model)
-        folded = measure_columns(model, meta, measures, self._dialect())
+        folded = measure_columns(model, prepared.meta, measures, self._dialect())
         row_columns = [
             GroupingColumn.of(joins, level_of(one), dialect, timezone).key for one in rows
         ]
@@ -1302,14 +1287,15 @@ class Reading(RepositoryState):
         criteria = criteria or Criteria()
         model, _ = model_and_collection(target)
         prepared = self.prepare(model, criteria)
-        clause, sorts, meta, dropped = prepared
         statement = self._statement_from(model, criteria, prepared)
         relations = _relations_named(model, criteria.specification)
         counted = criteria.count is not CountMode.NONE
         return Explained(
             sql=str(statement.compile(self.database.engine)),
-            ordering=[("-" if sort.descending else "") + sort.field for sort in sorts],
-            dropped=list(dropped),
+            ordering=[
+                ("-" if sort.descending else "") + sort.field for sort in prepared.order
+            ],
+            dropped=list(prepared.dropped),
             relations=relations,
             statements=1 + (1 if counted else 0) + len(relations),
         )

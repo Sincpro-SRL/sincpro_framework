@@ -81,6 +81,7 @@ class PipelineReads(Feature):
                 return self.get(dto)
             case FindRuns():
                 return self.find(dto)
-        raise exceptions.ProgrammingError(
-            f"{type(self).__name__} answers GetRun and FindRuns, not {type(dto).__name__}"
-        )
+            case _:
+                raise exceptions.ProgrammingError(
+                    f"{type(self).__name__} answers GetRun and FindRuns, not {type(dto).__name__}"
+                )

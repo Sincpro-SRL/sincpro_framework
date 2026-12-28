@@ -503,7 +503,7 @@ def test_a_process_that_stopped_after_its_mark_and_before_its_slot_holds_the_key
 
 
 def test_with_every_pointer_and_mark_gone_a_new_draft_never_takes_a_living_slot():
-    drafts, kv, clock = key_value_drafts()
+    drafts, kv, _ = key_value_drafts()
     first = drafts.save(KEY, {"x": "1"}, 3, expected=0)
     second = drafts.save(KEY, {"x": "2"}, 3, expected=first.version)
     for name in ("head", "chain", "start:0"):
@@ -872,7 +872,7 @@ def test_a_feature_keeps_the_callers_draft_where_its_bus_keeps_the_context():
 def test_a_draft_saved_again_stays_listed_past_the_ttl_of_its_first_save():
     """#412: listed by the save that created it, it kept that save's TTL — saved again on day 6
     of 7, it was still read on day 8 but no longer listed. Each save keeps its place."""
-    drafts, kv, clock = key_value_drafts()
+    drafts, _, clock = key_value_drafts()
     first = drafts.save(KEY, {"discount": "10"}, 3, expected=0)
     clock.advance(seconds=int(TTL.total_seconds() * 0.9))
     drafts.save(KEY, {"discount": "20"}, 3, expected=first.version)

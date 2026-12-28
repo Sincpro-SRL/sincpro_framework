@@ -444,6 +444,8 @@ class ChatDirectory[C](EntityReads[C]):
                 return self.edit_chat(dto)
             case ChatList():
                 return self.chat_list(dto)
+            case _:
+                pass
         chat_class = self.chat_class(dto)
         bus = use_context().bus
         subject_type = f"{bus.label if bus is not None else ''}.{chat_class.__name__}"

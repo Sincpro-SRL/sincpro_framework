@@ -305,7 +305,7 @@ class TestSystem:
 
             answer = system.http("members").post("/members", json={"name": "Ana"})
         """
-        import httpx  # pyright: ignore[reportMissingImports]
+        import httpx
 
         if name not in self.addresses:
             raise exceptions.InvalidConfiguration(

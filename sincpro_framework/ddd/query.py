@@ -14,7 +14,7 @@ them slightly differently.
 """
 
 import dataclasses
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
@@ -62,7 +62,7 @@ _SERIALISING: ContextVar[bool] = ContextVar("sincpro_serialising", default=False
 
 
 @contextmanager
-def writing_out() -> Iterator[None]:
+def writing_out() -> Generator[None, None, None]:
     """Marks the block in which an answer is written out, so `serialising()` says so.
 
         with writing_out():
@@ -323,7 +323,7 @@ def _properties(
         held = written[holder].get("properties", {}).get("items")
         if held is not None:
             written[holder] = held
-        declared = list[records_class(declared)[0]]  # type: ignore[misc]
+        declared = list[records_class(declared)[0]]
     written[holder] = _extended(written[holder], declared)
     return written
 

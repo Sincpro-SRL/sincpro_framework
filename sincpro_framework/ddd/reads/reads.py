@@ -795,7 +795,7 @@ class EntityReads[T](Feature):
                shared with others never tells a record their reads hide.
         2. The records selected by the criteria's filter, in memory, as the engine would.
         3. Sorted by each of the criteria's sorts — the last first, so the first one wins.
-        4. Cut to the criteria's limit, when it asks for a page.
+        4. Cut to the criteria's limit.
         Final: one exact page, with the definition and the drops the store answers for the
         same criteria.
         """
@@ -819,8 +819,7 @@ class EntityReads[T](Feature):
             page = page.sorted_by(
                 lambda record, field=sort.field: getattr(record, field), sort.descending
             )
-        if criteria.pagination is not None:
-            page = page.take(criteria.pagination.limit)
+        page = page.take(criteria.pagination.limit)
         described = self.described(entity, criteria)
         return EntityCollection(
             items=page.items,
@@ -1058,10 +1057,11 @@ class EntityReads[T](Feature):
                 return self.search(dto)
             case PreviewEntity():
                 return self.preview(dto)
-        raise exceptions.ProgrammingError(
-            f"{type(self).__name__} answers Get, GetMany, LiteralSearch, Search, Export, "
-            f"DomainEvents and PreviewEntity, not {type(dto).__name__}"
-        )
+            case _:
+                raise exceptions.ProgrammingError(
+                    f"{type(self).__name__} answers Get, GetMany, LiteralSearch, Search, Export, "
+                    f"DomainEvents and PreviewEntity, not {type(dto).__name__}"
+                )
 
 
 def parquet_written() -> bool:

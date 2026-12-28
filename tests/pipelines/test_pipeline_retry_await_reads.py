@@ -293,7 +293,7 @@ def test_a_run_read_bound_as_get_answers_the_run_read_from_the_url():
 
 
 def test_a_read_that_names_no_pipeline_says_how():
-    class QueryWrong(GetRun): ...  # type: ignore[type-arg]
+    class QueryWrong(GetRun): ...
 
     with pytest.raises(
         pipelines_exceptions.ProgrammingError, match=r"GetRun\[CommandRunNightly\]"

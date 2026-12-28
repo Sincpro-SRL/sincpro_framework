@@ -13,7 +13,7 @@ from typing import Any
 
 import grpc
 import pytest
-from grpc_reflection.v1alpha import reflection_pb2  # pyright: ignore[reportMissingImports]
+from grpc_reflection.v1alpha import reflection_pb2
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.common.transport import grpc as transport
@@ -110,7 +110,7 @@ def test_a_call_past_its_deadline_never_runs_the_use_case() -> None:
     time.sleep(0.5)
     server.stop(None)
 
-    assert gave_up.value.code() is grpc.StatusCode.DEADLINE_EXCEEDED  # pyright: ignore
+    assert gave_up.value.code() is grpc.StatusCode.DEADLINE_EXCEEDED
     assert charges == []
 
 
@@ -154,7 +154,7 @@ def test_past_the_concurrency_limit_the_server_answers_resource_exhausted() -> N
         _drain(holding)
     server.stop(None)
 
-    assert refused.value.code() is grpc.StatusCode.RESOURCE_EXHAUSTED  # pyright: ignore
+    assert refused.value.code() is grpc.StatusCode.RESOURCE_EXHAUSTED
     assert charges == []
 
 
@@ -170,7 +170,7 @@ def test_the_limit_defaults_to_twice_the_workers() -> None:
         _drain(holding)
     server.stop(None)
 
-    assert refused.value.code() is grpc.StatusCode.RESOURCE_EXHAUSTED  # pyright: ignore
+    assert refused.value.code() is grpc.StatusCode.RESOURCE_EXHAUSTED
 
 
 def test_the_transport_server_carries_the_same_limit() -> None:
@@ -194,7 +194,7 @@ def test_the_transport_server_carries_the_same_limit() -> None:
     channel.close()
     server.stop(None)
 
-    assert refused.value.code() is grpc.StatusCode.RESOURCE_EXHAUSTED  # pyright: ignore
+    assert refused.value.code() is grpc.StatusCode.RESOURCE_EXHAUSTED
 
 
 def _hold_raw(_request: bytes, _context: Any) -> bytes:
@@ -253,7 +253,7 @@ def test_a_message_over_the_limit_is_refused_before_the_use_case_runs() -> None:
         client.call(HOLD, {"label": "x" * 4096}, timeout=5)
     server.stop(None)
 
-    assert refused.value.code() is grpc.StatusCode.RESOURCE_EXHAUSTED  # pyright: ignore
+    assert refused.value.code() is grpc.StatusCode.RESOURCE_EXHAUSTED
 
 
 def test_the_server_options_default_to_what_a_load_balancer_needs() -> None:

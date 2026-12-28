@@ -50,11 +50,11 @@ REFLECTION_MISSING = (
 try:
     from google.protobuf import any_pb2, descriptor_pb2, descriptor_pool, json_format
     from google.protobuf.struct_pb2 import Struct
-    from google.rpc import (  # pyright: ignore[reportMissingImports]
+    from google.rpc import (
         error_details_pb2,
         status_pb2,
     )
-    from grpc_status import rpc_status  # pyright: ignore[reportMissingImports]
+    from grpc_status import rpc_status
 except ImportError as error:  # pragma: no cover - depends on the installed extra
     raise ImportError(GRPC_MISSING) from error
 
@@ -655,7 +655,7 @@ def reflection_handlers(
     The reflection services list themselves too.
     """
     try:
-        from grpc_reflection.v1alpha import (  # pyright: ignore[reportMissingImports]
+        from grpc_reflection.v1alpha import (
             reflection,
             reflection_pb2,
         )

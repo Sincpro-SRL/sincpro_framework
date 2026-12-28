@@ -495,7 +495,7 @@ class UseFramework(
             self.logger.warning(f"error handler: {note}")
         self._create_buses_with_their_settings()
 
-        bus: FrameworkBus = self._sp_container.framework_bus()  # type: ignore[assignment]
+        bus: FrameworkBus = self._sp_container.framework_bus()
         self._assemble_handlers(bus)
         self._bind_context_to_handlers(bus)
 
@@ -529,7 +529,7 @@ class UseFramework(
                 return
             self._build_root_bus()
 
-    def add_dependency(self, name, dep: Any, replaces: Any = REPLACES_NOTHING):
+    def add_dependency(self, name: str, dep: Any, replaces: Any = REPLACES_NOTHING) -> None:
         """Register `dep` under `name`: every Feature and ApplicationService reads it as
         `self.<name>`, and the bounded context's root as `bus.deps.<name>`.
 

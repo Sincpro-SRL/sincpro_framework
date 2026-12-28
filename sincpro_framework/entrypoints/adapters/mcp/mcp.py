@@ -174,7 +174,9 @@ def tool_function(
     return tool_fn
 
 
-def fastmcp_callable(operation: PackedFeatureOrAppService, bus: "UseFramework | None" = None):
+def fastmcp_callable(
+    operation: PackedFeatureOrAppService, bus: "UseFramework | None" = None
+) -> Callable[..., Any]:
     """A catalog entry as a function FastMCP registers — `tool_function` over its DTO, name,
     description and bound run."""
     return tool_function(

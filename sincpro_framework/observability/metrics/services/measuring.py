@@ -24,7 +24,7 @@ across it. Join it when asked: `* on (sincpro_context) group_left (sincpro_versi
 
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
@@ -284,7 +284,7 @@ def measured(
     handler: Any,
     layer: str,
     who: BusObservability | None = None,
-) -> Iterator[MeasuredExecution]:
+) -> Generator[MeasuredExecution, None, None]:
     """`who` answers `.identity` — the bus's `Observability`, read only when something records.
 
     1. Nothing to record to: the run goes through untouched.

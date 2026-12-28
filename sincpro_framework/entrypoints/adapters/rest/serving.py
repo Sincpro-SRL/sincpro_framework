@@ -123,14 +123,14 @@ def routes(
     and body: every check, or the problem naming those that failed.
     """
     try:
-        from starlette.requests import Request  # pyright: ignore[reportMissingImports]
-        from starlette.responses import (  # pyright: ignore[reportMissingImports]
+        from starlette.requests import Request
+        from starlette.responses import (
             HTMLResponse,
             JSONResponse,
             Response,
             StreamingResponse,
         )
-        from starlette.routing import Route  # pyright: ignore[reportMissingImports]
+        from starlette.routing import Route
     except ImportError as error:
         raise ImportError(REST_MISSING) from error
 
@@ -282,7 +282,7 @@ def app(
     """A standalone Starlette app of `served` — `middleware` (CORS, `IdentityMiddleware`, a
     rate limit), a `lifespan`, and anything else Starlette takes."""
     try:
-        from starlette.applications import Starlette  # pyright: ignore
+        from starlette.applications import Starlette
     except ImportError as error:
         raise ImportError(REST_MISSING) from error
     return Starlette(
@@ -297,7 +297,7 @@ def run(asgi_app: Any, host: str = "127.0.0.1", port: int = 8080, **kwargs: Any)
     """Serve `asgi_app` with uvicorn until stopped — a quick start; a deployment serves the app
     with its own server and settings. `kwargs` go to `uvicorn.run`."""
     try:
-        import uvicorn  # pyright: ignore[reportMissingImports]
+        import uvicorn
     except ImportError as error:
         raise ImportError(REST_MISSING) from error
     uvicorn.run(asgi_app, host=host, port=port, **kwargs)

@@ -150,7 +150,7 @@ def world() -> tuple[list[ShopCustomer], list[ShopTag], list[ShopOrder], list[Sh
 def in_memory() -> tuple[MemoryRepository, dict[str, str]]:
     customers, tags, orders, lines = world()
     by_id = {one.id: one for one in customers}
-    first, second, third = orders
+    first, second, _ = orders
     for order in orders:
         order.customer = by_id[order.customer_id]
         order.lines = [one for one in lines if one.order_id == order.id]
@@ -164,7 +164,7 @@ def in_memory() -> tuple[MemoryRepository, dict[str, str]]:
 def in_sql(url: str) -> tuple[Repository, dict[str, str]]:
     store = Repository(fresh(url, shop.metadata))
     customers, tags, orders, lines = world()
-    first, second, third = orders
+    first, second, _ = orders
     with store.context() as repository:
         repository.save([*customers, *tags])
         first.tags, second.tags = [tags[0]], [tags[0], tags[1]]
@@ -392,7 +392,7 @@ def test_a_collection_brings_what_its_archived_option_asks(
 @pytest.mark.parametrize("url", ENGINES)
 def test_a_to_many_node_brings_the_archived_its_own_option_asks(url):
     """The default reading leaves the archived line out; the caller's node asks for it."""
-    store, names = in_sql(url)
+    store, _ = in_sql(url)
 
     def lines(node: Criteria) -> list[str]:
         reading = Specification({"number": Criteria(), "lines": node})

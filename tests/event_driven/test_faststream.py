@@ -73,7 +73,7 @@ def test_a_broker_that_does_not_take_the_event_is_unavailable(heard):
     async def refused(*args, **kwargs):
         raise ConnectionRefusedError(111, "Connection refused")
 
-    broker.publish = refused  # type: ignore[method-assign]
+    broker.publish = refused
     queue = FastStreamQueue(broker)
 
     async def scenario() -> None:
@@ -202,7 +202,7 @@ def _settling_spy(settled: list) -> type[BaseMiddleware]:
     (redelivered) or rejected (never redelivered)."""
 
     class Spy(BaseMiddleware):
-        async def consume_scope(self, call_next, msg):  # type: ignore[no-untyped-def]
+        async def consume_scope(self, call_next, msg):
             try:
                 return await call_next(msg)
             finally:
@@ -217,7 +217,7 @@ BROKERS = [
 ]
 
 
-async def _deliver(broker, test_broker, body: bytes, headers: dict | None = None) -> None:  # type: ignore[no-untyped-def]
+async def _deliver(broker, test_broker, body: bytes, headers: dict | None = None) -> None:
     async with test_broker(broker) as connected:
         try:
             await connected.publish(body, TicketClosed.name, headers=headers or {})
@@ -249,7 +249,7 @@ def test_on_kafka_a_handler_that_raises_is_retried_by_a_counted_copy_then_dead_l
     subscribe(broker, Subscriber(failing_bus()), options=QueueOptions(max_attempts=3))
 
     @broker.subscriber(f"{TicketClosed.name}.dlq")
-    async def dead_letters(message: StreamMessage = Context("message")) -> None:  # type: ignore[type-arg]
+    async def dead_letters(message: StreamMessage = Context("message")) -> None:
         dead.append(dict(message.headers))
 
     asyncio.run(

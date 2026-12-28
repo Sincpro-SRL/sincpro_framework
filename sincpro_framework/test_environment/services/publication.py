@@ -71,7 +71,7 @@ def publish(context: PublishedContext, operations: EnvironmentOperations) -> Non
         raise exceptions.InvalidConfiguration(
             "no client can be generated: say the types of\n  " + "\n  ".join(untyped)
         )
-    for name, declared in inspect.getmembers(TestEnvironmentOperations, inspect.isfunction):
+    for name, _ in inspect.getmembers(TestEnvironmentOperations, inspect.isfunction):
         if not name.startswith("_"):
             context.publish_function(
                 ENVIRONMENT, getattr(operations, name), getattr(operations, name)

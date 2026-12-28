@@ -31,7 +31,7 @@ value of the language (`Today()`, `Now()`, `FromContext(…)`), resolved when th
 import ast
 import inspect
 import linecache
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from sincpro_framework.ddd import exceptions
@@ -46,7 +46,7 @@ from sincpro_framework.ddd.criteria.domain.expression import (
 )
 from sincpro_framework.ddd.criteria.domain.values import FromField
 
-COMPARED = {
+COMPARED: Mapping[type[ast.cmpop], Operator] = {
     ast.Eq: Operator.EQ,
     ast.NotEq: Operator.NE,
     ast.Gt: Operator.GT,
@@ -56,7 +56,7 @@ COMPARED = {
     ast.In: Operator.IN,
     ast.NotIn: Operator.NOT_IN,
 }
-TURNED = {
+TURNED: Mapping[Operator, Operator] = {
     Operator.GT: Operator.LT,
     Operator.GTE: Operator.LTE,
     Operator.LT: Operator.GT,

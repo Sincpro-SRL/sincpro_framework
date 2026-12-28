@@ -263,7 +263,7 @@ def test_a_key_of_something_that_is_no_entity_is_refused_when_the_command_is_dec
     with pytest.raises(ddd_exceptions.ProgrammingError, match="UUID v7 alone"):
 
         class CommandNumberedId(DataTransferObject):
-            partner: EntityID[Partner, int]  # type: ignore[type-arg]
+            partner: EntityID[Partner, int]
 
 
 def test_a_reference_that_names_no_context_is_refused():

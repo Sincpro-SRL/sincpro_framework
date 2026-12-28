@@ -266,6 +266,7 @@ class TenantUseCases(Feature):
                 return self.open_support_access(dto)
             case CloseSupportAccess():
                 return self.close_support_access(dto)
-        raise exceptions.ProgrammingError(
-            f"{type(self).__name__} answers the use cases of tenancy, not {type(dto).__name__}"
-        )
+            case _:
+                raise exceptions.ProgrammingError(
+                    f"{type(self).__name__} answers the use cases of tenancy, not {type(dto).__name__}"
+                )

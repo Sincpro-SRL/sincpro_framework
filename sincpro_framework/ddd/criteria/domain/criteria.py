@@ -11,7 +11,7 @@ reached through the repository's escape hatch.
 import json
 from collections.abc import Iterator
 from enum import StrEnum
-from typing import Any, cast
+from typing import Any
 
 from pydantic import (
     Field,
@@ -305,7 +305,7 @@ class Criteria(Strict):
         >>> Criteria().expression is None
         True
         """
-        return cast(Expression | None, self.selection)
+        return self.selection
 
     def merged_with(self, other: "Criteria") -> "Criteria":
         """This criteria plus a more specific one.

@@ -182,7 +182,7 @@ def _register_service(
                 "different name to be routed by identity (remote bus, queues, Subscriber)"
             )
 
-        framework_container.logger_bus.debug(f"Registering {service_type}: [{identity}]")  # type: ignore[union-attr]
+        framework_container.logger_bus.debug(f"Registering {service_type}: [{identity}]")
         published[dto_name] = data_transfer_object
 
         framework_container.dto_registry = providers.Dict(

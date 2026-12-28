@@ -50,7 +50,7 @@ def local_time[D: date](value: D, timezone: tzinfo) -> D:
     if not isinstance(value, datetime):
         return value
     instant = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-    return instant.astimezone(timezone).replace(tzinfo=None)  # type: ignore[return-value]
+    return instant.astimezone(timezone).replace(tzinfo=None)
 
 
 def local_text(stored: str | None, zone: str) -> str | None:

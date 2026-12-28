@@ -5,6 +5,7 @@ artifact, stable across releases; the bus only when no artifact resolves) even w
 application — Odoo, FastAPI, Celery — already registered a global provider of its own.
 """
 
+from importlib.util import find_spec
 from typing import Any
 
 from sincpro_log.logger import LoggerProxy
@@ -24,12 +25,8 @@ from sincpro_framework.observability.domain import (
 from sincpro_framework.observability.registry import PROCESS, observability_registry
 from sincpro_framework.sincpro_conf import settings
 
-try:
-    import opentelemetry  # noqa: F401 — existence check, the only one in the package
-
-    OTEL_AVAILABLE = True
-except ImportError:
-    OTEL_AVAILABLE = False
+OTEL_AVAILABLE = find_spec("opentelemetry") is not None
+"""Whether OpenTelemetry is installed — the only place of the package that asks."""
 
 PROXY_PROVIDERS = ("ProxyTracerProvider", "NoOpTracerProvider")
 

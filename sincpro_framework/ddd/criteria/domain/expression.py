@@ -210,7 +210,8 @@ class Node(Strict):
                 return self.negate.conditions()
             case Through():
                 return []
-        raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
+            case _:
+                raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
 
     def canonical(self) -> "Expression":
         """The one form of a filter: its parts in a fixed order and its values in one spelling.
@@ -240,7 +241,8 @@ class Node(Strict):
                 return Not(negate=self.negate.canonical())
             case Through():
                 return Through(through=self.through, selection=self.selection.canonical())
-        raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
+            case _:
+                raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
 
     def mapped(
         self,
@@ -283,7 +285,8 @@ class Node(Strict):
                 return Not(negate=inner) if inner is not None else None
             case Through():
                 return through(self) if through is not None else self
-        raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
+            case _:
+                raise exceptions.InvalidCriteria(f"not a filter expression: {self!r}")
 
     def with_text(self, text: str) -> "Expression | None":
         """A search template's filter with what a person typed in place of every `TEXT`, read

@@ -570,7 +570,7 @@ MESSAGE_WRITES = (PostMessage, EditMessage, ChangeMessage, ReactToMessage, Recei
 """The conversation operations that write a message."""
 
 
-ON_WRITE = {
+ON_WRITE: Mapping[str, tuple[str, ...]] = {
     "save": ("change_event", "event_class"),
     "remove": ("delete_event", "event_class"),
     "archive": ("archive_event",),
@@ -1594,16 +1594,16 @@ def architecture_of(targets: Any) -> dict[str, Any]:
         }
         for (source, target, kind), identities in sorted(integrations.items())
     ]
+    patterns = _patterns(contexts, edges)
+    problems = _problems(contexts, edges, chosen)
     content = {
         "contexts": contexts,
         "integrations": edges,
-        "patterns": _patterns(contexts, edges),
-        "problems": _problems(contexts, edges, chosen),
+        "patterns": patterns,
+        "problems": problems,
+        "summary": _summary(contexts, edges),
+        "complexity": _complexity(contexts, edges, patterns, problems),
     }
-    content["summary"] = _summary(contexts, edges)
-    content["complexity"] = _complexity(
-        contexts, edges, content["patterns"], content["problems"]
-    )
     classes_in.cache_clear()
     written = json.dumps(content, sort_keys=True, separators=(",", ":"), default=str)
     return {"version": hashlib.sha256(written.encode()).hexdigest(), **content}

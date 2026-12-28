@@ -18,7 +18,7 @@ from sincpro_framework.test_environment.infrastructure.test_run_storage import T
 
 def _time_machine() -> Any:
     try:
-        import time_machine  # pyright: ignore[reportMissingImports]
+        import time_machine
     except ImportError as error:
         raise exceptions.InvalidConfiguration(
             "moving the clock needs time-machine: pip install sincpro-framework[testing]"

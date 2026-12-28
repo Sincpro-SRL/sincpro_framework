@@ -496,13 +496,13 @@ class Idempotency:
             and held.fingerprint == KeyEncoder.key_of(payload)
         )
 
-    def once(
+    def once[T: type](
         self,
         expires_after: timedelta,
         in_progress_for: timedelta = timedelta(minutes=1),
         wait_for_completion: timedelta = timedelta(0),
         vary_by: str | Sequence[str] = (),
-    ):
+    ) -> Callable[[T], T]:
         """Run the decorated Feature or ApplicationService once per key — see
         `IdempotencyPolicy` for each knob. The key is the Command's identity
         (`registered_name`), what its `idempotency_key()` answers (else the fields it sets apart
@@ -533,7 +533,7 @@ class Idempotency:
             vary_by=vary_by,
         )
 
-        def declared[T: type](cls: T) -> T:
+        def declared(cls: T) -> T:
             """1. Refused twice on one class, and on an async `execute` — the bus refuses one
                too: an async caller reaches the use case through `get_async_bus()`, which runs
                this synchronous `execute`, claim first, on a worker thread.
@@ -544,7 +544,7 @@ class Idempotency:
                 raise exceptions.ProgrammingError(
                     f"{cls.__name__} declares once() twice: declare one"
                 )
-            original = cls.execute  # type: ignore[attr-defined]
+            original = cls.execute
             if inspect.iscoroutinefunction(original):
                 raise exceptions.ProgrammingError(
                     f"{cls.__name__}.execute is async: once() runs synchronous use cases — "
@@ -580,7 +580,7 @@ class Idempotency:
                     before=before,
                 )
 
-            cls.execute = execute  # type: ignore[attr-defined]
+            cls.execute = execute
             self._declared[cls] = policy
             self._once_wrappers[execute] = policy
             return cls

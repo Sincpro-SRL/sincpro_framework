@@ -135,7 +135,7 @@ def test_the_manifest_is_the_surface_as_frozen_json_safe_data_in_a_stable_order(
         },
     ]
     with pytest.raises(ValidationError):
-        manifest[0].name = "renamed"  # type: ignore[misc]
+        manifest[0].name = "renamed"
 
 
 def test_a_surface_nobody_guards_says_it_is_open_in_its_manifest():

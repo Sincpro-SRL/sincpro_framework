@@ -28,13 +28,13 @@ A formula is JSON:
 import ast
 import inspect
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from decimal import Decimal
 from typing import Any
 
 from sincpro_framework.ddd.criteria.services.programs import held, reader
 
-OPERATORS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}
+OPERATORS: Mapping[type[ast.operator], str] = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}
 """The arithmetic a formula writes down: exact over decimals, the same in every language."""
 
 
@@ -89,7 +89,10 @@ def _read(node: ast.expr, itself: str) -> Any:
                     if each is None:
                         return None
                     return {"op": "sum", "of": relation, "each": each, "from": begun}
-    return None
+                case _:
+                    return None
+        case _:
+            return None
 
 
 def formula_of(method: Callable[..., Any]) -> Any:
@@ -116,7 +119,8 @@ def formula_of(method: Callable[..., Any]) -> Any:
     match body:
         case [ast.Return(value=returned)] if returned is not None:
             return _read(returned, defined.args.args[0].arg)
-    return None
+        case _:
+            return None
 
 
 def _number(value: Any) -> Any:

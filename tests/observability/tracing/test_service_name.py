@@ -262,7 +262,7 @@ def test_identity_is_frozen():
     identity = ObservabilityIdentity(artifact="a", version="1", bus="b")
 
     with pytest.raises(Exception):
-        identity.artifact = "other"  # type: ignore[misc]
+        identity.artifact = "other"
 
 
 def test_a_release_without_a_name_still_identifies_the_deployment(monkeypatch):

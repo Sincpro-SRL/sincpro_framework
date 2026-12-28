@@ -269,7 +269,7 @@ class Joins:
                     else sql_translator.where_clause(crossing.related, crossing.reading)
                 )
                 if read is not None:
-                    on = and_(on, cast(ColumnElement[bool], adapter.traverse(read)))
+                    on = and_(on, adapter.traverse(read))
                 self._joined.append((alias, crossing.related, on))
                 self._adapters[key] = adapter
             held = self._adapters[key]

@@ -123,7 +123,7 @@ def test_undoing_the_module_removes_its_column_and_its_table_and_leaves_the_core
     migrations = project(tmp_path, database, core_tables())
     created = migrations.revision("sales", "main", "create move")
     migrations.upgrade()
-    step = migrations.revision("sales_delivery", "main", "delivery", requires=[created.key])
+    migrations.revision("sales_delivery", "main", "delivery", requires=[created.key])
     migrations.upgrade()
 
     migrations.downgrade(to=created.id)

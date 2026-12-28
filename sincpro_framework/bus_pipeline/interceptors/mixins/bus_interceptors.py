@@ -150,7 +150,7 @@ class BusInterceptorsMixin:
         `Interceptor`, the `intercept` of one made for this generation — this bus's
         dependencies set on it, bound to its context."""
         if not (isinstance(item, type) and issubclass(item, Interceptor)):
-            return item  # type: ignore[return-value]
+            return item
         made = item()
         for name, dependency in self.dynamic_dep_registry.items():
             setattr(made, name, dependency)

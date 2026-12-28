@@ -262,7 +262,7 @@ def test_a_path_of_another_dto_than_the_use_cases_is_refused():
 
 def test_a_label_is_a_field_reference_never_a_value():
     with pytest.raises(exceptions.ProgrammingError, match="field_path\\(Command\\)"):
-        metrics.counts(by=Currency.BOB)  # type: ignore[arg-type]
+        metrics.counts(by=Currency.BOB)
 
 
 # --- by hand, inside execute: named by the attribute, never by a string -----------------------
@@ -339,10 +339,10 @@ def test_a_timed_block_that_raises_is_timed_as_its_failure(recorder):
 
 
 class Broken(Recorder):
-    def add(self, instrument, value, labels) -> None:  # type: ignore[no-untyped-def]
+    def add(self, instrument, value, labels) -> None:
         raise RuntimeError("the exporter is down")
 
-    def record(self, instrument, value, labels) -> None:  # type: ignore[no-untyped-def]
+    def record(self, instrument, value, labels) -> None:
         raise RuntimeError("the exporter is down")
 
 

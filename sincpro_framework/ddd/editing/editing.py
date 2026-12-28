@@ -340,7 +340,7 @@ def _as_declared(annotation: Any, records: list[Any]) -> Any:
     """Built records as their field declares them: the whole collection for one declared
     `EntityCollection[…]`, the list for one declared `list[…]`."""
     collection = collection_class(annotation)
-    return collection.whole(records) if collection is not None else records  # type: ignore[attr-defined]
+    return collection.whole(records) if collection is not None else records
 
 
 def _sent_whole(owner: type, name: str, value: Any) -> Any:

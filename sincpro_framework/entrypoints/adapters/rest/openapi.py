@@ -24,7 +24,7 @@ from sincpro_framework.tenancy import Tenancy
 
 OPENAPI_VERSION = "3.1.0"
 
-REFUSAL = {
+REFUSAL: dict[str, Any] = {
     "type": "object",
     "properties": {
         "kind": {"type": "string"},

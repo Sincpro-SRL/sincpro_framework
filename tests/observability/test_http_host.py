@@ -91,7 +91,7 @@ def test_a_413_is_a_warning_and_a_500_an_error():
     spy = SpyLog()
     spy.lines = seen
     original = http.access_log
-    http.access_log = spy  # type: ignore[assignment]
+    http.access_log = spy
     try:
         call(http.http_middleware(answering(413)), "/uploads/1")
         with pytest.raises(RuntimeError):

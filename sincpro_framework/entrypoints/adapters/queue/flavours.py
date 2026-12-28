@@ -128,7 +128,7 @@ def flavour_of(broker: Any) -> Flavour:
     module = type(broker).__module__
     for name in ("kafka", "rabbit", "redis", "nats"):
         if module.startswith(f"faststream.{name}"):
-            return FLAVOURS[name]  # type: ignore[index]
+            return FLAVOURS[name]
     return FLAVOURS["other"]
 
 

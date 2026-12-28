@@ -233,7 +233,20 @@ _LAZY = {
 """Names of the `[jwt]` extra, by the module that holds them — loaded on first use."""
 
 if TYPE_CHECKING:
-    pass
+    from sincpro_framework.auth.common.adapters.jose_keys import (
+        PrivateKey,
+        PublicKey,
+    )
+    from sincpro_framework.auth.common.adapters.public_keys import (
+        PublicKeys,
+    )
+
+    # Their types for whoever imports them; a star import still needs no extra.
+    __all__ += [
+        "PrivateKey",
+        "PublicKey",
+        "PublicKeys",
+    ]
 
 
 def __getattr__(name: str) -> Any:

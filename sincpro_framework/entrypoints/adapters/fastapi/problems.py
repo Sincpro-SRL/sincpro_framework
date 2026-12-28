@@ -373,7 +373,7 @@ def install_problem_handlers(app: FastAPI) -> FastAPI:
     """
     app.add_exception_handler(RequestValidationError, _handled)
     app.add_exception_handler(starlette.exceptions.HTTPException, _handled)
-    app.add_middleware(ProblemMiddleware)  # pyright: ignore[reportArgumentType]
+    app.add_middleware(ProblemMiddleware)
     generate = app.openapi
 
     def openapi() -> dict[str, Any]:
@@ -381,7 +381,7 @@ def install_problem_handlers(app: FastAPI) -> FastAPI:
         `referenced_document` over it."""
         return referenced_document(contracted_document(problem_document(generate())))
 
-    app.openapi = openapi  # pyright: ignore[reportAttributeAccessIssue]
+    app.openapi = openapi
     setattr(app.state, INSTALLED, True)
     return app
 

@@ -59,7 +59,8 @@ class KeyEncoder:
                 return sorted((cls.canonical(item) for item in value), key=json.dumps)
             case list() | tuple():
                 return [cls.canonical(item) for item in value]
-        return value
+            case _:
+                return value
 
     @classmethod
     def key_of(cls, *parts: Any) -> str:

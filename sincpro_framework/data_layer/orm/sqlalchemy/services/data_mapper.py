@@ -227,7 +227,7 @@ class RelatedAttribute:
         declared `EntityCollection[…]` is held as the whole collection it is."""
         collection = collection_fields(type(record)).get(self.name)
         if collection is not None and isinstance(value, (list, tuple)):
-            value = collection.whole(value)  # type: ignore[attr-defined]
+            value = collection.whole(value)
         state = sqlalchemy.inspect(record, raiseerr=False)
         stored = state is not None and state.has_identity
         relations = HeldRelations(record)
@@ -410,7 +410,7 @@ def install(aggregate: type, declared: Mapping[str, relations.Relation]) -> None
         added = True
         if relation.many is not None and name not in aggregate.__annotations__:
             aggregate.__annotations__[name] = (
-                list[relation.related] if relation.many else relation.related | None  # type: ignore[name-defined]
+                list[relation.related] if relation.many else relation.related | None
             )
         setattr(
             aggregate, name, RelatedAttribute(name, relation, _default_of(aggregate, name))

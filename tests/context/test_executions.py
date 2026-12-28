@@ -66,7 +66,7 @@ def _buses(seen: list[Execution]) -> tuple[UseFramework, UseFramework]:
             seen.append(current_execution())  # type: ignore[arg-type]
             self.feature_bus.execute(CommandCheckCredit())
             self.feature_bus.execute(CommandCheckCredit())
-            self.warehouse(CommandReserve())  # type: ignore[attr-defined]
+            self.warehouse(CommandReserve())
 
     return sales, warehouse
 

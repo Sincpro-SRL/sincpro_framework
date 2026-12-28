@@ -106,7 +106,7 @@ class ServiceClient:
         `base_url`."""
         if http is None:
             try:
-                import httpx  # pyright: ignore[reportMissingImports]
+                import httpx
             except ImportError as error:
                 raise ImportError(
                     "a service client needs httpx: pip install sincpro-framework[httpx]"
@@ -150,7 +150,7 @@ class ServiceClient:
            `OutcomeUnknownError`, it may have run. Nothing is retried here.
         Final: the answer (`_answered`).
         """
-        import httpx  # pyright: ignore[reportMissingImports]
+        import httpx
 
         values = _values(command)
         for name in path_fields:

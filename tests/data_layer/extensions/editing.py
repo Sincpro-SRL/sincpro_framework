@@ -19,21 +19,21 @@ class Forms:
         Move = k.Move
 
         class ResponseMove(ResponseRecord):
-            move: Move  # type: ignore[valid-type]
+            move: Move
 
         class ResponseMoves(ResponsePaginatedQuery):
-            moves: list[Move]  # type: ignore[valid-type]
+            moves: list[Move]
 
         class ResponseEditMove(ResponseEdit):
-            move: Move  # type: ignore[valid-type]
+            move: Move
 
-        class QueryGetMove(Get[Move, ResponseMove]):  # type: ignore[valid-type]
+        class QueryGetMove(Get[Move, ResponseMove]):
             pass
 
-        class QuerySearchMoves(Search[Move, ResponseMoves]):  # type: ignore[valid-type]
+        class QuerySearchMoves(Search[Move, ResponseMoves]):
             pass
 
-        class CommandEditMove(Edit[Move, ResponseEditMove]):  # type: ignore[valid-type]
+        class CommandEditMove(Edit[Move, ResponseEditMove]):
             pass
 
         bus = UseFramework("accounting", log_after_execution=False)
@@ -41,7 +41,7 @@ class Forms:
         bus.store_context_in(InMemoryContexts())
 
         @bus.feature([QueryGetMove, QuerySearchMoves, CommandEditMove])
-        class MoveForms(EntityEdits[Move]):  # type: ignore[valid-type]
+        class MoveForms(EntityEdits[Move]):
             pass
 
         self.bus, self.Response = bus, ResponseEditMove
@@ -106,7 +106,7 @@ class ExtendedEdits(World):
 
         answer = Forms(k, store).save_draft("B", {"route": "R3"})
 
-        assert answer.move.route == "R3"  # type: ignore[attr-defined]
+        assert answer.move.route == "R3"
         assert store.get(k.Move, "B").route == "R7"
 
 
@@ -195,4 +195,4 @@ class DelegatedEdits(World):
                 "B", {"delivery": {"route": "R3"}}, changed=changed, version=version
             )
             version = answer.draft.version  # type: ignore[union-attr]
-            assert answer.move.route == "R3"  # type: ignore[attr-defined]
+            assert answer.move.route == "R3"

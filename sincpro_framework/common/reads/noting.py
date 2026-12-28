@@ -11,7 +11,7 @@ one that does not is one whose answers are never cached. Units nest: an outer on
 read an inner one saw. Outside any unit, noting is a no-op.
 """
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -36,7 +36,7 @@ def note_read(model: type) -> None:
 
 
 @contextmanager
-def noting_reads() -> Iterator[set[str]]:
+def noting_reads() -> Generator[set[str], None, None]:
     """Opens a unit of reading and hands out the set the reads inside it fill.
 
         with noting_reads() as reads:

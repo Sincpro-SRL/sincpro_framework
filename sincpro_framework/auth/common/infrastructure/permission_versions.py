@@ -11,7 +11,7 @@ per authentication, and is dropped when it ends: a version is never answered fro
 another call.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -23,7 +23,7 @@ _VERSIONS_READ: ContextVar[dict[tuple[int, str], int] | None] = ContextVar(
 
 
 @contextmanager
-def cached_permission_versions() -> Iterator[None]:
+def cached_permission_versions() -> Generator[None, None, None]:
     """Within it, every permission version a `CachingRevocations` reads is cached — asked
     again, it is answered without the store."""
     token = _VERSIONS_READ.set({})

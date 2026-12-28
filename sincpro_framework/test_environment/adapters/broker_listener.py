@@ -72,13 +72,13 @@ class BrokerListener:
     def _subscribe(self, channel: Any) -> None:
         """One subscriber on `channel` that keeps every message as it came, under the channel's
         name."""
-        from faststream import Context, StreamMessage  # pyright: ignore[reportMissingImports]
+        from faststream import Context, StreamMessage
 
         listener = self
         name = str(getattr(channel, "name", channel))
 
         @self.broker.subscriber(channel, **self.options)
-        async def heard(message: StreamMessage = Context("message")) -> None:  # type: ignore[type-arg]
+        async def heard(message: StreamMessage[Any] = Context("message")) -> None:
             listener._keep(name, message.headers, message.body)
 
     def heard(self, correlation_id: str | None = None) -> list[HeardMessage]:

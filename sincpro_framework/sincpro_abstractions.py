@@ -251,7 +251,7 @@ class Feature(ContextConsumer, ABC, Generic[TypeDTO, TypeDTOResponse, ContextT])
     the parameters are given all three or none.
     """
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any):
         """
         Initialize the Feature. Dependencies are injected automatically by the framework.
         """
@@ -307,7 +307,7 @@ class ApplicationService(ContextConsumer, ABC, Generic[TypeDTO, TypeDTOResponse,
 
     feature_bus: "FeatureBus"
 
-    def __init__(self, feature_bus: "FeatureBus", *args, **kwargs):
+    def __init__(self, feature_bus: "FeatureBus", *args: Any, **kwargs: Any):
         """
         Initialize the ApplicationService with feature_bus for orchestration.
         Additional dependencies are injected automatically by the framework.

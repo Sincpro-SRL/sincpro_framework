@@ -16,7 +16,7 @@ class CommandRead(DataTransferObject):
     pass
 
 
-def _per_call(work, times: int, rounds: int = 1) -> float:  # type: ignore[no-untyped-def]
+def _per_call(work, times: int, rounds: int = 1) -> float:
     """Seconds per call — the best of `rounds`, so a pause of the machine is not counted."""
     best = float("inf")
     for _ in range(rounds):

@@ -180,7 +180,7 @@ def compare_check_constraints(
        3.3 One the store lacks is created.
     """
     connection, dialect, inspector = context.connection, context.dialect, context.inspector
-    if declared_table is None or connection is None or dialect is None:
+    if declared_table is None or connection is None:
         return PriorityDispatchResult.CONTINUE
 
     declared = _declared_checks(declared_table, dialect)

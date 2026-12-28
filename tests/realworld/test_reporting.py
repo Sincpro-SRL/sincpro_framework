@@ -107,7 +107,7 @@ def test_the_four_level_grouping_is_the_hand_written_group_by(
         tree = ledger.group_by_levels(Line, FOUR_LEVELS)
 
     with ledger.context() as unit:
-        month = month_of(database, Line.posted_at)  # type: ignore[attr-defined]
+        month = month_of(database, Line.posted_at)
         rows = unit.session.execute(
             select(
                 Line.journal_id,  # type: ignore[attr-defined]
@@ -115,10 +115,10 @@ def test_the_four_level_grouping_is_the_hand_written_group_by(
                 Line.partner_id,  # type: ignore[attr-defined]
                 month,
                 func.count(),
-                func.sum(Line.debit),  # type: ignore[attr-defined]
+                func.sum(Line.debit),
             )
-            .where(Line.entry_state == "posted")  # type: ignore[attr-defined]
-            .group_by(Line.journal_id, Line.account_id, Line.partner_id, month)  # type: ignore[attr-defined]
+            .where(Line.entry_state == "posted")
+            .group_by(Line.journal_id, Line.account_id, Line.partner_id, month)
         ).all()
     by_hand = {tuple(row[:4]): (row[4], Decimal(row[5])) for row in rows}
 
@@ -207,14 +207,14 @@ def test_two_levels_with_a_page_of_eighty_ids_per_group_match_a_hand_written_win
         position = (
             func.row_number()
             .over(
-                partition_by=[Line.journal_id, Line.account_id],  # type: ignore[attr-defined]
+                partition_by=[Line.journal_id, Line.account_id],
                 order_by=[Line.posted_at.desc(), Line.id.desc()],  # type: ignore[attr-defined]
             )
             .label("n")
         )
         inner = (
             select(Line.journal_id, Line.account_id, Line.id, position)  # type: ignore[attr-defined]
-            .where(Line.entry_state == "posted")  # type: ignore[attr-defined]
+            .where(Line.entry_state == "posted")
             .subquery()
         )
         rows = unit.session.execute(
@@ -250,11 +250,11 @@ def test_a_pivot_of_journals_by_month_matches_a_hand_written_group_by(
         )
 
     with ledger.context() as unit:
-        month = month_of(database, Line.posted_at)  # type: ignore[attr-defined]
+        month = month_of(database, Line.posted_at)
         rows = unit.session.execute(
             select(Line.journal_id, month, func.count(), func.sum(Line.debit))  # type: ignore[attr-defined]
-            .where(Line.entry_state == "posted")  # type: ignore[attr-defined]
-            .group_by(Line.journal_id, month)  # type: ignore[attr-defined]
+            .where(Line.entry_state == "posted")
+            .group_by(Line.journal_id, month)
         ).all()
 
     by_hand = {

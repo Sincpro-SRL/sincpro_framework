@@ -73,7 +73,7 @@ SAID = (
 """What a property's `x-sincpro` may say, in this order; what says nothing is left out."""
 
 
-COUNT = {
+COUNT: dict[str, Any] = {
     "type": "object",
     "title": "Count",
     "properties": {"value": {"type": "integer"}, "exact": {"type": "boolean"}},

@@ -138,10 +138,9 @@ class RunningProcess:
             .replace("{testing_port}", str(self.testing_port))
         )
         self._process: subprocess.Popen[bytes] | None = None
-        python = isinstance(declared.command, str)
-        self._command = (
-            [sys.executable, "-m", declared.command] if python else [*declared.command]
-        )
+        command = declared.command
+        python = isinstance(command, str)
+        self._command = [sys.executable, "-m", command] if python else [*command]
         written = " ".join([*self._command, *declared.environment.values()])
         takes_its_ports = python and "{port}" not in written
         self.has_test_environment = takes_its_ports or "{testing_port}" in written

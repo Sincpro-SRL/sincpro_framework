@@ -91,7 +91,7 @@ class ExtensionType(ColumnElement[Any]):
         self.root = root
         self.within = within or root
 
-    def _gen_cache_key(self, anon_map, bindparams):  # type: ignore[no-untyped-def]  # noqa: ARG002
+    def _gen_cache_key(self, anon_map: Any, bindparams: Any) -> tuple[Any, ...]:
         """The statement-cache key: the classes, the root's mode (strict, stored) and the
         identities registered now — so a compiled statement never outlives a new extension."""
         # The statement is compiled from what is registered, so what is registered is part
@@ -131,7 +131,7 @@ def derived(root: Entities, within: Entities | None = None) -> ColumnElement[Any
 
 
 @compiles(ExtensionType)
-def compile_extension_type(element: ExtensionType, compiler, **kw):  # type: ignore[no-untyped-def]
+def compile_extension_type(element: ExtensionType, compiler: Any, **kw: Any) -> str:
     """The SQL an `ExtensionType` compiles to, from what is registered at compile time.
 
     1. A strict root: the identity of the class read, a literal — never an extension.

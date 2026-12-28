@@ -339,7 +339,7 @@ def test_a_feature_that_writes_in_a_unit_of_work_needs_no_mock():
     @bus.feature(CommandTakeSeat)
     class TakeSeat(Feature):
         def execute(self, dto: CommandTakeSeat) -> None:
-            with self.repository.context() as unit:  # type: ignore[attr-defined]
+            with self.repository.context() as unit:
                 seat = unit.get_by(Seat, True, code=dto.code)
                 if seat.holder:
                     raise TakenElsewhere(f"{dto.code} is taken")

@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import TextClause
 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.change_tracking import (
-    _tracking,
+    record_flushed_changes,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.engine_errors import named
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.flushing import goes_out
@@ -231,7 +231,7 @@ class Database:
         # else uses. On the moment that sees every write, rather than on the repository, because
         # a use case holding a plain session must not be able to step around them.
         self.before_flush(_stamping(actor))
-        self.before_flush(_tracking)
+        self.before_flush(record_flushed_changes)
         # A preview stores nothing, whichever door a write takes: a repository call, a unit of
         # work committing what it tracks, a plain session.
         self.before_flush(_refused_in_preview)

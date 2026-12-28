@@ -74,7 +74,7 @@ class UseFramework(BusContextMixin, Generic[TDeps]):
     was_initialized: bool
     _name: str
     # Override the parent bus type to allow None during initialization
-    bus: FrameworkBus | None  # type: ignore[override]
+    bus: FrameworkBus | None
 
     def __init__(
         self,

@@ -166,7 +166,7 @@ def test_a_nested_failure_goes_out_once_naming_where_it_happened_and_where_it_le
     @sales.app_service(CommandConfirmSale)
     class ConfirmSale(ApplicationService):
         def execute(self, dto: CommandConfirmSale) -> None:
-            self.billing(CommandIssueInvoice())  # type: ignore[attr-defined]
+            self.billing(CommandIssueInvoice())
 
     with pytest.raises(SiatUnavailable):
         sales(CommandConfirmSale())

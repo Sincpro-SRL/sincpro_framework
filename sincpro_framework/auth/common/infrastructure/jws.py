@@ -303,7 +303,7 @@ def claim_names(value: Any) -> frozenset[str]:
     return frozenset()
 
 
-THUMBPRINT_MEMBERS = {
+THUMBPRINT_MEMBERS: Mapping[str, tuple[str, ...]] = {
     "EC": ("crv", "kty", "x", "y"),
     "RSA": ("e", "kty", "n"),
     "OKP": ("crv", "kty", "x"),

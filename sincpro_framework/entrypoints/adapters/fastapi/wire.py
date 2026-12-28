@@ -380,7 +380,7 @@ def _read_from_url(command: type) -> Any:
             **request.path_params,
         }
         try:
-            return command.model_validate(payload)  # type: ignore[attr-defined]
+            return command.model_validate(payload)
         except ValidationError as refused:
             raise RequestValidationError(
                 [
@@ -618,9 +618,11 @@ class FastApiWire(Wire[RestBinding]):
         if _searches_as_parquet(command):
             # The same page as Parquet when it is large and the caller reads it: said beside
             # the JSON answer, never in place of it.
-            answered = dict(common["responses"].get(200, {}))
-            answered.setdefault("content", {})[PARQUET] = {}
-            common["responses"] = {**common["responses"], 200: answered}
+            answered: dict[str, Any] = common["responses"].get(200, {})
+            common["responses"] = {
+                **common["responses"],
+                200: {**answered, "content": {**answered.get("content", {}), PARQUET: {}}},
+            }
         call = bus_call(operation.bus)
         for method in self._methods(resolved):
             from_url = method in READ_FROM_URL
@@ -834,7 +836,7 @@ def _endpoint(
             annotation=Annotated[command, Body()],
             **({} if required else {"default": None}),
         )
-    endpoint.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
+    endpoint.__signature__ = inspect.Signature(
         [
             inspect.Parameter("request", inspect.Parameter.KEYWORD_ONLY, annotation=Request),
             inspect.Parameter(
@@ -853,7 +855,7 @@ def _served(app: FastAPI) -> Iterable[tuple[str, APIRoute]]:
     """
     try:
         from fastapi.routing import (
-            iter_route_contexts,  # pyright: ignore[reportAttributeAccessIssue]
+            iter_route_contexts,
         )
     except ImportError:
         for route in app.routes:

@@ -130,7 +130,7 @@ def record_error(
         if kind == "framework":
             identity = framework_identity(identity.bus)
 
-        import sentry_sdk  # pyright: ignore[reportMissingImports]
+        import sentry_sdk
 
         isolation_scope = getattr(sentry_sdk, "isolation_scope", None)
         if isolation_scope is None:

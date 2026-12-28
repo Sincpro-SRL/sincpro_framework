@@ -29,7 +29,7 @@ from sincpro_framework.sincpro_logger import logger
 PROMETHEUS_MISSING = "prometheus_client is not installed. Install with: pip install sincpro-framework[prometheus]"
 
 try:
-    import prometheus_client  # pyright: ignore[reportMissingImports]
+    import prometheus_client
 except ImportError as error:  # pragma: no cover - tests/core/test_core_without_extras.py
     raise ImportError(PROMETHEUS_MISSING) from error
 

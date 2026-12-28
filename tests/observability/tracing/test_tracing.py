@@ -147,7 +147,7 @@ def test_context_api_composable():
 def test_context_restored_after_nested_exit():
     """After nested with_trace + context(), parent context is restored correctly."""
     with framework.with_trace(trace_id="outer-trace") as traced:
-        with traced.context({"extra": "data"}) as app:
+        with traced.context({"extra": "data"}):
             pass
         ctx = traced._get_context()
         assert ctx.get("trace_id") == "outer-trace"

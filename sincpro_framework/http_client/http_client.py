@@ -43,7 +43,7 @@ from sincpro_framework.sincpro_logger import logger
 HTTPX_MISSING = "httpx is not installed. Install with: pip install sincpro-framework[httpx]"
 
 try:
-    import httpx  # pyright: ignore[reportMissingImports]
+    import httpx
 except ImportError as error:  # pragma: no cover - depends on the installed extra
     raise ImportError(HTTPX_MISSING) from error
 
@@ -99,13 +99,14 @@ class HttpClient(httpx.Client):
         retry: Retry | None = DEFAULT_RETRY,
         circuit_breaker: CircuitBreaker | None = None,
         raises_for_status: bool = True,
+        timeout: float | httpx.Timeout | None = DEFAULT_TIMEOUT,
         **options: Any,
     ) -> None:
         """`service` is the name its failures say. `retry=None` never repeats a call.
         `raises_for_status=False` answers a refusal as `httpx` does, for an adapter that reads the
-        status itself; the retries and the circuit are the same. `options` are `httpx.Client`'s own:
-        `timeout`, `limits`, `auth`, `headers`, `verify`, `transport`, …"""
-        super().__init__(base_url=base_url, **{"timeout": DEFAULT_TIMEOUT, **options})
+        status itself; the retries and the circuit are the same. `timeout` and `options` are
+        `httpx.Client`'s own: `limits`, `auth`, `headers`, `verify`, `transport`, …"""
+        super().__init__(base_url=base_url, timeout=timeout, **options)
         self.service = service
         self.retry = retry
         self.circuit_breaker = circuit_breaker
