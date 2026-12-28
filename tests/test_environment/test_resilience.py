@@ -41,6 +41,7 @@ from sincpro_framework.test_environment.entrypoint.remote import (
     RemoteTestEnvironment,
 )
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
+from tests.common.leased_store import LeasedStore
 
 from .payments_application import CommandChargePayment, CommandCreatePayment, Payment
 
@@ -141,13 +142,15 @@ def test_a_section_is_read_and_cleared_without_the_others():
 def test_a_turn_is_kept_while_its_block_runs(monkeypatch):
     module = "sincpro_framework.test_environment.infrastructure.test_run_storage"
     monkeypatch.setattr(f"{module}.TURN_LASTS", timedelta(milliseconds=300))
-    kept, inside, together = storage(), [], []
+    store = LeasedStore()
+    kept, inside, together = storage(store), [], []
 
     def build():
         with kept.in_turn("the schema"):
             inside.append(1)
             together.append(len(inside))
-            threading.Event().wait(0.8)
+            for _ in range(4):  # more than twice what a turn lasts
+                store.passes(0.2)
             inside.pop()
 
     replicas = [threading.Thread(target=build) for _ in range(2)]

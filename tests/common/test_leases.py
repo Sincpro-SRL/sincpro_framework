@@ -3,7 +3,6 @@ renewed and released only by its holder, `EXPIRED` — not free — when its hol
 and fenced so a holder that wakes up late is told apart from the one that holds it now."""
 
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 
 import fakeredis
@@ -18,6 +17,7 @@ from sincpro_framework.data_layer.store import (
 )
 from sincpro_framework.data_layer.store.domain import exceptions as store_exceptions
 from sincpro_framework.exceptions import FailureKind
+from tests.common.leased_store import LeasedStore
 
 
 class Clock:
@@ -115,10 +115,17 @@ def test_of_many_racing_to_take_a_name_one_holds_it():
 
 
 def test_a_held_lease_outlives_its_own_time_while_the_block_runs_and_is_released_after():
-    leases = Leases(InMemoryKeyValue())
+    store = LeasedStore()
+    leases = Leases(store)
 
-    with leases.held("run:R-7", owner="worker-a", ttl=timedelta(seconds=0.3)) as lease:
-        time.sleep(0.8)  # more than twice its time: renewed in the background
+    with leases.held(
+        "run:R-7",
+        owner="worker-a",
+        ttl=timedelta(seconds=30),
+        renew_every=timedelta(milliseconds=5),
+    ) as lease:
+        for _ in range(4):  # eighty seconds, more than twice its time
+            store.passes(20)
         lease.check()
         assert leases.state("run:R-7") is LeaseState.HELD
 
@@ -149,7 +156,7 @@ def test_a_block_learns_it_lost_its_lease_at_its_next_check():
     ) as lease:
         store.delete(leases.claim_key("run:R-7"))  # its time passed, as if it paused
         assert leases.take("run:R-7", owner="worker-b") is not None
-        time.sleep(0.2)
+        assert lease.lost.wait(30)
         with pytest.raises(store_exceptions.LeaseLost):
             lease.check()
 
