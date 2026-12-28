@@ -25,7 +25,6 @@ The cardinality itself is always the annotation's: `runs: list[Run]` is a to-man
 decides whether a collection or a single record comes back — nothing else.
 """
 
-import inspect
 from collections.abc import Sequence
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
@@ -111,9 +110,16 @@ def relation_attribute(owner: type, name: str) -> RelationAttribute | None:
 
         relation_attribute(Sale, "lines")       ->  the adapter's attribute
         relation_attribute(Sale, "discount")    ->  None
+
+    Context: a form asks it of every field, so the class is what is judged — its answer is
+    remembered by Python —, never each attribute's members one by one.
     """
-    attribute = inspect.getattr_static(owner, name, None)
-    return attribute if isinstance(attribute, RelationAttribute) else None
+    for base in owner.__mro__:
+        declared = vars(base)
+        if name in declared:
+            attribute = declared[name]
+            return attribute if issubclass(type(attribute), RelationAttribute) else None
+    return None
 
 
 @runtime_checkable

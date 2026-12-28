@@ -101,7 +101,7 @@ from sincpro_framework.ddd.events.mixins.deliverable import (
     DELIVERY_FIELDS,
     DeliverableEventMixin,
 )
-from sincpro_framework.ddd.metamodel import StoreFacts, description_of, model_of
+from sincpro_framework.ddd.metamodel import Model, StoreFacts, description_of, model_of
 from sincpro_framework.ddd.metamodel.services.description import held_relations
 from sincpro_framework.ddd.repositories.capabilities import (
     Analyzes,
@@ -472,6 +472,8 @@ class MemoryRepository(
         """The data filters of this store: read by every reading, checked on every write."""
         super().__init__(hooks, publish_on_commit=publish_on_commit)
         self._stored: dict[type, dict[Any, Any]] = {}
+        self._definitions: dict[type, tuple[tuple[Model, ...], Meta]] = {}
+        """Each description `definition` answered, with the models it was read off."""
         self._last_write: dict[Key, int] = {}
         """The sequence number of each record's last write — how a block that only read a record
         knows another wrote it since."""
@@ -674,10 +676,19 @@ class MemoryRepository(
         help its own class gives it; a field two held subclasses add is described by the
         shallowest one. A field holding another entity is a
         relation a filter may cross (`Through`): this store holds the records themselves.
+
+        Context: every read asks for it, so it is written once for the models it was read off,
+        and again when one of them is compiled anew or the store holds another extension.
         """
-        inherited = set(model_of(aggregate).annotations)
+        model = model_of(aggregate)
+        extensions = self._extensions_held(aggregate)
+        read_off = (model, *(model_of(kind) for kind in extensions))
+        written = self._definitions.get(aggregate)
+        if written is not None and written[0] == read_off:
+            return written[1]
+        inherited = set(model.annotations)
         added: dict[str, FieldMeta] = {}
-        for kind in self._extensions_held(aggregate):
+        for kind in extensions:
             own = description_of(kind, StoreFacts(identity=identity_name(kind)))
             for name, field in own.fields.items():
                 if name not in inherited and name not in added:
@@ -696,7 +707,7 @@ class MemoryRepository(
                     )
         held = {
             name: (kind, many)
-            for name, annotation in model_of(aggregate).annotations.items()
+            for name, annotation in model.annotations.items()
             for kind, many in [related_class(annotation)]
             if isinstance(kind, type) and issubclass(kind, Entity)
         }
@@ -705,15 +716,17 @@ class MemoryRepository(
             """The description of what the relation `name` points at, as this store holds it."""
             return self.definition(held[name][0]) if name in held else None
 
-        return description_of(
+        definition = description_of(
             aggregate,
             StoreFacts(
                 identity=identity_name(aggregate),
-                relations=held_relations(model_of(aggregate), True),
+                relations=held_relations(model, True),
                 extended=added,
                 related=pointed_at,
             ),
         )
+        self._definitions[aggregate] = (read_off, definition)
+        return definition
 
     def _with_computed(self, record: Any) -> Any:
         """The record with its computed fields set from `python`, which is what a store in memory
@@ -1878,27 +1891,28 @@ class MemoryRepository(
         )
         return row, overwritten
 
-    def _upsert_one(self, record: Any, on: Sequence[str], overwritten: list[str]) -> bool:
-        """One record of an `upsert`, and whether it was written.
+    def _held_by_key(self, model: type, on: Sequence[str]) -> dict[tuple[Any, ...], Any]:
+        """The held records of `model` by their values of `on`: one with a `None` among them
+        has no key, and of several with the same key it is the first."""
+        held: dict[tuple[Any, ...], Any] = {}
+        for stored in self._rows(model):
+            key = tuple(getattr(stored, name) for name in on)
+            if None not in key:
+                held.setdefault(key, stored)
+        return held
 
-        1. The held record with the same key values — none when the key has a `None`.
-        2. None held: a copy stored, at version 1 when it had none; its identity taken by
+    def _upsert_one(
+        self, record: Any, held: Any | None, on: Sequence[str], overwritten: list[str]
+    ) -> bool:
+        """One record of an `upsert`, and whether it was written; `held` is the one stored
+        with its key.
+
+        1. None held: a copy stored, at version 1 when it had none; its identity taken by
            another key, `DuplicateAggregate`.
-        3. One held outside what the filters let write, or nothing to overwrite: left as it is.
+        2. One held outside what the filters let write, or nothing to overwrite: left as it is.
         Final: `overwritten` set on the held one, its version raised and `updated_at` stamped.
         """
         model = type(record)
-        key_values = [getattr(record, name) for name in on]
-        held = None
-        if None not in key_values:
-            held = next(
-                (
-                    stored
-                    for stored in self._rows(model)
-                    if [getattr(stored, name) for name in on] == key_values
-                ),
-                None,
-            )
         if held is None:
             identity = identity_of(record)
             if identity in self._stored.get(model, {}):
@@ -1970,10 +1984,12 @@ class MemoryRepository(
             recompute_row(one, row)
         for one in latest:
             self._fire("before_save", one)
+        held = {model: self._held_by_key(model, on) for model in batches}
         written = 0
         for one in latest:
             _, overwritten = rows[type(one)]
-            if self._upsert_one(one, on, overwritten):
+            stored = held[type(one)].get(tuple(getattr(one, name) for name in on))
+            if self._upsert_one(one, stored, on, overwritten):
                 written += 1
         for one in latest:
             self._fire("after_save", one)
