@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
 import pytest
 from structlog.testing import capture_logs
@@ -289,6 +290,29 @@ def test_nothing_changed_yet_proposes_nothing():
     recompute(sale)
 
     assert sale.payment_term == ""
+
+
+def test_a_computed_array_is_told_moved_by_what_it_holds():
+    """What a search by meaning stores beside a text: an array answers `!=` item by item, never
+    with one yes or no."""
+    numpy = pytest.importorskip("numpy")
+
+    @dataclass
+    class Passage(Entity):
+        text: str = ""
+        embedding: Any = None
+
+        @compute(lambda passage: passage.embedding, depends=lambda passage: passage.text)
+        def embedding_of(self) -> Any:
+            return numpy.array([len(self.text), self.text.count(" ")])
+
+    passage = Passage(text="a desk")
+
+    assert recompute(passage) == ("embedding",)
+    assert recompute(passage) == ()
+    passage.text = "a red desk"
+    assert recompute(passage, ("text",)) == ("embedding",)
+    assert passage.embedding.tolist() == [10, 2]
 
 
 def test_an_editable_field_is_not_published_read_only_and_a_computed_one_is():

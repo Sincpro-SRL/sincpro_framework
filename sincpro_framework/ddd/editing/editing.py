@@ -17,6 +17,7 @@ from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
+from sincpro_framework.common.changes import differs
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.by_tenant import ByTenant, by_tenant_value
@@ -666,7 +667,7 @@ def _ran(
         setattr(record, computation.field, value)
         if reaches:
             reached.add(computation.field)
-        if value != before:
+        if differs(value, before):
             moved.append(computation.field)
     return tuple(moved)
 
