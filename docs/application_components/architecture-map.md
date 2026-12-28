@@ -387,6 +387,8 @@ without this page.
   not a context of the map.
 
 [Implementation](../../sincpro_framework/entrypoints/services/architecture.py) ·
+[the facts](../../sincpro_framework/entrypoints/services/architecture_facts.py) ·
+[the measures](../../sincpro_framework/entrypoints/services/architecture_measures.py) ·
 [the view](../../sincpro_framework/entrypoints/services/architecture_view.py) ·
 [tests](../../tests/entrypoints/test_architecture.py) ·
 [the view's tests](../../tests/entrypoints/test_architecture_view.py)

@@ -58,12 +58,12 @@ from sincpro_framework.entrypoints.services.architecture import (
     architecture_of,
     architecture_review,
     architecture_views,
-    composition_of,
-    effective_patterns,
     export_architecture,
     export_architecture_view,
     focused,
 )
+from sincpro_framework.entrypoints.services.architecture_facts import composition_of
+from sincpro_framework.entrypoints.services.architecture_measures import effective_patterns
 from sincpro_framework.entrypoints.services.architecture_view import (
     architecture_markdown,
     architecture_view,

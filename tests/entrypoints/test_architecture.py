@@ -45,7 +45,7 @@ from sincpro_framework.entrypoints import (
 )
 from sincpro_framework.entrypoints.__main__ import main
 from sincpro_framework.entrypoints.entrypoint.decorators import rest
-from sincpro_framework.entrypoints.services.architecture import _cycles
+from sincpro_framework.entrypoints.services.architecture_measures import _cycles
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import Interaction, InteractionCommand
 from sincpro_framework.introspection import entity_tags
