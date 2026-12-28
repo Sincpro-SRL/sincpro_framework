@@ -41,13 +41,22 @@ Two things it does not have: relations and date grains, which is where a databas
 import dataclasses
 import itertools
 import threading
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import copy
 from functools import partial
 from typing import Any, Self, overload
 
+from sincpro_framework.common.changes import differs
 from sincpro_framework.common.reads import note_read
 from sincpro_framework.common.units import units_in_play
 from sincpro_framework.data_layer import exceptions
@@ -62,12 +71,14 @@ from sincpro_framework.data_layer.repositories.memory_grouping import (
     past_cursor,
 )
 from sincpro_framework.data_layer.repositories.memory_unit import (
-    GivenRecords,
     Key,
     MemoryUnit,
     RowLocks,
+    Stored,
+    held_by_itself,
+    key_of,
     ran,
-    restored,
+    written_with,
 )
 from sincpro_framework.ddd.by_tenant import ByTenant
 from sincpro_framework.ddd.criteria import (
@@ -142,7 +153,6 @@ from sincpro_framework.ddd.repositories.repository import (
     refuse_wiring_as_a_record,
     refuse_writing_in_preview,
 )
-from sincpro_framework.sincpro_logger import logger
 
 
 def _each_once(records: list[Any]) -> list[Any]:
@@ -211,7 +221,7 @@ class MemoryRepository(
         )
         """The data filters of this store: read by every reading, checked on every write."""
         super().__init__(hooks, publish_on_commit=publish_on_commit)
-        self._stored: dict[type, dict[Any, Any]] = {}
+        self._stored: Stored = {}
         self._definitions: dict[type, tuple[tuple[Model, ...], Meta]] = {}
         """Each description `definition` answered, with the models it was read off."""
         self._last_write: dict[Key, int] = {}
@@ -245,66 +255,66 @@ class MemoryRepository(
             return None
         return unit
 
-    def _remember(self, key: Key) -> Any:
-        """What the store holds under `key`, remembered by the block in play as it was."""
-        last_write = self._last_write.get(key, 0)
-        held = self._stored.get(key[0], {}).get(key[1])
+    def _reaching(self, key: Key) -> Key:
+        """A write is about to reach what is held under `key`, which the block in play remembers as
+        it was. Answers the key — what `_wrote` takes once it is written."""
         unit = self._unit_in_play()
         if unit is not None:
-            unit.remember(key, held, last_write)
-        return held
-
-    def _touching(self, kind: type, identity: Any) -> Key:
-        """A write is about to reach this record: the block in play remembers it as it was and
-        marks it saved. Answers its key — what `_wrote` takes once it is written."""
-        key = (kind, identity)
-        self._remember(key)
-        unit = self._unit_in_play()
-        if unit is not None:
-            unit.saved.add(key)
+            unit.reach(key)
         return key
 
     @contextmanager
     def _as_given(self, records: list[Any]) -> Generator[None]:
-        """The records of one write remembered before a hook, the stamping or the write touch
-        them. Refused, the ones of the caller's are at once as it gave them; undone later with
-        the block in play, that block gives them back."""
-        given = GivenRecords()
+        """The records of one write, and their parts, remembered before a hook, the stamping or the
+        write touch them. Refused, they are at once as the caller gave them; undone later with
+        the block in play, that block puts them back."""
+        given = [one for record in records for one in written_with(record, self._stored)]
         unit = self._unit_in_play()
-        for one in records:
-            if self._remember((type(one), identity_of(one))) is not one:
-                given.remember(one)
-                if unit is not None:
-                    unit.given.remember(one)
+        if unit is not None:
+            for record in records:
+                unit.reach(key_of(record))
+            for one in given:
+                unit.give(one)
         try:
             yield
         except BaseException:
-            given.give_back()
+            for one in given:
+                one.give_back()
             raise
 
-    def _wrote(self, *keys: Key) -> None:
-        """One write reached these records: its sequence number is their last, the block in play
-        knows it as its own — how it tells it from one another block makes later —, and what they
-        are now is what their next change is compared with, whatever wrote them."""
-        sequence = next(self._writes)
+    def _with_computed(self, record: Any) -> Any:
+        """The record with its computed fields set from `python`, which is what a store in memory
+        answers where a database would run the field's `sql`. A field with only `sql` stays at its
+        default here, and `_refuse_unanswerable` stops a criteria from asking for it."""
+        for name, computation in model_of(type(record)).computed.items():
+            if computation.python is not None:
+                setattr(record, name, computation.python(record))
+        return record
+
+    def _wrote(self, key: Key, record: Any, only: Collection[str] | None = None) -> None:
+        """One write left `record` under `key`, or nothing (`None`) — or set `only` these values of
+        it, whatever else a block changed on it still to be saved.
+
+        Its sequence number is the record's last, and the block in play knows it as its own — how
+        it tells it from one another block makes later. What was written is what the record's
+        next change is compared with, whatever wrote it, and what its computed fields are worked
+        out from.
+        """
+        self._last_write[key] = next(self._writes)
+        if record is not None:
+            self._with_computed(record)
+        if isinstance(record, ChangeTrackingMixin):
+            record._snapshot(force=True, only=only)
         unit = self._unit_in_play()
-        for key in keys:
-            self._last_write[key] = sequence
-            if unit is not None:
-                unit.own_write[key] = sequence
-            held = self._stored.get(key[0], {}).get(key[1])
-            if isinstance(held, ChangeTrackingMixin):
-                held._snapshot(force=True)
+        if unit is not None:
+            unit.wrote(key, record, only)
 
     def _read(self, record: Any) -> Any:
         """A record handed to the block in play is remembered as it was first, so what the block
         changes on it can be put back."""
         unit = self._unit_in_play()
-        if unit is not None and record is not None and not isinstance(record, DomainEvent):
-            key = (type(record), identity_of(record))
-            last_write = self._last_write.get(key, 0)
-            if self._stored.get(key[0], {}).get(key[1]) is record:
-                unit.remember(key, record, last_write)
+        if unit is not None and record is not None and held_by_itself(self._stored, record):
+            unit.reach(key_of(record))
         return super()._read(record)
 
     def _claiming(
@@ -349,51 +359,38 @@ class MemoryRepository(
 
         1. A unit already in play in this context: the block joins it, nothing more.
         2. A new unit, set as the one in play — here and for any store (`units_in_play`).
-        3. The block raises — or what it wrote points at something out of reach of its data
-           filters, judged now as a deferred foreign key is —: every record it touched put back
-           as it was, its row locks released, the unit let go of, its `after_rollback`
-           callbacks run — and the error raised again.
-        4. The block ends: each record read but never saved put back, and logged.
-        Final: its row locks released, the unit let go of, its `after_commit` callbacks run.
+        3. The block ends: each record as it was last saved, and what it changed since named in the
+           log.
+        4. The block raises — or what it wrote points at something out of reach of its data
+           filters, judged now as a deferred foreign key is —: every record it touched as it was,
+           and the error raised again.
+        Final: its row locks released, the unit let go of, its `after_commit` or `after_rollback`
+        callbacks run.
         """
         if self._unit_in_play() is not None:
             yield self
             return
-        unit = MemoryUnit()
+        unit = MemoryUnit(self._stored, self._last_write, self._row_locks)
         token = self._units.set(unit)
         in_any_store = units_in_play.set((*units_in_play.get(), unit))
+        committed = False
         try:
             yield self
             DataFilters.refuse_out_of_reach(unit.references, self._found)
-        except BaseException:
+            committed = True
+        finally:
             unit.ended = True
-            unit.given.give_back()
-            for key, before in unit.before.items():
-                if not unit.moved_on(key, self._last_write):
-                    restored(self._stored, key, before)
-                    self._last_write[key] = unit.last_write[key]
+            if committed:
+                unit.discard_unsaved()
+            else:
+                unit.undo()
             self._row_locks.release(unit)
             units_in_play.reset(in_any_store)
             self._units.reset(token)
-            ran(unit.after_rollback, "after_rollback")
-            raise
-        unit.ended = True
-        unsaved = [
-            key
-            for key in unit.before
-            if key not in unit.saved and not unit.moved_on(key, self._last_write)
-        ]
-        for key in unsaved:
-            restored(self._stored, key, unit.before[key])
-        if unsaved:
-            logger.info(
-                "changed in a unit of work and never saved, put back: "
-                + ", ".join(f"{kind.__name__} {identity}" for kind, identity in unsaved)
-            )
-        self._row_locks.release(unit)
-        units_in_play.reset(in_any_store)
-        self._units.reset(token)
-        ran(unit.after_commit, "after_commit")
+            if committed:
+                ran(unit.after_commit, "after_commit")
+            else:
+                ran(unit.after_rollback, "after_rollback")
 
     def _registered(self, moment: str) -> list[Callable[[], Any]]:
         """The callbacks the unit of work in play runs at `moment` — `after_commit` or
@@ -494,15 +491,6 @@ class MemoryRepository(
         )
         self._definitions[aggregate] = (read_off, definition)
         return definition
-
-    def _with_computed(self, record: Any) -> Any:
-        """The record with its computed fields set from `python`, which is what a store in memory
-        answers where a database would run the field's `sql`. A field with only `sql` stays at its
-        default here, and `_refuse_unanswerable` stops a criteria from asking for it."""
-        for name, computation in model_of(type(record)).computed.items():
-            if computation.python is not None:
-                setattr(record, name, computation.python(record))
-        return record
 
     def _refuse_unanswerable(self, aggregate: type, names: Sequence[str]) -> None:
         """A computed field with no `python` cannot be answered in memory, and guessing its
@@ -1176,7 +1164,7 @@ class MemoryRepository(
             return frozenset(
                 name
                 for name in getattr(record, "__dict__", {})
-                if getattr(held, name, None) != getattr(record, name, None)
+                if differs(getattr(record, name, None), getattr(held, name, None))
             )
 
         def found(aggregate: type, criteria: Criteria, ids: set[Any]) -> set[Any]:
@@ -1277,7 +1265,7 @@ class MemoryRepository(
         stored = self._stored.setdefault(type(record), {})
         identity = identity_of(record)
         held = stored.get(identity)
-        key = self._touching(type(record), identity)
+        key = self._reaching(key_of(record))
         if isinstance(record, Entity):
             if held is not None:
                 record.updated_at = utc_now()
@@ -1286,7 +1274,7 @@ class MemoryRepository(
             self._stamp(record, held is None)
             record.version = 1 if held is None else record.version + 1
         stored[identity] = record
-        self._wrote(key)
+        self._wrote(key, record)
 
     def save(self, record: Any) -> None:
         """Saves one aggregate or several, raising the version the way the adapter does, and
@@ -1328,9 +1316,9 @@ class MemoryRepository(
         """One record deleted from the store, the block in play remembering it as it was so a
         rollback puts it back.
         """
-        key = self._touching(type(record), identity_of(record))
-        self._stored.setdefault(type(record), {}).pop(identity_of(record), None)
-        self._wrote(key)
+        key = self._reaching(key_of(record))
+        self._stored.setdefault(key[0], {}).pop(key[1], None)
+        self._wrote(key, None)
 
     def remove(self, record: Any) -> None:
         """Deletes one aggregate or several, archivable or not.
@@ -1429,11 +1417,12 @@ class MemoryRepository(
         )
         for one in dataclasses.fields(record):
             setattr(promoted, one.name, getattr(record, one.name))
-        moved = self._touching(type(record), identity)
-        promoted_key = self._touching(extension, identity)
+        moved = self._reaching(key_of(record))
+        promoted_key = self._reaching(key_of(promoted))
         self._stored[type(record)].pop(identity, None)
         self._stored.setdefault(extension, {})[identity] = promoted
-        self._wrote(moved, promoted_key)
+        self._wrote(moved, None)
+        self._wrote(promoted_key, promoted)
 
     def reclassify(self, entity: type) -> int:
         """A store of objects holds the type of a record in the record: there is none to write."""
@@ -1530,7 +1519,7 @@ class MemoryRepository(
             rows = self._matched_for_writing(model, criteria, "update_all")
             now = utc_now()
             for one in rows:
-                key = self._touching(type(one), identity_of(one))
+                key = self._reaching(key_of(one))
                 for name, value in values.items():
                     if isinstance(value, Increment):
                         held = getattr(one, name)
@@ -1539,7 +1528,7 @@ class MemoryRepository(
                 if isinstance(one, Entity):
                     one.version += 1
                     one.updated_at = now
-                self._wrote(key)
+                self._wrote(key, one, only={*values, *bulk_rules.SET_BY_FRAMEWORK})
         return len(rows)
 
     def remove_all(self, target: type, criteria: Criteria) -> int:
@@ -1639,19 +1628,19 @@ class MemoryRepository(
             if isinstance(inserted, Entity) and not inserted.version:
                 inserted.version = 1
                 inserted.updated_at = inserted.updated_at or inserted.created_at
-            key = self._touching(model, identity)
+            key = self._reaching((model, identity))
             self._stored.setdefault(model, {})[identity] = inserted
-            self._wrote(key)
+            self._wrote(key, inserted)
             return True
         if not overwritten or not self.filters.writable(held):
             return False
-        key = self._touching(type(held), identity_of(held))
+        key = self._reaching(key_of(held))
         for name in overwritten:
             setattr(held, name, getattr(record, name))
         if isinstance(held, Entity):
             held.version += 1
             held.updated_at = utc_now()
-        self._wrote(key)
+        self._wrote(key, held, only={*overwritten, *bulk_rules.SET_BY_FRAMEWORK})
         return True
 
     def upsert(

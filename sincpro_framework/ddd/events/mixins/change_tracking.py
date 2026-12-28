@@ -48,9 +48,10 @@ beyond this call.
 """
 
 import dataclasses
+from collections.abc import Collection
 from copy import deepcopy
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 
 from sincpro_framework.common.changes import can_change_inside, differs
 from sincpro_framework.ddd.entity.entity import Entity
@@ -60,13 +61,9 @@ from sincpro_framework.ddd.entity.mixins.audited import AuditedMixin
 from sincpro_framework.ddd.events.domain_event import DomainEvent
 from sincpro_framework.ddd.metamodel import model_of
 
-SNAPSHOT = "_change_snapshot"
-"""Where a record holds the field values it is compared against, by name. Lives in `__dict__`,
-like `RECORDED` in `entity.py` — bookkeeping, never a dataclass field."""
-
-ARCHIVED = "_archived_baseline"
-"""Where a record holds the `archived_at` it was read with, so a store with no flush tells an
-archiving or a restoring on `save()`. Bookkeeping in `__dict__`, as `SNAPSHOT`."""
+BASELINE = "_change_baseline"
+"""Where a record holds what it is compared against, a `Baseline`. Lives in `__dict__`, like
+`RECORDED` in `entity.py` — bookkeeping, never a dataclass field."""
 
 _RESERVED = frozenset(
     field.name
@@ -75,6 +72,20 @@ _RESERVED = frozenset(
 )
 """Every field `Entity` and its framework mixins already declare. Computed off the mixins
 themselves, not typed by hand, so a new one added later is reserved automatically."""
+
+
+class Baseline(NamedTuple):
+    """What a record was when it was last read or written, for a store with no flush to tell what
+    changed since."""
+
+    values: dict[str, Any]
+    """Its tracked fields, by name."""
+    archived_at: Any
+    """When it was archived: an archiving, or a restoring, is told by it."""
+
+
+NO_BASELINE = Baseline({}, None)
+"""Of a record no store handed out yet: nothing to compare."""
 
 
 def _is_another_aggregate(annotation: Any) -> bool:
@@ -207,7 +218,8 @@ class ChangeTrackingMixin:
             following()
         # The values themselves, not a copy: a record nobody stored yet tells no change, and a
         # store takes the baseline again as it writes it.
-        self._compare_with({name: getattr(self, name) for name in self.tracked_fields()})
+        values = {name: getattr(self, name) for name in self.tracked_fields()}
+        self.__dict__[BASELINE] = Baseline(values, getattr(self, "archived_at", None))
 
     @classmethod
     def tracked_fields(cls) -> frozenset[str]:
@@ -277,12 +289,6 @@ class ChangeTrackingMixin:
             return None
         return self.record(event())
 
-    def _compare_with(self, values: dict[str, Any]) -> None:
-        """Sets the baseline: the values `changes()` compares against, and the `archived_at` an
-        archiving is told by."""
-        self.__dict__[SNAPSHOT] = values
-        self.__dict__[ARCHIVED] = getattr(self, "archived_at", None)
-
     def _tracked_values(self) -> dict[str, Any]:
         """The tracked fields as they are now, with a copy of each value that can change inside:
         what a baseline compares later, and what an event says was written whatever the record
@@ -293,19 +299,27 @@ class ChangeTrackingMixin:
             for name, value in values.items()
         }
 
-    def _snapshot(self, force: bool = False) -> None:
+    def _snapshot(self, force: bool = False, only: Collection[str] | None = None) -> None:
         """The baseline as the record is now — what a store calls when it hands the record out,
         and, with `force`, when it wrote it. Without it (a plain read) one already there stays:
         the same object handed back twice inside one unit of work must not lose the values it was
-        first read with."""
-        if force or SNAPSHOT not in self.__dict__:
-            self._compare_with(self._tracked_values())
+        first read with. `only` these fields when a write by criteria set nothing else: what the
+        rest changed is still to be told."""
+        before: Baseline | None = self.__dict__.get(BASELINE)
+        if before is not None and not force:
+            return
+        now = Baseline(self._tracked_values(), getattr(self, "archived_at", None))
+        if before is not None and only is not None:
+            written = {name: value for name, value in now.values.items() if name in only}
+            archived = now if "archived_at" in only else before
+            now = Baseline(before.values | written, archived.archived_at)
+        self.__dict__[BASELINE] = now
 
     def changes(self) -> dict[str, tuple[Any, Any]]:
         """`{field: (before, after)}` for every tracked field that actually differs from the
         snapshot, by assignment or inside — empty when nothing does, including when a field went
         out and came back."""
-        before = self.__dict__.get(SNAPSHOT, {})
+        before = self.__dict__.get(BASELINE, NO_BASELINE).values
         return {
             name: (before[name], now)
             for name, now in self._tracked_values().items()
@@ -337,8 +351,8 @@ class ChangeTrackingMixin:
         """
         recorded = None
         if not self.is_new:
+            before = self.__dict__.get(BASELINE, NO_BASELINE)
             recorded = self.record_change(self.changes())
-            archived_at = getattr(self, "archived_at", None)
-            self.record_archiving(self.__dict__.get(ARCHIVED), archived_at)
+            self.record_archiving(before.archived_at, getattr(self, "archived_at", None))
         self._snapshot(force=True)
         return recorded

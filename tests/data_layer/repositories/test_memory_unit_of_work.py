@@ -5,7 +5,8 @@ everything or nothing, a change never saved put back, a claimed row held until t
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 import pytest
 
@@ -15,6 +16,8 @@ from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import Condition, Criteria
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.entity.entity_collection import EntityCollection
+from sincpro_framework.ddd.events import ChangeTrackingMixin, EntityUpdated
+from sincpro_framework.ddd.repositories import Hook, Hooks
 
 
 @dataclass
@@ -25,6 +28,19 @@ class Seat(Entity):
 
 class Seats(EntityCollection[Seat]):
     pass
+
+
+@dataclass(kw_only=True)
+class Venue(Entity):
+    name: str = ""
+
+
+@dataclass(kw_only=True)
+class Show(ChangeTrackingMixin, Entity):
+    title: str = ""
+    genres: list[str] = field(default_factory=list)
+    venue: Venue | None = None
+    seats: list[Seat] = field(default_factory=list)
 
 
 class Boom(Exception):
@@ -82,6 +98,108 @@ def test_a_change_never_saved_is_put_back_when_the_block_ends():
         held.holder = "nobody saved this"
 
     assert seat_of(hall, seat).holder == ""
+
+
+def test_a_block_that_only_read_leaves_the_very_objects_the_store_holds():
+    """Two shows of one venue: after a block that read one of them, the venue renamed is renamed
+    in both — none of them was left with a copy."""
+    venue = Venue(name="Main hall")
+    first = Show(title="Hamlet", venue=venue, seats=[Seat(code="A1")])
+    shows = MemoryRepository(venue, first, Show(title="Othello", venue=venue))
+    [seat] = first.seats
+
+    with shows.context() as unit:
+        held = unit.get(Show, first.id)
+        assert held is not None and held.venue is not None
+        assert (held.venue.name, len(held.seats)) == ("Main hall", 1)
+
+    venue.name = "Small hall"
+    shows.save(venue)
+    assert first.seats[0] is seat
+    assert {one.venue.name for one in shows.fetch_all(Show) if one.venue} == {"Small hall"}
+
+
+def test_the_next_change_after_a_rollback_is_told_from_what_is_stored():
+    show = Show(title="Hamlet", genres=["tragedy"])
+    shows = MemoryRepository()
+    shows.save(show)
+    show.pull_events()
+    with pytest.raises(Boom):
+        with shows.context() as unit:
+            held = unit.get(Show, show.id)
+            assert held is not None and held is show
+            held.title = "Never"
+            held.genres.append("comedy")
+            unit.save(held)
+            raise Boom
+
+    show.title = "Othello"
+    shows.save(show)
+
+    [told] = show.pull_events()
+    assert isinstance(told, EntityUpdated)
+    assert told.changes == {"title": ("Hamlet", "Othello")}
+
+
+def test_a_refused_save_the_block_goes_on_after_is_undone_with_the_rest():
+    """The block catches the refusal, changes the record again and raises for another reason: the
+    caller has it as it handed it over."""
+    hooks = Hooks(None)
+
+    @hooks.on(Show)
+    class Refuses(Hook[Show]):
+        def before_save(self, show: Show) -> None:
+            show.genres.append("by the hook")
+            raise PermissionError
+
+    shows = MemoryRepository(hooks=hooks)
+    show = Show(title="Hamlet", genres=["tragedy"])
+
+    with pytest.raises(Boom):
+        with shows.context() as unit:
+            with pytest.raises(PermissionError):
+                unit.save(show)
+            assert show.genres == ["tragedy"]
+            show.genres.append("comedy")
+            raise Boom
+
+    assert (show.genres, show.version) == (["tragedy"], 0)
+    assert shows.get(Show, show.id) is None
+
+
+def test_a_record_with_slots_is_put_back():
+    @dataclass(slots=True)
+    class Ticket:
+        id: str
+        price: int = 0
+
+    ticket = Ticket("t-1", 100)
+    tickets = MemoryRepository(ticket)
+
+    with tickets.context() as unit:
+        held = unit.get(Ticket, "t-1")
+        assert held is not None and held is ticket
+        held.price = 90
+
+    assert ticket.price == 100
+
+
+def test_an_array_is_put_back_and_told_apart_by_its_values():
+    numpy = pytest.importorskip("numpy")
+
+    @dataclass(kw_only=True)
+    class Passage(Entity):
+        embedding: Any = None
+
+    passage = Passage(embedding=numpy.array([0.1, 0.2]))
+    passages = MemoryRepository(passage)
+
+    with passages.context() as unit:
+        held = unit.get(Passage, passage.id)
+        assert held is not None
+        held.embedding[0] = 9.0
+
+    assert passage.embedding.tolist() == [0.1, 0.2]
 
 
 def test_what_waits_for_the_end_runs_only_when_it_is_its_end():
@@ -248,6 +366,62 @@ def test_a_change_never_saved_is_put_back_though_another_block_wrote_and_rolled_
         _on_another_thread(take_and_fail)
 
     assert seat_of(hall, seat).holder == ""
+
+
+def test_a_block_that_only_read_leaves_a_row_to_the_block_that_claimed_it():
+    """The other block holds the row and has changed the seat, not saved it yet: this one, which
+    only read it, ends without undoing that change."""
+    hall, [seat] = a_hall("A1")
+    changing, ended = threading.Event(), threading.Event()
+
+    def ana_takes_it() -> None:
+        with hall.context() as unit:
+            held = unit.get(Seat, seat.id, for_update=True)
+            assert held is not None
+            held.holder = "ana"
+            changing.set()
+            ended.wait(5)
+            unit.save(held)
+
+    thread = threading.Thread(target=ana_takes_it)
+    try:
+        with hall.context() as unit:
+            assert seat_of(unit, seat).holder == ""
+            thread.start()
+            assert changing.wait(5)
+    finally:
+        ended.set()
+        thread.join()
+
+    assert seat_of(hall, seat).holder == "ana"
+
+
+def test_a_row_waited_for_is_put_back_to_what_the_other_block_left():
+    """Read before the wait with nobody in it, and claimed once ana had taken it: a change of this
+    block never saved goes back to ana, not to the empty seat it first read."""
+    hall, [seat] = a_hall("A1")
+    claimed = threading.Event()
+
+    def ana_takes_it() -> None:
+        with hall.context() as unit:
+            held = unit.get(Seat, seat.id, for_update=True)
+            assert held is not None
+            claimed.set()
+            time.sleep(0.1)
+            held.holder = "ana"
+            unit.save(held)
+
+    thread = threading.Thread(target=ana_takes_it)
+    with hall.context() as unit:
+        assert seat_of(unit, seat).holder == ""
+        thread.start()
+        assert claimed.wait(5)
+        held = unit.get(Seat, seat.id, for_update=True)
+        assert held is not None and held.holder == "ana"
+        held.holder = "nobody saved this"
+    thread.join()
+
+    assert seat_of(hall, seat).holder == "ana"
 
 
 def test_a_claim_outside_a_unit_of_work_is_refused():
