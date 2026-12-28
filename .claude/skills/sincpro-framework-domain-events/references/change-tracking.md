@@ -25,7 +25,8 @@ assert updated.changes == {"state": ("draft", "posted")}
 
 A field set twice and landed back on its original value nets to no change: what is compared is the
 value the aggregate was read with against the value it is saved with, never each assignment along
-the way.
+the way. A value changed inside counts like one assigned, on both stores:
+`invoice.tags.append("urgent")` tells `{"tags": (["new"], ["new", "urgent"])}`.
 
 ## What is tracked
 
@@ -45,8 +46,9 @@ apart by what the annotation inherits, never by whether an ORM maps it.
 - **On SQLAlchemy**, the engine already holds the loaded and pending value, so the diff is read at
   `before_flush`. It is registered on the **session**, not the repository — so it covers every route
   to the database, including a plain session or a script.
-- **`MemoryRepository`** has no flush to ask: it takes a baseline when it hands an aggregate out
-  and compares on `save()`. SQLAlchemy tracks at flush, but `context()` defaults to
+- **`MemoryRepository`** has no flush to ask: it takes a baseline when it hands an aggregate out,
+  and again each time it writes it — a `save`, an `update_all`, an `upsert` —, and compares on
+  `save()`. SQLAlchemy tracks at flush, but `context()` defaults to
   `Writes.SAVED`: changes not saved are discarded at commit. `Writes.CHANGED` or an explicit
   flush opts into session tracking; that does not replace `save(aggregate)` for automatic
   persistence of its mapped recorded events.

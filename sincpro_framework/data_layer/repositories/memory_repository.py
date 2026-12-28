@@ -104,6 +104,7 @@ from sincpro_framework.ddd.entity.entity_meta import (
 )
 from sincpro_framework.ddd.entity.mixins.archivable import archived_mask
 from sincpro_framework.ddd.entity.mixins.event_sourced import EventSourcedMixin
+from sincpro_framework.ddd.events import ChangeTrackingMixin
 from sincpro_framework.ddd.events.domain_event import NAME, DomainEvent
 from sincpro_framework.ddd.events.mixins.deliverable import (
     DELIVERY_FIELDS,
@@ -227,9 +228,13 @@ class MemoryRepository(
         self.add(*records)
 
     def add(self, *records: Any) -> "MemoryRepository":
-        """Seeds it, without the version check a save makes: how a test arranges its world."""
+        """Seeds it, without the version check a save makes: how a test arranges its world. What a
+        record that tracks its changes is seeded as is what its next change is compared with.
+        """
         for record in records:
             self._stored.setdefault(type(record), {})[identity_of(record)] = record
+            if isinstance(record, ChangeTrackingMixin):
+                record._snapshot(force=True)
         return self
 
     def _unit_in_play(self) -> MemoryUnit | None:
@@ -278,14 +283,18 @@ class MemoryRepository(
             raise
 
     def _wrote(self, *keys: Key) -> None:
-        """One write reached these records: its sequence number is their last, and the block in
-        play knows it as its own — how it tells it from one another block makes later."""
+        """One write reached these records: its sequence number is their last, the block in play
+        knows it as its own — how it tells it from one another block makes later —, and what they
+        are now is what their next change is compared with, whatever wrote them."""
         sequence = next(self._writes)
         unit = self._unit_in_play()
         for key in keys:
             self._last_write[key] = sequence
             if unit is not None:
                 unit.own_write[key] = sequence
+            held = self._stored.get(key[0], {}).get(key[1])
+            if isinstance(held, ChangeTrackingMixin):
+                held._snapshot(force=True)
 
     def _read(self, record: Any) -> Any:
         """A record handed to the block in play is remembered as it was first, so what the block

@@ -7,6 +7,7 @@ common.naming      what a registered class is known by: an event its `name`, any
 common.failures    how every wire tells its caller what kind of failure an error is (`FailureKind`)
 common.serialization  any value as JSON values and back — every message the framework sends
 common.reads       what a unit of reading touched — the stores note it, a query cache reads it
+common.changes     whether a value changed since a copy of it was taken, inside or by assignment
 common.scoping     what a `ContextVar` holds for the length of one block (`ScopedValue`)
 common.transport   the mechanics of each technology: the gRPC server
 common.units       the units of work in play on this thread, whatever store opened them

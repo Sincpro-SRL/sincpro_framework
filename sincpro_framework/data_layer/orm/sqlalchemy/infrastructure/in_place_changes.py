@@ -24,7 +24,8 @@ column loaded) is copied again. A value that cannot say whether it equals anothe
 without `__eq__` — is left out: it would be "changed" at every write; assign it.
 
 **What it costs.** Only the columns that can hold a structure are looked at — a text, a number, a
-date column never is, so an entity without one pays one call per row read. A `TypedJson` value is
+date column never is, so an entity without one pays one call per row read. What can change inside,
+and whether it did, is `common/changes`', the rule every store shares. A `TypedJson` value is
 copied as its JSON (pydantic-core, several times faster than a deep copy) and rebuilt only when it
 changed; any other value is deep-copied. At a write, a `save` compares its own records; a flush or
 a commit of the whole session compares every record it holds that has a copy — the dirty checking
@@ -37,11 +38,7 @@ copied for it.
 
 import copy
 from collections.abc import Iterable
-from datetime import date, time, timedelta
-from decimal import Decimal
-from enum import Enum
 from typing import Any
-from uuid import UUID
 
 from sqlalchemy import (
     Boolean,
@@ -62,6 +59,7 @@ from sqlalchemy.orm.base import NO_VALUE
 from sqlalchemy.orm.state import InstanceState
 from sqlalchemy.types import TypeEngine
 
+from sincpro_framework.common.changes import can_change_inside, differs
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.custom_fields import TypedJson
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.flushing import (
     FLUSHING,
@@ -88,22 +86,6 @@ SCALAR_COLUMNS = (
     LargeBinary,
 )
 """Column types whose value nothing can change inside: never looked at. `Enum` is a `String`."""
-UNCHANGEABLE = (
-    str,
-    bytes,
-    int,
-    float,
-    bool,
-    Decimal,
-    date,
-    time,
-    timedelta,
-    UUID,
-    Enum,
-    tuple,
-    frozenset,
-)
-"""Values nothing can change inside, whatever column holds them. A `datetime` is a `date`."""
 
 STRUCTURED: dict[Mapper[Any], tuple[Any, dict[str, TypeEngine[Any]]]] = {}
 """Per mapper, its columns that can hold a structure — worked out once, and again when the mapper
@@ -131,18 +113,6 @@ def _structured(mapper: Mapper[Any]) -> dict[str, TypeEngine[Any]]:
     return found[1]
 
 
-def _changeable(value: Any) -> bool:
-    """Whether `value` can be changed inside: a dict, list, set or bytearray, or an object
-    that compares by value (a model, a dataclass) — never `None` nor an `UNCHANGEABLE` scalar.
-    """
-    if value is None or isinstance(value, UNCHANGEABLE):
-        return False
-    return (
-        isinstance(value, dict | list | set | bytearray)
-        or type(value).__eq__ is not object.__eq__
-    )
-
-
 def _copied(column: TypeEngine[Any], value: Any) -> Any:
     """A copy to compare with later. A record may hold what was assigned to it — a `dict` of the
     shape — until it is read again: its JSON is copied all the same, without a warning."""
@@ -159,7 +129,7 @@ def _differs(column: TypeEngine[Any], value: Any, copied: Any) -> bool:
             return column.stored_json(value) != copied
         except ValueError:
             return True
-    return value != copied
+    return differs(value, copied)
 
 
 def copy_values(state: InstanceState[Any], keys: Iterable[str] | None = None) -> bool:
@@ -176,7 +146,7 @@ def copy_values(state: InstanceState[Any], keys: Iterable[str] | None = None) ->
         if column is None:
             continue
         value = state.dict.get(key, NO_VALUE)
-        if _changeable(value):
+        if can_change_inside(value):
             copies[key] = (value, _copied(column, value))
         else:
             copies.pop(key, None)

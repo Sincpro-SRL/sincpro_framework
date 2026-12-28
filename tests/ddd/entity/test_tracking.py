@@ -105,6 +105,60 @@ def test_a_second_save_in_the_same_object_compares_against_the_last_persisted_st
     assert second_event.changes == {"title": ("v2", "v3")}
 
 
+def test_what_changes_after_the_first_save_is_compared_with_what_was_saved():
+    """What the record was built with is nobody's: the first state somebody else saw is the one
+    saved."""
+    repository = MemoryRepository()
+    note = Note(title="as built")
+    note.title = "as saved"
+    repository.save(note)
+
+    note.title = "renamed"
+    repository.save(note)
+
+    [event] = note.pull_events()
+    assert isinstance(event, EntityUpdated)
+    assert event.changes == {"title": ("as saved", "renamed")}
+
+
+@dataclass
+class Tagged(ChangeTrackingMixin, Entity):
+    tags: list[str] = field(default_factory=list)
+
+
+def test_a_value_changed_inside_is_told_like_one_assigned():
+    repository = MemoryRepository()
+    repository.save(Tagged(id="t", tags=["new"]))
+
+    loaded = repository.get(Tagged, "t")
+    assert loaded is not None
+    loaded.tags.append("urgent")
+    repository.save(loaded)
+    loaded.tags.append("late")
+    repository.save(loaded)
+    repository.save(loaded)
+
+    told = [event for event in loaded.pull_events() if isinstance(event, EntityUpdated)]
+    assert [event.changes["tags"] for event in told] == [
+        (["new"], ["new", "urgent"]),
+        (["new", "urgent"], ["new", "urgent", "late"]),
+    ]
+
+
+def test_a_record_the_test_seeds_is_compared_with_what_it_was_seeded_as():
+    seeded = Tagged(id="t", version=3, tags=["new"])
+    repository = MemoryRepository(seeded)
+
+    loaded = repository.get(Tagged, "t")
+    assert loaded is not None
+    loaded.tags.append("urgent")
+    repository.save(loaded)
+
+    [event] = loaded.pull_events()
+    assert isinstance(event, EntityUpdated)
+    assert event.changes == {"tags": (["new"], ["new", "urgent"])}
+
+
 def test_a_domain_specific_event_class_can_be_declared_instead():
     @dataclass(kw_only=True)
     class TitleChanged(EntityUpdated):
@@ -462,5 +516,5 @@ def test_a_field_a_hook_computes_is_in_the_same_event_with_the_value_it_ended_on
         # what the event claims the field became is what the store actually holds
         assert said[-1]["slug"][1] == stored.slug
 
-    assert said[0]["slug"] == ("", "second-title")
+    assert said[0]["slug"] == ("first", "second-title")
     assert said[1]["slug"] == ("second-title", "third")

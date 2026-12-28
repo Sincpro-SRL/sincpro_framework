@@ -12,7 +12,7 @@ database — is not in the scripts.
 
 import random
 from collections.abc import Callable
-from copy import copy
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -115,10 +115,14 @@ def store(request) -> Store:
 
 
 def own(store: Store, identity: str) -> Product:
-    """The record as one more caller of a database reads it: an object of its own."""
+    """The record as one more caller of a database reads it: an object of its own, which recorded
+    nothing yet."""
     found = store.get(Product, identity)
     assert found is not None
-    return copy(found) if isinstance(store, MemoryRepository) else found
+    if isinstance(store, MemoryRepository):
+        found = deepcopy(found)
+        found.pull_events()
+    return found
 
 
 def stored(store: Store) -> list[tuple[Any, ...]]:
@@ -300,11 +304,11 @@ def test_what_a_hook_did_is_undone_with_the_write_it_ran_for(store: Store):
 
 def some_values(chance: random.Random) -> dict[str, Any]:
     chosen = chance.sample(list(VALUES), chance.randint(1, 3))
-    return {name: chance.choice(VALUES[name]) for name in chosen}
+    return {name: deepcopy(chance.choice(VALUES[name])) for name in chosen}
 
 
 def some_product(chance: random.Random, number: int) -> Product:
-    values = {name: chance.choice(held) for name, held in VALUES.items()}
+    values = {name: deepcopy(chance.choice(held)) for name, held in VALUES.items()}
     return Product(id=f"p{number}", code=f"P{number}", **values)
 
 
@@ -353,23 +357,35 @@ def of_a_stored_one(write: Callable[[Store, Product, random.Random], Any]):
 
 
 def changed(product: Product, chance: random.Random) -> Product:
-    """With other values — and a stock that is never the one it had, so it is always a write."""
+    """With other values, assigned or changed inside — and a stock that is never the one it had, so
+    it is always a write."""
     for name, value in some_values(chance).items():
         setattr(product, name, value)
+    if chance.random() < 0.5:
+        product.tags.append("late")
     product.stock = 100 + product.version
     return product
 
 
-@of_a_stored_one
-def change(store: Store, held: Product, chance: random.Random) -> None:
-    store.save(changed(held, chance))
+def told(product: Product) -> list[Any]:
+    """What the writes of a record recorded: the name of each event, and what it says changed."""
+    return [
+        (type(event).__name__, getattr(event, "changes", None))
+        for event in product.pull_events()
+    ]
 
 
 @of_a_stored_one
-def change_twice(store: Store, held: Product, chance: random.Random) -> int:
+def change(store: Store, held: Product, chance: random.Random) -> list[Any]:
+    store.save(changed(held, chance))
+    return told(held)
+
+
+@of_a_stored_one
+def change_twice(store: Store, held: Product, chance: random.Random) -> list[Any]:
     store.save(changed(held, chance))
     store.save(changed(held, chance))
-    return held.version
+    return [held.version, *told(held)]
 
 
 @of_a_stored_one
@@ -385,17 +401,19 @@ def change_what_was_removed(store: Store, held: Product, chance: random.Random) 
 
 
 @of_a_stored_one
-def archive_or_restore(store: Store, held: Product, chance: random.Random) -> None:
+def archive_or_restore(store: Store, held: Product, chance: random.Random) -> list[Any]:
     if held.is_archived:
         held.restore()
         store.save(held)
     else:
         store.archive(held)
+    return told(held)
 
 
 @of_a_stored_one
-def remove(store: Store, held: Product, chance: random.Random) -> None:
+def remove(store: Store, held: Product, chance: random.Random) -> list[Any]:
     store.remove(held)
+    return told(held)
 
 
 def update_all(store: Store, chance: random.Random) -> int:
