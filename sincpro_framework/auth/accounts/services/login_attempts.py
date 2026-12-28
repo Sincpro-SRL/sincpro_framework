@@ -172,7 +172,7 @@ class LoginAttempts(KeyValueStoreMixin):
         asks. `True` when it was locked, then `AccountUnlocked` is published; `False` when it
         was not, or the store does not answer.
 
-            attempts.unlock("ana@colegio.bo")   ->  True, its next attempt runs
+            attempts.unlock("ana@example.com")   ->  True, its next attempt runs
         """
         if self._bypass.is_open():
             return False

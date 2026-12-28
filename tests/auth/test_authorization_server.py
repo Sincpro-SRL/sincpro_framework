@@ -39,10 +39,10 @@ from sincpro_framework.auth.server import (
     RefreshTokenGrant,
 )
 
-ISSUER = "https://auth.colegio.bo"
+ISSUER = "https://auth.example.com"
 CALLBACK = "https://claude.ai/api/mcp/auth_callback"
 VERIFIER = "a-verifier-of-forty-three-characters-or-more-0123"
-ANA = Identity.user("user:ana", tenant="cauor")
+ANA = Identity.user("user:ana", tenant="acme")
 
 
 def challenge_of(verifier: str) -> str:
@@ -60,7 +60,7 @@ def server(
 ) -> AuthorizationServer:
     tokens = TokenIssuer(
         ISSUER,
-        audience="colegio",
+        audience="portal",
         keys=SigningKeys.hmac({"2026-11": "a token secret of thirty-two bytes!"}),
         refresh_tokens=InMemoryRefreshTokens(),
         revocations=InMemoryRevocations(),
@@ -306,7 +306,7 @@ def test_a_confidential_client_proves_itself_with_its_secret_shown_once():
         (CALLBACK, True),
         ("http://127.0.0.1:8765/callback", True),
         ("http://localhost/callback", True),
-        ("com.colegio.app:/oauth", True),
+        ("com.example.app:/oauth", True),
         ("http://evil.example/callback", False),
         (CALLBACK + "#fragment", False),
         ("myapp:/callback", False),
@@ -434,7 +434,7 @@ def test_a_request_refused_past_its_redirect_check_goes_back_to_the_client():
 
 
 def test_the_resource_asked_for_is_the_audience_of_every_token_of_the_session():
-    resource = "https://api.colegio.bo/mcp"
+    resource = "https://api.example.com/mcp"
     oauth = server(resources=Resources(resource))
     client = oauth.register([CALLBACK]).client
 
@@ -483,7 +483,7 @@ def test_a_code_presented_again_is_refused_and_ends_its_session_only_where_asked
 def test_metadata_announces_neither_refresh_nor_revocation_the_issuer_cannot_serve():
     tokens = TokenIssuer(
         ISSUER,
-        audience="colegio",
+        audience="portal",
         keys=SigningKeys.hmac({"2026-11": "a token secret of thirty-two bytes!"}),
     )
     oauth = AuthorizationServer(

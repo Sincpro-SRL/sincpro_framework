@@ -1,10 +1,10 @@
 """`Totp`: a second factor from an authenticator app — RFC 6238 — on the standard library: a
 secret shared once by QR code, a six-digit code that changes every thirty seconds.
 
-    totp = Totp(issuer="CAUOR")                                  the running context's store
-    secret = totp.new_secret()                                   stored encrypted with the account
-    totp.provisioning_uri(secret, "MFAQ0123")                    the QR code's content
-    totp.verify(secret, "492039", "user:MFAQ0123")               ->  True, once
+    totp = Totp(issuer="Acme")                              the running context's store
+    secret = totp.new_secret()                              stored encrypted with the account
+    totp.provisioning_uri(secret, "ana")                    the QR code's content
+    totp.verify(secret, "492039", "user:ana")               ->  True, once
 
 Context: a code is accepted within `valid_window` steps either side (clock skew), compared in constant
 time, and once: a step accepted for a subject is never accepted again — nor an older one —

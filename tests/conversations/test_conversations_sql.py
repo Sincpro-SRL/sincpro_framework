@@ -764,34 +764,34 @@ def test_messages_of_two_contexts_share_one_table_each_read_as_its_own():
     from sqlalchemy import text as sql
 
     @dataclass(kw_only=True)
-    class CauorEvent(DeliverableEventMixin, MessageEvent):
-        name = "tests.cauor.v1.message"
+    class ChatEvent(DeliverableEventMixin, MessageEvent):
+        name = "tests.chat.v1.message"
 
     @dataclass(kw_only=True)
     class ShopTalk(MessageEvent):
-        name = "tests.cauor.shop.v1.message"
+        name = "tests.chat.shop.v1.message"
 
     @dataclass(kw_only=True)
     class PayTalk(MessageEvent):
-        name = "tests.cauor.pay.v1.message"
+        name = "tests.chat.pay.v1.message"
 
     @dataclass(kw_only=True)
-    class CauorMessage(Message):
-        event_class = CauorEvent
+    class ChatMessage(Message):
+        event_class = ChatEvent
 
     @dataclass(kw_only=True)
-    class OrderMessage(CauorMessage):
+    class OrderMessage(ChatMessage):
         event_class = ShopTalk
 
     @dataclass(kw_only=True)
-    class PaymentMessage(CauorMessage):
+    class PaymentMessage(ChatMessage):
         event_class = PayTalk
 
     shared = registry()
-    messages = message_table("cauor_messages", shared.metadata)
-    events = message_event_table("cauor_message_events", shared.metadata)
+    messages = message_table("chat_messages", shared.metadata)
+    events = message_event_table("chat_message_events", shared.metadata)
     map_aggregates(
-        shared, {CauorMessage: messages, OrderMessage: messages, PaymentMessage: messages}
+        shared, {ChatMessage: messages, OrderMessage: messages, PaymentMessage: messages}
     )
     map_events(shared, MessageEvent, events)
     store = Repository(fresh("sqlite://", shared.metadata))
@@ -810,16 +810,16 @@ def test_messages_of_two_contexts_share_one_table_each_read_as_its_own():
     assert [m.body for m in store.fetch_all(OrderMessage, Criteria()).items] == ["a"]
     assert [m.body for m in store.fetch_all(PaymentMessage, Criteria()).items] == ["b"]
     assert sorted(
-        type(m).__name__ for m in store.fetch_all(CauorMessage, Criteria()).items
+        type(m).__name__ for m in store.fetch_all(ChatMessage, Criteria()).items
     ) == [
         "OrderMessage",
         "PaymentMessage",
     ]
     with store.database.engine.connect() as connection:
         names = sorted(
-            n for (n,) in connection.execute(sql("select name from cauor_message_events"))
+            n for (n,) in connection.execute(sql("select name from chat_message_events"))
         )
-    assert names == ["tests.cauor.pay.v1.message", "tests.cauor.shop.v1.message"]
+    assert names == ["tests.chat.pay.v1.message", "tests.chat.shop.v1.message"]
 
 
 def test_messages_of_a_context_table_fold_into_the_shared_one_typed_as_their_context(

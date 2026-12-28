@@ -2,10 +2,10 @@
 signed in — a short access token, an opaque refresh token rotated on every use — and what takes
 them back: a logout, "sign out everywhere", a permission changed.
 
-    issuer = TokenIssuer("https://colegio.bo", audience="colegio",
+    issuer = TokenIssuer("https://example.com", audience="portal",
                          keys=SigningKeys.hmac({"2026-09": settings.token_secret}),
                          refresh_tokens=KeyValueRefreshTokens(), revocations=KeyValueRevocations())
-    tokens = issuer.issue(Identity.user("user:MFAQ0123"), assurance=Assurance(methods={"pwd"}))
+    tokens = issuer.issue(Identity.user("user:ana"), assurance=Assurance(methods={"pwd"}))
     tokens.answer()        ->  {"access_token": …, "refresh_token": …, "expires_in": 600, …}
     issuer.refresh(refresh_token)                  a new pair, the old refresh token rotated
     issuer.refresh(refresh_token, tenant="globex") the same session, now in another of its tenants

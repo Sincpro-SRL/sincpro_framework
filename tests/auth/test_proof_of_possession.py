@@ -34,12 +34,12 @@ from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.runtime.testing import FakeTokenEndpoint
 
 SECRET = "a shared secret of thirty-two by!"
-API = "https://api.colegio.bo"
+API = "https://api.example.com"
 
 
 def token(**claims) -> str:
     payload = {
-        "iss": "colegio",
+        "iss": "portal",
         "aud": "api",
         "sub": "ana",
         "exp": time.time() + 300,
@@ -52,7 +52,7 @@ def token(**claims) -> str:
 
 def resource(**options) -> JwtProvider:
     return JwtProvider(
-        TrustedIssuer("colegio", audience="api", keys=SharedSecrets({"k": SECRET})),
+        TrustedIssuer("portal", audience="api", keys=SharedSecrets({"k": SECRET})),
         dpop=DpopProofs(API, **options),
         realm="api",
     )
@@ -182,7 +182,7 @@ def test_a_bound_token_nobody_verifies_here_is_let_in_unless_the_service_refuses
     scheme: str, bound_to: dict[str, str]
 ) -> None:
     """The identity provider starts binding its tokens before every service verifies them."""
-    colegio = TrustedIssuer("colegio", audience="api", keys=SharedSecrets({"k": SECRET}))
+    colegio = TrustedIssuer("portal", audience="api", keys=SharedSecrets({"k": SECRET}))
     bound = Credentials(
         transport="http", headers={"authorization": f"{scheme} {token(cnf=bound_to)}"}
     )
@@ -341,7 +341,7 @@ def test_a_certificate_of_another_domain_root_or_time_is_refused() -> None:
 def test_a_token_bound_to_a_certificate_needs_that_certificate() -> None:
     bound = token(cnf={"x5t#S256": jws.certificate_thumbprint(pem(WORKLOAD[0]))})
     provider = JwtProvider(
-        TrustedIssuer("colegio", audience="api", keys=SharedSecrets({"k": SECRET}))
+        TrustedIssuer("portal", audience="api", keys=SharedSecrets({"k": SECRET}))
     )
     over = lambda cert: Credentials(  # noqa: E731
         transport="http",

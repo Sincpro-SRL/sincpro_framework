@@ -2,9 +2,9 @@
 topic opened by the read that answers it, run as the caller like every generated route, then
 their notices as Server-Sent Events (`entrypoints.infrastructure.changes`).
 
-    GET /changes?topic=interaction:pagos.AsistenteDeCuotas:dues-2026-12
+    GET /changes?topic=interaction:billing.DuesAssistant:dues-2026-12
     ->  200 text/event-stream    event: notice  data: {"topic": …, "position": "1765…"}
-    GET /changes?topic=interaction:pagos.AsistenteDeCuotas:<another owner's id>
+    GET /changes?topic=interaction:billing.DuesAssistant:<another owner's id>
     ->  404, the problem the read answered — never a stream
 """
 

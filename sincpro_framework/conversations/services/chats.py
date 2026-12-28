@@ -1,7 +1,7 @@
 """Chats: opened, a direct one found or opened once, members added and removed, renamed or archived
 — and the caller's chats, the newest activity first, each with what is unread for them.
 
-    opened(repo, Chat, Subscription, ChatKind.GROUP, "Cobranzas", "", "ana", ["luis"], subject_of)
+    opened(repo, Chat, Subscription, ChatKind.GROUP, "Collections", "", "ana", ["luis"], subject_of)
     direct(repo, Chat, Subscription, "ana", "luis", subject_of)      ->  the one chat of the two
     listing(repo, Chat, ConversationSummary, Subscription, ReadMarker, Notification, "ana",
             "chat.Chat", None, None, 50)

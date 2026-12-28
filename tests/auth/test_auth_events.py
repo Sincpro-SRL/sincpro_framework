@@ -215,8 +215,8 @@ def test_sessions_begun_ended_and_refused_are_published_never_a_token() -> None:
     audit, clock = Recorder(), Clock()
     moment = lambda: datetime.fromtimestamp(clock.now, UTC)  # noqa: E731 — the test's clock
     issuer = TokenIssuer(
-        "https://colegio.bo",
-        audience="colegio",
+        "https://example.com",
+        audience="portal",
         keys=SigningKeys.hmac({"2026-09": "a token secret of thirty-two bytes!"}),
         refresh_tokens=InMemoryRefreshTokens(now=moment),
         revocations=InMemoryRevocations(now=moment),
@@ -261,13 +261,13 @@ def test_a_locked_account_and_a_one_time_link_are_published_never_the_link() -> 
     audit = Recorder()
     attempts = LoginAttempts(InMemoryKeyValue(), max_failures=3, publisher=audit)
     for _ in range(3):
-        with pytest.raises(Unauthenticated), attempts.attempt("ana@colegio.bo"):
+        with pytest.raises(Unauthenticated), attempts.attempt("ana@example.com"):
             raise Unauthenticated("wrong username or password")
     links = OneTimeTokens(InMemoryKeyValue(), publisher=audit)
     link = links.issue("password-reset", "user:ana", timedelta(hours=1))
     links.redeem("password-reset", link)
     locked, issued, redeemed = audit.events
-    assert isinstance(locked, AccountLocked) and locked.entity_id == "ana@colegio.bo"
+    assert isinstance(locked, AccountLocked) and locked.entity_id == "ana@example.com"
     assert locked.locked_seconds == 900
     assert isinstance(issued, OneTimeTokenIssued) and isinstance(
         redeemed, OneTimeTokenRedeemed
@@ -310,14 +310,14 @@ def test_an_account_unlocked_by_an_admin_is_published_once_and_its_next_attempt_
 ):
     audit = Recorder()
     attempts = LoginAttempts(InMemoryKeyValue(), max_failures=1, publisher=audit)
-    with pytest.raises(Unauthenticated), attempts.attempt("ana@colegio.bo"):
+    with pytest.raises(Unauthenticated), attempts.attempt("ana@example.com"):
         raise Unauthenticated("wrong username or password")
 
-    assert attempts.unlock("ana@colegio.bo") is True
-    assert attempts.unlock("ana@colegio.bo") is False
+    assert attempts.unlock("ana@example.com") is True
+    assert attempts.unlock("ana@example.com") is False
 
-    with attempts.attempt("ana@colegio.bo"):
+    with attempts.attempt("ana@example.com"):
         pass
     locked, unlocked = audit.events
     assert isinstance(locked, AccountLocked)
-    assert isinstance(unlocked, AccountUnlocked) and unlocked.entity_id == "ana@colegio.bo"
+    assert isinstance(unlocked, AccountUnlocked) and unlocked.entity_id == "ana@example.com"

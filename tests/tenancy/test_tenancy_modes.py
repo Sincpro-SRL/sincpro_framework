@@ -262,10 +262,10 @@ def test_a_use_case_that_names_its_own_tenants_runs_without_one_the_caller_may_n
 def test_the_deployment_names_the_tenant_of_a_deployment_per_customer():
     """One deployment per customer: its tenant is configuration, never the caller's word."""
     tenancy = Tenancy(
-        memberships=InMemoryMemberships({}), identifiers=[ByHeader(), ByDeployment("cauor")]
+        memberships=InMemoryMemberships({}), identifiers=[ByHeader(), ByDeployment("acme")]
     )
     bus = _where_bus(tenancy)
-    assert _arrived(bus, {}).active == "cauor"
+    assert _arrived(bus, {}).active == "acme"
 
 
 def test_identifiers_reach_every_wire_through_what_arrived_with_the_call():

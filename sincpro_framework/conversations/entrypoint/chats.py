@@ -111,7 +111,7 @@ class ChatRole(StrEnum):
 class OpenChat[C, R: DataTransferObject](DataTransferObject):
     """A group or a channel, opened by the caller with its first members.
 
-    CommandOpenChat(name="Cobranzas", members=["luis", "eva"])
+    CommandOpenChat(name="Collections", members=["luis", "eva"])
     CommandOpenChat(kind=ChatKind.CHANNEL, name="general", topic="Everything else")
     """
 

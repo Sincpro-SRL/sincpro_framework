@@ -1,7 +1,7 @@
 """`AuthorizationServer`: an OAuth 2.1 authorization server — the framework's composition of every
 capability, over the service's own `TokenIssuer`.
 
-    server = AuthorizationServer("https://auth.colegio.bo", token_issuer=issuer)
+    server = AuthorizationServer("https://auth.example.com", token_issuer=issuer)
 
     /register   registered = server.register_from_metadata(body, initial_access_token)
     /authorize  pending = server.authorize(AuthorizationRequest(client_id=…, redirect_uri=…,

@@ -123,7 +123,7 @@ class ActiveRecordMixin:
     def measures(cls, criteria: Criteria | None = None, **measures: Any) -> dict[str, Any]:
         """Folds over every match, each named by the caller — as the repository's `measures`.
 
-        Pago.measures(en_revision, total=("sum", "monto_total"))   ->  {'total': Decimal(...)}
+        Payment.measures(under_review, total=("sum", "amount"))   ->  {'total': Decimal(...)}
         """
         return cls._analytics().measures(cls, criteria, **measures)
 

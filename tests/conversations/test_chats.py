@@ -56,7 +56,7 @@ def test_two_people_have_one_direct_chat_whoever_opens_it(repository):
 
 def test_a_group_is_its_members_and_for_anyone_else_it_does_not_exist(repository):
     bus = _chats(repository)
-    group = call_as(bus, ANA, CommandOpenChat(name="Cobranzas", members=["luis"])).chat
+    group = call_as(bus, ANA, CommandOpenChat(name="Collections", members=["luis"])).chat
 
     call_as(bus, LUIS, CommandPostChatMessage(id=group.id, body="Pagó el 50%"))
     seen = call_as(bus, ANA, QueryChatTimeline(id=group.id))
@@ -97,7 +97,7 @@ def test_each_member_is_told_by_the_level_of_the_kind_and_naming_an_outsider_let
     """In a group every post tells every member; in a channel only what names them. Naming eva,
     who is no member of the group, makes her no follower and tells her nothing."""
     bus = _chats(repository)
-    group = call_as(bus, ANA, CommandOpenChat(name="Cobranzas", members=["luis"])).chat
+    group = call_as(bus, ANA, CommandOpenChat(name="Collections", members=["luis"])).chat
     channel = call_as(
         bus, ANA, CommandOpenChat(kind=ChatKind.CHANNEL, name="general", members=["luis"])
     ).chat
@@ -134,7 +134,7 @@ def test_the_list_is_ordered_by_activity_with_what_is_unread_and_the_badge(repos
     bus = _chats(repository)
     quiet = call_as(bus, ANA, CommandOpenChat(name="Silencio", members=["luis"])).chat
     direct = call_as(bus, ANA, CommandOpenDirectChat(person="luis")).chat
-    busy = call_as(bus, ANA, CommandOpenChat(name="Cobranzas", members=["luis"])).chat
+    busy = call_as(bus, ANA, CommandOpenChat(name="Collections", members=["luis"])).chat
     call_as(bus, LUIS, CommandPostChatMessage(id=direct.id, body="¿Pagaste?"))
     last = call_as(bus, LUIS, CommandPostChatMessage(id=direct.id, body="¿Hola?")).message
     call_as(bus, LUIS, CommandPostChatMessage(id=busy.id, body="listo"))
@@ -172,7 +172,9 @@ def test_the_list_pages_by_its_cursor(repository):
 
 def test_who_leaves_stops_reading_and_an_archived_chat_is_read_never_written(repository):
     bus = _chats(repository)
-    group = call_as(bus, ANA, CommandOpenChat(name="Cobranzas", members=["luis", "eva"])).chat
+    group = call_as(
+        bus, ANA, CommandOpenChat(name="Collections", members=["luis", "eva"])
+    ).chat
 
     with pytest.raises(MessageRefused):
         call_as(bus, LUIS, CommandChangeChatMembers(id=group.id, remove=["eva"]))
@@ -288,7 +290,7 @@ def test_a_member_never_signs_as_another_through_a_received_message(repository):
 
 def test_an_archived_chat_is_brought_back_by_who_opened_it(repository):
     bus = _chats(repository)
-    group = call_as(bus, ANA, CommandOpenChat(name="Cobranzas", members=["luis"])).chat
+    group = call_as(bus, ANA, CommandOpenChat(name="Collections", members=["luis"])).chat
     call_as(bus, ANA, CommandEditChat(id=group.id, archived=True))
 
     with pytest.raises(MessageRefused):

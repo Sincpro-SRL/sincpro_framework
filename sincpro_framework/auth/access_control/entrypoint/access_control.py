@@ -93,8 +93,8 @@ def _declared_at() -> str:
     """`path:line` of the first call outside the framework on the stack — the project's line
     that declared a rule; `""` when there is none.
 
-        # pagos/infrastructure/access.py, line 12:  CAUOR_ACCESS.record_rule(Pago, …)
-        _declared_at()   ->  "/…/pagos/infrastructure/access.py:12"
+        # billing/infrastructure/access.py, line 12:  access.record_rule(Payment, …)
+        _declared_at()   ->  "/…/billing/infrastructure/access.py:12"
 
     Context: each frame names its module in its own globals, so the walk reads no source file.
     """
