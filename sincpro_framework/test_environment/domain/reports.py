@@ -11,6 +11,8 @@ from sincpro_framework.test_environment.domain.executions import Execution
 
 
 class ReadinessCheck(DataTransferObject):
+    """One thing the tests need, and whether it is there."""
+
     name: str
     is_ready: bool
     detail: str = ""
@@ -73,6 +75,8 @@ class StoredDomainEvent(DataTransferObject):
 
 
 class BusinessRuleViolation(DataTransferObject):
+    """A business rule the stored data breaks, and what breaks it."""
+
     rule: str
     detail: Any = None
 

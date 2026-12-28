@@ -85,6 +85,8 @@ class ActiveRecordMixin:
         nowait: bool = False,
         detail: Criteria | None = None,
     ) -> Self | None:
+        """The record with this identity, or `None` — locked for the unit of work with
+        `for_update`, with the relations `detail` asks for."""
         return cls.repository.get(cls, identity, for_update, skip_locked, nowait, detail)
 
     @classmethod
@@ -95,10 +97,12 @@ class ActiveRecordMixin:
         skip_locked: bool = False,
         nowait: bool = False,
     ) -> EntityCollection[Self]:
+        """One page of the records a criteria selects, its total and its next page beside them."""
         return cls.repository.search(cls, criteria, for_update, skip_locked, nowait)
 
     @classmethod
     def browse(cls, ids: Sequence[Any]) -> EntityCollection[Self]:
+        """The records with these identities, in that order; one that is not stored is left out."""
         return cls.repository.browse(cls, ids)
 
     @classmethod
@@ -108,6 +112,7 @@ class ActiveRecordMixin:
 
     @classmethod
     def count(cls, criteria: Criteria | None = None) -> Count:
+        """How many records a criteria selects."""
         return cls.repository.count(cls, criteria)
 
     @classmethod
@@ -131,19 +136,24 @@ class ActiveRecordMixin:
     def group_by(
         cls, by: Sequence[str], criteria: Criteria | None = None
     ) -> list[dict[str, Any]]:
+        """A row per distinct combination of the fields `by`, with how many records it holds."""
         return cls._analytics().group_by(cls, by, criteria)
 
     @classmethod
     def group_by_levels(cls, criteria: Criteria | None = None) -> list[Bucket]:
+        """The groups the criteria's `grouping` asks for, level inside level."""
         return cls._analytics().group_by_levels(cls, criteria)
 
     @classmethod
     def count_groups(cls, criteria: Criteria) -> int:
+        """How many groups its first level has, whatever the page of them asked."""
         return cls._analytics().count_groups(cls, criteria)
 
     @classmethod
     def distinct(cls, field: str, criteria: Criteria | None = None) -> list[Any]:
+        """Each value `field` holds among the records selected, once and in order."""
         return cls._analytics().distinct(cls, field, criteria)
 
     def save(self) -> None:
+        """Saved through the repository its mixin was bound to."""
         self.repository.save(self)

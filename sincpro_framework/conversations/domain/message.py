@@ -302,10 +302,12 @@ class Message(MessageContent, Entity):
         return self.changed(MessageChange.REDACTED)
 
     def pin(self) -> MessageEvent:
+        """Pinned in its conversation."""
         self.pinned = True
         return self.changed(MessageChange.PINNED)
 
     def unpin(self) -> MessageEvent:
+        """No longer pinned."""
         self.pinned = False
         return self.changed(MessageChange.UNPINNED)
 
