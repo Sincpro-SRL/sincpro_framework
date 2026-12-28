@@ -6,6 +6,7 @@ and SQL is what it runs on, so a number that differs between them is a bug in on
 a difference of taste.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -13,7 +14,7 @@ from enum import StrEnum
 from typing import Any
 
 import pytest
-from sqlalchemy import Boolean, Column, DateTime, MetaData, Numeric, Text, select
+from sqlalchemy import Boolean, Column, DateTime, MetaData, Numeric, Text, event, select
 from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework, exceptions
@@ -330,6 +331,50 @@ def test_update_all_sets_a_column_a_computed_field_reads(bills: Any):
 
     assert bills.update_all(Bill, owned, {"paid": Decimal("70")}) == 1
     assert caro(bills).balance == Decimal("0")
+
+
+def paid_by_its_save(unit: Any, held: Bill) -> None:
+    held.paid = Decimal("70")
+    unit.save(held)
+
+
+def paid_by_criteria(unit: Any, held: Bill) -> None:
+    unit.update_all(Bill, Criteria(), {"paid": Decimal("70")})
+
+
+def paid_by_an_upsert(unit: Any, held: Bill) -> None:
+    unit.upsert(Bill(id=held.id, paid=Decimal("70")), on=("id",), update=("paid",))
+
+
+@pytest.mark.parametrize("pay", [paid_by_its_save, paid_by_criteria, paid_by_an_upsert])
+def test_a_record_in_hand_says_what_is_computed_from_what_was_written(
+    bills: Any, pay: Callable[[Any, Bill], None]
+):
+    with bills.context() as unit:
+        held = caro(unit)
+        assert held.balance == Decimal("50")
+        pay(unit, held)
+        assert (held.paid, held.balance) == (Decimal("70"), Decimal("0"))
+
+    assert (held.paid, held.balance) == (Decimal("70"), Decimal("0"))
+
+
+def test_what_is_computed_is_read_again_once_for_every_record_in_hand(engine_url: str):
+    store = Repository(fresh(engine_url, analytics.metadata))
+    store.save([bill(row) for row in ROWS])
+    statements: list[str] = []
+
+    with store.context() as unit:
+        held = unit.fetch_all(Bill).items
+        event.listen(
+            store.database.engine,
+            "before_cursor_execute",
+            lambda *call: statements.append(call[2]),
+        )
+        unit.update_all(Bill, Criteria(), {"paid": Decimal("0")})
+        assert [one.balance for one in held] == [one.total for one in held]
+
+    assert [statement.split()[0] for statement in statements] == ["UPDATE", "SELECT"]
 
 
 def test_update_all_refuses_a_computed_field_it_has_no_column_for(bills: Any):

@@ -143,10 +143,17 @@ with repository.context() as unit:
     ana = unit.get_by(Account, holder="ana")
     ana.withdraw(30, "rent")
     unit.save(ana)                                     # the account and its new movement
+    ana.withdraw(5, "coffee")                          # after the save: put back, and logged
 
 [rent] = repository.fetch_all(Movement).items
 assert (rent.amount, rent.account_id) == (-30, ana.id)
+assert ana.balance == 70
 ```
+
+A save writes the root and its parts as they are then. What the block changes afterwards, or never
+saves — a value assigned, one changed inside, a line added to a relation or taken out of it — is
+put back when the block ends, and one warning names the classes. Another aggregate reached through
+the root is not a part of it: `invoice.customer.name = "…"` is written by the save of the customer.
 
 ### Locks and isolation
 
@@ -296,6 +303,9 @@ small = Criteria(selection=Condition(field="amount", operator=Operator.GT, value
 assert repository.update_all(Movement, small, {"memo": "petty cash"}) == 1
 assert repository.remove_all(Movement, small) == 1
 ```
+
+Inside a block, the records in hand that `update_all` reaches say what it wrote at once. Whatever
+else had changed on them is still to be saved.
 
 ### Several use cases, one transaction
 

@@ -12,7 +12,10 @@ from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session
 
 from sincpro_framework.data_layer import exceptions
-from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import REPOSITORY
+from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import (
+    REPOSITORY,
+    HeldRelations,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import (
     Isolation,
     Transaction,
@@ -32,6 +35,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_open
     begun_before_a_savepoint,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import playing
+from sincpro_framework.data_layer.orm.sqlalchemy.services.cascade import unsaved_relations
 from sincpro_framework.data_layer.orm.sqlalchemy.services.workflows.repository_state import (
     RepositoryState,
 )
@@ -97,22 +101,26 @@ class UnitOfWork(RepositoryState):
     def _discarded_unsaved(self, session: Session) -> None:
         """Context: every `save` flushes on the spot, so what is still changed here was changed
         after its last save, or never saved — and the commit would write it past the aggregate's
-        hooks and cascade. It is put back as the database holds it, and named — a value changed
-        inside as much as one assigned."""
+        hooks and cascade. It is put back as the database holds it, and named: a value assigned or
+        changed inside, and a relation a save writes that had a record added or taken out, which is
+        asked for again."""
         changed_in_place(session)
         unsaved = [one for one in session.dirty if session.is_modified(one)]
-        if not unsaved:
-            return
+        relations = unsaved_relations(session)
+        for record, name in relations:
+            HeldRelations(record).forget(name)
         for one in unsaved:
             try:
                 session.refresh(one)
             except InvalidRequestError:
                 session.expunge(one)  # its row is gone: there is nothing to put back
-        named = ", ".join(sorted({type(one).__name__ for one in unsaved}))
-        logger.warning(
-            f"{named} changed inside context() and was never saved; the change was discarded "
-            "— save() writes an aggregate (context(writes=Writes.CHANGED) writes what changed)"
-        )
+        changed = {type(one).__name__ for one in [*unsaved, *(one for one, _ in relations)]}
+        if changed:
+            logger.warning(
+                f"{', '.join(sorted(changed))} changed inside context() and was never saved; the "
+                "change was discarded — save() writes an aggregate "
+                "(context(writes=Writes.CHANGED) writes the values that changed)"
+            )
 
     def commit(self) -> None:
         """Ends the current transaction and starts the next one, in the same unit of work.

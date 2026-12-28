@@ -40,6 +40,7 @@ writes, held on the record until the transaction ends.
 """
 
 from collections.abc import Iterable
+from copy import deepcopy
 from typing import Any, NamedTuple
 
 from sqlalchemy import event, inspect
@@ -54,7 +55,10 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.flushing import 
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes import (
     IN_PLACE,
+    Copies,
+    as_copied,
     changed_in_place,
+    copies_of,
     copy_values,
 )
 from sincpro_framework.ddd.entity.entity import RECORDED
@@ -79,8 +83,10 @@ class RecordSnapshot(NamedTuple):
     """Each relation it held: its value, how it came to hold it, and what its last reading held."""
     events: tuple[Any, ...]
     """What it had recorded."""
-    copies: dict[str, tuple[Any, Any]]
-    """What tells a value changed inside."""
+    copies: Copies
+    """What tells a value changed inside since it was read."""
+    given: Copies
+    """What tells one changed inside since the caller handed the record over."""
     handed_over: bool
     """Whether the caller had it before the unit of work did; otherwise the unit read it."""
 
@@ -101,6 +107,7 @@ def _take(session: Session, state: InstanceState[Any], handed_over: bool) -> Non
         ],
         events=tuple(values.get(RECORDED, ())),
         copies=state.info.get(IN_PLACE, {}),
+        given=copies_of(state) if handed_over else {},
         handed_over=handed_over,
     )
 
@@ -122,7 +129,7 @@ def remember(session: Session, record: Any) -> None:
         _take(session, state, handed_over=True)
 
 
-def _remember_each(session: Session, records: Iterable[Any]) -> None:
+def remember_each(session: Session, records: Iterable[Any]) -> None:
     """The records of a session, as they are: a new one is the caller's, any other it read."""
     for record in records:
         state = attributes.instance_state(record)
@@ -132,7 +139,7 @@ def _remember_each(session: Session, records: Iterable[Any]) -> None:
 def _before_flush(session: Session, _context: Any, _instances: Any) -> None:
     """What this flush writes, before the stamping, the version and the engine move it."""
     writes = (*session.new, *session.dirty, *session.deleted)
-    _remember_each(session, (one for one in writes if goes_out(session, one)))
+    remember_each(session, (one for one in writes if goes_out(session, one)))
 
 
 def _before_expiring(session: Session) -> None:
@@ -140,7 +147,7 @@ def _before_expiring(session: Session) -> None:
     session — of a savepoint, only what it changed, the rest is not expired. A value changed
     inside that no flush reached is told apart now, from its copy."""
     changed_in_place(session)
-    _remember_each(session, session.dirty if session.in_nested_transaction() else session)
+    remember_each(session, session.dirty if session.in_nested_transaction() else session)
 
 
 def _put_back(state: InstanceState[Any], still_to_write: bool) -> None:
@@ -150,27 +157,35 @@ def _put_back(state: InstanceState[Any], still_to_write: bool) -> None:
         handed over like that                                   ->  120, over the 100 it was read with
         Order(total=120), never stored                          ->  120, over nothing
 
-    1. Each column as it was read; on a record handed over, what the caller had set over it —
-       marked to be written by a later `save` when `still_to_write`.
+    1. Each column as it was read — what the block, or a hook, changed inside it undone too —; on
+       a record handed over, what the caller had set over it, marked to be written by a later
+       `save` when `still_to_write`.
     2. The relations it held: of a record read here only the ones that were read, for one the
        block assigned is asked for again.
     3. What the caller had recorded: nothing, on a record read here.
     Final: what tells a value changed inside since it was read.
 
     A record nobody holds any more is nobody's, and one that another session wrote since is that
-    one's: its snapshot is gone.
+    one's: its snapshot is gone. A snapshot may be put back twice, once in the block a refused
+    write leaves open: what it holds is never handed over to change.
     """
     record = state.obj()
     snapshot: RecordSnapshot | None = state.dict.get(SNAPSHOT)
     if record is None or snapshot is None:
         return
     set_value = attributes.set_attribute if still_to_write else attributes.set_committed_value
+    copies = snapshot.given if snapshot.handed_over else snapshot.copies
     for key, value in snapshot.columns.items():
-        read = snapshot.replaced.get(key, value)
+        had = as_copied(state, key, value, copies)
+        if key not in snapshot.replaced:
+            attributes.set_committed_value(record, key, had)
+            continue
+        read = snapshot.replaced[key]
         if read is not NO_VALUE:
-            attributes.set_committed_value(record, key, read)
-        if snapshot.handed_over and key in snapshot.replaced:
-            set_value(record, key, value)
+            own = deepcopy(read) if key in snapshot.copies else read
+            attributes.set_committed_value(record, key, own)
+        if snapshot.handed_over:
+            set_value(record, key, had)
     relations = HeldRelations(record)
     relations.forget()
     for name, value, how, read_before in snapshot.relations:
@@ -182,7 +197,9 @@ def _put_back(state: InstanceState[Any], still_to_write: bool) -> None:
         return
     if snapshot.events:
         state.dict[RECORDED] = list(snapshot.events)
-    state.info[IN_PLACE] = snapshot.copies
+    state.info[IN_PLACE] = {
+        key: (state.dict.get(key), copied) for key, (_, copied) in snapshot.copies.items()
+    }
 
 
 def _undone(session: Session, previous: SessionTransaction) -> None:

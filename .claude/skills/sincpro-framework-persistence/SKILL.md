@@ -154,10 +154,12 @@ Silent ones first — the runtime gives no error for these.
   hints at it). `AuditedMixin` needs `*audit_columns()` **and** `Database(url, actor=lambda: …)`,
   otherwise `created_by`/`updated_by` stay `None`.
 - **Changing an aggregate without `save`.** It is never written: outside `context()` the change
-  is lost, inside it the change is put back at the end of the block and a warning names it
-  ("Account changed inside context() and was never saved"). `MemoryRepository` does the same
-  inside its `context()`; outside one it hands back the very object it holds, so a change there
-  passes a test unsaved. Always `save`;
+  is lost, inside it the change is put back at the end of the block and a warning names the class
+  ("Account changed inside context() and was never saved"). So is what changed after the last
+  `save`, and a line added to a relation or taken out of it. A save writes the root and its parts,
+  never another aggregate it points at: `invoice.customer` has its own `save`. `MemoryRepository`
+  does the same inside its `context()`; outside one it hands back the very object it holds, so a
+  change there passes a test unsaved. Always `save`;
   `context(writes=Writes.CHANGED)` exists for a block that wants the session to write what it
   tracked.
 - **A `dict`/`list` column for a value with a shape.** `Column("address", JsonText)` reads back a

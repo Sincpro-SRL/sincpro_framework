@@ -307,6 +307,29 @@ def linked_by(model: type) -> list[Linked]:
     return linked
 
 
+def unsaved_relations(session: Session) -> list[tuple[Any, str]]:
+    """Each relation a save would write that no longer holds what it was read, or last written,
+    with, and the record that holds it.
+
+        order.lines = [*order.lines, lamp]        never saved
+        order.customer = beatriz                  another aggregate: a save never writes it
+        unsaved_relations(session)   ->  [(order, "lines")]
+
+    Context: asked as every block ends, so what a class writes is looked up only for a relation
+    that changed.
+    """
+    unsaved: list[tuple[Any, str]] = []
+    for record in session:
+        relations = HeldRelations(record)
+        for name in relations.names():
+            if relations.as_read(name):
+                continue
+            written = [*owned_by(type(record)), *linked_by(type(record))]
+            if any(one.name == name for one in written):
+                unsaved.append((record, name))
+    return unsaved
+
+
 def _read_without_flushing(session: Session, statement: Any) -> list[Any]:
     """Context: the roots' changes are not written yet and their hooks have not run; a flush
     here would write them before the rules saw them."""

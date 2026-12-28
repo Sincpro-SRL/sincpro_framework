@@ -15,6 +15,7 @@ from sqlalchemy import Table
 
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.entity import relations
+from sincpro_framework.ddd.entity.entity_collection import identity_of
 from sincpro_framework.ddd.entity.relations import RelationKind, Resolver
 
 REPOSITORY = "sincpro_repository"
@@ -56,6 +57,10 @@ class Held(StrEnum):
     BLIND = "blind"
     WHOLE = "whole"
     CUT = "cut"
+
+
+READ_WHOLE = (Held.WHOLE, Held.ASSIGNED)
+"""How a relation is held when a whole reading of it stands behind its value."""
 
 
 class HeldRelations:
@@ -123,10 +128,28 @@ class HeldRelations:
         if read is not None:
             self._state.setdefault(self.READ, {})[name] = read
 
-    def forget(self) -> None:
-        """Lets go of every relation: the record answers as one nobody asked them of."""
+    def as_read(self, name: str) -> bool:
+        """Whether a relation still holds what it was read, or last written, with — whatever put
+        its value there since.
+
+            lines read whole as {1, 2}; lines = [1, 2, 3], or lines.append(3)   ->  False
+            lines = [2, 1], the same records                                    ->  True
+            lines assigned blind                                                ->  False
+            a page of the lines, or a record it points at, as it was read       ->  True
+        """
+        if name in self._state.get(self.READ, {}) and self.held(name) in READ_WHOLE:
+            holds = frozenset(identity_of(one) for one in self.value(name) or ())
+            return holds == self.read_before(name)
+        return self.held(name) not in (Held.ASSIGNED, Held.BLIND)
+
+    def forget(self, name: str | None = None) -> None:
+        """Lets go of one relation, or of every one: the record answers as one nobody asked it
+        of."""
         for key in (self.RESOLVED, self.HELD, self.READ):
-            self._state.pop(key, None)
+            if name is None:
+                self._state.pop(key, None)
+            else:
+                self._state.get(key, {}).pop(name, None)
 
 
 class TableRelation(relations.Relation):

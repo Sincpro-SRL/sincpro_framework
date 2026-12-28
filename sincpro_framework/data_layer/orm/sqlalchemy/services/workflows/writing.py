@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 import sqlalchemy
-from sqlalchemy import Table, delete, insert, update
+from sqlalchemy import CursorResult, Table, delete, insert, update
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import sort_tables
 
@@ -23,6 +23,10 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_after_rollback import (
     remember,
+    remember_each,
+)
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_before_commit import (
+    read_now,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services import (
     extension_writing,
@@ -56,6 +60,7 @@ from sincpro_framework.ddd.editing import bulk_rules
 from sincpro_framework.ddd.editing.editing import recompute_row
 from sincpro_framework.ddd.entity import EventSourcedMixin, utc_now
 from sincpro_framework.ddd.entity.entity_collection import (
+    identity_of,
     model_and_collection,
 )
 from sincpro_framework.ddd.events import DomainEvent
@@ -101,6 +106,31 @@ def _stored_columns(model: type) -> dict[str, str]:
         for prop in sqlalchemy.inspect(model).column_attrs
         if prop.key not in HIDDEN and isinstance(prop.columns[0], sqlalchemy.Column)
     }
+
+
+def _computed_columns(model: type) -> list[str]:
+    """The attributes of `model` the database works out from the others, which nothing sets: a
+    `computed(sql=…)` field, a generated column.
+
+        _computed_columns(Bill)   ->  ["balance"]
+    """
+    return [
+        prop.key
+        for prop in sqlalchemy.inspect(model).column_attrs
+        if prop.key not in HIDDEN
+        and (
+            not isinstance(prop.columns[0], sqlalchemy.Column)
+            or prop.columns[0].computed is not None
+        )
+    ]
+
+
+def _in_hand(session: Session, model: type) -> list[Any]:
+    """The records of a class a unit of work holds, remembered as they are: a statement is about
+    to write their rows, and undone with the block they answer as they did."""
+    records = [one for one in session if isinstance(one, model)]
+    remember_each(session, records)
+    return records
 
 
 def _by_dependency(records: list[Any]) -> list[list[Any]]:
@@ -449,11 +479,16 @@ class Writing(RepositoryState, Extends):
             )
         return sql_translator.where_clause(model, expression)
 
-    def _executed(self, statement: Any, subject: str) -> Any:
-        """One bulk statement run in the call's session, an engine refusal named after
-        `subject`."""
-        with self._session() as session, named(subject):
-            return session.execute(statement)
+    def _written_by_criteria(self, statement: Any, model: type, verb: str) -> int:
+        """One write by criteria run in the call's session — an engine refusal named after it —, and
+        how many rows it reached. The engine sets on the records in hand what it wrote on their
+        rows; what the database computes from it is read again, and so is a value it wrote over a
+        change never saved."""
+        with self._session() as session, named(f"{verb} over {model.__name__}"):
+            in_hand = _in_hand(session, model)
+            reached = cast(CursorResult[Any], session.execute(statement))
+            read_now(session, in_hand, _computed_columns(model))
+            return reached.rowcount
 
     def update_all(self, target: type, criteria: Criteria, values: Mapping[str, Any]) -> int:
         """Sets these values on every row the filter matches, in one statement; the number of
@@ -524,8 +559,7 @@ class Writing(RepositoryState, Extends):
         statement = update(model).values(changes)
         if clause is not None:
             statement = statement.where(clause)
-        result = self._executed(statement, f"update_all over {model.__name__}")
-        return result.rowcount
+        return self._written_by_criteria(statement, model, "update_all")
 
     def remove_all(self, target: type, criteria: Criteria) -> int:
         """Deletes every row the filter matches, in one statement; the number of rows is the
@@ -555,13 +589,21 @@ class Writing(RepositoryState, Extends):
         statement = delete(model)
         if clause is not None:
             statement = statement.where(clause)
-        result = self._executed(statement, f"remove_all over {model.__name__}")
-        return result.rowcount
+        return self._written_by_criteria(statement, model, "remove_all")
 
-    def _returned(self, statement: Any, subject: str) -> int:
-        """Runs a statement that writes back what it wrote, and counts it."""
-        with self._session() as session, named(subject):
-            return len(session.execute(statement).all())
+    def _upserted_rows(self, statement: Any, model: type, overwritten: list[str]) -> int:
+        """One upsert run in the call's session — an engine refusal named after it —, and how many
+        rows it wrote: it answers the identity of each. It touches no record, so the ones in hand
+        whose row it wrote are read again, or they would go on saying what the row held."""
+        with self._session() as session, named(f"upsert of {model.__name__}"):
+            in_hand = _in_hand(session, model)
+            identities = set(session.scalars(statement))
+            read_now(
+                session,
+                [one for one in in_hand if identity_of(one) in identities],
+                [*overwritten, *_computed_columns(model)],
+            )
+            return len(identities)
 
     def _upserted(
         self,
@@ -639,7 +681,8 @@ class Writing(RepositoryState, Extends):
             bound,
             names[identity],
         )
-        written = self._returned(statement, f"upsert of {model.__name__}")
+        stamped = [name for name in bulk_rules.SET_BY_FRAMEWORK if name in names]
+        written = self._upserted_rows(statement, model, [*overwritten, *stamped])
         for one in latest:
             self._fire("after_save", one)
         return Upserted(written=written, skipped=len(latest) - written)

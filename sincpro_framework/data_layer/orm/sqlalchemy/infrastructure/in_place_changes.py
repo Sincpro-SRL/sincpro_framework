@@ -37,7 +37,7 @@ copied for it.
 """
 
 import copy
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 
 from sqlalchemy import (
@@ -87,6 +87,10 @@ SCALAR_COLUMNS = (
 )
 """Column types whose value nothing can change inside: never looked at. `Enum` is a `String`."""
 
+type Copies = dict[str, tuple[Any, Any]]
+"""By column, a value and the copy taken of it to tell what changes inside — its JSON, when the
+column is a `TypedJson`."""
+
 STRUCTURED: dict[Mapper[Any], tuple[Any, dict[str, TypeEngine[Any]]]] = {}
 """Per mapper, its columns that can hold a structure — worked out once, and again when the mapper
 gained a column (SQLAlchemy builds a new `column_attrs` then)."""
@@ -132,24 +136,46 @@ def _differs(column: TypeEngine[Any], value: Any, copied: Any) -> bool:
     return differs(value, copied)
 
 
-def copy_values(state: InstanceState[Any], keys: Iterable[str] | None = None) -> bool:
-    """Stores on the record a copy of each of its values that can change inside — of `keys`, or
-    of every column that can hold one. Whether it has any."""
+def copies_of(state: InstanceState[Any], keys: Iterable[str] | None = None) -> Copies:
+    """Each value of a record that can change inside — of `keys`, or of every column that can hold
+    one —, with a copy of it."""
     structured = _structured(state.mapper)
-    if not structured:
-        return False
-    copies: dict[str, tuple[Any, Any]] = (
-        {} if keys is None else dict(state.info.get(IN_PLACE, {}))
-    )
+    copies: Copies = {}
     for key in structured if keys is None else keys:
         column = structured.get(key)
-        if column is None:
-            continue
         value = state.dict.get(key, NO_VALUE)
-        if can_change_inside(value):
+        if column is not None and can_change_inside(value):
             copies[key] = (value, _copied(column, value))
-        else:
-            copies.pop(key, None)
+    return copies
+
+
+def as_copied(state: InstanceState[Any], key: str, value: Any, copies: Copies) -> Any:
+    """`value` as it was when its copy was taken: itself while nothing changed inside it, and what
+    the copy says otherwise.
+
+        tags copied as ["new"]; tags.append("urgent")
+        as_copied(state, "tags", tags, copies)   ->  ["new"], another list
+    """
+    held, copied = copies.get(key, (None, None))
+    if held is not value or held is None:
+        return value
+    column = _structured(state.mapper)[key]
+    if not _differs(column, value, copied):
+        return value
+    if isinstance(column, TypedJson):
+        return column.from_stored_json(copied)
+    return copy.deepcopy(copied)
+
+
+def copy_values(state: InstanceState[Any], keys: Collection[str] | None = None) -> bool:
+    """Stores on the record a copy of each of its values that can change inside — of `keys`, or
+    of every column that can hold one. Whether it has any."""
+    if not _structured(state.mapper):
+        return False
+    copies = copies_of(state, keys)
+    if keys is not None:
+        others = state.info.get(IN_PLACE, {}).items()
+        copies.update({key: pair for key, pair in others if key not in keys})
     if copies:
         state.info[IN_PLACE] = copies
     else:
@@ -164,11 +190,15 @@ def _loaded(target: Any, context: Any) -> None:
         noted(context.session, WATCHED).add(state)
 
 
-def _refreshed(target: Any, context: Any, keys: Iterable[str] | None) -> None:
-    """The mapper's `refresh` hook: the copies of the refreshed `keys` taken again."""
+def _refreshed(target: Any, _context: Any, keys: Collection[str] | None) -> None:
+    """The mapper's `refresh` hook: the copies of the refreshed `keys` taken again.
+
+    Context: a write by criteria refreshes the records in hand it reached too, and hands over no
+    context — there was no query —, so the session is asked of the record."""
     state = attributes.instance_state(target)
-    if context.session.info.get(IN_PLACE) and copy_values(state, keys):
-        noted(context.session, WATCHED).add(state)
+    session = state.session
+    if session is not None and session.info.get(IN_PLACE) and copy_values(state, keys):
+        noted(session, WATCHED).add(state)
 
 
 def _attached(session: Session, record: Any) -> None:
@@ -199,7 +229,7 @@ def changed_in_place(session: Session, records: Iterable[Any] | None = None) -> 
         else [attributes.instance_state(one) for one in records]
     )
     for state in states:
-        copies: dict[str, tuple[Any, Any]] | None = state.info.get(IN_PLACE)
+        copies: Copies | None = state.info.get(IN_PLACE)
         record = state.obj()
         if not copies or record is None or state.session_id != session.hash_key:
             continue
