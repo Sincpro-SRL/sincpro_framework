@@ -25,7 +25,6 @@ from sincpro_framework.ddd.criteria import (
     Pagination,
 )
 from sincpro_framework.ddd.entity.entity_collection import Count, EntityCollection
-from sincpro_framework.ddd.entity.entity_meta import FieldType
 
 from .models import Thing, Things
 
@@ -108,13 +107,6 @@ def test_the_column_types_convert_in_both_directions():
     assert words.process_bind_param(None, dialect) is None
     with pytest.raises(ValueError, match="default"):
         words.process_bind_param({"en": "Year"}, dialect)
-
-
-def test_every_type_reads_the_text_a_url_carries():
-    assert FieldType.NUMBER.read("1.5") == 1.5
-    assert FieldType.DATE.read("2026-03-14").isoformat() == "2026-03-14"
-    assert FieldType.TEXT.read("labs") == "labs"
-    assert FieldType.INTEGER.read(1000) == 1000
 
 
 def test_an_annotation_that_is_not_a_class_is_not_a_relation():

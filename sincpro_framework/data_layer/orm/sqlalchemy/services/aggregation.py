@@ -27,7 +27,6 @@ from sincpro_framework.ddd.criteria import (
     Measure,
     MeasureFunction,
     PivotCell,
-    Resolution,
 )
 from sincpro_framework.ddd.criteria.domain.grouping import GROUP_COUNT
 from sincpro_framework.ddd.entity.entity_meta import FieldType, Meta, ambient_resolution
@@ -141,20 +140,16 @@ def one_of(column: Any, values: list[Any]) -> Any:
     return or_(clause, column.is_(None)) if len(present) != len(values) else clause
 
 
-def where_measures_clause(grouping: Grouping, measures: dict[str, Any]) -> Any:
+def where_measures_clause(meta: Meta, grouping: Grouping, measures: dict[str, Any]) -> Any:
     """`having` as a clause over what the groups folded.
 
         in      Condition(count, GT, 10), measures {'debit': sum(debit), 'count': count(*)}
         out     count(*) > 10
 
-    Context: the names it may read are `Grouping`'s rule, checked when the grouping was built.
+    Context: the names it may read are `Grouping`'s rule, checked when the grouping was built;
+    its values, the model's (`Meta.accept_measures`).
     """
-    having = grouping.where_measures
-    if having is None:
-        return None
-    if Resolution.has_dynamic_values(having):
-        having = Resolution.resolve(having, ambient_resolution())
-    return sql_translator.clause_over(measures.__getitem__, having)
+    return sql_translator.clause_over(measures.__getitem__, meta.accept_measures(grouping))
 
 
 def group_order(
@@ -235,7 +230,9 @@ def level_statement(
     if clause is not None:
         statement = statement.where(clause)
     statement = statement.group_by(*keys, *displays)
-    where_measures = where_measures_clause(grouping, measures)
+    where_measures = where_measures_clause(
+        ModelIntrospection.describe(joins.model), grouping, measures
+    )
     if where_measures is not None:
         statement = statement.having(where_measures)
     return statement.order_by(*group_order(grouping, columns, measures))

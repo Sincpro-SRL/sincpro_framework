@@ -26,6 +26,7 @@ from sincpro_framework.ddd.criteria import (
     Operator,
     Sort,
     Specification,
+    Through,
 )
 from sincpro_framework.ddd.entity.declarations import presentation_of
 from sincpro_framework.ddd.metamodel import StoreFacts, description_of, model_of
@@ -182,6 +183,26 @@ def test_an_unknown_field_is_refused_when_the_class_is_described():
         description_of(Typo, StoreFacts(identity="id"))
     with pytest.raises(exceptions.ProgrammingError, match="HintTypo.presentation names cde"):
         description_of(HintTypo, StoreFacts(identity="id"))
+
+
+def test_a_typed_text_may_be_looked_up_in_a_related_record_alone():
+    @dataclass
+    class Movement(Entity):
+        amount: int = 0
+        account: Account | None = None
+
+        @classmethod
+        def DEFAULT_LITERAL_SEARCH(cls) -> Criteria:
+            by_name = Condition(field="name", operator=Operator.LIKE, value=TEXT)
+            return Criteria(selection=Through(through="account", selection=by_name))
+
+    description_of(Movement, StoreFacts(identity="id"))
+
+    assert matching(Movement, "cash").selection == Through(
+        through="account",
+        selection=Condition(field="name", operator=Operator.LIKE, value="cash"),
+    )
+    assert matching(Movement, "").selection is None
 
 
 def test_a_prefix_on_a_number_is_refused_instead_of_widening_the_search():

@@ -1048,9 +1048,10 @@ class MemoryRepository(
         self._refuse_ungroupable(aggregate, grouping)
         rows, _ = self._matching(aggregate, criteria, handed_back=False)
         where, _ = self._filterable(aggregate).accept(criteria.expression)
+        having = meta.accept_measures(grouping)
         buckets = bucket_tree(
             rows,
-            grouping,
+            grouping.model_copy(update={"where_measures": having}),
             criteria,
             tuple(grouping.group_by),
             meta,

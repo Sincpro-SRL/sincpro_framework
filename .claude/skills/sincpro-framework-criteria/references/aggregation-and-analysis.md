@@ -47,7 +47,8 @@ for bucket in repository.group_by_levels(Invoice, criteria):
 ```
 
 - `where_measures` filters the groups the rows made; it reads the names in `measures` plus
-  `count`, and a name outside them is refused rather than dropped.
+  `count`, each value as what that measure answers (`count > "10"` is `count > 10`). A name outside
+  them, or a value the measure could not answer, is refused rather than dropped.
 - `grouping.order` orders the groups (by a level, a measure or `count`; anything else is refused);
   a level's field orders that level only; the groups' own value breaks every tie. A group with no
   number — a sum over rows that hold none is `None`, not 0 — comes first ascending and last

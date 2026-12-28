@@ -30,11 +30,10 @@ from sincpro_framework.ddd.criteria import (
     Measure,
     MeasureFunction,
     Operator,
-    Resolution,
     Sort,
 )
 from sincpro_framework.ddd.criteria.domain.grouping import GROUP_COUNT
-from sincpro_framework.ddd.entity.entity_meta import Meta, ambient_resolution
+from sincpro_framework.ddd.entity.entity_meta import Meta
 
 
 def _percentile(values: list[Any], fraction: float) -> Any:
@@ -244,8 +243,9 @@ def bucket_tree(
     where: Any,
     timezone: tzinfo,
 ) -> list[Bucket]:
-    """One level of groups and the levels below it, with the having and the order the database
-    would apply, dates read on the clock of `timezone`.
+    """One level of groups and the levels below it, with the having — its values already read
+    (`Meta.accept_measures`) — and the order the database would apply, dates read on the clock of
+    `timezone`.
 
     1. The rows of each group (`_rows_by_value`), and its measures.
     2. A group the having leaves out is not told.
@@ -259,8 +259,6 @@ def bucket_tree(
         return []
     level, rest = levels[0], levels[1:]
     having = grouping.where_measures
-    if Resolution.has_dynamic_values(having):
-        having = Resolution.resolve(having, ambient_resolution())
     buckets: list[Bucket] = []
     for value, mine in _rows_by_value(rows, level, meta, where, timezone).items():
         measures = measured(mine, grouping.measures)

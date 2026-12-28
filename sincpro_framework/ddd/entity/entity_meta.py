@@ -22,6 +22,7 @@ from datetime import UTC, date, datetime, time, tzinfo
 from decimal import Decimal
 from enum import Enum, StrEnum
 from functools import cache
+from math import isnan
 from typing import (
     Any,
     ClassVar,
@@ -50,6 +51,7 @@ from sincpro_framework.ddd.criteria import (
     Criteria,
     Expression,
     FromField,
+    Grouping,
     MeasureFunction,
     Operator,
     Resolution,
@@ -109,9 +111,12 @@ class FieldType(StrEnum):
         return self in (FieldType.MANY2ONE, FieldType.ONE2MANY, FieldType.MANY2MANY)
 
     def read(self, raw: Any, timezone: tzinfo = UTC) -> Any:
-        """Reads a value written as text into what this type holds.
+        """A value as a field of this type compares it: a text, which is how a URL and a person
+        write any of them, or what a JSON carries.
 
             FieldType.INTEGER.read("1000")     ->  1000      # the text a URL carries
+            FieldType.INTEGER.read(7.5)        ->  7.5       # one number compares with another
+            FieldType.TEXT.read(7)             ->  "7"       # a code sent as a number
             FieldType.DATETIME.read("2026-03-14T15:09:26")
                 ->  datetime(2026, 3, 14, 15, 9, 26)
             FieldType.DATETIME.read(date(2026, 3, 14), timezone=ZoneInfo("America/La_Paz"))
@@ -119,46 +124,66 @@ class FieldType(StrEnum):
             FieldType.BOOLEAN.read("yes")      ->  True
             FieldType.INTEGER.read("banana")
                 ->  Unreadable: invalid literal for int() with base 10: 'banana'
+            FieldType.DATE.read(7)             ->  Unreadable: 7 cannot be read as date
 
-        Anything not text is already read and comes back untouched. A text that will not
-        convert raises `Unreadable`, which the model turns into a dropped condition.
+        A value the type cannot take raises `Unreadable`, which the model turns into a dropped
+        condition: it never reaches the database, which would fail over it.
 
-        1. A date asked as a DATETIME: its midnight in `timezone`, as a UTC instant.
-        2. Anything else that is not text: as it is.
-        3. Text, by type:
-           3.1 INTEGER, NUMBER — `int`, `float`;
-           3.2 BOOLEAN — one of the truthy words, any case; any other word is `False`;
-           3.3 DATETIME, DATE — ISO text; a datetime retains the zone the text wrote, if any;
-           3.4 UUID — a `uuid.UUID`;
-           3.5 any other type — the text as it is.
-        Final: a `ValueError` on the way is `Unreadable`, saying why.
+        1. INTEGER, NUMBER — a number as it is, a boolean as 1 or 0, text as `int` or `float`
+           reads it; `nan` is no number.
+        2. BOOLEAN — a boolean, 1 or 0; text: one of the truthy words, any case, and any other
+           word is `False`.
+        3. DATETIME — a datetime with the zone it was written with, if any; a date as its
+           midnight in `timezone`, as a UTC instant; ISO text.
+        4. DATE — a date, the day of a datetime, ISO text.
+        5. UUID — a `uuid.UUID`, or its text.
+        6. TEXT, TRANSLATED — text without the NUL character, which no database stores; a
+           number or a date as its text.
+        7. Any other type — the value as it is: nothing compares it.
+        Final: anything else — nothing, a list, an object — is `Unreadable`.
         """
-        if (
-            self is FieldType.DATETIME
-            and isinstance(raw, date)
-            and not isinstance(raw, datetime)
-        ):
-            return datetime.combine(raw, time.min, tzinfo=timezone).astimezone(UTC)
-        if not isinstance(raw, str):
-            return raw
         try:
             match self:
-                case FieldType.INTEGER:
-                    return int(raw)
-                case FieldType.NUMBER:
-                    return float(raw)
+                case FieldType.INTEGER | FieldType.NUMBER:
+                    if isinstance(raw, str):
+                        raw = int(raw) if self is FieldType.INTEGER else float(raw)
+                    if isinstance(raw, int):
+                        return int(raw)
+                    if isinstance(raw, (float, Decimal)) and not isnan(raw):
+                        return raw
                 case FieldType.BOOLEAN:
-                    return raw.lower() in TRUTHY
+                    if isinstance(raw, str):
+                        return raw.lower() in TRUTHY
+                    if isinstance(raw, (int, float)) and raw in (0, 1):
+                        return bool(raw)
                 case FieldType.DATETIME:
-                    return datetime.fromisoformat(raw)
+                    if isinstance(raw, str):
+                        return datetime.fromisoformat(raw)
+                    if isinstance(raw, datetime):
+                        return raw
+                    if isinstance(raw, date):
+                        midnight = datetime.combine(raw, time.min, tzinfo=timezone)
+                        return midnight.astimezone(UTC)
                 case FieldType.DATE:
-                    return date.fromisoformat(raw)
+                    if isinstance(raw, str):
+                        return date.fromisoformat(raw)
+                    if isinstance(raw, date):
+                        return raw.date() if isinstance(raw, datetime) else raw
                 case FieldType.UUID:
-                    return uuid.UUID(raw)
+                    if isinstance(raw, (str, uuid.UUID)):
+                        return uuid.UUID(raw) if isinstance(raw, str) else raw
+                case FieldType.TEXT | FieldType.TRANSLATED:
+                    if isinstance(raw, str) and "\0" not in raw:
+                        return raw
+                    if isinstance(raw, (int, float, Decimal, date)) and not isinstance(
+                        raw, bool
+                    ):
+                        return str(raw)
                 case _:
                     return raw
         except ValueError as error:
             raise exceptions.Unreadable(str(error)) from error
+        raise exceptions.Unreadable(f"{raw!r} cannot be read as {self.value}")
 
 
 TEXT_TYPES = frozenset({FieldType.TEXT, FieldType.TRANSLATED})
@@ -181,6 +206,11 @@ SAME_ROW: tuple[Operator, ...] = tuple(
     one for one in COMPARABLE if one is not Operator.BETWEEN
 )
 """The operators that compare a column with another column of the same row."""
+
+OF_TEXT = frozenset(
+    {Operator.LIKE, Operator.STARTS_WITH, Operator.CONTAINS, Operator.NOT_CONTAINS}
+)
+"""The operators that read a value as text, or as a list of texts."""
 
 AGGREGATES_BY_TYPE: dict[FieldType, tuple[MeasureFunction, ...]] = {
     FieldType.INTEGER: (
@@ -234,6 +264,15 @@ AGGREGATES_BY_TYPE: dict[FieldType, tuple[MeasureFunction, ...]] = {
     ),
 }
 """What a field of each type can be folded with. A type that is not here is not folded."""
+
+MEASURED_AS: dict[MeasureFunction, FieldType] = {
+    MeasureFunction.COUNT: FieldType.INTEGER,
+    MeasureFunction.COUNT_DISTINCT: FieldType.INTEGER,
+    MeasureFunction.AVG: FieldType.NUMBER,
+    MeasureFunction.MEDIAN: FieldType.NUMBER,
+    MeasureFunction.PERCENTILE: FieldType.NUMBER,
+}
+"""What a function answers, when it is not a value of the type it folds."""
 
 OPERATORS_BY_TYPE: dict[FieldType, tuple[Operator, ...]] = {
     FieldType.TEXT: (
@@ -781,11 +820,11 @@ class FieldMeta(DataTransferObject):
 
         1. A decimal field reads text and numbers (not booleans) as a `Decimal` from their
            text, so `0.1` stays `0.1` — a failure is `Unreadable`.
-        2. Final: anything else is read by the type (`FieldType.read`).
+        2. Final: the value read by the type (`FieldType.read`).
         """
         if self.exact and isinstance(raw, (str, int, float)) and not isinstance(raw, bool):
             try:
-                return Decimal(str(raw))
+                raw = Decimal(str(raw))
             except ArithmeticError as error:
                 raise exceptions.Unreadable(f"{raw!r} is not a decimal") from error
         return self.type.read(raw, timezone)
@@ -799,47 +838,58 @@ class FieldMeta(DataTransferObject):
                 ->  Condition(field='row_count', value=[5], operator=<Operator.IN: 'in'>)
             row_count.read(Condition(..., value="1000", operator=Operator.BETWEEN))
                 ->  Unreadable: 'between' compares against two bounds; got '1000'
+            row_count.read(Condition(field="row_count", value=None))
+                ->  Condition(field='row_count', value=True, operator=<Operator.IS_NULL: 'is null'>)
 
         1. `is_null` is the exception: its value is the question asked, not the field's type.
-        2. `between` reads both of its two bounds — anything but a pair is `Unreadable`.
-        3. A multi-valued operator reads every member; one value alone is a list of one.
-        4. A list of texts: `eq` and `ne` take the list as it came; `contains` asks about one
-           member, so its value is a member's type.
+        2. Compared with nothing, `eq` asks for the records without a value and `ne` for the ones
+           with one — the group of the records without a value is written so.
+        3. `between` reads both of its two bounds — anything but a pair is `Unreadable`.
+        4. A multi-valued operator reads every member; one value alone is a list of one. Nothing
+           is no member: `in [null, 7]` is `in [7]`, and `not in [null]` the records with a value
+           — a database asked for `NOT IN (NULL)` answers none.
+        5. A list of texts: `eq` and `ne` ask about the whole list, `contains` about one member;
+           each member is read as text.
         Final: any other condition has its value read as the field's type (`_value`).
         """
-        if condition.operator is Operator.IS_NULL:
+        operator, given = condition.operator, condition.value
+        if operator is Operator.IS_NULL:
+            asked = FieldType.BOOLEAN.read(given) if isinstance(given, str) else bool(given)
+            return condition.model_copy(update={"value": asked})
+
+        if given is None and operator in (Operator.EQ, Operator.NE):
             return condition.model_copy(
-                update={"value": FieldType.BOOLEAN.read(condition.value)}
+                update={"operator": Operator.IS_NULL, "value": operator is Operator.EQ}
             )
 
-        if condition.operator is Operator.BETWEEN:
-            given = condition.value
+        if operator is Operator.BETWEEN:
             if not isinstance(given, list) or len(given) != 2:
                 raise exceptions.Unreadable(
-                    f"'between' compares against two bounds; got {condition.value!r}"
+                    f"'between' compares against two bounds; got {given!r}"
                 )
             return condition.model_copy(
                 update={"value": [self._value(one, timezone) for one in given]}
             )
 
-        if condition.operator in MULTI_VALUED:
-            given = (
-                condition.value if isinstance(condition.value, list) else [condition.value]
-            )
-            return condition.model_copy(
-                update={"value": [self._value(one, timezone) for one in given]}
-            )
+        if operator in MULTI_VALUED:
+            listed = given if isinstance(given, list) else [given]
+            members = [self._value(one, timezone) for one in listed if one is not None]
+            if listed and not members and operator is Operator.NOT_IN:
+                return condition.model_copy(
+                    update={"operator": Operator.IS_NULL, "value": False}
+                )
+            return condition.model_copy(update={"value": members})
 
         if self.type is FieldType.TEXT_LIST:
-            # `contains` asks about one member, so its value is a member's type; `eq` and `ne`
-            # ask about the whole list and take it as it came.
-            if condition.operator in (Operator.EQ, Operator.NE):
-                return condition
+            if operator not in (Operator.EQ, Operator.NE):
+                return condition.model_copy(update={"value": FieldType.TEXT.read(given)})
+            if not isinstance(given, list):
+                raise exceptions.Unreadable(f"{given!r} is not a list")
             return condition.model_copy(
-                update={"value": FieldType.TEXT.read(condition.value)}
+                update={"value": [FieldType.TEXT.read(one) for one in given]}
             )
 
-        return condition.model_copy(update={"value": self._value(condition.value, timezone)})
+        return condition.model_copy(update={"value": self._value(given, timezone)})
 
 
 def ambient_resolution() -> ResolutionContext:
@@ -1208,6 +1258,46 @@ class Meta(DataTransferObject):
         return (
             expression.mapped(accepted, crossed) if expression is not None else None
         ), dropped
+
+    def accept_measures(self, grouping: Grouping) -> Expression | None:
+        """The filter over the groups of a grouping of this model (`where_measures`) as it is
+        run: its dynamic values read now, and each value read as what its measure answers.
+
+            count > "10"                               ->  count > 10
+            total > "99.90", total the sum of a price  ->  total > Decimal("99.90")
+            count > "many"
+                ->  InvalidCriteria: a group answers 'count' as integer; it cannot be > 'many'
+
+        Context: refused and not dropped, as a name no group folded is (`Grouping`): a filter
+        over the groups that vanished would answer groups nobody asked for.
+        """
+        having, resolution = grouping.where_measures, ambient_resolution()
+        if Resolution.has_dynamic_values(having):
+            having = Resolution.resolve(having, resolution)
+
+        def read(condition: Condition) -> Condition:
+            """One question about a measure — or about how many rows the group holds —, read."""
+            measure = grouping.measures.get(condition.field)
+            folded = self.field(measure.field) if measure is not None else None
+            kind = MEASURED_AS.get(measure.function) if measure is not None else None
+            answer = FieldMeta.for_column(
+                kind or (folded.type if folded is not None else FieldType.INTEGER),
+                nullable=True,
+                exact=folded is not None and folded.exact and kind is not FieldType.INTEGER,
+            )
+            if isinstance(condition.value, FromField):
+                return condition
+            try:
+                if condition.operator in OF_TEXT and not answer.accepts(condition.operator):
+                    raise exceptions.Unreadable(condition.operator)
+                return answer.read(condition, resolution.timezone)
+            except exceptions.Unreadable as error:
+                raise exceptions.InvalidCriteria(
+                    f"a group answers '{condition.field}' as {answer.type.value}; it cannot be "
+                    f"{condition.operator.value} {condition.value!r}"
+                ) from error
+
+        return having.mapped(read) if having is not None else None
 
 
 FieldMeta.model_rebuild()

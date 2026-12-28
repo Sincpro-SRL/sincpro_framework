@@ -127,7 +127,7 @@ from sincpro_framework.ddd.query import (
     ResponseRecords,
     Streamed,
 )
-from sincpro_framework.ddd.reads.defaults import detail_of, matching
+from sincpro_framework.ddd.reads.defaults import detail_of, literal_criteria
 from sincpro_framework.ddd.reads.readable import readable_criteria, readable_groups
 from sincpro_framework.ddd.repositories.capabilities import Analyzes
 from sincpro_framework.ddd.repositories.data_filters import DataFilterState
@@ -980,9 +980,11 @@ class EntityReads[T](Feature):
         """The short page a select shows for the literal — matched only in the fields the caller
         may read: what it typed never finds a record by a value it may not see."""
         entity, response = declared_by(type(dto))
-        template, _ = readable_criteria(entity, matching(entity, dto.text))
+        template = model_of(entity).presented.search
+        if template is not None:
+            template, _ = readable_criteria(entity, template)
         asked, dropped = readable_criteria(entity, dto.criteria)
-        criteria = template.replaced_by(asked)
+        criteria = literal_criteria(entity, template, dto.text).replaced_by(asked)
         answer = response.of(self.reads_from().search(entity, criteria), criteria)
         answer.dropped = [*dropped, *answer.dropped]
         return answer

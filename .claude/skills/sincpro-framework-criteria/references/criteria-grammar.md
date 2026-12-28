@@ -68,7 +68,13 @@ It is a Python helper: the JSON `order` is always the list form. `Condition.valu
 | embedded, many2one, one2many, many2many | none: filter by the key (`author_id`), a scalar |
 
 `page.meta` publishes exactly these per field (`ops`), so a client builds its filter form from the
-answer. A value written as text is read into the field's type (`"1000"` → `1000`).
+answer.
+
+A value is read as what its field holds before any store sees it: `"1000"` → `1000` for a number,
+`7` → `"7"` for a text, a moment with no zone in UTC. `= null` asks for the records without a
+value and `!= null` for the ones with one; `null` is no member of an `in` or a `not in`. A number
+larger than the column holds is still compared: nobody has it, everybody is below it. What no field
+of that type could hold (`"seven"`, a list, an object) is dropped as `bad_value`.
 
 `contains` asks for one member exactly as written (`"raw"` is not `"Raw"`), while `like` ignores case
 and accents. `in []` is nobody; `not in []` leaves nobody out, the empty ones neither. A list that is
@@ -92,7 +98,8 @@ survive. Scopes that must hold go through `repository.narrowed(...)`, which refu
 
 What is **raised** (`InvalidCriteria`, kind `domain`: every gateway answers 422, do not remap it by hand): ordering by an unknown or unorderable
 field, an unknown measure function, a `where_measures` name outside the measures, a grouping by
-nothing, a `percentile` on SQLite.
+nothing, a `where_measures` value its measure could not answer (`count > "many"`), a `percentile` on
+SQLite.
 
 ## How two criterias merge
 

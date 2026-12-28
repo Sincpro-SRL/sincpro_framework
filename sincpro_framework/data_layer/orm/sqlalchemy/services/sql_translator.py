@@ -12,12 +12,14 @@ from typing import Any
 
 import sqlalchemy
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     ColumnElement,
     DateTime,
     Integer,
     Numeric,
     Select,
+    SmallInteger,
     String,
     Text,
     all_,
@@ -230,6 +232,39 @@ def _folded_as_translate(element: _Folded, compiler: Any, **kw: Any) -> str:
     return f"translate(lower({text}), {accented}, {plain})"
 
 
+WHOLE_NUMBER_BITS = ((SmallInteger, 15), (BigInteger, 63), (Integer, 31))
+"""How many bits, the sign aside, each type of whole number holds."""
+
+
+def _wider_type(column: Any, values: Sequence[Any]) -> BigInteger | Numeric[Any] | None:
+    """What the whole numbers a column is compared with travel as when one of them is larger than
+    any the column holds, or `None` when its own type holds them all.
+
+        invoice.number, an INTEGER, [7]              ->  None
+        invoice.number, an INTEGER, [59171234567]    ->  BIGINT     a phone, searched as a number
+        invoice.number, an INTEGER, [10**30]         ->  NUMERIC
+
+    Context: a value travels as its column's type, and PostgreSQL refuses a statement with a
+    number out of its range — SQLite, one past 64 bits, which is also as far as a whole number
+    travels to a column of any other type. The number is a fair question: no record holds it, and
+    every one is below it. An index still serves the BIGINT.
+    """
+    largest = max((abs(one) for one in values if isinstance(one, int)), default=0)
+    if largest < 2**15:
+        return None
+    holds = (bits for kind, bits in WHOLE_NUMBER_BITS if isinstance(column.type, kind))
+    if largest < 2 ** next(holds, 63):
+        return None
+    return BigInteger() if largest < 2**63 else Numeric()
+
+
+def _compared(column: Any, values: Sequence[Any]) -> Sequence[Any]:
+    """The values a column is compared with, as they travel: as its own type, or all of them as
+    a wider one when a whole number does not fit it (`_wider_type`)."""
+    wider = _wider_type(column, values)
+    return values if wider is None else [literal(one, wider) for one in values]
+
+
 MANY_MEMBERS = 2000
 """From how many values a membership test stops being written one parameter per value. PostgreSQL
 accepts 65,535 parameters in a statement, and a question such as «the invoices of these deliveries»,
@@ -258,11 +293,8 @@ class _ManyMembers(ColumnElement[bool]):
 @compiles(_ManyMembers)
 def _members_in_a_list(element: _ManyMembers, compiler: Any, **kw: Any) -> str:
     """Every engine but PostgreSQL: the ordinary `IN` / `NOT IN`, one parameter per value."""
-    chosen = (
-        element.column.not_in(element.values)
-        if element.negated
-        else element.column.in_(element.values)
-    )
+    values = _compared(element.column, element.values)
+    chosen = element.column.not_in(values) if element.negated else element.column.in_(values)
     return compiler.process(chosen, **kw)
 
 
@@ -273,7 +305,8 @@ def _members_in_an_array(element: _ManyMembers, compiler: Any, **kw: Any) -> str
     in      column, 100_000 ids          ->  column = ANY(:values)
     negated                              ->  column != ALL(:values)
     """
-    values = bindparam(None, element.values, type_=postgresql.ARRAY(element.column.type))
+    kind = _wider_type(element.column, element.values) or element.column.type
+    values = bindparam(None, element.values, type_=postgresql.ARRAY(kind))
     chosen = (
         element.column != all_(values) if element.negated else element.column == any_(values)
     )
@@ -284,7 +317,8 @@ def _members(column: Any, values: Sequence[Any], negated: bool) -> ColumnElement
     """`column IN values` (or `NOT IN`), as one parameter per value up to `MANY_MEMBERS` and as
     an array from there."""
     if len(values) < MANY_MEMBERS or any(one is None for one in values):
-        return column.not_in(values) if negated else column.in_(values)
+        listed = _compared(column, values)
+        return column.not_in(listed) if negated else column.in_(listed)
     return _ManyMembers(column, values, negated)
 
 
@@ -303,6 +337,8 @@ def _comparison(column: Any, operator: Operator, value: Any) -> ColumnElement[bo
     in      Dataset.column_names, Operator.CONTAINS, "edad"
     out     CAST(dataset.column_names AS TEXT) LIKE '%"edad"%'      as `_Member` writes it
     """
+    if not isinstance(value, list):
+        [value] = _compared(column, [value])
     match operator:
         case Operator.EQ:
             # A list column stores NULL for "never recorded" and `[]` for "recorded as
@@ -331,7 +367,8 @@ def _comparison(column: Any, operator: Operator, value: Any) -> ColumnElement[bo
         case Operator.BETWEEN:
             # Inclusive at both ends, which is what "between the 1st and the 31st" means to a
             # person — and what `BETWEEN` already means in SQL.
-            return column.between(value[0], value[1])
+            low, high = _compared(column, value)
+            return column.between(low, high)
         case Operator.IS_NULL:
             return column.is_(None) if value else column.is_not(None)
         case Operator.LIKE:

@@ -164,8 +164,9 @@ def _reading_checked(
 def _search_checked(
     owner: str, answered: object, annotations: dict[str, Any]
 ) -> Criteria | None:
-    """`DEFAULT_LITERAL_SEARCH`: a template with only a `where`, holding `TEXT` at least once,
-    each condition on a field that can answer its operator.
+    """`DEFAULT_LITERAL_SEARCH`: a template with only a `where`, holding `TEXT` at least once —
+    in what it asks of a related record too —, each condition on a field that can answer its
+    operator.
 
     A prefix asks a text; containment asks a text or a translated text. Anything else would be
     dropped by the store and widen the search, so it is refused here.
@@ -183,13 +184,13 @@ def _search_checked(
             f"{owner}.DEFAULT_LITERAL_SEARCH sets {', '.join(extra)}: a template is a where "
             f"alone — the page, the order and what each record brings are the read's own"
         )
-    conditions = answered.selection.conditions() if answered.selection is not None else []
-    if not any(one.holds_text() for one in conditions):
+    searched = answered.selection
+    if searched is None or searched == searched.with_text(""):
         raise exceptions.ProgrammingError(
             f"{owner}.DEFAULT_LITERAL_SEARCH never uses TEXT: a template says where the typed "
             f'text goes, as in Condition(field="name", operator=Operator.LIKE, value=TEXT)'
         )
-    for one in conditions:
+    for one in searched.conditions():
         if one.field not in annotations:
             raise exceptions.ProgrammingError(
                 f"{owner}.DEFAULT_LITERAL_SEARCH searches {one.field}, "

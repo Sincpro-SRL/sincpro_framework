@@ -446,7 +446,9 @@ with sales.context(ANA):
 | `Export[T, R]` | Every record the criteria matches, streamed as Parquet, Arrow, JSON Lines, CSV or Excel | `GET /customers/export` |
 
 A key its field cannot hold — `"seventeen"` for a number — names no record: `AggregateNotFound`,
-or one more of `missing`.
+or one more of `missing`. So does a word of a `LiteralSearch`: it is looked up in the fields of
+the template that could hold it and the caller may read, its related records included
+(`Through("customer", …)`), and one no field could hold finds an empty page.
 
 `reads_from()` is the dependency named `repository` unless overridden. Each read is a method
 (`get`, `get_many`, `literal_search`, `search`, `domain_events`, `preview`, `export`) that a

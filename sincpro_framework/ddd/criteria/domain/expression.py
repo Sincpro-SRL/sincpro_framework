@@ -301,7 +301,8 @@ class Node(Strict):
             out  active = true                        a blank text asks nothing of the text
 
         1. The text split on whitespace: a code such as `T-1` or `1.2.3` stays one word.
-        2. Each word put where `TEXT` stood — the whole value, or each `TEXT` member of a list.
+        2. Each word put where `TEXT` stood — the whole value, or each `TEXT` member of a list —,
+           in what a `Through` asks of the records it crosses to as well.
         3. No word: every condition holding `TEXT` is dropped, the rest of the template stays.
         Final: the template filled once per word, joined by `and`. The template never changes.
         """
@@ -325,7 +326,11 @@ class Node(Strict):
                     }
                 )
 
-            return self.mapped(leaf)
+            def crossed(node: Through) -> Through | None:
+                inner = node.selection.mapped(leaf, crossed)
+                return node.model_copy(update={"selection": inner}) if inner else None
+
+            return self.mapped(leaf, crossed)
 
         words = text.split()
         return Node.combined(*(filled(word) for word in words)) if words else filled("")
