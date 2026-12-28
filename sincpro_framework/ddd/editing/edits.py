@@ -51,7 +51,7 @@ else's is stale from then on, and saving it is refused.
 from contextlib import AbstractContextManager, nullcontext
 from datetime import timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -59,7 +59,6 @@ from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.context import Draft
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import (
-    All,
     Condition,
     CountMode,
     Criteria,
@@ -68,23 +67,27 @@ from sincpro_framework.ddd.criteria import (
     Sort,
 )
 from sincpro_framework.ddd.editing.editing import apply_values, form_values, recompute
+from sincpro_framework.ddd.editing.form_record import (
+    blank,
+    draft_values,
+    dumped,
+    without_unread_lists,
+    written_for_form,
+)
 from sincpro_framework.ddd.editing.preview import FormWarning, read_only
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity import utc_now
 from sincpro_framework.ddd.entity.mixins.archivable import ArchivableMixin
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.multi_language import MultiLanguage
-from sincpro_framework.ddd.query import DraftState, ResponseRecord
+from sincpro_framework.ddd.query import DraftState, ResponseRecord, nested_extensions
+from sincpro_framework.ddd.reads.defaults import detail_of
 from sincpro_framework.ddd.reads.reads import (
     EntityReads,
     FieldState,
-    blank,
     declared_by,
-    dumped,
-    key_of,
     keyed,
     states_of,
-    with_computed_relations,
 )
 from sincpro_framework.ddd.repositories.capabilities import Extends, Transacts
 from sincpro_framework.sincpro_abstractions import (
@@ -114,10 +117,21 @@ class ResponseEdit(ResponseRecord):
 
     class ResponseEditInvoice(ResponseEdit):
         invoice: Invoice
+
+    The record is written whole, as a form holds it: every value, its lines and theirs, and the
+    records of other aggregates its reading names (`written_for_form`). What nobody read of it is
+    absent.
     """
 
     states: dict[str, FieldState] = {}
     warnings: list[FormWarning] = []
+
+    def _record_written(self, mode: Literal["json", "python"]) -> dict[str, Any]:
+        """The record as its form is told it, each extension under its key when its entity
+        delegates them."""
+        record = getattr(self, self.record_field())
+        written = written_for_form(record, self._specification, mode, self._field_access)
+        return nested_extensions(record, written, None)
 
 
 class Edit[T, R: ResponseEdit](DataTransferObject):
@@ -127,8 +141,10 @@ class Edit[T, R: ResponseEdit](DataTransferObject):
     """The record's key (`DEFAULT_GET_ID`): a stored record's, or the one a new record is created
     under — named by the caller (a UUID v7 a client mints), or minted here when it names none."""
     values: dict[str, Any] = {}
-    """The record as the form holds it, whole, as JSON: each field read as its type. What the
-    framework writes comes back as the form read it and is left out (`assignable`)."""
+    """What the form writes, as JSON, each field read as its type: the record whole, as the form
+    read it, or the fields it changed — one left out stays as it is. A list of the records it owns
+    is every one of them; a record of another aggregate is changed by its key. What the framework
+    writes comes back as the form read it and is left out (`assignable`)."""
     changed: list[str] = []
     """The fields the form changed, so only the computations they reach run; none runs them all."""
     version: int = 0
@@ -253,6 +269,27 @@ class EntityEdits[T](EntityReads[T]):
         the project's changes it with the domain's methods instead."""
         apply_values(record, self.referenced(type(record), dto.values))
 
+    def drafted_values(self, entity: type, draft: Draft | None) -> dict[str, Any]:
+        """What the caller's draft says of the record: its values, without the empty lists nobody
+        emptied (`without_unread_lists`); nothing when there is no draft."""
+        return {} if draft is None else without_unread_lists(entity, draft.values, None)
+
+    def apply_edit(
+        self, record: Any, drafted: dict[str, Any], dto: Any, reading: Criteria
+    ) -> None:
+        """The caller's draft, then this edit's change, on the record, and what its keys name read
+        again after each, as `reading` read it (`refresh_references`): the domain's own methods,
+        and the computations after them, see the customer the form chose.
+
+            apply_edit(<invoice of c1>, {"customer_id": "c2"}, <values: discount 5>, reading)
+                ->  invoice.customer is c2, invoice.discount is 5
+        """
+        if drafted:
+            apply_values(record, self.referenced(type(record), drafted))
+            self.refresh_references([record], reading)
+        self.change(record, dto)
+        self.refresh_references([record], reading)
+
     def answered(
         self,
         entity: type,
@@ -270,6 +307,7 @@ class EntityEdits[T](EntityReads[T]):
             states=states_of(record),
             warnings=list(warnings),
         )
+        answer._specification = (detail_of(entity) or Criteria()).specification
         if draft is not None:
             answer.draft = DraftState(
                 version=draft.version,
@@ -290,30 +328,27 @@ class EntityEdits[T](EntityReads[T]):
             # the same edit again with version=0, another tab having saved its draft first
                 ->  raises DraftConflict
 
-        1. The working copy, inside `read_only()`: a copy of the stored record — or a new one
-           under `id` — with the caller's draft on it, changed by this edit, its computations
-           recomputed; events it recorded are dropped, as a preview drops them.
-        2. Its values saved as the draft, over the version the caller read (`DraftConflict`
-           when another tab saved first); the draft remembers the stored version it started
-           from.
+        1. The working copy, inside `read_only()`: a copy of the stored record, read as a form
+           reads it, as the class its values need (`stored_copies`) — or a new one under `id` —
+           with the caller's draft and then this edit's change on it (`apply_edit`), its
+           computations recomputed; events it recorded are dropped, as a preview drops them.
+        2. Its values, and the lists it changed (`draft_values`), saved as the draft, over the
+           version the caller read (`DraftConflict` when another tab saved first); the draft
+           remembers the stored version it started from.
         Final: the record, the new draft version, each field's state and the warnings.
         """
         entity, response = declared_by(type(dto))
         drafts = self.drafts()
         subject = self.draft_subject(entity, dto.id)
         existing = drafts.read(subject)
+        drafted = self.drafted_values(entity, existing)
+        needed = extensions.class_for(entity, {*drafted, *dto.values})
+        reading = self.form_reading(needed, drafted, dto.values)
         with read_only() as warnings:
-            stored = self.stored(entity, dto.id)
-            record = self.shaped(
-                entity,
-                dto.id,
-                stored,
-                existing.values if existing is not None else {},
-                dto.values,
-            )
-            if existing is not None:
-                apply_values(record, self.referenced(type(record), existing.values))
-            self.change(record, dto)
+            stored = self.stored_copies(entity, [dto.id], needed, reading).get(dto.id)
+            record = keyed(blank(needed), entity, dto.id) if stored is None else stored
+            was = {} if stored is None else form_values(needed, dumped(record))
+            self.apply_edit(record, drafted, dto, reading)
             recompute(record, dto.changed)
             pull = getattr(record, "pull_events", None)
             if callable(pull):
@@ -325,24 +360,22 @@ class EntityEdits[T](EntityReads[T]):
             origin = dto.origin_version
         else:
             origin = current
-        draft = drafts.save(subject, form_values(entity, dumped(record)), origin, dto.version)
+        values = draft_values(needed, was, form_values(needed, dumped(record)))
+        draft = drafts.save(subject, values, origin, dto.version)
         return self.answered(entity, response, record, draft, current != origin, warnings)
 
-    def writable(self, entity: type, key: str, archived: bool = False) -> Any:
+    def writable(
+        self, entity: type, key: str, archived: bool = False, reading: Criteria | None = None
+    ) -> Any:
         """The stored record of `key` as the store holds it — the instance a save or a deletion
-        writes, read as a preview reads it, with the relations its computations read — or
-        `None` when there is none yet. `archived` reads an archived one, which no other
+        writes, read as `reading` says, as a form reads it (`form_reading`) when it says nothing —
+        or `None` when there is none yet. `archived` reads an archived one, which no other
         reading answers."""
-        where: Any = Condition(field=key_of(entity), value=key)
+        asked = self.form_reading(entity) if reading is None else reading
         if archived:
-            where = All(
-                all=[
-                    where,
-                    Condition(field="archived_at", operator=Operator.IS_NULL, value=False),
-                ]
-            )
-        criteria = self.by_identity(entity, where, 1, Criteria())
-        page = self.reads_from().search(entity, with_computed_relations(entity, criteria))
+            put_away = Condition(field="archived_at", operator=Operator.IS_NULL, value=False)
+            asked = asked.model_copy(update={"selection": put_away})
+        page, _ = self.by_keys(entity, [key], asked)
         return page.items[0] if page.items else None
 
     def save(self, dto: Any) -> Any:
@@ -353,11 +386,11 @@ class EntityEdits[T](EntityReads[T]):
         2. The stored record is read as the store holds it — or a new one is made under `id` — and
            refused (`StaleAggregate`) when it moved past the version the edit started from, or
            was deleted since: the draft's, else `origin_version` when the caller gave one.
-        3. The draft's values, then this edit's change, on the record itself — the domain's
-           methods record their events as on any write — and the record saved.
-           3.1 A stored record whose values need the class of an extension it is not read as is
-               taken as that one (`Extends`), given the rows it lacks, in one unit of work with
-               the save: a change that is refused leaves no row behind.
+        3. The draft's values, then this edit's change, on the record itself (`apply_edit`) — the
+           domain's methods record their events as on any write — and the record saved.
+           3.1 The record is read as the class its values need; one that is not of that class yet
+               is taken as it (`Extends`), given the rows it lacks, in one unit of work with the
+               save: a change that is refused leaves no row behind.
         Final: the draft dropped; the record as saved, with no draft.
         """
         entity, response = declared_by(type(dto))
@@ -368,7 +401,12 @@ class EntityEdits[T](EntityReads[T]):
             raise exceptions.DraftConflict(
                 subject, dto.version, existing.version if existing is not None else 0
             )
-        record = self.writable(entity, dto.id)
+        drafted = self.drafted_values(entity, existing)
+        needed = extensions.class_for(entity, {*drafted, *dto.values})
+        reading = self.form_reading(needed, drafted, dto.values)
+        record = self.writable(needed, dto.id, reading=reading)
+        if record is None and needed is not entity:
+            record = self.writable(entity, dto.id, reading=reading)
         origin = existing.origin_version if existing is not None else dto.origin_version
         current = getattr(record, "version", 0)
         if origin is not None and current != origin:
@@ -377,29 +415,24 @@ class EntityEdits[T](EntityReads[T]):
                 f"{entity.__name__} {dto.id} changed since the edit started (version {origin}, "
                 f"{now}): read it again"
             )
-        wanted = extensions.class_for(
-            entity, set().union(existing.values if existing is not None else {}, dto.values)
-        )
         repository = self.reads_from()
-        extended = record is not None and not isinstance(record, wanted)
+        extended = record is not None and not isinstance(record, needed)
         unit: AbstractContextManager[Any] = nullcontext()
         if extended and isinstance(repository, Transacts):
             unit = repository.context()
         with unit:
             if record is None:
-                record = keyed(blank(wanted), entity, dto.id)
+                record = keyed(blank(needed), entity, dto.id)
             elif extended:
                 if not isinstance(repository, Extends):
                     raise exceptions.ProgrammingError(
                         f"{type(repository).__name__} cannot give {entity.__name__} {dto.id} the "
-                        f"rows of {wanted.__name__}: it holds no extensions apart from the entity"
+                        f"rows of {needed.__name__}: it holds no extensions apart from the entity"
                     )
-                given = repository.extend(record, wanted)
-                read = self.writable(wanted, dto.id)
+                given = repository.extend(record, needed)
+                read = self.writable(needed, dto.id, reading=reading)
                 record = given if read is None else read
-            if existing is not None:
-                apply_values(record, self.referenced(type(record), existing.values))
-            self.change(record, dto)
+            self.apply_edit(record, drafted, dto, reading)
             repository.save(record)
         if existing is not None:
             drafts.discard(subject)
@@ -418,8 +451,9 @@ class EntityEdits[T](EntityReads[T]):
         """
         entity, response = declared_by(type(dto))
         self.drafts().discard(self.draft_subject(entity, dto.id))
-        stored = self.stored(entity, dto.id)
-        record = stored if stored is not None else keyed(blank(entity), entity, dto.id)
+        reading = self.form_reading(entity)
+        stored = self.stored_copies(entity, [dto.id], entity, reading).get(dto.id)
+        record = keyed(blank(entity), entity, dto.id) if stored is None else stored
         return self.answered(entity, response, record, None, False, [])
 
     def nested_names(self, entity: type, changed: list[str]) -> list[str]:
@@ -504,8 +538,9 @@ class EntityEdits[T](EntityReads[T]):
         1. The values and the changed names flattened: whichever shape the form read the
            record in — extensions nested under their key or flat — they arrive as one record's
            fields.
-        2. The record's echo left out of the values (`assignable`); the `version` it carried
-           is the stored version the edit started from, when the caller named none.
+        2. The record's echo left out of the values (`assignable`), and each empty list that says
+           nothing (`without_unread_lists`); the `version` it carried is the stored version the
+           edit started from, when the caller named none.
         Final: `SAVE` stores, `DISCARD` drops, anything else saves the draft.
         """
         entity, _ = declared_by(type(dto))
@@ -513,10 +548,14 @@ class EntityEdits[T](EntityReads[T]):
         echoed = (
             values.get("version") if "version" in model_of(entity).framework_fields else None
         )
+        changed = self.nested_names(entity, dto.changed)
+        assigned = self.assignable(entity, dto.id, values)
+        needed = extensions.class_for(entity, set(assigned))
+        reading = self.form_reading(needed).specification
         dto = dto.model_copy(
             update={
-                "values": self.assignable(entity, dto.id, values),
-                "changed": self.nested_names(entity, dto.changed),
+                "values": without_unread_lists(needed, assigned, reading, changed),
+                "changed": changed,
                 "origin_version": (
                     echoed
                     if dto.origin_version is None and isinstance(echoed, int)

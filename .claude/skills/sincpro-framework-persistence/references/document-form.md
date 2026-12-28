@@ -22,14 +22,15 @@ from sincpro_framework.ddd.criteria import MeasureFunction, Operator
 class InvoiceLine(Entity):
     invoice_id: str = ""
     product_id: str = ""
+    product: Product | None = None                        # the record product_id names (its foreign key)
     qty: Decimal = Decimal("1")
     price: Decimal = Decimal("0")
     cost: Decimal = Decimal("0")
     amount: Decimal = Decimal("0")
 
-    @compute(lambda l: l.price, depends=lambda l: l.product_id, editable=True)   # onchange
+    @compute(lambda l: l.price, depends=lambda l: l.product, editable=True)   # onchange
     def price_of(self) -> Decimal:
-        return price_list(self.product_id)
+        return self.product.price if self.product else Decimal("0")
 
     @compute(lambda l: l.amount, depends=lambda l: [l.qty, l.price])
     def amount_of(self) -> Decimal:
@@ -78,7 +79,7 @@ map_aggregates(registry, {Invoice: invoices, InvoiceLine: invoice_lines}, relati
 | What the form needs | Where it is declared | What the client receives |
 |---|---|---|
 | a line's amount, the total | `@compute` on each class | `values` of a preview, recomputed only as far as `changed` reaches |
-| the price of the product picked (onchange) | `@compute(..., editable=True)` | `values` when `changed` names the cell (`lines.0192….product_id`); a save keeps what was typed |
+| the price of the product picked (onchange) | `@compute(..., editable=True)` that depends on `product` | `values` when `changed` names the key (`lines.0192….product_id`); a save stores what was typed |
 | a rule over the fields (a line sells something) | `@check` | `warnings[]` while drafting; `ChecksFailed` → one field error per failure on save |
 | read-only, required, visible — per state | `presentation` | `Meta` hints, and `states` of a preview evaluated for this record (`states.lines.items[i]` per line) |
 | the sum at the foot of the lines | `presentation(totals=…)` | `FieldMeta.total` |
@@ -121,9 +122,15 @@ class PostInvoice(EntityEdits[Invoice]):
 
 ## 3. The lines travel as the whole list
 
-- **Every line the form holds, in its order.** A line it got back carries its `id`; a new line
-  carries the `id` the form minted for it (UUID v7), and is built under it. A line no longer in
-  the list is settled by `orphans=`.
+- **Every line there is, in its order, however many.** A line it got back carries its `id`; a new
+  line carries the `id` the form minted for it (UUID v7), and is built under it. A line no longer
+  in the list is settled by `orphans=`. A page a read cut — a `cursor` beside its lines — is refused
+  (`InvalidValue`): the form asks for the rest first.
+- **An empty list takes every line out** when `changed` names it or the form's reading brings the
+  lines. Of a relation nobody read, it says nothing: it takes nothing out.
+- **Another aggregate is changed by its key**: `partner_id`, a line's `product_id`. `partner` comes
+  back beside it to be shown, and what a form sends in it is ignored. A many-to-many (`labels`) is
+  the list of ids.
 - **A line is named by its identity.** `#/values/lines/0192…/qty`, `states.lines.items["0192…"]`,
   `warnings[].path == ["lines", "0192…", …]` and `changed: ["lines.0192….qty"]` all mean the same
   line wherever it moves: one rule marks them all. A line that is a plain value, with no identity,
@@ -136,11 +143,16 @@ class PostInvoice(EntityEdits[Invoice]):
 
 ## 4. What runs where
 
-- `PreviewEntity` runs `apply_values` and the computations — the entity's own code, nothing of the Feature.
-  A value that comes **from another aggregate** (the product's price when a product is picked)
-  needs a read: override `change` in an `EntityEdits` and let the form save drafts
-  (`EditAction.SAVE_DRAFT`), which runs `change` inside `read_only()`, reads allowed, writes
-  refused.
+- `PreviewEntity` runs `apply_values`, the computations and the checks — the entity's own code,
+  nothing of the Feature.
+- **A value of the record a key names** (the product's price when a product is picked) is read by the
+  framework: the computation declares the relation (`depends=lambda l: l.product`), and it runs over
+  the product `product_id` names now — in a preview, a draft, a save and an import, one search for
+  every line. A computation or a check that reads a relation it does not declare is left out of the
+  form, and the log names it.
+- **A value from anywhere else** (a price list of another service) needs a dependency: override
+  `change` in an `EntityEdits` and let the form save drafts (`EditAction.SAVE_DRAFT`), which runs
+  `change` inside `read_only()`, reads allowed, writes refused.
 - A refusal raised while the values are read stops at the first one: the form gets one error
   per round trip.
 - A `before_save` hook runs on save, never in a preview: a rule the form must see while typing
@@ -149,8 +161,10 @@ class PostInvoice(EntityEdits[Invoice]):
 
 ## Mistakes an agent makes
 
-- **Sending a client-minted `id` on a new line.** Refused as an `id` the document does not hold.
+- **Sending only the lines that changed.** The list is every line there is: the others leave.
 - **Saving the lines without the version.** The whole list replaces what is stored.
+- **Editing another aggregate through the document.** `values["partner"]["name"]` writes nothing:
+  the partner has its own form.
 - **A per-field `onchange` Feature.** `PreviewEntity` + editable computations + `@check` + `warn_form` answer it, for every
   client at once.
 - **Computing a total in a hook.** The preview never shows it; it is a computation.

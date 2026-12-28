@@ -67,8 +67,8 @@ from sincpro_framework.ddd.query import (
     MEDIA_TYPES,
     ExportFormat,
     Streamed,
-    _record,
     _version_of,
+    cut_record,
     writing_out,
 )
 from sincpro_framework.exceptions import ProgrammingError
@@ -371,7 +371,7 @@ def jsonl_chunks(
         with writing_out():
             lines = [
                 json.dumps(
-                    _record(record, specification, page.meta, "json", access),
+                    cut_record(record, specification, page.meta, "json", access),
                     ensure_ascii=False,
                 )
                 for record in page

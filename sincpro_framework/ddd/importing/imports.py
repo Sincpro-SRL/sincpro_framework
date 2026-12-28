@@ -23,8 +23,8 @@ up once per import, with one search per entity and kind of key per batch, never 
 """
 
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
-from contextlib import nullcontext
+from collections.abc import Generator, Iterable, Iterator, Mapping
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import batched, chain
@@ -46,6 +46,7 @@ from sincpro_framework.ddd.criteria import (
     Specification,
 )
 from sincpro_framework.ddd.editing.editing import adapter_of, apply_values, recompute_whole
+from sincpro_framework.ddd.editing.form_record import blank, with_rule_relations
 from sincpro_framework.ddd.editing.preview import read_only
 from sincpro_framework.ddd.entity import EntityID, extensions
 from sincpro_framework.ddd.entity.entity_collection import (
@@ -70,13 +71,7 @@ from sincpro_framework.ddd.importing.shaping import (
     unknown_names,
 )
 from sincpro_framework.ddd.metamodel import model_of
-from sincpro_framework.ddd.reads.reads import (
-    EntityReads,
-    blank,
-    declared_by,
-    key_of,
-    with_computed_relations,
-)
+from sincpro_framework.ddd.reads.reads import EntityReads, declared_by, key_of
 from sincpro_framework.ddd.repositories.capabilities import Transacts
 from sincpro_framework.sincpro_abstractions import DataTransferObject, DryRunnable, Preview
 from sincpro_framework.sincpro_logger import logger
@@ -359,6 +354,18 @@ def written_relations(entity: type, records: list[dict[str, Any]]) -> Specificat
     )
 
 
+@contextmanager
+def failing(one: ImportRecord) -> Generator[None]:
+    """The block where what refuses `one` — a value its field cannot take, a rule of its own — is
+    its failure, at its row, and the import goes on with the others."""
+    try:
+        yield
+    except exceptions.InvalidValue as error:
+        one.failure = error
+    except exceptions.DomainError as error:
+        one.failure = exceptions.InvalidValue(str(error))
+
+
 def matched_children(
     entity: type, values: dict[str, Any], record: Any
 ) -> Iterator[tuple[type, str, str]]:
@@ -594,25 +601,30 @@ class EntityImports[T](EntityReads[T]):
                 found[(kind, by, one)].append(str(identity_of(record)))
         return found
 
+    def import_reading(self, entity: type, records: list[ImportRecord]) -> Criteria:
+        """What is read of the stored records an import changes: the relations the file writes at
+        every level (`written_relations`), whole, and what the rules of each class read
+        (`with_rule_relations`)."""
+        written = written_relations(entity, [one.values for one in records])
+        return with_rule_relations(entity, Criteria(specification=written))
+
     def read_stored(self, dto: Any, updated: list[ImportRecord]) -> None:
-        """The stored records `updated` change, read in one search with the relations the file
-        writes at every level (`written_relations`) and those their computations read; one that
-        is no longer stored fails, naming the key that found it."""
+        """The stored records `updated` change, read in one search as the file needs them
+        (`import_reading`); one that is no longer stored fails, naming the key that found it.
+        """
         if not updated:
             return
         entity, _ = declared_by(type(dto))
-        criteria = with_computed_relations(
-            entity,
-            Criteria(
-                selection=Condition(
+        criteria = self.import_reading(entity, updated).model_copy(
+            update={
+                "selection": Condition(
                     field=identity_name(entity),
                     operator=Operator.IN,
                     value=[one.identity for one in updated],
                 ),
-                specification=written_relations(entity, [one.values for one in updated]),
-                pagination=Pagination(limit=len(updated)),
-                count=CountMode.NONE,
-            ),
+                "pagination": Pagination(limit=len(updated)),
+                "count": CountMode.NONE,
+            }
         )
         stored = {
             str(identity_of(record)): record
@@ -780,23 +792,11 @@ class EntityImports[T](EntityReads[T]):
             ],
         )
 
-    def build(self, dto: Any, batch: list[ImportRecord]) -> None:
-        """Each record of the batch built and judged — what a save would refuse is refused here,
-        at its row, before anything is written.
-
-        1. The records a relation holds (a many-to-many) are read in one search per entity for
-           the whole batch.
-        2. Each record: the stored one, or a new one under its identity, each child it writes
-           matched to the child it names (`matched_children`), and the file's values put on it
-           (`apply_values`).
-        3. Its computed fields brought up to date and every `@check` judged (`recompute_whole`);
-           a `DomainError` a rule raises is this record's failure, as an `InvalidValue` is.
-        Final: a stored record the file changes nothing of is `UNCHANGED`.
-        """
-        entity, _ = declared_by(type(dto))
-        alive = [one for one in batch if one.failure is None]
+    def records_held(self, batch: list[ImportRecord]) -> dict[type, dict[str, Any]]:
+        """The records the relations of the batch hold — a many-to-many —, by their class and
+        identity, read in one search per class for all of it."""
         wanted: dict[type, set[str]] = {}
-        for one in alive:
+        for one in batch:
             for lookup in one.lookups:
                 if lookup.record:
                     wanted.setdefault(lookup.entity, set()).add(lookup.identity)
@@ -813,44 +813,81 @@ class EntityImports[T](EntityReads[T]):
                 str(identity_of(record)): record
                 for record in self.reads_from().fetch_all(kind, criteria)
             }
-        for one in alive:
-            try:
-                missing = next(
-                    (
-                        lookup
-                        for lookup in one.lookups
-                        if lookup.record
-                        and lookup.identity not in records.get(lookup.entity, {})
-                    ),
-                    None,
-                )
-                if missing is not None:
-                    raise exceptions.InvalidValue(
-                        f"the {missing.entity.__name__} {missing.by} {missing.key!r} names is not "
-                        "stored yet: a many-to-many names records stored before the import",
-                        missing.path,
-                    )
-                if one.repeats is not None and one.repeats.failure is not None:
-                    raise exceptions.InvalidValue(
-                        f"it repeats the record at {'/'.join(map(str, one.repeats.at))}, "
-                        "which is left out",
-                        (one.keys[0][0],),
-                    )
-                record = one.repeats.record if one.repeats is not None else one.stored
-                if record is None:
-                    record = blank(extensions.class_for(entity, set(one.values)))
-                    setattr(record, identity_name(entity), one.identity)
-                one.record = record
-                values = applied(one.values, records)
-                one.child_keys = list(matched_children(type(record), values, record))
-                changed = apply_values(record, values)
-                recompute_whole(record)
-                if one.outcome == ImportOutcome.UPDATED and not changed:
+        return records
+
+    def _put_values(
+        self, entity: type, one: ImportRecord, records: dict[type, dict[str, Any]]
+    ) -> bool:
+        """The file's values put on the record they are for — the stored one, or a new one under its
+        identity —, each child matched to the child it names (`matched_children`), and whether they
+        changed anything (`apply_values`). A record it references that is not stored, or a record it
+        repeats that was left out, is an `InvalidValue`."""
+        missing = next(
+            (
+                lookup
+                for lookup in one.lookups
+                if lookup.record and lookup.identity not in records.get(lookup.entity, {})
+            ),
+            None,
+        )
+        if missing is not None:
+            raise exceptions.InvalidValue(
+                f"the {missing.entity.__name__} {missing.by} {missing.key!r} names is not "
+                "stored yet: a many-to-many names records stored before the import",
+                missing.path,
+            )
+        if one.repeats is not None and one.repeats.failure is not None:
+            raise exceptions.InvalidValue(
+                f"it repeats the record at {'/'.join(map(str, one.repeats.at))}, "
+                "which is left out",
+                (one.keys[0][0],),
+            )
+        record = one.repeats.record if one.repeats is not None else one.stored
+        if record is None:
+            record = blank(extensions.class_for(entity, set(one.values)))
+            setattr(record, identity_name(entity), one.identity)
+        one.record = record
+        values = applied(one.values, records)
+        one.child_keys = list(matched_children(type(record), values, record))
+        return bool(apply_values(record, values))
+
+    def build(self, dto: Any, batch: list[ImportRecord]) -> None:
+        """Each record of the batch built and judged — what a save would refuse is refused here,
+        at its row, before anything is written.
+
+        1. The records a relation holds (a many-to-many) are read in one search per entity for
+           the whole batch (`records_held`).
+        2. The records of the batch together, and then each one that repeats another of the file,
+           on the record the first one built:
+           2.1 The file's values put on each (`_put_values`).
+           2.2 What their keys name now read for all of them at once (`refresh_references`): the
+               amount of a line is computed with the product the file names.
+           2.3 The computed fields of each brought up to date and every `@check` judged
+               (`recompute_whole`).
+        Final: a stored record the file changes nothing of is `UNCHANGED`; one refused, by its
+        values or by a rule, has its failure (`failing`).
+        """
+        entity, _ = declared_by(type(dto))
+        alive = [one for one in batch if one.failure is None]
+        records = self.records_held(alive)
+        reading = self.import_reading(entity, alive)
+        for together in (
+            [one for one in alive if one.repeats is None],
+            *([one] for one in alive if one.repeats is not None),
+        ):
+            unchanged: list[ImportRecord] = []
+            for one in together:
+                with failing(one):
+                    if not self._put_values(entity, one, records):
+                        unchanged.append(one)
+            built = [one for one in together if one.failure is None]
+            self.refresh_references([one.record for one in built], reading)
+            for one in built:
+                with failing(one):
+                    recompute_whole(one.record)
+            for one in unchanged:
+                if one.failure is None and one.outcome == ImportOutcome.UPDATED:
                     one.outcome = ImportOutcome.UNCHANGED
-            except exceptions.InvalidValue as error:
-                one.failure = error
-            except exceptions.DomainError as error:
-                one.failure = exceptions.InvalidValue(str(error))
 
     def write(self, dto: Any, records: list[ImportRecord]) -> None:
         """`records` saved: the aggregates created or changed, then the external keys the store

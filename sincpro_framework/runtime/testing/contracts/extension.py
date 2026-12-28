@@ -18,8 +18,8 @@ from typing import Any
 
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.ddd.criteria import Criteria, Pagination
+from sincpro_framework.ddd.editing.form_record import blank
 from sincpro_framework.ddd.entity import extensions
-from sincpro_framework.ddd.reads.reads import blank
 
 
 class ExtensionContract:

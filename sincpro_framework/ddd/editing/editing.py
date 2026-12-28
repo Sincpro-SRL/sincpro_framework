@@ -37,9 +37,14 @@ from sincpro_framework.ddd.entity.entity_collection import (
 from sincpro_framework.ddd.entity.entity_meta import (
     collection_class,
     records_class,
+    related_class,
     without_optional,
 )
-from sincpro_framework.ddd.entity.relations import relation_attribute
+from sincpro_framework.ddd.entity.relation_attribute import (
+    UNREAD,
+    held_value,
+    relation_attribute,
+)
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.sincpro_logger import logger
@@ -49,9 +54,6 @@ _SKIPPED: ContextVar[tuple[Any, ...] | None] = ContextVar(
 )
 """The last (execution, entity, reason) whose skipped checks were logged — said once, not per row."""
 
-UNREAD = object()
-"""What a relation never read holds, for `apply_values` to compare with: anything is a change."""
-
 
 @cache
 def adapter_of(annotation: Any) -> TypeAdapter[Any]:
@@ -60,8 +62,10 @@ def adapter_of(annotation: Any) -> TypeAdapter[Any]:
 
 
 def _current(record: Any, name: str) -> Any:
-    """What the field holds now, never reading for it: a relation nobody read answers `UNREAD`,
-    and assigning over it is a replacement, as `record.lines = [...]` is."""
+    """What the field holds now, read as the domain reads it: a relation nobody read is read
+    whole inside a unit of work, so what a form sends is compared with what is stored; outside
+    one it answers `UNREAD`, and assigning over it is a replacement, as `record.lines = [...]`
+    is."""
     try:
         return getattr(record, name, None)
     except exceptions.RelationNotResolved:
@@ -77,11 +81,10 @@ def _as_held(value: Any) -> Any:
         [Step("a"), Step("b")]   ->  [{"name": "a"}, {"name": "b"}]     a value's order is kept
 
     Context: the fields are copied before `_read` edits a held record in place — a line, or a
-    line's own line —, which would make the record after equal to itself before; they are read
-    off each record's own dictionary, never resolving a relation it did not read. Entities are
-    ordered by identity because a store hands its children back in an order of its own — an
-    order that matters is a field of the child, and changing it is a change; a list of values
-    holds its order, and reordering it is a change.
+    line's own line —, which would make the record after equal to itself before; a relation the
+    record did not read stays unread. Entities are ordered by identity because a store hands its
+    children back in an order of its own — an order that matters is a field of the child, and
+    changing it is a change; a list of values holds its order, and reordering it is a change.
     """
     if not isinstance(value, (list, EntityCollection)) or not all(
         dataclasses.is_dataclass(item) for item in value
@@ -91,11 +94,7 @@ def _as_held(value: Any) -> Any:
     if all(isinstance(item, Entity) for item in items):
         items.sort(key=lambda item: str(identity_of(item)))
     return [
-        {
-            key: _as_held(one) if isinstance(one, (list, EntityCollection)) else one
-            for key, one in vars(item).items()
-            if not key.startswith("_sa_")
-        }
+        {name: _as_held(held_value(item, name)) for name in model_of(type(item)).annotations}
         for item in items
     ]
 
@@ -124,7 +123,9 @@ def apply_values(record: Any, values: Mapping[str, Any]) -> tuple[str, ...]:
        3.3 A value the type cannot read is refused, naming the field and why.
     4. A relation nobody read is replaced by a list without identities, exactly as assigning
        it directly does — blind: a save then leaves what reads it at its stored value, and
-       says so.
+       says so. An empty list says nothing of one: there is nothing to compare it with, and
+       written blind it would take nothing out. Nor does the empty collection an answer writes
+       for a relation nobody read, sent back (`sent_whole`).
     5. A field the execution in play may not read (`FieldAccess`) is refused whatever its
        value — an answer that told which value is held would read it —; one it may read and
        not change, when the values change it: never dropped in silence, and sent as it already
@@ -160,12 +161,14 @@ def apply_values(record: Any, values: Mapping[str, Any]) -> tuple[str, ...]:
         current = _current(record, name)
         held = _as_held(current)
         read = _read(record, name, annotations[name], value)
+        if read is UNREAD:
+            continue
         sent = _as_held(read)
         attribute = relation_attribute(owner, name) if isinstance(sent, list) else None
         if attribute is not None and attribute.named_by_id():
             held = {identity_of(one) for one in current or ()} if held is not UNREAD else held
             sent = {identity_of(one) for one in read}
-        if held == sent:
+        if held == sent or (current is UNREAD and not sent):
             continue
         if name in unwritable:
             raise access.refusal(owner, name, True)
@@ -187,22 +190,45 @@ def _is_record_class(annotation: Any) -> bool:
     return isinstance(annotation, type) and dataclasses.is_dataclass(annotation)
 
 
+def holds_parts(owner: type, name: str) -> bool:
+    """Whether what the field `name` of an `owner` holds is part of it — its save writes it and
+    judges it, its form changes it — and not the record of another aggregate.
+
+        holds_parts(Sale, "lines")       ->  True
+        holds_parts(Sale, "customer")    ->  False    written by its own save: a key names it here
+        holds_parts(Ticket, "labels")    ->  False    many, each named by its id
+        holds_parts(Sale, "discount")    ->  True     a value of the sale itself
+
+    Context: the store's own declaration says it (`joined_by`). In memory, where nothing does, a
+    list of entities is the owner's and one entity is another aggregate, as a to-one is on SQL.
+    """
+    attribute = relation_attribute(owner, name)
+    if attribute is not None:
+        return attribute.joined_by(owner) is not None
+    held, many = related_class(model_of(owner).annotations.get(name))
+    return many or held is None or not issubclass(held, Entity)
+
+
 def form_values(
     kind: type, values: Mapping[str, Any], nested: bool = False
 ) -> dict[str, Any]:
     """A record's values as a form sends them back to `apply_values`: what the framework writes left
     out at every level — a nested record retaining its identity, the way a form names the line
-    it edits.
+    it edits — and so is the record of another aggregate, which comes back as the form was shown
+    it.
 
-        form_values(Sale, {"id": "s1", "version": 2, "discount": "5",
+        form_values(Sale, {"id": "s1", "version": 2, "discount": "5", "customer_id": "c1",
+                           "customer": {"id": "c1", "name": "ACME"},
                            "lines": [{"id": "l1", "version": 1, "qty": 2}]})
-            ->  {"discount": "5", "lines": [{"id": "l1", "qty": 2}]}
+            ->  {"discount": "5", "customer_id": "c1", "lines": [{"id": "l1", "qty": 2}]}
 
     1. What to leave out: every field the framework writes and every computed one — derived
        from the others, never a form's to write —; at a nested level, all but the record's own
        identity.
     2. Each value, in order, its field's optional stripped:
-       2.1 a field left out is skipped;
+       2.1 a field left out is skipped; so is another aggregate's record (`holds_parts`), unless
+           the store names it by id: a sale's customer is changed by `customer_id`, and what the
+           customer says of itself by its own form;
        2.2 a list of records — or the collection a reading answered, `{items, …}`, as its
            items — each mapping in it read the same way, nested; anything else in the list
            left as it is;
@@ -218,6 +244,10 @@ def form_values(
     for name, value in values.items():
         if name in left_out:
             continue
+        if not holds_parts(kind, name):
+            attribute = relation_attribute(kind, name)
+            if attribute is None or not attribute.named_by_id():
+                continue
         base = without_optional(annotations.get(name))
         record, many = records_class(base)
         if many and record is not None and _is_record_class(record):
@@ -254,7 +284,7 @@ def _tied_to(record: Any, name: str, kind: type) -> dict[str, Any]:
     is always the record's own — one sent by the form is replaced.
     """
     attribute = relation_attribute(type(record), name)
-    pair = attribute.joined_by(record) if attribute is not None else None
+    pair = attribute.joined_by(type(record)) if attribute is not None else None
     if pair is None:
         return {}
     mine, theirs = pair
@@ -343,14 +373,18 @@ def _as_declared(annotation: Any, records: list[Any]) -> Any:
     return collection.whole(records) if collection is not None else records
 
 
-def _sent_whole(owner: type, name: str, value: Any) -> Any:
+def sent_whole(owner: type, name: str, value: Any) -> Any:
     """A list of records as a form sends it: the list itself, or the collection a reading
     answered — `{items, count, cursor}` — sent back whole, as the records it holds. A page of it
-    is refused: written back, it would remove every record it did not bring.
+    is refused: written back, it would remove every record it did not bring. What an answer
+    writes of a relation nobody read — empty, neither counted nor a page — is `UNREAD`: sent
+    back, it takes nothing out.
 
         [{"qty": 2}]                                                  ->  [{"qty": 2}]
         {"items": [{"qty": 2}], "count": {"value": 1, "exact": true}}   ->  [{"qty": 2}]
         {"items": [l1, l2], "count": {"value": 30, …}, "cursor": "…"}    ->  InvalidValue
+        {"items": [], "count": {"value": 0, "exact": true}}              ->  []
+        {"items": [], "count": null, "cursor": null}                     ->  UNREAD
     """
     if not isinstance(value, Mapping) or "items" not in value:
         return value
@@ -359,6 +393,9 @@ def _sent_whole(owner: type, name: str, value: Any) -> Any:
         raise exceptions.InvalidValue(
             f"{owner.__name__}.{name} holds records: send them as a list", (name,)
         )
+    if not items and {"count", "cursor"} <= value.keys():
+        if value["count"] is None and value["cursor"] is None:
+            return UNREAD
     count = value.get("count")
     counted = count if isinstance(count, Mapping) else {}
     total = counted.get("value", len(items))
@@ -383,6 +420,8 @@ def _read(record: Any, name: str, annotation: Any, value: Any) -> Any:
     in      Decimal, "50"                                     →  Decimal("50")
     in      ByTenant[Decimal], "11", in acme                 →  the held values, acme's now 11
 
+    in      list[InvoiceLine], what an answer wrote of lines nobody read   →  UNREAD
+
     A value per tenant sent as one is the tenant in play's: the others the record holds stay.
     """
     owner = type(record)
@@ -397,7 +436,9 @@ def _read(record: Any, name: str, annotation: Any, value: Any) -> Any:
     base = without_optional(annotation)
     kind, many = records_class(base)
     if many and kind is not None and _is_record_class(kind):
-        value = _sent_whole(owner, name, value)
+        value = sent_whole(owner, name, value)
+        if value is UNREAD:
+            return UNREAD
         if isinstance(value, list):
             held = _held_by_identity(record, name, kind, value)
             tied = _tied_to(record, name, kind)
@@ -450,6 +491,7 @@ def _built(kind: type, values: Mapping[str, Any]) -> Any:
     if hidden:
         raise access.refusal(kind, hidden[0], True)
     read = {name: _plain(kind, name, annotations[name], one) for name, one in values.items()}
+    read = {name: one for name, one in read.items() if one is not UNREAD}
     try:
         built = kind(**read)
     except TypeError as error:
@@ -482,14 +524,17 @@ def _edited_or_built(kind: type, values: Mapping[str, Any], held: dict[str, Any]
 
 
 def _plain(kind: type, name: str, annotation: Any, value: Any) -> Any:
-    """A value for a record being built: nothing is held yet, so every nested one is new."""
+    """A value for a record being built: nothing is held yet, so every nested one is new;
+    `UNREAD` when the form says nothing of the field."""
     base = without_optional(annotation)
     held, many = records_class(base)
     if many and held is not None and _is_record_class(held):
-        value = _sent_whole(kind, name, value)
+        value = sent_whole(kind, name, value)
+        if value is UNREAD:
+            return UNREAD
         if isinstance(value, list):
             return _as_declared(
-                base, _records(held, name, held, value, lambda one: _built(held, one))
+                base, _records(kind, name, held, value, lambda one: _built(held, one))
             )
     if _is_record_class(base) and isinstance(value, Mapping):
         try:
@@ -530,9 +575,7 @@ def held_records(record: Any, name: str) -> int:
         held_records(a sale read without its lines, "lines") ->  0
         held_records(Sale(customer=acme), "customer")       ->  1
     """
-    if not (_holds_whole(record, name) or _held_in_part(record, name)):
-        return 0
-    value = _current(record, name)
+    value = held_value(record, name)
     if value is UNREAD or value is None:
         return 0
     if isinstance(value, (list, tuple, EntityCollection)):
@@ -540,20 +583,29 @@ def held_records(record: Any, name: str) -> int:
     return 1
 
 
-def _warn_stale_computation(record: Any, computation: Computation) -> None:
-    """A computation a save skipped over a relation held in part retains its stored value,
-    which may no longer agree with the records it sums: said once, with the way out."""
+def _warn_stale_computation(record: Any, computation: Computation, saving: bool) -> None:
+    """A computation skipped over a relation held in part retains its stored value, which may no
+    longer agree with the records it sums: said once, with the way out."""
     owner = type(record).__name__
     for name in computation.depends:
         how = _held_in_part(record, name)
         if how:
             logger.warning(
-                f"{owner}.{computation.field} is not recomputed on save: {owner}.{name} is held "
-                f"{how}, so the stored value stays and may not match it. Read {name} whole "
-                "— inside context(), or with a specification that does not filter or page it — "
-                "for the save to compute it"
+                f"{owner}.{computation.field} is not recomputed{' on save' if saving else ''}: "
+                f"{owner}.{name} is held {how}, so the stored value stays and may not match it. "
+                f"Read {name} whole — inside context(), or with a specification that does not "
+                "filter or page it — for it to be computed"
             )
             return
+
+
+def _warn_unread(record: Any, method: str, error: exceptions.RelationNotResolved) -> None:
+    """A computation or a check of a form's record read a relation nobody read: it is left out,
+    and what it reads and does not declare is named — a form reads what the rules declare."""
+    logger.warning(
+        f"{type(record).__name__}.{method} is left out: {error}. Name what it reads in its "
+        "declaration, and a form reads it"
+    )
 
 
 @dataclasses.dataclass
@@ -565,9 +617,10 @@ class _Pass:
     Otherwise a failed check is warned to the form — and checks run at all only when `checking`:
     inside `read_only()`, where a warning has somewhere to go.
 
-    `decided` is what a write of one row decides of the record at `root` (an upsert): a rule
-    that reads, or a computation that writes, any other field of it is left out, silently —
-    the write refused it already, or the call skips the rules and said so.
+    `root` is the record the pass was asked for, by its `id()`; the others are what it holds.
+    `decided` is what a write of one row decides of it (an upsert): a rule that reads, or a
+    computation that writes, any other field of it is left out, silently — the write refused it
+    already, or the call skips the rules and said so.
     """
 
     saving: bool
@@ -610,12 +663,12 @@ def _split(owner: type, changed: Sequence[str]) -> tuple[set[str], dict[str, lis
     return named, inside
 
 
-def _by_key(paths: list[str]) -> dict[str, list[str]]:
+def paths_by_record(paths: Sequence[str]) -> dict[str, list[str]]:
     """What a change names inside each record of a list, by the record it names first — its
     identity, or its position for a record that has none: `"0192….qty"` is `qty` of the line
     `0192…`, `"2"` the third whole (`""`).
 
-        _by_key(["0192….qty", "0192….price", "2"])
+        paths_by_record(["0192….qty", "0192….price", "2"])
             ->  {"0192…": ["qty", "price"], "2": [""]}
     """
     found: dict[str, list[str]] = {}
@@ -638,9 +691,12 @@ def _ran(
     1. A computation runs when `every` asks for all of them or a change reached a field it
        reads; an editable one only when a change reached it, and never in a save — it proposes
        a value, and the one typed over it is the one stored.
-    2. In a save, one that reads a field the record does not hold whole is skipped and its field
-       retains what it holds (`_warn_stale_computation`); one that reads a relation nobody asked
-       for is skipped too. Elsewhere that is the code's mistake, raised.
+    2. One that reads a relation the record holds in part is skipped and its field retains what
+       it holds (`_warn_stale_computation`), in a form as in the save of it: the two agree. One
+       that reads a relation nobody asked for is skipped too, in silence in a save. In a form it
+       is said (`_warn_unread`) when a change reached it, or the record is the root: the total of
+       a customer over orders this reading did not bring stays as it is stored. Outside both it
+       is the code's mistake, raised.
     3. A field computed because a change reached it is reached in turn, so what reads it follows.
     Final: the fields whose value moved.
     """
@@ -654,14 +710,18 @@ def _ran(
             continue
         if run.left_out(record, (*computation.depends, computation.field)):
             continue
-        if run.saving and not all(_holds_whole(record, one) for one in computation.depends):
-            _warn_stale_computation(record, computation)
+        partial = [name for name in computation.depends if not _holds_whole(record, name)]
+        in_a_form = run.checking and any(_held_in_part(record, name) for name in partial)
+        if partial and (run.saving or in_a_form):
+            _warn_stale_computation(record, computation, run.saving)
             continue
         try:
             value = getattr(record, computation.method)()
-        except exceptions.RelationNotResolved:
-            if not run.saving:
-                raise
+        except exceptions.RelationNotResolved as error:
+            if not run.saving and (reaches or id(record) == run.root):
+                if not run.checking:
+                    raise
+                _warn_unread(record, computation.method, error)
             continue
         before = getattr(record, computation.field, None)
         setattr(record, computation.field, value)
@@ -679,9 +739,11 @@ def _checked(
     save, or warned to the form.
 
     1. A check runs when `whole` asks for all of them or a change reached a field it watches.
-    2. In a save, one that watches a field the record does not hold whole is skipped: a rule
-       over lines nobody read whole cannot be judged. Lines held in part may break it unseen, so
-       that skip is said; a relation never read cannot have changed, so that one is silent.
+    2. One that watches a relation the record holds in part is skipped, in a form as in the
+       save of it: a rule over lines nobody read whole cannot be judged, and they may break it
+       unseen, so that skip is said. One that watches a relation nobody read is skipped too: in
+       silence in a save, since what nobody read cannot have changed; said in a form
+       (`_warn_unread`).
     3. A failure with no path points at the first field the check watches; where the record
        sits in the aggregate goes in front (`located`), so a line's failure reaches its cell.
        Either way it names its rule (`Sale.delivery_when_confirmed`); a warning says the save
@@ -693,23 +755,22 @@ def _checked(
             continue
         if run.left_out(record, one.watches):
             continue
-        if run.saving:
-            partial = [name for name in one.watches if not _holds_whole(record, name)]
-            if partial:
-                held = [name for name in partial if _held_in_part(record, name)]
-                if held:
-                    logger.warning(
-                        f"{owner}.{one.method} is not checked on save: {owner}.{held[0]} is held "
-                        f"{_held_in_part(record, held[0])}, so the rule cannot be judged. Read "
-                        f"{held[0]} whole — inside context(), or with a specification that does "
-                        "not filter or page it — for the save to check it"
-                    )
-                continue
+        partial = [name for name in one.watches if not _holds_whole(record, name)]
+        held = [name for name in partial if _held_in_part(record, name)]
+        if held:
+            logger.warning(
+                f"{owner}.{one.method} is not checked{' on save' if run.saving else ''}: "
+                f"{owner}.{held[0]} is held {_held_in_part(record, held[0])}, so the rule cannot "
+                f"be judged. Read {held[0]} whole — inside context(), or with a specification "
+                "that does not filter or page it — for it to be checked"
+            )
+        if held or (partial and run.saving):
+            continue
         try:
             getattr(record, one.method)()
-        except exceptions.RelationNotResolved:
+        except exceptions.RelationNotResolved as error:
             if not run.saving:
-                raise
+                _warn_unread(record, one.method, error)
         except exceptions.InvalidValue as error:
             path = located(error.path or one.watches[:1])
             rule = f"{owner}.{one.method}"
@@ -729,23 +790,22 @@ def _moved_inside(
 
     1. Every computation of each runs, and the checks a path names inside it — or all of them,
        when the pass or the change took the field `whole`. Records a save of `record` does not
-       write — another aggregate it points at (`joined_by` is `None`) — are computed but not
-       judged: their rules are their own save's.
+       write — another aggregate's (`holds_parts`) — are computed but not judged: their rules
+       are their own save's.
     2. Its warnings and failures point at it: by its identity when it is an entity
        (`("lines", "0192…")`), the same line wherever it moves, by its position when it is a
        plain value (`("lines", 2)`). A path names a record either way.
     Final: a path that names no record is refused, showing the form it takes.
     """
     value = getattr(record, name)
-    attribute = relation_attribute(type(record), name)
-    judged = judged and (attribute is None or attribute.joined_by(record) is not None)
+    judged = judged and holds_parts(type(record), name)
     if not isinstance(value, (list, EntityCollection)):
         if not dataclasses.is_dataclass(value) or isinstance(value, type):
             return False
         inner = [path for path in paths if path]
         with warnings_at((name,)):
             return bool(_tree(value, inner, True, whole or "" in paths, judged, run))
-    keyed = _by_key(paths)
+    keyed = paths_by_record(paths)
     unnamed = set(keyed)
     moved = False
     for index, one in enumerate(value):
@@ -782,7 +842,8 @@ def _tree(
 
     1. A record already visited answers nothing: a cycle of references ends here.
     2. What the change names: fields of the record, and paths inside the records it holds
-       (`lines.0192….qty`); each of those fields is reached.
+       (`lines.0192….qty`); each of those fields is reached, and so is the record a key names
+       (`foreign_keys`): a change of `customer_id` is one of `customer`.
     3. Each owned field (`owned`) the record holds, whole or in part: each line's own amount
        reads only the line, so its records are computed either way (`_moved_inside`); what reads
        the relation is decided in `_ran`. When one of them moved and the change named fields,
@@ -796,7 +857,8 @@ def _tree(
     run.seen.add(id(record))
     model = model_of(type(record))
     named, inside = _split(type(record), changed)
-    reached = named | set(inside)
+    pointed = {name for name, (key, _) in model.foreign_keys.items() if key in named}
+    reached = named | set(inside) | pointed
     for name in model.owned:
         if run.left_out(record, (name,)):
             continue
@@ -836,9 +898,8 @@ def recompute(record: Any, changed: Iterable[str] = ()) -> tuple[str, ...]:
     Final: the computed fields of `record` whose value moved.
     """
     asked = list(changed)
-    return _tree(
-        record, asked, not asked, False, True, _Pass(saving=False, checking=is_read_only())
-    )
+    run = _Pass(saving=False, checking=is_read_only(), root=id(record))
+    return _tree(record, asked, not asked, False, True, run)
 
 
 def skipping_checks(entity: type, doing: str = "saved without its checks") -> bool:

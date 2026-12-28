@@ -99,6 +99,7 @@ from sincpro_framework.ddd.criteria import (
 )
 from sincpro_framework.ddd.editing import bulk_rules
 from sincpro_framework.ddd.editing.editing import recompute_row
+from sincpro_framework.ddd.editing.form_record import promoted
 from sincpro_framework.ddd.entity import RECORDED, Entity, extensions, utc_now
 from sincpro_framework.ddd.entity.entity_collection import (
     Count,
@@ -125,7 +126,6 @@ from sincpro_framework.ddd.events.mixins.deliverable import (
 )
 from sincpro_framework.ddd.metamodel import Model, StoreFacts, description_of, model_of
 from sincpro_framework.ddd.metamodel.services.description import held_relations
-from sincpro_framework.ddd.reads.reads import promoted
 from sincpro_framework.ddd.repositories.capabilities import (
     Analyzes,
     Extends,

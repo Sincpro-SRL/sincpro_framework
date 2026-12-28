@@ -19,6 +19,8 @@ import pytest
 from sqlalchemy import Column, ForeignKey, Integer, MetaData, Table, Text, select, text
 from sqlalchemy.orm import aliased, registry
 
+from sincpro_framework import UseFramework
+from sincpro_framework.context import InMemoryContexts
 from sincpro_framework.data_layer import exceptions as data_exceptions
 from sincpro_framework.data_layer.orm import (
     Consolidated,
@@ -34,8 +36,14 @@ from sincpro_framework.ddd import (
     All,
     Condition,
     Criteria,
+    Edit,
+    EditAction,
     Entity,
+    EntityEdits,
+    Get,
     Increment,
+    ResponseEdit,
+    ResponseRecord,
     Specification,
     Through,
 )
@@ -126,6 +134,22 @@ class Entry(Entity):
     """Something of another module that points at an order."""
 
     order_id: str = ""
+
+
+class ResponseOrder(ResponseRecord):
+    order: Order
+
+
+class ResponseEditOrder(ResponseEdit):
+    order: Order
+
+
+class QueryGetOrder(Get[Order, ResponseOrder]):
+    pass
+
+
+class CommandEditOrder(Edit[Order, ResponseEditOrder]):
+    pass
 
 
 CLASSES = [Order, OrderFiscal, OrderDelivery, OrderWhole]
@@ -270,6 +294,42 @@ def held(order: Any) -> tuple[Any, ...]:
 
 
 # ── the relations of what it extends ────────────────────────────────────────────────────────
+
+
+def test_a_draft_that_gives_the_order_a_route_is_read_with_the_order_s_relations(store):
+    """The route is a field of the delivered order, which this one is not yet."""
+    store.save(
+        Order(
+            id="1", customer_id="ana", lines=[Line(id="1-pen", order_id="1", product="pen")]
+        )
+    )
+    desk = UseFramework("orders", log_after_execution=False)
+    desk.add_dependency("repository", store)
+    desk.store_context_in(InMemoryContexts())
+
+    @desk.feature([QueryGetOrder, CommandEditOrder])
+    class OrderForms(EntityEdits[Order]):
+        pass
+
+    asked = Specification.model_validate({"route": {}, "customer": {}, "lines": {}})
+    with desk.context({"user_id": "ana"}):
+        values = {"route": "R7", "customer_id": "beto"}
+        drafted = desk(CommandEditOrder(id="1", values=values), ResponseEditOrder)
+        assert drafted.draft is not None
+        read = desk(
+            QueryGetOrder(id="1", draft=True, criteria=Criteria(specification=asked)),
+            ResponseOrder,
+        ).model_dump(mode="json")["order"]
+        assert (read["route"], read["customer"]["name"]) == ("R7", "Beto")
+        assert [line["product"] for line in read["lines"]["items"]] == ["pen"]
+
+        desk(
+            CommandEditOrder(id="1", version=drafted.draft.version, action=EditAction.SAVE),
+            ResponseEditOrder,
+        )
+    with store.context() as unit:
+        delivered = unit.get(OrderDelivery, "1")
+        assert (delivered.route, held(delivered)) == ("R7", ("Beto", ["pen"], []))
 
 
 @pytest.mark.parametrize("entity", CLASSES)

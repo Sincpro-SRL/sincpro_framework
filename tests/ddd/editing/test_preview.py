@@ -31,9 +31,10 @@ from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd import read_only, recompute, warn_form
 from sincpro_framework.ddd.criteria import Operator
 from sincpro_framework.ddd.editing.editing import adapter_of
+from sincpro_framework.ddd.editing.form_record import copied
 from sincpro_framework.ddd.editing.preview import warnings_at
 from sincpro_framework.ddd.entity import Entity
-from sincpro_framework.ddd.reads.reads import copied, states_of
+from sincpro_framework.ddd.reads.reads import states_of
 
 
 class Payment(StrEnum):
@@ -584,15 +585,17 @@ def test_a_subclass_that_overrides_the_method_is_heard():
     assert peak.price == 200
 
 
+@dataclass
+class Binder(Entity):
+    memos: list["Memo"] = field(default_factory=list)
+
+
+@dataclass
+class Memo(Entity):
+    binder: Binder | None = None
+
+
 def test_a_back_reference_in_the_copy_points_at_the_copy():
-    @dataclass
-    class Binder(Entity):
-        memos: list["Memo"] = field(default_factory=list)
-
-    @dataclass
-    class Memo(Entity):
-        binder: Binder | None = None
-
     binder = Binder()
     binder.memos.append(Memo(binder=binder))
 

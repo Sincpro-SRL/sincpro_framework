@@ -631,7 +631,8 @@ class FieldMeta(DataTransferObject):
 
     affects: list[str] = []
     """The computed fields a change of this one recomputes, in the order they run: a client asks
-    the server for a preview when a change affects something (`@compute` dependencies)."""
+    the server for a preview when a change affects something (`@compute` dependencies). A key —
+    `customer_id` — affects what reads the record it names."""
 
     judged_by: list[str] = []
     """The rules (`@check`) a change of this one is judged by: a client asks for a preview to be

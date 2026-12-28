@@ -37,7 +37,12 @@ class Model:
     What follows from it, worked out by the compiler:
 
     - `owned`, the fields holding records a pass runs first — those its computations read or its
-      checks watch, and the lists of records that compute or check something themselves;
+      checks watch, and the lists of records that compute or check something, at any depth;
+    - `relations`, the fields that hold records with an identity of their own — what an answer
+      and a form tell apart from the values of the record itself;
+    - `foreign_keys`, for each relation that points at one record, the field of the entity that
+      names that record and the field of it they are matched by: `{"customer": ("customer_id",
+      "id")}`. A change of the key is a change of the relation;
     - `affects`, for each field a form may change, the computed fields that change after it;
       `judged_by`, the checks that judge it — together, whether a change needs the server;
     - `formulas`, for each computed field whose computation the language writes down — what its
@@ -61,6 +66,8 @@ class Model:
     ungroupable: frozenset[str]
     overlays: Mapping[str, Mapping[str, Any]]
     owned: tuple[str, ...]
+    relations: frozenset[str]
+    foreign_keys: Mapping[str, tuple[str, str]]
     formulas: Mapping[str, Any]
     affects: Mapping[str, tuple[str, ...]]
     judged_by: Mapping[str, tuple[str, ...]]

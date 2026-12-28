@@ -133,9 +133,12 @@ class StoredFile(_Stored):
         return next((one for one in self.renditions if one.name == name), None)
 
 
-def linking(link: Callable[[str], str]) -> ScopedValue[Callable[[str], str]]:
+def linking(
+    link: Callable[[str], str] | None,
+) -> ScopedValue[Callable[[str], str] | None]:
     """The block in which every record answer writes each stored file and rendition with
-    `link(key)` — what a gateway that serves files puts around each request.
+    `link(key)` — what a gateway that serves files puts around each request. `None` writes each as
+    the record holds it: what a draft saves, and what a form's values are compared by.
 
         with linking(lambda key: f"/files/{storage.link(key)}"):
             ResponseRecord(...).model_dump(mode="json")      {"photo": {…, "url": "/files/…"}}

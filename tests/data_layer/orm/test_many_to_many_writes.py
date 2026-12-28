@@ -27,11 +27,11 @@ from sincpro_framework.ddd import (
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.entity import Entity
-from sincpro_framework.ddd.entity.relations import (
+from sincpro_framework.ddd.entity.relation_attribute import (
     RelationAttribute,
-    RelationKind,
     relation_attribute,
 )
+from sincpro_framework.ddd.entity.relations import RelationKind
 
 
 @dataclass

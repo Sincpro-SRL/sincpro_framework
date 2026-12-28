@@ -38,11 +38,11 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection im
 from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import (
     column_attribute,
 )
+from sincpro_framework.ddd.editing.form_record import blank
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity import RECORDED
 from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.extensions import identity_of
-from sincpro_framework.ddd.reads.reads import blank
 
 
 def type_as(session: Session, extension: type, identity: Any) -> None:

@@ -6,7 +6,7 @@ reads declare nothing — open. Whoever resolves a ref is decided by the record'
 lent the permission of the use case that asked.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pytest
 
@@ -21,6 +21,7 @@ from sincpro_framework.ddd import (
     GetMany,
     ResponseRecord,
     ResponseRecords,
+    Specification,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.references import (
@@ -53,6 +54,27 @@ class Member(Entity):
 @dataclass
 class Secret(Entity):
     name: str = ""
+
+
+@dataclass
+class Payment(Entity):
+    amount: int = 0
+    member: Member | None = None
+    invoices: list[Invoice] = field(default_factory=list)
+
+    @classmethod
+    def DEFAULT_READING(cls) -> Specification:
+        return Specification.model_validate(
+            {"member": {"specification": {"name": {}}}, "invoices": {}}
+        )
+
+
+class ResponsePayment(ResponseRecord):
+    payment: Payment
+
+
+class QueryGetPayment(Get[Payment, ResponsePayment]):
+    pass
 
 
 class ResponseInvoice(ResponseRecord):
@@ -237,6 +259,31 @@ def test_resolve_answers_each_record_with_how_a_person_names_it(world: World):
         (f"members.Member:{world.member.id}", "Ana Pérez"),
     ]
     assert written[0]["record"]["number"] == "F-0042"
+
+
+def test_a_record_is_told_with_the_records_its_own_get_reads():
+    payments = UseFramework("payments", log_after_execution=False)
+    ana = Member(name="Ana Pérez")
+    payment = Payment(amount=50, member=ana, invoices=[Invoice(number="F-1")])
+    payments.add_dependency("repository", MemoryRepository(payment))
+
+    @payments.feature(QueryGetPayment)
+    class PaymentReads(EntityReads[Payment]):
+        pass
+
+    platform = UseFramework("paid", log_after_execution=False)
+    platform.add_dependency("refs", EntityRefs([payments]))
+
+    @platform.feature(QueryResolve)
+    class Resolution(EntityRefResolution):
+        pass
+
+    asked = QueryResolve(refs=[EntityRef("payments", "Payment", payment.id)])
+    written = platform(asked, ResponseResolve).model_dump(mode="json")["records"][0]["record"]
+
+    assert written["amount"] == 50
+    assert written["member"] == {"id": ana.id, "name": "Ana Pérez"}
+    assert [invoice["number"] for invoice in written["invoices"]] == ["F-1"]
 
 
 def test_resolve_is_a_read_every_wire_publishes():

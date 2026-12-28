@@ -79,10 +79,10 @@ from sincpro_framework.ddd.entity.presentation import (
     When,
     Widget,
 )
+from sincpro_framework.ddd.entity.relation_attribute import RelationAttribute
 from sincpro_framework.ddd.entity.relations import (
     BusResolver,
     Relation,
-    RelationAttribute,
     RelationKind,
     Resolver,
 )

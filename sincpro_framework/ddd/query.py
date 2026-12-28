@@ -14,7 +14,7 @@ them slightly differently.
 """
 
 import dataclasses
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Set
 from contextvars import ContextVar
 from datetime import datetime
 from enum import StrEnum
@@ -51,7 +51,9 @@ from sincpro_framework.ddd.entity.entity_meta import (
     Meta,
     collection_class,
     records_class,
+    related_class,
 )
+from sincpro_framework.ddd.entity.relation_attribute import UNREAD, relation_attribute
 from sincpro_framework.ddd.events.domain_event import NAME, DomainEvent
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
@@ -121,7 +123,7 @@ def serialising() -> bool:
     return _SERIALISING.get()
 
 
-def _delegated(
+def nested_extensions(
     record: Any, written: dict[str, Any], specification: Specification | None
 ) -> dict[str, Any]:
     """The fields of each extension under its own key, for a record whose entity asks for it.
@@ -151,16 +153,91 @@ def _delegated(
     return written
 
 
-def _record(
+def written_values(
+    record: Any,
+    relations: Set[str],
+    mode: Literal["json", "python"],
+    access: FieldAccess,
+    warned: bool = True,
+) -> dict[str, Any]:
+    """The values of a record: every field but its `relations`, and but those `access` says may
+    not be read. A domain event carries its `name` first: which event it is, what a reader tells
+    one from another by.
+
+        written_values(invoice, {"lines", "partner"}, "json", access)
+            ->  {"id": "0192…", "number": "F-1", "total": "95.00"}
+
+    `warned` is whether a value its annotation does not admit is said, as pydantic says it: a
+    record a form is still filling in holds nothing yet where its class requires a value.
+    """
+    kind = type(record)
+    written = _adapter(kind).dump_python(
+        record,
+        mode=mode,
+        context=answer_context(),
+        exclude={*relations, *access.unreadable(kind)},
+        warnings=warned,
+    )
+    return {NAME: record.name, **written} if isinstance(record, DomainEvent) else written
+
+
+def written_page(
+    held: Any, items: list[Any], mode: Literal["json", "python"]
+) -> dict[str, Any]:
+    """The records of a relation, each written already, as the page of them a record holds; a list
+    held in memory is all there are, and nothing held is neither counted nor a page.
+
+        [line 1, line 2]      ->  {"items": [{…}, {…}], "count": {"value": 2, "exact": true}, …}
+        a page of 40 of 90    ->  {"items": [… 40], "count": {"value": 90, …}, "cursor": "eyJ…"}
+        None                  ->  {"items": [], "count": None, "cursor": None}
+    """
+    if held is None:
+        page: EntityCollection[Any] = EntityCollection()
+    else:
+        page = held if isinstance(held, EntityCollection) else EntityCollection.whole(held)
+    return {
+        "items": items,
+        "count": page.count.model_dump(mode=mode) if page.count else None,
+        "cursor": page.cursor,
+    }
+
+
+def written_list(
+    held: Any, items: list[Any], declared: Any, mode: Literal["json", "python"]
+) -> Any:
+    """The records of a relation, each written already, in the shape its field declares: the array
+    of a `list[…]`, the page of an `EntityCollection[…]`, counted when it is all there are. A part
+    of them is a page whatever the field declares: read as the whole list, it would come back as one.
+
+        list[Line], two lines                ->  [{…}, {…}]
+        EntityCollection[Line], the same     ->  {"items": [{…}, {…}], "count": {"value": 2, …}, …}
+        list[Line], 40 of 90 read            ->  {"items": [… 40], "count": {"value": 90, …}, …}
+    """
+    page = held if isinstance(held, EntityCollection) else EntityCollection.whole(held or ())
+    if page.is_partial:
+        return written_page(page, items, mode)
+    if collection_class(declared) is None:
+        return items
+    return written_page(EntityCollection.whole(page.items), items, mode)
+
+
+def cut_record(
     record: Any,
     specification: Specification | None,
     meta: Meta | None,
     mode: Literal["json", "python"],
     access: FieldAccess,
 ) -> dict[str, Any]:
-    """One record as the answer shows it: the cut it is given, with the fields of its
-    extensions flat or under their keys as its entity asks."""
-    return _delegated(record, _cut(record, specification, meta, mode, access), specification)
+    """One record cut to what a specification names of it, with the fields of its extensions
+    flat or under their keys as its entity asks.
+
+        cut_record(invoice, Specification({"number": …}), meta, "json", access)
+            ->  {"id": "0192…", "number": "F-1"}
+        cut_record(invoice, None, meta, "json", access)    ->  every value of it, no relation
+    """
+    return nested_extensions(
+        record, _cut(record, specification, meta, mode, access), specification
+    )
 
 
 def _cut(
@@ -170,55 +247,51 @@ def _cut(
     mode: Literal["json", "python"],
     access: FieldAccess,
 ) -> dict[str, Any]:
-    """One record as the answer shows it: the scalars the mask selects, then the relations
-    it names.
+    """One record as the answer shows it: the values the mask selects, then the relations it
+    names.
 
         Invoice, {"number": {}, "lines": {"specification": {"qty": {}}}}
         ->  {"id": …, "number": "F-1",
              "lines": {"items": [{"id": …, "qty": 2}], "count": {…}, "cursor": None}}
 
-    1. The whole record dumped, its relation attributes taken out — they are written below
-       from what was resolved, never from the attribute — and the fields `access` says may not
-       be read: the field access the answer was built under. A domain event carries its `name`
-       first: which event it is, what a reader tells one from another by.
-    2. No mask: that is the answer, every scalar.
-    3. A mask selects the identity and what it names — through the model's definition when
-       there is one, else the names as given, or the entity's display when none —, and an
-       event's `name`, always.
-    4. Each named field the model knows and the execution may read:
-    4.1 an embedded value is cut to its own node (`_shaped`);
-    4.2 a to-many relation is written as a page — items, count, cursor — of what the reading
-        resolved, an empty page when nothing was;
-    4.3 a to-one relation is its record, or `None`.
-    Final: each related record written the same way, recursively (`_record`).
+    Context: `meta` is the description the store read the record by. With none — the record an
+    edit answers, what a resolver brought — the class says which of its fields are relations.
+
+    1. The values of the record (`written_values`), without those the field access the answer
+       was built under says may not be read.
+    2. No mask: that is the answer, every value and no relation.
+    3. A mask selects the identity and what it names — the display when it names nothing —, and
+       an event's `name`, always.
+    4. Each named field the execution may read:
+       4.1 an embedded value is cut to its own node (`_shaped`), where the description says its
+           shape;
+       4.2 a relation is written as the record holds it (`_related`); one it does not hold is an
+           empty page or `None` in what a store read, and is left out where nobody read it.
+    Final: each related record written the same way, recursively (`cut_record`).
     """
-    event = isinstance(record, DomainEvent)
-    written = _adapter(type(record)).dump_python(record, mode=mode, context=answer_context())
-    if event:
-        written = {NAME: record.name, **written}
-    relations = set(meta.relations) if meta is not None else set()
-    unreadable = access.unreadable(type(record))
-    for name in relations:
-        written.pop(name, None)
-    for name in unreadable:
-        written.pop(name, None)
+    kind = type(record)
+    relations = model_of(kind).relations
+    if meta is not None:
+        relations = relations | meta.relations.keys()
+    written = written_values(record, relations, mode, access)
     if specification is None:
         return written
 
     if meta is not None:
         selected = {meta.identity, *meta.masked(specification)}
     else:
-        display = model_of(type(record)).presented.display
+        display = model_of(kind).presented.display
         named = specification.named or ([display] if display else [])
-        selected = {identity_name(type(record)), *named}
-    if event:
+        selected = {identity_name(kind), *named}
+    if isinstance(record, DomainEvent):
         selected.add(NAME)
     written = {name: value for name, value in written.items() if name in selected}
+    unreadable = access.unreadable(kind)
     for name, node in specification.root.items():
-        if meta is None or name not in meta.fields or name in unreadable:
+        if name in unreadable:
             continue
-        field = meta.fields[name]
-        if field.type is FieldType.EMBEDDED:
+        field = meta.fields.get(name) if meta is not None else None
+        if field is not None and field.type is FieldType.EMBEDDED:
             if node.specification is not None and field.definition is not None:
                 written[name] = _shaped(
                     written.get(name), node.specification, field.definition
@@ -226,25 +299,48 @@ def _cut(
             continue
         if name not in relations:
             continue
-        related = field
-        value = record.__dict__.get("_sincpro_resolved", {}).get(name)
-        if related.many:
-            page = value if isinstance(value, EntityCollection) else EntityCollection()
-            written[name] = {
-                "items": [
-                    _record(c, node.specification, related.definition, mode, access)
-                    for c in page
-                ],
-                "count": page.count.model_dump(mode=mode) if page.count else None,
-                "cursor": page.cursor,
-            }
-        else:
+        attribute = relation_attribute(kind, name)
+        held = (
+            attribute.value_held(record) if attribute is not None else vars(record).get(name)
+        )
+        if held is UNREAD and field is None:
+            continue
+        declared = model_of(kind).annotations.get(name)
+        many = field.many if field is not None else related_class(declared)[1]
+        inside = field.definition if field is not None else None
+        if not many:
             written[name] = (
                 None
-                if value is None
-                else _record(value, node.specification, related.definition, mode, access)
+                if held is UNREAD or held is None
+                else cut_record(held, node.specification, inside, mode, access)
             )
+            continue
+        items = [
+            cut_record(one, node.specification, inside, mode, access)
+            for one in (() if held is UNREAD else held or ())
+        ]
+        written[name] = (
+            written_list(held, items, declared, mode)
+            if field is None
+            else written_page(None if held is UNREAD else held, items, mode)
+        )
     return written
+
+
+def _answered(
+    record: Any,
+    specification: Specification | None,
+    meta: Meta | None,
+    mode: Literal["json", "python"],
+    access: FieldAccess,
+) -> dict[str, Any]:
+    """One record of an answer: cut as it was read (`cut_record`) — or, in an answer a project
+    built by hand around it, the record as its class writes it, without what may not be read.
+    """
+    if specification is not None or meta is not None:
+        return cut_record(record, specification, meta, mode, access)
+    written = written_values(record, frozenset(), mode, access)
+    return nested_extensions(record, written, None)
 
 
 def _extended(schema: dict[str, Any], declared: Any) -> dict[str, Any]:
@@ -489,7 +585,7 @@ class ResponsePaginatedQuery(DataTransferObject):
             written = {
                 **grouped,
                 records: [
-                    _record(item, specification, meta, mode, access)
+                    _answered(item, specification, meta, mode, access)
                     for item in getattr(self, records)
                 ],
                 "cursor": self.cursor,
@@ -709,22 +805,25 @@ class ResponseRecord(DataTransferObject):
             )
         return own[0]
 
+    def _record_written(self, mode: Literal["json", "python"]) -> dict[str, Any]:
+        """The record as this answer writes it: what the specification named plus its identity,
+        and each named relation under its own name, as a record of a page does."""
+        return _answered(
+            getattr(self, self.record_field()),
+            self._specification,
+            self._meta,
+            mode,
+            self._field_access,
+        )
+
     @model_serializer(mode="plain")
     def _written_out(self, info: SerializationInfo) -> dict[str, Any]:
-        """On the wire, the record shows what the specification named plus its identity, and
-        each named relation under its own name, as a record of a page does; every other field
-        follows as itself."""
+        """On the wire, the record as the answer writes it (`_record_written`); every other
+        field follows as itself."""
         mode: Literal["json", "python"] = "json" if info.mode == "json" else "python"
-        field = self.record_field()
         with writing_out():
             written = {
-                field: _record(
-                    getattr(self, field),
-                    self._specification,
-                    self._meta,
-                    mode,
-                    self._field_access,
-                ),
+                self.record_field(): self._record_written(mode),
                 "model_version": self.model_version,
                 "dropped": [one.model_dump(mode=mode) for one in self.dropped],
             }
@@ -830,7 +929,7 @@ class ResponseRecords(DataTransferObject):
         with writing_out():
             written = {
                 field: [
-                    _record(one, specification, meta, mode, access)
+                    _answered(one, specification, meta, mode, access)
                     for one in getattr(self, field)
                 ],
                 "missing": list(self.missing),

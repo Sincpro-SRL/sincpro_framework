@@ -50,9 +50,8 @@ and its `where` adds to the read's own filter (`Criteria.replaced_by`). A `Crite
 nothing, so it reads exactly what the entity says.
 """
 
-import copy
 import dataclasses
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Any, ClassVar, cast
 
@@ -78,9 +77,22 @@ from sincpro_framework.ddd.editing.editing import (
     adapter_of,
     apply_values,
     form_values,
+    holds_parts,
     recompute,
+    sent_whole,
 )
-from sincpro_framework.ddd.editing.preview import FormWarning, read_only
+from sincpro_framework.ddd.editing.form_record import (
+    blank,
+    copied,
+    dumped,
+    promoted,
+    relations_in_filter,
+    with_relations,
+    with_rule_relations,
+    with_sent_relations,
+    without_unread_lists,
+)
+from sincpro_framework.ddd.editing.preview import FormWarning, is_read_only, read_only
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_collection import (
     Count,
@@ -93,7 +105,13 @@ from sincpro_framework.ddd.entity.entity_meta import (
     related_class,
 )
 from sincpro_framework.ddd.entity.mixins.archivable import archived_too
-from sincpro_framework.ddd.entity.relations import relation_attribute
+from sincpro_framework.ddd.entity.relation_attribute import (
+    UNREAD,
+    RelationAttribute,
+    held_value,
+    relation_attribute,
+)
+from sincpro_framework.ddd.entity.relations import RelationKind, resolve_elsewhere
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.field_access import UNRESTRICTED, FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
@@ -108,7 +126,6 @@ from sincpro_framework.ddd.query import (
     ResponseRecord,
     ResponseRecords,
     Streamed,
-    writing_out,
 )
 from sincpro_framework.ddd.reads.defaults import detail_of, matching
 from sincpro_framework.ddd.reads.readable import readable_criteria, readable_groups
@@ -360,11 +377,11 @@ def held(record: Any) -> dict[str, Any]:
     """
     found: dict[str, Any] = {}
     for name in model_of(type(record)).annotations:
-        try:
-            value = getattr(record, name)
-        except exceptions.RelationNotResolved:
-            continue
-        found[name] = list(value) if isinstance(value, (list, EntityCollection)) else value
+        value = held_value(record, name)
+        if value is not UNREAD:
+            found[name] = (
+                list(value) if isinstance(value, (list, EntityCollection)) else value
+            )
     return found
 
 
@@ -503,6 +520,46 @@ class EntityReads[T](Feature):
             }
         )
 
+    def by_keys(
+        self, entity: type, keys: Sequence[str], asked: Criteria
+    ) -> tuple[EntityCollection[Any], Criteria]:
+        """The records `keys` name, read in one search as `asked` says (`by_identity`), and the
+        criteria that read them.
+
+            by_keys(Invoice, ["F-7", "F-404"], Criteria())    ->  a page of F-7 alone
+            # Page: DEFAULT_GET_ID = "number", an int
+            by_keys(Page, ["7", "seven"], Criteria())         ->  a page of 7 alone
+            by_keys(Page, ["seven"], Criteria())              ->  an empty page
+
+        1. One search by the key.
+        2. A key its field cannot hold names no record: the store dropped the filter by key, and
+           the search is asked again with the keys it can read — an empty page when none is left.
+
+        Context: a store drops the condition it cannot read and answers the rest, saying so — a
+        shared link outlives the schema it was written against. A key is no such condition: the
+        search without it answers the first records there are, and a form would edit, or delete,
+        one nobody named.
+        """
+        field = key_of(entity)
+        named = list(dict.fromkeys(keys))
+        while True:
+            where = (
+                Condition(field=field, value=named[0])
+                if len(named) == 1
+                else Condition(field=field, value=cast(Any, named), operator=Operator.IN)
+            )
+            criteria = self.by_identity(entity, where, len(named), asked)
+            page = self.reads_from().search(entity, criteria)
+            meta = page.meta
+            if meta is None or all(one.field != field for one in page.dropped):
+                return page, criteria
+            held = [
+                one for one in named if not meta.accept(Condition(field=field, value=one))[1]
+            ]
+            if len(held) == len(named):
+                return page, criteria
+            named = held
+
     def described(self, entity: type, criteria: Criteria) -> EntityCollection[Any]:
         """What the store says of `entity` for `criteria` without reading a row: its definition and
         what the criteria names that it cannot answer — what a draft, which the store does not
@@ -582,9 +639,10 @@ class EntityReads[T](Feature):
                 ->  raises InvalidValue("Label l9 does not exist", ("labels", 1))
             referenced(Invoice, {"lines": [{"qty": 2}]})    ->  as it came: lines are parts
 
-        1. Only a list for a relation the store names by id (`named_by_id`, answered by the
-           persistence adapter without reading anything) is looked at: the lines an aggregate
-           owns are `apply_values`'s.
+        1. Only the list of a relation the store names by id (`named_by_id`, answered by the
+           persistence adapter without reading anything) is looked at — or the collection a
+           reading answered, sent back whole (`sent_whole`): the lines an aggregate owns are
+           `apply_values`'s.
         2. The identity each item names (`ids_named`), then their records (`records_named`).
         Final: the values, each reference the record it names; a refusal points at the field
         and the item.
@@ -593,11 +651,10 @@ class EntityReads[T](Feature):
         resolved = dict(values)
         for name, value in values.items():
             attribute = relation_attribute(owner, name)
-            if (
-                attribute is None
-                or not attribute.named_by_id()
-                or not isinstance(value, list)
-            ):
+            if attribute is None or not attribute.named_by_id():
+                continue
+            value = sent_whole(owner, name, value)
+            if not isinstance(value, list):
                 continue
             kind, _ = (
                 related_class(annotations[name]) if name in annotations else (None, False)
@@ -642,70 +699,210 @@ class EntityReads[T](Feature):
             )
         return form_values(entity, values)
 
-    def previewed(self, entity: type, identity: str | None) -> Any:
-        """The record a preview starts from: a copy of the stored one found by its key, read as
-        its `DEFAULT_READING` brings it and with the relations its computations read, or a new
-        one holding the class defaults (`None` where a field has none).
+    def form_reading(self, entity: type, *values: Mapping[str, Any]) -> Criteria:
+        """What a form reads of a record of `entity`: what its `DEFAULT_READING` brings, the parts
+        whole, what its computations, checks and hints read, and the relations `values` write.
 
-            previewed(Invoice, "F-7")    ->  a copy of invoice F-7, its lines read
-            previewed(Invoice, None)     ->  Invoice(currency_id="BOB", total=None, …)
-            previewed(Invoice, "F-404")
-                ->  raises AggregateNotFound("Invoice F-404 does not exist")
-
-        Context: a copy, so whatever the preview puts on it never reaches the instance a
-        unit of work may be tracking.
+            # Sale: DEFAULT_READING names customer_id; subtotal ← lines
+            form_reading(Sale)                    ->  Criteria(specification={"customer_id": {},
+                                                                              "lines": <every one>})
+            form_reading(Sale, {"payments": […]})     ->  the same, with every payment
         """
-        if identity is None:
-            return blank(entity)
-        criteria = self.by_identity(
-            entity, Condition(field=key_of(entity), value=identity), 1, Criteria()
+        reading = with_rule_relations(entity, detail_of(entity) or Criteria())
+        return with_sent_relations(entity, reading, values)
+
+    def stored_copies(
+        self, entity: type, keys: Sequence[str], needed: type, reading: Criteria
+    ) -> dict[str, Any]:
+        """A copy of each stored record of `keys`, by its key, read in one search as `reading`
+        says; one not stored — only drafted so far — is not among them.
+
+            stored_copies(Invoice, ["F-7", "F-404"], Invoice, reading)
+                ->  {"F-7": <a copy of invoice F-7, its lines read>}
+            # MoveDelivery adds `route` to Move, and M-2 has no delivery yet
+            stored_copies(Move, ["M-1", "M-2"], MoveDelivery, reading)
+                ->  {"M-1": <a copy of that delivery>, "M-2": <M-2 as one, its route None>}
+
+        `needed` is the class the values of a form need (`extensions.class_for`): the form of an
+        entity sends the fields of every extension installed, and the extension's class is what
+        holds them. A record that is not of that class yet is a copy of it as that one, the
+        extension's fields at their defaults.
+
+        Context: a copy, so whatever a form puts on it never reaches the instance a unit of work
+        may be tracking.
+        """
+        field = key_of(entity)
+        found: dict[str, Any] = {}
+        for kind in dict.fromkeys((needed, entity)):
+            missing = [one for one in keys if one not in found]
+            if not missing:
+                break
+            page, _ = self.by_keys(kind, missing, reading)
+            for one in page.items:
+                key = missing[0] if len(missing) == 1 else str(getattr(one, field))
+                copy = copied(one)
+                found[key] = copy if isinstance(one, needed) else promoted(copy, needed)
+        return found
+
+    def named_by(
+        self,
+        kind: type,
+        attribute: RelationAttribute,
+        owners: Sequence[Any],
+        here: str,
+        there: str,
+        node: Criteria,
+    ) -> dict[Any, Any]:
+        """The records a relation points at from `owners`, by the key each one holds, read in one
+        search as the relation is read anywhere: over the scope it declares, an archived record
+        found by its key too — or by its resolver, when the record lives in another store.
+
+            named_by(SaleLine, SaleLine.product, [line 1, line 2], "product_id", "id", node)
+                ->  {"desk": <Product desk>, "lamp": <Product lamp>}
+        """
+        keys = sorted({getattr(one, here) for one in owners} - {None}, key=str)
+        if not keys:
+            return {}
+        relation = attribute.declared()
+        asked = node if relation.scope is None else relation.scope.merged_with(node)
+        if relation.kind is RelationKind.RESOLVER:
+            identity = identity_name(kind)
+            groups, _ = resolve_elsewhere(identity, owners, relation, asked, False, None)
+            return {
+                getattr(one, here): group.first()
+                for one in owners
+                if (group := groups.get(getattr(one, identity))) is not None
+            }
+        by_key = Condition(field=there, value=keys, operator=Operator.IN)
+        page = self.reads_from().search(
+            relation.related,
+            asked.model_copy(
+                update={
+                    "selection": archived_too(
+                        relation.related, Node.combined(by_key, asked.expression)
+                    ),
+                    "pagination": Pagination(limit=len(keys)),
+                    "count": CountMode.NONE,
+                }
+            ),
         )
-        page = self.reads_from().search(entity, with_computed_relations(entity, criteria))
-        if not page.items:
-            raise exceptions.AggregateNotFound(f"{entity.__name__} {identity} does not exist")
-        return copied(page.items[0])
+        return {getattr(one, there): one for one in page.items}
 
-    def stored(self, entity: type, key: str) -> Any:
-        """A copy of the stored record of `key`, as a preview reads it, or `None` when there is
-        none — a record only drafted so far."""
-        try:
-            return self.previewed(entity, key)
-        except exceptions.AggregateNotFound:
-            return None
+    def refresh_references(self, records: Sequence[Any], reading: Criteria) -> None:
+        """Each record `reading` brings by a key, read again where the key names another one now: a
+        form changes the customer of a sale, the product of a line, by its key, and what is
+        computed, checked and shown after it is the one the key names.
 
-    def shaped(
-        self, entity: type, key: str | None, record: Any, *values: dict[str, Any]
-    ) -> Any:
-        """The record as the class its values need, on a record nobody saves.
+            # sale read with customer c1, its line with the product desk
+            sale.customer_id, line.product_id = "c2", "lamp"
+            refresh_references([sale], reading)     ->  sale.customer is c2, line.product the lamp
 
-            values with a field of an extension (`route`)    ->  the extension's class
-            a new record                                      ->  built as that class, under `key`
-            a stored record that is of that class too         ->  a copy of it, read as that class
-            a stored record that is not                       ->  a copy of it as that class, the
-                                                                  extension's fields at their
-                                                                  defaults
+        1. For each relation the reading names, over all the records at once: a list of parts goes
+           inside them, with what its node names.
+        2. A record named by a key (`foreign_keys`): the owners whose key no longer names the
+           record they hold — or that hold none, a new line — are read together, in one search by
+           that key, as its node says (`named_by`); an empty key holds none.
+        Final: each owner holds the record its key names — `None` when no record the reader reaches
+        answers it. Inside `read_only()` it is a copy: a computation of that record writes on it.
 
-        A form of the entity sends the fields of every extension installed, and the extension's
-        class is what holds them: `Move` has no field `route`, `MoveDelivery` does. Fields that
-        belong to siblings no one class holds are refused, naming them.
+        A store that manages no relation (memory) says no key of them, and nothing is read.
         """
-        needed = extensions.class_for(entity, set().union(*values))
-        if record is None:
-            new = blank(needed)
-            return new if key is None else keyed(new, entity, key)
-        if isinstance(record, needed):
-            return record
-        stored = self.stored(needed, getattr(record, key_of(entity)))
-        if stored is not None:
-            return stored
-        return promoted(record, needed)
+        nodes = reading.specification.root if reading.specification is not None else {}
+        for kind in dict.fromkeys(type(one) for one in records):
+            foreign_keys = model_of(kind).foreign_keys
+            owners = [one for one in records if type(one) is kind]
+            for name, node in nodes.items():
+                attribute = relation_attribute(kind, name)
+                if attribute is None:
+                    continue
+                if holds_parts(kind, name):
+                    held = [attribute.value_held(one) for one in owners]
+                    parts = [part for one in held if one is not UNREAD for part in one or ()]
+                    self.refresh_references(parts, node)
+                    continue
+                if name not in foreign_keys:
+                    continue
+                here, there = foreign_keys[name]
+                moved: list[Any] = []
+                for owner in owners:
+                    one = attribute.value_held(owner)
+                    named = None if one is UNREAD or one is None else getattr(one, there)
+                    if getattr(owner, here) != named:
+                        moved.append(owner)
+                found = self.named_by(kind, attribute, moved, here, there, node)
+                for owner in moved:
+                    one = found.get(getattr(owner, here))
+                    attribute.hold(owner, copied(one) if is_read_only() else one)
+
+    def draft_reading(
+        self, entity: type, criteria: Criteria, *values: Mapping[str, Any]
+    ) -> Criteria:
+        """What is read of a stored record to answer the draft of it: what the caller asked; the
+        lists the draft holds, whole and not the page the caller asked of them, since the draft's
+        take their place; and the relations the filters in play look into, which judge the record
+        the draft makes.
+
+            # the draft changed the lines; the caller asked nine of them, and the customer
+            draft_reading(Invoice, criteria, {"lines": […]})
+                ->  Criteria(specification={"lines": <every one>, "customer": {}})
+        """
+        relations = model_of(entity).relations
+        sent = {name for one in values for name in one if name in relations}
+        asked = criteria.specification
+        if asked is not None:
+            asked = Specification(
+                {
+                    name: Criteria(specification=node.specification) if name in sent else node
+                    for name, node in asked.root.items()
+                }
+            )
+        reading = with_sent_relations(entity, Criteria(specification=asked), values)
+        for judged in (DataFilterState.current().expression_for(entity), criteria.expression):
+            reading = with_relations(reading, relations_in_filter(entity, judged))
+        return reading
+
+    def drafted_records(
+        self, entity: type, drafts: Mapping[str, Draft], criteria: Criteria
+    ) -> dict[str, Any]:
+        """The record each draft holds, by its key: the stored one — or a new one, for a record
+        only drafted so far — with the draft's values on it, read as the caller asked.
+
+            drafted_records(Invoice, {"F-9": <discount 5>, "F-7": <customer c2>}, criteria)
+                ->  {"F-9": <invoice F-9, discount 5>, "F-7": <invoice F-7, of c2>}
+
+        1. The stored records in one search per class the values need (`stored_copies`), read as
+           the caller asked and as the drafts need (`draft_reading`).
+        2. The draft's values on each — whatever the reader may change: a draft is read here,
+           never written.
+        3. What their keys name now, read for all of them at once (`refresh_references`): the
+           customer the draft chose, not the one stored.
+        Final: only the ones within the reader's reach (`DataFilterState.admits`), in the order
+        the drafts came: a draft shared with others never tells a record their reads hide.
+        """
+        values = {
+            key: without_unread_lists(entity, one.values, None) for key, one in drafts.items()
+        }
+        needed = {key: extensions.class_for(entity, set(one)) for key, one in values.items()}
+        records: dict[str, Any] = {}
+        for kind in dict.fromkeys(needed.values()):
+            drafted = {key: values[key] for key in drafts if needed[key] is kind}
+            reading = self.draft_reading(kind, criteria, *drafted.values())
+            stored = self.stored_copies(entity, list(drafted), kind, reading)
+            for key, one in drafted.items():
+                record = stored[key] if key in stored else keyed(blank(kind), entity, key)
+                with FieldAccess.applied(UNRESTRICTED):
+                    apply_values(record, self.referenced(kind, one))
+                records[key] = record
+            self.refresh_references([records[key] for key in drafted], reading)
+        reach = DataFilterState.current()
+        return {key: records[key] for key in drafts if reach.admits(records[key])}
 
     def drafted(
         self, entity: type, response: type, key: str, draft: Draft, criteria: Criteria
     ) -> Any:
-        """A draft answered as the record it holds, the way the stored one is answered: cut by the
-        same criteria, with the same definition — and said to be a draft, stale when the stored
-        record moved on since the draft started.
+        """A draft answered as the record it holds (`drafted_records`), the way the stored one is
+        answered: cut by the same criteria, with the same definition — and said to be a draft,
+        stale when the stored record moved on since the draft started.
 
             # F-7 stored at version 4; the draft saved {"discount": "5"} from version 3
             drafted(Invoice, ResponseInvoice, "F-7", draft, criteria)
@@ -714,23 +911,18 @@ class EntityReads[T](Feature):
             # only drafted, never stored  ->  a blank Invoice keyed "F-7" with the values
 
         A draft of a record never stored is never stale: there is nothing to move on. One whose
-        record was deleted since it started is. A draft is read, never written: its values are
-        put on the record whatever the reader may change, and answered only when the record they
-        make is within the reader's reach (`DataFilterState.admits`) — `AggregateNotFound`
-        otherwise, as for a stored record out of reach.
+        record was deleted since it started is. One out of the reader's reach is
+        `AggregateNotFound`, as its stored record would be.
         """
-        stored = self.stored(entity, key)
-        record = self.shaped(entity, key, stored, draft.values)
-        with FieldAccess.applied(UNRESTRICTED):
-            apply_values(record, self.referenced(type(record), draft.values))
-        if not DataFilterState.current().admits(record):
+        record = self.drafted_records(entity, {key: draft}, criteria).get(key)
+        if record is None:
             raise exceptions.AggregateNotFound(f"{entity.__name__} {key} does not exist")
         answer = response.of(record, self.described(entity, criteria), criteria)
         answer.draft = DraftState(
             version=draft.version,
             origin_version=draft.origin_version,
             kept_at=draft.kept_at,
-            stale=getattr(stored, "version", 0) != draft.origin_version,
+            stale=getattr(record, "version", 0) != draft.origin_version,
         )
         return answer
 
@@ -744,21 +936,20 @@ class EntityReads[T](Feature):
         1. The caller's criteria held to the fields it may read (`readable_criteria`).
         2. With `draft` asked, the caller's saved draft of this record, when there is one, is
            answered instead (`drafted`), over the criteria a stored one would be read by.
-        3. Otherwise a page of one, filtered by the entity's key and read as the entity reads
-           itself, the caller's criteria replacing it part by part (`by_identity`).
+        3. Otherwise a page of one, found by the entity's key and read as the entity reads
+           itself, the caller's criteria replacing it part by part (`by_keys`).
         Final: an empty page is `AggregateNotFound`; else the record, its page and criteria,
         what the caller asked and may not read among the drops.
         """
         entity, response = declared_by(type(dto))
         asked, dropped = readable_criteria(entity, dto.criteria)
-        criteria = self.by_identity(
-            entity, Condition(field=key_of(entity), value=dto.id), 1, asked
-        )
         draft = self.drafts().read(self.draft_subject(entity, dto.id)) if dto.draft else None
         if draft is not None:
+            by_key = Condition(field=key_of(entity), value=dto.id)
+            criteria = self.by_identity(entity, by_key, 1, asked)
             answer = self.drafted(entity, response, dto.id, draft, criteria)
         else:
-            page = self.reads_from().search(entity, criteria)
+            page, criteria = self.by_keys(entity, [dto.id], asked)
             if not page.items:
                 raise exceptions.AggregateNotFound(
                     f"{entity.__name__} {dto.id} does not exist"
@@ -780,15 +971,8 @@ class EntityReads[T](Feature):
         entity, response = declared_by(type(dto))
         asked, dropped = readable_criteria(entity, dto.criteria)
         ids = list(dict.fromkeys(dto.ids))
-        identity = key_of(entity)
-        criteria = self.by_identity(
-            entity,
-            Condition(field=identity, value=ids, operator=Operator.IN),
-            len(ids),
-            asked,
-        )
-        page = self.reads_from().search(entity, criteria)
-        answer = response.of(ids, page, criteria, identity)
+        page, criteria = self.by_keys(entity, ids, asked)
+        answer = response.of(ids, page, criteria, key_of(entity))
         answer.dropped = [*dropped, *answer.dropped]
         return answer
 
@@ -816,33 +1000,24 @@ class EntityReads[T](Feature):
                                                            operator=Operator.GT, value=100)))
                 ->  only the drafted invoices above 100
 
-        1. Each draft the caller has, the most recently saved first — only those of this
-           entity, in this bounded context.
-           1.1 The record it holds: the stored one, or a blank one under its key, with the
-               draft's values put on it — whatever the reader may change: a draft is read here.
-           1.2 Left out when that record is out of the reader's reach (`admits`): a draft
-               shared with others never tells a record their reads hide.
+        1. The caller's drafts, the most recently saved first — only those of this entity, in
+           this bounded context —, each as the record it holds (`drafted_records`).
         2. The records selected by the criteria's filter, in memory, as the engine would.
         3. Sorted by each of the criteria's sorts — the last first, so the first one wins.
         4. Cut to the criteria's limit.
         Final: one exact page, with the definition and the drops the store answers for the
         same criteria.
         """
-        drafts = self.drafts()
         prefix = self.draft_subject(entity, "")
-        reach = DataFilterState.current()
-        records = []
-        for draft in drafts.live():
-            if not draft.key.startswith(prefix):
-                continue
-            key = draft.key.removeprefix(prefix)
-            stored = self.stored(entity, key)
-            record = self.shaped(entity, key, stored, draft.values)
-            with FieldAccess.applied(UNRESTRICTED):
-                apply_values(record, self.referenced(type(record), draft.values))
-            if reach.admits(record):
-                records.append(record)
-        page = EntityCollection(items=tuple(records)).filtered_by(criteria.expression)
+        drafts = {
+            draft.key.removeprefix(prefix): draft
+            for draft in self.drafts().live()
+            if draft.key.startswith(prefix)
+        }
+        records = self.drafted_records(entity, drafts, criteria)
+        page = EntityCollection(items=tuple(records.values())).filtered_by(
+            criteria.expression
+        )
         for sort in reversed(criteria.order):
             page = page.sorted_by(
                 lambda record, field=sort.field: getattr(record, field), sort.descending
@@ -928,11 +1103,7 @@ class EntityReads[T](Feature):
             record_within_reach(Account, "1.2.3")   ->  account 1.2.3
             record_within_reach(Invoice, "0192…")   ->  the invoice, read: another tenant's raises
         """
-        by_key = archived_too(entity, Condition(field=key_of(entity), value=key))
-        found = self.reads_from().search(
-            entity,
-            Criteria(selection=by_key, pagination=Pagination(limit=1), count=CountMode.NONE),
-        )
+        found, _ = self.by_keys(entity, [key], Criteria(specification=None))
         if not found.items:
             raise exceptions.AggregateNotFound(f"{entity.__name__} {key} does not exist")
         return found.items[0]
@@ -1013,49 +1184,62 @@ class EntityReads[T](Feature):
                 ->  ResponsePreviewEntity(values={<every value of a blank sale, derived>}, …)
 
         1. Inside `read_only()`: every write of every store raises, warnings are collected.
-        2. Start from a copy of the stored record, read as its `DEFAULT_READING` brings it and
-           with every relation its computations read (`AggregateNotFound` when the id has none), or from a
-           new one with the class defaults.
+        2. Start from a copy of the stored record, read as a form reads it (`form_reading`),
+           as the class the values need (`stored_copies`: `AggregateNotFound` when the id has
+           none), or from a new one with the class defaults.
         3. `apply_values` the form's values (`assignable`: the record's echo left out), read as
-           each field's type; `recompute` what `changed` reaches, the records it owns first, as a
-           save does — every computation when nothing changed yet.
+           each field's type; the records its keys name now read again (`refresh_references`);
+           `recompute` what `changed` reaches, the records it owns first, as a save does — every
+           computation when nothing changed yet.
         4. Events the domain recorded are dropped: nothing happened.
         Final: the values that differ from what the form sent, compared as values (`0` and
         `0.00` are one amount) — never a field the framework writes —, each field's state, the
-        warnings. A list of records is compared as it is written once the form's values are
-        in, so its lines come back when a computation moved one of them — each with its
-        identity, which the warnings name it by. A new record with nothing changed answers
-        every value.
+        warnings. A list, and a relation, are compared as they are written once the form's values
+        are in, so its lines come back when a computation moved one of them — each with its
+        identity, which the warnings name it by —, and the customer when its key names another. A
+        new record with nothing changed answers every value.
         """
         entity, response = declared_by(type(dto))
         values = self.assignable(entity, dto.id, dto.values)
+        needed = extensions.class_for(entity, set(values))
+        reading = self.form_reading(needed)
+        values = without_unread_lists(needed, values, reading.specification, dto.changed)
+        reading = with_sent_relations(needed, reading, [values])
+        shown = (detail_of(needed) or Criteria()).specification
         with read_only() as warnings:
-            stored = None if dto.id is None else self.previewed(entity, dto.id)
-            record = self.shaped(entity, dto.id, stored, values)
+            if dto.id is None:
+                record = blank(needed)
+            else:
+                stored = self.stored_copies(entity, [dto.id], needed, reading)
+                if not stored:
+                    raise exceptions.AggregateNotFound(
+                        f"{entity.__name__} {dto.id} does not exist"
+                    )
+                record = stored[dto.id]
             sent = held(record)
-            apply_values(record, self.referenced(type(record), values))
-            sent.update({name: getattr(record, name) for name in values})
-            lists = {
-                name: one
-                for name, one in dumped(record).items()
-                if isinstance(sent.get(name), list)
-            }
+            apply_values(record, self.referenced(needed, values))
+            sent.update({name: held_value(record, name) for name in values})
+            written = dumped(record, shown)
+            self.refresh_references([record], reading)
             recompute(record, dto.changed)
             pull = getattr(record, "pull_events", None)
             if callable(pull):
                 pull()
-        system = model_of(entity).framework_fields
-        values = {name: one for name, one in dumped(record).items() if name not in system}
+        model = model_of(needed)
+        values = {
+            name: one
+            for name, one in dumped(record, shown).items()
+            if name not in model.framework_fields
+        }
         if dto.changed or dto.id is not None:
             now = held(record)
             values = {
                 name: one
                 for name, one in values.items()
-                if name not in sent
-                or (
-                    one != lists.get(name)
-                    if isinstance(now.get(name), list)
-                    else sent[name] != now.get(name)
+                if (
+                    one != written.get(name, UNREAD)
+                    if name in model.relations or isinstance(now.get(name), list)
+                    else name not in sent or sent[name] != now.get(name)
                 )
             }
         return response(values=values, states=states_of(record), warnings=list(warnings))
@@ -1131,195 +1315,55 @@ def encoding_of(dto: Any, criteria: Criteria) -> PageFormat:
     return PageFormat.JSON
 
 
-def with_computed_relations(entity: type, criteria: Criteria) -> Criteria:
-    """`criteria`, also bringing every relation the computation of `entity` reads (`owned`) — a
-    total over lines the entity's reading does not name still reads the lines.
-
-        # Sale: DEFAULT_READING names customer_id; subtotal ← lines
-        with_computed_relations(Sale, Criteria(specification={"customer_id": {}}))
-            ->  Criteria(specification={"customer_id": {}, "lines": {}})  # every scalar
-        with_computed_relations(Sale, Criteria(specification={"lines": {"qty": {}}}))
-            ->  the same criteria — `lines` named already, as the caller cut it
-
-    Context: only what is missing is added, sorted by name, after what the caller named; the
-    criteria comes back as it is when nothing is missing.
-    """
-    read = set(model_of(entity).owned)
-    named = criteria.specification.root if criteria.specification is not None else {}
-    missing = read - set(named)
-    if not missing:
-        return criteria
-    nodes = {**named, **{name: Criteria() for name in sorted(missing)}}
-    return criteria.model_copy(update={"specification": Specification(nodes)})
-
-
-def _in_progress(value: Any, seen: dict[int, Any]) -> bool:
-    """Whether `value` is a record whose copy is being built right now — `seen` still holds
-    the original itself, not its copy — so whatever points at it must wait for the copy."""
-    return seen.get(id(value)) is value and dataclasses.is_dataclass(value)
-
-
-def _awaiting(
-    built: Any,
-    name: str,
-    value: Any,
-    seen: dict[int, Any],
-    pending: dict[int, list[Callable[[Any], None]]],
-) -> None:
-    """Notes where `built` still holds an original whose copy is not finished: a back-reference,
-    set to the copy when that copy is built."""
-    if isinstance(value, list):
-        for at, one in enumerate(value):
-            if _in_progress(one, seen):
-                pending.setdefault(id(one), []).append(
-                    lambda copy_, held_=value, at_=at: held_.__setitem__(at_, copy_)
-                )
-    elif _in_progress(value, seen):
-        pending.setdefault(id(value), []).append(
-            lambda copy_, owner=built, field=name: setattr(owner, field, copy_)
-        )
-
-
-def _copied(
-    record: Any, seen: dict[int, Any], pending: dict[int, list[Callable[[Any], None]]]
-) -> Any:
-    """One record copied. While its fields are copied it stands for itself in `seen`; whatever
-    met it then is pointed at its copy once the copy exists (`pending`).
-
-        Invoice(lines=[Line(invoice=<that invoice>)])
-        ->  Invoice'(lines=[Line'(invoice=Invoice')])          the cycle closed on the copies
-
-    1. Not a dataclass: a shallow `copy.copy`.
-    2. Met before: its copy — or, while still in progress, the original, fixed up in step 5.
-    3. Marked in progress, then each init field copied; a relation nobody resolved is left
-       to its default.
-    4. Built through its own constructor, and the copy put in `seen`.
-    5. Every value of the copy still pointing at a record in progress is noted (`_awaiting`).
-    Final: every point that waited for this record is pointed at the copy, which is answered.
-    """
-    entity = type(record)
-    if not dataclasses.is_dataclass(entity):
-        return copy.copy(record)
-    if id(record) in seen:
-        return seen[id(record)]
-    seen[id(record)] = record
-    values: dict[str, Any] = {}
-    for one in dataclasses.fields(entity):
-        if not one.init:
-            continue
-        try:
-            value = getattr(record, one.name)
-        except exceptions.RelationNotResolved:
-            continue
-        values[one.name] = _copied_value(value, seen, pending)
-    built = entity(**values)
-    seen[id(record)] = built
-    for name, value in values.items():
-        _awaiting(built, name, value, seen, pending)
-    for point in pending.pop(id(record), []):
-        point(built)
-    return built
-
-
-def copied(record: Any) -> Any:
-    """A new record holding what `record` holds, built through its own constructor — and so is
-    every record inside it — so nothing done to it reaches what a store holds: a store in
-    memory hands back its own instances.
-
-    in      the stored Invoice(discount=0, lines=[line 1, line 2])
-    out     another Invoice(discount=0, lines=[another line 1, another line 2])
-
-    A relation nobody resolved is left at its default. A record met twice is copied once, and a
-    back-reference (a line pointing at its invoice) points at the copy.
-    """
-    seen: dict[int, Any] = {}
-    pending: dict[int, list[Callable[[Any], None]]] = {}
-    return _copied(record, seen, pending)
-
-
-def _copied_value(
-    value: Any, seen: dict[int, Any], pending: dict[int, list[Callable[[Any], None]]]
-) -> Any:
-    """A field's value for `copied`: a record copied, a list of them copied one by one."""
-    if isinstance(value, (list, EntityCollection)):
-        return [_copied_value(one, seen, pending) for one in value]
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return _copied(value, seen, pending)
-    return value
-
-
 def keyed(record: Any, entity: type, key: str) -> Any:
-    """A new record answering `key`: what a caller named a record it is creating by."""
-    setattr(record, key_of(entity), key)
+    """A new record answering `key`: what a caller named a record it is creating by, read as the
+    field that holds it.
+
+        keyed(Invoice(), Invoice, "0192…")    ->  Invoice(id="0192…")
+        # Page: DEFAULT_GET_ID = "number", an int
+        keyed(Page(), Page, "7")              ->  Page(number=7)
+        keyed(Page(), Page, "seven")          ->  raises InvalidValue, pointing at the id
+    """
+    name = key_of(entity)
+    value: Any = key
+    if name != identity_name(entity):
+        try:
+            value = adapter_of(model_of(entity).annotations[name]).validate_python(key)
+        except ValueError as error:
+            raise exceptions.InvalidValue(
+                f"{entity.__name__}.{name} cannot take {key!r}", field="id"
+            ) from error
+    setattr(record, name, value)
     return record
 
 
-def blank(entity: type) -> Any:
-    """A new record of `entity` built through its own constructor: each default, and `None`
-    for a field the class requires — a form fills it in.
-
-    in      Invoice(partner_id: str, currency_id: str = "BOB")
-    out     Invoice(partner_id=None, currency_id="BOB")
-    """
-    if not dataclasses.is_dataclass(entity):
-        return entity()
-    required = {
-        one.name: None
-        for one in dataclasses.fields(entity)
-        if one.init
-        and one.default is dataclasses.MISSING
-        and one.default_factory is dataclasses.MISSING
-    }
-    return entity(**required)
-
-
-def promoted(record: Any, extension: type) -> Any:
-    """A new record of a class that extends the one of `record`: every field `record` has, and the
-    ones the extension adds at their defaults.
-
-        promoted(Move(id="0192…", number="F-1"), MoveDelivery)
-            ->  MoveDelivery(id="0192…", number="F-1", route=None)
-    """
-    extended = blank(extension)
-    for one in dataclasses.fields(record):
-        setattr(extended, one.name, getattr(record, one.name))
-    return extended
-
-
-def dumped(record: Any) -> dict[str, Any]:
-    """Each field of the record as JSON, read without resolving anything: a relation nobody
-    resolved is left out, and a related record's own relations write their defaults.
-
-        Invoice(number="F-1", lines=<not resolved>)   ->  {"number": "F-1", ...}   no "lines"
-
-    1. Each annotated field the execution in play may read (`FieldAccess`), read; a
-       `RelationNotResolved` skips it.
-    2. A collection written as the list of its records.
-    Final: dumped as JSON through the field's own adapter, inside `writing_out()` so nested
-    records do not try to resolve what nobody loaded.
-    """
-    annotations = model_of(type(record)).annotations
-    unreadable = FieldAccess.current().unreadable(type(record))
-    written: dict[str, Any] = {}
-    for name, annotation in annotations.items():
-        if name in unreadable:
-            continue
-        try:
-            value = getattr(record, name)
-        except exceptions.RelationNotResolved:
-            continue
-        if isinstance(value, EntityCollection):
-            value = list(value)
-        with writing_out():
-            written[name] = adapter_of(annotation).dump_python(
-                value, mode="json", warnings=False
-            )
-    return written
-
-
 def _holds(record: Any, condition: Any) -> bool:
-    """Whether a hint's condition holds over the record; no condition never holds."""
-    return condition is not None and Evaluation.matches(record, condition)
+    """Whether a hint's condition holds over the record; no condition never holds, nor one over a
+    relation nobody read."""
+    if condition is None:
+        return False
+    try:
+        return Evaluation.matches(record, condition)
+    except exceptions.RelationNotResolved:
+        return False
+
+
+def _states_inside(record: Any, name: str) -> dict[str, dict[str, FieldState]]:
+    """The states of each record the list `name` holds, already read — the lines —, by the
+    line's own class, under the line's identity: its position when it has none. A relation nobody
+    read has none, and neither do the records that are another aggregate's: the ones a
+    many-to-many references, the orders of a customer (`holds_parts`)."""
+    value = held_value(record, name)
+    if not isinstance(value, (list, EntityCollection)) or not holds_parts(type(record), name):
+        return {}
+    states: dict[str, dict[str, FieldState]] = {}
+    for position, one in enumerate(value):
+        if not dataclasses.is_dataclass(one):
+            continue
+        identity = identity_name(type(one))
+        identified = identity in model_of(type(one)).framework_fields
+        states[str(getattr(one, identity)) if identified else str(position)] = states_of(one)
+    return states
 
 
 def states_of(record: Any) -> dict[str, FieldState]:
@@ -1332,41 +1376,20 @@ def states_of(record: Any) -> dict[str, FieldState]:
 
     1. Each field read-only, required and visible as its class declared, the conditions
        evaluated over this record.
-    2. A list of records it holds, already read — the lines —, each one's own states, by
-       the line's class, under the line's identity — its position when it has none; a relation
-       nobody read is skipped, as `dumped` does, and so are the records a many-to-many
-       references (`named_by_id`): another aggregate's, not parts.
+    2. A list of the records it owns, each one's own states (`_states_inside`).
     Final: the states by field name.
     """
-    presented = model_of(type(record)).presented
-    states: dict[str, FieldState] = {}
-    for name in model_of(type(record)).annotations:
-        try:
-            value = getattr(record, name)
-        except exceptions.RelationNotResolved:
-            value = None
-        attribute = relation_attribute(type(record), name)
-        referenced = attribute is not None and attribute.named_by_id()
-        held = (
-            list(value)
-            if isinstance(value, (list, EntityCollection)) and not referenced
-            else []
-        )
-        states[name] = FieldState(
+    model = model_of(type(record))
+    presented = model.presented
+    return {
+        name: FieldState(
             readonly=name in presented.readonly
             or _holds(record, presented.readonly_when.get(name)),
             required=name in presented.required
             or _holds(record, presented.required_when.get(name)),
             visible=name not in presented.visible_when
             or _holds(record, presented.visible_when[name]),
-            items={
-                (
-                    str(getattr(one, identity_name(type(one))))
-                    if identity_name(type(one)) in model_of(type(one)).framework_fields
-                    else str(position)
-                ): states_of(one)
-                for position, one in enumerate(held)
-                if dataclasses.is_dataclass(one)
-            },
+            items=_states_inside(record, name),
         )
-    return states
+        for name in model.annotations
+    }

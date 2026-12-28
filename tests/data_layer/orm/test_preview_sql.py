@@ -438,8 +438,10 @@ def test_a_drafted_sale_goes_out_with_its_lines_as_the_stored_one_does(database)
     )
 
     assert sorted(drafted_written["sale"]) == sorted(written["sale"])
-    assert [sorted(line) for line in drafted_written["sale"]["lines"]] == [
-        sorted(line) for line in written["sale"]["lines"]
+    assert drafted_written["sale"]["lines"] == written["sale"]["lines"]
+    assert sorted(line["product"] for line in written["sale"]["lines"]["items"]) == [
+        "cuaderno",
+        "lapiz",
     ]
     assert drafted_written["model_version"] == written["model_version"] != ""
     assert (written["sale"]["customer_id"], drafted_written["sale"]["customer_id"]) == (

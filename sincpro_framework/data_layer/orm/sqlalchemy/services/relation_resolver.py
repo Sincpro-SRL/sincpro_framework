@@ -580,7 +580,7 @@ class RelationResolver:
             node = node.model_copy(update={"count": CountMode.NONE})
         limit = limit_of(node, whole)
         if declared.kind is RelationKind.RESOLVER:
-            return resolve_elsewhere(meta, parents, declared, node, many, limit)
+            return resolve_elsewhere(meta.identity, parents, declared, node, many, limit)
         relation = cast(TableRelation, declared)
         match relation.kind:
             case RelationKind.FOREIGN_KEY if many:
@@ -642,7 +642,8 @@ class RelationResolver:
                 ->  meta unchanged; dropped == [Dropped(field="name", reason="not_expandable")]
 
         Per named relation: one resolution for all the records, grouped by parent, assigned; then
-        the node's own specification, recursively, over all the related records at once.
+        the node's own specification, recursively, over all the related records at once. A node
+        that asks for every record (`EVERY_RELATED`) is read as `whole` reads them all.
         Final: the same definition whether the page holds records or none — a relation with no
         parent to match is described without a query, so an empty answer says what a full one says.
         """
@@ -657,8 +658,9 @@ class RelationResolver:
             if declared is None:
                 continue
             many = field.many
-            groups, definition = self._read(meta, records, declared, node, many, whole)
-            if whole and many:
+            every = whole or limit_of(node, whole) is None
+            groups, definition = self._read(meta, records, declared, node, many, every)
+            if every and many:
                 groups = _held_whole(model, name, declared, groups)
             declared_as = collection_fields(model).get(name) if many else None
             for record in records:

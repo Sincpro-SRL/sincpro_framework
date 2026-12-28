@@ -75,7 +75,10 @@ class Sale(Entity):
 | `PreviewEntity`, `Edit` SAVE_DRAFT (`recompute` in `read_only()`) | what `changed` reaches | when `changed` reaches its depends | those `changed` reaches → `FormWarning` |
 | nothing changed yet (form opened) | all but editable | no | none |
 | `recompute` outside `read_only()` | as above | as above | none (the save checks) |
-| `upsert` / `update_all` / `remove_all` / reads | none | none | none |
+| an import | all, the lines first, over the records the row's keys name | never | all → one `FieldError` per cell |
+| `upsert` | what its row alone decides | never | what its row alone decides; a rule it cannot judge refuses the write |
+| `update_all` / `remove_all` | none | none | none: a field a rule reads, or rows a rule counts, refuse the write |
+| a read | none | none | none |
 
 `changed` names a line's cell by the line's identity — `"lines.0192….qty"`; by its position,
 `"lines.1.qty"`, for a line with none —; `"lines.0192…"` = every check of that line; `"lines"` =

@@ -75,8 +75,8 @@ class HeldRelations:
         relations.held("lines")         ->  Held.WHOLE
         relations.read_before("lines")  ->  frozenset({1, 2})
 
-    Context: `sincpro_framework.ddd.query` reads the values under the same `RESOLVED` key; it
-    cannot import this adapter, so the key is the contract between them.
+    Context: outside this adapter nobody reads these keys: the domain asks the attribute of the
+    relation (`RelationAttribute.value_held`).
     """
 
     RESOLVED = "_sincpro_resolved"
@@ -161,6 +161,15 @@ class HeldRelations:
                 self._state.pop(key, None)
             else:
                 self._state.get(key, {}).pop(name, None)
+
+    def hold_as(self, name: str, other: "HeldRelations", value: Any) -> None:
+        """Holds a relation the way another object holds it, with `value` in it — read whole, a
+        page of it, assigned —; not at all when the other one holds none, whatever this one was
+        built with."""
+        self.forget(name)
+        how = other.held(name)
+        if how is not None and other.holds(name):
+            self.hold(name, value, how, other._state.get(self.READ, {}).get(name))
 
 
 class TableRelation(relations.Relation):
