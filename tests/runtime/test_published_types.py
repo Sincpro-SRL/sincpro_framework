@@ -7,8 +7,10 @@ every signature that names its class.
 """
 
 import json
+import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -18,12 +20,16 @@ pytest.importorskip("pyright")
 def test_every_published_name_says_its_type() -> None:
     """The names `pyright --verifytypes` finds with a type it does not know, or has to infer, whole
     or in part — but the error an `except` names, which is gone when its block ends."""
+    # pyright asks the first `python` on the PATH where packages live: this one, not another whose
+    # packages hold some other version of the framework.
+    folders = (str(Path(sys.executable).parent), os.environ["PATH"])
     written = subprocess.run(
         [
             sys.executable,
             *("-m", "pyright", "--verifytypes", "sincpro_framework"),
             *("--ignoreexternal", "--outputjson"),
         ],
+        env=os.environ | {"PATH": os.pathsep.join(folders)},
         capture_output=True,
         text=True,
     ).stdout
