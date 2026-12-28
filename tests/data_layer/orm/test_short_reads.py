@@ -6,6 +6,8 @@ every one of them is where a page slips in by accident — which is why the ones
 the whole result set say so.
 """
 
+import math
+
 import pytest
 
 from sincpro_framework import exceptions
@@ -14,6 +16,7 @@ from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import (
     Condition,
     Criteria,
+    Offset,
     Operator,
     Pagination,
     Sort,
@@ -129,6 +132,29 @@ def test_export_walks_every_page_as_dictionaries(store: Repository, things):
     assert len(rows) == ROW_COUNT
     assert all(set(row) == {"thing_id", "name"} for row in rows)
     assert {row["thing_id"] for row in rows} == {one.thing_id for one in things}
+
+
+def test_reading_everything_asks_once_and_counts_nothing(store: Repository, queries_run):
+    """What came back is the count: a page of fifty and its count, over and over, are not."""
+    with queries_run() as statements:
+        everything = store.fetch_all(Things, Criteria(pagination=Pagination(limit=2)))
+        written = list(store.export(Things))
+
+    assert len(everything) == len(written) == ROW_COUNT
+    assert len(statements) == 2
+    assert not any("count(" in one.lower() for one in statements)
+
+
+def test_an_export_holds_as_many_records_as_its_limit(store: Repository, queries_run):
+    asked = Criteria(pagination=Pagination(limit=4, strategy=Offset(rows=6)))
+
+    with queries_run() as statements:
+        first = next(rows := store.export(Things, asked))
+        assert len(statements) == 1
+        rest = list(rows)
+
+    assert len([first, *rest]) == ROW_COUNT
+    assert len(statements) == math.ceil(ROW_COUNT / 4)
 
 
 def test_export_without_a_mask_writes_every_field(store: Repository):

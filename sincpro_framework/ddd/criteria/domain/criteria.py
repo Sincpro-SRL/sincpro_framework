@@ -376,4 +376,18 @@ class Criteria(Strict):
         return Criteria.model_construct(self.model_fields_set | asked, **values)
 
 
+def every_match(criteria: Criteria, pagination: Pagination) -> Criteria:
+    """The reading of every record `criteria` matches, one page of `pagination` after another.
+
+        in      Criteria(selection=…, order=…, grouping=<by state>, limit=20), Pagination(limit=1000)
+        out     Criteria(selection=…, order=…, limit=1000)
+
+    The groups a screen asks for are left out: with them a page holds the first rows of each
+    one, and no page the rest. So is the count, a query per page that nobody reads.
+    """
+    return criteria.model_copy(
+        update={"pagination": pagination, "grouping": Grouping(), "count": CountMode.NONE}
+    )
+
+
 Specification.model_rebuild()

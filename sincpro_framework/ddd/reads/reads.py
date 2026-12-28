@@ -168,7 +168,8 @@ class Export[T, R: Streamed](Query):
 
     What a data-science notebook or a nightly dump needs, and a page of 40 over HTTP is not:
     `sincpro_framework.data_layer.data_analysis.export`. The criteria filters and orders; its
-    specification, when it names fields, picks the columns.
+    specification, when it names fields, picks the columns. The groups a screen asks for are not
+    the file's: every record of each one is written.
     """
 
     format: ExportFormat = ExportFormat.PARQUET

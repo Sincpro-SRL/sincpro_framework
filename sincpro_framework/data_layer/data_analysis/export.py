@@ -57,6 +57,7 @@ from pydantic import TypeAdapter
 from pydantic_core import to_jsonable_python
 
 from sincpro_framework.ddd.criteria import CountMode, Criteria, Offset
+from sincpro_framework.ddd.criteria.domain.criteria import every_match
 from sincpro_framework.ddd.entity.entity_collection import Count, EntityCollection
 from sincpro_framework.ddd.entity.entity_meta import FieldMeta, FieldType, Meta
 from sincpro_framework.ddd.field_access import FieldAccess
@@ -256,15 +257,12 @@ def _following(asked: Criteria, page: EntityCollection[Any]) -> Criteria | None:
 def pages(
     repository: Any, target: type, criteria: Criteria | None = None, batch: int = EXPORT_BATCH
 ) -> Iterator[EntityCollection[Any]]:
-    """Every page of what `criteria` matches, `batch` records each, uncounted — a count per
-    page is a query nobody reads here —, from where the criteria stands (its cursor, its offset),
-    following the cursor or moving the offset."""
-    asked: Criteria | None = criteria or Criteria()
-    asked = asked.model_copy(
-        update={
-            "pagination": asked.pagination.model_copy(update={"limit": batch}),
-            "count": CountMode.NONE,
-        }
+    """Every page of what `criteria` matches, `batch` records each (`every_match`), from where
+    the criteria stands (its cursor, its offset), following the cursor or moving the offset.
+    """
+    criteria = criteria or Criteria()
+    asked: Criteria | None = every_match(
+        criteria, criteria.pagination.model_copy(update={"limit": batch})
     )
     while asked is not None:
         page = repository.search(target, asked)

@@ -31,7 +31,15 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
 from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import (
     ModelIntrospection,
 )
-from sincpro_framework.ddd.criteria import Condition, Criteria, Operator, Specification
+from sincpro_framework.ddd.criteria import (
+    Condition,
+    Criteria,
+    Grouping,
+    GroupingLevel,
+    Operator,
+    Sort,
+    Specification,
+)
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.query import MEDIA_TYPES, ExportFormat
 from sincpro_framework.exceptions import ProgrammingError
@@ -219,6 +227,19 @@ def test_an_export_under_an_offset_reads_every_page_after_it(ledger):
     lines = b"".join(exported(ledger, Posting, asked, "jsonl", batch=3)).decode().splitlines()
 
     assert len(lines) == 10
+
+
+def test_an_export_of_a_grouped_screen_writes_the_whole_of_each_group(ledger):
+    """Six postings of each account, read four at a time: a page of a grouped criteria is the
+    first of every group, and the others would be nowhere in the file."""
+    by_account = Criteria(
+        order=Sort.parse("number"),
+        grouping=Grouping(group_by=(GroupingLevel(field="account"),)),
+    )
+
+    lines = b"".join(exported(ledger, Posting, by_account, "jsonl", batch=4)).splitlines()
+
+    assert [json.loads(line)["number"] for line in lines] == list(range(1, 13))
 
 
 def test_an_export_inside_another_unit_of_work_joins_it(ledger):

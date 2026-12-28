@@ -63,6 +63,8 @@ from sincpro_framework.ddd.criteria import (
     Sort,
     Specification,
 )
+from sincpro_framework.ddd.criteria.domain.criteria import every_match
+from sincpro_framework.ddd.criteria.domain.pagination import WHOLE_READ_LIMIT
 from sincpro_framework.ddd.entity import EventSourcedMixin
 from sincpro_framework.ddd.entity.entity_collection import (
     Count,
@@ -724,15 +726,18 @@ class Reading(RepositoryState):
     def fetch_all(self, target: type, criteria: Criteria | None = None) -> Any:
         """Every record the criteria matches, as one complete collection.
 
-            in      Dataset, Criteria(selection=…, pagination=Pagination(limit=500))
-            walk    page after page, following the cursors
+            in      Dataset, Criteria(selection=…)
+            walk    1 000 records at a time, more when its `limit` is larger, none counted
             out     EntityCollection(1 240 records of 1 240)    exact count, no cursor
 
-        The way to hand a bounded set to the in-memory algebra: what comes back is not a
-        page, so `sum_by`, `grouped` and the set operations answer about everything. For a
-        set that does not fit in memory, `stream` is the door — one page at a time.
+        Ordered as `search` orders them; no page and no cursor, whatever the criteria asks. The
+        way to hand a bounded set to the in-memory algebra: `sum_by`, `grouped` and the set
+        operations answer about everything. For a set that does not fit in memory, `stream` is
+        the door — one page at a time.
         """
-        pages = list(self.stream(target, criteria))
+        criteria = criteria or Criteria()
+        page = Pagination(limit=max(criteria.limit, WHOLE_READ_LIMIT))
+        pages = list(self.stream(target, every_match(criteria, page)))
         _, holder = model_and_collection(target)
         items = tuple(record for page in pages for record in page.items)
         return holder(
@@ -1148,11 +1153,14 @@ class Reading(RepositoryState):
                 writer.writerow(row)
 
         A walk and not a list: a report over a year of lines must not be held in memory to be
-        written. Python values, not JSON — see `EntityCollection.to_records`.
+        written. A `limit` asked is how many are held at once, 1 000 otherwise; every match is
+        written all the same. Python values, not JSON — see `EntityCollection.to_records`.
         """
         criteria = criteria or Criteria()
         mask = specification if specification is not None else criteria.specification
-        for page in self.stream(target, criteria):
+        asked = criteria.limit if criteria.pagination.asked else 0
+        whole = every_match(criteria, Pagination(limit=asked or WHOLE_READ_LIMIT))
+        for page in self.stream(target, whole):
             yield from page.to_records(mask)
 
     # ------------------------------------------------------------------ the whole picture

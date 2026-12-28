@@ -34,6 +34,11 @@ if TYPE_CHECKING:
 from sincpro_framework.ddd import exceptions
 
 DEFAULT_LIMIT = 50
+"""How many records a page nobody sized holds."""
+
+WHOLE_READ_LIMIT = 1_000
+"""How many records a read of every match brings at a time: pages nobody asked for, so none of
+them is counted."""
 
 
 _DATETIME_TAG = "__dt__"

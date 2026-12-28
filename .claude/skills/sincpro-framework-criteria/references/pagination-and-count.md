@@ -60,9 +60,11 @@ for page in repository.stream(Invoices, big_ones):
         ...                                # each record exactly once, even with inserts mid-walk
 ```
 
-`repository.fetch_all(Invoices, criteria)` is every page as one complete collection (exact count,
-no cursor) — for a set somebody already knows is small. `repository.export(...)` walks the pages as
-dicts, one record at a time. Inside a unit of work, `unit.commit()` after each streamed batch stops
+`repository.fetch_all(Invoices, criteria)` is every match as one complete collection (exact count,
+no cursor) — for a set somebody already knows is small. The criteria filters and orders; the page
+and the groups a screen asked for with it are not part of a whole read. `repository.export(...)`
+walks every match as dicts, one record at a time, holding as many as its `limit` (1 000 unless
+asked). Inside a unit of work, `unit.commit()` after each streamed batch stops
 a long job from holding one transaction for the whole run.
 
 ## Count: capped by default

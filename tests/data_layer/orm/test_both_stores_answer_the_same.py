@@ -58,6 +58,7 @@ from sincpro_framework.ddd.criteria import (
     Part,
     Sort,
 )
+from sincpro_framework.ddd.entity.entity_collection import Count
 from sincpro_framework.ddd.metamodel import description_of
 
 from .engines import ENGINES, fresh
@@ -164,6 +165,53 @@ def test_a_page_ordered_by_a_boolean_goes_on_to_the_next(store):
     ]
 
     assert walked == ["t2", "t5", "t8", "t1", "t4", "t7", "t0", "t3", "t6"]
+
+
+BY_PRIORITY = Grouping(group_by=(GroupingLevel(field="priority"),))
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        pytest.param({}, id="no page"),
+        pytest.param({"pagination": Pagination(limit=2)}, id="a page of two"),
+        pytest.param({"pagination": Pagination(limit=0)}, id="a page of none"),
+        pytest.param(
+            {"pagination": Pagination(limit=2, strategy=Offset(rows=4))}, id="past an offset"
+        ),
+        pytest.param({"grouping": BY_PRIORITY}, id="its groups"),
+        pytest.param(
+            {"grouping": BY_PRIORITY, "pagination": Pagination(limit=1)},
+            id="the first of each group",
+        ),
+    ],
+)
+def test_a_whole_read_is_whole_whatever_page_its_criteria_asks_for(store, asked):
+    """`fetch_all` of the criteria a screen sent: a total over it is of every match."""
+    holding(
+        store,
+        [
+            {"id": f"t{at}", "visits": at, "priority": list(Priority)[at % 3]}
+            for at in range(9)
+        ],
+    )
+    some = Criteria(
+        selection=Condition(field="visits", operator=Operator.LT, value=8),
+        order=Sort.parse("-visits"),
+        **asked,
+    )
+
+    whole = store.fetch_all(Ticket, some)
+
+    assert [one.visits for one in whole] == [7, 6, 5, 4, 3, 2, 1, 0]
+    assert whole.count == Count(value=8, exact=True) and whole.cursor is None
+
+
+def test_a_whole_read_does_not_start_where_a_page_ended(store):
+    holding(store, [{"id": f"t{at}"} for at in range(5)])
+    page = store.search(Ticket, Criteria(pagination=Pagination(limit=2)))
+
+    assert len(store.fetch_all(Ticket, Criteria().resuming_from(page.cursor))) == 5
 
 
 @pytest.mark.parametrize("list_field", ["labels", "channels"])
