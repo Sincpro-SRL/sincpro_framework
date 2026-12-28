@@ -432,6 +432,44 @@ def test_a_company_selected_brings_its_branches_and_writes_stay_in_it():
         assert store.count(Sale, Criteria()).value == 1
 
 
+class AskedCatalog(InMemoryTenantCatalog):
+    """A catalog that counts what it is asked: each one is a statement on a database."""
+
+    asked = 0
+
+    def get(self, tenant_id: str) -> Tenant | None:
+        self.asked += 1
+        return super().get(tenant_id)
+
+    def descendants(self, tenant_id: str) -> list[Tenant]:
+        self.asked += 1
+        return super().descendants(tenant_id)
+
+
+@pytest.mark.parametrize("named", ["acme", "acme-0"])
+def test_a_company_of_many_branches_asks_the_catalog_as_often_as_one_of_two(named):
+    asked: list[int] = []
+    for branches in (2, 200):
+        catalog = AskedCatalog(
+            Tenant("acme"),
+            *(Tenant(f"acme-{one}", parent="acme") for one in range(branches)),
+            *(Tenant(f"acme-0-{one}", parent="acme-0") for one in range(branches)),
+        )
+        bus = _where_bus(
+            Tenancy(
+                memberships=InMemoryMemberships({"ana": ["acme"]}),
+                catalog=catalog,
+                hierarchy=True,
+            )
+        )
+        with bus.context({"user_id": "ana", "tenant_id": named}, kind=EntrypointKind.REST):
+            selected = bus(CommandWhere(), ResponseWhere).selected
+        assert len(selected) == 1 + branches * (2 if named == "acme" else 1)
+        asked.append(catalog.asked)
+
+    assert asked[0] == asked[1]
+
+
 def test_a_suspended_branch_never_blocks_its_company_and_takes_its_own_branches_out():
     catalog = InMemoryTenantCatalog(
         Tenant("acme"),

@@ -152,40 +152,42 @@ class Resolution:
         self._warned_unvalidated = False
         """Whether a caller's tenant taken with nothing to validate it was logged already."""
 
-    def _active_under(self, root: str) -> list[Tenant]:
-        """The active tenants under `root`, reached through active ones only — `root` too: a
-        suspended company, or branch, takes what hangs from it out with it."""
-        if self.catalog is None:
-            return []
-        top = self.catalog.get(root)
-        if top is None or not top.is_active:
-            return []
+    def _active_under(self, root: str) -> dict[str, Tenant]:
+        """The record of `root` and of the active tenants under it, reached through active ones
+        only — none when `root` is not active: a suspended company, or branch, takes what hangs
+        from it out with it."""
+        top = None if self.catalog is None else self.catalog.get(root)
+        if self.catalog is None or top is None or not top.is_active:
+            return {}
         under = self.catalog.descendants(root)
+        branches: dict[str | None, list[str]] = {}
+        for one in under:
+            if one.is_active:
+                branches.setdefault(one.parent, []).append(one.id)
         reached = {root}
-        found: list[Tenant] = []
-        grew = True
-        while grew:
-            grew = False
-            for one in under:
-                if one.id not in reached and one.is_active and one.parent in reached:
-                    reached.add(one.id)
-                    found.append(one)
-                    grew = True
+        pending = [root]
+        while pending:
+            found = [one for one in branches.get(pending.pop(), ()) if one not in reached]
+            reached.update(found)
+            pending.extend(found)
+        return {root: top, **{one.id: one for one in under if one.id in reached}}
+
+    def _widened(self, tenants: Iterable[str]) -> dict[str, Tenant | None]:
+        """`tenants` and every active branch under them, each with the record this read of it —
+        `None` for one of `tenants` that is not active, or not in the catalog."""
+        if self.catalog is None:
+            raise exceptions.ProgrammingError(
+                "branches are read from the catalog — Tenancy(catalog=...)"
+            )
+        found: dict[str, Tenant | None] = dict.fromkeys(tenants)
+        for root in list(found):
+            found.update(self._active_under(root))
         return found
 
     def branches_of(self, tenants: Iterable[str]) -> tuple[str, ...]:
         """`tenants` and every active branch under them, asked of the catalog — what the code
         asks for by name (`with_tenant(t, branches=True)`), hierarchy on or not."""
-        if self.catalog is None:
-            raise exceptions.ProgrammingError(
-                "branches are read from the catalog — Tenancy(catalog=...)"
-            )
-        found = list(dict.fromkeys(tenants))
-        for root in list(found):
-            for one in self._active_under(root):
-                if one.id not in found:
-                    found.append(one.id)
-        return tuple(found)
+        return tuple(self._widened(tenants))
 
     def with_branches(self, tenants: Iterable[str]) -> tuple[str, ...]:
         """`tenants` widened to their active branches when the tenancy is a hierarchy — as given
@@ -510,10 +512,13 @@ class Resolution:
             supported = self._refuse_outside(context, tenants, member_of)
         if member_of is not None and tenants.is_empty and len(member_of) == 1:
             tenants, by_caller = TenantContext(next(iter(member_of)), tuple(member_of)), True
+        known = dict(named.records)
         if by_caller and self.hierarchy:
-            tenants = TenantContext(tenants.active, self.with_branches(tenants.selected))
+            widened = self._widened(tenants.selected)
+            known.update((one, record) for one, record in widened.items() if record)
+            tenants = TenantContext(tenants.active, tuple(widened))
         accepted = TenantStatus.ACTIVE if by_caller else status
-        records = self._served(tenants, named.records, accepted)
+        records = self._served(tenants, known, accepted)
         if by_caller:
             self._warn_unvalidated(tenants.active)
         across = named.judged and member_of is None and self.memberships is not None
