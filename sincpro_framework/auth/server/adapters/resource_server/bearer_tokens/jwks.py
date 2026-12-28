@@ -68,9 +68,9 @@ class Jwks(KeySource):
         """`url` is the JWKS's — or a function answering it, asked on the first token
         (discovery); nothing is fetched here."""
         self._url = url
-        self.algorithms = asymmetric_algorithms(algorithms)
+        self.algorithms: frozenset[str] = asymmetric_algorithms(algorithms)
         self.http: HttpClient = http or UrllibHttp()
-        self.cache = cache or Cache(namespace="auth-jwks")
+        self.cache: Cache = cache or Cache(namespace="auth-jwks")
         self.unknown_kid_cooldown = unknown_kid_cooldown
         self.clock = clock
         self._policy: CachePolicy[dict[str, Any]] = CachePolicy(

@@ -58,7 +58,9 @@ class MetadataDocumentClients(KeyValueStoreMixin, ClientRegistry):
         """`http` fetches the documents — `UrllibHttp` capped at `MAX_DOCUMENT_BYTES` by
         default; `cache_for` how long a document is trusted before it is fetched again."""
         self._init_key_value_store(store, prefix)
-        self.http = http if http is not None else UrllibHttp(max_bytes=MAX_DOCUMENT_BYTES)
+        self.http: HttpClient = (
+            http if http is not None else UrllibHttp(max_bytes=MAX_DOCUMENT_BYTES)
+        )
         self.cache_for = cache_for
         self.timeout = timeout
 
@@ -163,7 +165,7 @@ class ClientRegistries(ClientRegistry):
         if not registries:
             raise exceptions.ProgrammingError("ClientRegistries needs at least one registry")
         self.registries = registries
-        self.supports_metadata_documents = any(
+        self.supports_metadata_documents: bool = any(
             one.supports_metadata_documents for one in registries
         )
 

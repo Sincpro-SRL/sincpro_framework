@@ -49,7 +49,7 @@ class HexDigest(SignatureScheme):
     """`<prefix><hex>` of the body alone — GitHub's `X-Hub-Signature-256: sha256=…`."""
 
     def __init__(self, header: str = "x-hub-signature-256", prefix: str = "sha256=") -> None:
-        self.header = header.lower()
+        self.header: str = header.lower()
         self.prefix = prefix
 
     def sign_header(self, secret: bytes, body: bytes, timestamp: int) -> str:
@@ -74,7 +74,7 @@ class TimestampedSignature(SignatureScheme):
     """`t=<unix>,v1=<hex>` of `"<t>." + body` — Stripe's shape: the moment is signed too."""
 
     def __init__(self, header: str = "x-signature") -> None:
-        self.header = header.lower()
+        self.header: str = header.lower()
 
     def signed_payload(self, body: bytes, timestamp: int | None) -> bytes:
         """`<timestamp>.` and the body — the moment is signed with it."""

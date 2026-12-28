@@ -79,7 +79,7 @@ class PublishOnCommit:
             PublishOnCommit(rabbit, when=lambda event: event.entity_id != "")
         """
         self.publisher = publisher
-        self.entities = tuple(entities)
+        self.entities: tuple[type, ...] = tuple(entities)
         self.when = when
 
     def publishes(self, event: DomainEvent) -> bool:

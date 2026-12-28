@@ -44,9 +44,9 @@ class DpopProofs:
         replay: KeyValueStore | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self.public_base_url = public_base_url.rstrip("/")
+        self.public_base_url: str = public_base_url.rstrip("/")
         self.required = required
-        self.algorithms = frozenset(algorithms)
+        self.algorithms: frozenset[str] = frozenset(algorithms)
         self.max_age = max_age
         self.replay = replay
         self.clock = clock

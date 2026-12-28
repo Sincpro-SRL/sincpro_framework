@@ -83,7 +83,7 @@ class S3CompatibleObjectStore(ObjectStore):
         self.bucket = bucket
         self.client = client
         self.prefix = prefix
-        self.put_options = dict(put_options or {})
+        self.put_options: dict[str, Any] = dict(put_options or {})
         self.transfer_config = transfer_config
 
     def _failed(

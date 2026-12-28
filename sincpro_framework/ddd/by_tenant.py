@@ -21,7 +21,7 @@ asks for by serializing with `STORED` in the context.
 
 from collections.abc import Mapping
 from types import UnionType
-from typing import Any, Union, cast, get_args, get_origin
+from typing import Any, ClassVar, Union, cast, get_args, get_origin
 
 from pydantic import (
     GetCoreSchemaHandler,
@@ -46,7 +46,7 @@ key no tenant id takes, and plain on every engine's JSON path (DuckDB reads `*` 
 class ByTenant[T]:
     """Every tenant's value of one field, and the default a tenant with none of its own reads."""
 
-    __hash__ = None  # type: ignore[assignment] — it changes in place
+    __hash__: ClassVar[None] = None  # type: ignore[assignment] — it changes in place
 
     def __init__(
         self, values: Mapping[str, T] | None = None, default: T | None = None

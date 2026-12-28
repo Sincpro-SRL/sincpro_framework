@@ -222,4 +222,4 @@ class Metrics:
         active_recorder.emit(instrument, value, labels)
 
 
-metrics = Metrics()
+metrics: Metrics = Metrics()

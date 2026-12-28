@@ -137,7 +137,7 @@ class ApiKeyProvider(AuthProvider):
         `now` is the clock a key's `expires_at` is judged by.
         """
         self.store = store
-        self.header = header.lower()
+        self.header: str = header.lower()
         self.query = query
         self.name = name
         self.now = now

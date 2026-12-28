@@ -38,7 +38,7 @@ class ByHost(TenantIdentifier):
     ignores_unknown = True
 
     def __init__(self, pattern: str) -> None:
-        self.pattern = re.compile(pattern, re.IGNORECASE)
+        self.pattern: re.Pattern[str] = re.compile(pattern, re.IGNORECASE)
         if "tenant" not in self.pattern.groupindex:
             raise exceptions.ProgrammingError(
                 "ByHost needs a group named tenant in its pattern, as "

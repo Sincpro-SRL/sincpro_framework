@@ -64,5 +64,5 @@ class ContextPropagation:
         return extract(headers)
 
 
-context_propagation = ContextPropagation()
+context_propagation: ContextPropagation = ContextPropagation()
 """The one `ContextPropagation` of the process — what every wire and every broker uses."""

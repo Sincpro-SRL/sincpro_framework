@@ -20,6 +20,7 @@ from typing import Any
 from sqlalchemy import Column, String, Table, case, exists, literal, select
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.types import TypeEngine
 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import ENGINES
 from sincpro_framework.ddd.entity import extensions
@@ -80,8 +81,8 @@ Entities = type
 class ExtensionType(ColumnElement[Any]):
     """The identity of the most derived class a row of `root` has."""
 
-    type = String()
-    inherit_cache = True
+    type: TypeEngine[Any] = String()
+    inherit_cache: bool | None = True
     _traverse_internals: list[Any] = []
 
     def __init__(self, root: Entities, within: Entities | None = None) -> None:
@@ -89,7 +90,7 @@ class ExtensionType(ColumnElement[Any]):
         not given) — only it and what extends it are candidates."""
         super().__init__()
         self.root = root
-        self.within = within or root
+        self.within: Entities = within or root
 
     def _gen_cache_key(self, anon_map: Any, bindparams: Any) -> tuple[Any, ...]:
         """The statement-cache key: the classes, the root's mode (strict, stored) and the

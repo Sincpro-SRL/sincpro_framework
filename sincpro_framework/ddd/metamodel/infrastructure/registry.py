@@ -96,5 +96,5 @@ class Models:
         return self._facts.get(declared)
 
 
-models = Models()
+models: Models = Models()
 """The models of this process."""

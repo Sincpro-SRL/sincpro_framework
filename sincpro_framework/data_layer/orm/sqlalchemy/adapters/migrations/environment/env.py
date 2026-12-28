@@ -6,8 +6,9 @@ type is written in a step body.
 """
 
 from alembic import context
+from alembic.config import Config
 
-config = context.config
+config: Config = context.config
 connection = config.attributes["connection"]
 
 context.configure(

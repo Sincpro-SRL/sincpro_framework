@@ -27,7 +27,7 @@ class Authoring:
     def __init__(self, system: MigrationSystem) -> None:
         """The system whose manifests it writes, and a fresh id generator."""
         self.system = system
-        self.step_ids = StepIds()
+        self.step_ids: StepIds = StepIds()
 
     def revision(
         self,

@@ -242,11 +242,11 @@ class TestEnvironment:
         call on. Refused where `SINCPRO_TEST_TARGET` does not say the configuration's target.
         """
         self.configuration = configuration
-        self.operations = EnvironmentOperations(configuration)
+        self.operations: EnvironmentOperations = EnvironmentOperations(configuration)
         self._current = CurrentRun()
-        self.data = TestDataManager(self.operations, self._current)
-        self.clock = TestClock(self.operations, self._current)
-        self.proxy = TestProxy(
+        self.data: TestDataManager = TestDataManager(self.operations, self._current)
+        self.clock: TestClock = TestClock(self.operations, self._current)
+        self.proxy: TestProxy[Dependencies, ApplicationExecutions] = TestProxy(
             self.operations,
             self._current,
             Dependencies(self.operations.introspection),

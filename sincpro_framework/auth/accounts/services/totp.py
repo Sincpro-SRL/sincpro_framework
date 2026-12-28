@@ -75,7 +75,7 @@ class Totp(KeyValueStoreMixin):
         self.issuer = issuer
         self.digits = digits
         self.period = period
-        self.algorithm = TotpAlgorithm(algorithm)
+        self.algorithm: TotpAlgorithm = TotpAlgorithm(algorithm)
         self.valid_window = valid_window
         self.single_use = single_use
         self.clock = clock

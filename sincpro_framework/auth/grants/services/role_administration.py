@@ -106,16 +106,16 @@ class RoleAdministration:
         `max_implies` bound what one scope may define, so composing stays cheap; `rules` — the
         project's own, checked against every change."""
         self.catalog = catalog
-        self.builder = CatalogBuilder(catalog.code)
+        self.builder: CatalogBuilder = CatalogBuilder(catalog.code)
         self.store = store
         self.revocations = revocations
         self.publisher = publisher
-        self.policy = policy or DelegatedAdministration()
-        self.authority = AssignmentAuthority(self.policy)
-        self.locks = locks or AdministrationLocks()
+        self.policy: AdministrationPolicy = policy or DelegatedAdministration()
+        self.authority: AssignmentAuthority = AssignmentAuthority(self.policy)
+        self.locks: AdministrationLocks = locks or AdministrationLocks()
         self.max_roles = max_roles
         self.max_implies = max_implies
-        self.rules = rules or ChangeRules()
+        self.rules: ChangeRules = rules or ChangeRules()
 
     def _bump(self, tenant: str | None) -> None:
         """Bump the scope's permission version — the tenant's, or every tenant's: every token

@@ -10,7 +10,7 @@ Importing it needs no `[mcp]` extra: FastMCP is imported only when a server is b
 """
 
 from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from sincpro_framework.entrypoints.adapters.mcp import mcp
 from sincpro_framework.entrypoints.adapters.mcp.wire import McpTool, McpWire
@@ -31,7 +31,7 @@ class Entrypoint:
 
     def __init__(self, framework_instance: UseFramework):
         """A catalog over the bus — every use case, until `include` / `exclude` narrow it."""
-        self.catalog = Catalog(framework_instance)
+        self.catalog: Catalog = Catalog(framework_instance)
 
     @property
     def name(self) -> str:
@@ -122,7 +122,7 @@ class McpGateway(Gateway):
     `auth=` adds FastMCP's own bearer check; `port=` a `McpWire` of the project's.
     """
 
-    wire = "mcp"
+    wire: ClassVar[str | None] = "mcp"
 
     def __init__(
         self,

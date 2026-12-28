@@ -110,7 +110,7 @@ class AuthorizationServerCore(KeyValueStoreMixin):
         self._init_key_value_store(store, "sincpro:auth:oauth")
         self.issuer = issuer
         self.token_issuer = token_issuer
-        self.client_registry = (
+        self.client_registry: ClientRegistry = (
             client_registry if client_registry is not None else KeyValueOAuthClients()
         )
         self.pkce_policy = pkce_policy

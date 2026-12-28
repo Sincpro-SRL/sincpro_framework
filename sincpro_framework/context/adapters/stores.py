@@ -53,7 +53,7 @@ class InMemoryContexts(ContextStore):
         self._stored: dict[str, tuple[dict[str, Any], datetime | None]] = {}
         self._versions: dict[str, int] = {}
         self._lock = threading.Lock()
-        self.entry_ttl = entry_ttl
+        self.entry_ttl: timedelta | None = entry_ttl
         self._entries = InMemoryEntries(entry_ttl, now)
         self._leases = Leases(InMemoryKeyValue(now))
 
@@ -160,9 +160,9 @@ class KeyValueContexts(ContextStore):
 
         Nothing is written here: the store is first touched by a save or a read."""
         self.store = store
-        self.codec = codec or PlainCodec()
+        self.codec: ContextCodec = codec or PlainCodec()
         self.prefix = prefix
-        self.entry_ttl = entry_ttl
+        self.entry_ttl: timedelta | None = entry_ttl
         self._entries = KeyValueEntries(store, entry_ttl, prefix=f"{prefix}:entries", now=now)
         self._leases = Leases(store, prefix=f"{prefix}:lease")
 

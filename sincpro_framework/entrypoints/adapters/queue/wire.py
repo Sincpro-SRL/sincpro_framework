@@ -315,14 +315,16 @@ class QueueWire(Wire[QueueBinding]):
         Final: nothing subscribed yet.
         """
         self.broker = broker
-        self.options = options or QueueOptions()
+        self.options: QueueOptions = options or QueueOptions()
         flavour = flavour_of(broker)
         self.flavour = flavour
         self.broker_name: BrokerName = flavour.name
-        self.acknowledges = flavour.acknowledges
-        self.retry_by = self.options.retry_by or flavour.retry_by
-        self.dead_letter_by = self.options.dead_letter_by or flavour.dead_letter_by
-        self.inbox = (
+        self.acknowledges: bool = flavour.acknowledges
+        self.retry_by: RetryBy = self.options.retry_by or flavour.retry_by
+        self.dead_letter_by: DeadLetterBy = (
+            self.options.dead_letter_by or flavour.dead_letter_by
+        )
+        self.inbox: Inbox | None = (
             None
             if self.options.inbox is None
             else Inbox(

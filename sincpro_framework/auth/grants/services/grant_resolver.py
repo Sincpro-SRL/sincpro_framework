@@ -41,7 +41,7 @@ class RoleMapping:
         self, mapping: Mapping[str, str | Iterable[str]], include_unmapped: bool = False
     ) -> None:
         """`include_unmapped` includes a role the mapping does not name, as it came."""
-        self.mapping = {
+        self.mapping: dict[str, frozenset[str]] = {
             key: frozenset({value}) if isinstance(value, str) else frozenset(value)
             for key, value in mapping.items()
         }
@@ -72,8 +72,10 @@ class ScopeLimit:
     def __init__(
         self, scopes: Mapping[str, Iterable[str]], first_party: Iterable[str] = ()
     ) -> None:
-        self.scopes = {scope: tuple(patterns) for scope, patterns in scopes.items()}
-        self.first_party = frozenset(first_party)
+        self.scopes: dict[str, tuple[str, ...]] = {
+            scope: tuple(patterns) for scope, patterns in scopes.items()
+        }
+        self.first_party: frozenset[str] = frozenset(first_party)
 
     def restrict(self, permissions: frozenset[str], identity: Identity) -> frozenset[str]:
         """`permissions` a pattern of the identity's scopes allows — all of them for a
@@ -111,7 +113,7 @@ class GrantResolver:
         self.scope_limit = scope_limit
         self.entitlements = entitlements
         self.revocations = revocations
-        self.cache = cache or Cache(namespace="auth-grants")
+        self.cache: Cache = cache or Cache(namespace="auth-grants")
         self._policy: CachePolicy[SubjectGrants] = CachePolicy(
             freshness=TimeToLive(ttl=cache_ttl)
         )

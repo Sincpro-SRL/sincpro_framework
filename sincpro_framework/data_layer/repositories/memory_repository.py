@@ -213,7 +213,9 @@ class MemoryRepository(
         """
         refuse_wiring_as_a_record(records)
         self._actor = actor
-        self.filters = filters if isinstance(filters, DataFilters) else DataFilters(*filters)
+        self.filters: DataFilters = (
+            filters if isinstance(filters, DataFilters) else DataFilters(*filters)
+        )
         """The data filters of this store: read by every reading, checked on every write."""
         super().__init__(hooks, publish_on_commit=publish_on_commit)
         self._stored: dict[type, dict[Any, Any]] = {}

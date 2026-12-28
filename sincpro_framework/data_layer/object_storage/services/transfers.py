@@ -55,8 +55,8 @@ class Transfers:
         fetched, by its rules — its own over `store` when `None`; `source` opens the URLs."""
         self.store = store
         self.now = now
-        self.objects = objects or Objects(store, now)
-        self.source = source or HttpSource()
+        self.objects: Objects = objects or Objects(store, now)
+        self.source: HttpSource = source or HttpSource()
 
     def stream(self, key: str, **options: Any) -> ObjectStream:
         """The object under `key` to read by parts, with what it is — `ObjectNotFound` when

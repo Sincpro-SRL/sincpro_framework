@@ -49,7 +49,7 @@ from pydantic import (
 
 from sincpro_framework.remote_execution import HostedContext
 
-logger = logging.getLogger("sincpro_framework")
+logger: logging.Logger = logging.getLogger("sincpro_framework")
 
 SENTINEL = re.compile(r"^\$([A-Z][A-Z0-9_]*):(.+)$")
 """`$ENV:NAME`, `$SSM:/path`, `$SECRET:name#key` — a value read from a source, by its name."""

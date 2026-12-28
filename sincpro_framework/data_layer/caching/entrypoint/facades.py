@@ -645,7 +645,7 @@ class IdempotencyFacade:
         self.bus = bus
         self.declared_for: list[tuple[type, Callable[[type], type]]] = []
         """Each type of Command `declare_for` named, with the declaration its handlers take."""
-        self.idempotency = Idempotency(
+        self.idempotency: Idempotency = Idempotency(
             namespace=name,
             records_of=lambda: _records_on(key_value_store_of(self.store_of())),
         )
@@ -794,8 +794,10 @@ class IdempotencyFacade:
         return declared
 
 
-cache = CacheFacade(GLOBAL, partial(process_store, StoreSection.CACHE))
+cache: CacheFacade = CacheFacade(GLOBAL, partial(process_store, StoreSection.CACHE))
 """The service's cache: the process's store for the cache, else memory."""
 
-idempotency = IdempotencyFacade(GLOBAL, partial(process_store, StoreSection.IDEMPOTENCY))
+idempotency: IdempotencyFacade = IdempotencyFacade(
+    GLOBAL, partial(process_store, StoreSection.IDEMPOTENCY)
+)
 """The service's idempotency: the process's store for idempotency, else memory."""

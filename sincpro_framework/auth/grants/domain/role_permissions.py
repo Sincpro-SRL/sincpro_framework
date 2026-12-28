@@ -31,8 +31,12 @@ class RolePermissions:
     ) -> None:
         """The table: what each role grants, and which roles each role implies — role names
         and permissions taken as given, as frozen sets."""
-        self.grants = {str(role): frozenset(granted) for role, granted in roles.items()}
-        self.implies = {str(role): frozenset(more) for role, more in (implies or {}).items()}
+        self.grants: dict[str, frozenset[str]] = {
+            str(role): frozenset(granted) for role, granted in roles.items()
+        }
+        self.implies: dict[str, frozenset[str]] = {
+            str(role): frozenset(more) for role, more in (implies or {}).items()
+        }
 
     def roles_held(self, roles: Iterable[str]) -> frozenset[str]:
         """`roles` and every role they imply, transitively.

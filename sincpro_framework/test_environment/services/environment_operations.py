@@ -97,26 +97,28 @@ class EnvironmentOperations:
                 f"{configuration.target.value}: one of them is wrong"
             )
         self.configuration = configuration
-        self.storage = TestRunStorage(
+        self.storage: TestRunStorage = TestRunStorage(
             configuration.storage,
             configuration.storage_name,
             configuration.test_run_duration,
             configuration.maximum_executions,
         )
-        self.introspection = DependencyIntrospection(configuration)
+        self.introspection: DependencyIntrospection = DependencyIntrospection(configuration)
         clock = ApplicationClock(self.storage)
-        self.recording = ExecutionRecording(self.storage, self.introspection, clock)
-        self.patching = MonkeyPatching(
+        self.recording: ExecutionRecording = ExecutionRecording(
+            self.storage, self.introspection, clock
+        )
+        self.patching: MonkeyPatching = MonkeyPatching(
             self.storage, self.introspection, configuration, self.recording.current_test_run
         )
         for context in configuration.bounded_contexts:
             self.introspection.wrap(
                 context, self.recording.recorder, self.patching.of_dependency
             )
-        self.rejecting = WriteRejection(
+        self.rejecting: WriteRejection = WriteRejection(
             configuration.databases, self.storage, self.recording.current_test_run
         )
-        self.network = NetworkIsolation(
+        self.network: NetworkIsolation = NetworkIsolation(
             configuration.allowed_hosts, self.storage, self.recording.current_test_run
         )
         self.clock = clock

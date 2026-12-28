@@ -563,4 +563,4 @@ class ProcessObservability:
         record_error(error, "", layer, self.identity, kind="instance")
 
 
-process = ProcessObservability()
+process: ProcessObservability = ProcessObservability()

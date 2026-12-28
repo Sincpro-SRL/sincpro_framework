@@ -165,13 +165,13 @@ class DeclaredInstrument:
         The labels are checked here, as written (`label_paths`): a value instead of a field
         reference is refused, an unbounded one warned about."""
         self.kind = kind
-        self.labels = label_paths(by)
+        self.labels: tuple[FieldPath, ...] = label_paths(by)
         self.unit = unit
         self.description = description
         self.buckets = buckets
         self.timed = timed
         self.owner: type | None = None
-        self.attribute = ""
+        self.attribute: str = ""
         self._bound: dict[str, BoundInstrument] = {}
 
     def __set_name__(self, owner: type, name: str) -> None:

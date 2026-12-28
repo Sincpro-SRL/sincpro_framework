@@ -49,7 +49,9 @@ class PublicKeys(KeySource):
         if not built:
             raise exceptions.ProgrammingError("PublicKeys needs at least one key")
         self.keys = built
-        self.algorithms = asymmetric_algorithms(one.algorithm for one in built)
+        self.algorithms: frozenset[str] = asymmetric_algorithms(
+            one.algorithm for one in built
+        )
 
     def key_for(self, key_id: str | None, algorithm: str) -> VerificationKey:
         """The key named `key_id` for `algorithm` — or the only one for it when none is named."""

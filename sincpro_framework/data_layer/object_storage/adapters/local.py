@@ -41,7 +41,7 @@ class LocalObjectStore(ObjectStore):
 
     def __init__(self, root: str | Path) -> None:
         """Objects under `root`."""
-        self.root = Path(root).resolve()
+        self.root: Path = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, key: str) -> Path:

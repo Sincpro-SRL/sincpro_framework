@@ -97,7 +97,7 @@ class PerTenant[T]:
         self._resolution = resolution
         self.max_tenants = max_tenants
         self._close = close
-        self.kind = kind or _kind_of(build)
+        self.kind: type | None = kind or _kind_of(build)
         self._held: OrderedDict[str, tuple[str, T]] = OrderedDict()
         self._changed = threading.Condition()
         self._building: dict[str, int] = {}

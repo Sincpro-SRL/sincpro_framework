@@ -67,7 +67,7 @@ class Lease:
         self.last_key = last_key
         self.remember_for = remember_for
         """How long the last holder is remembered after a renewal or a release."""
-        self.lost = threading.Event()
+        self.lost: threading.Event = threading.Event()
         """Set once a renewal found the lease taken: the work it protects is no longer alone."""
 
     def check(self) -> None:

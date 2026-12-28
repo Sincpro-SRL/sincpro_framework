@@ -32,8 +32,8 @@ class ScopedValue[Value]:
     def __init__(self, variable: ContextVar[Any], value: Value) -> None:
         """Holds both; the variable changes when the block is entered. A variable that is `None`
         outside a block still answers `as` with the type of the value it is given."""
-        self.variable = variable
-        self.value = value
+        self.variable: ContextVar[Any] = variable
+        self.value: Value = value
         self._token: Token[Any] | None = None
 
     def __enter__(self) -> Value:

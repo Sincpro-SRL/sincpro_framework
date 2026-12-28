@@ -28,7 +28,7 @@ class OutboundCredentialsProvider(AuthProvider):
     def __init__(
         self, sources: Mapping[str, TokenSource], name: str = "outbound-credentials"
     ) -> None:
-        self.sources = dict(sources)
+        self.sources: dict[str, TokenSource] = dict(sources)
         self.name = name
 
     def authenticate(self, credentials: Credentials) -> Identity | None:

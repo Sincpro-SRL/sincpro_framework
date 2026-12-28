@@ -42,8 +42,10 @@ def _plain_letter(char: str) -> str | None:
 
 PLAIN: dict[str, str] = {
     letter: plain
-    for letter in map(chr, range(0x00C0, 0x0250))
-    if (plain := _plain_letter(letter)) is not None
+    for letter, plain in (
+        (one, _plain_letter(one)) for one in map(chr, range(0x00C0, 0x0250))
+    )
+    if plain is not None
 }
 """Each Latin letter with a diacritic, in either case, and the plain lowercase letter it reads as."""
 

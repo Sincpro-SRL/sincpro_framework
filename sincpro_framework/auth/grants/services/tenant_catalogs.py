@@ -49,7 +49,7 @@ class TenantCatalogs:
         not given. `max_tenants` bounds how many tenants' catalogs a replica caches at once.
         """
         self.code = catalog
-        self.builder = CatalogBuilder(catalog)
+        self.builder: CatalogBuilder = CatalogBuilder(catalog)
         self.definitions = definitions
         self._permissions = (
             permissions

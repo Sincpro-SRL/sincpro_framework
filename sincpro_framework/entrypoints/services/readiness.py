@@ -43,8 +43,8 @@ class CheckRun:
         self.timeout = timeout
         self.answer: object = None
         self.error: Exception | None = None
-        self.started = time.monotonic()
-        self.thread = threading.Thread(
+        self.started: float = time.monotonic()
+        self.thread: threading.Thread = threading.Thread(
             target=self.run, args=(check,), name=f"readiness:{name}", daemon=True
         )
         self.thread.start()

@@ -340,8 +340,8 @@ class SheetWriter:
 
     def __init__(self, sink: IO[bytes] | io.RawIOBase, name: str) -> None:
         self.sink = sink
-        self.name = re.sub(r"[\\/?*:\[\]]", " ", name)[:31] or "Sheet1"
-        self.rows = 0
+        self.name: str = re.sub(r"[\\/?*:\[\]]", " ", name)[:31] or "Sheet1"
+        self.rows: int = 0
         self.letters: list[str] = []
         self._archive: zipfile.ZipFile | None = None
         self._part: IO[bytes] | None = None

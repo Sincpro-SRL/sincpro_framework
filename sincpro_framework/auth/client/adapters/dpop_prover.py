@@ -14,6 +14,7 @@ import hashlib
 import threading
 import time
 from collections.abc import Callable, Mapping
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from sincpro_framework.auth.common.adapters.jose_keys import PrivateKey
@@ -37,12 +38,12 @@ class DpopProver:
         clock: Callable[[], float] = time.time,
     ) -> None:
         """`key` held by this process — a new one for `algorithm` when not given."""
-        self.key = key or PrivateKey.generate(algorithm)
+        self.key: PrivateKey = key or PrivateKey.generate(algorithm)
         public = self.key.jwk()
-        self.jwk = {
+        self.jwk: dict[str, Any] = {
             name: value for name, value in public.items() if name not in ("kid", "use", "alg")
         }
-        self.thumbprint = jws.thumbprint(self.jwk)
+        self.thumbprint: str = jws.thumbprint(self.jwk)
         self.clock = clock
         self._nonces: dict[str, str] = {}
         self._lock = threading.Lock()

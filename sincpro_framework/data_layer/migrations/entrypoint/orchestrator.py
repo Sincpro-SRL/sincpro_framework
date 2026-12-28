@@ -49,9 +49,9 @@ class Migrations:
         Two contexts sharing one folder are refused too; every engine is told which others
         migrate beside it (`MigrationEngine.coexist`).
         """
-        self.system = MigrationSystem(contexts)
-        self.moves = Moves(self.system)
-        self.authoring = Authoring(self.system)
+        self.system: MigrationSystem = MigrationSystem(contexts)
+        self.moves: Moves = Moves(self.system)
+        self.authoring: Authoring = Authoring(self.system)
 
     @property
     def contexts(self) -> Mapping[str, ContextMigrations]:

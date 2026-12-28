@@ -266,9 +266,9 @@ class DependencyIntrospection:
 
     def __init__(self, configuration: TestEnvironmentConfiguration) -> None:
         self.configuration = configuration
-        self.dependencies = self._found()
-        self.by_context = self._by_context()
-        self.additional = {
+        self.dependencies: dict[str, DependencyDescription] = self._found()
+        self.by_context: dict[str, dict[str, DependencyDescription]] = self._by_context()
+        self.additional: dict[str, DependencyDescription] = {
             one.registered_name: one
             for one in self.dependencies.values()
             if one.bounded_context == ADDITIONAL

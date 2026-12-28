@@ -138,7 +138,7 @@ class Resolution:
         self.memberships = memberships
         self.catalog = catalog
         self.cross_tenant = cross_tenant
-        self.identifiers = tuple(identifiers)
+        self.identifiers: tuple[TenantIdentifier, ...] = tuple(identifiers)
         self.hierarchy = hierarchy
         self.publisher = publisher
         """Where a caller entering tenants it is no member of is told."""

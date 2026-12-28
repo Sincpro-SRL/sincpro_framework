@@ -147,8 +147,8 @@ class DelegatingProvider(AuthProvider):
 
     def __init__(self, provider: AuthProvider) -> None:
         self.provider = provider
-        self.name = provider.name
-        self.needs_body = provider.needs_body
+        self.name: str = provider.name
+        self.needs_body: bool = provider.needs_body
 
     def authenticate(self, credentials: Credentials) -> Identity | None:
         return self.provider.authenticate(credentials)

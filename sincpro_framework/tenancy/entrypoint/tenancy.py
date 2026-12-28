@@ -170,7 +170,7 @@ class Tenancy:
         is moved to another — auth's `TokenIssuer`; `active_tenants` where the tenant a person
         chose is remembered instead, whoever issued the session; `identity_tenant` whether the
         tenant of a credential is the only one its calls work in, or where they start."""
-        self.resolution = Resolution(
+        self.resolution: Resolution = Resolution(
             memberships,
             catalog,
             cross_tenant,
@@ -182,7 +182,9 @@ class Tenancy:
             identity_tenant,
         )
         self.sessions = sessions
-        self.discriminators = Discriminators(shared, self.resolution.ancestors)
+        self.discriminators: Discriminators = Discriminators(
+            shared, self.resolution.ancestors
+        )
         self._warned: set[tuple[str, type]] = set()
         """The undecided use cases already logged, with the aggregate each touched."""
         self._buses: list[tuple[UseFramework, WhenUndeclared]] = []

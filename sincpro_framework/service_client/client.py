@@ -112,8 +112,8 @@ class ServiceClient:
                     "a service client needs httpx: pip install sincpro-framework[httpx]"
                 ) from error
             http = httpx.Client(timeout=30)
-        self.base_url = base_url.rstrip("/")
-        self.headers = dict(headers or {})
+        self.base_url: str = base_url.rstrip("/")
+        self.headers: dict[str, str] = dict(headers or {})
         self.http = http
 
     def _answered(self, operation: str, response: Any, answer: Any) -> Any:

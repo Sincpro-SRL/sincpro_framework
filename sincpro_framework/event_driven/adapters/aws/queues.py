@@ -55,7 +55,7 @@ class SnsQueue:
         """`topic_arn` is where every event goes; `source` names this service in the envelope;
         `attributes_of` what a subscription filters on (`filtered_on`)."""
         self.topic_arn = topic_arn
-        self.client = aws_client("sns", client)
+        self.client: Any = aws_client("sns", client)
         self.source = source
         self.attributes_of = attributes_of
 
@@ -96,7 +96,7 @@ class SqsQueue:
     ) -> None:
         """`queue_url` is where every event goes; `source` names this service in the envelope."""
         self.queue_url = queue_url
-        self.client = aws_client("sqs", client)
+        self.client: Any = aws_client("sqs", client)
         self.source = source
         self.attributes_of = attributes_of
 
@@ -130,7 +130,7 @@ class EventBridgeQueue:
         matches first, and this service in the envelope."""
         self.bus = bus
         self.source = source
-        self.client = aws_client("events", client)
+        self.client: Any = aws_client("events", client)
 
     def put(self, event: DomainEvent) -> None:
         """Put `event` on the bus as one entry and wait for EventBridge to take it.

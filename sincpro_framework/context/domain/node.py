@@ -169,18 +169,18 @@ class ContextNode:
         `transparent` scope is never the call's scope: a write as a mapping passes it, to the
         scope above — a block that only changes how what it calls runs (data filters).
         """
-        self.level = level
-        self.parent = parent
-        self.label = label
-        self.owner = owner
+        self.level: ContextLevel = level
+        self.parent: ContextNode | None = parent
+        self.label: str = label
+        self.owner: ContextBus | None = owner
         """The bus this node belongs to — `None` for the process and for a scope opened by code
         beside the buses."""
-        self.kind = kind
-        self.execution = execution
-        self.values = values if isinstance(values, Values) else Values(values)
+        self.kind: EntrypointKind | None = kind
+        self.execution: Execution | None = execution
+        self.values: Values = values if isinstance(values, Values) else Values(values)
         self.key: str | None = None
         """Where a store saves this node — `None` when it lives in this process only."""
-        self.transparent = transparent
+        self.transparent: bool = transparent
         """Whether a write as a mapping passes this scope, to the call's scope above it."""
 
     @property

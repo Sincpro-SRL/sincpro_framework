@@ -43,7 +43,7 @@ class RedisNoticeChannel(NoticeChannel):
 
     def __init__(self, client: Any, prefix: str = "") -> None:
         self.client = client
-        self.channel = prefix + ChangeNotice.NAMESPACE
+        self.channel: str = prefix + ChangeNotice.NAMESPACE
         self._listeners = Listeners(self._hearing, "redis-notices")
 
     def _hearing(self, tell: Heard, stopped: threading.Event) -> None:

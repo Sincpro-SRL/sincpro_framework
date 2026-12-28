@@ -20,7 +20,7 @@ class KeySources(KeySource):
         if not sources:
             raise exceptions.ProgrammingError("KeySources needs at least one source")
         self.sources = sources
-        self.algorithms = frozenset(
+        self.algorithms: frozenset[str] = frozenset(
             algorithm for source in sources for algorithm in source.algorithms
         )
 

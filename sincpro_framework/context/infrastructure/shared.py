@@ -65,7 +65,7 @@ class SharedValues(Values):
         joining a store never fails, whatever state it is in.
         """
         super().__init__()
-        self.store = store
+        self.store: ContextStore = store
         self._key = key
         self._every = every.total_seconds()
         self._checked = 0.0

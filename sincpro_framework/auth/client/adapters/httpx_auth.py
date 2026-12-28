@@ -25,7 +25,7 @@ class HttpxTokenAuth(httpx.Auth):
     def __init__(self, source: TokenSource, tenant: str | None = None) -> None:
         self.source = source
         self.tenant = tenant
-        self.requires_request_body = source.needs_body
+        self.requires_request_body: bool = source.needs_body
 
     def _build_outgoing_request(self, request: httpx.Request) -> OutgoingRequest:
         """The `OutgoingRequest` of an httpx request — its body only when the source reads it —

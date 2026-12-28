@@ -109,5 +109,5 @@ class ContextScopes:
         return CLOSED_SCOPES.collected()
 
 
-context_scopes = ContextScopes()
+context_scopes: ContextScopes = ContextScopes()
 """The one `ContextScopes` of the process — what the guards, the hooks and the signals use."""

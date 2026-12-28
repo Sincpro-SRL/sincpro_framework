@@ -62,7 +62,7 @@ class DynamoKeyValue(ClientKeyValue):
         """`table` is the table's name; `client` a boto3 DynamoDB client — boto3's default when
         none is given; `clock` the seconds since the epoch, which a test moves by hand."""
         self.table = table
-        self.client = aws_client("dynamodb", client)
+        self.client: Any = aws_client("dynamodb", client)
         self.prefix = prefix
         self.clock = clock
 

@@ -69,7 +69,7 @@ class Resources(ResourcePolicy):
 
     def __init__(self, *uris: str) -> None:
         """`uris` — absolute URIs, as a client names them in `resource`."""
-        self.uris = frozenset(canonical_resource(one) for one in uris)
+        self.uris: frozenset[str] = frozenset(canonical_resource(one) for one in uris)
 
     def audience_for(self, resource: str, client_id: str, tenant: str | None) -> str | None:
         """The canonical form of `resource` when it is one of the list — for every client and

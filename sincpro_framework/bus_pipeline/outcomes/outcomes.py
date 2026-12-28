@@ -45,8 +45,8 @@ class Outcomes:
         they hear every bus."""
         self.bus = bus
         """The bounded context whose use cases it announces."""
-        self.completed = Listeners(process=completion_listeners)
-        self.failed = Listeners(process=failure_listeners)
+        self.completed: Listeners = Listeners(process=completion_listeners)
+        self.failed: Listeners = Listeners(process=failure_listeners)
 
     def failed_in(
         self, error: BaseException, dto: Any, level: str, node: "ContextNode"

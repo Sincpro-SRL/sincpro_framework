@@ -34,7 +34,7 @@ class SigningKeys:
             raise exceptions.ProgrammingError("SigningKeys needs at least one key")
         self.algorithm = algorithm
         self._signers = dict(signers)
-        self.key_id = list(self._signers)[-1]
+        self.key_id: str = list(self._signers)[-1]
         self._verification = verification
         self._public = public
 

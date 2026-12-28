@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, PlainSerializer, PlainValidator
 
 from sincpro_framework.remote_execution.domain import exceptions
 
-logger = logging.getLogger("sincpro_framework")
+logger: logging.Logger = logging.getLogger("sincpro_framework")
 
 DEFAULT_TIMEOUT = 30.0
 """Seconds a call may take when the address does not say."""

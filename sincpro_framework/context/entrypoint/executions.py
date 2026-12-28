@@ -95,5 +95,5 @@ class ContextExecutions:
         return chain_for(event)
 
 
-context_executions = ContextExecutions()
+context_executions: ContextExecutions = ContextExecutions()
 """The one `ContextExecutions` of the process — what the buses and every component beside them use."""

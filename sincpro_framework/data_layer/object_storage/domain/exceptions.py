@@ -67,7 +67,7 @@ class PublicationRefused(ClientError):
         super().__init__(message)
         self.reason = reason
         self.publication = publication
-        self.failure_kind = (
+        self.failure_kind: FailureKind = (
             FailureKind.NOT_FOUND
             if reason is Refusal.UNKNOWN
             else FailureKind.PERMISSION_DENIED
@@ -113,7 +113,7 @@ class FileRefused(ClientError):
         super().__init__(message)
         self.reason = reason
         self.found = found
-        self.allowed = list(allowed)
+        self.allowed: list[FileType] = list(allowed)
         self.max_bytes = max_bytes
 
     def refine_problem(self, problem: Problem) -> Problem:

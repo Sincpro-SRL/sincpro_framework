@@ -79,7 +79,7 @@ class PasswordHasher:
         )
         self.cost = scrypt
         self.max_length = max_length
-        self.legacy = dict(legacy or {})
+        self.legacy: dict[str, Callable[[str, str], bool]] = dict(legacy or {})
         self._argon2: Any = argon2() if argon2 is not None else None
         self._dummy = self.hash("a password nobody holds")
 

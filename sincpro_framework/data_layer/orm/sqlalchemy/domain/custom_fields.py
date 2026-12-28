@@ -46,8 +46,8 @@ class TypedJson[T](TypeDecorator[T]):
     does not import the project.
     """
 
-    impl = JSON(none_as_null=True)
-    cache_ok = True
+    impl: TypeEngine[Any] | type[TypeEngine[Any]] = JSON(none_as_null=True)
+    cache_ok: bool | None = True
 
     def __init__(self, shape: Any) -> None:
         """`shape` is any type pydantic validates; its `TypeAdapter` is built once, here, not
@@ -111,8 +111,8 @@ class JsonText(TypeDecorator[Any]):
     read   '["age", "sex"]'  →  ['age', 'sex']
     """
 
-    impl = Text
-    cache_ok = True
+    impl: TypeEngine[Any] | type[TypeEngine[Any]] = Text
+    cache_ok: bool | None = True
 
     def process_bind_param(self, value: Any, dialect: Dialect) -> str | None:
         """The list or dict as a JSON string; `None` stays SQL `NULL`."""
@@ -135,8 +135,8 @@ class TranslatedText(TypeDecorator[Any]):
     the way in: it would be a text nobody could read.
     """
 
-    impl = Text
-    cache_ok = True
+    impl: TypeEngine[Any] | type[TypeEngine[Any]] = Text
+    cache_ok: bool | None = True
 
     def process_bind_param(
         self, value: Mapping[str, str] | None, dialect: Dialect

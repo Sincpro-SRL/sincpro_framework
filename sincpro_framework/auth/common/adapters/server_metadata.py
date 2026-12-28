@@ -110,7 +110,7 @@ class OidcDiscovery:
         `verify_issuer=False` takes the document of a provider that names itself another way.
         """
         self.http: HttpClient = http or UrllibHttp()
-        self.cache = cache or Cache(namespace="auth-discovery")
+        self.cache: Cache = cache or Cache(namespace="auth-discovery")
         self.timeout = timeout
         self.verify_issuer = verify_issuer
         self._policy: CachePolicy[ServerMetadata] = CachePolicy(

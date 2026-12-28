@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import structlog
+from sincpro_log.logger import LoggerProxy
 
 from sincpro_framework.observability.api import process
 from sincpro_framework.observability.tracing.setup import current_otel_context
@@ -60,7 +61,7 @@ LIBRARY_LOGGERS = (
 
 INSTRUMENTATION = "sincpro_framework.http"
 
-access_log = create_logger("sincpro_framework.http")
+access_log: LoggerProxy = create_logger("sincpro_framework.http")
 """The logger of the request lines — stamped with the ids of the request being served."""
 process.bind_logger(access_log)
 
@@ -186,7 +187,7 @@ class AccessLog:
         to the line of a request answered from 400 up, given the scope, the status and the first
         `body_bytes` of what was answered."""
         self.app = app
-        self.quiet_paths = frozenset(quiet_paths)
+        self.quiet_paths: frozenset[str] = frozenset(quiet_paths)
         self.trust_incoming_trace = trust_incoming_trace
         self.describe = describe
         self.body_bytes = body_bytes

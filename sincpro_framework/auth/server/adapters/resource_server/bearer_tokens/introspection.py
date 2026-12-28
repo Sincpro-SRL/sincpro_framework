@@ -103,20 +103,20 @@ class IntrospectionProvider(AuthProvider):
         nothing verifies it — let in, by default."""
         self.client = client
         self.issuer = issuer
-        self.audiences = (
+        self.audiences: frozenset[str] | None = (
             None
             if audience is None
             else frozenset({audience}) if isinstance(audience, str) else frozenset(audience)
         )
-        self.mapping = mapping or ClaimMapping()
-        self.resolvers = tuple(resolvers)
+        self.mapping: ClaimMapping = mapping or ClaimMapping()
+        self.resolvers: tuple[IdentityResolver, ...] = tuple(resolvers)
         self.revocations = revocations
-        self.discovery = resolve_discovery(http, discovery)
+        self.discovery: OidcDiscovery = resolve_discovery(http, discovery)
         self.http: HttpClient = http or UrllibHttp()
         self._endpoint = resolve_endpoint(
             endpoint, issuer, self.discovery, "introspection_endpoint"
         )
-        self.cache = cache or Cache(namespace="auth-introspection")
+        self.cache: Cache = cache or Cache(namespace="auth-introspection")
         self.inactive_cache_ttl = inactive_cache_ttl
         self.skip_jwts = skip_jwts
         self.dpop = dpop

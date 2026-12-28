@@ -398,4 +398,4 @@ class Traces:
                 _warn_once(key, f"'{key}': {error}")
 
 
-traces = Traces()
+traces: Traces = Traces()

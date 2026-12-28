@@ -273,7 +273,7 @@ class GrantCatalog:
            that does not is a `ProgrammingError` — one level must hold the ones under it.
         Final: entitlements by key.
         """
-        self.roles = _every_role(roles)
+        self.roles: dict[str, Role] = _every_role(roles)
         for role in self.roles.values():
             unknown = role.disjoint - self.roles.keys()
             if unknown:
@@ -297,7 +297,7 @@ class GrantCatalog:
                         f"privilege {privilege}: {higher.key} does not imply {lower.key}, the "
                         "level below it"
                     )
-        self.entitlements = {one.key: one for one in entitlements}
+        self.entitlements: dict[str, Entitlement] = {one.key: one for one in entitlements}
         self._cached = lru_cache(maxsize=4096)(self._permissions_of)
 
     def cached(self, tenant: str | None = None) -> EffectiveCatalog:

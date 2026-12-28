@@ -1,7 +1,9 @@
-"""Every name the framework publishes has a type a type checker knows.
+"""Every name the framework publishes says its type.
 
 Context: the package ships `py.typed`, so what pyright cannot tell here is `Any` in every project
-that imports it — nothing it is used for is checked any more, and nobody is told.
+that imports it — nothing it is used for is checked any more, and nobody is told. An attribute
+that leaves its type to be inferred may read another way in mypy or in another editor, and so does
+every signature that names its class.
 """
 
 import json
@@ -13,8 +15,9 @@ import pytest
 pytest.importorskip("pyright")
 
 
-def test_every_published_name_has_a_known_type() -> None:
-    """The names `pyright --verifytypes` finds with a type it does not know, whole or in part."""
+def test_every_published_name_says_its_type() -> None:
+    """The names `pyright --verifytypes` finds with a type it does not know, or has to infer, whole
+    or in part — but the error an `except` names, which is gone when its block ends."""
     written = subprocess.run(
         [
             sys.executable,
@@ -25,9 +28,9 @@ def test_every_published_name_has_a_known_type() -> None:
         text=True,
     ).stdout
     published = json.loads(written)["typeCompleteness"]["symbols"]
-    unknown = [
+    unsaid = [
         one["name"]
         for one in published
-        if one["isExported"] and not one["isTypeKnown"] and not one["isTypeAmbiguous"]
+        if one["isExported"] and not one["isTypeKnown"] and not one["name"].endswith(".error")
     ]
-    assert published and unknown == []
+    assert published and unsaid == []

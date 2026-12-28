@@ -41,7 +41,7 @@ class HashedCredentials(CredentialVerifier):
     def __init__(
         self, entries: Mapping[str, tuple[str, Identity]], hasher: PasswordHasher
     ) -> None:
-        self.entries = dict(entries)
+        self.entries: dict[str, tuple[str, Identity]] = dict(entries)
         self.hasher = hasher
 
     def verify(self, username: str, password: str) -> Identity | None:
@@ -69,7 +69,7 @@ class BasicProvider(AuthProvider):
         self.attempts = attempts
         self.realm = realm
         self.cache_ttl = cache_ttl
-        self.resolvers = tuple(resolvers)
+        self.resolvers: tuple[IdentityResolver, ...] = tuple(resolvers)
         self.name = name
         self.clock = clock
         self._key = secrets.token_bytes(32)

@@ -100,4 +100,4 @@ class Registry:
             return len(self._buses)
 
 
-registry = Registry()
+registry: Registry = Registry()

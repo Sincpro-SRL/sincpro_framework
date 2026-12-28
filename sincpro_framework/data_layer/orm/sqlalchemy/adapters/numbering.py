@@ -55,7 +55,7 @@ class DatabaseNumbering(INumbering):
         apart — `[ContextKey.TENANT_ID]`, one per tenant."""
         self.database = database
         self.table = table
-        self.owned_by = tuple(owned_by)
+        self.owned_by: Sequence[str] = tuple(owned_by)
 
     @contextmanager
     def _session(self) -> Generator[Session]:

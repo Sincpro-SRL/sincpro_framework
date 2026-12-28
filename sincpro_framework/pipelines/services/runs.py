@@ -44,7 +44,7 @@ class PipelineRuns:
         """The runs stored in `store` for the owner `context` names by the keys of `by` — read
         once, here."""
         self.store = store
-        self.owner = Owner.of(context, by)
+        self.owner: str = Owner.of(context, by)
         """Whose these runs are: `tenant_id=acme,tenant_ids=`."""
 
     @classmethod

@@ -38,7 +38,7 @@ def writes_debug(log: object) -> bool:
     return enabled is None or enabled(logging.DEBUG)
 
 
-logger = create_logger("sincpro_framework")
+logger: LoggerProxy = create_logger("sincpro_framework")
 
 __all__ = [
     "create_logger",

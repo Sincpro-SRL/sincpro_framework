@@ -210,7 +210,7 @@ class Database:
         Final: the hooks a transaction runs on commit and rollback attached to the factory.
         """
         self.url = url
-        self.name = make_url(url).database or ""
+        self.name: str = make_url(url).database or ""
         self.engine: Engine = create_engine(url, echo=echo, **engine_options)
         ENGINES.add(self.engine)
         observe(self.engine, self.name, logger)
@@ -220,9 +220,11 @@ class Database:
             event.listen(self.engine, "connect", _folding_text)
             event.listen(self.engine, "connect", _local_time)
 
-        self.filters = filters if isinstance(filters, DataFilters) else DataFilters(*filters)
+        self.filters: DataFilters = (
+            filters if isinstance(filters, DataFilters) else DataFilters(*filters)
+        )
         """The data filters of this database: read by every statement, checked on every write."""
-        self.open_session = sessionmaker(
+        self.open_session: sessionmaker[Session] = sessionmaker(
             bind=self.engine,
             expire_on_commit=False,
             autoflush=True,

@@ -164,17 +164,17 @@ class InteractionEntries:
         self.store = store
         self.context = context
         self.name = name
-        self.owner = Owner.of(context, by)
-        self.owner_values = {
+        self.owner: str = Owner.of(context, by)
+        self.owner_values: dict[str, Any] = {
             str(key): context.get(key) for key in by if context.get(key) is not None
         }
         """What the context says of each key of the owner — how a sweep opens a context the
         bus accepted. A key the context did not say stays absent: the owner is the same."""
         named = quote(name, safe="")
-        self.owners_key = f"{ContextKey.INTERACTION_OWNERS}:{named}"
-        self.folder = f"{ContextKey.INTERACTION_CONTEXT}:{self.owner}:{named}"
-        self.presence_folder = f"{ContextKey.INTERACTION_PRESENCE}:{self.owner}:{named}"
-        self.index_key = f"{ContextKey.INTERACTION_INDEX}:{self.owner}:{named}"
+        self.owners_key: str = f"{ContextKey.INTERACTION_OWNERS}:{named}"
+        self.folder: str = f"{ContextKey.INTERACTION_CONTEXT}:{self.owner}:{named}"
+        self.presence_folder: str = f"{ContextKey.INTERACTION_PRESENCE}:{self.owner}:{named}"
+        self.index_key: str = f"{ContextKey.INTERACTION_INDEX}:{self.owner}:{named}"
         self.notices = notices
 
     def topic(self, interaction_id: str) -> str:

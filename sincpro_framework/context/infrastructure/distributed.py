@@ -80,7 +80,7 @@ class WrittenThrough(Values):
         (`hand_on`). Only the keys that are text are saved (`named`); one under a type stays
         here."""
         super().__init__(values)
-        self.node_id = node_id
+        self.node_id: str = node_id
         self._store = store
         self._ttl = ttl
         self._handed_on = False

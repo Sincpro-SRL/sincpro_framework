@@ -217,7 +217,7 @@ class Relation:
 
         `many` stays `None` when the annotation will say it.
         """
-        self.kind = RelationKind(kind)
+        self.kind: RelationKind = RelationKind(kind)
         self.many = many
         """To-many (`True`) or to-one (`False`), when the declaration says it. A relation an
         extension installs on a class it does not own cannot be annotated there, so it says it

@@ -39,7 +39,7 @@ class ActiveRecordMixin:
     keeps mapping, sessions, hooks and the call's access rules where they are.
     """
 
-    repository = _BoundRepository()
+    repository: ClassVar[_BoundRepository] = _BoundRepository()
     _bound_repository: ClassVar[IRepository | None] = None
 
     @classmethod

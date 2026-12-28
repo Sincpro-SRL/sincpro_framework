@@ -112,11 +112,13 @@ class TestSystem:
         and `addresses` where each application answers its users. A listener needs channels, so it
         is added in code, never read from the environment."""
         self.target = target
-        self.environments = dict(environments or {})
-        self.addresses = dict(addresses or {})
-        self.databases = dict(databases or {})
-        self.stores = {name: TestStore(store) for name, store in (stores or {}).items()}
-        self.listeners = dict(listeners or {})
+        self.environments: dict[str, str] = dict(environments or {})
+        self.addresses: dict[str, str] = dict(addresses or {})
+        self.databases: dict[str, Database] = dict(databases or {})
+        self.stores: dict[str, TestStore] = {
+            name: TestStore(store) for name, store in (stores or {}).items()
+        }
+        self.listeners: dict[str, BrokerListener] = dict(listeners or {})
         self.correlation_id = uuid4().hex
         """What the calls of the test in play carry: a new one for each test run."""
         self.declared: dict[str, str] = {}
@@ -288,7 +290,7 @@ class TestSystem:
             )
         first, *others = self._opened.values()
         self._close_callers()
-        self.correlation_id = uuid4().hex
+        self.correlation_id: str = uuid4().hex
         for listener in self.listeners.values():
             listener.forget()
         with ExitStack() as every_one:

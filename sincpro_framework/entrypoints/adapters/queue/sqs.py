@@ -112,11 +112,11 @@ class SqsDelivery:
         self.broker = broker
         self.queue_url = queue_url
         self.raw_message = message
-        self.body = body.encode()
+        self.body: bytes = body.encode()
         self.headers = headers
-        self.message_id = message.get("MessageId")
+        self.message_id: str | None = message.get("MessageId")
         received = (message.get("Attributes") or {}).get("ApproximateReceiveCount")
-        self.delivery_count = int(received) if received else None
+        self.delivery_count: int | None = int(received) if received else None
 
     async def _call(self, operation: str, **arguments: Any) -> None:
         """One call of the boto3 client on this message — its queue and receipt handle — in a
@@ -177,7 +177,7 @@ class SqsBroker:
 
         Nothing is subscribed or polled yet: `subscriber` adds, `start` polls.
         """
-        self.client = aws_client("sqs", client)
+        self.client: Any = aws_client("sqs", client)
         self.queues = queues
         self.wait = wait
         self.batch = batch

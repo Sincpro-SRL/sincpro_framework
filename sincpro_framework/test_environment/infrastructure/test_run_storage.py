@@ -54,8 +54,8 @@ class TestRunStorage:
         duration: timedelta,
         maximum_executions: int,
     ) -> None:
-        self.store = store or InMemoryKeyValue(now=real_datetime)
-        self.prefix = f"{KEPT_BETWEEN_TESTS}:{name}"
+        self.store: KeyValueStore = store or InMemoryKeyValue(now=real_datetime)
+        self.prefix: str = f"{KEPT_BETWEEN_TESTS}:{name}"
         self.duration = duration
         self.maximum_executions = maximum_executions
         self._lock = threading.Lock()

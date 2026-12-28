@@ -113,13 +113,13 @@ class PolicyAdministration:
     ) -> None:
         """`permissions` is what may be required — every `Permission` the code declares when not
         given, read when asked: a permission no code declares protects nothing."""
-        self.decisions = Decisions(access)
+        self.decisions: Decisions = Decisions(access)
         self.store = store
         self._permissions = (
             None if permissions is None else {member.value: member for member in permissions}
         )
-        self.policy = policy or DelegatedAdministration()
-        self.locks = locks or AdministrationLocks()
+        self.policy: AdministrationPolicy = policy or DelegatedAdministration()
+        self.locks: AdministrationLocks = locks or AdministrationLocks()
         self.publisher = publisher
         self._cache: TenantCache[RequirementsByCommand] = TenantCache(
             read=self._load,

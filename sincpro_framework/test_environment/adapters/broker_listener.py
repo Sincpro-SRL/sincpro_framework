@@ -52,8 +52,8 @@ class BrokerListener:
         broker serves the subscribers it has when it connects. A channel is its name, or what
         FastStream takes for one: a `RabbitQueue`, a `StreamSub`."""
         self.broker = broker
-        self.channels = list(channels)
-        self.options = dict(options or {})
+        self.channels: list[Any] = list(channels)
+        self.options: dict[str, Any] = dict(options or {})
         self._heard: list[HeardMessage] = []
         self._arrived = threading.Condition()
         for channel in self.channels:

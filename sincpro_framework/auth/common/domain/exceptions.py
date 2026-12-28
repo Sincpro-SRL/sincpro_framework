@@ -149,7 +149,7 @@ class PermissionDenied(AuthError):
         str(PermissionDenied("user:1", "billing.invoice.issue"))
             ->  "user:1 may not: lacks billing.invoice.issue"
         """
-        self.reason = reason or f"lacks {requirement}"
+        self.reason: str = reason or f"lacks {requirement}"
         super().__init__(f"{subject} may not: {self.reason}")
         self.subject = subject
         self.requirement = requirement

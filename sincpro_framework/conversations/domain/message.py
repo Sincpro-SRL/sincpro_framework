@@ -257,7 +257,7 @@ class Message(MessageContent, Entity):
             thread_id=self.thread_id,
             **values,
         )
-        return self.record(event)  # type: ignore[return-value]
+        return self.record(event)
 
     def post(self) -> MessageEvent:
         """Its first event: what it says, posted."""
@@ -273,12 +273,7 @@ class Message(MessageContent, Entity):
 
     def edit(self, content: MessageContent) -> MessageEvent:
         """Its content replaced: a revision, the old one still in its events."""
-        self.body, self.format = content.body, content.format
-        self.files, self.blocks, self.mentions = (
-            content.files,
-            content.blocks,
-            content.mentions,
-        )
+        self._set_content(content)
         self.edited_at = datetime.now(UTC)
         return self.changed(
             MessageChange.EDITED,
@@ -302,7 +297,7 @@ class Message(MessageContent, Entity):
     def redact(self) -> MessageEvent:
         """Its content and files erased from the message — for good; its events keep only that
         it was redacted, and a read of its revisions answers them empty."""
-        self.body, self.files, self.blocks, self.mentions = "", [], [], []
+        self._set_content(MessageContent(format=self.format))
         self.redacted_at = datetime.now(UTC)
         return self.changed(MessageChange.REDACTED)
 

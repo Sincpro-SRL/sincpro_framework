@@ -2,5 +2,5 @@
 
 from sincpro_framework.bus_pipeline.listeners import Listeners
 
-start_listeners = Listeners()
+start_listeners: Listeners = Listeners()
 """The starts of every bus of this process."""

@@ -52,7 +52,7 @@ class SignatureProvider(AuthProvider):
         self.scheme = scheme
         self.subject = subject
         self.tenant = tenant
-        self.permissions = frozenset(permissions)
+        self.permissions: frozenset[str] = frozenset(permissions)
         self.tolerance = tolerance
         self.replay = replay
         self.name = name

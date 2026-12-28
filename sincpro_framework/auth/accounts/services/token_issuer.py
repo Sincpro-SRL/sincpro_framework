@@ -195,7 +195,7 @@ class TokenIssuer:
         self.when_reused = when_reused
         self.reuse_grace = reuse_grace
         self.embed_permissions = embed_permissions
-        self.resolvers = tuple(resolvers)
+        self.resolvers: tuple[IdentityResolver, ...] = tuple(resolvers)
         self.clock = clock
         self.publisher = publisher
         self.resources = resources

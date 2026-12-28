@@ -88,8 +88,8 @@ class RpcSurface:
         self.methods: MethodIndex = {method_name_of(one): one for one in surface}
         self.title = title
         self.version = version
-        self.max_batch_size = positive_limit("max_batch_size", max_batch_size)
-        self.max_body_bytes = positive_limit("max_body_bytes", max_body_bytes)
+        self.max_batch_size: int = positive_limit("max_batch_size", max_batch_size)
+        self.max_body_bytes: int = positive_limit("max_body_bytes", max_body_bytes)
 
     @cached_property
     def document(self) -> dict[str, Any]:
@@ -135,8 +135,8 @@ class JsonRpcWire(Wire[RpcBinding]):
         body limits (refused below 1)."""
         self.title = title
         self.version = version
-        self.max_batch_size = positive_limit("max_batch_size", max_batch_size)
-        self.max_body_bytes = positive_limit("max_body_bytes", max_body_bytes)
+        self.max_batch_size: int = positive_limit("max_batch_size", max_batch_size)
+        self.max_body_bytes: int = positive_limit("max_body_bytes", max_body_bytes)
 
     def namespace_of(self, group: Group) -> str:
         """The group's namespace — the alias made snake_case by default — and its version."""

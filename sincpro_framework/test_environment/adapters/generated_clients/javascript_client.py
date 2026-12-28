@@ -71,8 +71,11 @@ class TypeScriptTypes:
     """Every type a contract reaches, each written once."""
 
     def __init__(self, contract: Mapping[str, Any], reserved: set[str]) -> None:
-        self.definitions = {**contract.get("$defs", {}), **contract.get("models", {})}
-        self.names = Claimed(*reserved)
+        self.definitions: dict[str, Any] = {
+            **contract.get("$defs", {}),
+            **contract.get("models", {}),
+        }
+        self.names: Claimed = Claimed(*reserved)
         self.of_reference: dict[str, str] = {}
         self.of_schema: dict[str, str] = {}
         self.declared: dict[str, list[str]] = {}

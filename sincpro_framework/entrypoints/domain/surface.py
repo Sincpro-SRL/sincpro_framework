@@ -139,7 +139,7 @@ class Wire[B: Binding](ABC):
     decorator, group, derived — in that order) and validates what no wire can get wrong;
     the wire derives its defaults, adds its own clashes and builds what it serves."""
 
-    binding: ClassVar[type[Binding]]
+    binding: type[B]
     """Its binding DTO — its `wire` is the name the registry stores its bindings under."""
 
     carries_bytes: ClassVar[bool] = False

@@ -126,12 +126,13 @@ class RunningProcess:
             )
         self.name = name
         self.declared = declared
-        free, self.testing_port = ports
-        self.port = declared.port or free
-        self.address = f"http://{HOST}:{self.port}"
-        self.testing_address = f"http://{HOST}:{self.testing_port}"
-        self.log_path = (logs or folder) / f"{name}.log"
-        self.database = (
+        free, testing_port = ports
+        self.testing_port: int = testing_port
+        self.port: int = declared.port or free
+        self.address: str = f"http://{HOST}:{self.port}"
+        self.testing_address: str = f"http://{HOST}:{self.testing_port}"
+        self.log_path: Path = (logs or folder) / f"{name}.log"
+        self.database: str = (
             declared.database.replace("{folder}", str(folder))
             .replace("{worker}", str(worker))
             .replace("{port}", str(self.port))
@@ -143,7 +144,7 @@ class RunningProcess:
         self._command = [sys.executable, "-m", command] if python else [*command]
         written = " ".join([*self._command, *declared.environment.values()])
         takes_its_ports = python and "{port}" not in written
-        self.has_test_environment = takes_its_ports or "{testing_port}" in written
+        self.has_test_environment: bool = takes_its_ports or "{testing_port}" in written
         self._ports = [
             port
             for named, port in (
@@ -250,7 +251,7 @@ class RunningProcesses:
         try:
             reserved = [self._ports.reserve() for _ in range(2 * len(declared) + len(fixed))]
             free = [port for port in reserved if port not in fixed]
-            self.processes = {
+            self.processes: dict[str, RunningProcess] = {
                 name: RunningProcess(
                     name, process, folder, (free.pop(), free.pop()), worker, logs
                 )

@@ -46,9 +46,9 @@ class Drafts:
         owner is read once, here, so a later change of the context never moves these drafts.
         """
         self.store = store
-        self.owner = Owner.of(context, by)
+        self.owner: str = Owner.of(context, by)
         """Whose these drafts are: `tenant_id=acme,tenant_ids=,user_id=ana`."""
-        self.folder = f"{ContextKey.ENTITY_DRAFT_CONTEXT}:{self.owner}"
+        self.folder: str = f"{ContextKey.ENTITY_DRAFT_CONTEXT}:{self.owner}"
 
     def _key(self, subject: str) -> str:
         """The entry key of `subject`'s draft — the subject encoded, so a `:` in it never

@@ -198,7 +198,7 @@ class MeasuredExecution:
 
     def __init__(self) -> None:
         """Start the clock — no error, no response yet, nothing replayed."""
-        self.started = time.perf_counter()
+        self.started: float = time.perf_counter()
         self.error: BaseException | None = None
         self.response: Any = None
         self.replayed = False

@@ -150,7 +150,7 @@ class BusGuard:
         interceptor after the bus it guards.
         """
         self.access = access
-        self.decisions = Decisions(access)
+        self.decisions: Decisions = Decisions(access)
         self.bus = bus
         self._declared: WeakKeyDictionary[type, WeakKeyDictionary[type, Any]]
         self._declared = WeakKeyDictionary()
@@ -314,7 +314,7 @@ class HookGuard:
     def __init__(self, access: Access) -> None:
         """The gate of every collection `access` guards — one for all of them."""
         self.access = access
-        self.decisions = Decisions(access)
+        self.decisions: Decisions = Decisions(access)
 
     def find_declaration(self, hooks: "Hooks", hook: type) -> AccessDeclaration | None:
         """What `hook` declared — or, when nothing, what the hooks it replaces there did."""

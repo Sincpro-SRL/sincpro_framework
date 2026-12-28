@@ -32,7 +32,7 @@ class PostgresNoticeChannel(NoticeChannel):
                 "another channel, or none — the positions are read again every second"
             )
         self.database = database
-        self.name = name[:63]
+        self.name: str = name[:63]
         self._listeners = Listeners(self._hearing, f"{self.name}-notices")
 
     def _hearing(self, tell: Heard, stopped: threading.Event) -> None:

@@ -17,7 +17,7 @@ class Incomes:
         """Nobody listening yet but the process's listeners of starts, who hear every bus."""
         self.bus = bus
         """The bounded context whose use cases it announces."""
-        self.started = Listeners(process=start_listeners)
+        self.started: Listeners = Listeners(process=start_listeners)
 
     def began(self, dto: Any, level: str, node: "ContextNode") -> None:
         """Announce that a use case began running `dto` at `level` — to whoever listens.

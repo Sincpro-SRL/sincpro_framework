@@ -29,7 +29,7 @@ class StaticToken(TokenSource):
         name: str = "static-token",
     ) -> None:
         self._token = token
-        self.header = header.lower()
+        self.header: str = header.lower()
         self.scheme = scheme
         self.name = name
 

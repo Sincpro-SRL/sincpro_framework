@@ -72,10 +72,10 @@ class GrantAdministration:
         self.store = store
         self.revocations = revocations
         self.publisher = publisher
-        self.policy = policy or DelegatedAdministration()
-        self.authority = AssignmentAuthority(self.policy)
-        self.locks = locks or AdministrationLocks()
-        self.rules = rules or ChangeRules()
+        self.policy: AdministrationPolicy = policy or DelegatedAdministration()
+        self.authority: AssignmentAuthority = AssignmentAuthority(self.policy)
+        self.locks: AdministrationLocks = locks or AdministrationLocks()
+        self.rules: ChangeRules = rules or ChangeRules()
 
     def resolve_key(self, role: str, tenant: str | None) -> str:
         """The catalog key `role` names in `tenant`, read now: itself when the catalog declares

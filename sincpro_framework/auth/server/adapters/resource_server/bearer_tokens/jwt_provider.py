@@ -111,10 +111,10 @@ class JwtProvider(AuthProvider):
         `publisher` told a session an issuer signed out (`logout`). Two issuers of one name are a
         `ProgrammingError`."""
         listed = [issuers] if isinstance(issuers, TrustedIssuer) else list(issuers)
-        self.issuers = {one.issuer: one for one in listed}
+        self.issuers: dict[str, TrustedIssuer] = {one.issuer: one for one in listed}
         if len(self.issuers) != len(listed):
             raise exceptions.ProgrammingError("JwtProvider names one issuer twice")
-        self.resolvers = tuple(resolvers)
+        self.resolvers: tuple[IdentityResolver, ...] = tuple(resolvers)
         self.revocations = revocations
         self.resource = resource
         self.realm = realm
@@ -123,7 +123,7 @@ class JwtProvider(AuthProvider):
         self.dpop = dpop
         self.when_unproven = when_unproven
         self.publisher = publisher
-        self.session_resolvers = tuple(session_resolvers)
+        self.session_resolvers: tuple[IdentityResolver, ...] = tuple(session_resolvers)
 
     @classmethod
     def for_token_issuer(

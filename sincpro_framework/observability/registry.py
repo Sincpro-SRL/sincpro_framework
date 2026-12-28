@@ -65,4 +65,4 @@ class ObservabilityRegistry:
         self._process_identity = None
 
 
-observability_registry = ObservabilityRegistry()
+observability_registry: ObservabilityRegistry = ObservabilityRegistry()

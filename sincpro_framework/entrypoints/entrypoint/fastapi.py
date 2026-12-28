@@ -19,7 +19,7 @@ wire never makes.
 from collections.abc import Iterable, Mapping
 from datetime import timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from sincpro_framework.entrypoints.adapters.fastapi import exceptions
 from sincpro_framework.entrypoints.adapters.fastapi.wire import (
@@ -58,7 +58,7 @@ class FastApiGateway(Gateway):
         uvicorn.run(app)
     """
 
-    wire = "rest"
+    wire: ClassVar[str | None] = "rest"
 
     def __init__(
         self,

@@ -343,7 +343,7 @@ class Entity:
         """
         return self.version == 0
 
-    def record(self, event: "DomainEvent") -> "DomainEvent":
+    def record[Event: "DomainEvent"](self, event: Event) -> Event:
         """Says that something happened to this entity, without telling anybody yet.
 
             note.record(NoteArchived(reason="stale"))

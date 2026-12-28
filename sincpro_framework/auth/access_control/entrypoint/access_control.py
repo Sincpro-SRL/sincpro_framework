@@ -157,7 +157,7 @@ class AccessControl[P: Permission]:
         self.enabled = enabled
         self.clock = clock
         self.publisher = publisher
-        self.declarations = DeclarationRegistry()
+        self.declarations: DeclarationRegistry = DeclarationRegistry()
         self.checks: list[Rule] = []
         """What `every_call` registered — asked on every call of every bus guarded."""
         self.record_rules: dict[type, list[RecordRule]] = {}

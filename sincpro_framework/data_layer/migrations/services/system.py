@@ -90,7 +90,9 @@ class MigrationSystem:
                     "each context has its own meta_migration.json"
                 )
             folders[context.folder.resolve()] = context.name
-        self.contexts = {context.name: context for context in contexts}
+        self.contexts: dict[str, ContextMigrations] = {
+            context.name: context for context in contexts
+        }
         self.logger: LoggerProxy = create_logger("migrations")
         everyone = [engine for context in contexts for engine in context.engines.values()]
         for engine in everyone:

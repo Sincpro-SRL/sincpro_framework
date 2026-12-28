@@ -73,7 +73,7 @@ class Forwarding:
             )
         self.name = name
         self.breaker = breaker
-        self.hooks = list(hooks)
+        self.hooks: list[ForwardingHook] = list(hooks)
         self.wait = wait
         self.longest_wait = longest_wait
         self.queue: Queue | None = None
@@ -97,7 +97,7 @@ class Forwarding:
                 "queue a Forwarding of its own"
             )
         self.queue = queue
-        self.name = self.name or type(queue).__name__
+        self.name: str = self.name or type(queue).__name__
         self.breaker = self.breaker or CircuitBreaker(f"forwarding.{self.name}")
         return self
 

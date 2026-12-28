@@ -23,6 +23,7 @@ from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.grants.domain.catalog import (
     EffectiveCatalog,
     GrantCatalog,
+    Privilege,
     Role,
 )
 from sincpro_framework.auth.grants.domain.definitions import (
@@ -38,7 +39,7 @@ class CatalogBuilder:
     def __init__(self, code: GrantCatalog) -> None:
         """`code` — the roles the code declares; the privileges they name, by key."""
         self.code = code
-        self.privileges = {
+        self.privileges: dict[str, Privilege] = {
             role.privilege.key: role.privilege
             for role in code.roles.values()
             if role.privilege is not None

@@ -91,10 +91,12 @@ class Grants:
         when a role is defined. `check_interval` — how often a replica reads the roles defined
         at runtime again.
         """
-        self.assignments = assignments or KeyValueGrants(store)
-        self.revocations = revocations or KeyValueRevocations(store)
-        self.administration = administration or DelegatedAdministration()
-        self.rules = ChangeRules()
+        self.assignments: GrantStore = assignments or KeyValueGrants(store)
+        self.revocations: Revocations = revocations or KeyValueRevocations(store)
+        self.administration: AdministrationPolicy = (
+            administration or DelegatedAdministration()
+        )
+        self.rules: ChangeRules = ChangeRules()
         """What `allow` registered — checked against every change."""
         locks = AdministrationLocks(store)
         self._catalogs = TenantCatalogs(

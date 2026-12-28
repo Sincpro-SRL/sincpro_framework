@@ -443,8 +443,8 @@ class ScopeReader:
         self.facts = facts
         self.returns = returns
         self.names = names
-        self.nodes = list(ast.walk(scope))
-        self.events = _event_aliases(scope, names)
+        self.nodes: list[ast.AST] = list(ast.walk(scope))
+        self.events: dict[str, list[type]] = _event_aliases(scope, names)
         """Each local bound to an event class, with every class it may hold."""
         self.aliases: dict[str, str] = {}
         """Each unit of work it opens, by the `self.<name>` it is opened on."""

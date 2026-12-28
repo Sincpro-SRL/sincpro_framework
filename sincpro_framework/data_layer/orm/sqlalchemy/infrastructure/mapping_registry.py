@@ -49,5 +49,5 @@ class MappingRegistry:
         return self._aggregates_by_table.get(table, [])
 
 
-mapping_registry = MappingRegistry()
+mapping_registry: MappingRegistry = MappingRegistry()
 """The one registry of the process."""
