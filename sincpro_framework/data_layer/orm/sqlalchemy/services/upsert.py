@@ -4,8 +4,9 @@ executes, and counts what came back.
 
     refuse(...)        what cannot be upserted, said before any statement exists
     rows(...)          each record as the row it becomes; a new one at version 1
-    overwritten(...)   the columns a conflict overwrites
     statement(...)     the INSERT, its conflict clause, and the identities it wrote back
+
+What a conflict overwrites is a rule of every store: `bulk_rules.overwritten`.
 
 Postgres and SQLite (3.35+, for `RETURNING`) speak it. MySQL's `ON DUPLICATE KEY` is left out on
 purpose: it matches any unique key rather than the one named, cannot leave a conflicting row as it
@@ -107,29 +108,6 @@ def refuse(
         )
 
 
-PRESERVED_BY_DEFAULT = {"archived_at", "created_by"}
-"""What a conflict does not overwrite unless named: an archived row stays archived, and who
-created a row stays who did."""
-
-
-def one_per_key(records: Iterable[Any], on: Sequence[str]) -> list[Any]:
-    """The batch with one record per key, the last one. Context: a key with a NULL in it never
-    conflicts in the database, so such records are each their own.
-
-        one_per_key([Rate("USD", 6.96), Rate("EUR", 7.5), Rate("USD", 6.97)], ["currency"])
-            ->  [Rate("USD", 6.97), Rate("EUR", 7.5)]
-        one_per_key([Rate(None, 1), Rate(None, 2)], ["currency"])
-            ->  [Rate(None, 1), Rate(None, 2)]
-
-    A key holds the place it first took; its record is the last one given.
-    """
-    latest: dict[Any, Any] = {}
-    for one in records:
-        values = tuple(getattr(one, name) for name in on)
-        latest[values if None not in values else ("unkeyed", id(one))] = one
-    return list(latest.values())
-
-
 def rows(
     records: Iterable[Any], names: Mapping[str, str], now: datetime
 ) -> list[dict[str, Any]]:
@@ -150,25 +128,6 @@ def rows(
             row["updated_at"] = getattr(one, "created_at", None) or now
         built.append(row)
     return built
-
-
-def overwritten(
-    names: Mapping[str, str],
-    on: Sequence[str],
-    overwrite: Sequence[str] | None,
-    fixed: set[str],
-    scope_fields: set[str],
-) -> list[str]:
-    """The columns a conflict overwrites: the ones named, or every one but the key, the
-    framework's own and the scope's — a narrowed repository never moves a row out of it."""
-    if overwrite is not None:
-        return [names[name] for name in overwrite if name not in scope_fields]
-    preserved = {
-        names[name]
-        for name in [*on, *fixed, *scope_fields, *PRESERVED_BY_DEFAULT]
-        if name in names
-    }
-    return [column for column in names.values() if column not in preserved]
 
 
 def statement(

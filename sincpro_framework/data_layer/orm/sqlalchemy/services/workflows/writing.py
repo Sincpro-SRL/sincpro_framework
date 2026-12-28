@@ -579,7 +579,7 @@ class Writing(RepositoryState, Extends):
         names = _stored_columns(model)
         meta = ModelIntrospection.describe(model)
         identity = meta.identity
-        fixed = {identity, "created_at", "version", "updated_at"}
+        fixed = {identity, *bulk_rules.SET_BY_FRAMEWORK}
         upsert.refuse(
             model, table, mapper.inherits is not None, dialect, names, on, overwrite, fixed
         )
@@ -590,8 +590,7 @@ class Writing(RepositoryState, Extends):
         scope_fields = (
             {one.field for one in scope.conditions()} if scope is not None else set()
         )
-        columns = upsert.overwritten(names, on, overwrite, fixed, scope_fields)
-        overwritten = {name for name, column in names.items() if column in columns}
+        overwritten = bulk_rules.overwritten(names, on, overwrite, identity, scope_fields)
         bulk_rules.keep_or_skip(
             model,
             "upsert",
@@ -604,7 +603,7 @@ class Writing(RepositoryState, Extends):
         for one in records:
             self.database.filters.stamp(one)
             self._refuse_outside(one)
-        latest = upsert.one_per_key(records, on)
+        latest = bulk_rules.one_per_key(records, on)
         apart = bulk_rules.kept_apart(meta)
         for one in latest:
             bulk_rules.refuse_held_apart(one, apart, "upsert")
@@ -622,7 +621,7 @@ class Writing(RepositoryState, Extends):
             table,
             upsert.rows(latest, names, now),
             {names[name] for name in on},
-            columns,
+            [names[name] for name in overwritten],
             now,
             bound,
             names[identity],

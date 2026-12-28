@@ -1776,7 +1776,7 @@ class MemoryRepository(
         self._refuse_reentrant_write()
         model, _ = model_and_collection(target)
         meta = self.definition(model)
-        fixed = {meta.identity, "created_at", "version", "updated_at"}
+        fixed = {meta.identity, *bulk_rules.SET_BY_FRAMEWORK}
         wrong = sorted(
             name
             for name in values
@@ -1833,17 +1833,25 @@ class MemoryRepository(
 
     def _upsert_row(
         self, model: type, on: Sequence[str], update: Sequence[str] | None
-    ) -> set[str]:
+    ) -> tuple[set[str], list[str]]:
         """The fields a row of `model` carries, as the engine's columns — every field but the
-        ones computed when the row is read and the relations whose records live in other rows —
-        once `on` and `update` are known to name fields of that row, and the rules the row
-        cannot judge are refused unless the call skips them (`bulk_rules`)."""
+        ones computed when the row is read and the relations whose records live in other rows —,
+        and those a conflict overwrites (`bulk_rules.overwritten`): once `on` and `update` are
+        known to name fields of that row, and the rules the row cannot judge are refused unless
+        the call skips them."""
         meta = self.definition(model)
         named = [*on, *(update or ())]
         unknown = [name for name in named if name not in meta.fields]
         if unknown:
             raise exceptions.ProgrammingError(
                 f"{model.__name__} has no field {', '.join(unknown)}"
+            )
+        set_by_framework = sorted(
+            {meta.identity, *bulk_rules.SET_BY_FRAMEWORK} & set(update or ())
+        )
+        if set_by_framework:
+            raise exceptions.ProgrammingError(
+                f"upsert cannot overwrite {', '.join(set_by_framework)}: the framework sets it"
             )
         computed = [name for name in named if name in model_of(model).computed]
         if computed:
@@ -1859,16 +1867,63 @@ class MemoryRepository(
                 "rows of their own"
             )
         row = set(meta.fields) - set(model_of(model).computed) - apart
-        fixed = {meta.identity, "created_at", "version", "updated_at", *on}
-        fixed |= {"archived_at", "created_by"}
-        overwritten = set(update) if update is not None else row - fixed
+        scope = self.filters.write_expression_for(model)
+        scoped = {one.field for one in scope.conditions()} if scope else set()
+        overwritten = bulk_rules.overwritten(row, on, update, meta.identity, scoped)
         bulk_rules.keep_or_skip(
             model,
             "upsert",
             bulk_rules.unjudged_by_row(model, row, {*overwritten, *on}),
             bulk_rules.UPSERT_REMEDY,
         )
-        return row
+        return row, overwritten
+
+    def _upsert_one(self, record: Any, on: Sequence[str], overwritten: list[str]) -> bool:
+        """One record of an `upsert`, and whether it was written.
+
+        1. The held record with the same key values — none when the key has a `None`.
+        2. None held: a copy stored, at version 1 when it had none; its identity taken by
+           another key, `DuplicateAggregate`.
+        3. One held outside what the filters let write, or nothing to overwrite: left as it is.
+        Final: `overwritten` set on the held one, its version raised and `updated_at` stamped.
+        """
+        model = type(record)
+        key_values = [getattr(record, name) for name in on]
+        held = None
+        if None not in key_values:
+            held = next(
+                (
+                    stored
+                    for stored in self._rows(model)
+                    if [getattr(stored, name) for name in on] == key_values
+                ),
+                None,
+            )
+        if held is None:
+            identity = identity_of(record)
+            if identity in self._stored.get(model, {}):
+                raise exceptions.DuplicateAggregate(
+                    f"{model.__name__} {identity} is already stored under another "
+                    f"{', '.join(on)}"
+                )
+            inserted = copy(record)
+            if isinstance(inserted, Entity) and not inserted.version:
+                inserted.version = 1
+                inserted.updated_at = inserted.updated_at or inserted.created_at
+            key = self._touching(model, identity)
+            self._stored.setdefault(model, {})[identity] = inserted
+            self._wrote(key)
+            return True
+        if not overwritten or not self.filters.writable(held):
+            return False
+        key = self._touching(type(held), identity_of(held))
+        for name in overwritten:
+            setattr(held, name, getattr(record, name))
+        if isinstance(held, Entity):
+            held.version += 1
+            held.updated_at = utc_now()
+        self._wrote(key)
+        return True
 
     def upsert(
         self, record: Any, on: Sequence[str], update: Sequence[str] | None = None
@@ -1885,105 +1940,41 @@ class MemoryRepository(
             repository.upsert([Rate("USD", 6.98)], on=["currency"], update=[])
                 ->  Upserted(written=0, skipped=1)        a conflict with nothing to overwrite
 
-        1. Refused in a preview, inside another write's hook, and when `update` names a field
-           the framework sets.
-        2. One record per key, the last one — a key with a `None` in it is its own.
-        3. Per class in the batch: refused when `on` or `update` names a field it does not
-           have, or one computed when the row is read; and the rules its row cannot judge
-           refused, unless the call skips them (`bulk_rules`) — as the engine, before anything
-           runs.
+        1. Refused in a preview and inside another write's hook.
+        2. One record per key, the last one (`bulk_rules.one_per_key`).
+        3. Per class in the batch: refused when `on` or `update` names a field its row does not
+           have or the framework sets, and the rules the row cannot judge refused, unless the
+           call skips them (`_upsert_row`) — as the engine, before anything runs.
         4. Per record: refused when it holds records a row never carries; then its computations
            and checks over its row, as a save runs them (`recompute_row`).
         5. `before_save` for each of those records.
-        6. Per record:
-           6.1 the held record with the same key values — none when the key has a `None`;
-           6.2 none held but its identity taken by another key: `DuplicateAggregate`;
-           6.3 none held: a copy stored, at version 1 when it had none — written;
-           6.4 held: the fields to overwrite — the ones named, or every field of the row but
-               the key, the framework's own, `archived_at` and `created_by` — set on it, its
-               version raised and `updated_at` stamped; written, unless there is nothing to
-               overwrite.
+        6. Each one inserted, overwriting the held one with its key, or skipped
+           (`_upsert_one`).
         Final: `after_save` for each, and how many were written and skipped.
         """
         refuse_writing_in_preview("upsert")
         self._refuse_reentrant_write()
-        records = records_of(record)
-        set_by_framework = sorted(
-            {"id", "created_at", "version", "updated_at"} & set(update or ())
-        )
-        if set_by_framework:
-            raise exceptions.ProgrammingError(
-                f"upsert cannot overwrite {', '.join(set_by_framework)}: the framework sets it"
-            )
-        latest: dict[Any, Any] = {}
-        for one in records:
+        batches: dict[type, list[Any]] = {}
+        for one in records_of(record):
             self.filters.stamp(one)
             self.filters.check_write(one, False)
-        for one in records:
-            values = tuple(getattr(one, name) for name in on)
-            # A key with a NULL in it never conflicts, as in the database.
-            latest[(type(one), *values) if None not in values else ("unkeyed", id(one))] = one
-        rows: dict[type, set[str]] = {}
-        for model in dict.fromkeys(type(one) for one in latest.values()):
-            rows[model] = self._upsert_row(model, on, update)
-        for one in latest.values():
-            bulk_rules.refuse_held_apart(
-                one, bulk_rules.kept_apart(self.definition(type(one))), "upsert"
-            )
-            recompute_row(one, rows[type(one)])
-        for one in latest.values():
+            batches.setdefault(type(one), []).append(one)
+        latest = [
+            one for batch in batches.values() for one in bulk_rules.one_per_key(batch, on)
+        ]
+        rows = {model: self._upsert_row(model, on, update) for model in batches}
+        for one in latest:
+            apart = bulk_rules.kept_apart(self.definition(type(one)))
+            bulk_rules.refuse_held_apart(one, apart, "upsert")
+            row, _ = rows[type(one)]
+            recompute_row(one, row)
+        for one in latest:
             self._fire("before_save", one)
         written = 0
-        for one in latest.values():
-            model = type(one)
-            meta = self.definition(model)
-            keyed = None not in tuple(getattr(one, name) for name in on)
-            held = next(
-                (
-                    stored
-                    for stored in self._rows(model)
-                    if keyed
-                    and all(getattr(stored, name) == getattr(one, name) for name in on)
-                ),
-                None,
-            )
-            twin = self._stored.get(model, {}).get(identity_of(one))
-            if held is not None and not self.filters.writable(held):
-                continue  # a key held outside the filters is skipped, as the engine's WHERE does
-            if held is None and twin is not None:
-                raise exceptions.DuplicateAggregate(
-                    f"{model.__name__} {identity_of(one)} is already stored under another "
-                    f"{', '.join(on)}"
-                )
-            if held is None:
-                inserted = copy(one)
-                if isinstance(inserted, Entity) and not inserted.version:
-                    inserted.version = 1
-                    inserted.updated_at = inserted.updated_at or inserted.created_at
-                key = self._touching(model, identity_of(inserted))
-                self._stored.setdefault(model, {})[identity_of(inserted)] = inserted
-                self._wrote(key)
+        for one in latest:
+            _, overwritten = rows[type(one)]
+            if self._upsert_one(one, on, overwritten):
                 written += 1
-                continue
-            fixed = {meta.identity, "created_at", "version", "updated_at", *on}
-            fixed |= {"archived_at", "created_by"}
-            filtered = self.filters.expression_for(model)
-            fixed |= {one.field for one in filtered.conditions()} if filtered else set()
-            overwritten = (
-                list(update)
-                if update is not None
-                else [n for n in rows[model] if n not in fixed]
-            )
-            if not overwritten:
-                continue
-            key = self._touching(type(held), identity_of(held))
-            for name in overwritten:
-                setattr(held, name, getattr(one, name))
-            if isinstance(held, Entity):
-                held.version += 1
-                held.updated_at = utc_now()
-            self._wrote(key)
-            written += 1
-        for one in latest.values():
+        for one in latest:
             self._fire("after_save", one)
         return Upserted(written=written, skipped=len(latest) - written)

@@ -3,6 +3,7 @@ later write needs to stay safe, and never run wider than they were asked; and wh
 commit waits for this unit of work's."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 import pytest
 
@@ -13,6 +14,7 @@ from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Increment
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import All, Condition, Criteria, Operator
+from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
 from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
 
 from .engines import fresh
@@ -484,3 +486,49 @@ def test_an_upsert_never_brings_an_archived_row_back(ledger, ana):
 def test_the_double_refuses_an_unknown_column_as_the_engine_does():
     with pytest.raises(exceptions.ProgrammingError, match="no field"):
         MemoryRepository().upsert(Owner(name="ana"), on=("name",), update=("colour",))
+
+
+class WithinOwners(DataFilter):
+    """The records of some owners — a scope wider than one value, as a user of two companies."""
+
+    def __init__(self, *owners: Owner) -> None:
+        self.owners = [one.id for one in owners]
+
+    def criteria(self, aggregate: type) -> Criteria | None:
+        if aggregate is not Account:
+            return None
+        return Criteria(
+            selection=Condition(field="owner_id", operator=Operator.IN, value=self.owners)
+        )
+
+
+def test_an_upsert_never_moves_a_record_out_of_the_scope_it_is_written_in(ledger, ana):
+    """Both owners are within reach, and still the one that holds the record is not changed by a
+    conflict — named in `update` or not —: the engine and the double say the same."""
+    bob = Owner(name="bob")
+    for store in (ledger, MemoryRepository()):
+        store.save([ana, bob])
+        held = Account(owner_id=ana.id, balance=1, reference="A-1")
+        store.save(held)
+        with DataFilters.applied(WithinOwners(ana, bob)):
+            for update in (["owner_id", "balance"], None):
+                sent = Account(owner_id=bob.id, balance=7, reference="A-1")
+                done = store.upsert(sent, on=["reference"], update=update)
+                assert (done.written, done.skipped) == (1, 0)
+        stored = store.get(Account, held.id)
+        assert stored is not None and (stored.owner_id, stored.balance) == (ana.id, 7)
+
+
+@dataclass
+class Shipment:
+    """An aggregate whose identity is not named `id`: the first field it declares."""
+
+    shipment_id: str = ""
+    carrier: str = ""
+
+
+def test_the_double_refuses_to_overwrite_the_identity_whatever_its_name():
+    double = MemoryRepository()
+    double.save(Shipment("S-1", "north"))
+    with pytest.raises(exceptions.ProgrammingError, match="cannot overwrite shipment_id"):
+        double.upsert(Shipment("S-2", "north"), on=["carrier"], update=["shipment_id"])
