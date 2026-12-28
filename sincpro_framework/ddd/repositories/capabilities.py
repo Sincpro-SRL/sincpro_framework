@@ -43,13 +43,13 @@ from sincpro_framework.ddd.entity.entity_collection import (
 )
 from sincpro_framework.ddd.entity.entity_meta import FieldType, Meta
 from sincpro_framework.ddd.repositories.fingerprint import fingerprint_of
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 NUMBERS = frozenset({FieldType.INTEGER, FieldType.NUMBER})
 """The fields an `Increment` adds to."""
 
 
-@dataclass(frozen=True)
-class StoreCapabilities:
+class StoreCapabilities(ImmutableDataTransferObject):
     """What one store can honour **on the engine underneath it** — the part a type cannot say,
     because the same class runs on several engines.
 
@@ -109,8 +109,7 @@ def refuse_increments_of_non_numbers(
             )
 
 
-@dataclass(frozen=True)
-class Upserted:
+class Upserted(ImmutableDataTransferObject):
     """What an upsert wrote, per distinct key: inserted or overwritten, and left as it was — a
     conflict with nothing to overwrite, or a stored row outside the repository's scope."""
 

@@ -37,7 +37,10 @@ def _walk(
         shown = MASKED if isinstance(value, Secret) else value
         described.append(
             SettingDescription(
-                at, type_name(field.annotation), shown, sources.get(at, "assigned")
+                path=at,
+                type=type_name(field.annotation),
+                value=shown,
+                source=sources.get(at, "assigned"),
             )
         )
     return described

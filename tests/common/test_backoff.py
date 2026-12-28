@@ -5,7 +5,15 @@ attempt, bounded, and spread at random so callers that failed together do not co
 
 from datetime import timedelta
 
-from sincpro_framework.common.failures import backoff, declared_retry_after, retry_after
+import pytest
+from pydantic import ValidationError
+
+from sincpro_framework.common.failures import (
+    Retry,
+    backoff,
+    declared_retry_after,
+    retry_after,
+)
 from sincpro_framework.exceptions import FailureKind
 
 SECONDS_30 = timedelta(seconds=30)
@@ -73,3 +81,11 @@ def test_what_an_error_declares_is_told_apart_from_the_default_second():
     assert declared_retry_after(Exception("nothing declared")) is None
     assert retry_after(Throttled(None), FailureKind.EXHAUSTED) == timedelta(seconds=1)
     assert retry_after(Throttled(0), FailureKind.EXHAUSTED) == timedelta(0)
+
+
+def test_a_retry_is_read_from_a_configuration_and_checked_there():
+    declared = Retry.model_validate({"attempts": 5, "max_wait": 60})
+
+    assert declared == Retry(attempts=5, max_wait=timedelta(minutes=1))
+    with pytest.raises(ValidationError, match="attempts"):
+        Retry.model_validate({"attempts": "many"})

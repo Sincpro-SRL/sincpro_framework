@@ -66,7 +66,9 @@ class BrokerListener:
         except ValueError:
             body = raw
         with self._arrived:
-            self._heard.append(HeardMessage(channel, Envelope.of(headers), body))
+            self._heard.append(
+                HeardMessage(channel=channel, envelope=Envelope.of(headers), body=body)
+            )
             self._arrived.notify_all()
 
     def _subscribe(self, channel: Any) -> None:

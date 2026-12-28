@@ -244,14 +244,14 @@ def store(
         else []
     )
     stored = StoredInteraction(
-        state,
-        call.version,
-        expires_at,
-        released,
-        [] if released else call.timers,
-        dict(list(call.answered.items())[-ANSWERED_MAX:]),
-        changes,
-        history,
+        state=state,
+        version=call.version,
+        expires_at=expires_at,
+        released=released,
+        timers=[] if released else call.timers,
+        answered=dict(list(call.answered.items())[-ANSWERED_MAX:]),
+        changes=changes,
+        history=history,
     )
     call.version = entries.save(call.interaction_id, stored, call.version)
     call.stored = state

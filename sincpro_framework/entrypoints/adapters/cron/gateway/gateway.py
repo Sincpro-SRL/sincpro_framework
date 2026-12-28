@@ -30,14 +30,14 @@ from sincpro_framework.entrypoints.adapters.cron.domain.cron import (
 )
 from sincpro_framework.entrypoints.adapters.cron.domain.runs import CronRuns, Run, RunOutcome
 from sincpro_framework.entrypoints.adapters.cron.registry import Crons
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 LATE_AFTER = timedelta(minutes=1)
 """A tick this far behind the clock counts as missed, and its `missed` policy decides."""
 
 
-@dataclass(frozen=True)
-class CronStatus:
+class CronStatus(ImmutableDataTransferObject):
     """What `CronGateway.status()` answers per cron — a health page, an admin screen.
 
         status()["cron-payments.Reconcile"]

@@ -109,8 +109,10 @@ tests write to disk and import. The example a reader copies is therefore the exa
 4. **Separate output from code.** Printed output, configuration files and shell commands go in
    `text`, `yaml` or `bash` blocks; only runnable code goes in `python` blocks.
 5. **Follow the house style.** No `import ... as`; no keyword-only `*,` in signatures;
-   closed option sets as `StrEnum` members, never string literals; `@dataclass` only for
-   entities and domain events; DTOs extend `DataTransferObject`.
+   closed option sets as `StrEnum` members, never string literals; a value is a
+   `DataTransferObject`, and `@dataclass` is for
+   [what a DTO cannot be](features.md#declare-a-value-a-dto-or-a-dataclass) — an entity, a domain
+   event.
 
 Every `from sincpro_framework... import ...` line in a page, inside or outside a block, must
 resolve; `tests/docs/test_doc_imports.py` checks each one.

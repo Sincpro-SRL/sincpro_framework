@@ -53,8 +53,8 @@ class DataTransferObject(BaseModel):
 
     Prefer it to a dataclass for every value a project declares. A dataclass is for what
     validation cannot do or would undo: an entity a store maps, an object that holds live ones —
-    a session, a lock, a function, a class —, one whose list or dict is shared with who gave it,
-    or one built hundreds of thousands of times.
+    a session, a lock, a function, a class —, one whose list or dict is shared with who gave it
+    (a DTO holds a copy), or a mutable one built hundreds of thousands of times.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(

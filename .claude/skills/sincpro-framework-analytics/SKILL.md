@@ -26,7 +26,7 @@ skill stands alone; the deep docs it names live in the framework repository, not
 | Term | What it is | Kind | Import |
 |---|---|---|---|
 | `QueryCache` | Reads held by the repository's fingerprint of a `Criteria`; `fetch`, `fetch_all`, `get`, `invalidate`; LRU past `max_rows` | registry | `from sincpro_framework.data_layer.data_analysis import QueryCache` |
-| `DataFrame` | Columnar rows: `columns`, `types`, `complete`, `cursor`; `narrow`, `sort`, `select`, `to_arrow`/`to_parquet`/`to_ipc`/`to_json`, `from_arrow` | DTO (frozen dataclass) | `from sincpro_framework.data_layer.data_analysis import DataFrame` |
+| `DataFrame` | Columnar rows: `columns`, `types`, `complete`, `cursor`; `narrow`, `sort`, `select`, `to_arrow`/`to_parquet`/`to_ipc`/`to_json`, `from_arrow` | dataclass (frozen) | `from sincpro_framework.data_layer.data_analysis import DataFrame` |
 | Fingerprint | The key of a read: filter, order, mask, scope — never the page | function | `repository.fingerprint(target, criteria)` |
 | `invalidate_on_commit` | Lets a cache go of an aggregate's reads when a write of it commits | function | `from sincpro_framework.data_layer.orm import invalidate_on_commit` |
 | `RuntimeUseCase` | A use case as data: `name`, `source`, `version`, `active`, `replaces` | DTO | `from sincpro_framework.runtime.runtime_use_cases import RuntimeUseCase` |

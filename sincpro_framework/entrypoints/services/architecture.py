@@ -52,7 +52,7 @@ import re
 import typing
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict, dataclass, field, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -232,7 +232,7 @@ def _repository(repository: IRepository) -> dict[str, Any]:
         "analyzes": isinstance(repository, Analyzes),
         "writes_in_bulk": isinstance(repository, WritesInBulk),
         "extends": isinstance(repository, Extends),
-        "engine": asdict(repository.capabilities),
+        "engine": repository.capabilities.model_dump(),
         "publishes_on_commit": repository.publishes_on_commit is not None,
         "hooks": (
             sorted(one.__name__ for one in hooks.in_force()) if hooks is not None else []

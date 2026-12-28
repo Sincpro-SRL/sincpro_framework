@@ -29,20 +29,21 @@ codec — which carries one level of simple values, as a header does.
 import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
+from pydantic import field_validator
+
 from sincpro_framework.context import (
     ContextKey,
     ContextStore,
-    Entry,
     Owner,
 )
 from sincpro_framework.data_layer.store import ChangeNotices, KeyValueStore
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions.domain.calls import OWNER_MARK, ClientPresent
+from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 
 OWNER_SHARDS = 64
@@ -57,25 +58,32 @@ PENDING = timedelta(minutes=1)
 forgotten by a listing that read it in between."""
 
 
-@dataclass(frozen=True)
-class StoredInteraction:
+class StoredInteraction(ImmutableDataTransferObject):
     """One interaction as the store holds it: the state as JSON, its version, when it expires,
     and whether `release` already ran."""
 
     state: dict[str, Any]
     version: int
-    expires_at: datetime | None
-    released: bool
-    timers: list[dict[str, Any]] = field(default_factory=list)
+    expires_at: datetime | None = None
+    released: bool = False
+    timers: list[dict[str, Any]] = []
     """The calls it scheduled to itself, not run yet."""
-    answered: dict[str, Any] = field(default_factory=dict)
+    answered: dict[str, Any] = {}
     """The result of each `call_id` already run."""
-    changes: list[dict[str, Any]] = field(default_factory=list)
+    changes: list[dict[str, Any]] = []
     """The fields each recent write changed, over the version it read (`Concurrency.MERGE`)."""
-    history: list[dict[str, Any]] = field(default_factory=list)
+    history: list[dict[str, Any]] = []
     """The writes the class remembers, the oldest first."""
     saved_at: datetime | None = None
     """When it was last written — how a listing orders them."""
+
+    @field_validator("expires_at")
+    @classmethod
+    def _of_utc(cls, deadline: datetime | None) -> datetime | None:
+        """A deadline without a zone is UTC: they are all written in UTC."""
+        if deadline is None or deadline.tzinfo is not None:
+            return deadline
+        return deadline.replace(tzinfo=UTC)
 
     def due(self, now: datetime) -> list[dict[str, Any]]:
         """Its timers whose moment came, the earliest first."""
@@ -140,25 +148,6 @@ def _merged(
             return changed
 
 
-def _stored(entry: Entry) -> StoredInteraction:
-    """An entry read back. A deadline without a zone is UTC: the base writes them all in UTC."""
-    deadline = entry.values.get("expires_at")
-    expires_at = datetime.fromisoformat(deadline) if deadline else None
-    if expires_at is not None and expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=UTC)
-    return StoredInteraction(
-        entry.values["state"],
-        entry.version,
-        expires_at,
-        bool(entry.values.get("released")),
-        list(entry.values.get("timers") or []),
-        dict(entry.values.get("answered") or {}),
-        list(entry.values.get("changes") or []),
-        list(entry.values.get("history") or []),
-        entry.saved_at,
-    )
-
-
 class InteractionEntries:
     """The interactions of one class for one owner, read from the context that opened them."""
 
@@ -212,7 +201,11 @@ class InteractionEntries:
     def read(self, interaction_id: str) -> StoredInteraction | None:
         """The stored interaction, or none."""
         entry = self.store.get_entry(self.key(interaction_id))
-        return None if entry is None else _stored(entry)
+        if entry is None:
+            return None
+        return StoredInteraction.model_validate(
+            {**entry.values, "version": entry.version, "saved_at": entry.saved_at}
+        )
 
     def _shard(self, owner: str) -> str:
         """The document of the owners index `owner` is kept in."""
@@ -365,17 +358,7 @@ class InteractionEntries:
             self._due_no_later_than(interaction_id, stored.next_due())
         entry = self.store.save_entry(
             self.key(interaction_id),
-            {
-                "state": stored.state,
-                "expires_at": (
-                    None if stored.expires_at is None else stored.expires_at.isoformat()
-                ),
-                "released": stored.released,
-                "timers": stored.timers,
-                "answered": stored.answered,
-                "changes": stored.changes,
-                "history": stored.history,
-            },
+            stored.model_dump(mode="json", exclude={"version", "saved_at"}),
             expected,
         )
         self._due_at(interaction_id, stored.next_due())

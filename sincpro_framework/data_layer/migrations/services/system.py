@@ -238,7 +238,9 @@ class MigrationSystem:
             order = timeline([steps for _, steps in chains])
         except ValueError as error:
             raise exceptions.MigrationRefused(str(error)) from error
-        return MigrationStatus(statuses, [(step, step.key not in pending) for step in order])
+        return MigrationStatus(
+            chains=statuses, timeline=[(step, step.key not in pending) for step in order]
+        )
 
     def check(self) -> list[str]:
         """What CI refuses: every integrity problem, every step a store applied with another
