@@ -488,6 +488,25 @@ class TokenIssuer:
             for session, one in newest.items()
         }
 
+    def _newest_token(self, session: str, subject: str) -> RefreshRecord | None:
+        """The newest live token of `session`, one of `subject`'s — where the session stands: its
+        active tenant, its end. A revoked one too; `None` once it ended, or without a store.
+
+        Context: looked up by its session, so leaving one of a hundred open sessions costs what
+        leaving the only one does. A store that finds none that way is asked for all of the
+        subject's."""
+        if self.refresh_tokens is None or not subject:
+            return None
+        newest = self.refresh_tokens.find_session(session)
+        if newest is None:
+            return self._newest_sessions(subject).get(session)
+        ended = newest.rotated_at is not None or self._now() >= newest.ends_at
+        if ended or newest.subject != subject:
+            return None
+        if self.session_attributes is None:
+            return newest
+        return self._in_active_tenant(newest, self.session_attributes.find(session) or {})
+
     def _end_session(self, session: str, until: datetime) -> None:
         """`session` refused until `until`, and what it held removed."""
         self._require_revocations().revoke_session(session, until)
@@ -520,7 +539,7 @@ class TokenIssuer:
         tokens and access tokens refused at once, what it held removed. `subject` names whose it
         was in the `SignedOut` announced, and finds how long the revocation must hold and the
         tenant it worked in."""
-        self._signed_out(session, subject, self._newest_sessions(subject).get(session))
+        self._signed_out(session, subject, self._newest_token(session, subject))
 
     def _refuse_reused(
         self, session: str, signed_in: Identity, answer: WhenReused
@@ -535,7 +554,7 @@ class TokenIssuer:
             session_revoked=revoked,
         )
         if revoked:
-            newest = self._newest_sessions(signed_in.subject).get(session)
+            newest = self._newest_token(session, signed_in.subject)
             self._end_session(session, self._revoked_until(newest))
         publish_event(
             self.publisher,
@@ -797,10 +816,10 @@ class TokenIssuer:
         """The live session `session` of `subject` — `Unauthenticated` when it is none of
         theirs, ended, was revoked or signed out everywhere."""
         self._require_refresh_tokens()
-        for one in self.sessions_of(subject):
-            if one.session == session:
-                return one
-        raise exceptions.Unauthenticated("the session ended")
+        newest = self._newest_token(session, subject)
+        if newest is None or self._revocation_reason(newest) is not None:
+            raise exceptions.Unauthenticated("the session ended")
+        return newest
 
     def switch_tenant(self, session: str, subject: str, tenant: str) -> None:
         """`session` of `subject` moved to `tenant` from the server: from the next call on, every

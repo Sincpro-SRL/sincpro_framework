@@ -181,6 +181,39 @@ def test_more_open_interactions_than_any_listing_cap_are_listed_and_swept():
     assert sorted(released) == sorted(swept)
 
 
+class SharedStore(InMemoryKeyValue):
+    """A store every replica shares, counting the reads asked of it: each one crosses the
+    network."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
+
+    def get_many(self, keys: list[str]) -> list[bytes | None]:
+        self.reads += 1
+        return super().get_many(keys)
+
+
+def test_a_listing_asks_the_store_as_often_with_forty_open_as_with_one():
+    store = SharedStore()
+    bus = UseFramework("dues-listed-together", log_after_execution=False)
+    bus.store_context_in(KeyValueContexts(store))
+
+    @bus.interaction
+    class Seat(Interaction[Dues]):
+        owned_by = ()
+
+    asked: list[int] = []
+    for opened, expected in ((1, 1), (39, 40)):
+        for _ in range(opened):
+            _call(bus, Seat.Start())
+        store.reads = 0
+        assert len(_call(bus, Seat.List()).items) == expected
+        asked.append(store.reads)
+
+    assert asked[0] == asked[1]
+
+
 def test_a_sweep_reads_only_the_interactions_that_are_due():
     store = CountingContexts()
     bus = UseFramework("dues-due", log_after_execution=False)

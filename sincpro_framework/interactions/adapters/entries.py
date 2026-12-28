@@ -38,6 +38,7 @@ from pydantic import field_validator
 from sincpro_framework.context import (
     ContextKey,
     ContextStore,
+    Entry,
     Owner,
 )
 from sincpro_framework.data_layer.store import ChangeNotices, KeyValueStore
@@ -108,6 +109,13 @@ class StoredInteraction(ImmutableDataTransferObject):
         if self.expires_at is not None:
             moments.append(self.expires_at)
         return min(moments, default=None)
+
+
+def _interaction_in(entry: Entry) -> StoredInteraction:
+    """The interaction an entry of the store holds, with its version and when it was saved."""
+    return StoredInteraction.model_validate(
+        {**entry.values, "version": entry.version, "saved_at": entry.saved_at}
+    )
 
 
 def _merged(
@@ -201,11 +209,7 @@ class InteractionEntries:
     def read(self, interaction_id: str) -> StoredInteraction | None:
         """The stored interaction, or none."""
         entry = self.store.get_entry(self.key(interaction_id))
-        if entry is None:
-            return None
-        return StoredInteraction.model_validate(
-            {**entry.values, "version": entry.version, "saved_at": entry.saved_at}
-        )
+        return None if entry is None else _interaction_in(entry)
 
     def _shard(self, owner: str) -> str:
         """The document of the owners index `owner` is kept in."""
@@ -373,15 +377,17 @@ class InteractionEntries:
         self.notify(interaction_id, "")
 
     def _read_indexed(
-        self, indexed: Sequence[tuple[str, dict[str, str]]]
+        self,
+        indexed: Sequence[tuple[str, dict[str, str]]],
+        read: Mapping[str, StoredInteraction],
     ) -> list[tuple[str, StoredInteraction]]:
-        """Each indexed interaction read; one the store no longer holds — its entry outlived —
-        forgotten, unless it was indexed within `PENDING`: a start that indexed it and has not
-        stored it yet."""
+        """Each indexed interaction, read by itself unless it is among the ones already `read`; one
+        the store no longer holds — its entry outlived — forgotten, unless it was indexed within
+        `PENDING`: a start that indexed it and has not stored it yet."""
         found: list[tuple[str, StoredInteraction]] = []
         now = datetime.now(UTC)
         for interaction_id, held in indexed:
-            stored = self.read(interaction_id)
+            stored = read.get(self.key(interaction_id)) or self.read(interaction_id)
             if stored is None:
                 at = held.get("at", "") if isinstance(held, dict) else ""
                 if not at or now - datetime.fromisoformat(at) > PENDING:
@@ -391,8 +397,14 @@ class InteractionEntries:
         return found
 
     def stored(self) -> list[tuple[str, StoredInteraction]]:
-        """Every open interaction of this owner, with its id, the most recently written first."""
-        found = self._read_indexed(list(self._index().items()))
+        """Every open interaction of this owner, with its id, the most recently written first: the
+        ones its folder names read together, one it does not — past the thousand it can name — by
+        itself."""
+        read = {
+            entry.key: _interaction_in(entry)
+            for entry in self.store.read_entries(self.folder)
+        }
+        found = self._read_indexed(list(self._index().items()), read)
         oldest = datetime.min.replace(tzinfo=UTC)
         return sorted(found, key=lambda pair: pair[1].saved_at or oldest, reverse=True)
 
@@ -406,7 +418,9 @@ class InteractionEntries:
             and held.get("due")
             and datetime.fromisoformat(held["due"]) <= now
         )
-        return self._read_indexed([(interaction_id, held) for _, interaction_id, held in due])
+        return self._read_indexed(
+            [(interaction_id, held) for _, interaction_id, held in due], {}
+        )
 
     def owners(self) -> list[dict[str, Any]]:
         """What the context said of the owner keys, for every owner that holds an interaction

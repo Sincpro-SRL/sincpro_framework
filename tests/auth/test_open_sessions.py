@@ -2,21 +2,32 @@
 says so (#525): what a refresh token used again gets is `when_reused`, per issuer, per client or
 per tenant — accepted by default, refused, or the session ended."""
 
-from datetime import timedelta
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from sincpro_framework.auth import Assurance, Identity, Unauthenticated
 from sincpro_framework.auth.accounts import (
+    InMemoryRefreshTokens,
+    InMemorySessionAttributes,
     IssuedTokens,
+    KeyValueRefreshTokens,
+    KeyValueSessionAttributes,
+    RefreshRecord,
     RefreshTokenReused,
+    RefreshTokens,
     SessionLifetime,
+    SignedOut,
     TokenIssuer,
     WhenReused,
 )
 from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.auth.server import JwtProvider
-from tests.auth.test_session_tenants_and_logout import Recorder
+from sincpro_framework.data_layer.orm import DatabaseRefreshTokens
+from sincpro_framework.data_layer.store import InMemoryKeyValue
+from tests.auth import test_database_stores
+from tests.auth.test_session_tenants_and_logout import Members, Recorder
 from tests.auth.test_token_issuer import Clock, bearer, issuer, refresh_of
 
 ANA = Identity.user("user:ana", tenant="acme")
@@ -95,6 +106,93 @@ def test_a_session_ends_when_it_should_whatever_a_token_used_again_gets(answer):
     clock.advance(timedelta(days=31))
     with pytest.raises(Unauthenticated):
         sessions.refresh(spent)
+
+
+class CountedReads(InMemoryKeyValue):
+    """A store every replica shares, counting the reads asked of it: each one crosses the
+    network."""
+
+    reads = 0
+
+    def get_many(self, keys: list[str]) -> list[bytes | None]:
+        self.reads += 1
+        return super().get_many(keys)
+
+
+def test_what_is_done_to_one_session_costs_the_same_with_forty_open_as_with_one():
+    asked: list[list[int]] = []
+    for others in (0, 39):
+        store = CountedReads()
+        sessions = issuer(
+            refresh_tokens=KeyValueRefreshTokens(store),
+            session_attributes=KeyValueSessionAttributes(store),
+            memberships=Members({"user:ana": ["acme", "globex"]}),
+        )
+        mine = sessions.issue(ANA).session
+        for _ in range(others):
+            sessions.issue(ANA)
+        cost: list[int] = []
+        for done in (
+            lambda: sessions.update_session(mine, "user:ana", {"plan": "pro"}),
+            lambda: sessions.switch_tenant(mine, "user:ana", "globex"),
+            lambda: sessions.revoke_session(mine, "user:ana"),
+        ):
+            store.reads = 0
+            done()
+            cost.append(store.reads)
+        asked.append(cost)
+
+    assert asked[0] == asked[1]
+
+
+class ForgetsNoToken(InMemoryRefreshTokens):
+    """A project's own store, which finds a session only among its subject's."""
+
+    def find_session(self, session: str) -> RefreshRecord | None:
+        return RefreshTokens.find_session(self, session)
+
+
+def in_a_table(now: Callable[[], datetime]) -> RefreshTokens:
+    return DatabaseRefreshTokens(
+        test_database_stores.database(), test_database_stores.refresh_tokens, now=now
+    )
+
+
+@pytest.mark.parametrize(
+    "refresh_tokens",
+    [InMemoryRefreshTokens, in_a_table, ForgetsNoToken],
+    ids=["key value", "table", "forgets no token"],
+)
+def test_only_the_session_named_is_changed_and_only_by_whose_it_is(refresh_tokens):
+    clock, told = Clock(), Recorder()
+    now = lambda: datetime.fromtimestamp(clock.now, UTC)  # noqa: E731 — the test's clock
+    sessions = issuer(
+        clock,
+        publisher=told,
+        refresh_tokens=refresh_tokens(now=now),
+        session_attributes=InMemorySessionAttributes(now=now),
+        memberships=Members({"user:ana": ["acme", "globex"]}),
+    )
+    phone, laptop = sessions.issue(ANA), sessions.issue(ANA)
+    of_eve = sessions.issue(Identity.user("user:eve", tenant="acme"))
+
+    sessions.switch_tenant(phone.session, "user:ana", "globex")
+    with pytest.raises(Unauthenticated, match="the session ended"):
+        sessions.switch_tenant(of_eve.session, "user:ana", "globex")
+    where = {one.session: one.tenant for one in sessions.sessions_of("user:ana")}
+    assert where == {phone.session: "globex", laptop.session: "acme"}
+
+    sessions.revoke_session(phone.session, "user:ana")
+    assert [(one.session, one.tenant) for one in told.of(SignedOut)] == [
+        (phone.session, "globex")
+    ]
+    with pytest.raises(Unauthenticated, match="the session ended"):
+        sessions.update_session(phone.session, "user:ana", {"plan": "pro"})
+    assert is_let_in(sessions, laptop) and is_let_in(sessions, of_eve)
+
+    clock.advance(sessions.idle_ttl)
+    with pytest.raises(Unauthenticated, match="the session ended"):
+        sessions.update_session(laptop.session, "user:ana", {"plan": "pro"})
 
 
 def test_refresh_tokens_need_no_revocations():
