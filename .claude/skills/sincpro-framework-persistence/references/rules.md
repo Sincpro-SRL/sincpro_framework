@@ -83,7 +83,7 @@ class Sale(Entity):
 `changed` names a line's cell by the line's identity — `"lines.0192….qty"`; by its position,
 `"lines.1.qty"`, for a line with none —; `"lines.0192…"` = every check of that line; `"lines"` =
 every line; a path that names no line is refused. A check over a relation not held whole is not judged on save
-(warned when held in part). Records of another aggregate it points at (many-to-many,
+(warned when held in part), and neither is one over the record a key no longer names (warned: assign it beside the key). Records of another aggregate it points at (many-to-many,
 reference) are not judged by this save — only the records the save writes. A subclass overriding the method without the decorator keeps the
 declaration and changes the body.
 

@@ -31,6 +31,7 @@ from sqlalchemy.orm import column_property, object_session, registry
 from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import (
+    ASSIGNMENTS,
     READ_WHOLE,
     REPOSITORY,
     Held,
@@ -108,8 +109,9 @@ class RelatedAttribute:
            declared shape and nothing is resolved.
         3. While the record describes itself: what it holds, or `<not asked>` — a log line
            never reads.
-        4. Resolved on the record: that value — unless it was cut (a page, a filter) and a
-           unit of work is open, where the Feature gets the whole relation instead.
+        4. Resolved on the record: that value — unless a unit of work is open and it was cut (a
+           page, a filter), or its key names another record now: the Feature gets the relation as
+           it stands instead.
         5. No unit of work on the record's session: `RelationNotResolved`, naming the fix.
         6. Resolved whole now through the repository on the session.
            6.1 The resolver wrote nothing — a relation declared the wrong way round:
@@ -131,11 +133,9 @@ class RelatedAttribute:
             value = relations.value(self.name)
             # A value cut for a client — a page, a filter — is not what a Feature inside a unit
             # of work decides on: it gets the whole relation, whatever was left on the record.
-            if (
-                relations.held(self.name) is not Held.CUT
-                or session is None
-                or repository is None
-            ):
+            how = relations.held(self.name)
+            left = how is Held.CUT or (how is Held.WHOLE and self.outdated(record))
+            if not left or session is None or repository is None:
                 return value
         if session is None or repository is None:
             raise exceptions.RelationNotResolved(
@@ -157,21 +157,58 @@ class RelatedAttribute:
             )
         return relations.value(self.name)
 
+    def outdated(self, record: Any) -> bool:
+        """Whether the key of `record` names another record than the one it holds here — or than
+        the one it was read with, when nobody read the relation —, answered without reading.
+
+            sale read with customer c1; sale.customer_id = "c2"     →  True
+            Sale(customer_id="c2"), built by its key alone          →  True     it holds none
+            sale.customer_id, sale.customer = "c2", <customer c2>   →  False
+            Sale(customer=<customer c1>), its key never given       →  False    what was assigned
+
+        1. A list, and a record that names its owner instead, are named by no key of it.
+        2. Assigned: another one than its key names, or none; with no key given beside it, what
+           was assigned stands.
+        3. Read with a record: another one than its key names now, `None` included.
+        Final: read with none, or never read — whether its key changed since the record was read.
+        """
+        named_by = model_of(type(record)).foreign_keys.get(self.name)
+        if named_by is None:
+            return False
+        here, there = named_by
+        key = getattr(record, here)
+        relations = HeldRelations(record)
+        held = relations.value(self.name) if relations.holds(self.name) else None
+        if relations.held(self.name) in ASSIGNMENTS:
+            return key is not None and (held is None or getattr(held, there) != key)
+        if held is not None:
+            return getattr(held, there) != key
+        state = sqlalchemy.inspect(record, raiseerr=False)
+        if state is None or not state.has_identity:
+            return False
+        return state.attrs[here].history.has_changes()
+
     def holds_whole(self, record: Any) -> bool:
         """Whether the record holds this relation whole, answered without reading anything.
 
             resolved whole, or assigned over a whole reading    →  True
             cut by a specification, assigned blind, not read    →  False
+            the record of a key that names another one now      →  False
 
         What a save asks before a derivation reads the relation: a save never triggers a read,
         and never computes a total over lines it does not hold.
         """
         relations = HeldRelations(record)
-        return relations.holds(self.name) and relations.held(self.name) in READ_WHOLE
+        return (
+            relations.holds(self.name)
+            and relations.held(self.name) in READ_WHOLE
+            and not self.outdated(record)
+        )
 
     def held_in_part(self, record: Any) -> str:
         """How the record holds part of this relation and not all of it, answered without
-        reading anything: `"cut"`, `"blind"`, or `""` — held whole, or not held at all.
+        reading anything: `"cut"`, `"blind"`, or `""` — held whole, or not held at all. The one
+        its key no longer names (`outdated`) is told apart by whoever asks.
 
             resolved through a specification that filtered it   →  "cut"
             assigned with no whole reading behind it            →  "blind"

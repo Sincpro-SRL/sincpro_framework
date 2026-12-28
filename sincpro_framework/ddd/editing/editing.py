@@ -567,6 +567,34 @@ def _held_in_part(record: Any, name: str) -> str:
     return attribute.held_in_part(record) if attribute is not None else ""
 
 
+def _why_not_run(record: Any, names: Iterable[str]) -> str:
+    """Why a rule of `record` cannot be run over the relations it reads, and the way out, in
+    words — `""` when each is held whole, or nobody read it.
+
+        lines read with a filter    ->  "Sale.lines is held cut: read lines whole — inside
+                                         context(), or with a specification that does not …"
+        customer_id given anew      ->  "Sale.customer is not the one customer_id names: assign
+                                         it beside customer_id, or read it again inside …"
+    """
+    owner = type(record).__name__
+    for name in names:
+        attribute = relation_attribute(type(record), name)
+        if attribute is None:
+            continue
+        if attribute.outdated(record):
+            key, _ = model_of(type(record)).foreign_keys[name]
+            return (
+                f"{owner}.{name} is not the one {key} names: assign it beside {key}, or read it "
+                "again inside context()"
+            )
+        if how := attribute.held_in_part(record):
+            return (
+                f"{owner}.{name} is held {how}: read {name} whole — inside context(), or with a "
+                "specification that does not filter or page it"
+            )
+    return ""
+
+
 def held_records(record: Any, name: str) -> int:
     """How many records `record` holds in the field `name`, answered without reading anything:
     a relation nobody read holds none.
@@ -581,22 +609,6 @@ def held_records(record: Any, name: str) -> int:
     if isinstance(value, (list, tuple, EntityCollection)):
         return len(value)
     return 1
-
-
-def _warn_stale_computation(record: Any, computation: Computation, saving: bool) -> None:
-    """A computation skipped over a relation held in part retains its stored value, which may no
-    longer agree with the records it sums: said once, with the way out."""
-    owner = type(record).__name__
-    for name in computation.depends:
-        how = _held_in_part(record, name)
-        if how:
-            logger.warning(
-                f"{owner}.{computation.field} is not recomputed{' on save' if saving else ''}: "
-                f"{owner}.{name} is held {how}, so the stored value stays and may not match it. "
-                f"Read {name} whole — inside context(), or with a specification that does not "
-                "filter or page it — for it to be computed"
-            )
-            return
 
 
 def _warn_unread(record: Any, method: str, error: exceptions.RelationNotResolved) -> None:
@@ -691,12 +703,12 @@ def _ran(
     1. A computation runs when `every` asks for all of them or a change reached a field it
        reads; an editable one only when a change reached it, and never in a save — it proposes
        a value, and the one typed over it is the one stored.
-    2. One that reads a relation the record holds in part is skipped and its field retains what
-       it holds (`_warn_stale_computation`), in a form as in the save of it: the two agree. One
-       that reads a relation nobody asked for is skipped too, in silence in a save. In a form it
-       is said (`_warn_unread`) when a change reached it, or the record is the root: the total of
-       a customer over orders this reading did not bring stays as it is stored. Outside both it
-       is the code's mistake, raised.
+    2. One that reads a relation the record holds in part, or one its key no longer names, is
+       skipped and its field retains what it holds, in a form as in the save of it: the two agree,
+       and it is said with the way out (`_why_not_run`). One that reads a relation nobody asked
+       for is skipped too, in silence in a save. In a form it is said (`_warn_unread`) when a
+       change reached it, or the record is the root: the total of a customer over orders this
+       reading did not bring stays as it is stored. Outside both it is the code's mistake, raised.
     3. A field computed because a change reached it is reached in turn, so what reads it follows.
     Final: the fields whose value moved.
     """
@@ -711,9 +723,14 @@ def _ran(
         if run.left_out(record, (*computation.depends, computation.field)):
             continue
         partial = [name for name in computation.depends if not _holds_whole(record, name)]
-        in_a_form = run.checking and any(_held_in_part(record, name) for name in partial)
-        if partial and (run.saving or in_a_form):
-            _warn_stale_computation(record, computation, run.saving)
+        why = _why_not_run(record, partial)
+        if why and (run.saving or run.checking):
+            logger.warning(
+                f"{type(record).__name__}.{computation.field} is not recomputed"
+                f"{' on save' if run.saving else ''}, and its stored value may not match. {why}"
+            )
+            continue
+        if partial and run.saving:
             continue
         try:
             value = getattr(record, computation.method)()
@@ -739,11 +756,11 @@ def _checked(
     save, or warned to the form.
 
     1. A check runs when `whole` asks for all of them or a change reached a field it watches.
-    2. One that watches a relation the record holds in part is skipped, in a form as in the
-       save of it: a rule over lines nobody read whole cannot be judged, and they may break it
-       unseen, so that skip is said. One that watches a relation nobody read is skipped too: in
-       silence in a save, since what nobody read cannot have changed; said in a form
-       (`_warn_unread`).
+    2. One that watches a relation the record holds in part, or one its key no longer names, is
+       skipped, in a form as in the save of it: a rule over lines nobody read whole cannot be
+       judged, and they may break it unseen, so that skip is said (`_why_not_run`). One that
+       watches a relation nobody read is skipped too: in silence in a save, since what nobody read
+       cannot have changed; said in a form (`_warn_unread`).
     3. A failure with no path points at the first field the check watches; where the record
        sits in the aggregate goes in front (`located`), so a line's failure reaches its cell.
        Either way it names its rule (`Sale.delivery_when_confirmed`); a warning says the save
@@ -756,15 +773,11 @@ def _checked(
         if run.left_out(record, one.watches):
             continue
         partial = [name for name in one.watches if not _holds_whole(record, name)]
-        held = [name for name in partial if _held_in_part(record, name)]
-        if held:
+        if why := _why_not_run(record, partial):
             logger.warning(
-                f"{owner}.{one.method} is not checked{' on save' if run.saving else ''}: "
-                f"{owner}.{held[0]} is held {_held_in_part(record, held[0])}, so the rule cannot "
-                f"be judged. Read {held[0]} whole — inside context(), or with a specification "
-                "that does not filter or page it — for it to be checked"
+                f"{owner}.{one.method} is not checked{' on save' if run.saving else ''}. {why}"
             )
-        if held or (partial and run.saving):
+        if why or (partial and run.saving):
             continue
         try:
             getattr(record, one.method)()
@@ -941,8 +954,9 @@ def recompute_whole(record: Any) -> tuple[str, ...]:
     A computation that reads a relation not loaded, cut by a specification, or assigned without
     a whole reading behind it is skipped and retains its stored value; a computation that reads
     it computes from that stored value; a check that watches it is not judged. A relation never
-    read cannot have changed, so that skip is silent; one held in part may have, so a warning
-    names the field, the relation and how to read it whole. The records held are computed either
+    read cannot have changed, so that skip is silent; one held in part may have, and a customer
+    whose key was given anew is another one: a warning names the field, the relation and how to
+    read it. The records held are computed either
     way. An editable computation does not run: what the user typed is stored. An aggregate with
     no computations and no checks is not looked into at all.
 

@@ -37,8 +37,10 @@ hooks** — the lines first, then the record — so stored = previewed, in memor
 never reads**: a computation over a relation not held whole (not loaded, cut by a specification,
 assigned blind) is skipped and retains its stored value, and what reads it computes from that.
 Never read → silent; cut or blind → a warning names the field and says to read the relation whole
-(inside `context()`, or a specification that does not filter it). The held lines are computed
-either way. An entity with no computations is not looked into. `upsert` computes and judges what its
+(inside `context()`, or a specification that does not filter it). **A key given anew names another
+record**: after `sale.customer_id = "c2"`, the customer in hand computes and judges nothing, and a
+warning says so — assign it beside its key (`sale.customer = c2`), or read `sale.customer` again
+inside `context()`; an `Edit` reads it by itself. The held lines are computed either way. An entity with no computations is not looked into. `upsert` computes and judges what its
 row alone decides; `upsert`, `update_all` and `remove_all` refuse what a rule they cannot judge reads
 ([rules.md](rules.md)).
 

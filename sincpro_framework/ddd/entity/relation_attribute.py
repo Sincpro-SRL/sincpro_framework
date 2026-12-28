@@ -31,6 +31,7 @@ class RelationAttribute(Protocol):
         attribute.named_by_id()          ->  False                lines are parts, sent whole
         attribute.holds_whole(sale)      ->  True                 read whole, or assigned over it
         attribute.held_in_part(sale)     ->  ""                   or "cut", "blind"
+        attribute.outdated(sale)         ->  False                its key names the one it holds
         attribute.value_held(sale)       ->  the lines            or `UNREAD`
 
     Context: the vocabulary cannot import the adapter, so this is the contract between them —
@@ -70,6 +71,12 @@ class RelationAttribute(Protocol):
 
     def held_in_part(self, record: Any) -> str:
         """`"cut"`, `"blind"`, or `""` — held whole, or not held at all."""
+        ...
+
+    def outdated(self, record: Any) -> bool:
+        """Whether the key of `record` names another record than the one it holds here, or than
+        the one it was read with: `customer_id` changed, and `customer` is still the one before.
+        """
         ...
 
     def value_held(self, record: Any) -> Any:

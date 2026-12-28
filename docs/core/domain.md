@@ -56,6 +56,10 @@ methods that hold them, so they run in the same place whichever path writes:
   written once and judged in both places.
 - **`@compute(field, depends)`** derives a field from others. A save and a preview compute it the
   same way, so the total a user sees while editing is the total stored.
+- **A save reads nothing to run them.** A rule over a relation the record does not hold whole, or
+  over the customer `customer_id` named before it was given anew, is left out: the computed field
+  retains its value, and the log says which rule and how to read what it needs. Assign the
+  customer beside its key, or save through an `Edit`, which reads it.
 - **`ValueObject(primitive, name=, holds=)`** builds a validated primitive that stays the
   primitive (an `int` that is a `Quantity`), so stores and JSON see a plain value. Its `holds`
   rule is published in the schema, so a client validates it offline too.

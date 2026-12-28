@@ -62,6 +62,9 @@ class Held(StrEnum):
 READ_WHOLE = (Held.WHOLE, Held.ASSIGNED)
 """How a relation is held when a whole reading of it stands behind its value."""
 
+ASSIGNMENTS = (Held.ASSIGNED, Held.BLIND)
+"""How a relation is held when the domain set its value and no save wrote it yet."""
+
 
 class HeldRelations:
     """What one record holds of its relations: each value, how it got there, and the
@@ -140,7 +143,7 @@ class HeldRelations:
         if name in self._state.get(self.READ, {}) and self.held(name) in READ_WHOLE:
             holds = frozenset(identity_of(one) for one in self.value(name) or ())
             return holds == self.read_before(name)
-        return self.held(name) not in (Held.ASSIGNED, Held.BLIND)
+        return self.held(name) not in ASSIGNMENTS
 
     def handed_to(self, record: Any) -> None:
         """Every relation this object holds and the class of `record` has, on that other object of
