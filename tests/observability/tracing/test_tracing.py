@@ -330,6 +330,37 @@ def test_otel_adopts_outer_active_span(otel_setup):
     assert feature_spans[0].parent.span_id == outer.get_span_context().span_id
 
 
+@pytest.mark.parametrize("span_id", [None, "00f067aa0ba902b7"])
+def test_the_spans_of_a_block_join_the_trace_it_was_given(otel_setup, span_id):
+    """The trace its log lines name is the one its spans are exported in, whether or not the
+    span that called is known."""
+    billing = UseFramework("otel-explicit-trace", log_after_execution=False)
+
+    class CommandIssueInvoice(DataTransferObject):
+        pass
+
+    class ResponseIssueInvoice(DataTransferObject):
+        trace_id: str
+        span_id: str
+
+    @billing.feature(CommandIssueInvoice)
+    class IssueInvoice(Feature):
+        def execute(self, dto: CommandIssueInvoice) -> ResponseIssueInvoice:
+            return ResponseIssueInvoice(
+                trace_id=self.context["trace_id"], span_id=self.context["span_id"]
+            )
+
+    trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+    with billing.with_trace(trace_id=trace_id, span_id=span_id) as traced:
+        answer = traced(CommandIssueInvoice(), ResponseIssueInvoice)
+
+    (span,) = otel_setup.get_finished_spans()
+    assert answer.trace_id == trace_id
+    assert format(span.context.trace_id, "032x") == trace_id
+    assert format(span.parent.span_id, "016x") == answer.span_id
+    assert span_id in (None, answer.span_id)
+
+
 def test_otel_error_recorded_in_span(otel_setup):
     """(OTel) Exception sets span status ERROR and records the exception event."""
     from opentelemetry.trace import StatusCode
