@@ -516,7 +516,9 @@ class RelationResolver:
 
         1. Every id any parent holds; none answers no groups.
         2. One read of those records, filtered and ordered as the node asked.
-        Final: per parent, the records whose id it holds, cut to `limit` with an exact count.
+        Final: per parent, the records whose id it holds, in the order they were read — looked up by
+        id, so a parent costs what it holds and not what every parent does —, cut to `limit` with
+        an exact count.
         """
         related = relation.related
         clause, sorts, definition = self._prepared(related, node)
@@ -536,9 +538,15 @@ class RelationResolver:
         if clause is not None:
             statement = statement.where(clause)
         fetched = list(self.session.scalars(statement))
+        position = {
+            getattr(one, definition.identity): place for place, one in enumerate(fetched)
+        }
         groups = {
             parent: cut(
-                [one for one in fetched if getattr(one, definition.identity) in ids],
+                [
+                    fetched[place]
+                    for place in sorted(position[one] for one in ids if one in position)
+                ],
                 node,
                 sorts,
                 limit,

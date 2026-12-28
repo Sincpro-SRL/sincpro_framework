@@ -219,6 +219,27 @@ def test_a_list_of_ids_in_a_column_resolves_and_filters(shelf):
     assert len(books["Memo"].sources) == 0
 
 
+def test_a_list_of_ids_comes_in_the_order_asked_and_cut_for_each_parent(shelf):
+    """Whatever order the column holds the ids in: the longest book first, one of each."""
+    page = shelf.search(
+        Books,
+        Criteria(
+            specification=Specification(
+                {
+                    "sources": Criteria(
+                        order=Sort.parse("-pages"), pagination=Pagination(limit=1)
+                    )
+                }
+            )
+        ),
+    )
+    compiler = by_title(page)["Compiler"]
+
+    assert [source.title for source in compiler.sources] == ["Notes"]
+    count = page_of(compiler.sources).count
+    assert count is not None and count.value == 2
+
+
 def test_another_context_answers_through_its_bus_with_the_reflected_criteria(shelf):
     """Reviews live in another database behind another bus; the node's filter, order and
     limit travel in the command, and the answer is cut per book."""

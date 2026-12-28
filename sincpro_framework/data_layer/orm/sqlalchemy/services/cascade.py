@@ -28,7 +28,8 @@ every ORM that diffs a collection has shipped once.
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, cast
+from itertools import batched
+from typing import Any, NamedTuple, cast
 
 import sqlalchemy
 from sqlalchemy import Table, delete, select
@@ -37,6 +38,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import (
+    READ_WHOLE,
     Held,
     HeldRelations,
     Orphans,
@@ -49,6 +51,9 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_after_rollback import (
     remember,
+)
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.read_before_commit import (
+    CHUNK,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.extension_typing import (
     HIDDEN,
@@ -502,54 +507,42 @@ def _refuse_a_reference_not_stored(plan: Plan, saved: set[int]) -> None:
                 )
 
 
-def _paired(session: Session, plan: Plan, record: Any, linked: Linked, how: Held) -> bool:
-    """The pairs one many-to-many of `record` inserts and deletes, put on the plan; whether it
-    changes any.
+def _linked_already(
+    session: Session, linked: Linked, pairs: Iterable[tuple[Any, Any]]
+) -> set[tuple[Any, Any]]:
+    """The pairs the table holds of the ones asked, one read per thousand: another writer may have
+    linked them since the relation was read.
 
-        ticket read whole with labels {a, b}; ticket.labels = [b, c]
-            ->  DELETE (ticket, a); INSERT (ticket, c); True
-        a new ticket with labels [a]                ->  INSERT (ticket, a); True
-        ticket.labels assigned blind to [c]         ->  INSERT (ticket, c), nothing deleted;
-                                                        logged
-        ticket read whole and saved as it was       ->  nothing; False
+        _linked_already(session, labels, [(ticket_1, a), (ticket_1, b), (ticket_2, a)])
+            ->  {(ticket_1, a)}
 
-    1. What it holds now, and what its last whole reading or write saw.
-    2. Only a stored record whose relation was read whole — assigned over that reading or
-       changed in place — settles the pairs it no longer holds: a cut or blind one never
-       deletes what it did not see.
-    3. Each pair it holds that the reading did not see, minus the ones already in the table —
-       another writer may have linked it since — is inserted.
-    Final: the relation noted as written, so its reading is what it holds now.
+    Context: each read asks for every record of the thousand with every one it adds, so a pair
+    nobody asked for may come too; the caller looks up its own.
     """
-    relations = HeldRelations(record)
-    key = identity_of(record)
-    held = {identity_of(one) for one in relations.value(linked.name) or ()}
-    stored = not getattr(record, "is_new", False)
-    settles = stored and how in (Held.ASSIGNED, Held.WHOLE)
-    before = relations.read_before(linked.name) if settles else frozenset()
     this_key = linked.through.c[linked.this_key]
     related_key = linked.through.c[linked.related_key]
-    dropped = before - held
-    added = held - before
-    if added and stored:
-        statement = select(related_key).where(this_key == key, related_key.in_(added))
-        added -= set(_read_without_flushing(session, statement))
-    if dropped:
-        plan.unlinks.append(
-            delete(linked.through).where(this_key == key, related_key.in_(dropped))
+    found: set[tuple[Any, Any]] = set()
+    for chunk in batched(pairs, CHUNK):
+        statement = select(this_key, related_key).where(
+            this_key.in_({key for key, _ in chunk}),
+            related_key.in_({related for _, related in chunk}),
         )
-    if added:
-        plan.links.setdefault(linked.through, []).extend(
-            {linked.this_key: key, linked.related_key: one} for one in sorted(added)
-        )
-    if how is Held.BLIND:
-        logger.warning(
-            f"{type(record).__name__}.{linked.name} was assigned with no whole reading behind "
-            "it (a page, a filter, or outside context()): the pairs it holds were linked and "
-            "none was unlinked — assign it inside context() to replace them"
-        )
-    plan.linked.append((record, linked.name))
-    return bool(added or dropped)
+        with session.no_autoflush:
+            found.update((key, related) for key, related in session.execute(statement))
+    return found
+
+
+class _PairsOf(NamedTuple):
+    """What one record of a save changes of a many-to-many: the pairs it holds that its last whole
+    reading did not see, and the ones that reading saw and it no longer holds."""
+
+    key: Any
+    root: Any
+    """The one it is saved from."""
+    stored: bool
+    """Whether it has a row: another writer may have linked its pairs too."""
+    added: frozenset[Any]
+    dropped: frozenset[Any]
 
 
 @dataclass
@@ -575,6 +568,41 @@ class _SaveWalk:
         self.moved: dict[int, Any] = {}
         """The roots whose parts are written, detached or removed, by instance."""
         self.replaced: dict[tuple[type, str], _Replaced] = {}
+        self.paired: dict[tuple[type, str], tuple[Linked, list[_PairsOf]]] = {}
+        """What the records of each class change of each many-to-many."""
+        self.declared: dict[type, tuple[list[Owned], list[Linked]]] = {}
+        """What each class met in this save writes through."""
+
+    def _visit_linked(
+        self, record: Any, linked: Linked, relations: HeldRelations, how: Held, root: Any
+    ) -> None:
+        """The pairs `record` holds in one many-to-many, against the ones its last whole reading or
+        write saw — settled with those of the whole save (`settle_pairs`).
+
+            ticket read whole with labels {a, b}; ticket.labels = [b, c]   ->  c added, a dropped
+            a new ticket with labels [a]                                   ->  a added
+            ticket.labels assigned blind to [c]                            ->  c added; logged
+            ticket read whole and saved as it was                          ->  nothing
+
+        Only a stored record whose relation was read whole — assigned over that reading or changed
+        in place — drops a pair: a cut or blind one never deletes what it did not see.
+        """
+        held = frozenset(identity_of(one) for one in relations.value(linked.name) or ())
+        stored = not getattr(record, "is_new", False)
+        settles = stored and how in READ_WHOLE
+        before = relations.read_before(linked.name) if settles else frozenset()
+        if held != before:
+            _, changed = self.paired.setdefault((type(record), linked.name), (linked, []))
+            changed.append(
+                _PairsOf(identity_of(record), root, stored, held - before, before - held)
+            )
+        if how is Held.BLIND:
+            logger.warning(
+                f"{type(record).__name__}.{linked.name} was assigned with no whole reading behind "
+                "it (a page, a filter, or outside context()): the pairs it holds were linked and "
+                "none was unlinked — assign it inside context() to replace them"
+            )
+        self.plan.linked.append((record, linked.name))
 
     def visit(self, record: Any, root: Any) -> None:
         """One record, then its children, depth first; `root` is the one it is saved from.
@@ -583,7 +611,7 @@ class _SaveWalk:
            this save.
         2. Written when it is a root or has changed; a changed child marks its root moved.
         Final: per relation it owns that holds a value, its children (`_visit_owned`); per
-        many-to-many that holds one, its pairs (`_paired`).
+        many-to-many that holds one, its pairs (`_visit_linked`).
         """
         if id(record) in self.visited:
             return
@@ -595,15 +623,19 @@ class _SaveWalk:
         elif _changed(record):
             self.plan.writes.append(record)
             self.moved[id(root)] = root
+        model = type(record)
+        if model not in self.declared:
+            self.declared[model] = (owned_by(model), linked_by(model))
+        every_owned, every_linked = self.declared[model]
         relations = HeldRelations(record)
-        for owned in owned_by(type(record)):
+        for owned in every_owned:
             how = relations.held(owned.name)
             if how is not None:
                 self._visit_owned(record, owned, relations, how, root)
-        for linked in linked_by(type(record)):
+        for linked in every_linked:
             how = relations.held(linked.name)
-            if how is not None and _paired(self.session, self.plan, record, linked, how):
-                self.moved[id(root)] = root
+            if how is not None:
+                self._visit_linked(record, linked, relations, how, root)
 
     def _visit_owned(
         self, record: Any, owned: Owned, relations: HeldRelations, how: Held, root: Any
@@ -634,6 +666,48 @@ class _SaveWalk:
             read_before = relations.read_before(owned.name)
             replaced.read_by_key.setdefault(key, set()).update(read_before)
             replaced.roots_by_key.setdefault(key, []).append(root)
+
+    def settle_pairs(self) -> None:
+        """The pairs every record of the save adds and drops, put on the plan, and the root of each
+        one that changes any marked moved.
+
+            300 tickets given the label c and rid of a
+                ->  one SELECT of the pairs with c, one DELETE of the ones with a, one INSERT
+
+        1. What a stored record adds and another writer linked since is not inserted again.
+        2. The records that drop the same pairs are unlinked in one statement per thousand.
+        """
+        for linked, changed in self.paired.values():
+            this_key = linked.through.c[linked.this_key]
+            related_key = linked.through.c[linked.related_key]
+            already = _linked_already(
+                self.session,
+                linked,
+                [
+                    (one.key, related)
+                    for one in changed
+                    if one.stored
+                    for related in one.added
+                ],
+            )
+            unlinked: dict[frozenset[Any], list[Any]] = {}
+            for one in changed:
+                added = [new for new in sorted(one.added) if (one.key, new) not in already]
+                if added:
+                    self.plan.links.setdefault(linked.through, []).extend(
+                        {linked.this_key: one.key, linked.related_key: new} for new in added
+                    )
+                if one.dropped:
+                    unlinked.setdefault(one.dropped, []).append(one.key)
+                if added or one.dropped:
+                    self.moved[id(one.root)] = one.root
+            for dropped, keys in unlinked.items():
+                self.plan.unlinks.extend(
+                    delete(linked.through).where(
+                        this_key.in_(chunk), related_key.in_(dropped)
+                    )
+                    for chunk in batched(keys, CHUNK)
+                )
 
     def _dropped(self, replaced: _Replaced) -> list[Any]:
         """The children a reading saw and no record of this save holds, in one read, still
@@ -737,7 +811,8 @@ def planned_save(session: Session, records: list[Any]) -> Plan:
        roots are always written, a child only when it is new or changed. A relation nobody read
        is skipped; a read one only saves what it holds; a blind assignment does the same and is
        logged.
-    2. A many-to-many may reference only stored records, or records of this same save.
+    2. A many-to-many may reference only stored records, or records of this same save; its pairs
+       are settled for the whole batch at once.
     3. The orphans of every relation a stored root assigned over a whole reading: a detached one
        has its key set to NULL; a deleted one is a removal and takes what it owns with it.
     Final: every stored root of this save whose parts are written, detached or removed — or
@@ -750,6 +825,7 @@ def planned_save(session: Session, records: list[Any]) -> Plan:
     plan = walk.plan
     _refuse_what_was_removed(plan.writes)
     _refuse_a_reference_not_stored(plan, walk.visited)
+    walk.settle_pairs()
     orphans = walk.orphans()
     if orphans:
         taken = planned_removal(session, orphans)
