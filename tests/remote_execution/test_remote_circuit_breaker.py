@@ -8,6 +8,7 @@ with the same `ContextUnavailable` — the seconds left as its `retry_after` —
 through to try. An answer of the hosting service, however it failed, is an answer: it is up.
 """
 
+import itertools
 import os
 from collections.abc import Iterator
 from datetime import timedelta
@@ -25,7 +26,9 @@ from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.domain.failure_codec import FailureCodec
 from sincpro_framework.remote_execution.services.transports import circuit_breaker_for
 
-from .hosting import TRANSPORTS, _free_port, host_over
+from .hosting import TRANSPORTS, host_over
+
+FIRST_PORTS = itertools.count(1)
 
 
 class CommandPing(DataTransferObject):
@@ -51,7 +54,9 @@ def _caller(
 
 
 def _nobody() -> str:
-    return f"http://127.0.0.1:{_free_port()}?timeout=2"
+    """Where nobody listens — the first ports are given to no process that asks for a free one —,
+    another address each time: a circuit is its address's."""
+    return f"http://127.0.0.1:{next(FIRST_PORTS)}?timeout=2"
 
 
 def _calls(caller: UseFramework, times: int) -> list[bool]:

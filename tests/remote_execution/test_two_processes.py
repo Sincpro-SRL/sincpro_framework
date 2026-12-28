@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from sincpro_framework.test_environment.infrastructure.reserved_ports import ReservedPorts
+
 CONTEXT = """
 import os
 import time
@@ -194,12 +196,6 @@ print(json.dumps({
 """
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 def _listening(address: str, within: float) -> None:
     host, _, port = address.rpartition(":")
     deadline = time.monotonic() + within
@@ -222,7 +218,8 @@ def context_on_disk(tmp_path: Path) -> Path:
 
 @pytest.fixture(params=sorted(SERVERS))
 def service_b(request: pytest.FixtureRequest, context_on_disk: Path) -> Iterator[str]:
-    address = f"127.0.0.1:{_free_port()}"
+    ports = ReservedPorts()
+    address = f"127.0.0.1:{ports.reserve()}"
     environment = {**os.environ, "PYTHONPATH": str(context_on_disk)}
     environment.pop("SINCPRO_CONTEXT_MAP", None)
     server = subprocess.Popen(
@@ -237,6 +234,7 @@ def service_b(request: pytest.FixtureRequest, context_on_disk: Path) -> Iterator
     finally:
         server.terminate()
         server.wait(timeout=10)
+        ports.close()
 
 
 def test_a_service_configured_only_by_its_environment_is_answered_by_the_other(
