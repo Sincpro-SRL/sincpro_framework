@@ -165,7 +165,7 @@ assert [one.customer for one in following] == ["C13", "C14", "C16", "C17", "C19"
 | `order` | `tuple[Sort, ...]` | the entity's `DEFAULT_ORDER` | `{"field": "due", "descending": false}`; the identity is always appended as tie-breaker |
 | `pagination` | `Pagination(limit, strategy)` | `Cursor()` | `strategy`: `Cursor(token=…)` (keyset) or `Offset(rows=…)` |
 | `specification` | field → how to bring it | the entity's `DEFAULT_READING` | Which fields and relations each record carries |
-| `grouping` | `Grouping(group_by, measures, where_measures)` | none | Levels like `"due:month"`, measures like `["sum", "total"]`; one statement per level |
+| `grouping` | `Grouping(group_by, measures, where_measures, order, pagination)` | none | Levels like `{"field": "due", "grain": "month"}`, measures like `["sum", "total"]`; one statement per level |
 | `count` | `CountMode` | `CAPPED` | `NONE`, `CAPPED`, `EXACT` |
 | `archived` | `Archived` | `EXCLUDED` | `EXCLUDED`, `ONLY`, `INCLUDED` |
 

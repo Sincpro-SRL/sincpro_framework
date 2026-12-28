@@ -162,20 +162,26 @@ def group_order(
         levels [journal], measures {"debit": sum(debit), "count": count(*)}
         nothing asked                  ->  [journal_id ASC NULLS LAST]
         order count, descending        ->  [count(*) DESC, journal_id ASC NULLS LAST]
-        order "debit", descending      ->  [sum(debit) DESC, journal_id ASC NULLS LAST]
+        order "debit", descending      ->  [sum(debit) DESC NULLS LAST, journal_id ASC NULLS LAST]
         order "-journal_id"            ->  [journal_id DESC NULLS FIRST]
         level customer, nothing asked  ->  [customer.name ASC NULLS LAST, customer_id ASC …]
         order "state", a deeper level  ->  [journal_id …]     that level orders its own groups
 
     Context: what an order may name is `Grouping`'s rule; a level not reached yet is skipped. How
-    a level places its groups by their own value is `GroupingColumn.placed`.
+    a level places its groups by their own value is `GroupingColumn.placed`. A measure with no
+    number — a sum over rows that hold none — is placed as a row's NULL is (`order_over`): first
+    ascending, last descending. Left unsaid, PostgreSQL would open «the greatest first» with it.
     """
     by_field = {column.level.field: column for column in columns}
     clauses, named = [], set()
     for sort in grouping.order:
         if sort.field in measures:
             measure = measures[sort.field]
-            clauses.append(measure.desc() if sort.descending else measure.asc())
+            placed = measure.desc() if sort.descending else measure.asc()
+            asked = grouping.measures.get(sort.field)
+            if asked is not None and asked.over_no_rows() is None:
+                placed = placed.nulls_last() if sort.descending else placed.nulls_first()
+            clauses.append(placed)
         elif sort.field in by_field:
             clauses.extend(by_field[sort.field].placed(sort.descending))
         else:
@@ -378,9 +384,8 @@ def filled_levels(
         in      status filled, rows for 'open' and 'paid' only, choices open|paid|overdue
         out     the same rows plus ('overdue', 0, None…)
 
-    Each level is completed under every parent it has, parents first, and ordered again by the
-    level's own values unless the grouping chose another order: a filled group has no number to
-    be placed by, so under a chosen order it follows the groups that have rows.
+    Each level is completed under every parent it has, parents first, and put in the grouping's
+    order again (`Aggregation.in_order`): the groups added never went through the database's.
 
     1. The criteria's filter as the model accepts it, and the empty value of each measure.
     2. Each level, top first:
@@ -391,12 +396,12 @@ def filled_levels(
        2.3 its parents: none for the first level, else every distinct path of the level
            above as completed;
        2.4 under each parent, each value with no row added as `(*parent, value, 0, *empties)`;
-       2.5 without a chosen order, sorted by the path — `None` last, and by text when the
-           values cannot be compared.
+       2.5 the level in order again — what nests under each parent follows it.
     Final: every level's rows, filled.
     """
     where, _ = meta.accept(criteria.expression)
     empties = [measure.over_no_rows() for measure in grouping.measures.values()]
+    numbers = [GROUP_COUNT, *grouping.measures]
     completed: list[Sequence[Any]] = []
     for how_deep, rows in enumerate(rows_by_level, start=1):
         column = columns[how_deep - 1]
@@ -420,17 +425,14 @@ def filled_levels(
             for value in values
             if (*parent, value) not in present
         ]
-        everything = [*rows, *added]
-        if not grouping.order:
-            try:
-                everything.sort(
-                    key=lambda row: tuple((one is None, one) for one in row[:how_deep])
-                )
-            except TypeError:
-                everything.sort(
-                    key=lambda row: tuple((one is None, str(one)) for one in row[:how_deep])
-                )
-        completed.append(everything)
+        completed.append(
+            Aggregation.in_order(
+                [*rows, *added],
+                grouping,
+                level,
+                lambda row, at=how_deep: (row[at - 1], dict(zip(numbers, row[at:]))),
+            )
+        )
     return completed
 
 
@@ -543,7 +545,7 @@ def bucketed(
         in      Dataset, Criteria(), by (produced_by, registered_at:month)
         level 1 SELECT produced_by, count(*), sum(row_count) GROUP BY produced_by
         level 2 SELECT produced_by, month, count(*), sum(…) GROUP BY produced_by, month
-        out     [Bucket(produced_by, None, 187, {'filas': …}, criteria=…, groups=[…])]
+        out     [Bucket(produced_by, None, 187, {'rows': …}, criteria=…, groups=[…])]
 
     1. Every level's path resolved once, its column joined in and cut on the call's clock
        (`GroupingColumn`); one `Joins` for all of them, so the levels share their joins.

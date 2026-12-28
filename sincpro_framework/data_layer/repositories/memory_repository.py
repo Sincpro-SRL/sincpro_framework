@@ -41,14 +41,20 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Se
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import copy
-from datetime import tzinfo
-from decimal import Decimal
 from functools import partial
 from typing import Any, Self, overload
 
 from sincpro_framework.common.reads import note_read
 from sincpro_framework.common.units import units_in_play
 from sincpro_framework.data_layer import exceptions
+from sincpro_framework.data_layer.repositories.memory_grouping import (
+    bucket_tree,
+    field_value,
+    in_order,
+    leaves_of,
+    measured,
+    past_cursor,
+)
 from sincpro_framework.data_layer.repositories.memory_unit import (
     Key,
     MemoryUnit,
@@ -58,25 +64,20 @@ from sincpro_framework.data_layer.repositories.memory_unit import (
 )
 from sincpro_framework.ddd.by_tenant import ByTenant
 from sincpro_framework.ddd.criteria import (
-    Aggregation,
     Bucket,
     Condition,
     CountMode,
     Criteria,
-    CursorKeys,
     Evaluation,
     Expression,
     Grouping,
     GroupingLevel,
     Measure,
-    MeasureFunction,
     Node,
     Operator,
-    Resolution,
     Sort,
     Through,
 )
-from sincpro_framework.ddd.criteria.domain.grouping import GROUP_COUNT
 from sincpro_framework.ddd.editing import bulk_rules
 from sincpro_framework.ddd.editing.editing import recompute_row
 from sincpro_framework.ddd.entity import Entity, extensions, utc_now
@@ -135,93 +136,6 @@ from sincpro_framework.ddd.repositories.repository import (
 from sincpro_framework.sincpro_logger import logger
 
 
-def _percentile(values: list[Any], fraction: float) -> Any:
-    """The value at a fraction of the sorted values, interpolating between the two it falls
-    between — the same `percentile_cont` a database computes, so a Feature tested here and run
-    against Postgres reads the same number.
-
-    >>> _percentile([1, 2, 3, 4], 0.5)
-    2.5
-    """
-    if not values:
-        return None
-    ordered = sorted(values)
-    at = fraction * (len(ordered) - 1)
-    below, above = int(at), min(int(at) + 1, len(ordered) - 1)
-    if below == above:
-        return ordered[below]
-    # A decimal column is interpolated as a decimal, because a decimal times a float is an error.
-    reach = Decimal(str(at - below)) if isinstance(ordered[below], Decimal) else at - below
-    return ordered[below] + (ordered[above] - ordered[below]) * reach
-
-
-MEASURES: dict[MeasureFunction, Callable[..., Any]] = {
-    MeasureFunction.COUNT: lambda values: len(values),
-    MeasureFunction.COUNT_DISTINCT: lambda values: len(set(values)),
-    MeasureFunction.SUM: lambda values: sum(values),
-    MeasureFunction.MIN: lambda values: min(values, default=None),
-    MeasureFunction.MAX: lambda values: max(values, default=None),
-    MeasureFunction.AVG: lambda values: (sum(values) / len(values)) if values else None,
-    MeasureFunction.PERCENTILE: _percentile,
-    MeasureFunction.MEDIAN: lambda values: _percentile(values, 0.5),
-    MeasureFunction.BOOL_AND: lambda values: all(values) if values else None,
-    MeasureFunction.BOOL_OR: lambda values: any(values) if values else None,
-}
-
-
-def _measure_of(values: list[Any], measure: Measure) -> Any:
-    """One measure over the values a group holds. The only place that knows a percentile takes
-    its fraction and every other function takes nothing."""
-    if measure.function is MeasureFunction.PERCENTILE:
-        return MEASURES[MeasureFunction.PERCENTILE](values, measure.argument)
-    return MEASURES[measure.function](values)
-
-
-def _field_of(record: Any, field: str) -> Any:
-    """A record's field as a statement reads it — a value per tenant as the tenant in play's,
-    what SQL compares, orders, groups and answers."""
-    found = getattr(record, field)
-    return found.current if isinstance(found, ByTenant) else found
-
-
-def _placed(value: Any) -> tuple[bool, Any]:
-    """A value as the order places it: NULL before every value, as ascending puts it first.
-    Descending reverses that, so NULL lands last — the placement the database's
-    `NULLS FIRST` / `NULLS LAST` gives. The flag keeps `None` out of every comparison."""
-    return (value is not None, value)
-
-
-def _sorted(records: list[Any], sorts: tuple[Sort, ...]) -> list[Any]:
-    """The records in the criteria's order, one sort at a time from the last to the first, so
-    an earlier sort wins over a later one — what a stable sort gives for free."""
-    ordered = list(records)
-    for sort in reversed(sorts):
-        ordered.sort(
-            key=lambda record: _placed(_field_of(record, sort.field)), reverse=sort.descending
-        )
-    return ordered
-
-
-def _after(records: list[Any], keys: CursorKeys, sorts: tuple[Sort, ...]) -> list[Any]:
-    """The rows past the one a cursor names, compared the way the keyset compares them.
-
-    The first sort that differs decides, in its own direction; a row equal on every key is the
-    row the cursor was minted from and does not come back. NULL is placed as `_placed` places
-    it, so a NULL key is past nothing ascending and everything with a value descending.
-    """
-
-    def beyond(record: Any) -> bool:
-        """Whether `record` comes after the cursor — the first key that differs decides."""
-        for value, sort in zip(keys.keys, sorts):
-            mine, theirs = _placed(_field_of(record, sort.field)), _placed(value)
-            if mine == theirs:
-                continue
-            return bool(mine < theirs) if sort.descending else bool(mine > theirs)
-        return False
-
-    return [record for record in records if beyond(record)]
-
-
 def _by(values: dict[str, Any]) -> Criteria:
     """A criteria that asks for exactly these values, the natural-key lookup `get_by` is."""
     conditions = [
@@ -229,187 +143,6 @@ def _by(values: dict[str, Any]) -> Criteria:
         for field, value in values.items()
     ]
     return Criteria(selection=Node.combined(*conditions))
-
-
-def _flattened_buckets(
-    buckets: list[Bucket], path: tuple[Any, ...] = ()
-) -> list[tuple[tuple[Any, ...], Bucket]]:
-    """The leaves of a bucket tree, each with the path of group values that leads to it — what
-    `group_by` turns into one flat row per combination.
-
-        [Bucket(value="BO", groups=[Bucket(value="LPZ"), Bucket(value="SCZ")])]
-        ->  [(("BO", "LPZ"), <LPZ bucket>), (("BO", "SCZ"), <SCZ bucket>)]
-    """
-    flat = []
-    for bucket in buckets:
-        here = path + (bucket.value,)
-        flat.extend(
-            _flattened_buckets(bucket.groups, here) if bucket.groups else [(here, bucket)]
-        )
-    return flat
-
-
-def _page_of_ids(
-    rows: list[Any], criteria: Criteria, meta: Meta
-) -> tuple[list[Any], str | None]:
-    """The ids of the first page of a group, and the cursor to the next — what a bucket
-    carries so a screen opens a group without a second query.
-
-    Context: only filled when the criteria asked for a page; otherwise a bucket answers counts
-    and measures alone, as the engine does.
-
-    1. No page asked: no ids, no cursor.
-    2. The criteria's order (or the aggregate's default), the identity appended as the last
-       tie-breaker so the cursor names exactly one row.
-    3. The rows sorted and cut to `criteria.limit`.
-    Final: the ids of the page, and a cursor from the last one when more rows remain.
-    """
-    if not criteria.pagination.asked:
-        return [], None
-    sorts = criteria.order or Sort.parse(meta.default_order)
-    if not any(sort.field == meta.identity for sort in sorts):
-        sorts = sorts + (Sort(field=meta.identity, descending=sorts[0].descending),)
-    ordered = _sorted(rows, sorts)
-    page = ordered[: criteria.limit]
-    cursor = (
-        criteria.pagination.next_from(page[-1], sorts)
-        if page and len(ordered) > criteria.limit
-        else None
-    )
-    return [getattr(record, meta.identity) for record in page], cursor
-
-
-def _by_value(bucket: Bucket) -> tuple[bool, Any]:
-    """A group's own value as the database orders it: numbers as numbers, text as text, and
-    nothing last."""
-    return (bucket.value is None, 0 if bucket.value is None else bucket.value)
-
-
-def _ordered_buckets(
-    buckets: list[Bucket], grouping: Grouping, level: GroupingLevel
-) -> list[Bucket]:
-    """The groups of one level in the grouping's order — the `ORDER BY` the database applies to
-    a `GROUP BY`.
-
-    1. By the group's own value — numbers as numbers, text as text, nothing last; values that
-       cannot be compared with each other fall back to their text. This is the order when
-       none is asked, and what breaks a tie when one is.
-    2. One stable sort per key of the grouping's order, from the last to the first, so the
-       first key wins: `count`, a measure, or this level's own field — by the place step 1
-       gave it. A key that names another level is that level's to apply.
-    Final: the groups, ordered.
-    """
-    try:
-        buckets.sort(key=_by_value)
-    except TypeError:
-        buckets.sort(key=lambda bucket: (bucket.value is None, str(bucket.value)))
-    place = {id(bucket): position for position, bucket in enumerate(buckets)}
-    for sort in reversed(grouping.order):
-        if sort.field == GROUP_COUNT:
-            buckets.sort(key=lambda bucket: bucket.count, reverse=sort.descending)
-        elif sort.field in grouping.measures:
-            buckets.sort(
-                key=lambda bucket, name=sort.field: bucket.measures[name],
-                reverse=sort.descending,
-            )
-        elif sort.field == level.field:
-            buckets.sort(key=lambda bucket: place[id(bucket)], reverse=sort.descending)
-    return buckets
-
-
-def _value_of(record: Any, level: GroupingLevel, timezone: tzinfo) -> Any:
-    """The group a record lands in for a level: its field, or the part of a date it holds on
-    the clock of `timezone`."""
-    value = _field_of(record, level.field)
-    return value if level.part is None else level.part.of(value, timezone)
-
-
-def _tree(
-    rows: list[Any],
-    grouping: Grouping,
-    criteria: Criteria,
-    levels: tuple[GroupingLevel, ...],
-    meta: Meta,
-    where: Any,
-    timezone: tzinfo,
-) -> list[Bucket]:
-    """One level of groups and the levels below it, with the same having and order the database
-    would apply, dates read on the clock of `timezone`. A level that fills lists the values with
-    no rows as groups of 0."""
-    if not levels:
-        return []
-    level, rest = levels[0], levels[1:]
-    by_value: dict[Any, list[Any]] = {}
-    for record in rows:
-        by_value.setdefault(_value_of(record, level, timezone), []).append(record)
-    if level.fill:
-        field = meta.field(level.field)
-        for value in Aggregation.axis_values(
-            level, field.choices, field.type.value == "boolean", where, timezone
-        ):
-            by_value.setdefault(value, [])
-
-    having = grouping.where_measures
-    if Resolution.has_dynamic_values(having):
-        having = Resolution.resolve(having, ambient_resolution())
-
-    buckets = []
-    for value, mine in by_value.items():
-        opens = (
-            criteria
-            if level.part is not None
-            else criteria.merged_with(
-                Criteria(
-                    selection=Condition(field=level.field, operator=Operator.EQ, value=value)
-                )
-            ).model_copy(update={"grouping": Grouping()})
-        )
-        # A `None` is left out of a measure the way SQL's aggregates skip a NULL:
-        # amounts 10, None, 30 summed  ->  40.
-        measures = (
-            {
-                name: _measure_of(
-                    [
-                        _field_of(record, measure.field)
-                        for record in mine
-                        if _field_of(record, measure.field) is not None
-                    ],
-                    measure,
-                )
-                for name, measure in grouping.measures.items()
-            }
-            if mine
-            else {name: one.over_no_rows() for name, one in grouping.measures.items()}
-        )
-        if having is not None and not Evaluation.matches(
-            _Measured(count=len(mine), **measures), having
-        ):
-            continue
-        # A group above another shows the groups below it, not rows: only the deepest
-        # level reads the ids of its first page, as the database does.
-        ids, cursor = ([], None) if rest else _page_of_ids(mine, criteria, meta)
-        buckets.append(
-            Bucket(
-                field=level.field,
-                value=value,
-                count=len(mine),
-                measures=measures,
-                criteria=opens,
-                ids=ids,
-                cursor=cursor,
-                groups=_tree(mine, grouping, opens, rest, meta, where, timezone),
-                openable=level.opens,
-            )
-        )
-    return _ordered_buckets(buckets, grouping, level)
-
-
-class _Measured:
-    """What `having` is evaluated against: the numbers a group folded, as attributes."""
-
-    def __init__(self, **values: Any) -> None:
-        """Each measure by name: `_Measured(total=120, count=3).total  ->  120`."""
-        self.__dict__.update(values)
 
 
 class _Lenient:
@@ -1048,10 +781,10 @@ class MemoryRepository(
         rows, dropped = self._matching(aggregate, criteria, handed_back=False)
         rows = self._claimed(rows, for_update, skip_locked, nowait)
         sorts = self._ordering(aggregate, criteria)
-        ordered = _sorted(rows, sorts)
+        ordered = in_order(rows, sorts)
 
         keys = criteria.pagination.keys_for(sorts)
-        walked = _after(ordered, keys, sorts) if keys is not None else ordered
+        walked = past_cursor(ordered, keys, sorts) if keys is not None else ordered
         walked = walked[criteria.pagination.skipped() :]
         page = [self._read(one) for one in walked[: criteria.limit]]
         has_more = len(walked) > criteria.limit
@@ -1097,7 +830,7 @@ class MemoryRepository(
         criteria = criteria or Criteria()
         aggregate, holder = model_and_collection(target)
         rows, dropped = self._matching(aggregate, criteria)
-        ordered = _sorted(rows, self._ordering(aggregate, criteria))
+        ordered = in_order(rows, self._ordering(aggregate, criteria))
         return self._searched(
             target,
             holder(
@@ -1298,8 +1031,8 @@ class MemoryRepository(
         self.definition(aggregate).field(field)
         rows, _ = self._matching(aggregate, criteria or Criteria(), handed_back=False)
         return [
-            _field_of(record, field)
-            for record in _sorted(rows, self._ordering(aggregate, criteria or Criteria()))
+            field_value(record, field)
+            for record in in_order(rows, self._ordering(aggregate, criteria or Criteria()))
         ]
 
     def distinct(
@@ -1342,17 +1075,10 @@ class MemoryRepository(
         aggregate, _holder = model_and_collection(target)
         meta = self.definition(aggregate)
         rows, _ = self._matching(aggregate, criteria or Criteria(), handed_back=False)
-        answer = {}
-        for name, written in measures.items():
-            measure = Measure.read(written)
+        asked = {name: Measure.read(written) for name, written in measures.items()}
+        for measure in asked.values():
             meta.field(measure.field)
-            values = [
-                _field_of(record, measure.field)
-                for record in rows
-                if _field_of(record, measure.field) is not None
-            ]
-            answer[name] = _measure_of(values, measure)
-        return answer
+        return measured(rows, asked)
 
     def _grouped(self, target: type, criteria: Criteria, grouping: Grouping) -> list[Bucket]:
         """The levels the grouping names, split in memory. A **grain** is the adapter's: cutting a
@@ -1385,7 +1111,7 @@ class MemoryRepository(
         )
         rows, _ = self._matching(aggregate, criteria, handed_back=False)
         where, _ = self._filterable(aggregate).accept(criteria.expression)
-        buckets = _tree(
+        buckets = bucket_tree(
             rows,
             grouping,
             criteria,
@@ -1417,7 +1143,7 @@ class MemoryRepository(
         buckets = self._grouped(target, criteria, Grouping(group_by=levels))
         return [
             dict(zip(by, path)) | {"count": bucket.count}
-            for path, bucket in _flattened_buckets(buckets)
+            for path, bucket in leaves_of(buckets)
         ]
 
     def group_by_levels(self, target: type, criteria: Criteria | None = None) -> list[Bucket]:

@@ -57,7 +57,7 @@ class Bucket(DataTransferObject):
     """One group: what its rows share, how many there are, and how to see them.
 
         out     Bucket(field='produced_by', value=None, count=187,
-                       measures={'filas': 4012933}, criteria=Criteria(selection=…))
+                       measures={'rows': 4012933}, criteria=Criteria(selection=…))
 
     `criteria` is the whole point. It is this reading plus «and this bucket's value», so
     opening the group is `self.repository.search(Dataset, bucket.criteria)` and nothing else — no client
@@ -234,8 +234,8 @@ class Criteria(Strict):
     def _reads_the_grouping(cls, value: Any, info: ValidationInfo) -> Any:
         """The levels and the measures of the object, each to its type.
 
-        in      {"group_by": [{"field": "produced_by"}], "measures": {"filas": ["sum", "row_count"]}}
-        out     Grouping(group_by=(GroupingLevel(produced_by),), measures={'filas': Measure(sum, row_count)})
+        in      {"group_by": [{"field": "produced_by"}], "measures": {"rows": ["sum", "row_count"]}}
+        out     Grouping(group_by=(GroupingLevel(produced_by),), measures={'rows': Measure(sum, row_count)})
         """
         if isinstance(value, dict):
             tolerant = tolerates(info)

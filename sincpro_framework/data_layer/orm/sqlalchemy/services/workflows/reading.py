@@ -884,15 +884,16 @@ class Reading(RepositoryState):
     def group_by_levels(self, target: type, criteria: Criteria | None = None) -> list[Bucket]:
         """The result set split by what its rows share — the question a facet asks.
 
-            in      Dataset, Criteria(grouping={"by": ["produced_by"],
-                                                "measures": {"filas": ["sum", "row_count"]}})
-            out     [Bucket(produced_by, None, 187, {'filas': 4012933}, criteria=…),
-                     Bucket(produced_by, 'run_01a0…', 1, {'filas': 400}, criteria=…)]
+            in      Dataset, Criteria(grouping={"group_by": [{"field": "produced_by"}],
+                                                "measures": {"rows": ["sum", "row_count"]}})
+            out     [Bucket(produced_by, 'run_01a0…', 1, {'rows': 400}, criteria=…),
+                     Bucket(produced_by, None, 187, {'rows': 4012933}, criteria=…)]
 
         Records are deliberately not returned: opening a bucket is an ordinary search with
         `bucket.criteria`, so it pages inside the bucket like any other reading.
 
-        >>> for one in self.repository.group_by_levels(Dataset, Criteria(grouping=["produced_by"])):
+        >>> by_run = Grouping(group_by=(GroupingLevel(field="produced_by"),))
+        >>> for one in self.repository.group_by_levels(Dataset, Criteria(grouping=by_run)):
         ...     page = self.repository.search(Dataset, one.criteria)      # that bucket's rows
         """
         criteria = criteria or Criteria()
@@ -1234,7 +1235,9 @@ class Reading(RepositoryState):
         cells, because an average of averages is not an average and a `min` of `min`s is only
         right by luck.
 
-        >>> matrix = self.repository.pivot(Line, ["journal_id"], ["posted_at:month"], debit="sum:debit")
+        >>> matrix = self.repository.pivot(
+        ...     Line, ["journal_id"], ["posted_at:month"], debit=("sum", "debit")
+        ... )
         >>> matrix.cell(["SAL"], ["2026-01"]).measures["debit"]
         Decimal('18240.50')
 

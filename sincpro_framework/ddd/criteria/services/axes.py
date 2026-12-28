@@ -1,11 +1,11 @@
-"""What a grouping needs to list its groups: the range a filter holds a date field to, and every
-value of an axis that `fill` completes.
+"""What a grouping needs to list its groups: the range a filter holds a date field to, every value
+of an axis that `fill` completes, and the order the groups of a level come back in.
 
 `GroupingLevel(fill=True)` lists every value a level can take so a group with no rows is still a
 group. Pure: the dates and the choices come in as arguments, the groups come out as values.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
 
@@ -16,7 +16,11 @@ from sincpro_framework.ddd.criteria.domain.expression import (
     Expression,
     Operator,
 )
-from sincpro_framework.ddd.criteria.domain.grouping import GroupingLevel
+from sincpro_framework.ddd.criteria.domain.grouping import (
+    GROUP_COUNT,
+    Grouping,
+    GroupingLevel,
+)
 from sincpro_framework.ddd.criteria.domain.local_time import local_time
 from sincpro_framework.ddd.criteria.domain.values import PART_VALUES
 
@@ -142,3 +146,51 @@ def axis_values(
         f"'{level.field}' cannot be filled: it has no choices to list. Fill an enum, a boolean, "
         "a date part, or a date grain that the filter bounds"
     )
+
+
+def in_order[Group](
+    groups: Iterable[Group],
+    grouping: Grouping,
+    level: GroupingLevel,
+    read: Callable[[Group], tuple[Any, Mapping[str, Any]]],
+) -> list[Group]:
+    """The groups of one level in the grouping's order. `read` answers a group's own value and its
+    numbers: `count`, and each measure by name.
+
+        nothing asked               ->  by its own value: 2026-01, 2026-02, 2026-03
+        order "-total"              ->  99, 10, and a group with no total last
+        order "total"               ->  a group with no total, 10, 99
+        order "-total", one filled  ->  99, 10, no total, the filled one
+        order "-month", one filled  ->  2026-03, 2026-02 (filled), 2026-01
+
+    1. By its own value — numbers as numbers, text as text, nothing last; values that cannot be
+       compared with each other fall back to their text. It is the order when none is asked, and
+       what breaks a tie when one is.
+    2. One stable sort per key of the grouping's order, from the last to the first, so the first
+       one wins: `count` or a measure, no number placed as a row's NULL is (first ascending, last
+       descending); or its own value, by the place step 1 gave it. A key that names another level
+       is that level's to apply.
+    Final: the groups. Under an order that starts by a number, the ones `fill` added follow the
+    ones that have rows: they have no number to be placed by.
+    """
+    entries = [(group, *read(group)) for group in groups]
+    try:
+        entries.sort(key=lambda one: (one[1] is None, 0 if one[1] is None else one[1]))
+    except TypeError:
+        entries.sort(key=lambda one: (one[1] is None, str(one[1])))
+    place = {id(entry): position for position, entry in enumerate(entries)}
+    folded = {GROUP_COUNT, *grouping.measures}
+    applied = [
+        one for one in grouping.order if one.field in folded or one.field == level.field
+    ]
+    for sort in reversed(applied):
+        if sort.field in folded:
+            entries.sort(
+                key=lambda one, name=sort.field: (one[2][name] is not None, one[2][name]),
+                reverse=sort.descending,
+            )
+        else:
+            entries.sort(key=lambda one: place[id(one)], reverse=sort.descending)
+    if applied and applied[0].field in folded:
+        entries.sort(key=lambda one: one[2][GROUP_COUNT] == 0)
+    return [group for group, _, _ in entries]
