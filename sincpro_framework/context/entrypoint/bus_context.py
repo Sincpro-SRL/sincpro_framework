@@ -2,14 +2,14 @@
 schema, its providers, the store it shares, and `bus.context(...)` with the registrations that
 configure them."""
 
-from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Unpack, cast
 
 from pydantic import TypeAdapter
 
 from sincpro_framework.common.ids import new_entity_id
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context.adapters.stores import KeyValueContexts
 from sincpro_framework.context.domain.keys import CONTEXT_NODE
 from sincpro_framework.context.domain.level import SCOPES, ContextLevel, EntrypointKind
@@ -72,10 +72,9 @@ class BusContextMixin:
         a `global_scope=True` write reaches every execution of the bus live."""
         return ContextNode(ContextLevel.BUS, parent, self._published, self.name, owner=self)
 
-    @contextmanager
     def _scope(
         self, values: Mapping[Any, Any], kind: EntrypointKind | None = None
-    ) -> Generator[ContextNode, None, None]:
+    ) -> ScopedValue[ContextNode]:
         """A scope of this bus under the node in play — under its own node the first time.
 
         1. The bus's node above it, the first time a call reaches this bus.
@@ -97,8 +96,7 @@ class BusContextMixin:
         node = ContextNode(level, parent, values, self.name, owner=self, kind=kind)
         if sharing is not None:
             sharing.saved(node, new_entity_id())
-        with entered(node):
-            yield node
+        return entered(node)
 
     def _get_context(self) -> Context:
         """The context as this bus sees it from where it is read."""

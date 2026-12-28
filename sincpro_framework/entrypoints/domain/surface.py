@@ -8,6 +8,7 @@ schemas — so a wire translates it into its own concepts without the core knowi
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 from typing import Any, ClassVar
@@ -92,8 +93,12 @@ class Operation(ImmutableDataTransferObject):
         return only_reads(self.command)
 
 
-class Resolved[B: Binding](ImmutableDataTransferObject):
-    """One operation with its binding resolved by precedence — what a wire builds from."""
+@dataclass(frozen=True)
+class Resolved[B: Binding]:
+    """One operation with its binding resolved by precedence — what a wire builds from.
+
+    Context: a dataclass — it holds the running operation, is built in one place and never
+    leaves the process: what an inventory reads is `ManifestEntry`."""
 
     operation: Operation
     group: Group

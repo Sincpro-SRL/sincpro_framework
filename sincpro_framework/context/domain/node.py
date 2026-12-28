@@ -204,11 +204,13 @@ class ContextNode:
             feature.holding("tenant_id")   ->  the entrypoint node, which set "acme"
             feature.holding("lang")        ->  None — the application node wrote REMOVED
 
-        Walked from this node up (`chain`); the first that has the key decides."""
-        for node in self.chain():
+        Walked from this node up, as `chain` does; the first that has the key decides."""
+        node: ContextNode | None = self
+        while node is not None:
             values = node.values.current
             if key in values:
                 return None if values[key] is REMOVED else node
+            node = node.parent
         return None
 
     def flattened(self) -> dict[Any, Any]:

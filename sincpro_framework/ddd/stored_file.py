@@ -25,13 +25,13 @@ written with the link maker of the gateway in play (`linking`), so whoever may r
 see its file, and the row keeps the keys alone.
 """
 
-from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any, Self
 
 from pydantic import SerializationInfo, model_serializer
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.data_layer.object_storage.domain.object_store import ObjectRef
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
@@ -133,19 +133,14 @@ class StoredFile(_Stored):
         return next((one for one in self.renditions if one.name == name), None)
 
 
-@contextmanager
-def linking(link: Callable[[str], str]) -> Generator[None]:
+def linking(link: Callable[[str], str]) -> ScopedValue[Callable[[str], str]]:
     """The block in which every record answer writes each stored file and rendition with
     `link(key)` — what a gateway that serves files puts around each request.
 
         with linking(lambda key: f"/files/{storage.link(key)}"):
             ResponseRecord(...).model_dump(mode="json")      {"photo": {…, "url": "/files/…"}}
     """
-    token = _LINK.set(link)
-    try:
-        yield
-    finally:
-        _LINK.reset(token)
+    return ScopedValue(_LINK, link)
 
 
 def answer_context() -> dict[str, Any] | None:

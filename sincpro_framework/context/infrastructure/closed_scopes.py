@@ -6,10 +6,11 @@ because the execution's span, metrics and error are recorded after those scopes 
         CLOSED_SCOPES.collected()         what they said, for the signals
 """
 
-from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from contextvars import ContextVar
 from typing import Any
+
+from sincpro_framework.common.scoping import ScopedValue
 
 
 class ClosedScopes:
@@ -21,18 +22,12 @@ class ClosedScopes:
             "sincpro_execution_said", default=None
         )
 
-    @contextmanager
-    def collecting(self) -> Generator[None, None, None]:
+    def collecting(self) -> ScopedValue[dict[str, Any]]:
         """Collect, for the block, what every `bus.context(...)` scope closing inside it said.
 
         Context: the execution's span, metrics and error are recorded once the execution ends —
         by then the scopes it opened are closed and their values gone from the tree. Each closing
         scope `record`s its values here, so the signals still say them.
-
-        1. A fresh, empty collection for this execution — a nested one starts its own.
-        2. The block runs.
-        Final: the previous collection comes back; a reset from another context (a generator
-        closed elsewhere) is ignored rather than raised.
 
             with CLOSED_SCOPES.collecting():
                 with billing.context({"company": 3}):
@@ -42,14 +37,7 @@ class ClosedScopes:
 
         A nested block collects apart: what its scopes say does not reach the outer one.
         """
-        token = self._collected.set({})
-        try:
-            yield
-        finally:
-            try:
-                self._collected.reset(token)
-            except ValueError:
-                pass
+        return ScopedValue(self._collected, {})
 
     def record(self, values: Mapping[str, Any]) -> None:
         """A `bus.context(...)` scope closing inside an execution: what it said still counts for

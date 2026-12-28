@@ -229,3 +229,4 @@ A `@dataclass` is for what validation cannot do, or would undo:
 | One whose list or dict is shared with who gave it | A DTO holds a copy of each list and dict it is given: what is added to one is not seen in the other |
 | A mutable one built hundreds of thousands of times — a row, a cell | With five fields it is built in 0.27 µs, a DTO in 0.64 µs; an immutable one costs the same either way (0.57 µs and 0.64 µs, CPython 3.12) |
 | One read best without field names — `Increment(-1)`, `Role("clerk", "Clerk")` | A DTO is built by name only |
+| A generic one that many signatures name — `Resolved[RestBinding]` | Pydantic builds a model for each type it is given, while the module is imported: 5 to 10 ms each on Python 3.12. In quotes, `"Resolved[RestBinding]"` is a type and nothing else |

@@ -38,6 +38,7 @@ from typing import Any, ClassVar
 
 from pydantic import Field
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.conversations.domain import exceptions
 from sincpro_framework.conversations.domain.chat import Chat, ChatAction, ChatKind
@@ -524,11 +525,8 @@ class ChatConversation[C](EntityConversation[C]):
                 f"{type(self).__name__} answers a chat's conversation, not "
                 f"{type(dto).__name__}: chats are read through ChatList"
             )
-        token = _membership.set(None)
-        try:
+        with ScopedValue(_membership, None):
             return super().execute(dto)
-        finally:
-            _membership.reset(token)
 
     def may(self, action: MessageAction, message: Message | None, dto: Any) -> bool:
         """Whether this caller may do `action` in the chat: its members post, react and pin, and

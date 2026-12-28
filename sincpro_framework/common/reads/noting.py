@@ -15,6 +15,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from sincpro_framework.common.scoping import ScopedValue
+
 _units: ContextVar[tuple[set[str], ...]] = ContextVar("sincpro_reading_units", default=())
 
 
@@ -47,8 +49,5 @@ def noting_reads() -> Generator[set[str], None, None]:
     2. Final: on the way out the stack is restored exactly — the set stays with the caller.
     """
     unit: set[str] = set()
-    token = _units.set((*_units.get(), unit))
-    try:
+    with ScopedValue(_units, (*_units.get(), unit)):
         yield unit
-    finally:
-        _units.reset(token)

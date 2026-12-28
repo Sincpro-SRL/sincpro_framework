@@ -12,6 +12,7 @@ from types import MappingProxyType
 from typing import Any
 
 from sincpro_framework.common.ids import new_entity_id
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context.domain.level import ContextLevel, EntrypointKind
 from sincpro_framework.context.domain.node import ContextBus, ContextNode
 from sincpro_framework.context.infrastructure.distributed import sharing_of
@@ -43,7 +44,7 @@ def entered_child(
     kind: EntrypointKind | None = None,
     saved: bool = True,
     transparent: bool = False,
-) -> entered:
+) -> ScopedValue[ContextNode]:
     """A node under the one in play, in play for the block — saved in the store of the bus above
     it, when that bus shares its context and `saved` is left on.
 

@@ -205,12 +205,19 @@ class SpanAttribute(ImmutableDataTransferObject, arbitrary_types_allowed=True):
 _by_class: "WeakKeyDictionary[type, tuple[SpanAttribute, ...]]" = WeakKeyDictionary()
 
 
+_inherited: "WeakKeyDictionary[type, tuple[SpanAttribute, ...]]" = WeakKeyDictionary()
+"""What each class declares with its bases, already put together: read twice per use case run."""
+
+
 def declared_attributes(cls: type) -> tuple[SpanAttribute, ...]:
     """What `cls` declared, and what the classes it inherits from declared."""
-    found: list[SpanAttribute] = []
-    for one in reversed(cls.__mro__):
-        found.extend(_by_class.get(one, ()))
-    return tuple(found)
+    known = _inherited.get(cls)
+    if known is None:
+        known = tuple(
+            attribute for one in reversed(cls.__mro__) for attribute in _by_class.get(one, ())
+        )
+        _inherited[cls] = known
+    return known
 
 
 def _declared(reference: Any, key: str) -> SpanAttribute:
@@ -251,6 +258,7 @@ def _declaring[T: type](attributes: tuple[SpanAttribute, ...]) -> Callable[[T], 
                 )
             known.add(one.key)
         _by_class[cls] = (*_by_class.get(cls, ()), *attributes)
+        _inherited.clear()
         return cls
 
     return declared

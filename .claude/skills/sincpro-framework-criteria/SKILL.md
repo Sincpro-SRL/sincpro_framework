@@ -184,8 +184,9 @@ class ListInvoices(Feature):
 - **Only NOT NULL fields are orderable** (nor lists or translated text): a keyset over a nullable
   column silently drops rows, so it is refused. Give each ordering a composite index in that
   order with `id` last, or the cursor buys nothing.
-- **A count is capped by default** (10 000, `count.exact is False` past it) and free when the
-  first page came back short. `count: "exact"` pays the full price; `"none"` skips it.
+- **A count is capped by default** (10 000, `count.exact is False` past it) and free when nothing
+  follows the page read (the first one, or one by `offset`). `count: "exact"` pays the full price;
+  `"none"` skips it.
 - **`dropped` applies to `selection` and `specification`, never a 400.** `order`, `grouping` and
   measures that cannot be answered raise `InvalidCriteria` instead.
 - **A specification is a mask** and can only take away, at any depth — safe as a permission.

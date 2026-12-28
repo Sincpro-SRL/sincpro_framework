@@ -71,7 +71,7 @@ class TestEnvironmentConfiguration:
     bounded_contexts: "list[UseFramework[Any]]"
     databases: list[IsolatedDatabase] = field(default_factory=list)
     object_storages: "list[ObjectStore]" = field(default_factory=list)
-    datasets: list[type[Dataset[Any]]] = field(default_factory=list)
+    datasets: "list[type[Dataset[Any]]]" = field(default_factory=list)
     business_rules: list[BusinessRule] = field(default_factory=list)
     dependency_errors: list[Callable[[], Exception]] = field(default_factory=list)
     """Errors a client may name beside those found in each dependency's module: functions that

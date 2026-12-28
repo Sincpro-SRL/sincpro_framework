@@ -17,6 +17,7 @@ from typing import Any, Protocol
 
 from sincpro_framework.auth.common.domain.identity import ANONYMOUS, Credentials, Identity
 from sincpro_framework.auth.common.domain.provider import AuthProvider
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context import use_context
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.sincpro_logger import logger
@@ -62,15 +63,10 @@ def current_access_control() -> ActiveAccessControl | None:
     return _access_control.get()
 
 
-@contextmanager
-def as_access_control(access: ActiveAccessControl) -> Generator[None, None, None]:
+def as_access_control(access: ActiveAccessControl) -> ScopedValue[ActiveAccessControl]:
     """`access` guards the execution inside the block — what the guard opens around the use case
     it let run, restored on leaving."""
-    token = _access_control.set(access)
-    try:
-        yield
-    finally:
-        _access_control.reset(token)
+    return ScopedValue(_access_control, access)
 
 
 _presented: ContextVar[str | None] = ContextVar("sincpro_presented_credential", default=None)
@@ -91,14 +87,9 @@ def current_credentials() -> Credentials | None:
     return _arrived.get()
 
 
-@contextmanager
-def as_arrived(credentials: Credentials | None) -> Generator[None]:
+def as_arrived(credentials: Credentials | None) -> ScopedValue[Credentials | None]:
     """`credentials` arrived with the call inside the block — set by the entrypoint."""
-    previous = _arrived.set(credentials)
-    try:
-        yield
-    finally:
-        _arrived.reset(previous)
+    return ScopedValue(_arrived, credentials)
 
 
 def current_presented_token() -> str | None:
@@ -107,15 +98,10 @@ def current_presented_token() -> str | None:
     return _presented.get()
 
 
-@contextmanager
-def as_presented_token(token: str | None) -> Generator[None, None, None]:
+def as_presented_token(token: str | None) -> ScopedValue[str | None]:
     """`token` is the presented credential inside the block — set by the entrypoint that
     authenticated it, and restored on leaving."""
-    previous = _presented.set(token)
-    try:
-        yield
-    finally:
-        _presented.reset(previous)
+    return ScopedValue(_presented, token)
 
 
 def current_identity() -> Identity:
@@ -135,11 +121,8 @@ def as_identity(identity: Identity) -> Generator[Identity, None, None]:
 
     Context: the identity is restored on leaving, even when the block raises.
     """
-    current = _current.set(identity)
-    try:
+    with ScopedValue(_current, identity):
         yield identity
-    finally:
-        _current.reset(current)
 
 
 @contextmanager

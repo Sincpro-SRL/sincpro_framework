@@ -28,6 +28,7 @@ import sqlalchemy
 from sqlalchemy import Table
 from sqlalchemy.orm import column_property, object_session, registry
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import (
     REPOSITORY,
@@ -376,11 +377,8 @@ def describe_without_reading(aggregate: type) -> None:
         return
 
     def described(record: Any) -> str:
-        token = _DESCRIBING.set(True)
-        try:
+        with ScopedValue(_DESCRIBING, True):
             return own(record)
-        finally:
-            _DESCRIBING.reset(token)
 
     _WITHOUT_READING.add(described)
     setattr(aggregate, "__repr__", described)

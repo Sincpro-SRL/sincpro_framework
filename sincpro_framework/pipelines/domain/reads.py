@@ -14,9 +14,10 @@ from sincpro_framework.pipelines.domain.run import PipelineRun, PipelineState
 from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
 
 
-class RunsQuery[P](ReadOnly):
-    """What every read of runs is: a read (`ReadOnly`) that names its pipeline, `P`, by the
-    pipeline's Command — so every wire publishes it as one, and REST may bind it as `GET`."""
+class RunsQuery(ReadOnly):
+    """What every read of runs is: a read (`ReadOnly`) that names its pipeline by the pipeline's
+    Command, between its brackets — so every wire publishes it as one, and REST may bind it as
+    `GET`."""
 
     _named: ClassVar[type | None] = None
     """The Command written between the brackets — set on the class when it is parametrized,
@@ -50,13 +51,13 @@ class RunsQuery[P](ReadOnly):
         return cls._named
 
 
-class GetRun[P](RunsQuery[P]):
+class GetRun[P](RunsQuery):
     """One run of the pipeline `P` — its Command — by its `run_id`."""
 
     run_id: str
 
 
-class FindRuns[P](RunsQuery[P]):
+class FindRuns[P](RunsQuery):
     """The runs of the pipeline `P`, the most recently started first."""
 
     state: PipelineState | None = None

@@ -41,6 +41,7 @@ from collections.abc import Iterable
 from contextvars import ContextVar
 from typing import Any
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context import context_executions
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.editing.editing import recompute_whole
@@ -83,28 +84,6 @@ of them made — and a pair of windows closed out of order would leave the flag 
 with every later write refused and no way back. A `ContextVar` is per thread and per async
 task, and `reset(token)` restores exactly what this block found.
 """
-
-
-class _Hooks:
-    """Marks the window a hook runs in, so a write from inside one is refused rather than
-    quietly recursing. Re-entrant by design: a hook that reads is fine, and reading fires
-    `after_read`, which is another window inside this one."""
-
-    __slots__ = ("_guard", "_token")
-
-    def __init__(self, repository: "IRepository") -> None:
-        """Marks by the repository's guard, not by the repository — so a unit of work or a
-        narrowing of it is the same store inside the window."""
-        self._guard = id(repository._guard)
-        self._token: Any = None
-
-    def __enter__(self) -> None:
-        """Adds this store to the ones inside a hook, on this thread or task only."""
-        self._token = _running.set(_running.get(frozenset()) | {self._guard})
-
-    def __exit__(self, *_: Any) -> None:
-        """Restores exactly what `__enter__` found — the outer window, when nested."""
-        _running.reset(self._token)
 
 
 def refuse_wiring_as_a_record(records: "tuple[Any, ...]") -> None:
@@ -225,9 +204,14 @@ class IRepository(ReadsAggregates, WritesAggregates):
         event only when its class has a table says otherwise."""
         return True
 
-    def _running_hooks(self) -> "_Hooks":
-        """The window a hook runs in for this store — a write through it inside is refused."""
-        return _Hooks(self)
+    def _running_hooks(self) -> ScopedValue[frozenset[int]]:
+        """The window a hook runs in for this store, so a write from inside one is refused rather
+        than quietly recursing. Re-entrant by design: a hook that reads is fine, and reading fires
+        `after_read`, which is another window inside this one.
+
+        Marked by the repository's guard, not by the repository — so a unit of work or a narrowing
+        of it is the same store inside the window."""
+        return ScopedValue(_running, _running.get(frozenset()) | {id(self._guard)})
 
     def after_read(self, record: Any) -> Any:
         """Every aggregate this store hands back, before the caller sees it. Answer a record

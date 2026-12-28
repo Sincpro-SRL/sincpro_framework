@@ -58,14 +58,14 @@ import functools
 import inspect
 import time
 import uuid
-from collections.abc import Callable, Generator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from datetime import timedelta
 from typing import Any, ClassVar, cast, get_type_hints
 from weakref import WeakKeyDictionary
 
 from sincpro_framework.common.naming import registered_name
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context import Owner, StoreSection, context_executions, use_context
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
@@ -198,19 +198,13 @@ class Idempotency:
         return cls._running.get()
 
     @classmethod
-    @contextmanager
-    def _running_as(cls, key: str) -> Generator[None, None, None]:
+    def _running_as(cls, key: str) -> ScopedValue[str]:
         """`key` is the idempotent run in progress for the block — what `current_key()`
         answers inside the write; the previous one comes back when it ends."""
-        token = cls._running.set(key)
-        try:
-            yield
-        finally:
-            cls._running.reset(token)
+        return ScopedValue(cls._running, key)
 
     @classmethod
-    @contextmanager
-    def outcomes(cls) -> Generator[list[IdempotencyOutcome], None, None]:
+    def outcomes(cls) -> ScopedValue[list[IdempotencyOutcome]]:
         """What every idempotent run inside the block did, in order — what a caller reads to
         tell its client that nothing was written again.
 
@@ -223,11 +217,7 @@ class Idempotency:
         `get_async_bus()` runs on a worker thread, and appends to this same list. A block inside
         another collects its own runs; the outer one does not see them."""
         seen: list[IdempotencyOutcome] = []
-        token = cls._watched.set(seen)
-        try:
-            yield seen
-        finally:
-            cls._watched.reset(token)
+        return ScopedValue(cls._watched, seen)
 
     @classmethod
     def declared_by(cls, handler: type) -> bool:

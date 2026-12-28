@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Generic, cast
 
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.common.naming import kebab
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context import ContextKey, Owner, StoreSection, use_context
 from sincpro_framework.context.entrypoint.bus_store import notices_of
 from sincpro_framework.interactions.adapters.entries import InteractionEntries
@@ -197,15 +198,12 @@ class Interaction(ApplicationService, Generic[StateT]):
     def _run(self, call: Call, function: Any, dto: DataTransferObject) -> Any:
         """Run `function(dto)` with `call` in play, so `self.state` is the call's. The
         execution's context names the interaction, for a log or a span."""
-        token = _running.set(call)
-        try:
+        with ScopedValue(_running, call):
             self.context[ContextKey.INTERACTION_CONTEXT] = {
                 "interaction": type(self).__name__,
                 "id": call.interaction_id,
             }
             return None if function is None else function(dto)
-        finally:
-            _running.reset(token)
 
     def _perform(self, call: Call, dto: DataTransferObject) -> Any:
         """Run the method the call's operation names, when the class wrote one."""
@@ -304,12 +302,8 @@ class Interaction(ApplicationService, Generic[StateT]):
         owner = cls._entries(bus).owner_of(dto.id or "")
         if owner is None:
             raise exceptions.InteractionNotFound(f"{cls.__name__} {dto.id} was never opened")
-        token = _from_server.set(True)
-        try:
-            with bus.context(owner):
-                return bus(dto, return_type) if return_type else bus(dto)
-        finally:
-            _from_server.reset(token)
+        with ScopedValue(_from_server, True), bus.context(owner):
+            return bus(dto, return_type) if return_type else bus(dto)
 
     @classmethod
     def sweep(
@@ -336,12 +330,8 @@ class Interaction(ApplicationService, Generic[StateT]):
         moment = now or datetime.now(UTC)
 
         def calling(owner: Mapping[str, Any], dto: InteractionCommand) -> None:
-            token = _from_server.set(True)
-            try:
-                with bus.context(owner):
-                    bus(dto)
-            finally:
-                _from_server.reset(token)
+            with ScopedValue(_from_server, True), bus.context(owner):
+                bus(dto)
 
         def releasing(owner: Mapping[str, Any], interaction_id: str, version: int) -> None:
             if release is not None:
@@ -452,13 +442,10 @@ class Interaction(ApplicationService, Generic[StateT]):
         if step.kind is MethodKind.PRESENCE:
             return operations.presence(declaration, entries, step, dto, joins)
         latest = _from_server.get()
-        token = _from_server.set(False)
-        try:
+        with ScopedValue(_from_server, False):
             answered = operations.operate(
                 declaration, entries, step, dto, perform, joins, latest
             )
-        finally:
-            _from_server.reset(token)
         self._told(ran)
         return answered
 

@@ -202,7 +202,7 @@ class EnvironmentOperations:
         ]
         return ReadinessReport(checks=checks)
 
-    def create_data[Result](self, dataset: Dataset[Result]) -> Result:
+    def create_data[Result](self, dataset: "Dataset[Result]") -> Result:
         """What a dataset creates, as the system: no person's permissions decide what a test starts
         from. One that acts as somebody says so inside, with `security.as_identity`."""
         name = type(dataset).__name__

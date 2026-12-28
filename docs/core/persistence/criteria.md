@@ -52,7 +52,8 @@ a row inserted while the user scrolls shifts every later page and one invoice ap
   `Offset` exists for "go to page 7"; it is a different strategy, not a different object.
 - **Counting has a price, so the caller chooses it.** `CountMode.CAPPED` (default) counts up to a
   ceiling and answers `Count(exact=False)` past it (a client shows `10000+`); `EXACT` counts to the
-  end; `NONE` skips it.
+  end; `NONE` skips it. When nothing follows the page read — the first page, or one by `Offset` —
+  its rows say the total: it is exact in every mode but `NONE`, with no second query.
 - **The caller's selection is never the security boundary.** Tenant filters and record rules are
   added by the repository on every read ([access](access.md)); a client cannot remove them by
   sending a different `Criteria`.

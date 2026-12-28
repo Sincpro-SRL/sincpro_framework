@@ -24,6 +24,7 @@ from typing import Any, Generator, Iterator
 
 from sincpro_framework.common.failures import TRACE_ID
 from sincpro_framework.common.naming import registered_name
+from sincpro_framework.common.scoping import ScopedValue
 
 FRAMEWORK_PACKAGE = "sincpro_framework"
 NOTE_PREFIX = "[sincpro] "
@@ -194,25 +195,17 @@ def execution() -> Generator[bool, None, None]:
     if _failures.get() is not None:
         yield False
         return
-    token = _failures.set([])
-    try:
+    with ScopedValue(_failures, []):
         yield True
-    finally:
-        _failures.reset(token)
 
 
-@contextmanager
-def handling(dto_name: str) -> Generator[None, None, None]:
+def handling(dto_name: str) -> ScopedValue[tuple[str, ...]]:
     """Push `dto_name` on the chain of handlers for as long as the block runs.
 
     Context: a failure records the chain it was raised in, so an error deep inside an
     ApplicationService reads `ApplyPayment → CreateInvoice`, not just the last handler.
     """
-    token = _chain.set((*_chain.get(), dto_name))
-    try:
-        yield
-    finally:
-        _chain.reset(token)
+    return ScopedValue(_chain, (*_chain.get(), dto_name))
 
 
 def _causes(error: BaseException) -> Iterator[BaseException]:

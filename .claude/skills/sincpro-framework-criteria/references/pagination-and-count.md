@@ -74,7 +74,7 @@ counted.value, counted.exact
 
 | Tier | When | Cost |
 |---|---|---|
-| free | the first page came back shorter than `limit` → exact, you hold them all | zero extra queries |
+| free | nothing follows the page read — the first page, or the last one by `offset` → exact, whatever the mode | zero extra queries |
 | `capped` (default) | `SELECT count(*) FROM (… LIMIT 10001)` → `exact=False` past 10 000 | bounded regardless of table size |
 | `exact` | `"count": "exact"` | the full price |
 | `none` | `"count": "none"` → `page.count is None` | nothing |

@@ -204,7 +204,7 @@ class RemoteTestDataManager:
         self._calls = calls
         self._operations = operations
 
-    def populate[Result](self, dataset: RemoteDataset[Result]) -> Result:
+    def populate[Result](self, dataset: "RemoteDataset[Result]") -> Result:
         """Create a dataset in the application; answers what it created. Refused outside a test
         run: nobody would clean it."""
         self._calls.current.test_run_id

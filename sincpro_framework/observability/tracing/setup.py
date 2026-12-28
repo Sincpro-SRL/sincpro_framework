@@ -7,6 +7,7 @@ application — Odoo, FastAPI, Celery — already registered a global provider o
 
 from importlib.util import find_spec
 from typing import Any
+from weakref import WeakKeyDictionary
 
 from sincpro_log.logger import LoggerProxy
 
@@ -29,6 +30,9 @@ OTEL_AVAILABLE = find_spec("opentelemetry") is not None
 """Whether OpenTelemetry is installed — the only place of the package that asks."""
 
 PROXY_PROVIDERS = ("ProxyTracerProvider", "NoOpTracerProvider")
+
+TRACERS: WeakKeyDictionary[Any, dict[str, Any]] = WeakKeyDictionary()
+"""Per provider, its tracers by the name each was asked under."""
 
 
 def _root_sampler(ratio: float) -> Any:
@@ -80,6 +84,21 @@ def host_provider_is_real() -> bool:
         return False
 
 
+def _tracer_of(provider: Any, instrumentation_name: str) -> Any:
+    """The tracer `provider` gives under that name, asked for once: the SDK answers the same one
+    every time, after building its scope and comparing it with those it has. Its version is the
+    framework's: which release instrumented the span."""
+    try:
+        tracers = TRACERS.setdefault(provider, {})
+    except TypeError:  # a provider of the host nothing can hold weakly
+        return provider.get_tracer(instrumentation_name, framework_version())
+    if instrumentation_name not in tracers:
+        tracers[instrumentation_name] = provider.get_tracer(
+            instrumentation_name, framework_version()
+        )
+    return tracers[instrumentation_name]
+
+
 def tracer_for(bus: str, instrumentation_name: str = "sincpro_framework") -> Any:
     """The tracer whose spans carry this bus's ``service.name``.
 
@@ -91,26 +110,23 @@ def tracer_for(bus: str, instrumentation_name: str = "sincpro_framework") -> Any
         tracer_for("sales")     ->  the host's tracer, when sales has no provider (Odoo)
         tracer_for("sales")     ->  None, when the global provider is one built for a bus
 
-    1. The framework's version, the instrumentation scope's version.
-    2. A provider registered for `bus` gives the tracer.
-    3. Otherwise the global provider:
-       3.1 one this framework built and registered (for a bus or the process): `None`;
-       3.2 any other — the host's, or OTel's proxy — gives the tracer.
+    1. A provider registered for `bus` gives the tracer.
+    2. Otherwise the global provider:
+       2.1 one this framework built and registered (for a bus or the process): `None`;
+       2.2 any other — the host's, or OTel's proxy — gives the tracer.
     Final: `None` when anything on the way raises.
     """
     try:
-        # The scope's version says which framework release instrumented the span.
-        version = framework_version()
         provider = observability_registry.tracer_provider(bus)
         if provider is not None:
-            return provider.get_tracer(instrumentation_name, version)
+            return _tracer_of(provider, instrumentation_name)
 
         from opentelemetry import trace
 
         host = trace.get_tracer_provider()
         if observability_registry.owns_tracer_provider(host):
             return None
-        return host.get_tracer(instrumentation_name, version)
+        return _tracer_of(host, instrumentation_name)
     except Exception:
         return None
 

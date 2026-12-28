@@ -196,25 +196,39 @@ class Reading(RepositoryState):
         return [Dropped(field="name", reason=UNKNOWN_EVENT)]
 
     def _counted(
-        self, session: Session, source: Any, clause: Any, criteria: Criteria, held: int | None
+        self,
+        session: Session,
+        source: Any,
+        clause: Any,
+        criteria: Criteria,
+        fetched: int | None,
     ) -> Count | None:
         """How many matched, at the cheapest price that still answers honestly.
 
-            held=12, limit=20, no cursor   →  Count(12, exact=True)     free, no query
-            held=20, limit=20, 197 rows    →  Count(197, exact=True)    one capped count
-            held=20, limit=20, 50k rows    →  Count(10000, exact=False) a floor, cost bounded
-            count=NONE                     →  None
+            fetched=20, limit=20              →  Count(20, exact=True)     free, no query
+            fetched=7, limit=20, skipping 40  →  Count(47, exact=True)     free, no query
+            fetched=21, limit=20, 197 rows    →  Count(197, exact=True)    one capped count
+            fetched=21, limit=20, 50k rows    →  Count(10000, exact=False) a floor, cost bounded
+            count=NONE                        →  None
 
-        `held` is how many rows the page brought back, or `None` when no page was fetched —
-        reading "no page" as "zero rows" would answer `0` to every bare count. `source` is what
-        is counted: the model's table, or the subquery of a statement the caller wrote.
+        `fetched` is how many rows the page read — one past its limit when more follow —, or
+        `None` when no page was read: reading "no page" as "zero rows" would answer `0` to every
+        bare count. A page nothing follows is the end of the set, so what is before it and what
+        it holds are the total; past the end, or from a cursor, what is before is not known.
+        `source` is what is counted: the model's table, or the subquery of a statement the
+        caller wrote.
         """
         if criteria.count is CountMode.NONE:
             return None
 
-        first_page = criteria.cursor is None and criteria.pagination.skipped() == 0
-        if held is not None and first_page and held < criteria.limit:
-            return Count(value=held, exact=True)
+        skipped = criteria.pagination.skipped()
+        if (
+            fetched is not None
+            and fetched <= criteria.limit
+            and criteria.cursor is None
+            and (fetched or not skipped)
+        ):
+            return Count(value=skipped + fetched, exact=True)
 
         if criteria.count is CountMode.EXACT:
             statement = select(func.count()).select_from(source)
@@ -270,7 +284,7 @@ class Reading(RepositoryState):
             items=tuple(items),
             cursor=next_cursor,
             count=self._counted(
-                session, source if source is not None else model, clause, criteria, len(items)
+                session, source if source is not None else model, clause, criteria, len(rows)
             ),
             dropped=(*dropped, *self._unreadable(session, model, criteria)),
             meta=meta,
@@ -532,7 +546,7 @@ class Reading(RepositoryState):
                 if len(fetched) > page.limit and rows
                 else None
             )
-            count = self._counted(session, source, clause, criteria, len(rows))
+            count = self._counted(session, source, clause, criteria, len(fetched))
         return RowPage(rows=tuple(rows), cursor=cursor, count=count, dropped=tuple(dropped))
 
     def _partitioned_page(

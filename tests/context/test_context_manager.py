@@ -108,10 +108,10 @@ class TestFrameworkContext:
         context_data = {"correlation_id": "test-123"}
 
         context_manager = FrameworkContext(framework, context_data)
-        context_manager.__enter__()
 
-        with pytest.raises(RuntimeError, match="Context manager is already entered"):
-            context_manager.__enter__()
+        with context_manager:
+            with pytest.raises(RuntimeError, match="Context manager is already entered"):
+                context_manager.__enter__()
 
 
 class TestContextMixin:

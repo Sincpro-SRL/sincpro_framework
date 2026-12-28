@@ -14,8 +14,7 @@ them slightly differently.
 """
 
 import dataclasses
-from collections.abc import Callable, Generator, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from datetime import datetime
 from enum import StrEnum
@@ -36,6 +35,7 @@ from pydantic.errors import PydanticInvalidForJsonSchema, PydanticSchemaGenerati
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import to_jsonable_python
 
+from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.common.transport.http import disposition
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import Bucket, Criteria, Specification
@@ -61,8 +61,7 @@ from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
 _SERIALISING: ContextVar[bool] = ContextVar("sincpro_serialising", default=False)
 
 
-@contextmanager
-def writing_out() -> Generator[None, None, None]:
+def writing_out() -> ScopedValue[bool]:
     """Marks the block in which an answer is written out, so `serialising()` says so.
 
         with writing_out():
@@ -73,11 +72,7 @@ def writing_out() -> Generator[None, None, None]:
     a resolution refuses (`RelationNotResolved`) — while writing out, it must not. Per thread
     and task, and restored exactly on the way out.
     """
-    token = _SERIALISING.set(True)
-    try:
-        yield
-    finally:
-        _SERIALISING.reset(token)
+    return ScopedValue(_SERIALISING, True)
 
 
 @cache

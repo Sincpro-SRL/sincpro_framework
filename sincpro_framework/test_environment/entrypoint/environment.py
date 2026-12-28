@@ -106,7 +106,7 @@ class TestDataManager:
         self._operations = operations
         self._current = current
 
-    def populate[Result](self, dataset: Dataset[Result]) -> Result:
+    def populate[Result](self, dataset: "Dataset[Result]") -> Result:
         """Create a dataset, as the system; answers what it created."""
         with carrying({"correlation_id": self._current.test_run_id}):
             return self._operations.create_data(dataset)

@@ -42,6 +42,7 @@ from sincpro_log.logger import LoggerProxy, create_logger
 
 from sincpro_framework.common.failures.classification import is_fault
 from sincpro_framework.common.naming import registered_name
+from sincpro_framework.context import context_scopes
 from sincpro_framework.observability import correlation, failure
 from sincpro_framework.observability.domain import (
     FAULT,
@@ -215,14 +216,17 @@ class Observability:
                            sincpro.fault="false", the tenant, the user and the context keys
 
         It yields `None` without a tracer; a fault escaping the block sets the status ERROR.
+        A span nobody records — no collector, or one the sampler left out — takes nothing.
 
         Context: the execution is this bus's for as long as the span is open, so every signal
         recorded inside reads this bus's context (PRD_03 §4.10). The context goes on the span
-        when it closes — what an interceptor, a hook or `execute` set midway included.
+        when it closes — what an interceptor, a hook or `execute` set midway included, and what
+        the scopes opened inside said, collected as they close.
         `use_case` is the use case's identity (`registered_name`), `dto_name` when not given.
         """
         with (
             correlation.running(self),
+            context_scopes.collecting(),
             span_execution(
                 dto_name,
                 layer,
@@ -239,7 +243,7 @@ class Observability:
                     span_in_error(span, error)
                 raise
             finally:
-                if span is not None:
+                if span is not None and span.is_recording():
                     span_correlation(span, correlation.execution_keys())
 
     # -----------------------------------------------------------------------------------------
@@ -324,7 +328,7 @@ class Observability:
     def describe(self, span: Any, handler: object, source: object) -> None:
         """What the handler's use case declared with `traces.attributes`, read off `source` —
         its Command before it runs, its Response after a success. Never raises."""
-        if span is None:
+        if span is None or not span.is_recording():
             return
         describe(span, type(handler), source)
 
@@ -333,7 +337,7 @@ class Observability:
         only one that logs an error escaping it (`escaped`)."""
         return failure.execution()
 
-    def handling(self, dto_name: str) -> ContextManager[None]:
+    def handling(self, dto_name: str) -> ContextManager[tuple[str, ...]]:
         """The block a handler runs in; `dto_name` joins the chain a failure reports
         (`ApplyPayment → CreateInvoice`)."""
         return failure.handling(dto_name)
