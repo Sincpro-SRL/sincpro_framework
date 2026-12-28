@@ -3,7 +3,8 @@
 **The database is built once and populated once.** At the default volume that is two thousand
 entries and around six thousand lines; at the stress volume it is what a small company has
 after a few years. Every test that writes creates its own entries, so the census the reading
-tests compare against never changes under them.
+tests compare against never changes under them; one that posts an entry moves the balance of its
+accounts too. The files run in any order, and several rebuild a balance from the posted lines.
 
 **Volume and engine come from the environment**, not from the code:
 

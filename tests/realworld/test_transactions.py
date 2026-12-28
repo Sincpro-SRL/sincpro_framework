@@ -19,7 +19,8 @@ from .workers import move_account
 
 def post_in_place(unit: Repository, entry_id: str) -> None:
     """One group of a batch: mark the lines first, then post the entry, so a refusal from
-    `post` leaves lines that the savepoint has to take back."""
+    `post` leaves lines that the savepoint has to take back. Its accounts move with it: other
+    files rebuild every balance from the posted lines, on this same database."""
     entry = unit.get(Entry, entry_id)
     assert entry is not None
     entry.lines = list(lines_of(unit, entry.id))
@@ -28,6 +29,11 @@ def post_in_place(unit: Repository, entry_id: str) -> None:
         unit.save(line)
     entry.post()
     unit.save(entry)
+    for line in entry.lines:
+        account = unit.get(Account, line.account_id, for_update=True)
+        assert account is not None
+        account.apply(line.debit, line.credit)
+        unit.save(account)
 
 
 def test_a_batch_keeps_the_groups_that_posted_and_undoes_only_the_one_that_did_not(

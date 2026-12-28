@@ -89,7 +89,7 @@ def test_a_pivot_of_journals_by_month(ledger: Repository, census: Census, timed)
         )
 
     assert matrix.total.count == census.lines
-    assert len(matrix.cells) == len(matrix.rows) * len(matrix.columns) or True
+    assert sum(cell.count for cell in matrix.cells) == census.lines
     assert sum(cell.count for cell in matrix.row_margin) == census.lines
 
 

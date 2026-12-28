@@ -45,15 +45,24 @@ def _stubbed_classes() -> dict[str, ast.ClassDef]:
     }
 
 
+def _is_for_type_checkers(node: ast.ClassDef) -> bool:
+    """Whether a stub says the class does not exist at runtime (`typing.type_check_only`)."""
+    return any(
+        isinstance(one, ast.Name) and one.id == "type_check_only"
+        for one in node.decorator_list
+    )
+
+
 def _runtime_pairs() -> list[tuple[str, type | None]]:
-    """`(stub, runtime class)` for every class a stub declares."""
+    """`(stub, runtime class)` for every class a stub declares — but the ones it says only a
+    type checker sees."""
     pairs: list[tuple[str, type | None]] = []
     for stub in STUBS:
         module = importlib.import_module(
             ".".join(stub.relative_to(ROOT).with_suffix("").parts)
         )
         for node in ast.parse(stub.read_text(encoding="utf-8")).body:
-            if isinstance(node, ast.ClassDef):
+            if isinstance(node, ast.ClassDef) and not _is_for_type_checkers(node):
                 pairs.append((str(stub.relative_to(ROOT)), getattr(module, node.name, None)))
     return pairs
 

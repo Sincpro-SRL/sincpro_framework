@@ -1,6 +1,6 @@
 import abc
 from abc import ABC, abstractmethod
-from typing import Any, Generic, Type, dataclass_transform, overload
+from typing import Any, Generic, Type, dataclass_transform, overload, type_check_only
 
 from _typeshed import DataclassInstance
 from pydantic import BaseModel, Field, PrivateAttr
@@ -21,6 +21,7 @@ class DataTransferObject(BaseModel):
     `class Filters(DataTransferObject, extra="forbid")` refuses a field it does not have.
     """
 
+@type_check_only
 @dataclass_transform(
     kw_only_default=True, frozen_default=True, field_specifiers=(Field, PrivateAttr)
 )
