@@ -128,18 +128,31 @@ def refuse_writing_in_preview(call: str) -> None:
         )
 
 
-def refuse_locking(for_update: bool) -> None:
-    """Refuses a row lock in a store that has no unit of work to hold it for.
+def refuse_locking(for_update: bool, skip_locked: bool, nowait: bool, in_unit: bool) -> None:
+    """Refuses a row lock nobody could hold as it was asked — the same way on every store: a double
+    that quietly allowed one would let a Feature pass every test and lose the race in production.
 
-    A lock taken by a call that commits on its way out is released before the caller can act on
-    it, so it protects nothing. The engine refuses this outside `context()`; a store with no
-    `context()` at all is always outside one, and **a double that quietly allowed it would let
-    a Feature pass every test and then lose the race in production.**
+        skip_locked or nowait without for_update     they say how to take a lock, and none is asked
+        inside a preview                             it would hold a row nobody asked for
+        `in_unit` false: no unit of work in play     released before the caller can act on it
+        skip_locked and nowait                       one passes over a held row, one fails on it
     """
-    if for_update:
+    if not for_update:
+        if skip_locked or nowait:
+            raise exceptions.ProgrammingError(
+                "skip_locked and nowait say how to take a row lock; ask for one with "
+                "for_update=True"
+            )
+        return
+    refuse_writing_in_preview("a read that locks rows")
+    if not in_unit:
         raise exceptions.ProgrammingError(
-            "for_update needs a unit of work to hold the lock until, and this store has "
-            "none — the row would be released before the caller could act on it"
+            "for_update needs a unit of work: the lock is held until the block of context() "
+            "commits, and outside one the row is released before the caller can act on it"
+        )
+    if skip_locked and nowait:
+        raise exceptions.ProgrammingError(
+            "skip_locked passes over a held row and nowait fails on it; ask for one"
         )
 
 

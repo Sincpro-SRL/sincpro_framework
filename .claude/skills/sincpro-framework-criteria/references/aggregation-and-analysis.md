@@ -62,8 +62,8 @@ for bucket in repository.group_by_levels(Invoice, criteria):
 - With `Criteria.pagination` asked too, every deepest bucket carries the `ids` of its first page and
   a `cursor` to continue inside that group; a bucket above another carries none.
 - `search` with both `grouping` and `pagination` answers "the first `limit` rows of every group" on
-  the page of groups in one statement — what the other side of a relation resolved through a bus
-  receives. `pagination.limit: 0` reads no rows.
+  the page of groups in one statement, with the relations its `specification` names — what the other
+  side of a relation resolved through a bus receives. `pagination.limit: 0` reads no rows.
 - **The generic `Search` answers the groups.** A `Search[T, R]` answered by `EntityReads`, sent a
   criteria with `grouping`, answers `groups` (`list[Bucket]`, every level `group_by` names) and
   `groups_count` (how many first-level groups there are, for «more groups») beside its records. It is the same DTO, the same route and the same criteria, over REST, JSON-RPC and MCP alike.

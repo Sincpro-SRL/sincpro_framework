@@ -301,9 +301,9 @@ def test_skip_locked_passes_over_and_nowait_refuses():
         with hall.context() as unit:
             open_seats = unit.search(Seats, Criteria(), for_update=True, skip_locked=True)
             assert [one.code for one in open_seats] == [free.code]
-            assert unit.get(Seat, held_by_other.id, skip_locked=True) is None
+            assert unit.get(Seat, held_by_other.id, for_update=True, skip_locked=True) is None
             with pytest.raises(ddd_exceptions.TimedOut):
-                unit.get(Seat, held_by_other.id, nowait=True)
+                unit.get(Seat, held_by_other.id, for_update=True, nowait=True)
     finally:
         done.set()
         thread.join()

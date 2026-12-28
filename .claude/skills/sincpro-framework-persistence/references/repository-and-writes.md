@@ -193,9 +193,12 @@ This is not a transaction spanning different databases.
 Only inside the block:
 
 - relations load lazily on first touch (outside, only what a `specification` named);
-- `get(…, for_update=True)` / `search(…, for_update=True)` hold row locks until the block commits;
-  `skip_locked=True` passes over held rows, `nowait=True` raises `TimedOut` at once —
-  never both (ignored on SQLite; refused outside a block);
+- `for_update=True` on `get` / `get_by` / `one` / `first` / `search` locks **the rows handed over
+  and no other** until the block commits — `first` one, `search` its page, with a `grouping` the
+  first `limit` of each group. A held row is waited for; `skip_locked=True` passes over it,
+  `nowait=True` raises `TimedOut` at once — never both (ignored on SQLite; refused outside a block
+  and inside a preview). The record comes as its row is then, even when the block had read it before;
+  changed in the block and not saved, it is `StaleAggregate`;
 - `unit.after_commit(fn)` / `unit.after_rollback(fn)`: what runs once **this** transaction
   committed or was undone — where a Feature publishes. Dropped with a savepoint that rolls back;
   a raising callback is logged, the rest still run;

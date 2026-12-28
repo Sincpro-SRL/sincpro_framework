@@ -482,17 +482,26 @@ def test_the_pages_of_any_filter_in_any_order(asked_of_both):
 
 def test_the_groups_of_any_filter_on_any_clock(asked_of_both):
     questions, memory, database = asked_of_both
+    sortable = [name for name, one in questions.fields.items() if one.sortable]
 
     for _ in range(40):
-        asked = Criteria(selection=questions.filter(), grouping=questions.grouping())
-        if all(level.part is None for level in asked.grouping.group_by):
-            rows_of_each = Pagination(limit=questions.random.randint(1, 3))
-            asked = asked.model_copy(update={"pagination": rows_of_each})
+        asked = Criteria(
+            selection=questions.filter(),
+            grouping=questions.grouping(),
+            order=questions.order(sortable),
+        )
+        rows_of_each = Pagination(limit=questions.random.randint(1, 3))
+        with_rows = asked.model_copy(update={"pagination": rows_of_each})
         clock = questions.random.choice(["UTC", "America/La_Paz", "Asia/Tokyo"])
         with use_context().scoped({"timezone": clock}):
+            if all(level.part is None for level in asked.grouping.group_by):
+                asked = with_rows
             in_memory = tree_of(memory.group_by_levels(Ticket, asked))
+            first_rows = memory.search(Ticket, with_rows)
 
             assert tree_of(database.group_by_levels(Ticket, asked)) == in_memory, asked
+            answered = database.search(Ticket, with_rows)
+            assert (answered.ids, answered.count) == (first_rows.ids, first_rows.count), asked
 
 
 def test_the_values_and_the_measures_of_any_filter(asked_of_both):

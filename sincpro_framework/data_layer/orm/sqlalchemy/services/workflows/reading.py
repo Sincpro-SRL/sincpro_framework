@@ -3,9 +3,10 @@ export, a short question — and the relations a specification names, once per p
 
 from collections.abc import Iterator, Sequence
 from types import SimpleNamespace
-from typing import Any, cast, overload
+from typing import Any, TypedDict, cast, overload
 
-from sqlalchemy import Select, func, literal, select
+import sqlalchemy
+from sqlalchemy import FromClause, Select, func, literal, literal_column, select
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql.expression import TextualSelect
 
@@ -14,7 +15,10 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry import (
     mapping_registry,
 )
-from sincpro_framework.data_layer.orm.sqlalchemy.services import sql_translator
+from sincpro_framework.data_layer.orm.sqlalchemy.services import (
+    extension_typing,
+    sql_translator,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.services.aggregation import (
     bucketed,
     first_level_page,
@@ -24,6 +28,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.aggregation import (
     one_of,
     pivot_cells,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.services.cascade import read_again
 from sincpro_framework.data_layer.orm.sqlalchemy.services.event_mapping import (
     UNKNOWN_EVENT,
     UNREADABLE_SHOWN,
@@ -52,7 +57,6 @@ from sincpro_framework.ddd.criteria import (
     Criteria,
     GroupingLevel,
     Node,
-    Operator,
     Pagination,
     Pivot,
     PivotCell,
@@ -65,14 +69,24 @@ from sincpro_framework.ddd.entity.entity_collection import (
     Dropped,
     EntityCollection,
     identity_name,
+    identity_of,
     model_and_collection,
 )
 from sincpro_framework.ddd.entity.entity_meta import ambient_resolution
 from sincpro_framework.ddd.repositories.fingerprint import fingerprint_of
-from sincpro_framework.ddd.repositories.repository import refuse_writing_in_preview
+from sincpro_framework.ddd.repositories.repository import refuse_locking
 from sincpro_framework.sincpro_abstractions import DataTransferObject
 
 DEFAULT_COUNT_CAP = 10_000
+
+
+class RowLock(TypedDict, total=False):
+    """How the rows of a read are held: what SQLAlchemy's `with_for_update` takes."""
+
+    skip_locked: bool
+    nowait: bool
+    of: FromClause
+    """The one table whose rows are held, of the ones the read joins."""
 
 
 class Explained(DataTransferObject):
@@ -242,6 +256,90 @@ class Reading(RepositoryState):
         )
         return Count(value=min(seen, DEFAULT_COUNT_CAP), exact=seen <= DEFAULT_COUNT_CAP)
 
+    def _claimed(
+        self, session: Session, model: type, statement: Select[Any], lock: RowLock
+    ) -> list[Any]:
+        """The records of `statement`, their rows held from now on, each one as its row is.
+
+            a seat this block had not read                        ->  read from its row
+            read here at version 1, and sold by another since     ->  the same object, read again
+                                                                      at version 2, its parts too
+            … and changed here meanwhile, not saved               ->  StaleAggregate
+
+        Context: a session answers a record it already holds without looking at its row. Claimed
+        like that, a seat would be handed over as free after somebody else bought it.
+        """
+        statement = statement.with_for_update(**lock)
+        mapper = sqlalchemy.inspect(model)
+        if mapper.version_id_col is None:
+            return list(session.scalars(statement))
+        version = mapper.get_property_by_column(mapper.version_id_col).key
+        rows = session.execute(statement.add_columns(mapper.version_id_col)).all()
+        for record, stored in rows:
+            if getattr(record, version) != stored:
+                read_again(session, record)
+        return [record for record, _ in rows]
+
+    def _fetched(
+        self,
+        session: Session,
+        model: type,
+        statement: Select[Any],
+        page: Pagination,
+        lock: RowLock | None,
+    ) -> tuple[list[Any], bool]:
+        """The rows of a page, and whether more follow.
+
+            limit 20           LIMIT 21                         the extra row says there is more
+            limit 20, locked   LIMIT 20 FOR UPDATE              exactly the page is held; one that
+                               SELECT 1 … OFFSET 20 LIMIT 1     came back full asks for the next
+
+        Context: what a locked read fetches is held until the commit. A row past the page is held
+        by a caller who never sees it: the worker beside this one would find the queue empty, and
+        the second buyer no seat, with rows nobody is working on.
+        """
+        skipped = page.skipped()
+        started = statement.offset(skipped) if skipped else statement
+        if lock is None or not page.limit:
+            rows = list(session.scalars(started.limit(page.limit + 1)))
+            return rows[: page.limit], len(rows) > page.limit
+        rows = self._claimed(session, model, started.limit(page.limit), lock)
+        if len(rows) < page.limit:
+            return rows, False
+        following = (
+            statement.with_only_columns(literal_column("1"), maintain_column_froms=True)
+            .order_by(None)
+            .offset(skipped + page.limit)
+            .limit(1)
+        )
+        return rows, session.scalar(following) is not None
+
+    def _collected(
+        self,
+        session: Session,
+        model: type,
+        holder: type,
+        criteria: Criteria,
+        prepared: PreparedCriteria,
+        items: list[Any],
+        count: Count | None,
+        cursor: str | None = None,
+    ) -> EntityCollection[Any]:
+        """The records of a page as the collection `holder`, with the relations the specification
+        names — each read once for all of them — and with what was dropped."""
+        meta, dropped = prepared.meta, prepared.dropped
+        if criteria.specification is not None:
+            resolver = RelationResolver(self.prepare, session)
+            meta = resolver.resolve(model, items, criteria.specification, meta)
+            dropped = [*dropped, *resolver.dropped]
+        return holder(
+            items=tuple(items),
+            cursor=cursor,
+            count=count,
+            dropped=(*dropped, *self._unreadable(session, model, criteria)),
+            meta=meta,
+        )
+
     def _page(
         self,
         session: Session,
@@ -251,6 +349,7 @@ class Reading(RepositoryState):
         criteria: Criteria,
         prepared: PreparedCriteria,
         source: Any = None,
+        lock: RowLock | None = None,
     ) -> EntityCollection[Any]:
         """Runs a prepared statement and wraps what comes back with honest metadata.
 
@@ -259,35 +358,23 @@ class Reading(RepositoryState):
             read    20                          the extra one only says there is more
             out     EntityCollection(items=20, cursor=<of row 20>, count=Count(197, exact=True))
 
-        Asking for one more row is how "is there a next page" is answered without a second
-        query, and the last row of the page is what the cursor is minted from. `source` is what
-        the count reads, when the rows come from a statement rather than the model's table.
+        The last row of the page is what the cursor is minted from. `source` is what the count
+        reads, when the rows come from a statement rather than the model's table; `lock` is how
+        the rows of the page are held (`_fetched`).
         """
-        clause, sorts, meta, dropped = prepared
-
         page = criteria.pagination
-        skipped = page.skipped()
-        if skipped:
-            statement = statement.offset(skipped)
-        rows = list(session.scalars(statement.limit(page.limit + 1)))
-        items = [self._read(row) for row in rows[: page.limit]]
-        has_more = len(rows) > page.limit
-
-        next_cursor = page.next_from(items[-1], sorts) if has_more and items else None
-
-        if criteria.specification is not None:
-            resolver = RelationResolver(self.prepare, session)
-            meta = resolver.resolve(model, items, criteria.specification, meta)
-            dropped = [*dropped, *resolver.dropped]
-
-        return holder(
-            items=tuple(items),
-            cursor=next_cursor,
-            count=self._counted(
-                session, source if source is not None else model, clause, criteria, len(rows)
-            ),
-            dropped=(*dropped, *self._unreadable(session, model, criteria)),
-            meta=meta,
+        rows, has_more = self._fetched(session, model, statement, page, lock)
+        items = [self._read(row) for row in rows]
+        count = self._counted(
+            session,
+            source if source is not None else model,
+            prepared.clause,
+            criteria,
+            len(rows) + has_more,
+        )
+        cursor = page.next_from(items[-1], prepared.order) if has_more and items else None
+        return self._collected(
+            session, model, holder, criteria, prepared, items, count, cursor
         )
 
     def _statement_from(
@@ -399,8 +486,8 @@ class Reading(RepositoryState):
             steps   prepare once  →  build the select  →  one session  →  page + count
             out     EntityCollection(20 records of 197, more)
 
-        `for_update` locks the page's rows until the unit of work commits — a worker that
-        takes a batch of pending items and marks them taken. See `get`.
+        `for_update` locks the page's rows, and no other, until the unit of work commits — a
+        worker that takes a batch of pending items and marks them taken. See `get`.
 
         >>> self.repository.search(Dataset, Criteria(pagination=Pagination(limit=20), order=Sort.parse("-registered_at")))
         EntityCollection(20 records of 197, more)
@@ -412,30 +499,30 @@ class Reading(RepositoryState):
         2. The model and the collection it answers as; the criteria prepared once — clause,
            ordering, definition, what was dropped.
         3. A grouping with a page of rows asked: the first rows of every group
-           (`_partitioned_page`), read in one session — no row lock is taken on this path. A
-           page of no rows reads none, so it takes the plain path, which still counts them.
-        4. Otherwise the select built from what was prepared, `FOR UPDATE` when asked.
-        Final: in one session, the page read one past its limit and counted, answered as the
-        collection `target` names.
+           (`_partitioned_page`), read in one session. A page of no rows reads none, so it takes
+           the plain path, which still counts them.
+        4. Otherwise the select built from what was prepared.
+        Final: in one session, the page read — its rows locked when asked (`_fetched`) — and
+        counted, answered as the collection `target` names.
         """
         criteria = criteria or Criteria()
-        lock = self._locking(for_update, skip_locked, nowait)
+        model, holder = model_and_collection(target)
+        lock = self._locking(model, for_update, skip_locked, nowait)
 
         # Prepared once and carried: going through the public `statement()` and `run()` would
         # describe the model, coerce the values and prune the expression twice per search.
-        model, holder = model_and_collection(target)
         prepared = self.prepare(model, criteria)
         if criteria.grouping.asked and criteria.pagination.asked and criteria.limit:
             with self._session() as session:
                 return self._searched(
-                    target, self._partitioned_page(session, model, holder, criteria, prepared)
+                    target,
+                    self._partitioned_page(session, model, holder, criteria, prepared, lock),
                 )
         statement = self._statement_from(model, criteria, prepared)
-        if lock is not None:
-            statement = statement.with_for_update(**(lock if isinstance(lock, dict) else {}))
         with self._session() as session:
             return self._searched(
-                target, self._page(session, model, holder, statement, criteria, prepared)
+                target,
+                self._page(session, model, holder, statement, criteria, prepared, lock=lock),
             )
 
     def search_sql(
@@ -556,6 +643,7 @@ class Reading(RepositoryState):
         holder: type,
         criteria: Criteria,
         prepared: PreparedCriteria,
+        lock: RowLock | None,
     ) -> EntityCollection[Any]:
         """`grouping` with a page: the first `limit` rows of EVERY group, not of the set.
 
@@ -568,8 +656,12 @@ class Reading(RepositoryState):
         parent starves the others of a shared page. The count is the number of rows returned,
         exact; there is no cursor, because a page per group continues inside each group. With a
         page of groups asked, only the groups on that page are read (`first_level_page`).
+
+        `lock` holds those rows and no other, once each group's first are known: an engine locks
+        nothing through a window. One another block holds is waited for, or left out with
+        `skip_locked` — the next of its group does not take its place.
         """
-        clause, sorts, meta, dropped = prepared
+        clause, sorts = prepared.clause, prepared.order
         dialect = self.database.engine.dialect.name
         timezone = ambient_resolution().timezone
         joins = Joins(model)
@@ -601,16 +693,23 @@ class Reading(RepositoryState):
         statement = (
             select(alias)
             .where(sub.c[sql_translator.POSITION] <= criteria.limit)
-            .order_by(*(sub.c[key.name] for key in keys), sub.c[sql_translator.POSITION])
+            .order_by(
+                *(sub.c[key.name].asc().nulls_first() for key in keys),
+                sub.c[sql_translator.POSITION],
+            )
         )
-        rows = [self._read(row) for row in session.scalars(statement)]
-        return holder(
-            items=tuple(rows),
-            cursor=None,
-            count=Count(value=len(rows), exact=True),
-            dropped=(*dropped, *self._unreadable(session, model, criteria)),
-            meta=meta,
-        )
+        found = list(session.scalars(statement))
+        if lock is not None:
+            identity = sql_translator.column_attribute(model, identity_name(model))
+            among = select(model).where(identity.in_([identity_of(one) for one in found]))
+            among = among.order_by(identity)  # in one order, so two blocks never wait crossed
+            if clause is not None:
+                among = among.where(clause)  # one that was waited for may not match any more
+            held = {id(one) for one in self._claimed(session, model, among, lock)}
+            found = [one for one in found if id(one) in held]
+        items = [self._read(one) for one in found]
+        count = Count(value=len(items), exact=True)
+        return self._collected(session, model, holder, criteria, prepared, items, count)
 
     @overload
     def fetch_all[C: EntityCollection[Any]](
@@ -672,53 +771,46 @@ class Reading(RepositoryState):
                 return
             criteria = criteria.resuming_from(page.cursor)
 
-    def _locking(self, for_update: bool, skip_locked: bool, nowait: bool) -> Any:
-        """What `FOR UPDATE` becomes, or nothing.
+    def _locking(
+        self, model: type, for_update: bool, skip_locked: bool, nowait: bool
+    ) -> RowLock | None:
+        """How the rows of a read are locked, or `None` when they are not.
 
-        Refused outside a unit of work: a lock taken by a call that commits on its way out is
-        released before the caller can act on it, which is a lock that protects nothing.
-        `skip_locked` and `nowait` say what to do with a row somebody else holds — pass over it,
-        or fail at once — so they cannot both be asked.
+            for_update=True                     ->  {}                       FOR UPDATE
+            for_update=True, skip_locked=True   ->  {"skip_locked": True}    … SKIP LOCKED
+            a consolidated class                ->  {"of": move}             … OF move
+            nothing asked                       ->  None
+
+        One nobody could hold as it was asked is refused (`refuse_locking`). A consolidated class
+        reads its extensions through outer joins, and an engine locks no row that may not be there:
+        the core's is held, the one every write of the record goes through.
         """
+        refuse_locking(for_update, skip_locked, nowait, in_unit=self._bound is not None)
         if not for_update:
-            if skip_locked or nowait:
-                raise exceptions.ProgrammingError(
-                    "skip_locked and nowait say how to take a row lock; ask for one with "
-                    "for_update=True"
-                )
             return None
-        refuse_writing_in_preview("a read that locks rows")
-        if self._bound is None:
-            raise exceptions.ProgrammingError(
-                "for_update only means something inside context(): the lock is held "
-                "until the block commits"
-            )
-        if skip_locked and nowait:
-            raise exceptions.ProgrammingError(
-                "skip_locked passes over a held row and nowait fails on it; ask for one"
-            )
+        lock: RowLock = {}
         if skip_locked:
-            return {"skip_locked": True}
+            lock["skip_locked"] = True
         if nowait:
-            return {"nowait": True}
-        return True
+            lock["nowait"] = True
+        if model in extension_typing.CONSOLIDATED:
+            lock["of"] = sqlalchemy.inspect(model).primary_key[0].table
+        return lock
 
-    def _one(self, session: Session, model: type, identity: Any, lock: Any) -> Any:
-        """The row of `identity`, through the session's identity map — or, for a mapped event
-        base, through a select narrowed to the names this process can read, so a row no class
-        is named like answers `None` instead of failing the read."""
+    def _one(self, session: Session, model: type, identity: Any, lock: RowLock | None) -> Any:
+        """The row of `identity`, through the session's identity map unless it is claimed — or,
+        for a mapped event base, through a select narrowed to the names this process can read, so
+        a row no class is named like answers `None` instead of failing the read."""
         readable = readable_names(model)
-        if readable is None:
-            if lock is None:
-                return session.get(model, identity)
-            return session.get(model, identity, with_for_update=lock)
+        if readable is None and lock is None:
+            return session.get(model, identity)
         key = sql_translator.column_attribute(model, identity_name(model))
-        statement = select(model).where(
-            key == identity, cast(Any, model).wire_name.in_(readable)
-        )
-        if lock is not None:
-            statement = statement.with_for_update(**(lock if isinstance(lock, dict) else {}))
-        return session.scalars(statement).first()
+        statement = select(model).where(key == identity)
+        if readable is not None:
+            statement = statement.where(cast(Any, model).wire_name.in_(readable))
+        if lock is None:
+            return session.scalars(statement).first()
+        return next(iter(self._claimed(session, model, statement, lock)), None)
 
     def _rebuilt(self, model: type[EventSourcedMixin], identity: Any) -> Any:
         """An event-sourced entity: its events, in the order of its versions, applied.
@@ -766,7 +858,7 @@ class Reading(RepositoryState):
         `for_update` takes the row lock until the unit of work commits — for the process
         that claims an item so no other worker takes it. `skip_locked` steps over rows
         another worker already holds instead of waiting; `nowait` fails at once with
-        `TransactionConflict`. SQLite has no row locks and ignores all three.
+        `TimedOut`. SQLite has no row locks and ignores all three.
 
         1. An event-sourced aggregate is rebuilt from its events instead of read from a row.
         2. The lock asked for is checked, as for `search`.
@@ -779,7 +871,7 @@ class Reading(RepositoryState):
         model, _ = model_and_collection(target)
         if isinstance(model, type) and issubclass(model, EventSourcedMixin):
             return self._rebuilt(model, identity)
-        lock = self._locking(for_update, skip_locked, nowait)
+        lock = self._locking(model, for_update, skip_locked, nowait)
         with self._session() as session:
             found = self._one(session, model, identity, lock)
             if found is None or not self._in_scope(found):
@@ -996,163 +1088,6 @@ class Reading(RepositoryState):
             statement = statement.where(clause)
         with self._session() as session:
             return session.scalar(statement) is not None
-
-    @overload
-    def first[T](
-        self,
-        target: type[EntityCollection[T]],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T | None: ...
-
-    @overload
-    def first[T](
-        self,
-        target: type[T],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T | None: ...
-
-    def first(
-        self,
-        target: type,
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> Any:
-        """The first record the criteria's order puts in front, or `None` — claimed, with
-        `for_update`, until the unit of work ends.
-
-        >>> self.repository.first(Entries, Criteria(order=Sort.parse("-posted_at")))
-        Entry(…)
-        """
-        criteria = criteria or Criteria()
-        return self.search(
-            target,
-            criteria.model_copy(update={"count": CountMode.NONE}),
-            for_update,
-            skip_locked,
-            nowait,
-        ).first()
-
-    @overload
-    def one[T](
-        self,
-        target: type[EntityCollection[T]],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T: ...
-
-    @overload
-    def one[T](
-        self,
-        target: type[T],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T: ...
-
-    def one(
-        self,
-        target: type,
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> Any:
-        """The single record this criteria matches.
-
-            in      a criteria that matches exactly one   →  out  the record
-            in      one that matches none                 →  AggregateNotFound (not_found)
-            in      one that matches several              →  ProgrammingError
-
-        Two rows are fetched and no more: what makes this safe is that it never loads a set to
-        find out it was not one.
-        """
-        criteria = criteria or Criteria()
-        page = self.search(
-            target,
-            criteria.model_copy(
-                update={
-                    "pagination": Pagination(limit=2),
-                    "count": CountMode.NONE,
-                }
-            ),
-            for_update,
-            skip_locked,
-            nowait,
-        )
-        if not page.items:
-            raise exceptions.AggregateNotFound(
-                f"no {model_and_collection(target)[0].__name__} matches what was asked"
-            )
-        return page.ensure_one()
-
-    @overload
-    def get_by[T](
-        self,
-        target: type[EntityCollection[T]],
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-        **values: Any,
-    ) -> T | None: ...
-
-    @overload
-    def get_by[T](
-        self,
-        target: type[T],
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-        **values: Any,
-    ) -> T | None: ...
-
-    def get_by(
-        self,
-        target: type,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-        **values: Any,
-    ) -> Any:
-        """One record by a natural key: the values that identify it besides its id.
-
-            in      Account, code="1010"    →  out  Account(…) or None
-            in      values two rows share   →  ProgrammingError
-
-        A natural key names one record; two answers mean it was not one, and guessing which
-        would be the bug. `for_update` claims it until the unit of work ends.
-        """
-        if not values:
-            raise exceptions.InvalidCriteria(
-                "get_by needs at least one value, e.g. code='1010'"
-            )
-        asked = Criteria(
-            selection=Node.combined(
-                *(
-                    Condition(field=field, operator=Operator.EQ, value=value)
-                    for field, value in values.items()
-                )
-            ),
-            pagination=Pagination(limit=2),
-            count=CountMode.NONE,
-        )
-        page = self.search(target, asked, for_update, skip_locked, nowait)
-        if len(page) > 1:
-            named = ", ".join(f"{field}={value!r}" for field, value in values.items())
-            raise exceptions.ProgrammingError(
-                f"{len(page)} records answer to {named}; a natural key names one"
-            )
-        return page.first()
 
     def pluck(self, target: type, field: str, criteria: Criteria | None = None) -> list[Any]:
         """One column of everything the criteria matches, without building a record.

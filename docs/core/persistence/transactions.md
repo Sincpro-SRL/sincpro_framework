@@ -150,10 +150,29 @@ assert (rent.amount, rent.account_id) == (-30, ana.id)
 
 ### Locks and isolation
 
+A read asked `for_update=True` claims the rows it hands over, and no other, until the block ends:
+
+| Read | Rows it holds |
+|---|---|
+| `get(…)`, `get_by(…)`, `one(…)` | That record |
+| `first(…)` | The first one, whatever page the criteria asks for |
+| `search(…)` | The page: as many as the criteria's `limit` |
+| `search(…)` with a `grouping` | The first `limit` of each group: one job of each customer, say |
+
+What it does with a row another block holds is asked on the same call: with nothing else it waits, and
+answers what is there once the wait is over; `skip_locked=True` goes on past it, so the workers of one
+queue never take the same record; `nowait=True` raises `TimedOut` at once.
+
+A claimed record is handed over as its row is then. One the block had read before, and somebody else
+wrote since, is read again — its parts too; one the block changed meanwhile, without saving it, is
+`StaleAggregate`, because the change was decided over what is no longer there.
+
+A claim is refused outside `context()`, where nothing would hold it, and inside a preview. SQLite has
+no row locks: the read answers the same and holds nothing.
+
 ```python
 with repository.context() as unit:
-    held = unit.get_by(Account, holder="bob")
-    locked = unit.get(Account, held.id, for_update=True)    # the row is ours until the commit
+    locked = unit.get_by(Account, holder="bob", for_update=True)    # ours until the commit
     locked.withdraw(20, "groceries")
     unit.save(locked)
 ```

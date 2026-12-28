@@ -54,6 +54,8 @@ from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.repositories.memory_grouping import (
     bucket_tree,
     field_value,
+    first_of_each_group,
+    group_of,
     in_order,
     leaves_of,
     measured,
@@ -71,7 +73,6 @@ from sincpro_framework.ddd.by_tenant import ByTenant
 from sincpro_framework.ddd.criteria import (
     Aggregation,
     Bucket,
-    Condition,
     CountMode,
     Criteria,
     Evaluation,
@@ -80,7 +81,7 @@ from sincpro_framework.ddd.criteria import (
     GroupingLevel,
     Measure,
     Node,
-    Operator,
+    Pagination,
     Sort,
     Through,
 )
@@ -141,15 +142,6 @@ from sincpro_framework.ddd.repositories.repository import (
     refuse_writing_in_preview,
 )
 from sincpro_framework.sincpro_logger import logger
-
-
-def _by(values: dict[str, Any]) -> Criteria:
-    """A criteria that asks for exactly these values, the natural-key lookup `get_by` is."""
-    conditions = [
-        Condition(field=field, operator=Operator.EQ, value=value)
-        for field, value in values.items()
-    ]
-    return Criteria(selection=Node.combined(*conditions))
 
 
 def _each_once(records: list[Any]) -> list[Any]:
@@ -306,22 +298,14 @@ class MemoryRepository(
                 unit.remember(key, record, last_write)
         return super()._read(record)
 
-    def _claimed(
-        self, records: list[Any], for_update: bool, skip_locked: bool, nowait: bool
-    ) -> list[Any]:
-        """The records the block in play now holds, the ones another holds passed over with
-        `skip_locked`. Outside a unit of work a claim is refused: nothing would hold it."""
-        if not (for_update or skip_locked or nowait):
-            return records
+    def _claiming(
+        self, for_update: bool, skip_locked: bool, nowait: bool
+    ) -> MemoryUnit | None:
+        """The block that will hold what a read claims, or `None` for a read that claims nothing;
+        refused when nothing could hold it as it was asked."""
         unit = self._unit_in_play()
-        if unit is None:
-            refuse_locking(True)
-            return records
-        return [
-            one
-            for one in records
-            if self._row_locks.claim(unit, (type(one), identity_of(one)), skip_locked, nowait)
-        ]
+        refuse_locking(for_update, skip_locked, nowait, in_unit=unit is not None)
+        return unit if for_update else None
 
     def _held_as(self, aggregate: type) -> list[dict[Any, Any]]:
         """Everything stored as `aggregate` or as an extension of it: a record is read as the class
@@ -703,10 +687,9 @@ class MemoryRepository(
 
         1. `detail`, when given, checked against the aggregate's definition.
         2. An event-sourced aggregate is rebuilt from the events stored about it.
-        3. The record under that identity, stored as the class or as an extension of it.
-        4. `None` for a record the data filters leave out, or one `skip_locked` passed over;
-           the claim asked for is taken — or refused outside a unit — even when nothing was
-           found.
+        3. The record under that identity, stored as the class or as an extension of it: `None`
+           for one the data filters leave out, or one `skip_locked` passed over.
+        4. One that was waited for is read again: whoever held it may have written it.
         Final: the record with its computed fields, handed back through `after_read`.
         """
         aggregate, _holder = model_and_collection(target)
@@ -717,16 +700,19 @@ class MemoryRepository(
                 aggregate.rebuilt(identity, self._events_about(aggregate, identity))
             )
         note_read(aggregate)
+        unit = self._claiming(for_update, skip_locked, nowait)
         found = next(
             (held[identity] for held in self._held_as(aggregate) if identity in held), None
         )
-        if found is not None and not self.filters.admits(found):
-            return None
-        if found is not None and not self._claimed([found], for_update, skip_locked, nowait):
-            return None
-        if found is None:
-            self._claimed([], for_update, skip_locked, nowait)
-        return self._read(found if found is None else self._with_computed(found))
+        if found is None or not self.filters.admits(found):
+            return self._read(None)
+        if unit is not None:
+            waited = unit.waited
+            if not self._row_locks.claim(unit, (type(found), identity), skip_locked, nowait):
+                return None
+            if unit.waited > waited:
+                return self.get(target, identity, for_update, skip_locked, nowait)
+        return self._read(self._with_computed(found))
 
     @overload
     def browse[C: EntityCollection[Any]](self, target: type[C], ids: Sequence[Any]) -> C: ...
@@ -804,12 +790,15 @@ class MemoryRepository(
                 ->  the next 3, and the last page holds 1 with no cursor
 
         1. The records the criteria matches, and what it dropped — not handed back yet.
-        2. The claim asked for, taken on every match — `skip_locked` leaves out the ones
-           another unit holds.
-        3. Ordered by the criteria's order, the identity breaking ties.
-        4. Resumed past the cursor's keys when it carries one; then the offset skipped.
-        5. The page: up to `limit` records, each handed back through `after_read`; more past
-           it means a cursor from the last one.
+        2. Ordered by the criteria's order, the identity breaking ties.
+        3. A grouping with a page of rows asked: the first rows of every group, no cursor.
+        4. Otherwise the page: up to `limit` records past the cursor's keys, when it carries one,
+           and past the offset.
+        5. Claimed, each record of the page is held by this unit and no other is — `skip_locked`
+           goes on past the ones another unit holds; when one was waited for, all is read again,
+           for whoever held it may have changed what matches.
+        6. Each record handed back through `after_read`; more past them means a cursor from the
+           last one.
         Final: the collection `target` names — the count exact unless none was asked, with the
         definition its specification masks the records by.
         """
@@ -819,16 +808,30 @@ class MemoryRepository(
         # goes through `after_read`. Read here, a paged walk would run the hook once per row per
         # page — seven rows over three pages is twenty-one — while the engine, which fetches
         # only the page, runs it seven times.
+        unit = self._claiming(for_update, skip_locked, nowait)
         rows, dropped = self._matching(aggregate, criteria, handed_back=False)
-        rows = self._claimed(rows, for_update, skip_locked, nowait)
         sorts = self._ordering(aggregate, criteria)
         ordered = in_order(rows, sorts)
 
         keys = criteria.pagination.keys_for(sorts)
         walked = past_cursor(ordered, keys, sorts) if keys is not None else ordered
-        walked = walked[criteria.pagination.skipped() :]
-        page = [self._read(one) for one in walked[: criteria.limit]]
-        has_more = len(walked) > criteria.limit
+        skipped = criteria.pagination.skipped()
+        end = skipped + criteria.limit
+        if criteria.grouping.asked and criteria.pagination.asked and criteria.limit:
+            rows = walked = self._first_of_each_group(aggregate, criteria, ordered)
+            skipped, end = 0, len(walked)
+        if unit is None or not criteria.limit:
+            page = walked[skipped:end]
+        else:
+            waited = unit.waited
+            page = self._row_locks.claimed(unit, walked, end, skip_locked, nowait)[skipped:]
+            if unit.waited > waited:
+                return self.search(target, criteria, for_update, skip_locked, nowait)
+        page = [self._read(one) for one in page]
+        has_more = len(page) == criteria.limit and len(walked) > end
+        # A page nothing follows is the end of what this caller can have: one passed over is not
+        # counted, as the engine never hands it over.
+        matched = len(rows) if has_more or keys else min(len(rows), skipped + len(page))
 
         return self._searched(
             target,
@@ -842,7 +845,7 @@ class MemoryRepository(
                 count=(
                     None
                     if criteria.count is CountMode.NONE
-                    else Count(value=len(rows), exact=True)
+                    else Count(value=matched, exact=True)
                 ),
                 dropped=tuple(dropped),
                 meta=self.definition(aggregate),
@@ -926,141 +929,6 @@ class MemoryRepository(
         """
         return self.count(target, criteria).value > 0
 
-    @overload
-    def first[T](
-        self,
-        target: type[EntityCollection[T]],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T | None: ...
-
-    @overload
-    def first[T](
-        self,
-        target: type[T],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T | None: ...
-
-    def first(
-        self,
-        target: type,
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> Any:
-        """The first record of the criteria's order, or `None` — the first item of the
-        `search` page, claimed with the same flags.
-        """
-        return self.search(target, criteria, for_update, skip_locked, nowait).first()
-
-    @overload
-    def one[T](
-        self,
-        target: type[EntityCollection[T]],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T: ...
-
-    @overload
-    def one[T](
-        self,
-        target: type[T],
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> T: ...
-
-    def one(
-        self,
-        target: type,
-        criteria: Criteria | None = None,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-    ) -> Any:
-        """The single record the criteria matches: none is `AggregateNotFound`, several a
-        `ProgrammingError`.
-
-            code_1010 = Criteria(selection={"field": "code", "operator": "=", "value": "1010"})
-            repository.one(Account, code_1010)   ->  Account(code="1010", …)
-            no match                             ->  AggregateNotFound("no Account matches …")
-            two matches                          ->  ProgrammingError("expected exactly one
-                                                     record, found 2")
-
-        The claim asked for is taken on every match before the count is judged; a match
-        `skip_locked` passed over does not count.
-        """
-        found = self.fetch_all(target, criteria)
-        claimed = self._claimed(list(found.items), for_update, skip_locked, nowait)
-        found = found.filtered(lambda one: any(one is held for held in claimed))
-        if not found.items:
-            raise exceptions.AggregateNotFound(
-                f"no {model_and_collection(target)[0].__name__} matches what was asked"
-            )
-        return found.ensure_one()
-
-    @overload
-    def get_by[T](
-        self,
-        target: type[EntityCollection[T]],
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-        **values: Any,
-    ) -> T | None: ...
-
-    @overload
-    def get_by[T](
-        self,
-        target: type[T],
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-        **values: Any,
-    ) -> T | None: ...
-
-    def get_by(
-        self,
-        target: type,
-        for_update: bool = False,
-        skip_locked: bool = False,
-        nowait: bool = False,
-        **values: Any,
-    ) -> Any:
-        """One record by a natural key: the values that identify it besides its id.
-
-            repository.get_by(Account, code="1010")   ->  Account(code="1010", …)
-            repository.get_by(Account, code="9999")   ->  None
-            repository.get_by(Account, kind="asset")  ->  ProgrammingError("3 records answer
-                                                          to kind='asset'; a natural key …")
-            repository.get_by(Account)                ->  InvalidCriteria, no value given
-
-        Every value must hold — an equality per field — and the claim asked for is taken on
-        the matches before they are counted.
-        """
-        if not values:
-            raise exceptions.InvalidCriteria(
-                "get_by needs at least one value, e.g. code='1010'"
-            )
-        found = self.fetch_all(target, _by(values))
-        claimed = self._claimed(list(found.items), for_update, skip_locked, nowait)
-        found = found.filtered(lambda one: any(one is held for held in claimed))
-        if len(found) > 1:
-            named = ", ".join(f"{field}={value!r}" for field, value in values.items())
-            raise exceptions.ProgrammingError(
-                f"{len(found)} records answer to {named}; a natural key names one"
-            )
-        return found.first()
-
     def pluck(self, target: type, field: str, criteria: Criteria | None = None) -> list[Any]:
         """One field of every match, in the criteria's order. The field is checked against the
         definition first, so a typo is refused rather than answered with `None`s; no
@@ -1125,19 +993,14 @@ class MemoryRepository(
             meta.field(measure.field)
         return measured(rows, asked)
 
-    def _grouped(self, target: type, criteria: Criteria, grouping: Grouping) -> list[Bucket]:
-        """The levels the grouping names, split in memory. A **grain** is the adapter's: cutting a
-        date to a month is SQL a database writes, and a double that guessed it would be a second
+    def _refuse_ungroupable(self, aggregate: type, grouping: Grouping) -> None:
+        """The levels only a database can split by. A **grain** is the adapter's: cutting a date to
+        a month is SQL a database writes, and a double that guessed it would be a second
         implementation to maintain in step. So is a level across a **relation** (`customer`,
         `customer.country`): joining tables, and reading what each relation reads. A **part** is
         extraction — a number a date holds — so it is answered here, by the same arithmetic the
         database does, on the call's clock."""
-        aggregate, _ = model_and_collection(target)
         meta = self.definition(aggregate)
-        grouping.check_levels(criteria.pagination)
-        grouping.check_measures(
-            {name: field.aggregates for name, field in meta.fields.items()}
-        )
         for level in grouping.group_by:
             if len(level.path) > 1 or meta.field(level.field).kind == "relation":
                 raise exceptions.ProgrammingError(
@@ -1154,6 +1017,16 @@ class MemoryRepository(
             [level.field for level in grouping.group_by]
             + [measure.field for measure in grouping.measures.values()],
         )
+
+    def _grouped(self, target: type, criteria: Criteria, grouping: Grouping) -> list[Bucket]:
+        """The levels the grouping names, split in memory, the first one's page cut."""
+        aggregate, _ = model_and_collection(target)
+        meta = self.definition(aggregate)
+        grouping.check_levels(criteria.pagination)
+        grouping.check_measures(
+            {name: field.aggregates for name, field in meta.fields.items()}
+        )
+        self._refuse_ungroupable(aggregate, grouping)
         rows, _ = self._matching(aggregate, criteria, handed_back=False)
         where, _ = self._filterable(aggregate).accept(criteria.expression)
         buckets = bucket_tree(
@@ -1170,6 +1043,20 @@ class MemoryRepository(
         if page is None:
             return buckets
         return buckets[page.skipped() : page.skipped() + page.limit]
+
+    def _first_of_each_group(
+        self, aggregate: type, criteria: Criteria, ordered: list[Any]
+    ) -> list[Any]:
+        """`grouping` with a page of rows: the first `limit` of every group of the deepest level —
+        with a page of groups asked too, of the groups on it alone."""
+        grouping, timezone = criteria.grouping, ambient_resolution().timezone
+        self._refuse_ungroupable(aggregate, grouping)
+        if grouping.paged:
+            counted = criteria.model_copy(update={"pagination": Pagination()})
+            on_page = {one.value for one in self._grouped(aggregate, counted, grouping)}
+            first = grouping.group_by[0]
+            ordered = [one for one in ordered if group_of(one, first, timezone) in on_page]
+        return first_of_each_group(ordered, grouping.group_by, criteria.limit, timezone)
 
     # ---------------------------------------------------------------- writing
 

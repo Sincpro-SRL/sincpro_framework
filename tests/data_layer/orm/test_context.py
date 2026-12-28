@@ -111,9 +111,7 @@ def test_flush_makes_a_write_visible_to_the_next_read_before_the_commit(store):
 
 
 def test_a_lock_is_refused_outside_a_unit_of_work(store):
-    with pytest.raises(
-        exceptions.ProgrammingError, match="for_update only means something inside"
-    ):
+    with pytest.raises(exceptions.ProgrammingError, match="for_update needs a unit of work"):
         store.get(Thing, "th_0001", for_update=True)
     with pytest.raises(exceptions.ProgrammingError, match="for_update"):
         store.search(Things, for_update=True)

@@ -16,7 +16,7 @@ from sincpro_framework.data_layer.orm import Consolidated, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.ddd import Entity
-from sincpro_framework.ddd.criteria import Condition, Criteria, MeasureFunction
+from sincpro_framework.ddd.criteria import Condition, Criteria, MeasureFunction, Sort
 
 from .engines import fresh
 
@@ -129,6 +129,25 @@ def test_a_record_without_the_row_of_an_extension_reads_its_fields_as_empty(engi
     read = store.get(MoveConsolidated, "A")
 
     assert read is not None and (read.number, read.route, read.cufd) == ("F-A", "", "")
+
+
+def test_the_consolidated_record_is_claimed_by_the_row_every_part_of_it_shares(engine_url):
+    """Its extensions are outer-joined, and an engine locks no row that may not be there."""
+    reg, md, (Move, MoveDelivery, MoveFiscal, MoveConsolidated) = world(engine_url)
+    map_aggregates(reg, {MoveConsolidated: Consolidated(Move, MoveDelivery, MoveFiscal)})
+    store = Repository(fresh(engine_url, md))
+    store.save([Move(id="A", number="F-A"), MoveDelivery(id="B", number="F-B", route="R7")])
+    by_number = Criteria(order=(Sort(field="number"),))
+
+    with store.context() as unit:
+        first = unit.first(MoveConsolidated, by_number, for_update=True, skip_locked=True)
+        same = unit.get(MoveConsolidated, "A", for_update=True)
+        with store.context(separate=True) as elsewhere:
+            free = elsewhere.search(Move, by_number, for_update=True, skip_locked=True)
+
+    assert first is not None and same is first and first.id == "A"
+    held = store.capabilities.row_locks
+    assert [one.id for one in free] == (["B"] if held else ["A", "B"])
 
 
 def test_the_consolidated_record_is_filtered_by_a_field_of_any_of_them(engine_url):

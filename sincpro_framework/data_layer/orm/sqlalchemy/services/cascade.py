@@ -41,6 +41,9 @@ from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import (
     HeldRelations,
     Orphans,
 )
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes import (
+    changed_in_place,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry import (
     mapping_registry,
 )
@@ -648,6 +651,53 @@ class _SaveWalk:
                 else:
                     deleted.append(child)
         return deleted
+
+
+def _held_parts(record: Any) -> list[Any]:
+    """The parts `record` holds of the relations it owns, down to the last level."""
+    parts: dict[int, Any] = {}
+    pending = [record]
+    while pending:
+        whole = pending.pop()
+        relations = HeldRelations(whole)
+        for owned in owned_by(type(whole)):
+            held = relations.value(owned.name) if relations.holds(owned.name) else None
+            for part in held or ():
+                if id(part) not in parts:
+                    parts[id(part)] = part
+                    pending.append(part)
+    return list(parts.values())
+
+
+def read_again(session: Session, record: Any) -> None:
+    """A record this session holds, as its row is now: somebody else wrote it since it was read.
+
+        order read at version 3, with its lines; saved elsewhere, version 4
+        read_again(session, order)   ->  None; order at version 4, its lines read when touched
+        order.total = 90 before, never saved   ->  StaleAggregate: it was decided over version 3
+
+    Context: the version is the aggregate's, so the parts it held are as old as the root was. They
+    leave the session with the values they had, and its relations are asked again.
+    """
+    parts = _held_parts(record)
+    aggregate = [record, *parts]
+    changed_in_place(session, aggregate)
+    if any(
+        one not in session
+        or session.is_modified(one)
+        or any(
+            HeldRelations(one).held(name) in WRITTEN for name in HeldRelations(one).names()
+        )
+        for one in aggregate
+    ):
+        raise exceptions.StaleAggregate(
+            f"{type(record).__name__} changed since it was read, and was changed here too, "
+            "without being saved; read it again before writing"
+        )
+    for part in parts:
+        session.expunge(part)
+    HeldRelations(record).forget()
+    session.refresh(record)
 
 
 def planned_save(session: Session, records: list[Any]) -> Plan:

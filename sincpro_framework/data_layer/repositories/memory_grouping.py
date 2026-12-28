@@ -188,6 +188,28 @@ def _page_of_ids(
     return [getattr(record, meta.identity) for record in page], cursor
 
 
+def group_of(record: Any, level: GroupingLevel, timezone: tzinfo) -> Any:
+    """The value of the group a record falls in at a level: its field, or the part of the date the
+    level asks for, on the clock of `timezone`."""
+    value = field_value(record, level.field)
+    return value if level.part is None else level.part.of(value, timezone)
+
+
+def first_of_each_group(
+    records: list[Any], levels: tuple[GroupingLevel, ...], limit: int, timezone: tzinfo
+) -> list[Any]:
+    """The first `limit` records of every group of the deepest level, in the order they come, the
+    groups by their values — a group of no value first.
+
+        invoices by number, (state,), 2   ->  [the first two draft ones, the first two open ones, …]
+    """
+    groups: dict[tuple[Any, ...], list[Any]] = {}
+    for record in records:
+        path = tuple(_placed(group_of(record, level, timezone)) for level in levels)
+        groups.setdefault(path, []).append(record)
+    return [record for path in sorted(groups) for record in groups[path][:limit]]
+
+
 def _rows_by_value(
     rows: list[Any], level: GroupingLevel, meta: Meta, where: Any, timezone: tzinfo
 ) -> dict[Any, list[Any]]:
@@ -195,10 +217,7 @@ def _rows_by_value(
     then, for a level that fills, the values no row has, as groups of nothing."""
     groups: dict[Any, list[Any]] = {}
     for record in rows:
-        value = field_value(record, level.field)
-        groups.setdefault(
-            value if level.part is None else level.part.of(value, timezone), []
-        ).append(record)
+        groups.setdefault(group_of(record, level, timezone), []).append(record)
     if level.fill:
         field = meta.field(level.field)
         for value in Aggregation.axis_values(

@@ -37,6 +37,7 @@ from typing import Any, NamedTuple
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.ddd.entity.entity import RECORDED
+from sincpro_framework.ddd.entity.entity_collection import identity_of
 from sincpro_framework.sincpro_logger import logger
 
 WAIT_FOR_A_ROW = 30.0
@@ -96,6 +97,9 @@ class MemoryUnit:
     """The sequence number of the last write this block made on each record it wrote."""
     saved: set[Key] = field(default_factory=set)
     claimed: set[Key] = field(default_factory=set)
+    waited: int = 0
+    """How many rows it waited for another block to let go of: what it read before may have changed
+    since."""
     after_commit: list[Callable[[], Any]] = field(default_factory=list)
     references: list[Any] = field(default_factory=list)
     """What its writes pointed at, taken under the filters of each write — judged when it
@@ -172,7 +176,8 @@ class RowLocks:
            1.1 `skip_locked` — `False`, the row passed over;
            1.2 `nowait`, or waits that add up to `WAIT_FOR_A_ROW` seconds — `TimedOut`;
            1.3 otherwise wait to be woken, at most 0.05 s at a time.
-        Final: the row held by `unit` and noted among its claims — `True`.
+        Final: the row held by `unit` and noted among its claims — `True` —, and the wait counted
+        when there was one.
         """
         with self._changed:
             waited = 0.0
@@ -187,7 +192,30 @@ class RowLocks:
                 waited += 0.05
             self._held[key] = unit
             unit.claimed.add(key)
+            unit.waited += waited > 0
             return True
+
+    def claimed(
+        self,
+        unit: MemoryUnit,
+        records: list[Any],
+        limit: int,
+        skip_locked: bool,
+        nowait: bool,
+    ) -> list[Any]:
+        """The first `limit` records `unit` can hold, in their order, each held by it now — and no
+        other row.
+
+            six free seats, two of them held by unit_a
+            locks.claimed(unit_b, seats, 1, True, False)   ->  [the third]; four, five, six free
+        """
+        held: list[Any] = []
+        for one in records:
+            if len(held) == limit:
+                break
+            if self.claim(unit, (type(one), identity_of(one)), skip_locked, nowait):
+                held.append(one)
+        return held
 
     def release(self, unit: MemoryUnit) -> None:
         """Every row `unit` holds let go, and every block waiting on one woken to try again —

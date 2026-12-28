@@ -20,6 +20,8 @@ from sincpro_framework.ddd import EntityReads, Search, exceptions
 from sincpro_framework.ddd.criteria import (
     Condition,
     Criteria,
+    Grouping,
+    GroupingLevel,
     Operator,
     Pagination,
     Sort,
@@ -151,6 +153,26 @@ def test_the_cursor_of_a_relation_pages_inside_that_parent(shelf, library):
     )
 
     assert [book.title for book in rest] == ["Sketch"]
+
+
+def test_the_first_records_of_each_group_bring_the_relations_asked_for(shelf, statements):
+    """The same specification as any page, one statement a node: a list grouped by author shows the
+    author of every book on it."""
+    longest_of_each = Criteria(
+        order=Sort.parse("-pages"),
+        pagination=Pagination(limit=1),
+        grouping=Grouping(group_by=(GroupingLevel(field="author_id"),)),
+        specification=Specification({"author": Criteria()}),
+    )
+
+    with statements() as seen:
+        page = shelf.search(Books, longest_of_each)
+
+    assert {book.title: book.author.name for book in page} == {
+        "Notes": "Ada",
+        "Compiler": "Grace",
+    }
+    assert len([one for one in seen if one.lstrip().upper().startswith("SELECT")]) == 2
 
 
 def test_a_to_one_by_foreign_key_is_the_record_or_none(shelf):
