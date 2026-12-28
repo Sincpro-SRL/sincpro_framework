@@ -61,6 +61,9 @@ def fold(text: str) -> str:
     fold("ß")           ->  "ß"            no plain letter, so unchanged
 
     The letters are replaced before lowering, as `translate` meets them after a `lower()` that
-    may have left them as they were: Python lowers `İ` to two characters, an `i` and a dot.
+    may have left them as they were: Python lowers `İ` to two characters, an `i` and a dot. A text
+    of plain letters has none to replace, and a search folds every value it looks at.
     """
+    if text.isascii():
+        return text.lower()
     return "".join(PLAIN.get(char, char) for char in text).lower()

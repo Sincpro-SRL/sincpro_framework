@@ -20,7 +20,8 @@ brings all of it; past `WHOLE_WARNING` the log says so.
 from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple, cast
 
-from sqlalchemy import ColumnElement, column, func, literal_column, select, true, values
+from sqlalchemy import ColumnElement, column, func, literal, literal_column, select, true
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session, aliased
 
 from sincpro_framework.data_layer import exceptions
@@ -157,7 +158,7 @@ def _laterally(
     where it has read enough.
 
         SELECT children.*, counted.total
-        FROM (VALUES (:p1), (:p2), …) AS parents (key)
+        FROM unnest(:ids) AS parents (key)
         JOIN LATERAL (SELECT count(*) AS total FROM (SELECT 1 FROM line
                       WHERE invoice_id = parents.key AND <node's filter> LIMIT 1001) AS capped)
              AS counted ON true
@@ -166,14 +167,20 @@ def _laterally(
                       ORDER BY … LIMIT 6) AS children ON true
         ORDER BY children.parent, children.pos
 
-    1. The parents as a `VALUES` list, each one the key its rows are matched by.
+    1. The parents as one array, each one the key its rows are matched by: the statement is the
+       same whatever the number of parents, so it is compiled once and planned once.
     2. The count first, once per parent: none with `CountMode.NONE`, every row with
        `CountMode.EXACT`, at most one past the cap otherwise.
     3. The rows, one past `limit`, numbered in the node's order inside each parent.
     Final: ordered by parent then position. A parent with no row matching is absent, as with
     the window.
     """
-    parents = values(column("key", parent_key.type), name=PARENTS).data([(k,) for k in ids])
+    keys = literal(ids, postgresql.ARRAY(parent_key.type))
+    parents = (
+        func.unnest(keys)
+        .table_valued(column("key", parent_key.type), name=PARENTS)
+        .render_derived()
+    )
     matched = parent_key == parents.c.key
     order = sql_translator.order_clauses(related, sorts)
     rows = base.add_columns(
