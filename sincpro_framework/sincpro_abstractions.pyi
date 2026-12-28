@@ -4,6 +4,7 @@ from typing import Any, Generic, Type, dataclass_transform, overload
 
 from _typeshed import DataclassInstance
 from pydantic import BaseModel, Field, PrivateAttr
+from pydantic._internal._model_construction import ModelMetaclass
 from typing_extensions import TypeVar
 
 from .bus import FeatureBus
@@ -20,7 +21,15 @@ class DataTransferObject(BaseModel):
     `class Filters(DataTransferObject, extra="forbid")` refuses a field it does not have.
     """
 
-class ImmutableDataTransferObject(DataTransferObject):
+@dataclass_transform(
+    kw_only_default=True, frozen_default=True, field_specifiers=(Field, PrivateAttr)
+)
+class _ImmutableModel(ModelMetaclass):
+    """How a type checker learns that a model and every one declared on it are immutable: a field
+    is read-only, and one is a dictionary's key. Said nowhere else — a class that inherits
+    `frozen=True` does not tell it."""
+
+class ImmutableDataTransferObject(DataTransferObject, metaclass=_ImmutableModel):
     """A `DataTransferObject` that never changes once it is built: assigning to a field is an
     error, two with the same values are equal, and one is a dictionary's key or a member of a
     set. Its subclasses are immutable too.

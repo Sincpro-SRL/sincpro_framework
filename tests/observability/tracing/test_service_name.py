@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from sincpro_framework.observability import ObservabilityIdentity
 from sincpro_framework.observability.domain import installed_version, resolve_identity
@@ -261,8 +262,8 @@ def test_identity_is_frozen():
     """Two backends read it; neither may rewrite what the other reports."""
     identity = ObservabilityIdentity(artifact="a", version="1", bus="b")
 
-    with pytest.raises(Exception):
-        identity.artifact = "other"
+    with pytest.raises(ValidationError):
+        setattr(identity, "artifact", "other")
 
 
 def test_a_release_without_a_name_still_identifies_the_deployment(monkeypatch):

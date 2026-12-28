@@ -26,8 +26,7 @@ from pydantic import Field, model_validator
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria.domain.local_time import local_time
 from sincpro_framework.ddd.criteria.domain.resolution import ResolutionContext
-from sincpro_framework.ddd.criteria.domain.strict import Strict
-from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
+from sincpro_framework.ddd.criteria.domain.strict import Strict, StrictValue
 
 
 class Grain(StrEnum):
@@ -242,7 +241,7 @@ def _is_none(value: Any) -> bool:
     return value is None
 
 
-class Span(Strict, ImmutableDataTransferObject):
+class Span(StrictValue):
     """A signed amount of time, by unit. Only the units asked for travel.
 
     {"days": -30}                       thirty days back
@@ -286,9 +285,7 @@ class Span(Strict, ImmutableDataTransferObject):
         return wall.replace(tzinfo=timezone).astimezone(UTC) + elapsed
 
 
-class Shiftable(
-    Strict, ImmutableDataTransferObject, populate_by_name=True, serialize_by_alias=True
-):
+class Shiftable(StrictValue):
     """A value that is a date, and so can be moved and snapped. `plus` is applied first."""
 
     plus: Span | None = Field(default=None, exclude_if=_is_none)
@@ -376,9 +373,7 @@ class Param(Shiftable):
     """The parameter, or a path into it with dots: `steps.order.total`."""
 
 
-class FromField(
-    Strict, ImmutableDataTransferObject, populate_by_name=True, serialize_by_alias=True
-):
+class FromField(StrictValue):
     """Another field of the same row: a column compared with a column.
 
         {"field": "total", "operator": ">", "value": {"$": "field", "name": "credit_limit"}}
@@ -393,9 +388,7 @@ class FromField(
     """The field it reads, of the same entity."""
 
 
-class Period(
-    Strict, ImmutableDataTransferObject, populate_by_name=True, serialize_by_alias=True
-):
+class Period(StrictValue):
     """A span of the calendar as a range `[start, end)`: only with the operator `between`.
 
     Either a named one, or a window of whole units counted from the current one:

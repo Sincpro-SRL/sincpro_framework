@@ -11,10 +11,13 @@ client of another version, asked for where it is read.
 
 from typing import Any
 
-from pydantic import ValidationInfo, model_validator
+from pydantic import BaseModel, ValidationInfo, model_validator
 
 from sincpro_framework.ddd import exceptions
-from sincpro_framework.sincpro_abstractions import DataTransferObject
+from sincpro_framework.sincpro_abstractions import (
+    DataTransferObject,
+    ImmutableDataTransferObject,
+)
 
 TOLERANT: dict[str, Any] = {"unknown_keys": "ignore"}
 """The validation context that reads a query leaving out the keys it does not know."""
@@ -27,23 +30,28 @@ def tolerates(info: ValidationInfo | None) -> bool:
     )
 
 
+def _without_unknown_keys(model: type[BaseModel], data: Any, info: ValidationInfo) -> Any:
+    """Under `TOLERANT`, `data` without the keys `model` does not have — by name or alias — so
+    `extra="forbid"` never sees them; otherwise the data passes untouched and is refused.
+
+        {"field": "a", "value": 1, "boost": 2}, TOLERANT   ->  {"field": "a", "value": 1}
+    """
+    if not (isinstance(data, dict) and tolerates(info)):
+        return data
+    known = set(model.model_fields) | {
+        field.alias for field in model.model_fields.values() if field.alias
+    }
+    return {key: value for key, value in data.items() if key in known}
+
+
 class Strict(DataTransferObject, extra="forbid"):
     """A part of the query language: an unknown key is refused, unless the reading tolerates it."""
 
     @model_validator(mode="before")
     @classmethod
-    def _without_unknown_keys_when_tolerated(cls, data: Any, info: ValidationInfo) -> Any:
-        """Under `TOLERANT`, drops the keys this model does not have — by name or alias — so
-        `extra="forbid"` never sees them; otherwise the data passes untouched and is refused.
-
-            {"field": "a", "value": 1, "boost": 2}, TOLERANT   ->  {"field": "a", "value": 1}
-        """
-        if not (isinstance(data, dict) and tolerates(info)):
-            return data
-        known = set(cls.model_fields) | {
-            f.alias for f in cls.model_fields.values() if f.alias
-        }
-        return {key: value for key, value in data.items() if key in known}
+    def _tolerated(cls, data: Any, info: ValidationInfo) -> Any:
+        """The data this model reads (`_without_unknown_keys`)."""
+        return _without_unknown_keys(cls, data, info)
 
     @classmethod
     def known_keys_of(cls, value: dict[str, Any], tolerant: bool) -> dict[str, Any]:
@@ -62,3 +70,20 @@ class Strict(DataTransferObject, extra="forbid"):
                 f"it takes {sorted(known)}"
             )
         return {key: one for key, one in value.items() if key in known}
+
+
+class StrictValue(
+    ImmutableDataTransferObject,
+    extra="forbid",
+    populate_by_name=True,
+    serialize_by_alias=True,
+):
+    """A value inside a query — `{"$": "today"}`, a period, a span —: read as strictly as the
+    rest of the language, and immutable, since conditions share it. Its keyword is written `$`
+    and read by either name."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _tolerated(cls, data: Any, info: ValidationInfo) -> Any:
+        """The data this value reads (`_without_unknown_keys`)."""
+        return _without_unknown_keys(cls, data, info)
