@@ -77,8 +77,8 @@ class Presented:
     widgets: dict[str, str] = dataclasses.field(default_factory=dict)
 
 
-def _entries(answered: object) -> tuple[object, ...]:
-    """What a declaration answered, as entries: a list, a tuple or one value alone.
+def _as_tuple(answered: object) -> tuple[object, ...]:
+    """What a declaration answered — a list, a tuple or one value alone — as a tuple.
 
     in      [a.code, a.name]    →  out  (a.code, a.name)
     in      a.code              →  out  (a.code,)
@@ -122,7 +122,7 @@ def _order_checked(
     owner: str, answered: object, annotations: dict[str, Any]
 ) -> tuple[Sort, ...]:
     """`DEFAULT_ORDER`: `Sort`s over fields of the entity."""
-    entries = tuple(answered) if isinstance(answered, (list, tuple)) else (answered,)
+    entries = _as_tuple(answered)
     for entry in entries:
         if not isinstance(entry, Sort):
             raise exceptions.ProgrammingError(
@@ -209,7 +209,7 @@ def _search_checked(
 
 
 def _run_part(
-    written: Callable[[Any], object], node: ast.Lambda, part: ast.expr, fields: Any
+    written: Callable[[Any], object], node: ast.Lambda, part: ast.expr, fields: Fields
 ) -> Any:
     """One part of a lambda run alone over `fields` — a condition built with `Condition.on`,
     `All`… beside others written as Python — in the lambda's own scope."""
@@ -220,7 +220,7 @@ def _run_part(
     return eval(compile(alone, written.__code__.co_filename, "eval"), scope)(fields)
 
 
-def _whens(written: Callable[[Any], object], fields: Any) -> object:
+def _when_entries(written: Callable[[Any], object], fields: Fields) -> object:
     """What a `*_when` lambda answers: run over `fields` when its conditions are built
     (`Condition.on(a.state, …)`, `All`…); read from its syntax tree when one is written as Python
     (`a.state != State.DRAFT`), which cannot be run over field names.
@@ -278,14 +278,19 @@ def _whens(written: Callable[[Any], object], fields: Any) -> object:
     return read
 
 
-def _while(
-    owner: str, answered: object, part: str, annotations: dict[str, Any]
+def _condition_by_field(
+    owner: str,
+    part: str,
+    written: Callable[[Any], object] | None,
+    annotations: dict[str, Any],
 ) -> dict[str, Expression]:
-    """Each field a `When` covers, with its condition. A field covered twice is covered while
-    either holds. The condition is a criteria's own, over fields the entity has.
+    """Each field a `*_when` of the presentation covers, with its condition. A field covered twice
+    is covered while either holds. The condition is a criteria's own, over fields the entity has.
 
-        [When(state = draft, a.partner_id), When(locked = true, a.partner_id, a.date)]
-        ->  {"partner_id": Any([state = draft, locked = true]), "date": locked = true}
+        lambda a: [When(a.state == "draft", a.partner_id), When(a.locked, a.partner_id, a.date)]
+            ->  {"partner_id": Any([state = draft, locked = true]), "date": locked = true}
+        None, a presentation without it
+            ->  {}
 
     1. Each entry must be a `When` whose condition is a `Condition`, `All`, `Any` or `Not` —
        anything else is refused with the spelling that works.
@@ -293,8 +298,10 @@ def _while(
     3. Each covered field collects the conditions that cover it.
     Final: one condition per field — itself alone, or an `Any` of all of them.
     """
+    if written is None:
+        return {}
     covered: dict[str, list[Expression]] = {}
-    for entry in _entries(answered):
+    for entry in _as_tuple(_when_entries(written, Fields(owner, annotations))):
         if not isinstance(entry, When):
             raise exceptions.ProgrammingError(
                 f"{owner}.presentation {part} takes When, as in "
@@ -324,9 +331,9 @@ def _while(
     }
 
 
-def _named(answered: object, form: str) -> frozenset[str]:
-    """The fields a lambda listed."""
-    return frozenset(field_name(one, form) for one in _entries(answered))
+def _field_names(answered: object, form: str) -> frozenset[str]:
+    """The names of the fields a lambda listed."""
+    return frozenset(field_name(one, form) for one in _as_tuple(answered))
 
 
 def _totals_checked(owner: str, answered: object) -> dict[str, MeasureFunction]:
@@ -522,7 +529,9 @@ def computations_of(declared: type) -> tuple[Computation, ...]:
                 f"{owner}.{name} is computed twice, by {read[name].method} and {method}: "
                 "one method computes a field"
             )
-        depends = () if declaration.depends is None else _entries(declaration.depends(fields))
+        depends = (
+            () if declaration.depends is None else _as_tuple(declaration.depends(fields))
+        )
         read[name] = Computation(
             field=name,
             depends=tuple(
@@ -567,7 +576,7 @@ def checks_of(declared: type) -> tuple[Check, ...]:
         fields = Fields(owner, names, f"{method}'s @check")
         watches = tuple(
             field_name(one, "@check(lambda p: [p.deadline, p.state])")
-            for one in _entries(declaration.watches(fields))
+            for one in _as_tuple(declaration.watches(fields))
         )
         read.append(Check(watches=watches, method=method))
     return tuple(read)
@@ -651,41 +660,23 @@ def presentation_of(declared: type) -> Presented:
     )
     readonly = (system & frozenset(annotations)) | computes
     if presentation.readonly is not None:
-        readonly |= _named(presentation.readonly(fields), "lambda a: a.number")
+        readonly |= _field_names(presentation.readonly(fields), "lambda a: a.number")
     required = _required_by_structure(declared, system | computes)
     if presentation.required is not None:
-        required |= _named(presentation.required(fields), "lambda a: a.partner_id")
+        required |= _field_names(presentation.required(fields), "lambda a: a.partner_id")
 
     return Presented(
         **read,
         readonly=readonly,
         required=required,
-        readonly_when=(
-            _while(
-                owner,
-                _whens(presentation.readonly_when, fields),
-                "readonly_when",
-                annotations,
-            )
-            if presentation.readonly_when
-            else {}
+        readonly_when=_condition_by_field(
+            owner, "readonly_when", presentation.readonly_when, annotations
         ),
-        required_when=(
-            _while(
-                owner,
-                _whens(presentation.required_when, fields),
-                "required_when",
-                annotations,
-            )
-            if presentation.required_when
-            else {}
+        required_when=_condition_by_field(
+            owner, "required_when", presentation.required_when, annotations
         ),
-        visible_when=(
-            _while(
-                owner, _whens(presentation.visible_when, fields), "visible_when", annotations
-            )
-            if presentation.visible_when
-            else {}
+        visible_when=_condition_by_field(
+            owner, "visible_when", presentation.visible_when, annotations
         ),
         totals=(
             _totals_checked(owner, presentation.totals(fields)) if presentation.totals else {}
