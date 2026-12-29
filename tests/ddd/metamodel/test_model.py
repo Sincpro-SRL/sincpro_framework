@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, make_dataclass
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
+from typing import Protocol, TypedDict
 
 import pytest
 
@@ -196,6 +197,34 @@ def test_a_field_added_by_another_extension_changes_the_version():
     assert before["properties"]["route"]["x-sincpro"]["owner"] == "MoveDelivery"
     assert after["properties"]["route"]["x-sincpro"]["owner"] == "MovePickup"
     assert after["x-sincpro"]["version"] != before["x-sincpro"]["version"]
+
+
+class Address(TypedDict):
+    street: str
+
+
+class Named(Protocol):
+    name: str
+
+
+@pytest.mark.parametrize("shape", [Address, Named])
+def test_a_shape_python_compares_with_no_class_is_compiled_beside_the_extensions(shape):
+    """A field may hold a TypedDict or a protocol, and `issubclass` refuses both: neither what
+    extends a class nor what a class extends is asked that way."""
+
+    @dataclass(kw_only=True)
+    class Move(Entity):
+        number: str = ""
+
+    @dataclass(kw_only=True)
+    class MoveDelivery(Move):
+        route: str = ""
+
+    MemoryRepository().extended(Move, MoveDelivery)
+    held = model_of(shape)
+    forget_models(Move)
+
+    assert model_of(shape) is held
 
 
 def test_a_declaration_that_names_no_field_fails_when_it_is_compiled():

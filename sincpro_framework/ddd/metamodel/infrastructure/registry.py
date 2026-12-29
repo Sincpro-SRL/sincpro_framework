@@ -91,7 +91,7 @@ class Models:
                 self._held.clear()
             for one in declared:
                 for held in tuple(self._held):
-                    if issubclass(held, one) or issubclass(one, held):
+                    if one in held.__mro__ or held in one.__mro__:
                         del self._held[held]
             self._revision += 1
 
