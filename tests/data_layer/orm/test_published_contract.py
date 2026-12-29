@@ -315,6 +315,34 @@ def test_a_field_that_is_not_published_defines_nothing_in_the_contract():
     assert contract_of(move)["$defs"] == before
 
 
+def test_what_a_module_points_at_takes_the_name_of_nothing_the_core_points_at():
+    """The incident: the agent of a delivery is a class named like the partner of the move, and
+    the contract of the move defined that one for both."""
+    core = a_core()
+    of_the_partner = contract_of(core.Move)["$defs"]["Partner"]
+    Agent = make_dataclass("Partner", [("license", str, "")], bases=(Entity,), kw_only=True)
+    MoveDelivery = make_dataclass(
+        "MoveDelivery", [("agent", Agent | None, None)], bases=(core.Move,), kw_only=True
+    )
+
+    MemoryRepository().extended(core.Move, MoveDelivery)
+
+    assert contract_of(core.Move)["$defs"]["Partner"] == of_the_partner
+
+
+def test_an_entity_that_points_at_another_of_its_name_is_published_as_itself():
+    """The incident: the move of a warehouse points at the move of the books, another context's
+    class, and what was published of the first was the second."""
+    OfTheBooks = make_dataclass("Move", [("journal", str, "")], bases=(Entity,), kw_only=True)
+    fields = [("number", str, ""), ("booked_as", OfTheBooks | None, None)]
+    OfTheWarehouse = make_dataclass("Move", fields, bases=(Entity,), kw_only=True)
+
+    published = contract_of(OfTheWarehouse)
+
+    assert {"number", "booked_as"} <= set(published["properties"])
+    assert published["x-sincpro"]["version"] == model_of(OfTheWarehouse).fingerprint
+
+
 def test_an_entity_kept_whole_in_a_column_is_defined_in_the_contract():
     """A client has a type of its own for it, though the table knows no relation by it."""
 

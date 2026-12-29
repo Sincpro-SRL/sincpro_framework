@@ -39,12 +39,6 @@ class Models:
         """Grows each time a model is let go or a store is added — what a reader that keeps
         something rendered from the models (`contract_of`) checks."""
 
-    @property
-    def revision(self) -> int:
-        """How many times what the models say has changed: a model let go, a store added. Equal
-        to what it was when something was rendered from them, that rendering still holds."""
-        return self._revision
-
     def _added_by(self, declared: type) -> dict[str, Model]:
         """Each field the classes that extend `declared` add, with the model of the one that adds
         it. When two add one name, the first registered: the one that is published.
@@ -56,6 +50,12 @@ class Models:
             for name in one.fields:
                 added.setdefault(name, self.of(one.entity))
         return added
+
+    @property
+    def revision(self) -> int:
+        """How many times what the models say has changed: a model let go, a store added. Equal
+        to what it was when something was rendered from them, that rendering still holds."""
+        return self._revision
 
     def of(self, declared: type) -> Model:
         """The model of `declared`, compiled the first time it is asked for.

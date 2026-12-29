@@ -144,9 +144,10 @@ def contract_of(declared: type) -> dict[str, Any]:
                  "x-sincpro": {"entity": "Sale", "identity": "id", "version": "3f9c…", …},
                  "$defs": {"Customer": {…}, "SaleLine": {…}, "Discount": {…}}}
 
-    1. `declared`, then each entity a field published of one of them holds (`_entities_held`),
-       once each: described as the store that keeps it knows it, asked now (`models.facts_of`) —
-       or, when none does, as its annotations say (`_kept_by_no_store`).
+    1. `declared`, then each entity a field published of one of them holds (`_entities_held`) — of
+       two classes of one name, the first reached: `declared` itself, what its own fields hold,
+       what its modules add —, described as the store that keeps it knows it, asked now
+       (`models.facts_of`), or, when none does, as its annotations say (`_kept_by_no_store`).
     2. Each rendered with the fingerprint of its model as its version; each shape a record holds
        inside written once, by its class's name (`shapes`), the entities' names taken from the
        start. A version other than the one published before is logged (`_log_new_version`).
@@ -161,12 +162,14 @@ def contract_of(declared: type) -> dict[str, Any]:
     if held is not None and held[0] == revision:
         return copy.deepcopy(held[1])
     reached: list[type] = [declared]
+    names = {declared.__name__}
     published: dict[type, Meta] = {}
     for one in reached:
         facts = models.facts_of(one) or _kept_by_no_store(one)
         published[one] = described(models.of(one), facts)
         for held_entity in _entities_held(one, published[one]):
-            if held_entity not in reached:
+            if held_entity.__name__ not in names:
+                names.add(held_entity.__name__)
                 reached.append(held_entity)
     shapes: dict[str, Any] = {one.__name__: {} for one in reached}
     schemas = {
