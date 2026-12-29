@@ -153,17 +153,17 @@ def test_every_wire_publishes_the_framework_reads_as_reads():
 
 
 def test_json_rpc_publishes_a_get_as_idempotent():
-    from sincpro_framework.entrypoints.adapters.rpc.jrpc import method_object
-
     bus, _ = tracker()
-    [resolved] = [
-        one for one in RpcGateway([bus]).surface() if one.operation.command is QueryGetIssue
+    gateway = RpcGateway([bus])
+    [resolved] = [one for one in gateway.surface() if one.operation.command is QueryGetIssue]
+    [published] = [
+        one for one in gateway.discover()["methods"] if one["name"] == resolved.binding.name
     ]
 
     assert (
         resolved.operation.reads and not resolved.operation.is_read_only
     )  # no `ReadOnly`, a read
-    assert method_object("tracker.get_issue", resolved, {})["x-idempotent"] is True
+    assert published["x-idempotent"] is True
 
 
 def test_running_a_read_once_is_refused_like_on_a_query():

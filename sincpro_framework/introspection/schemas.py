@@ -22,7 +22,7 @@ from pydantic.json_schema import DEFAULT_REF_TEMPLATE, GenerateJsonSchema
 from pydantic_core import core_schema
 
 from sincpro_framework.ddd.metamodel import contract_of
-from sincpro_framework.ddd.metamodel.services.contract import entities_in
+from sincpro_framework.ddd.metamodel.services.contract import classes_in, entities_in
 
 DEFINITIONS = "#/$defs/"
 """Where a schema points at a definition of its own: `#/$defs/<name>`."""
@@ -145,24 +145,31 @@ def contracted(schema: dict[str, Any], annotation: Any) -> dict[str, Any]:
                 the entity Sale points at
 
     1. The entities reached (`entities_in`); none, the schema as it is.
-    2. Each one's contract under `$defs` by its name, the entities its relations point at beside
-       it; the schema itself when it describes the entity.
+    2. Each one's contract, and what it defines, under `$defs` by the name its class has in this
+       schema (`classes_in`): a sale's `Line` is never written over a delivery's. The schema
+       itself when it describes the entity.
     Final: one description, whichever wire publishes it.
     """
     entities = entities_in(annotation, set())
     if not entities:
         return schema
+    names = {one: name for name, one in classes_in(annotation).items()}
     written = dict(schema)
     defs = dict(written.get("$defs") or {})
     for entity in entities:
-        contract = contract_of(entity)
-        defs.update(contract.pop("$defs", {}))
+        renamed = {name: names[one] for name, one in classes_in(entity).items()}
+        contract = pointed(
+            contract_of(entity),
+            {name: f"{DEFINITIONS}{one}" for name, one in renamed.items()},
+        )
+        for name, definition in contract.pop("$defs", {}).items():
+            defs[renamed.get(name, name)] = definition
         if entity is annotation:
-            written = {**contract, "$defs": defs}
-        else:
-            defs[entity.__name__] = contract
+            written = contract
+        if entity is not annotation or names[entity] in defs:
+            defs[names[entity]] = contract
     if defs:
-        written["$defs"] = defs
+        written = {**written, "$defs": defs}
     return written
 
 

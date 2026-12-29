@@ -13,8 +13,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import JsonValue
 
-from sincpro_framework import Feature, UseFramework
+from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Criteria,
@@ -42,13 +43,17 @@ from sincpro_framework.ddd.metamodel import (
     model_of,
     register_facts_source,
 )
-from sincpro_framework.ddd.metamodel.services.contract import SAID, rendered_criteria
+from sincpro_framework.ddd.metamodel.services.contract import (
+    SAID,
+    classes_in,
+    rendered_criteria,
+)
 from sincpro_framework.ddd.metamodel.services.description import held_relations
 from sincpro_framework.ddd.query import Query, ResponsePaginatedQuery
 from sincpro_framework.entrypoints import FastApiGateway, McpGateway, RestGateway, RpcGateway
 from sincpro_framework.entrypoints.entrypoint.decorators import mcp, rest, rpc
 from sincpro_framework.introspection import entity_tags
-from sincpro_framework.introspection.schemas import json_schema_for
+from sincpro_framework.introspection.schemas import json_schema_for, schema_of
 
 Discount = ValueObject(Decimal, name="Discount", holds=lambda v: 0 <= v <= 30)
 Quantity = ValueObject(int, name="Quantity", holds=lambda v: v > 0)
@@ -222,6 +227,37 @@ def test_two_shapes_of_one_name_in_a_contract_never_point_at_each_other():
     assert named == {"$ref": "#/$defs/Note"}
     assert contract["$defs"]["Note"]["properties"].keys() == {"text"}
     assert list(inline["properties"]) == ["stars"]  # its own shape, in place
+
+
+class Page[Held](DataTransferObject):
+    items: list[Held]
+
+
+type Notes = dict[str, JsonValue]
+
+
+class ResponseDispatched(DataTransferObject):
+    """An answer that defines something of every kind: a generic, an enum, a named type, an
+    entity with what it relates to, and three classes of one name."""
+
+    delivery: Delivery
+    orders: Page[Order]
+    stage: Stage
+    notes: Notes
+    written: _written_note()
+    rated: _rated_note()
+
+
+@pytest.mark.parametrize("described", [Order, list[Order], ResponseDispatched])
+def test_every_definition_of_a_schema_is_known_by_its_class(described: Any) -> None:
+    """A document that joins contexts tells two classes of one name apart by the class behind
+    each definition: one without a class would be published once per context, or in place of
+    another."""
+    written_by_pydantic = schema_of(described)["$defs"]
+    published = json_schema_for(described)["$defs"]
+
+    assert set(written_by_pydantic) <= set(classes_in(described, contracts=False))
+    assert set(published) <= set(classes_in(described))
 
 
 def test_a_relation_points_at_the_contract_of_what_it_points_at():

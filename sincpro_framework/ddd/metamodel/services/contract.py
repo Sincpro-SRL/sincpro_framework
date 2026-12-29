@@ -17,12 +17,20 @@ relation points at the related entity's schema (`#/$defs/Customer`), as pydantic
 
 import dataclasses
 import typing
-from typing import Any, get_args
+from collections import Counter
+from enum import Enum
+from functools import lru_cache
+from itertools import chain
+from typing import Any, get_args, get_origin
 
+import typing_extensions
 from pydantic import BaseModel
 
+from sincpro_framework.common.naming import definition_names, free_name
 from sincpro_framework.ddd.criteria.domain.criteria import Criteria
+from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity import Entity
+from sincpro_framework.ddd.entity.entity_collection import Count, EntityCollection
 from sincpro_framework.ddd.entity.entity_meta import FieldMeta, FieldType, Meta
 from sincpro_framework.ddd.value_object import keywords_of
 
@@ -38,6 +46,10 @@ PRIMITIVE: dict[FieldType, dict[str, Any]] = {
     FieldType.TRANSLATED: {"type": "object", "additionalProperties": {"type": "string"}},
 }
 """What each kind of field holds, as JSON Schema says it."""
+
+ALIASES = (typing.TypeAliasType, typing_extensions.TypeAliasType)
+"""How a named type is written: with Python's own `type` statement, and by a library that serves
+versions without it (pydantic's `JsonValue`)."""
 
 SAID = (
     "type",
@@ -166,6 +178,49 @@ def _property(field: FieldMeta, shapes: dict[str, Any]) -> dict[str, Any]:
     return held
 
 
+@lru_cache(maxsize=None)
+def _resolved(declared: type) -> tuple[Any, ...]:
+    """What each field of a dataclass holds, its forward references resolved — once: a class does
+    not change what it declares."""
+    return tuple(typing.get_type_hints(declared).values())
+
+
+def _held_by(declared: Any) -> tuple[Any, ...]:
+    """What each field of a DTO or a dataclass holds, and what a `type` alias stands for; nothing
+    of any other class, nor of one with a reference that does not resolve."""
+    if isinstance(declared, ALIASES):
+        return (declared.__value__,)
+    if issubclass(declared, BaseModel):
+        return tuple(field.annotation for field in declared.model_fields.values())
+    if not dataclasses.is_dataclass(declared):
+        return ()
+    try:
+        return _resolved(declared)
+    except Exception:
+        return ()
+
+
+def _defined_by(reached: list[Any], walked: set[Any]) -> list[Any]:
+    """Every DTO, dataclass, enum and `type` alias `reached` leads to by what each one declares,
+    in the order met: each a definition of its schema. What `walked` holds was met already."""
+    defined: list[Any] = []
+    for one in reached:
+        reached.extend(get_args(one))
+        if get_origin(one) is EntityCollection:
+            reached.append(Count)
+        if not isinstance(one, (type, *ALIASES)) or one in walked:
+            continue
+        walked.add(one)
+        reached.extend(_held_by(one))
+        if (
+            isinstance(one, ALIASES)
+            or dataclasses.is_dataclass(one)
+            or issubclass(one, BaseModel | Enum)
+        ):
+            defined.append(one)
+    return defined
+
+
 def rendered_criteria(criteria: Criteria) -> dict[str, Any]:
     """A criteria as the contract writes it: only the parts that differ from a blank criteria,
     and each field it specifies written the same way — a scalar's is `{}`, as `Specification`
@@ -254,14 +309,46 @@ def entities_in(annotation: Any, seen: set[Any]) -> list[type]:
     seen.add(annotation)
     if issubclass(annotation, Entity):
         return [*reached, annotation]
-    if issubclass(annotation, BaseModel):
-        for field in annotation.model_fields.values():
-            reached += entities_in(field.annotation, seen)
-    elif dataclasses.is_dataclass(annotation):
-        try:
-            hints = typing.get_type_hints(annotation)
-        except Exception:
-            hints = {}
-        for hint in hints.values():
-            reached += entities_in(hint, seen)
+    for held in _held_by(annotation):
+        reached += entities_in(held, seen)
     return reached
+
+
+def classes_in(annotation: Any, contracts: bool = True) -> dict[str, Any]:
+    """The class behind each definition a schema of `annotation` holds, by the name it has there.
+
+        classes_in(ResponseCourse)
+            ->  {"ResponseCourse": ResponseCourse, "Course": Course, "Session": Session, …}
+        classes_in(ResponseShipped)         # a sale and its delivery, each with its own `Line`
+            ->  {…, "sales__domain__Line": sales.Line, "stock__domain__Line": stock.Line}
+        classes_in(Move, contracts=False)   # what pydantic reads off the class: no module's field
+
+    Context: a schema names what it defines by the class's name alone (`#/$defs/Session`). Inside
+    one bounded context that is enough; a document that joins several has to know which `Session`
+    each one is.
+
+    1. What pydantic defines — each class the fields reach —, named as it does: with its module
+       before it when two share a name.
+    2. With `contracts`, what only the contract of an entity says (`contract_of`): the fields its
+       modules add, how many a collection holds. Each by its name, or with its module before it
+       when step 1 gave that name away.
+    Final: every class under a name of its own; two made by one function, which share the module
+    too, are told apart by a number.
+    """
+    walked: set[Any] = set()
+    declared = _defined_by([annotation], walked)
+    added: list[Any] = []
+    if contracts:
+        for one in chain(declared, added):
+            if isinstance(one, type) and issubclass(one, Entity):
+                modules = [extension.entity for extension in extensions.under(one)]
+                added.extend(_defined_by([Count, *modules], walked))
+    sharing = Counter(definition_names(one)[0] for one in declared)
+    classes: dict[str, Any] = {}
+    for one in declared:
+        own, qualified = definition_names(one)
+        classes[own if sharing[own] == 1 else free_name(qualified, classes)] = one
+    for one in added:
+        own, qualified = definition_names(one)
+        classes[own if own not in classes else free_name(qualified, classes)] = one
+    return classes

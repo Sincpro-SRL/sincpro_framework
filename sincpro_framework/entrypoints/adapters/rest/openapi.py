@@ -2,10 +2,10 @@
 and the `.proto` files are, so every wire describes the same use cases the same way.
 
 Context: each DTO's own schema carries its nested models under `$defs`; here they are lifted to
-`components/schemas` and every reference points there, so a generator (orval, openapi-typescript)
-names each model once. Security comes from the guarded buses' providers (`security_scheme()`),
-and each operation says what it requires as `x-sincpro-requires` — the declarations
-`AccessControl` holds, readable by a person, a gateway or an agent.
+`components/schemas` and every reference points there (`Components`), so a generator (orval,
+openapi-typescript) names each model once. Security comes from the guarded buses' providers
+(`security_scheme()`), and each operation says what it requires as `x-sincpro-requires` — the
+declarations `AccessControl` holds, readable by a person, a gateway or an agent.
 """
 
 import copy
@@ -14,13 +14,13 @@ from typing import Any
 
 from sincpro_framework.auth import OPEN, AccessControl, DeclarationKind
 from sincpro_framework.data_layer.store import ChangeNotice
-from sincpro_framework.ddd.metamodel import contract_of
+from sincpro_framework.ddd.metamodel.services.contract import classes_in
 from sincpro_framework.entrypoints.adapters.rest.routing import RestRoute, is_plain
 from sincpro_framework.entrypoints.infrastructure import changes
+from sincpro_framework.entrypoints.infrastructure.components import Components
 from sincpro_framework.introspection.entity_tags import only_reads, role_of
-from sincpro_framework.introspection.schemas import COMPONENTS, pointed
+from sincpro_framework.introspection.schemas import COMPONENTS
 from sincpro_framework.sincpro_abstractions import DryRunnable
-from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy import Tenancy
 
 OPENAPI_VERSION = "3.1.0"
@@ -45,48 +45,6 @@ FAILURES = {
     "409": "The write collided: a newer version, or a duplicate",
     "422": "Validation refused the DTO, or the domain refused the request",
 }
-
-
-class _Components:
-    """The models every schema references, each under one name."""
-
-    def __init__(self) -> None:
-        """Start with `Error` — the envelope every failure of the REST wire answers."""
-        self.schemas: dict[str, Any] = {
-            "Error": {"type": "object", "properties": {"error": REFUSAL}}
-        }
-
-    def _put(self, name: str, schema: dict[str, Any]) -> None:
-        """Store `schema` under `name` — the first one stored wins when two differ, with a
-        warning; the same shape twice is stored once, silently."""
-        held = self.schemas.get(name)
-        if held is not None and held != schema:
-            logger.warning(
-                f"OpenAPI: two models are named {name}; the first one is published"
-            )
-            return
-        self.schemas[name] = schema
-
-    def register(self, name: str, schema: Mapping[str, Any], qualifier: str = "") -> str:
-        """`schema` registered under `name`, its `$defs` lifted beside it; the name it was
-        registered under answered.
-
-        Context: two operations of two buses may publish models of one class name with
-        different shapes (`billing.CommandCreate`, `sales.CommandCreate`). The second is registered as
-        `{qualifier}.{name}` rather than dropped, so every operation points at its own shape.
-        A nested model (`$defs`) under one name and two shapes retains the first, and says so.
-        """
-        owned = dict(schema)
-        definitions = owned.pop("$defs", {})
-        pointers = {one: f"{COMPONENTS}{one}" for one in (name, *definitions)}
-        for nested, definition in definitions.items():
-            self._put(nested, pointed(definition, pointers))
-        written = pointed(owned, pointers)
-        held = self.schemas.get(name)
-        if held is not None and held != written and qualifier:
-            name = f"{qualifier}.{name}"
-        self._put(name, written)
-        return name
 
 
 def reference(name: str) -> dict[str, str]:
@@ -165,7 +123,7 @@ def security_schemes(buses: Iterable[Any]) -> dict[str, Any]:
 
 
 def _query_parameters(
-    schema: Mapping[str, Any], components: _Components
+    schema: Mapping[str, Any], components: Components
 ) -> list[dict[str, Any]]:
     """Each field of a registered `schema` as a query parameter — a plain one as itself, an enum
     too, any other as JSON (`content: application/json`), the form `payload_from_query` reads
@@ -197,11 +155,12 @@ def _query_parameters(
     return parameters
 
 
-def _operation(route: RestRoute, method: str, components: _Components) -> dict[str, Any]:
+def _operation(route: RestRoute, method: str, components: Components) -> dict[str, Any]:
     """The OpenAPI operation of `route` on `method`.
 
-    1. The DTO's schema and the answer's registered in `components` — qualified by the alias when
-       another bus published a model of the same name and another shape.
+    1. The DTO's schema, the answer's and the contract of each entity it belongs to registered in
+       `components` — a read's answer may say nothing of its entity when `execute` declares no
+       type —, each under the name its class has in the document.
     2. `operationId` — `_by_body` on the `POST` twin of a `GET` — summary (the description's
        first line), tags (alias, layer and the entities it concerns), a 200 and every failure as
        `Error`, the DTO, the layer and what it is for its entity (`role_of`) as `x-sincpro-*`,
@@ -213,20 +172,22 @@ def _operation(route: RestRoute, method: str, components: _Components) -> dict[s
     optional JSON body.
     """
     operation = route.operation
-    registered = components.register(operation.name, operation.json_schema, route.alias)
+    registered = components.register(
+        operation.name, operation.json_schema, classes_in(operation.dto), route.alias
+    )
     input_ref = reference(registered)
     lifted = components.schemas[registered]
-    answered = (
-        reference(
-            components.register(
-                operation.response_json_schema.get("title", f"{operation.name}Answer"),
-                operation.response_json_schema,
-                route.alias,
-            )
+    answered: dict[str, Any] = {"type": "object"}
+    if operation.response_json_schema:
+        classes = classes_in(operation.response)
+        titled = operation.response_json_schema.get("title", f"{operation.name}Answer")
+        name = next(
+            (one for one, held in classes.items() if held is operation.response), titled
         )
-        if operation.response_json_schema
-        else {"type": "object"}
-    )
+        answered = reference(
+            components.register(name, operation.response_json_schema, classes, route.alias)
+        )
+    entities = [components.register_entity(one, route.alias) for one in operation.entities]
     described: dict[str, Any] = {
         "operationId": (
             f"{route.operation_id}_by_body"
@@ -235,7 +196,7 @@ def _operation(route: RestRoute, method: str, components: _Components) -> dict[s
         ),
         "summary": operation.description.split("\n", 1)[0],
         "description": operation.description,
-        "tags": [route.alias, operation.layer, *(one.__name__ for one in operation.entities)],
+        "tags": [route.alias, operation.layer, *entities],
         "responses": {
             "200": {
                 "description": "Answered",
@@ -259,12 +220,8 @@ def _operation(route: RestRoute, method: str, components: _Components) -> dict[s
     }
     if only_reads(operation.dto):
         described["x-sincpro-query"] = True
-    if operation.entities:
-        described["x-sincpro-entities"] = [one.__name__ for one in operation.entities]
-        # The contract of each entity it belongs to, published beside it — a read's answer may
-        # say nothing of it when `execute` declares no type.
-        for one in operation.entities:
-            components.register(one.__name__, contract_of(one))
+    if entities:
+        described["x-sincpro-entities"] = entities
     if isinstance(operation.dto, type) and issubclass(operation.dto, DryRunnable):
         described["x-sincpro-dry-run"] = True
     parameters = [
@@ -361,7 +318,8 @@ def openapi_document(
     2. The providers of every guarded bus as `securitySchemes`, once each.
     3. Final: the document, its models under `components/schemas`.
     """
-    components = _Components()
+    components = Components("Error")
+    components.schemas["Error"] = {"type": "object", "properties": {"error": REFUSAL}}
     paths: dict[str, dict[str, Any]] = {}
     schemes: dict[str, Any] = {}
     listed = list(routes)
