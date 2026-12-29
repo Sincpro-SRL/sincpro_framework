@@ -17,6 +17,7 @@ from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
 from sincpro_framework.common.failures import GUIDANCE_OF
 from sincpro_framework.common.naming import upper_snake
 from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
+from sincpro_framework.ddd import Query
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.entrypoints import RpcGateway
 from sincpro_framework.entrypoints.entrypoint.decorators import rpc
@@ -60,6 +61,10 @@ class Issued(DataTransferObject):
     lines: list[Line]
 
 
+class QueryInvoices(Query):
+    """A read, with its criteria: a union told apart by a field."""
+
+
 def _billing() -> UseFramework:
     billing = UseFramework("rpc-errors-billing", log_after_execution=False)
 
@@ -74,6 +79,12 @@ def _billing() -> UseFramework:
     class Issue(Feature):
         def execute(self, dto: CommandIssue) -> Issued:
             return Issued(lines=dto.lines)
+
+    @billing.feature(QueryInvoices)
+    @rpc()
+    class Invoices(Feature):
+        def execute(self, dto: QueryInvoices) -> Issued:
+            return Issued(lines=[])
 
     billing.build_root_bus()
     return billing
@@ -235,12 +246,12 @@ def _resolve(document: dict[str, Any], pointer: str) -> Any:
 
 
 def _refs(node: Any) -> list[str]:
+    """Every pointer of `node`: under a `$ref`, and in a discriminator's `mapping`."""
     if isinstance(node, dict):
-        own = [node["$ref"]] if isinstance(node.get("$ref"), str) else []
-        return own + [ref for value in node.values() for ref in _refs(value)]
+        return [ref for value in node.values() for ref in _refs(value)]
     if isinstance(node, list):
         return [ref for value in node for ref in _refs(value)]
-    return []
+    return [node] if isinstance(node, str) and node.startswith("#/") else []
 
 
 def test_the_catalogue_is_published_once_and_referenced_by_every_method(

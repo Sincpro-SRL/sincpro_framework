@@ -35,7 +35,13 @@ from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import Formulas
 from sincpro_framework.ddd.criteria.services.programs import reader
 from sincpro_framework.ddd.entity.entity_meta import FieldMeta, FieldType, Meta
-from sincpro_framework.ddd.metamodel import StoreFacts, contract_of, description_of, model_of
+from sincpro_framework.ddd.metamodel import (
+    StoreFacts,
+    contract_of,
+    description_of,
+    model_of,
+    register_facts_source,
+)
 from sincpro_framework.ddd.metamodel.services.contract import SAID, rendered_criteria
 from sincpro_framework.ddd.metamodel.services.description import held_relations
 from sincpro_framework.ddd.query import Query, ResponsePaginatedQuery
@@ -597,11 +603,33 @@ def test_a_contract_handed_out_can_be_written_on_without_changing_the_next() -> 
     assert again["x-sincpro"]["identity"] == "id"
 
 
-def test_a_held_contract_says_what_the_store_said_last() -> None:
-    description_of(Ledger, StoreFacts(identity="code"))
-    assert contract_of(Ledger)["x-sincpro"]["identity"] == "code"
-    description_of(Ledger, StoreFacts(identity="id"))
-    assert contract_of(Ledger)["x-sincpro"]["identity"] == "id"
+def test_describing_an_entity_for_one_reader_changes_nothing_of_what_is_published() -> None:
+    published = contract_of(Ledger)
+
+    assert description_of(Ledger, StoreFacts(identity="code")).identity == "code"
+
+    assert contract_of(Ledger) == published
+
+
+def test_a_store_is_asked_what_it_knows_of_the_classes_it_keeps() -> None:
+    @dataclass
+    class Account(Entity):
+        code: str = ""
+
+    assert contract_of(Account)["x-sincpro"]["identity"] == "id"
+
+    register_facts_source(
+        lambda entity: StoreFacts(identity="code") if entity is Account else None
+    )
+    assert contract_of(Account)["x-sincpro"]["identity"] == "code"
+    assert contract_of(Ledger)["x-sincpro"]["identity"] == "id"  # it does not keep this one
+
+    register_facts_source(
+        lambda entity: StoreFacts(identity="name") if entity is Account else None
+    )
+    assert (
+        contract_of(Account)["x-sincpro"]["identity"] == "name"
+    )  # the last one is asked first
 
 
 if __name__ == "__main__":

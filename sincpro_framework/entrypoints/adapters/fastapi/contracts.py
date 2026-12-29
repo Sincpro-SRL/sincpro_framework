@@ -14,8 +14,11 @@ each model as the REST, JSON-RPC and MCP wires do: JSON Schema with `x-sincpro`.
         ->  `components/schemas/Criteria` once, every parameter a `$ref` to it
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from itertools import count
 from typing import Any
+
+from sincpro_framework.introspection.schemas import COMPONENTS, pointed
 
 CONTRACTS = "x-sincpro-contracts"
 """Where a route carries the contracts of what it answers, until the document lifts them."""
@@ -24,26 +27,44 @@ DEFINITIONS = "x-sincpro-definitions"
 """Where a route carries the definitions its URL parameters point at (`#/$defs/X`), until the
 document lifts them."""
 
+PARAMETER = "-Parameter"
+"""What tells a definition the URL parameters use from another class of the same name."""
 
-def _pointed(node: Any) -> Any:
-    """`node` with every `#/$defs/X` reference pointed at `#/components/schemas/X`."""
-    if isinstance(node, dict):
+
+def _shape(schema: Any) -> Any:
+    """`schema` without what only the framework says of a class — that a text is a decimal
+    (`ContractSchema`) —, to tell whether two descriptions are of one class.
+
+        _shape({"type": "string", "format": "decimal"})  ->  {"type": "string"}
+        _shape({"default": {"format": "decimal"}})       ->  the same: a value, not a schema
+    """
+    if isinstance(schema, dict):
+        decimal = schema.get("type") == "string" and schema.get("format") == "decimal"
         return {
-            key: (
-                value.replace("#/$defs/", "#/components/schemas/")
-                if key == "$ref" and isinstance(value, str)
-                else _pointed(value)
-            )
-            for key, value in node.items()
+            key: _shape(value)
+            for key, value in schema.items()
+            if not (decimal and key == "format")
         }
-    if isinstance(node, list):
-        return [_pointed(one) for one in node]
-    return node
+    if isinstance(schema, list):
+        return [_shape(one) for one in schema]
+    return schema
+
+
+def _suffixes() -> Iterator[str]:
+    """What follows a definition's name, in the order it is tried: nothing, then a suffix that
+    says where it is used, as FastAPI's own `-Input` and `-Output` do.
+
+        _suffixes()  ->  "", "-Parameter", "-Parameter-2", "-Parameter-3", …
+    """
+    yield ""
+    yield PARAMETER
+    for number in count(2):
+        yield f"{PARAMETER}-{number}"
 
 
 def inlined(schema: Any, defs: Mapping[str, Any], seen: frozenset[str] = frozenset()) -> Any:
-    """`schema` with each `#/$defs/X` replaced by X itself — what a parameter holds when no
-    component may be shared for it. A model that contains itself stays an open object."""
+    """`schema` with each `#/$defs/X` replaced by X itself — what a plain parameter holds, its
+    enum written in place. A model that contains itself stays an open object."""
     if isinstance(schema, dict):
         reference = schema.get("$ref")
         if isinstance(reference, str) and reference.startswith("#/$defs/"):
@@ -62,7 +83,7 @@ def contracted_document(document: dict[str, Any]) -> dict[str, Any]:
 
     1. Per operation, its `x-sincpro-contracts` popped.
     2. Each contract under `components/schemas` by the entity's name — the entities its
-       relations point at beside it —, every reference pointed at the components.
+       relations point at beside it —, every pointer moved there.
     Final: the document; running it twice changes nothing.
     """
     schemas = document.setdefault("components", {}).setdefault("schemas", {})
@@ -72,9 +93,11 @@ def contracted_document(document: dict[str, Any]) -> dict[str, Any]:
                 continue
             for name, contract in operation.pop(CONTRACTS, {}).items():
                 written = dict(contract)
-                for related, schema in written.pop("$defs", {}).items():
-                    schemas[related] = _pointed(schema)
-                schemas[name] = _pointed(written)
+                definitions = {**written.pop("$defs", {}), name: written}
+                pointers = {one: f"{COMPONENTS}{one}" for one in definitions}
+                schemas.update(
+                    {one: pointed(schema, pointers) for one, schema in definitions.items()}
+                )
     return document
 
 
@@ -82,11 +105,19 @@ def referenced_document(document: dict[str, Any]) -> dict[str, Any]:
     """The document with each definition a route's URL parameters point at written once, under
     `components/schemas` — criteria's schema once, not once in every parameter of every route.
 
+        criteria's `Item`, and no other class of that name  ->  `Item`
+        … and a project's `Item` in some body               ->  `Item` the project's,
+                                                                `Item-Parameter` criteria's
+
+    Context: the definitions of one operation point at each other, so they are written together,
+    under one suffix: `Criteria` beside an `Item` that is not its own would describe a filter by
+    the line of an order.
+
     1. Per operation, its `x-sincpro-definitions` popped.
-    2. Every one the components do not hold, or hold alike, written there and its parameters
-       pointed at them; when one is held with another shape — another class of the same name —
-       that operation's parameters are written whole, in place, so none points at a shape not
-       its own.
+    2. The first suffix (`_suffixes`) under which each name is free, or held by the same class
+       (`_shape`) — FastAPI's, from a body, or another route's.
+    3. Written there, as the framework describes them, and the operation's parameters pointed
+       at them.
     Final: the document; running it twice changes nothing.
     """
     schemas = document.setdefault("components", {}).setdefault("schemas", {})
@@ -95,11 +126,17 @@ def referenced_document(document: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(operation, dict) or DEFINITIONS not in operation:
                 continue
             definitions = operation.pop(DEFINITIONS)
-            pointed = {name: _pointed(one) for name, one in definitions.items()}
-            parameters = operation.get("parameters", [])
-            if all(schemas.get(name, one) == one for name, one in pointed.items()):
-                schemas.update(pointed)
-                operation["parameters"] = _pointed(parameters)
-            else:
-                operation["parameters"] = inlined(parameters, definitions)
+            for suffix in _suffixes():
+                pointers = {name: f"{COMPONENTS}{name}{suffix}" for name in definitions}
+                written = {
+                    f"{name}{suffix}": pointed(one, pointers)
+                    for name, one in definitions.items()
+                }
+                if all(
+                    _shape(schemas.get(name, one)) == _shape(one)
+                    for name, one in written.items()
+                ):
+                    schemas.update(written)
+                    operation["parameters"] = pointed(operation["parameters"], pointers)
+                    break
     return document

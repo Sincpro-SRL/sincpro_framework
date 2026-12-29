@@ -9,6 +9,7 @@ which may be NULL, which annotation points at another mapped class.
 Cached, because mappings are applied once at boot and a table grows no column at runtime.
 """
 
+import dataclasses
 from collections.abc import Mapping
 from functools import cache
 from typing import Any, TypeGuard
@@ -39,7 +40,17 @@ from sincpro_framework.ddd.entity.entity_meta import (
     without_optional,
 )
 from sincpro_framework.ddd.entity.relations import Relation, RelationKind, key_pair
-from sincpro_framework.ddd.metamodel import StoredField, StoreFacts, description_of, model_of
+from sincpro_framework.ddd.metamodel import (
+    StoredField,
+    StoreFacts,
+    description_of,
+    model_of,
+    register_facts_source,
+)
+from sincpro_framework.ddd.metamodel.services.description import (
+    extended_fields,
+    held_relations,
+)
 from sincpro_framework.ddd.multi_language import MultiLanguage
 
 
@@ -202,7 +213,7 @@ class ModelIntrospection:
         2. Any annotation pointing at a mapped class, or any relation the data mapper declared
            or inferred, is a relation: `many2one`, `one2many` or `many2many`, with the aggregate
            on the other side and how the two meet (`_relation`).
-        Final: the fields each extension adds, absent on a row that is not one.
+        Final: the fields each extension mapped here adds, absent on a row that is not one.
         """
         mapper = _mapper_of(entity)
         annotations = model_of(entity).annotations
@@ -223,31 +234,11 @@ class ModelIntrospection:
             relations[name] = _relation(mapper, identity, relation, related, many)
             targets[name] = related
 
-        extended: dict[str, FieldMeta] = {}
-        taken = {*stored, *relations}
-        for extension in extensions.under(entity):
-            added = ModelIntrospection.describe(extension.entity).fields
-            for name in extension.fields:
-                if name in taken or name not in added:
-                    continue
-                taken.add(name)
-                own = added[name]
-                absent = own
-                if own.relation is None and own.type is not FieldType.EMBEDDED:
-                    absent = FieldMeta.for_column(
-                        own.type,
-                        True,
-                        own.choices,
-                        own.exact,
-                        choice_labels=own.choice_labels,
-                    )
-                extended[name] = absent.model_copy(
-                    update={
-                        "owner": extension.entity.__name__,
-                        "label": own.label,
-                        "help": own.help,
-                    }
-                )
+        added = (
+            (ModelIntrospection.describe(one.entity), one.fields)
+            for one in extensions.under(entity)
+            if is_mapped(one.entity)
+        )
 
         def pointed_at(name: str) -> Meta | None:
             """The description of what the relation `name` points at, as this store holds it."""
@@ -257,7 +248,7 @@ class ModelIntrospection:
             identity=identity,
             stored=stored,
             relations=relations,
-            extended=extended,
+            extended=extended_fields(added, {*stored, *relations}),
             related=pointed_at,
         )
 
@@ -343,3 +334,34 @@ class ModelIntrospection:
             fields=columns,
             name=MultiLanguage("statement"),
         )
+
+
+def _facts_when_kept(entity: type) -> StoreFacts | None:
+    """What the published contract is told of `entity` when this store keeps it; `None` for a
+    class it does not.
+
+        _facts_when_kept(Invoice)       ->  ModelIntrospection.facts(Invoice)
+        _facts_when_kept(InvoicePaid)   ->  each field as InvoicePaid declares it: `entity_id`, a
+                                            column; `amount`, in the payload, asked nothing
+        _facts_when_kept(Money)         ->  None
+
+    An event is published as its class declares it, which is how an answer carries it; the table
+    of its context says which of those fields a criteria reaches.
+    """
+    if not is_mapped_event(entity):
+        return ModelIntrospection.facts(entity) if is_mapped(entity) else None
+    facts = ModelIntrospection.facts(entity)
+    columns = facts.stored or {}
+    model = model_of(entity)
+    relations = held_relations(model, False)
+    declared = {
+        name: StoredField(
+            annotation, annotation != without_optional(annotation), queryable=name in columns
+        )
+        for name, annotation in model.annotations.items()
+        if name not in relations
+    }
+    return dataclasses.replace(facts, stored=declared, relations=relations)
+
+
+register_facts_source(_facts_when_kept)

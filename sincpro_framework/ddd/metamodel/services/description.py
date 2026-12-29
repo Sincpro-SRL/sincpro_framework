@@ -11,6 +11,7 @@ meets. So two stores cannot describe one entity two ways.
 """
 
 import dataclasses
+from collections.abc import Collection, Iterable
 from decimal import Decimal
 from typing import Any
 
@@ -19,6 +20,7 @@ from sincpro_framework.ddd.by_tenant import by_tenant_value
 from sincpro_framework.ddd.entity.entity import Entity
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.entity.entity_meta import (
+    IS_NULL,
     FieldMeta,
     FieldType,
     Meta,
@@ -108,9 +110,9 @@ def _fields(model: Model, facts: StoreFacts) -> dict[str, FieldMeta]:
        empty when its annotation allows `None`.
     2. A value object inside the record is embedded, carrying its shape — an amount (`Money`,
        `MultiCurrency`) shown as money.
-    3. A field the store keeps is described whatever it holds — a JSON slot too; one read off the
-       annotations that is neither a value nor a shape — another entity — is the store's to
-       describe, as a relation.
+    3. A field the store keeps is described whatever it holds — a JSON slot too —, with nothing to
+       ask of one no criteria reaches; one read off the annotations that is neither a value nor a
+       shape — another entity — is the store's to describe, as a relation.
     Final: the fields, in order.
     """
     stored = facts.stored
@@ -139,6 +141,10 @@ def _fields(model: Model, facts: StoreFacts) -> dict[str, FieldMeta]:
             or logical_type(held.annotation) is not FieldType.UNKNOWN
         ):
             fields[name] = _column(held.annotation, held.nullable)
+        if name in fields and not held.queryable:
+            fields[name] = fields[name].model_copy(
+                update={"ops": (), "sortable": False, "groupable": False, "aggregates": ()}
+            )
     return fields
 
 
@@ -163,8 +169,8 @@ WIDGET_OF = {
 def held_relations(model: Model, navigable: bool) -> dict[str, FieldMeta]:
     """Each field of `model` that holds another entity, as a relation: a list of them a
     one-to-many, one of them a many-to-one. What a store holding the records themselves says
-    (navigable: a filter may cross it), and what is published of an entity no store described
-    yet (not navigable: no store said a filter may cross it).
+    (navigable: a filter may cross it), and what is published of an entity no store keeps
+    (not navigable: no store said a filter may cross it).
 
         held_relations(model_of(Sale), True)
             ->  {"customer": FieldMeta(type=many2one, relation="Customer", navigable=True), …}
@@ -262,6 +268,36 @@ def _overlaid(fields: dict[str, FieldMeta], model: Model) -> dict[str, FieldMeta
                 }
             )
     return fields
+
+
+def extended_fields(
+    added: Iterable[tuple[Meta, Collection[str]]], taken: Collection[str]
+) -> dict[str, FieldMeta]:
+    """The fields the extensions of an entity add to its description, each marked with the class
+    it comes from. `added` is the description of each extension with the names it adds; `taken`,
+    the names the entity has.
+
+        extended_fields([(<MoveDelivery's>, ["route"])], {"id", "number"})
+            ->  {"route": <the field MoveDelivery describes, that may be absent, its owner said>}
+
+    1. A name the entity has, or an earlier extension added, is left out.
+    2. Every field may be absent, whatever its extension says — a record that is not one has none
+       of them —, and a value is asked for by `is null` too; a to-many holds an empty page.
+    Final: the fields, in the order the extensions add them.
+    """
+    found: dict[str, FieldMeta] = {}
+    for extension, names in added:
+        for name in names:
+            own = extension.fields.get(name)
+            if own is None or name in taken or name in found:
+                continue
+            said: dict[str, Any] = {"owner": extension.aggregate}
+            if own.type not in (FieldType.ONE2MANY, FieldType.MANY2MANY):
+                said["nullable"] = True
+            if not (own.nullable or own.type.is_relational or own.type is FieldType.EMBEDDED):
+                said["ops"] = (*own.ops, IS_NULL)
+            found[name] = own.model_copy(update=said)
+    return found
 
 
 def described(model: Model, facts: StoreFacts) -> Meta:

@@ -12,10 +12,12 @@ from datetime import date
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
+    Criteria,
     DomainEvent,
     Entity,
     EntityID,
@@ -24,6 +26,7 @@ from sincpro_framework.ddd import (
     ResponseRecord,
 )
 from sincpro_framework.entrypoints import (
+    FastApiGateway,
     GrpcGateway,
     McpGateway,
     RpcGateway,
@@ -234,6 +237,28 @@ def test_the_same_gateways_write_the_same_bytes(tmp_path):
     assert first.read_bytes() == second.read_bytes()
     assert first.read_text().endswith("}\n")
     assert json.loads(first.read_text()) == client_contracts(wires(tracker()))["tracker"]
+
+
+def test_a_document_asked_before_changes_nothing_of_a_contract():
+    """The incident: once somebody had asked a service for `/openapi.json`, its contract published
+    the criteria of every command with what the framework's own reads say of theirs."""
+
+    class CommandCloseIssues(DataTransferObject):
+        criteria: Criteria
+
+    bus = tracker()
+
+    @bus.feature(CommandCloseIssues)
+    @rest.post("/issues/close")
+    class CloseIssues(Feature):
+        def execute(self, dto: CommandCloseIssues) -> None:
+            return None
+
+    gateway = FastApiGateway([bus])
+    assert TestClient(gateway.app()).get("/openapi.json").status_code == 200
+
+    closing = client_contracts(gateway)["tracker"]["operations"]["tracker.CommandCloseIssues"]
+    assert closing["input"]["properties"]["criteria"] == {"$ref": "#/$defs/Criteria"}
 
 
 def _issues_with(field: str | None) -> UseFramework:

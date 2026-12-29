@@ -175,9 +175,6 @@ def test_every_label_and_help_is_a_multi_language_text_in_both(entity):
 
 
 def test_the_published_contract_says_what_the_store_that_keeps_it_knows():
-    ModelIntrospection.describe.cache_clear()
-    ModelIntrospection.describe(Book)
-
     contract = contract_of(Book)
     topics = contract["properties"]["topics"]
 

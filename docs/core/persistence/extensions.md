@@ -6,7 +6,7 @@ An extension adds behavior or stored fields to an entity owned elsewhere. Define
 
 A fiscal module may require an invoice attribute that installations in other jurisdictions never use. Putting it on every invoice makes every deployment depend on the fiscal vocabulary. An extension moves that dependency into module composition. Consumers that require the added field must check the contract of the installed composition.
 
-Track how installed extensions influence returned types, queryable fields and generated schema. Test a core-only installation, the extended installation and combinations supported by the product. Compatibility belongs to both the core and the consuming module.
+Installed extensions change the returned types, the queryable fields and [what a client is published](#what-a-client-is-published). Test a core-only installation, the extended installation and combinations supported by the product. Compatibility belongs to both the core and the consuming module.
 
 See the [fiscal module installation](fiscal-extension.md#installation) for an extension
 that maps a dependent table and registers a relation on the core model.
@@ -137,6 +137,24 @@ found = store.search(Move, Criteria(selection=Condition(field="route", value="R7
 
 assert [one.number for one in found] == ["F-B"]
 ```
+
+### What a client is published
+
+The contract of the core entity has the fields of every installed extension from the start, each
+with the class that adds it and allowed to be absent: a move that is not a delivery has no route.
+Installing a module changes the entity's version, which every reading answers.
+
+```python
+from sincpro_framework.ddd.metamodel import contract_of
+
+published = contract_of(Move)
+
+assert published["properties"]["route"]["x-sincpro"]["owner"] == "MoveDelivery"
+assert published["properties"]["route"]["anyOf"] == [{"type": "string"}, {"type": "null"}]
+assert "route" not in published["required"]
+```
+
+A relation an extension installs is described on the extension, not on the core entity.
 
 ### Several modules, one record
 

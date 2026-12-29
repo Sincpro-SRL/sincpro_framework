@@ -395,15 +395,15 @@ def test_verify_finds_a_hand_written_route_colliding_with_a_generated_one(
 
 
 def _references(node: Any) -> Iterator[str]:
+    """Every pointer of `node`: under a `$ref`, and in a discriminator's `mapping`."""
     if isinstance(node, dict):
-        for key, value in node.items():
-            if key == "$ref":
-                yield value
-            else:
-                yield from _references(value)
+        for value in node.values():
+            yield from _references(value)
     elif isinstance(node, list):
         for one in node:
             yield from _references(one)
+    elif isinstance(node, str) and node.startswith("#/"):
+        yield node
 
 
 def _operation_ids(document: dict[str, Any]) -> list[str]:

@@ -9,23 +9,27 @@ its fingerprint — is what a preview, a save and a client rely on.
 import subprocess
 import sys
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, make_dataclass
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
+from typing import Protocol, TypedDict
 
 import pytest
 
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, check, compute
 from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_meta import FieldType
 from sincpro_framework.ddd.metamodel import (
     StoreFacts,
+    contract_of,
     description_of,
     forget_models,
     model_of,
 )
+from sincpro_framework.ddd.metamodel.services import compiler
 from tests.ddd.entity.test_checks import Sale, SaleLine
 
 ROOT = Path(__file__).parents[3]
@@ -126,6 +130,101 @@ def test_moving_a_class_to_another_module_announces_no_new_model(monkeypatch):
 
     assert model_of(after).fingerprint == model_of(before).fingerprint
     assert model_of(another).fingerprint != model_of(before).fingerprint
+
+
+def test_each_class_that_extends_an_entity_is_read_once_however_deep(monkeypatch):
+    """The incident: reading an extension read again every one below it, so twelve in a chain — a
+    delivery of a move, a tracking of that delivery … — were read four thousand times."""
+    chain = [make_dataclass("Move", [("number", str, "")], bases=(Entity,), kw_only=True)]
+    for depth in range(12):
+        added = [(f"added_{depth}", str, "")]
+        chain.append(make_dataclass(f"Move{depth}", added, bases=(chain[-1],), kw_only=True))
+    MemoryRepository().extended(*chain)
+    read: list[type] = []
+    annotations_of = compiler.annotations_of
+
+    def counted(declared: type):
+        read.append(declared)
+        return annotations_of(declared)
+
+    monkeypatch.setattr(compiler, "annotations_of", counted)
+    published = contract_of(chain[0])["properties"]
+
+    assert sorted(one.__name__ for one in read) == sorted(one.__name__ for one in chain)
+    for depth in range(12):
+        assert published[f"added_{depth}"]["x-sincpro"]["owner"] == f"Move{depth}"
+
+
+def test_what_an_extension_changes_changes_the_version_of_what_it_extends():
+    @dataclass(kw_only=True)
+    class Move(Entity):
+        number: str = ""
+
+    @dataclass(kw_only=True)
+    class MoveDelivery(Move):
+        route: str = ""
+
+    MemoryRepository().extended(Move, MoveDelivery)
+    before = model_of(Move).fingerprint
+
+    extensions.overlay(MoveDelivery, "route", {"label": {"default": "Itinerary"}})
+    forget_models(MoveDelivery)
+
+    assert model_of(Move).fingerprint != before
+
+
+def test_a_field_added_by_another_extension_changes_the_version():
+    """Two modules add a field of one name and the first registered is published: with the other
+    in its place the model is another one, though the same modules are installed."""
+
+    @dataclass(kw_only=True)
+    class Move(Entity):
+        number: str = ""
+
+    @dataclass(kw_only=True)
+    class MoveDelivery(Move):
+        route: str = ""
+
+    @dataclass(kw_only=True)
+    class MovePickup(Move):
+        route: int = 0
+
+    MemoryRepository().extended(Move, MoveDelivery, MovePickup)
+    before = contract_of(Move)
+    MemoryRepository().extended(Move, MoveDelivery)  # registered again: now after the other
+    after = contract_of(Move)
+
+    assert before["properties"]["route"]["x-sincpro"]["owner"] == "MoveDelivery"
+    assert after["properties"]["route"]["x-sincpro"]["owner"] == "MovePickup"
+    assert after["x-sincpro"]["version"] != before["x-sincpro"]["version"]
+
+
+class Address(TypedDict):
+    street: str
+
+
+class Named(Protocol):
+    name: str
+
+
+@pytest.mark.parametrize("shape", [Address, Named])
+def test_a_shape_python_compares_with_no_class_is_compiled_beside_the_extensions(shape):
+    """A field may hold a TypedDict or a protocol, and `issubclass` refuses both: neither what
+    extends a class nor what a class extends is asked that way."""
+
+    @dataclass(kw_only=True)
+    class Move(Entity):
+        number: str = ""
+
+    @dataclass(kw_only=True)
+    class MoveDelivery(Move):
+        route: str = ""
+
+    MemoryRepository().extended(Move, MoveDelivery)
+    held = model_of(shape)
+    forget_models(Move)
+
+    assert model_of(shape) is held
 
 
 def test_a_declaration_that_names_no_field_fails_when_it_is_compiled():

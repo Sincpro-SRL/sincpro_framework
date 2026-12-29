@@ -220,15 +220,16 @@ def _formulas(declaration: Declaration) -> dict[str, Any]:
     return found
 
 
-def _fingerprint(declaration: Declaration) -> str:
+def _fingerprint(declaration: Declaration, added_by: Mapping[str, str]) -> str:
     """The declaration's content hashed — the same text wherever the same code runs, another one
-    the moment anything it declares changes.
+    the moment anything it declares changes, or anything of what extends it does (`added_by`:
+    each field added, with the fingerprint of the class that adds it).
 
     Context: what is hashed is what a reader can see — names, types by their names and never the
     modules they live in, what is computed from what,
     what is checked, the hints and their conditions, the defaults, the words, what an extension
-    overlays, the formulas a client runs; a method's body is not otherwise, since a client never
-    runs it.
+    overlays and what each one declares, the formulas a client runs; a method's body is not
+    otherwise, since a client never runs it.
     """
     presented = declaration.presented
     content: Mapping[str, Any] = {
@@ -269,16 +270,21 @@ def _fingerprint(declaration: Declaration) -> str:
         "ungroupable": sorted(declaration.ungroupable),
         "overlays": declaration.overlays,
         "formulas": _formulas(declaration),
+        **({"added_by": added_by} if added_by else {}),
     }
     text = json.dumps(content, sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def compiled(declaration: Declaration) -> Model:
-    """The model of `declaration`: what it declares, and what follows from it.
+def compiled(declaration: Declaration, added_by: Mapping[str, Model] | None = None) -> Model:
+    """The model of `declaration`: what it declares, and what follows from it. `added_by` are the
+    fields the classes that extend it add, each with the model of the one that adds it: they are
+    published beside its own, so its fingerprint changes with them.
 
         compiled(declaration_of(Sale))
             ->  Model(name="Sale", owned=("lines",), affects={"lines": ("total",)}, …)
+        compiled(declaration_of(Move), {"route": <the model of MoveDelivery>})
+            ->  Model(name="Move", …)    another fingerprint than Move alone
 
     1. What it declares is carried as the declaration says it.
     2. The fields a pass runs first (`_owned`), the ones that hold other records
@@ -311,5 +317,7 @@ def compiled(declaration: Declaration) -> Model:
         formulas=_formulas(declaration),
         affects=affects,
         judged_by=judged_by,
-        fingerprint=_fingerprint(declaration),
+        fingerprint=_fingerprint(
+            declaration, {name: one.fingerprint for name, one in (added_by or {}).items()}
+        ),
     )

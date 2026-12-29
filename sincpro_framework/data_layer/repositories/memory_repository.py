@@ -112,7 +112,6 @@ from sincpro_framework.ddd.entity.entity_collection import (
     model_and_collection,
 )
 from sincpro_framework.ddd.entity.entity_meta import (
-    FieldMeta,
     Meta,
     ambient_resolution,
     related_class,
@@ -126,8 +125,17 @@ from sincpro_framework.ddd.events.mixins.deliverable import (
     DELIVERY_FIELDS,
     DeliverableEventMixin,
 )
-from sincpro_framework.ddd.metamodel import Model, StoreFacts, description_of, model_of
-from sincpro_framework.ddd.metamodel.services.description import held_relations
+from sincpro_framework.ddd.metamodel import (
+    Model,
+    StoreFacts,
+    description_of,
+    forget_models,
+    model_of,
+)
+from sincpro_framework.ddd.metamodel.services.description import (
+    extended_fields,
+    held_relations,
+)
 from sincpro_framework.ddd.repositories.capabilities import (
     Analyzes,
     Extends,
@@ -465,25 +473,13 @@ class MemoryRepository(
         written = self._definitions.get(aggregate)
         if written is not None and written[0] == read_off:
             return written[1]
-        inherited = set(model.annotations)
-        added: dict[str, FieldMeta] = {}
-        for kind in extensions:
-            own = description_of(kind, StoreFacts(identity=identity_name(kind)))
-            for name, field in own.fields.items():
-                if name not in inherited and name not in added:
-                    added[name] = FieldMeta.for_column(
-                        field.type,
-                        True,
-                        field.choices,
-                        field.exact,
-                        choice_labels=field.choice_labels,
-                    ).model_copy(
-                        update={
-                            "owner": kind.__name__,
-                            "label": field.label,
-                            "help": field.help,
-                        }
-                    )
+        added = (
+            (
+                description_of(kind, StoreFacts(identity=identity_name(kind))),
+                model_of(kind).annotations,
+            )
+            for kind in extensions
+        )
         held = {
             name: (kind, many)
             for name, annotation in model.annotations.items()
@@ -500,7 +496,7 @@ class MemoryRepository(
             StoreFacts(
                 identity=identity_name(aggregate),
                 relations=held_relations(model, True),
-                extended=added,
+                extended=extended_fields(added, model.annotations),
                 related=pointed_at,
             ),
         )
@@ -1412,6 +1408,7 @@ class MemoryRepository(
             )
         if delegated:
             extensions.DELEGATED.add(root)
+        forget_models()  # what an entity declares has changed with what extends it
         return self
 
     def extend[T](self, record: Any, extension: type[T]) -> T:

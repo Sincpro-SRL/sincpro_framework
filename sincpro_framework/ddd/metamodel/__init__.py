@@ -17,6 +17,7 @@ from sincpro_framework.ddd.metamodel.entrypoint.models import (
     description_of,
     forget_models,
     model_of,
+    register_facts_source,
 )
 
 __all__ = [
@@ -28,4 +29,5 @@ __all__ = [
     "description_of",
     "forget_models",
     "model_of",
+    "register_facts_source",
 ]

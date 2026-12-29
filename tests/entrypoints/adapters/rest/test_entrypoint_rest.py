@@ -9,6 +9,7 @@ client generates; a failure answered with the inside of the process.
 
 import json
 from collections.abc import Iterator
+from enum import StrEnum
 from typing import Any
 
 import pytest
@@ -275,15 +276,15 @@ def test_rest_authenticates_like_every_wire_and_documents_what_is_required() -> 
 
 
 def _references(node: Any) -> Iterator[str]:
+    """Every pointer of `node`: under a `$ref`, and in a discriminator's `mapping`."""
     if isinstance(node, dict):
-        for key, value in node.items():
-            if key == "$ref":
-                yield value
-            else:
-                yield from _references(value)
+        for value in node.values():
+            yield from _references(value)
     elif isinstance(node, list):
         for one in node:
             yield from _references(one)
+    elif isinstance(node, str) and node.startswith("#/"):
+        yield node
 
 
 def test_every_reference_of_the_document_points_to_a_model_it_has() -> None:
@@ -291,10 +292,8 @@ def test_every_reference_of_the_document_points_to_a_model_it_has() -> None:
     document = rest.openapi(servers=["https://api.sincpro.com.bo"])
     assert document["openapi"] == "3.1.0"
     models = document["components"]["schemas"]
-    for reference in _references(document["paths"]):
-        assert reference.startswith("#/components/schemas/")
-        assert reference.rsplit("/", 1)[-1] in models, reference
-    for reference in _references(models):
+    for reference in _references(document):
+        assert reference.startswith("#/components/schemas/"), reference
         assert reference.rsplit("/", 1)[-1] in models, reference
 
 
@@ -315,6 +314,33 @@ def test_a_query_is_documented_as_query_parameters_its_criteria_as_json() -> Non
     by_name = {one["name"]: one for one in get["parameters"]}
     assert by_name["customer"]["schema"]["anyOf"][0]["type"] == "string"
     assert "application/json" in by_name["criteria"]["content"]
+
+
+def test_an_enum_is_documented_as_the_text_the_wire_reads() -> None:
+    class Status(StrEnum):
+        DRAFT = "draft"
+        ISSUED = "issued"
+
+    class QueryCount(Query):
+        status: Status = Status.DRAFT
+
+    class Counted(DataTransferObject):
+        status: Status
+
+    bus = UseFramework("billing", log_after_execution=False)
+
+    @bus.feature(QueryCount)
+    class Count(Feature):
+        def execute(self, dto: QueryCount) -> Counted:
+            return Counted(status=dto.status)
+
+    rest = RestGateway([bus])
+    get = rest.openapi()["paths"]["/billing/query-count"]["get"]
+    [status] = [one for one in get["parameters"] if one["name"] == "status"]
+    answered = TestClient(rest.app()).get("/billing/query-count", params={"status": "issued"})
+
+    assert status["schema"]["$ref"] == "#/components/schemas/Status"  # never JSON: `"issued"`
+    assert answered.json() == {"status": "issued"}
 
 
 # What every gateway shares

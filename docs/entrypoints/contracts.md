@@ -47,12 +47,24 @@ message and every client that used the old name.
   service does not publish. Operations marked `@internal` are left out.
 - **Models written once.** Every input and answer model appears once under `$defs` and is
   referenced from each operation, with the metamodel's field facts (operators a field accepts,
-  `ValueObject` rules) for building forms offline.
+  `ValueObject` rules) for building forms offline. The OpenAPI and OpenRPC documents do the same
+  under `components.schemas`, so what a hundred routes share is written once and every pointer
+  leads to it.
+- **The same contract before and after the first request.** What the database keeps of each
+  entity and the fields the installed modules add ([extensions](../core/persistence/extensions.md))
+  are asked for when the contract is written. An export runs in a process that reads nothing, and
+  writes what the running service publishes, whatever records it read or documents it wrote
+  before.
+- **An event as its class declares it.** Each field of a domain event is published with the type
+  its class gives it; the operators it offers are the ones the table of its context answers, so a
+  field that rides in the event's payload is shown and never filtered by.
 - **Versions fit, they are not compared.** A DTO ignores unknown fields and fills defaults, so a
   client one version ahead or behind keeps working; only a DTO that does not fit (a missing
   required field, a wrong type) fails. Deployments of different versions keep talking.
 - **A fingerprint.** `version` is a hash of the whole document; a CI step that diffs it sees any
-  change to the published surface.
+  change to the published surface. Each model has its own under `x-sincpro.version`, which a
+  reading of the entity answers as `model_version`: a module that adds a field to `Invoice`
+  changes it, and a client holding the earlier model knows it has to read it again.
 
 ```mermaid
 flowchart LR

@@ -119,7 +119,7 @@ def under(entity: type) -> list[EntityExtension]:
         one
         for registered in EXTENSIONS.values()
         for one in registered
-        if one.entity is not entity and issubclass(one.entity, entity)
+        if one.entity is not entity and entity in one.entity.__mro__
     ]
 
 

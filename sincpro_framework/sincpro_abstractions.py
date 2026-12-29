@@ -22,7 +22,8 @@ from contextvars import copy_context
 from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Generic
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, GetCoreSchemaHandler
+from pydantic_core import CoreSchema
 from typing_extensions import TypeVar
 
 if TYPE_CHECKING:
@@ -61,6 +62,20 @@ class DataTransferObject(BaseModel):
         arbitrary_types_allowed=True,
         use_attribute_docstrings=True,
     )
+
+    @classmethod
+    def __get_pydantic_core_schema__(
+        cls, source: Any, handler: GetCoreSchemaHandler, /
+    ) -> CoreSchema:
+        """The schema pydantic generates, unchanged, answered anew to each class that holds this
+        one.
+
+        Context: of a class that points at itself — `Criteria` — pydantic answers one reference,
+        shared by every class that holds it, and writes on it what one of them says of its own
+        field: from then on they all publish that description, and a contract changes with what
+        was described before. Asked through this hook, each holds a reference of its own.
+        """
+        return handler(source)
 
 
 class ImmutableDataTransferObject(DataTransferObject):
