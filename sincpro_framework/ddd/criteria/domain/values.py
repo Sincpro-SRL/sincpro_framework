@@ -17,6 +17,7 @@ In Python the nodes are written as their classes and shifted with `before`, `aft
 """
 
 import calendar
+import re
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
@@ -27,6 +28,10 @@ from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria.domain.local_time import local_time
 from sincpro_framework.ddd.criteria.domain.resolution import ResolutionContext
 from sincpro_framework.ddd.criteria.domain.strict import Strict, StrictValue
+
+WRITTEN_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+"""How a text that writes a date starts. Its groups are opened by how it starts, so another ISO
+spelling of a day, `20261201` or `2026-W49-2`, is not cut."""
 
 
 def _on_the_clock(value: date | str, timezone: tzinfo) -> date:
@@ -40,11 +45,14 @@ def _on_the_clock(value: date | str, timezone: tzinfo) -> date:
     if not isinstance(value, str):
         return local_time(value, timezone)
     try:
-        return datetime.fromisoformat(value).replace(tzinfo=None)
-    except ValueError as error:
+        written = datetime.fromisoformat(value) if WRITTEN_DAY.match(value) else None
+    except ValueError:
+        written = None
+    if written is None:
         raise exceptions.InvalidCriteria(
             f"{value!r} is not a date: it cannot be cut to a unit of time"
-        ) from error
+        )
+    return written.replace(tzinfo=None)
 
 
 class Grain(StrEnum):
@@ -116,14 +124,14 @@ class Grain(StrEnum):
         """
         match self:
             case Grain.YEAR:
-                return f"{day.year}"
+                return f"{day.year:04d}"
             case Grain.QUARTER:
-                return f"{day.year}-Q{(day.month - 1) // 3 + 1}"
+                return f"{day.year:04d}-Q{(day.month - 1) // 3 + 1}"
             case Grain.MONTH:
-                return f"{day.year}-{day.month:02d}"
+                return f"{day.year:04d}-{day.month:02d}"
             case Grain.WEEK:
                 year, week, _ = day.isocalendar()
-                return f"{year}-W{week:02d}"
+                return f"{year:04d}-W{week:02d}"
             case Grain.DAY:
                 return day.isoformat()
 

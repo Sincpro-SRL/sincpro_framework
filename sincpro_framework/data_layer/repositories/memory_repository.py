@@ -1064,15 +1064,21 @@ class MemoryRepository(
         self, aggregate: type, criteria: Criteria, ordered: list[Any]
     ) -> list[Any]:
         """`grouping` with a page of rows: the first `limit` of every group of the deepest level —
-        of the first level's groups that are answered alone, when a page or a filter over the groups
-        leaves some out."""
+        of the ones that are answered alone, when a page or a filter over the groups leaves some
+        out."""
         grouping, timezone = criteria.grouping, ambient_resolution().timezone
         self._refuse_ungroupable(aggregate, grouping)
         if grouping.narrowed:
             counted = criteria.model_copy(update={"pagination": Pagination()})
-            on_page = {one.value for one in self._grouped(aggregate, counted, grouping)}
-            first = grouping.group_by[0]
-            ordered = [one for one in ordered if group_of(one, first, timezone) in on_page]
+            answered = {
+                path for path, _ in leaves_of(self._grouped(aggregate, counted, grouping))
+            }
+            ordered = [
+                one
+                for one in ordered
+                if tuple(group_of(one, level, timezone) for level in grouping.group_by)
+                in answered
+            ]
         return first_of_each_group(ordered, grouping.group_by, criteria.limit, timezone)
 
     # ---------------------------------------------------------------- writing

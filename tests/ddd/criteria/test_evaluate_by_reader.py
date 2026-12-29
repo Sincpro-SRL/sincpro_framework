@@ -94,3 +94,17 @@ def test_a_day_of_the_clock_is_compared_as_the_field_holds_it(condition, held, h
     asked = _where({"field": "at", **condition}).expression
 
     assert Evaluation.holds(asked, {"at": held}.get, TEN_AT_NIGHT_ON_THE_NINTH) is holds
+
+
+def test_a_moment_that_says_no_zone_is_of_the_day_it_writes():
+    """Whatever the clock of whoever asks, and of the machine that answers."""
+    asked = _where(
+        {"field": "due", "operator": "=", "value": {"$": "param", "name": "moment"}}
+    ).expression
+    in_tokyo = ResolutionContext(
+        now=datetime(2026, 1, 10, 2, tzinfo=UTC),
+        timezone=ZoneInfo("Asia/Tokyo"),
+        params={"moment": datetime(2026, 1, 10, 20)},
+    )
+
+    assert Evaluation.holds(asked, {"due": date(2026, 1, 10)}.get, in_tokyo)

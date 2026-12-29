@@ -27,6 +27,7 @@ from sincpro_framework.ddd.criteria.domain.expression import (
     Not,
     Through,
 )
+from sincpro_framework.ddd.criteria.domain.local_time import day_of
 from sincpro_framework.ddd.criteria.domain.resolution import ResolutionContext
 from sincpro_framework.ddd.criteria.domain.values import FromField
 from sincpro_framework.ddd.criteria.services.comparison import compare
@@ -49,7 +50,7 @@ def _on_the_clock(value: Any, actual: Any, timezone: tzinfo) -> Any:
     if isinstance(actual, datetime) and type(value) is date:
         return datetime.combine(value, time.min, tzinfo=timezone)
     if type(actual) is date and isinstance(value, datetime):
-        return value.astimezone(timezone).date()
+        return day_of(value, timezone)
     return value
 
 

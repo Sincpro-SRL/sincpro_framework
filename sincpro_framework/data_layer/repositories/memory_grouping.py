@@ -69,8 +69,9 @@ only one that takes an argument of its own."""
 
 def field_value(record: Any, field: str) -> Any:
     """A record's field as a statement reads it — a value per tenant as the tenant in play's,
-    what SQL compares, orders, groups and answers."""
-    found = getattr(record, field)
+    what SQL compares, orders, groups and answers. A field its class does not have, an extension's
+    on a record that is not one, is no value: its column is NULL."""
+    found = getattr(record, field, None)
     return found.current if isinstance(found, ByTenant) else found
 
 

@@ -217,9 +217,10 @@ measure answers, and refuses the ones it cannot (`InvalidCriteria`): groups have
 **A day belongs to a clock.** The clock is the context's `timezone`, UTC without one. Over a date-time a
 day is its midnight on that clock — written (`"2026-03-07"`, a `date`), alone or in a range, or read when
 the filter runs (`today`, a named period, the start of one) —, and over a date a moment is the day it is
-there. A group of a date-time cut to a `grain` (every month of time) or a `part` (every March, whatever
-the year) is cut on the same clock. A date names the same day everywhere: no clock moves it, nor a text
-that writes one. A field that holds no date cannot be cut, and is refused.
+there: the day it writes, when nobody said a clock. A group of a date-time cut to a `grain` (every month
+of time) or a `part` (every March, whatever the year) is cut on the same clock. A date names the same day
+everywhere: no clock moves it, nor a text that starts with one (`2026-12-01`). A field that holds no date
+cannot be cut, and is refused.
 
 **A group opens on the records it counts.** Each carries its own `criteria`, the question's narrowed to
 its value or its range of time — to the days it is written with, for a text that writes a date: a screen

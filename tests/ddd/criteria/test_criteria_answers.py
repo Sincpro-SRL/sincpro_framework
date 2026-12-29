@@ -110,7 +110,7 @@ INVOICES: list[dict[str, Any]] = [
         "settled": False,
         "due": date(2026, 3, 1),
         "issued_at": datetime(2026, 3, 1, tzinfo=UTC),
-        "received": "2026-03-01",
+        "received": "2026-03-01T02:00:00+04:00",  # February in UTC, and March as it is written
     },
     {"number": "004", "state": State.VOID},
     {
@@ -214,6 +214,9 @@ FILTERS: dict[str, dict[str, Any]] = {
     "a day over instants is its midnight, in UTC": when("issued_at", ">=", "2026-02-01"),
     "a moment over days is the day it falls on, in UTC": when(
         "due", "=", "2026-01-31T00:00:00Z"
+    ),
+    "a moment of another zone over days, and nobody's clock: the day it writes": when(
+        "due", "=", "2026-01-31T00:30:00+04:00"
     ),
     "every other instant": when("issued_at", "!=", "2026-01-10T00:00:00+00:00"),
     "a number asked as text": when("items", ">", "9"),
@@ -377,6 +380,10 @@ GROUPS: dict[str, dict[str, Any]] = {
         **ordered("-items", limit=1),
         **grouped("state", "settled", measures={"sum": folded("sum", "total")}),
     },
+    "a filter over the groups of two levels, and the first rows of the deepest": {
+        **ordered("-items", limit=2),
+        **grouped("state", "customer", where_measures=when("count", ">=", 2)),
+    },
     "the groups of two or more, and the first rows of each": {
         **ordered("-items", limit=2),
         **grouped("customer", where_measures=when("count", ">=", 2)),
@@ -404,6 +411,9 @@ GROUPS: dict[str, dict[str, Any]] = {
         "timezone": "America/La_Paz",
         **grouped({"field": "received", "grain": "month"}),
     },
+    "every month a text writes, whatever the year": grouped(
+        {"field": "received", "part": "month"}
+    ),
     "the quarters a text writes": grouped({"field": "received", "grain": "quarter"}),
     "the weeks a text writes": grouped({"field": "received", "grain": "week"}),
     "every day between two, the empty ones too": {

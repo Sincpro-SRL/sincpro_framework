@@ -44,6 +44,28 @@ class ExtendedReads(World):
 
         assert sorted(one.id for one in found) == ["B", "C"] and not found.dropped
 
+    def test_the_base_is_ordered_grouped_and_measured_by_a_field_only_an_extension_has(
+        self,
+    ) -> None:
+        """It is empty on the records that are not that extension."""
+        k, store = self.populated()
+        by_carrier = Criteria.model_validate({"order": [{"field": "carrier"}]})
+        by_route = Criteria.model_validate(
+            {
+                "grouping": {
+                    "group_by": [{"field": "route"}],
+                    "measures": {"last": {"function": "max", "field": "carrier"}},
+                }
+            }
+        )
+
+        assert store.search(k.Move, by_carrier).ids == ["A", "B", "E", "C"]
+        assert store.pluck(k.Move, "carrier", by_carrier) == [None, None, None, "DHL"]
+        assert [
+            (group.value, group.count, group.measures["last"])
+            for group in store.group_by_levels(k.Move, by_route)
+        ] == [("R7", 2, "DHL"), (None, 2, None)]
+
     def test_the_base_counts_every_record_whatever_it_is(self) -> None:
         k, store = self.populated()
 

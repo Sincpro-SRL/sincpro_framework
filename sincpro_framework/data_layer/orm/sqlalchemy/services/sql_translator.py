@@ -831,6 +831,7 @@ GRAINS: tuple[str, ...] = tuple(one.value for one in Grain)
 # Labels for the window a page per group is cut with. Names no column could be called, so a
 # table with a `position` or a `total` column never collides with them.
 POSITION, TOTAL, GROUP_KEY = "_sincpro_position", "_sincpro_total", "_sincpro_group_"
+GROUP_NAME = "_sincpro_group_name_"
 
 GrainTranslator = Callable[[Any, str], ColumnElement[Any]]
 
@@ -860,8 +861,17 @@ def _sqlite_iso_week(column: Any) -> ColumnElement[Any]:
     return (cast(func.strftime("%j", _thursday_of(column)), Integer) - 1) // 7 + 1
 
 
+def _as_written(column: Any) -> Any:
+    """A date kept as text without the zone it may say, which SQLite would move to UTC before it
+    cuts it: the text names no instant, and the month it is in is the one it writes. No cut is
+    finer than the minute, the 16 characters read."""
+    is_text = isinstance(getattr(column, "type", None), String)
+    return func.substr(column, 1, 16) if is_text else column
+
+
 def _sqlite_grain(column: Any, grain: str) -> ColumnElement[Any]:
     """SQLite has no quarter in `strftime`: it is the year, `-Q` and the month rounded up to three."""
+    column = _as_written(column)
     if grain == "quarter":
         month = cast(func.strftime("%m", column), Integer)
         return (
@@ -921,6 +931,7 @@ _POSTGRESQL_PARTS = {
 def _sqlite_part(column: Any, part: str) -> ColumnElement[Any]:
     """A number out of a date, the way `strftime` writes it, read back as an integer. SQLite has
     no quarter: it is the month rounded up to three."""
+    column = _as_written(column)
     if part == "quarter":
         return (cast(func.strftime("%m", column), Integer) + 2) // 3
     if part == "iso_week":

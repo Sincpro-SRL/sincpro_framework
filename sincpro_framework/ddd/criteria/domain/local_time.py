@@ -37,6 +37,19 @@ def is_utc(timezone: tzinfo) -> bool:
     return timezone is UTC or getattr(timezone, "key", None) in ("UTC", "Etc/UTC")
 
 
+def day_of(moment: datetime, timezone: tzinfo) -> date:
+    """The day a moment falls on, on the clock of `timezone`. The day it writes when it says no
+    zone, or when the clock is UTC's, the one there is when nobody said theirs.
+
+    in      datetime(2026, 3, 14, 2, tzinfo=UTC), La Paz                →  date(2026, 3, 13)
+    in      datetime(2026, 3, 14, 2), La Paz                            →  date(2026, 3, 14)
+    in      datetime(2026, 3, 14, 0, 30, tzinfo=+04:00), UTC            →  date(2026, 3, 14)
+    """
+    if moment.tzinfo is None or is_utc(timezone):
+        return moment.date()
+    return moment.astimezone(timezone).date()
+
+
 def local_time[D: date](value: D, timezone: tzinfo) -> D:
     """An instant as the clock in `timezone` reads it; a `date` as it is.
 

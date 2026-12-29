@@ -6,6 +6,7 @@ their cursors, what is dropped, groups and their measures —, written by the me
 the engine production reads with, over the same records, and expects what the file says.
 """
 
+import base64
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -63,9 +64,15 @@ def store(engine_url: str) -> Repository:
 
 def without_zones(answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The answers as SQLite gives them: it keeps no zone, so an instant comes back as UTC reads
-    it and says none, in a measure and inside a cursor."""
-    written = re.sub(r"(T\d\d:\d\d:\d\d)Z", r"\1", json.dumps(answers, default=str))
-    return json.loads(re.sub(r'"cursor": "[^"]+"', '"cursor": "the next page"', written))
+    it and says none, in a measure and inside a cursor, which is told by what it carries."""
+
+    def carried(cursor: re.Match[str]) -> str:
+        """The keys of a cursor and their order, in place of its token."""
+        token = cursor[1] + "=" * (-len(cursor[1]) % 4)
+        return f'"cursor": {json.dumps(json.loads(base64.urlsafe_b64decode(token)))}'
+
+    written = re.sub(r'"cursor": "([^"]+)"', carried, json.dumps(answers, default=str))
+    return json.loads(re.sub(r"(T\d\d:\d\d:\d\d)(?:Z|\+00:00)", r"\1", written))
 
 
 @pytest.mark.parametrize("asked", QUESTIONS, ids=lambda asked: asked["name"])

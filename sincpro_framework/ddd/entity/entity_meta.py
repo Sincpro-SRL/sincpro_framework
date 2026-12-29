@@ -62,6 +62,7 @@ from sincpro_framework.ddd.criteria import (
     Specification,
     Through,
 )
+from sincpro_framework.ddd.criteria.domain.local_time import day_of
 from sincpro_framework.ddd.entity.entity_collection import Dropped
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.field_access import FieldAccess
@@ -152,8 +153,7 @@ class FieldType(StrEnum):
            word is `False`.
         3. DATETIME — a moment with the zone it was written with, if any; a day as its midnight
            in `timezone`, as a UTC instant.
-        4. DATE — a day; a moment as the day it falls on in `timezone`, when it says its zone and
-           the caller has a clock of its own, else the day as it was written.
+        4. DATE — a day; a moment as the day it falls on in `timezone` (`day_of`).
            Either one as an object or as the ISO text it travels as (`day_or_moment`).
         5. UUID — a `uuid.UUID`, or its text.
         6. TEXT, TRANSLATED — text without the NUL character, which no database stores; a
@@ -186,8 +186,7 @@ class FieldType(StrEnum):
                         return midnight.astimezone(UTC)
                 case FieldType.DATE:
                     if isinstance(raw, datetime):
-                        on_a_clock = raw.tzinfo is not None and timezone is not UTC
-                        return (raw.astimezone(timezone) if on_a_clock else raw).date()
+                        return day_of(raw, timezone)
                     if isinstance(raw, date):
                         return raw
                 case FieldType.UUID:

@@ -6,6 +6,7 @@ checks it is what keeps a client from rebuilding that filter by hand and driftin
 """
 
 import re
+from datetime import date
 
 import pytest
 
@@ -199,6 +200,7 @@ def test_date_levels_add_up_to_what_the_parent_says(store):
     "grain, value, first, next_first",
     [
         (Grain.YEAR, "2026", "2026-01-01", "2027-01-01"),
+        (Grain.MONTH, Grain.MONTH.label(date(999, 1, 15)), "0999-01-01", "0999-02-01"),
         (Grain.MONTH, "2026-09", "2026-09-01", "2026-10-01"),
         (Grain.MONTH, "2026-12", "2026-12-01", "2027-01-01"),
         (Grain.QUARTER, "2026-Q3", "2026-07-01", "2026-10-01"),
@@ -345,6 +347,20 @@ def test_a_search_with_a_grouping_and_a_page_answers_a_page_per_group(store, thi
         for mine in per_owner.values()
     )
     assert page.cursor is None and page.count == Count(value=len(page), exact=True)
+
+
+def test_the_rows_of_the_groups_a_filter_leaves_are_read_in_one_statement(store, queries_run):
+    """However many groups it leaves: the database finds them, and none is sent back to it."""
+    crowded = Condition(field="count", value=8, operator=Operator.GT)
+    paged = paged_by_owner(limit=2)
+    grouping = paged.grouping.model_copy(update={"where_measures": crowded})
+    answered = store.group_by_levels(Things, Criteria(grouping=grouping))
+
+    with queries_run() as statements:
+        page = store.search(Things, paged.model_copy(update={"grouping": grouping}))
+
+    assert len(statements) == 1
+    assert {thing.owner for thing in page} == {group.value for group in answered}
 
 
 # ── groups that filter, order and page ───────────────────────────────────────

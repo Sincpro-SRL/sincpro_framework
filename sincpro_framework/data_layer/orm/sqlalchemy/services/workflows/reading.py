@@ -21,6 +21,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services import (
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.aggregation import (
     bucketed,
+    filtered_groups,
     first_level_page,
     groups_counted,
     level_of,
@@ -657,9 +658,10 @@ class Reading(RepositoryState):
 
         This is what the other side of a relation resolved through a bus receives, so that no
         parent starves the others of a shared page. The count is the number of rows returned,
-        exact; there is no cursor, because a page per group continues inside each group. When a
-        page or a filter over the groups leaves some of the first level out, only the ones
-        answered are read (`first_level_page`).
+        exact; there is no cursor, because a page per group continues inside each group. Only the
+        rows of the groups that are answered are read: the ones on the page of the first level
+        (`first_level_page`), and at every level the ones the filter over the groups leaves
+        (`filtered_groups`).
 
         `lock` holds those rows and no other, once each group's first are known: an engine locks
         nothing through a window. One another block holds is waited for, or left out with
@@ -669,36 +671,47 @@ class Reading(RepositoryState):
         dialect = self.database.engine.dialect.name
         timezone = ambient_resolution().timezone
         joins = Joins(model, self._readable)
+        grouping = criteria.grouping
         columns = [
-            GroupingColumn.of(joins, level, dialect, timezone).key
-            for level in criteria.grouping.group_by
+            GroupingColumn.of(joins, level, dialect, timezone) for level in grouping.group_by
         ]
         keys = [
-            column.label(f"{sql_translator.GROUP_KEY}{index}")
+            column.key.label(f"{sql_translator.GROUP_KEY}{index}")
             for index, column in enumerate(columns)
         ]
         position = (
             func.row_number()
-            .over(partition_by=columns, order_by=sql_translator.order_clauses(model, sorts))
+            .over(
+                partition_by=[column.key for column in columns],
+                order_by=sql_translator.order_clauses(model, sorts),
+            )
             .label(sql_translator.POSITION)
         )
-        inner = joins.joined(select(model, *keys, position).select_from(model))
+        answered = {
+            f"{sql_translator.GROUP_NAME}{index}": groups
+            for index, groups in enumerate(
+                filtered_groups(joins, columns, grouping, clause, dialect)
+                if grouping.where_measures is not None
+                else ()
+            )
+        }
+        names = [group.label(name) for name, (group, _) in answered.items()]
+        inner = joins.joined(select(model, *keys, *names, position).select_from(model))
         if clause is not None:
             inner = inner.where(clause)
-        if criteria.grouping.narrowed:
-            inner = inner.where(
-                one_of(
-                    columns[0],
-                    first_level_page(
-                        session, model, criteria.grouping, clause, dialect, self._readable
-                    ),
-                )
+        if grouping.pagination is not None:
+            on_page = first_level_page(
+                session, model, grouping, clause, dialect, self._readable
             )
+            inner = inner.where(one_of(columns[0].key, on_page))
         sub = inner.subquery()
         alias = aliased(model, sub, adapt_on_names=True)
         statement = (
             select(alias)
-            .where(sub.c[sql_translator.POSITION] <= criteria.limit)
+            .where(
+                sub.c[sql_translator.POSITION] <= criteria.limit,
+                *(sub.c[name].in_(groups) for name, (_, groups) in answered.items()),
+            )
             .order_by(
                 *(sub.c[key.name].asc().nulls_first() for key in keys),
                 sub.c[sql_translator.POSITION],
