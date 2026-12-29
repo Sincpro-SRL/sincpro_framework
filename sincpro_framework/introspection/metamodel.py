@@ -74,32 +74,16 @@ from sincpro_framework.ddd.reads.reads import events_of, named_in_type, parquet_
 from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection.entity_tags import Role, only_reads
 from sincpro_framework.introspection.operations import OperationDescription, operations_of
-from sincpro_framework.introspection.schemas import ContractSchema, adapter
+from sincpro_framework.introspection.schemas import (
+    DEFINITIONS,
+    ContractSchema,
+    adapter,
+    pointed,
+)
 from sincpro_framework.sincpro_abstractions import DryRunnable
 from sincpro_framework.use_bus import UseFramework
 
 MODELS = "#/models/"
-DEFINITIONS = "#/$defs/"
-
-
-def _pointed(node: Any, pointers: Mapping[str, str]) -> Any:
-    """`node`, rebuilt, with every `#/$defs/X` reference pointed where `pointers` says X lives.
-
-    _pointed({"$ref": "#/$defs/Invoice"}, {"Invoice": "#/models/Invoice"})
-        ->  {"$ref": "#/models/Invoice"}
-    """
-    if isinstance(node, dict):
-        return {
-            key: (
-                pointers.get(value[len(DEFINITIONS) :], value)
-                if key == "$ref" and isinstance(value, str) and value.startswith(DEFINITIONS)
-                else _pointed(value, pointers)
-            )
-            for key, value in node.items()
-        }
-    if isinstance(node, list):
-        return [_pointed(one, pointers) for one in node]
-    return node
 
 
 def _referenced(node: Any) -> set[str]:
@@ -177,26 +161,26 @@ def _shapes(
     for (key, _), schema in keyed.items():
         if isinstance(key, type) and str(schema.get("$ref", "")).startswith(DEFINITIONS):
             pointers[schema["$ref"][len(DEFINITIONS) :]] = f"{MODELS}{key.__name__}"
-    pointed = {name: _pointed(one, pointers) for name, one in definitions.items()}
+    placed = {name: pointed(one, pointers) for name, one in definitions.items()}
     for (key, _), schema in keyed.items():
         if isinstance(key, type):
             continue
         raw = str(schema.get("$ref", "")) if set(schema) == {"$ref"} else ""
         if key in inline and raw.startswith(DEFINITIONS):
-            schemas[key] = _pointed(definitions[raw[len(DEFINITIONS) :]], pointers)
+            schemas[key] = pointed(definitions[raw[len(DEFINITIONS) :]], pointers)
             continue
-        body = _pointed(schema, pointers)
+        body = pointed(schema, pointers)
         own = str(body.get("$ref", "")) if set(body) == {"$ref"} else ""
         if own.startswith(DEFINITIONS):
-            body = _pointed(definitions[own[len(DEFINITIONS) :]], pointers)
+            body = pointed(definitions[own[len(DEFINITIONS) :]], pointers)
         schemas[key] = body
     reached: set[str] = set()
     waiting = _referenced(schemas)
     while waiting:
         name = waiting.pop()
         reached.add(name)
-        waiting |= _referenced(pointed[name]) - reached
-    return schemas, {name: pointed[name] for name in sorted(reached)}
+        waiting |= _referenced(placed[name]) - reached
+    return schemas, {name: placed[name] for name in sorted(reached)}
 
 
 def _targets(operation: OperationDescription) -> dict[str, str]:
@@ -373,8 +357,8 @@ def _modelled(contract: dict[str, Any], name: str, models: dict[str, Any]) -> No
     }
     pointers = {one: f"{DEFINITIONS}{new}" for one, new in renamed.items() if new != one}
     for one, schema in beside.items():
-        models.setdefault(renamed[one], _pointed(schema, pointers))
-    models[name] = _pointed(contract, pointers)
+        models.setdefault(renamed[one], pointed(schema, pointers))
+    models[name] = pointed(contract, pointers)
 
 
 def _is_event(annotation: Any) -> bool:
@@ -586,7 +570,7 @@ def metamodel_of(
             if entity.__name__ not in models:
                 _modelled(contract_of(entity), entity.__name__, models)
     models = {
-        name: _pointed(model, {one: f"{MODELS}{one}" for one in models})
+        name: pointed(model, {one: f"{MODELS}{one}" for one in models})
         for name, model in models.items()
     }
     shapes, definitions = _shapes(

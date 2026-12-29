@@ -6,7 +6,6 @@ binding — `billing.issue_invoice`, never the layer (PRD_15 §4). What is publi
 which name, is the gateway's and the wire's (`rpc.wire`); this module only speaks the protocol.
 """
 
-import copy
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -31,6 +30,7 @@ from sincpro_framework.entrypoints.domain.bindings import RpcBinding
 from sincpro_framework.entrypoints.domain.layers import Scalar
 from sincpro_framework.entrypoints.domain.surface import Resolved
 from sincpro_framework.introspection.entity_tags import role_of
+from sincpro_framework.introspection.schemas import COMPONENTS, pointed
 from sincpro_framework.observability import process
 from sincpro_framework.sincpro_logger import logger
 
@@ -301,25 +301,6 @@ def handle_payload(
     return visible or None
 
 
-def _rewritten_refs(node: Any, names: Mapping[str, str]) -> Any:
-    """A deep copy of `node` with every `#/$defs/X` pointed at the component `X` is stored under
-    — `names[X]`, which may be qualified by its owner.
-
-        _rewritten_refs({"$ref": "#/$defs/Line"}, {"Line": "billing.issue.Line"})
-        ->  {"$ref": "#/components/schemas/billing.issue.Line"}
-    """
-    if isinstance(node, dict):
-        rewritten = {key: _rewritten_refs(value, names) for key, value in node.items()}
-        ref = node.get("$ref")
-        if isinstance(ref, str) and ref.startswith("#/$defs/"):
-            hoisted_name = names[ref.removeprefix("#/$defs/")]
-            rewritten["$ref"] = f"#/components/schemas/{hoisted_name}"
-        return rewritten
-    if isinstance(node, list):
-        return [_rewritten_refs(value, names) for value in node]
-    return copy.deepcopy(node)
-
-
 def hoisted(schema: dict[str, Any], schemas: dict[str, Any], owner: str) -> dict[str, Any]:
     """A DTO schema whose `$defs` live in the document's `components.schemas`.
 
@@ -336,19 +317,20 @@ def hoisted(schema: dict[str, Any], schemas: dict[str, Any], owner: str) -> dict
             "Line" was there first
     """
     definitions = schema.get("$defs") or {}
-    same_names = {name: name for name in definitions}
+    own_names = {name: f"{COMPONENTS}{name}" for name in definitions}
     names = {
         name: (
             name
-            if schemas.get(name) in (None, _rewritten_refs(definition, same_names))
+            if schemas.get(name) in (None, pointed(definition, own_names))
             else f"{owner}.{name}"
         )
         for name, definition in definitions.items()
     }
+    pointers = {name: f"{COMPONENTS}{published}" for name, published in names.items()}
     for name, definition in definitions.items():
-        schemas[names[name]] = _rewritten_refs(definition, names)
+        schemas[names[name]] = pointed(definition, pointers)
     body = {key: value for key, value in schema.items() if key != "$defs"}
-    return _rewritten_refs(body, names)
+    return pointed(body, pointers)
 
 
 def content_descriptors(schema: dict[str, Any]) -> list[dict[str, Any]]:

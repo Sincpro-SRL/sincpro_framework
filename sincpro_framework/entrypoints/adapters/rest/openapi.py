@@ -18,6 +18,7 @@ from sincpro_framework.ddd.metamodel import contract_of
 from sincpro_framework.entrypoints.adapters.rest.routing import RestRoute, is_plain
 from sincpro_framework.entrypoints.infrastructure import changes
 from sincpro_framework.introspection.entity_tags import only_reads, role_of
+from sincpro_framework.introspection.schemas import COMPONENTS, pointed
 from sincpro_framework.sincpro_abstractions import DryRunnable
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.tenancy import Tenancy
@@ -55,25 +56,6 @@ class _Components:
             "Error": {"type": "object", "properties": {"error": REFUSAL}}
         }
 
-    def _pointed(self, node: Any) -> Any:
-        """`node` with every `#/$defs/X` reference pointed at `#/components/schemas/X` — the
-        place `register` lifts the `$defs` to.
-
-            _pointed({"$ref": "#/$defs/Line"})  ->  {"$ref": "#/components/schemas/Line"}
-        """
-        if isinstance(node, dict):
-            return {
-                key: (
-                    value.replace("#/$defs/", "#/components/schemas/")
-                    if key == "$ref" and isinstance(value, str)
-                    else self._pointed(value)
-                )
-                for key, value in node.items()
-            }
-        if isinstance(node, list):
-            return [self._pointed(one) for one in node]
-        return node
-
     def _put(self, name: str, schema: dict[str, Any]) -> None:
         """Store `schema` under `name` — the first one stored wins when two differ, with a
         warning; the same shape twice is stored once, silently."""
@@ -94,20 +76,22 @@ class _Components:
         `{qualifier}.{name}` rather than dropped, so every operation points at its own shape.
         A nested model (`$defs`) under one name and two shapes retains the first, and says so.
         """
-        owned = copy.deepcopy(dict(schema))
-        for nested, definition in owned.pop("$defs", {}).items():
-            self._put(nested, self._pointed(definition))
-        pointed = self._pointed(owned)
+        owned = dict(schema)
+        definitions = owned.pop("$defs", {})
+        pointers = {one: f"{COMPONENTS}{one}" for one in (name, *definitions)}
+        for nested, definition in definitions.items():
+            self._put(nested, pointed(definition, pointers))
+        written = pointed(owned, pointers)
         held = self.schemas.get(name)
-        if held is not None and held != pointed and qualifier:
+        if held is not None and held != written and qualifier:
             name = f"{qualifier}.{name}"
-        self._put(name, pointed)
+        self._put(name, written)
         return name
 
 
 def reference(name: str) -> dict[str, str]:
     """A pointer to a component schema."""
-    return {"$ref": f"#/components/schemas/{name}"}
+    return {"$ref": f"{COMPONENTS}{name}"}
 
 
 def operation_security(bus: Any, dto: type) -> dict[str, Any]:
@@ -183,11 +167,13 @@ def security_schemes(buses: Iterable[Any]) -> dict[str, Any]:
 def _query_parameters(
     schema: Mapping[str, Any], components: _Components
 ) -> list[dict[str, Any]]:
-    """Each field of `schema` as a query parameter — a plain one as itself, any other as JSON
-    (`content: application/json`), the form `payload_from_query` reads back.
+    """Each field of a registered `schema` as a query parameter — a plain one as itself, an enum
+    too, any other as JSON (`content: application/json`), the form `payload_from_query` reads
+    back.
 
         _query_parameters({"properties": {"status": {"type": "string"},
-                                          "criteria": {"$ref": "#/$defs/Criteria"}}}, ...)
+                                          "criteria": {"$ref": "#/components/schemas/Criteria"}}},
+                          <the components>)
         ->  [{"name": "status", "in": "query", "required": False,
               "schema": {"type": "string"}},
              {"name": "criteria", "in": "query", "required": False,
@@ -197,16 +183,16 @@ def _query_parameters(
     required = set(schema.get("required") or ())
     parameters: list[dict[str, Any]] = []
     for name, field_schema in (schema.get("properties") or {}).items():
-        pointed = components._pointed(field_schema)
+        described = copy.deepcopy(field_schema)
         parameter: dict[str, Any] = {
             "name": name,
             "in": "query",
             "required": name in required,
         }
-        if is_plain(field_schema, schema.get("$defs")):
-            parameter["schema"] = pointed
+        if is_plain(field_schema, components.schemas):
+            parameter["schema"] = described
         else:
-            parameter["content"] = {"application/json": {"schema": pointed}}
+            parameter["content"] = {"application/json": {"schema": described}}
         parameters.append(parameter)
     return parameters
 

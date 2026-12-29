@@ -5,11 +5,13 @@ gateway's catalog, each route and each document while it starts — the incident
 fifty routes generating its schemas some three hundred times before it answered a request.
 """
 
+from typing import Annotated, Literal
+
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from sincpro_framework import DataTransferObject
-from sincpro_framework.introspection.schemas import json_schema_for, schema_of
+from sincpro_framework.introspection.schemas import json_schema_for, pointed, schema_of
 
 
 class CommandIssueInvoice(DataTransferObject):
@@ -69,3 +71,36 @@ def test_a_model_whose_reference_resolves_later_is_described_with_it() -> None:
 
     CommandShip.model_rebuild(_types_namespace={"Address": Address})
     assert "street" in json_schema_for(CommandShip)["$defs"]["Address"]["properties"]
+
+
+def test_every_pointer_at_a_definition_moves_with_it_a_discriminators_too() -> None:
+    """The incident: a union told apart by a field names its members twice — a `$ref` each, and
+    the discriminator's `mapping` —, and only the first moved: the document a service publishes
+    pointed at definitions it did not have."""
+
+    class Card(BaseModel):
+        kind: Literal["card"] = "card"
+
+    class Transfer(BaseModel):
+        kind: Literal["transfer"] = "transfer"
+
+    class CommandPay(DataTransferObject):
+        by: Annotated[Card | Transfer, Field(discriminator="kind")]
+
+    schema = schema_of(CommandPay)
+    moved = pointed(
+        schema["properties"]["by"], {"Card": "#/x/Card", "Transfer": "#/x/Transfer"}
+    )
+
+    assert moved["oneOf"] == [{"$ref": "#/x/Card"}, {"$ref": "#/x/Transfer"}]
+    assert moved["discriminator"]["mapping"] == {
+        "card": "#/x/Card",
+        "transfer": "#/x/Transfer",
+    }
+    assert schema == schema_of(CommandPay)  # the one it was given, untouched
+
+
+def test_a_pointer_at_a_definition_no_place_was_given_for_stays() -> None:
+    assert pointed(
+        {"items": [{"$ref": "#/$defs/Line"}]}, {"Invoice": "#/models/Invoice"}
+    ) == {"items": [{"$ref": "#/$defs/Line"}]}

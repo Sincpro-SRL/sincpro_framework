@@ -5,12 +5,15 @@ description every discovery document and the metamodel start from.
     json_schema_for(list[Invoice])     ->  {"type": "array", "items": {"$ref": "#/$defs/Invoice"},
                                             "$defs": {"Invoice": <contract_of(Invoice)>, …}}
     adapter(ResponseInvoice)           ->  the one TypeAdapter of it, built once
+    pointed(<a schema>, {"Line": "#/components/schemas/Line"})
+                                       ->  the same, what it says of `Line` read there
 
 Context: describing a type is no wire's: REST, JSON-RPC, MCP and gRPC publish it, the metamodel
 exports it. What only a wire decides — whether a payload may carry bytes — stays with the wires.
 """
 
 import copy
+from collections.abc import Mapping
 from functools import lru_cache
 from typing import Any
 
@@ -20,6 +23,35 @@ from pydantic_core import core_schema
 
 from sincpro_framework.ddd.metamodel import contract_of
 from sincpro_framework.ddd.metamodel.services.contract import entities_in
+
+DEFINITIONS = "#/$defs/"
+"""Where a schema points at a definition of its own: `#/$defs/<name>`."""
+
+COMPONENTS = "#/components/schemas/"
+"""Where an OpenAPI or an OpenRPC document holds each of them: `#/components/schemas/<name>`."""
+
+
+def pointed(node: Any, pointers: Mapping[str, str]) -> Any:
+    """`node`, rebuilt, with every pointer at a definition of its own (`#/$defs/<name>`) moved
+    where `pointers` says that definition lives; one it does not name stays as it is.
+
+        pointed({"$ref": "#/$defs/Line"}, {"Line": "#/components/schemas/Line"})
+            ->  {"$ref": "#/components/schemas/Line"}
+        pointed({"discriminator": {"mapping": {"now": "#/$defs/Now"}}},
+                {"Now": "#/components/schemas/Now"})
+            ->  {"discriminator": {"mapping": {"now": "#/components/schemas/Now"}}}
+
+    Context: a document writes each definition once, in a place of its own, and a schema points
+    at it from more than one keyword — a union told apart by a field names its members again in
+    the discriminator's `mapping` —, so any text that is such a pointer moves, whatever holds it.
+    """
+    if isinstance(node, dict):
+        return {key: pointed(value, pointers) for key, value in node.items()}
+    if isinstance(node, list):
+        return [pointed(one, pointers) for one in node]
+    if isinstance(node, str) and node.startswith(DEFINITIONS):
+        return pointers.get(node.removeprefix(DEFINITIONS), node)
+    return node
 
 
 class ContractSchema(GenerateJsonSchema):
