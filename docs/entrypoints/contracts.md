@@ -53,7 +53,8 @@ message and every client that used the old name.
 - **The same contract before and after the first request.** What the database keeps of each
   entity and the fields the installed modules add ([extensions](../core/persistence/extensions.md))
   are asked for when the contract is written. An export runs in a process that reads nothing, and
-  writes what the running service publishes.
+  writes what the running service publishes, whatever records it read or documents it wrote
+  before.
 - **An event as its class declares it.** Each field of a domain event is published with the type
   its class gives it; the operators it offers are the ones the table of its context answers, so a
   field that rides in the event's payload is shown and never filtered by.

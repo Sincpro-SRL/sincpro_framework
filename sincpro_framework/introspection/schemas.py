@@ -40,18 +40,33 @@ def pointed(node: Any, pointers: Mapping[str, str]) -> Any:
         pointed({"discriminator": {"mapping": {"now": "#/$defs/Now"}}},
                 {"Now": "#/components/schemas/Now"})
             ->  {"discriminator": {"mapping": {"now": "#/components/schemas/Now"}}}
+        pointed({"const": "#/$defs/Line"}, {"Line": "#/components/schemas/Line"})
+            ->  {"const": "#/$defs/Line"}           the value a field takes, and no pointer
 
     Context: a document writes each definition once, in a place of its own, and a schema points
-    at it from more than one keyword — a union told apart by a field names its members again in
-    the discriminator's `mapping` —, so any text that is such a pointer moves, whatever holds it.
+    at it from two keywords: `$ref`, and the `mapping` of a union told apart by a field, which
+    names its members again.
     """
-    if isinstance(node, dict):
-        return {key: pointed(value, pointers) for key, value in node.items()}
+
+    def moved(pointer: Any) -> Any:
+        """Where a pointer leads now; a member written in place, whose own were moved already."""
+        if not isinstance(pointer, str):
+            return pointer
+        return pointers.get(pointer.removeprefix(DEFINITIONS), pointer)
+
     if isinstance(node, list):
         return [pointed(one, pointers) for one in node]
-    if isinstance(node, str) and node.startswith(DEFINITIONS):
-        return pointers.get(node.removeprefix(DEFINITIONS), node)
-    return node
+    if not isinstance(node, dict):
+        return node
+    rebuilt = {key: pointed(value, pointers) for key, value in node.items()}
+    if "$ref" in rebuilt:
+        rebuilt["$ref"] = moved(rebuilt["$ref"])
+    discriminator = rebuilt.get("discriminator")
+    if isinstance(discriminator, dict) and isinstance(discriminator.get("mapping"), dict):
+        discriminator["mapping"] = {
+            value: moved(member) for value, member in discriminator["mapping"].items()
+        }
+    return rebuilt
 
 
 class ContractSchema(GenerateJsonSchema):

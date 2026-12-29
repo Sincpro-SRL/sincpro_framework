@@ -8,7 +8,7 @@ fifty routes generating its schemas some three hundred times before it answered 
 from typing import Annotated, Literal
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 
 from sincpro_framework import DataTransferObject
 from sincpro_framework.introspection.schemas import json_schema_for, pointed, schema_of
@@ -100,7 +100,49 @@ def test_every_pointer_at_a_definition_moves_with_it_a_discriminators_too() -> N
     assert schema == schema_of(CommandPay)  # the one it was given, untouched
 
 
+def test_a_value_that_reads_like_a_pointer_is_no_pointer() -> None:
+    class Line(BaseModel):
+        sku: str
+
+    class CommandDescribe(DataTransferObject):
+        line: Line
+        about: Literal["#/$defs/Line"] = "#/$defs/Line"
+
+    moved = pointed(schema_of(CommandDescribe), {"Line": "#/x/Line"})["properties"]
+
+    assert moved["line"] == {"$ref": "#/x/Line"}
+    assert (moved["about"]["const"], moved["about"]["default"]) == ("#/$defs/Line",) * 2
+
+
 def test_a_pointer_at_a_definition_no_place_was_given_for_stays() -> None:
     assert pointed(
         {"items": [{"$ref": "#/$defs/Line"}]}, {"Invoice": "#/models/Invoice"}
     ) == {"items": [{"$ref": "#/$defs/Line"}]}
+
+
+class Folder(DataTransferObject):
+    """Points at itself, as a criteria does."""
+
+    inside: "Folder | None" = None
+
+
+class CommandMoveFile(DataTransferObject):
+    to: Folder
+
+
+class CommandArchive(DataTransferObject):
+    to: Folder
+    """Where it is archived."""
+    also: list[Annotated[Folder, Field(description="A copy.")]] = []
+
+
+def test_what_one_class_says_of_its_field_is_never_anothers() -> None:
+    """The incident: a client's contract changed once somebody asked for `/openapi.json`. FastAPI
+    describes each field of a body on its own, and of a class that points at itself pydantic
+    writes the description on the one reference every class shares."""
+    TypeAdapter(Annotated[Folder, Field(description="said by somebody else")])
+
+    assert schema_of(CommandMoveFile)["properties"]["to"] == {"$ref": "#/$defs/Folder"}
+    archived = schema_of(CommandArchive)["properties"]
+    assert archived["to"]["description"] == "Where it is archived."
+    assert archived["also"]["items"] == {"$ref": "#/$defs/Folder", "description": "A copy."}

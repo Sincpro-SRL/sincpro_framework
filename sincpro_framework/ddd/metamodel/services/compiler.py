@@ -10,7 +10,7 @@ repository, a preview, a save, the description a client gets — asks for the mo
 import dataclasses
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 from sincpro_framework.common.naming import type_name
@@ -44,8 +44,7 @@ def declaration_of(declared: type) -> Declaration:
 
     A class that is not a dataclass declares its annotations alone; its parts are empty. What
     the modules extending it changed about how a field is shown (`extensions.overlay`) is read
-    from the base class down, so the deepest extension wins; what they add is what each of them
-    declares.
+    from the base class down, so the deepest extension wins.
     """
     record = dataclasses.is_dataclass(declared)
     overlays: dict[str, dict[str, Any]] = {}
@@ -83,10 +82,6 @@ def declaration_of(declared: type) -> Declaration:
             if one.metadata.get("groupable") is False
         ),
         overlays=overlays,
-        extended={
-            one.entity.__name__: declaration_of(one.entity)
-            for one in extensions.under(declared)
-        },
     )
 
 
@@ -225,9 +220,10 @@ def _formulas(declaration: Declaration) -> dict[str, Any]:
     return found
 
 
-def _fingerprint(declaration: Declaration) -> str:
+def _fingerprint(declaration: Declaration, extended_by: Mapping[str, str]) -> str:
     """The declaration's content hashed — the same text wherever the same code runs, another one
-    the moment anything it declares changes.
+    the moment anything it declares changes, or anything a class that extends it does
+    (`extended_by`: the fingerprint of each one, by its name).
 
     Context: what is hashed is what a reader can see — names, types by their names and never the
     modules they live in, what is computed from what,
@@ -236,7 +232,6 @@ def _fingerprint(declaration: Declaration) -> str:
     otherwise, since a client never runs it.
     """
     presented = declaration.presented
-    extended = {name: _fingerprint(one) for name, one in declaration.extended.items()}
     content: Mapping[str, Any] = {
         "name": declaration.name,
         "title": declaration.title,
@@ -275,17 +270,21 @@ def _fingerprint(declaration: Declaration) -> str:
         "ungroupable": sorted(declaration.ungroupable),
         "overlays": declaration.overlays,
         "formulas": _formulas(declaration),
-        **({"extended": extended} if extended else {}),
+        **({"extended_by": extended_by} if extended_by else {}),
     }
     text = json.dumps(content, sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def compiled(declaration: Declaration) -> Model:
-    """The model of `declaration`: what it declares, and what follows from it.
+def compiled(declaration: Declaration, extended_by: Iterable[Model] = ()) -> Model:
+    """The model of `declaration`: what it declares, and what follows from it. `extended_by` are
+    the models of the classes that extend it: what they add is published beside its own fields,
+    so its fingerprint changes with theirs.
 
         compiled(declaration_of(Sale))
             ->  Model(name="Sale", owned=("lines",), affects={"lines": ("total",)}, …)
+        compiled(declaration_of(Move), [<the model of MoveDelivery>])
+            ->  Model(name="Move", …)    another fingerprint than Move alone
 
     1. What it declares is carried as the declaration says it.
     2. The fields a pass runs first (`_owned`), the ones that hold other records
@@ -318,5 +317,7 @@ def compiled(declaration: Declaration) -> Model:
         formulas=_formulas(declaration),
         affects=affects,
         judged_by=judged_by,
-        fingerprint=_fingerprint(declaration),
+        fingerprint=_fingerprint(
+            declaration, {one.name: one.fingerprint for one in extended_by}
+        ),
     )

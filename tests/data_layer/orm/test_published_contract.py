@@ -216,6 +216,30 @@ def test_a_module_is_published_the_same_over_a_database_and_in_memory():
     assert [in_memory[name] for name in ADDED] == [of_the_database[name] for name in ADDED]
 
 
+def test_what_a_field_of_a_module_points_at_is_published_beside_it():
+    """The incident: the relation a module adds pointed at a definition the contract did not
+    have, as only the core's own relations were followed."""
+    core = a_core()
+
+    @dataclass(kw_only=True)
+    class Vehicle(Entity):
+        plate: str = ""
+
+    @dataclass(kw_only=True)
+    class Carrier(Entity):
+        vehicles: list[Vehicle] = field(default_factory=list)
+
+    @dataclass(kw_only=True)
+    class MoveDelivery(core.Move):
+        carrier: Carrier | None = None
+
+    MemoryRepository().extended(core.Move, MoveDelivery)
+    published = contract_of(core.Move)
+
+    assert {"$ref": "#/$defs/Carrier"} in published["properties"]["carrier"]["anyOf"]
+    assert {"Partner", "Carrier", "Vehicle"} <= set(published["$defs"])
+
+
 def test_a_reading_changes_nothing_of_the_contract(engine_url):
     stock = a_stock()
     MoveDelivery = install_a_module(stock)

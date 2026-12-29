@@ -115,12 +115,19 @@ def _criteria_of(document: dict[str, Any], number: int) -> str:
     return criteria["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
 
 
+def _holds(document: dict[str, Any], pointer: str) -> bool:
+    """Whether every step of `pointer`, from the root of the document, is there."""
+    found: Any = document
+    for step in pointer.removeprefix("#/").split("/"):
+        if not isinstance(found, dict) or step not in found:
+            return False
+        found = found[step]
+    return True
+
+
 def _unresolved(document: dict[str, Any]) -> list[str]:
     """What the document points at and does not hold."""
-    schemas = document["components"]["schemas"]
-    return sorted(
-        {one for one in _references(document) if one.rsplit("/", 1)[-1] not in schemas}
-    )
+    return sorted({one for one in _references(document) if not _holds(document, one)})
 
 
 def _document(bus: UseFramework) -> dict[str, Any]:
@@ -143,7 +150,6 @@ def test_a_criteria_parameter_points_at_one_definition_every_route_shares():
         assert schema["$ref"] == "#/components/schemas/Criteria"  # its default beside it
     assert "Criteria" in schemas
     assert _unresolved(document) == []
-    assert not any(one.startswith("#/$defs/") for one in _references(document))
 
 
 @pytest.mark.parametrize(
@@ -265,6 +271,46 @@ def test_classes_of_one_name_never_point_at_each_others_shape():
         "/lines/by-price": ["price"],
         "/lines/by-weight": ["weight"],
     }
+
+
+def _by_attributes(name: str, given: dict[str, str]) -> UseFramework:
+    """A context with a read whose filter is a `Line` of attributes, `given` by default."""
+
+    class Line(DataTransferObject):
+        attributes: dict[str, str] = given
+
+    class QueryByAttributes(Query):
+        line: Line
+
+    bus = UseFramework(name, log_after_execution=False)
+
+    @bus.feature(QueryByAttributes)
+    @rest.get("/by-attributes")
+    class ByAttributes(Feature):
+        def execute(self, dto: QueryByAttributes) -> None:
+            return None
+
+    return bus
+
+
+def test_classes_of_one_name_that_differ_in_a_default_keep_each_its_own():
+    """`{"format": "decimal"}` as a default is a value, not what a schema says of a decimal."""
+    given = {"plain": {}, "decimal": {"format": "decimal"}}
+    gateway = FastApiGateway([_by_attributes(name, one) for name, one in given.items()])
+
+    document = TestClient(gateway.app()).get("/openapi.json").json()
+    published = {}
+    for name in given:
+        [line] = [
+            one
+            for one in document["paths"][f"/{name}/by-attributes"]["get"]["parameters"]
+            if one["name"] == "line"
+        ]
+        named = line["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]
+        schema = document["components"]["schemas"][named]
+        published[name] = schema["properties"]["attributes"]["default"]
+
+    assert published == given
 
 
 def test_the_document_answers_its_etag_and_304_to_a_client_that_holds_it():

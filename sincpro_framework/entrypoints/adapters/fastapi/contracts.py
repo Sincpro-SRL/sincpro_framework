@@ -75,12 +75,14 @@ def _shape(schema: Any) -> Any:
     (`ContractSchema`) —, to tell whether two descriptions are of one class.
 
         _shape({"type": "string", "format": "decimal"})  ->  {"type": "string"}
+        _shape({"default": {"format": "decimal"}})       ->  the same: a value, not a schema
     """
     if isinstance(schema, dict):
+        decimal = schema.get("type") == "string" and schema.get("format") == "decimal"
         return {
             key: _shape(value)
             for key, value in schema.items()
-            if (key, value) != ("format", "decimal")
+            if not (decimal and key == "format")
         }
     if isinstance(schema, list):
         return [_shape(one) for one in schema]

@@ -17,6 +17,7 @@ client that holds the old one has to hear.
 import threading
 from collections.abc import Callable
 
+from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.metamodel.domain.facts import StoreFacts
 from sincpro_framework.ddd.metamodel.domain.model import Model
 from sincpro_framework.ddd.metamodel.services.compiler import compiled, declaration_of
@@ -36,7 +37,8 @@ class Models:
         self._facts: dict[type, tuple[int, StoreFacts | None]] = {}
         """What the stores answered of each class, with the revision they were asked at."""
         self._versions: dict[type, str] = {}
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        """Taken again by the thread that holds it: compiling an entity compiles what extends it."""
         self._revision = 0
         """Grows each time a model is let go or a store is added — what a reader that keeps
         something rendered from the models (`contract_of`) checks."""
@@ -52,7 +54,8 @@ class Models:
 
         1. A model already held is answered, with no lock.
         2. Otherwise, under the lock, asked again — another thread may have compiled it — and
-           compiled from the class's declaration.
+           compiled from the class's declaration and the models of what extends it, each of them
+           held too.
         3. A class compiled before under another fingerprint changed: said once, with both
            versions.
         Final: the model, held for every later read.
@@ -63,7 +66,10 @@ class Models:
         with self._lock:
             held = self._held.get(declared)
             if held is None:
-                held = compiled(declaration_of(declared))
+                held = compiled(
+                    declaration_of(declared),
+                    [self.of(one.entity) for one in extensions.under(declared)],
+                )
                 self._held[declared] = held
                 before = self._versions.get(declared)
                 if before is not None and before != held.fingerprint:
@@ -75,15 +81,16 @@ class Models:
             return held
 
     def forget(self, *declared: type) -> None:
-        """Let go of the models of `declared` — of every model when none is named; the next read
-        compiles each again, and the stores are asked again. What a mapping that adds a relation
-        to a class, or an extension that overlays one, calls once it changed what the class
-        declares."""
+        """Let go of the models of `declared`, and of what each of them extends — its version says
+        what extends it —, or of every model when none is named; the next read compiles each
+        again, and the stores are asked again. What a mapping that adds a relation to a class, or
+        an extension that overlays one, calls once it changed what the class declares."""
         with self._lock:
             if not declared:
                 self._held.clear()
             for one in declared:
-                self._held.pop(one, None)
+                for extended in one.__mro__:
+                    self._held.pop(extended, None)
             self._revision += 1
 
     def add_source(self, source: FactsSource) -> None:

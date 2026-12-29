@@ -9,6 +9,7 @@ register_facts_source(<a store>)                       … with what that store 
 """
 
 import copy
+import dataclasses
 from typing import Any
 
 from sincpro_framework.ddd.entity import extensions
@@ -73,20 +74,41 @@ def register_facts_source(source: FactsSource) -> None:
     models.add_source(source)
 
 
-def _kept_by_no_store(declared: type) -> StoreFacts:
-    """What is published of an entity no store keeps, as its annotations say: found by its first
-    field, a field holding another entity a relation no filter crosses, and the fields its
-    extensions add (`extensions.under`)."""
-    model = models.of(declared)
-    added = (
-        (description_of(one.entity, _kept_by_no_store(one.entity)), one.fields)
-        for one in extensions.under(declared)
-    )
+def _as_annotated(declared: type) -> StoreFacts:
+    """What the annotations of `declared` alone say, what extends it aside: found by its first
+    field, a field holding another entity a relation no filter crosses."""
     return StoreFacts(
         identity=identity_name(declared),
-        relations=held_relations(model, False),
-        extended=extended_fields(added, model.annotations),
+        relations=held_relations(models.of(declared), False),
     )
+
+
+def _kept_by_no_store(declared: type) -> StoreFacts:
+    """What is published of an entity no store keeps: what its annotations say (`_as_annotated`)
+    and the fields its extensions add (`extensions.under`), each extension described once."""
+    added = (
+        (description_of(one.entity, _as_annotated(one.entity)), one.fields)
+        for one in extensions.under(declared)
+    )
+    return dataclasses.replace(
+        _as_annotated(declared),
+        extended=extended_fields(added, models.of(declared).annotations),
+    )
+
+
+def _held_entities(declared: type) -> list[type]:
+    """The entities a published field of `declared` holds — one, or a list of them —, whether the
+    field is its own or one its extensions add: each one a definition its contract points at.
+
+        Move(customer: Customer | None), extended by MoveDelivery(carrier: Carrier | None)
+            ->  [Customer, Carrier]
+    """
+    annotations = list(models.of(declared).annotations.values())
+    for extension in extensions.under(declared):
+        added = models.of(extension.entity).annotations
+        annotations += [added[name] for name in extension.fields if name in added]
+    held = (related_class(annotation)[0] for annotation in annotations)
+    return [one for one in held if one is not None and issubclass(one, Entity)]
 
 
 _contracts: dict[type, tuple[int, dict[str, Any]]] = {}
@@ -102,8 +124,8 @@ def contract_of(declared: type) -> dict[str, Any]:
                  "x-sincpro": {"entity": "Sale", "identity": "id", "version": "3f9c…", …},
                  "$defs": {"Customer": {…}, "SaleLine": {…}, "Discount": {…}}}
 
-    1. The entities reached: `declared`, then each entity a relation of one reached points at,
-       once each.
+    1. The entities reached: `declared`, then each entity a field of one reached holds
+       (`_held_entities`), once each.
     2. Each described as the store that keeps it knows it, asked now (`models.facts_of`) — or,
        when none does, as its annotations say (`_kept_by_no_store`) —, and rendered with the
        fingerprint of its model as its version; each shape a record holds inside written once, by
@@ -120,10 +142,9 @@ def contract_of(declared: type) -> dict[str, Any]:
         return copy.deepcopy(held[1])
     reached: list[type] = [declared]
     for one in reached:
-        for annotation in models.of(one).annotations.values():
-            kind, _ = related_class(annotation)
-            if isinstance(kind, type) and issubclass(kind, Entity) and kind not in reached:
-                reached.append(kind)
+        for held_entity in _held_entities(one):
+            if held_entity not in reached:
+                reached.append(held_entity)
     shapes: dict[str, Any] = {one.__name__: {} for one in reached}
     schemas = {
         one.__name__: rendered(
