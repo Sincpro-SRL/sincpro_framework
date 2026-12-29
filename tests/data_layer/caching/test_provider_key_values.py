@@ -120,8 +120,9 @@ class TestMemcachedKeyValueOnAServer(KeyValueStoreContract):
     lists_keys = False
 
     def make_store(self) -> KeyValueStore:
+        """Apart by its prefix, never by emptying the server: the tests of the other processes,
+        and whatever else it holds, are on it too."""
         client = PooledClient(_memcached_server() or "", max_pool_size=32)
-        client.flush_all()
         return MemcachedKeyValue(client, prefix=f"test-{uuid.uuid4().hex}:")
 
     def expire(self, store: KeyValueStore, seconds: float) -> None:
