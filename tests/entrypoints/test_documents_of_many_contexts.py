@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from pydantic import BaseModel, JsonValue
+from pydantic import JsonValue, create_model
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
 from sincpro_framework.data_layer.repositories import MemoryRepository
@@ -397,15 +397,12 @@ def test_a_body_without_the_fields_of_its_path_points_at_the_class_it_is_sent() 
 def test_a_route_the_project_writes_by_hand_keeps_its_own_class() -> None:
     """Its class is named like an entity of sales, whose route declares no answer."""
 
-    class Order(BaseModel):
-        position: int
-
     app = FastAPI(separate_input_output_schemas=False)
     install_problem_handlers(app)
 
-    @app.get("/queue")
-    def queue() -> Order:
-        return Order(position=1)
+    @app.get("/queue", response_model=create_model("Order", position=(int, ...)))
+    def queue() -> dict[str, int]:
+        return {"position": 1}
 
     app.include_router(FastApiGateway([sales()]).router())
     document = app.openapi()

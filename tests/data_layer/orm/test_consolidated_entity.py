@@ -102,6 +102,7 @@ def test_the_history_of_a_record_holds_what_it_recorded_as_the_consolidated_clas
     whole.record(StockEvent())
     store.save(whole)
     delivery = store.get(MoveDelivery, "M1")
+    assert delivery is not None
     delivery.record(StockEvent())
     store.save(delivery)
 

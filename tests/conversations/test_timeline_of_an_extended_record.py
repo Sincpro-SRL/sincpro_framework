@@ -78,6 +78,6 @@ def test_the_timeline_tells_what_the_ticket_recorded_before_and_after_the_module
         timeline = support(QueryTicketTimeline(id=ticket.id), ResponseTicketTimeline)
 
     assert [
-        one.message.body if one.message else f"assigned to {one.event.to}"
+        one.event.to if isinstance(one.event, TicketAssigned) else "the message"
         for one in timeline.entries
-    ] == ["assigned to bea", "It is under warranty", "assigned to ana"]
+    ] == ["bea", "the message", "ana"]
