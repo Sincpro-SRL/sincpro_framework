@@ -44,3 +44,6 @@ class Declaration:
     overlays: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     """What the modules that extend the entity changed about how each field is shown — a label,
     a hint —, merged from the base class down, so the deepest extension wins."""
+    extended: Mapping[str, "Declaration"] = field(default_factory=dict)
+    """What each module that extends the entity declares, by the extension's name: its fields are
+    published beside the entity's own."""

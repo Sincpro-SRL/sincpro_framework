@@ -109,7 +109,8 @@ store.search(Move, Criteria(selection=Condition(field="route", value="R7")))   #
 ```
 
 A `Get`/`Search`/`Edit` written for `Move` before the module existed now answers `route`, flat, and
-the answer's schema describes it. The module's CI:
+the answer's schema describes it. `contract_of(Move)` — and every exported client contract — has
+`route` from the start, with its `owner`, under a `version` of its own. The module's CI:
 
 ```python
 class TestDeliveryExtension(ExtensionContract):

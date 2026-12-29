@@ -222,7 +222,7 @@ def map_aggregates(
         install(aggregate, inferred_foreign_keys(mapper_registry, aggregate))
     # Compiled and described now, at boot: a declaration that cannot be read — a misspelled
     # field in a computation, a check over a field that is not there — fails here, naming the
-    # class; and the metamodel learns what this store knows of each, which is what is published.
+    # class.
     for entity in tables:
         ModelIntrospection.describe(entity)
 
@@ -244,8 +244,9 @@ def map_events(mapper_registry: registry, base: type[DomainEvent], table: Table)
        subclasses add.
     4. Listeners on the whole tree: the payload packed before an insert, unpacked on load.
     5. The base's `__new__` maps a subclass declared later before its first instance.
-    Final: the base recorded with its registry and table, and every subclass already declared
-    mapped under it.
+    6. The base recorded with its registry and table, and every subclass already declared mapped
+       under it.
+    Final: what was published of an event before is written again, with what its table keeps.
     """
     if not (isinstance(base, type) and issubclass(base, DomainEvent)):
         raise exceptions.ProgrammingError(
@@ -274,6 +275,7 @@ def map_events(mapper_registry: registry, base: type[DomainEvent], table: Table)
     setattr(base, "__new__", staticmethod(mapped_before_built))
     bases[base] = (mapper_registry, table)
     map_new_event_classes()
+    forget_models(base)
 
 
 def register_grain_translator(dialect: str, translator: GrainTranslator) -> None:

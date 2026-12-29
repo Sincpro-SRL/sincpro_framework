@@ -19,6 +19,9 @@ class StoredField:
 
     annotation: Any
     nullable: bool
+    queryable: bool = True
+    """Whether a criteria reaches it — filters, orders, groups or folds by it. False for what
+    rides inside another value of the row, as what an event's class adds does."""
 
 
 @dataclass(frozen=True)

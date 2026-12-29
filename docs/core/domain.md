@@ -223,6 +223,29 @@ filters from the same vocabulary. A client can validate the published subset off
 still runs every check, permission and transactional rule. Follow a model across the boundary in
 the [contract export](../entrypoints/contracts.md).
 
+What a store knows of a class is asked of the store that keeps it, when the contract is written:
+SQLAlchemy answers for every class it maps, and a class no store keeps is published as its
+annotations say. A store of the project's own answers for its classes the same way:
+
+```python
+from dataclasses import dataclass
+
+from sincpro_framework.ddd import Entity
+from sincpro_framework.ddd.metamodel import StoreFacts, contract_of, register_facts_source
+
+
+@dataclass
+class Account(Entity):
+    code: str = ""
+
+
+register_facts_source(
+    lambda entity: StoreFacts(identity="code") if entity is Account else None
+)
+
+assert contract_of(Account)["x-sincpro"]["identity"] == "code"
+```
+
 ## Reference
 
 | Name | Kind | What it does |
@@ -237,6 +260,8 @@ the [contract export](../entrypoints/contracts.md).
 | `exceptions.InvalidValue` / `ChecksFailed` | error | A broken rule; a save raises `ChecksFailed` with every failure |
 | `exceptions.StaleAggregate` | error | A save carrying an older `version` than the stored row |
 | `violations_of(repository, Entity, Entity.rule)` | function | Rows stored before a rule existed that break it |
+| `contract_of(Entity)` (`ddd.metamodel`) | function | What a client is published of the entity: JSON Schema with `x-sincpro` |
+| `register_facts_source(source)` (`ddd.metamodel`) | function | A store of the project's own, asked what it knows of the classes it keeps; the last one registered is asked first |
 
 ## What it does not do
 

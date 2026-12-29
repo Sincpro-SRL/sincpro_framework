@@ -295,7 +295,6 @@ def test_a_foreign_key_declared_owned_false_is_published_as_a_reference():
     )
     from sincpro_framework.ddd.metamodel import contract_of
 
-    ModelIntrospection.describe.cache_clear()
     fields = ModelIntrospection.describe(Customer).fields
     invoices = contract_of(Customer)["properties"]["invoices"]
 

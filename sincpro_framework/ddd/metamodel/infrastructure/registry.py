@@ -3,42 +3,48 @@
     models.of(Sale)      compiles the first time, answers the same model after
     models.forget(Sale)  the next read compiles it again — a class whose declaration changed
     models.forget()      every model, compiled again when next read
-    models.learn(Sale, facts)   what the store that keeps Sale last said of it — what is published
+    models.add_source(source)   a store, asked from now on what it knows of the classes it keeps
+    models.facts_of(Sale)       what the store that keeps Sale knows of it — what is published
 
 Context: a model is immutable, so readers hold it without a lock; only compiling takes one, so two
-threads asking for the same class at once compile it once. What a store knows is held apart from
-the model: a mapping that changes a class forgets its model, never what its store said. A model
-compiled again with another fingerprint — an extension installed, a relation added — is said once,
-in the log, naming the class and both versions: what a client that holds the old one has to hear.
+threads asking for the same class at once compile it once. What a store knows is asked when it is
+published, never remembered from a reading: a process that reads nothing — an export — publishes
+what the running service does. A model compiled again with another fingerprint — an extension
+installed, a relation added — is said once, in the log, naming the class and both versions: what a
+client that holds the old one has to hear.
 """
 
-import dataclasses
 import threading
+from collections.abc import Callable
 
 from sincpro_framework.ddd.metamodel.domain.facts import StoreFacts
 from sincpro_framework.ddd.metamodel.domain.model import Model
 from sincpro_framework.ddd.metamodel.services.compiler import compiled, declaration_of
 from sincpro_framework.sincpro_logger import logger
 
+type FactsSource = Callable[[type], StoreFacts | None]
+"""A store, asked about a class: what it knows of it, or `None` when it does not keep it."""
+
 
 class Models:
     """The models compiled in this process, by class."""
 
     def __init__(self) -> None:
-        """Nothing compiled yet."""
+        """Nothing compiled yet, and no store to ask."""
         self._held: dict[type, Model] = {}
-        self._facts: dict[type, StoreFacts] = {}
+        self._sources: tuple[FactsSource, ...] = ()
+        self._facts: dict[type, tuple[int, StoreFacts | None]] = {}
+        """What the stores answered of each class, with the revision they were asked at."""
         self._versions: dict[type, str] = {}
         self._lock = threading.Lock()
         self._revision = 0
-        """Grows each time a model is let go or a store says something new of a class — what a
-        reader that keeps something rendered from the models (`contract_of`) checks."""
+        """Grows each time a model is let go or a store is added — what a reader that keeps
+        something rendered from the models (`contract_of`) checks."""
 
     @property
     def revision(self) -> int:
-        """How many times what the models say has changed: a model let go, a store's new facts.
-        Equal to what it was when something was rendered from them, that rendering still holds.
-        """
+        """How many times what the models say has changed: a model let go, a store added. Equal
+        to what it was when something was rendered from them, that rendering still holds."""
         return self._revision
 
     def of(self, declared: type) -> Model:
@@ -70,8 +76,9 @@ class Models:
 
     def forget(self, *declared: type) -> None:
         """Let go of the models of `declared` — of every model when none is named; the next read
-        compiles each again. What a mapping that adds a relation to a class, or an extension that
-        overlays one, calls once it changed what the class declares."""
+        compiles each again, and the stores are asked again. What a mapping that adds a relation
+        to a class, or an extension that overlays one, calls once it changed what the class
+        declares."""
         with self._lock:
             if not declared:
                 self._held.clear()
@@ -79,21 +86,25 @@ class Models:
                 self._held.pop(one, None)
             self._revision += 1
 
-    def learn(self, declared: type, facts: StoreFacts) -> None:
-        """Hold what a store said of `declared` — the last one said wins —, with nothing that
-        reaches back into the store: what the published contract is rendered with. Facts equal to
-        the held ones change nothing: a store that describes a class on every read leaves what was
-        rendered from them standing."""
-        learned = dataclasses.replace(facts, related=None)
-        if self._facts.get(declared) == learned:
-            return
+    def add_source(self, source: FactsSource) -> None:
+        """Ask `source` too what it knows of a class, before the stores added until now; adding
+        the same one again changes nothing."""
         with self._lock:
-            self._facts[declared] = learned
-            self._revision += 1
+            if source not in self._sources:
+                self._sources = (source, *self._sources)
+                self._revision += 1
 
     def facts_of(self, declared: type) -> StoreFacts | None:
-        """What the last store that described `declared` said of it; `None` when none did."""
-        return self._facts.get(declared)
+        """What the store that keeps `declared` knows of it — the first one that answers —, asked
+        once until a model is let go; `None` when no store keeps it."""
+        revision = self._revision
+        held = self._facts.get(declared)
+        if held is not None and held[0] == revision:
+            return held[1]
+        answers = (source(declared) for source in self._sources)
+        facts = next((one for one in answers if one is not None), None)
+        self._facts[declared] = (revision, facts)
+        return facts
 
 
 models: Models = Models()

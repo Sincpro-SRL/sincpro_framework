@@ -84,7 +84,7 @@ assert document["openapi"] == "3.1.0"
 operation = document["paths"]["/api/v1/billing/command-issue-invoice"]["post"]
 assert operation["operationId"] == "CommandIssueInvoice"
 assert operation["tags"] == ["billing", "features"]
-assert "Criteria" in document["components"]["schemas"]
+assert "Criteria" in document["components"]["schemas"]  # written once, however many routes take it
 ```
 
 ### A stream of changes

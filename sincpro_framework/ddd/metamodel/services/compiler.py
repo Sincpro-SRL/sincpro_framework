@@ -44,7 +44,8 @@ def declaration_of(declared: type) -> Declaration:
 
     A class that is not a dataclass declares its annotations alone; its parts are empty. What
     the modules extending it changed about how a field is shown (`extensions.overlay`) is read
-    from the base class down, so the deepest extension wins.
+    from the base class down, so the deepest extension wins; what they add is what each of them
+    declares.
     """
     record = dataclasses.is_dataclass(declared)
     overlays: dict[str, dict[str, Any]] = {}
@@ -82,6 +83,10 @@ def declaration_of(declared: type) -> Declaration:
             if one.metadata.get("groupable") is False
         ),
         overlays=overlays,
+        extended={
+            one.entity.__name__: declaration_of(one.entity)
+            for one in extensions.under(declared)
+        },
     )
 
 
@@ -227,10 +232,11 @@ def _fingerprint(declaration: Declaration) -> str:
     Context: what is hashed is what a reader can see — names, types by their names and never the
     modules they live in, what is computed from what,
     what is checked, the hints and their conditions, the defaults, the words, what an extension
-    overlays, the formulas a client runs; a method's body is not otherwise, since a client never
-    runs it.
+    overlays and what each one declares, the formulas a client runs; a method's body is not
+    otherwise, since a client never runs it.
     """
     presented = declaration.presented
+    extended = {name: _fingerprint(one) for name, one in declaration.extended.items()}
     content: Mapping[str, Any] = {
         "name": declaration.name,
         "title": declaration.title,
@@ -269,6 +275,7 @@ def _fingerprint(declaration: Declaration) -> str:
         "ungroupable": sorted(declaration.ungroupable),
         "overlays": declaration.overlays,
         "formulas": _formulas(declaration),
+        **({"extended": extended} if extended else {}),
     }
     text = json.dumps(content, sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()

@@ -195,6 +195,12 @@ removed = client.delete("/v1/billing/invoices/F-10", headers=token)
 assert (removed.status_code, removed.content) == (204, b"")
 ```
 
+The document writes each definition once, under `components.schemas`: the `Criteria` every list
+takes, an entity a hundred routes answer. Each route points at it, so the document grows with the
+classes a service publishes and not with its routes. When a body of the service holds a class
+named like one of a criteria's own, `Item` say, the parameters point at `Item-Parameter`, beside
+the service's `Item`.
+
 ### Check the error response as a caller sees it
 
 Inspect the structured problem rather than matching the error message. The failure classification, application error and gateway status help distinguish authorization, invalid input and state conflicts.

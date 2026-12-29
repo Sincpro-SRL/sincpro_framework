@@ -1,0 +1,377 @@
+"""What a client is published of an entity: what the store that keeps it knows, and the fields the
+installed modules add, from the start — never what the process happened to read.
+
+The incident: a module added a field to an entity it does not own and the exported contract did
+not have it. An export runs in a process that reads nothing, and a store said what it knew of a
+class when it read it. The running service published the field after its first reading, under the
+version the model had without it: the generated client never had the field, and a client holding
+the old model was told, on every read, that it was up to date.
+"""
+
+import contextlib
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, NamedTuple
+
+from sqlalchemy import Column, ForeignKey, MetaData, Table, Text
+from sqlalchemy.orm import registry
+
+from sincpro_framework import UseFramework
+from sincpro_framework.data_layer.orm import TypedJson, map_aggregates, map_events
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
+    entity_table,
+    event_table,
+)
+from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.ddd import (
+    Criteria,
+    DomainEvent,
+    Entity,
+    EntityID,
+    EntityReads,
+    ResponsePaginatedQuery,
+    Search,
+    Sort,
+    exceptions,
+)
+from sincpro_framework.ddd.metamodel import contract_of
+from sincpro_framework.entrypoints import FastApiGateway, client_contracts, rest
+
+from .engines import fresh
+
+
+class Core(NamedTuple):
+    """The classes of one core: each test has its own, so no other test extends them."""
+
+    Partner: Any
+    Move: Any
+    StockEvent: Any
+
+
+def a_core() -> Core:
+    """A move of a partner, and the base of the events of its context."""
+
+    @dataclass(kw_only=True)
+    class Partner(Entity):
+        name: str = ""
+
+    @dataclass(kw_only=True)
+    class Move(Entity):
+        number: str = ""
+        partner_id: str | None = None
+        partner: Partner | None = None
+
+    @dataclass(kw_only=True)
+    class StockEvent(DomainEvent):
+        pass
+
+    return Core(Partner, Move, StockEvent)
+
+
+@dataclass(kw_only=True)
+class Size:
+    """How big a delivery is: a value object of the module."""
+
+    width: int = 0
+
+
+def a_module_over(core: Core, label: str = "Route") -> Any:
+    """What a module declares over a move it does not own: a text, a value object and the key of
+    another record."""
+
+    @dataclass(kw_only=True)
+    class MoveDelivery(core.Move):
+        route: str = field(default="", metadata={"label": {"default": label}})
+        size: Size = field(default_factory=Size)
+        carrier_id: EntityID[core.Partner] = ""
+
+    return MoveDelivery
+
+
+ADDED = ("route", "size", "carrier_id")
+"""The fields of the module."""
+
+
+class Stock(NamedTuple):
+    """A core mapped to a database, and what a module needs to map itself after it."""
+
+    core: Core
+    metadata: MetaData
+    mapper: registry
+
+
+def a_stock() -> Stock:
+    core, metadata, mapper = a_core(), MetaData(), registry()
+    partners = entity_table("partner", metadata, Column("name", Text))
+    moves = entity_table(
+        "move",
+        metadata,
+        Column("number", Text),
+        Column("partner_id", Text, ForeignKey("partner.id")),
+    )
+    map_aggregates(mapper, {core.Partner: partners, core.Move: moves})
+    map_events(mapper, core.StockEvent, event_table("stock_events", metadata))
+    return Stock(core, metadata, mapper)
+
+
+def install_a_module(stock: Stock, label: str = "Route") -> Any:
+    """The module, mapped after the core by a call of its own; its table asks for every value."""
+    MoveDelivery = a_module_over(stock.core, label)
+    table = Table(
+        "move_delivery",
+        stock.metadata,
+        Column("id", Text, ForeignKey("move.id"), primary_key=True),
+        Column("route", Text, nullable=False),
+        Column("size", TypedJson(Size), nullable=False),
+        Column("carrier_id", Text, ForeignKey("partner.id"), nullable=False),
+    )
+    map_aggregates(stock.mapper, {MoveDelivery: table})
+    return MoveDelivery
+
+
+class Service(NamedTuple):
+    """A service that lists the moves and their events, and what each list is asked with."""
+
+    bus: Any
+    QueryMoves: Any
+    QueryEvents: Any
+
+
+def a_service_over(repository: Any, core: Core) -> Service:
+    class ResponseMoves(ResponsePaginatedQuery):
+        moves: list[core.Move]
+
+    class ResponseEvents(ResponsePaginatedQuery):
+        events: list[core.StockEvent]
+
+    class QueryMoves(Search[core.Move, ResponseMoves]):
+        pass
+
+    class QueryEvents(Search[core.StockEvent, ResponseEvents]):
+        pass
+
+    bus = UseFramework("stock", log_after_execution=False)
+    bus.add_dependency("repository", repository)
+
+    @bus.feature(QueryMoves)
+    @rest.get("/moves")
+    class Moves(EntityReads[core.Move]):
+        pass
+
+    @bus.feature(QueryEvents)
+    @rest.get("/events")
+    class Events(EntityReads[core.StockEvent]):
+        pass
+
+    return Service(bus, QueryMoves, QueryEvents)
+
+
+def the_version_of(entity: Any) -> str:
+    return contract_of(entity)["x-sincpro"]["version"]
+
+
+def what_each_field_holds(entity: Any) -> dict[str, Any]:
+    """The JSON Schema of each property of the contract: what a client's own types are made of."""
+    return {
+        name: {key: value for key, value in published.items() if key != "x-sincpro"}
+        for name, published in contract_of(entity)["properties"].items()
+    }
+
+
+def what_a_criteria_asks(entity: Any, name: str) -> dict[str, Any]:
+    """What the contract says a criteria may do with one field of `entity`."""
+    published = contract_of(entity)["properties"][name]["x-sincpro"]
+    said = ("ops", "sortable", "groupable", "aggregates")
+    return {key: published[key] for key in said if key in published}
+
+
+# ── the fields a module adds ──────────────────────────────────────────────────
+
+
+def test_the_fields_of_a_module_are_published_before_anything_is_read():
+    stock = a_stock()
+    install_a_module(stock)
+
+    published = contract_of(stock.core.Move)
+
+    assert published["properties"]["route"]["title"] == "Route"
+    for name in ADDED:
+        assert published["properties"][name]["x-sincpro"]["owner"] == "MoveDelivery"
+        # A move that is not a delivery has none of them, whatever the table of the module asks.
+        assert {"type": "null"} in published["properties"][name]["anyOf"]
+        assert name not in published["required"]
+    assert "is null" in what_a_criteria_asks(stock.core.Move, "route")["ops"]
+
+
+def test_a_module_is_published_the_same_over_a_database_and_in_memory():
+    stock, core = a_stock(), a_core()
+    install_a_module(stock)
+    MemoryRepository().extended(core.Move, a_module_over(core))
+
+    of_the_database = what_each_field_holds(stock.core.Move)
+    in_memory = what_each_field_holds(core.Move)
+
+    assert [in_memory[name] for name in ADDED] == [of_the_database[name] for name in ADDED]
+
+
+def test_a_reading_changes_nothing_of_the_contract(engine_url):
+    stock = a_stock()
+    MoveDelivery = install_a_module(stock)
+    repository = Repository(fresh(engine_url, stock.metadata))
+    carrier = stock.core.Partner(name="DHL")
+    with repository.context() as unit:
+        unit.save(carrier)
+        unit.save(MoveDelivery(route="R-1", carrier_id=carrier.id))
+        unit.save(stock.core.StockEvent())
+    service = a_service_over(repository, stock.core)
+    gateway = FastApiGateway([service.bus])
+
+    before = json.dumps(client_contracts(gateway)["stock"])
+    [move] = service.bus(service.QueryMoves(criteria=Criteria())).moves
+    [event] = service.bus(service.QueryEvents(criteria=Criteria())).events
+
+    assert (move.route, type(event)) == ("R-1", stock.core.StockEvent)
+    assert json.dumps(client_contracts(gateway)["stock"]) == before
+
+
+def test_a_reading_in_memory_changes_nothing_of_the_contract():
+    core = a_core()
+    MoveDelivery = a_module_over(core)
+    repository = MemoryRepository().extended(core.Move, MoveDelivery)
+    repository.save(MoveDelivery(route="R-1"))
+    service = a_service_over(repository, core)
+    gateway = FastApiGateway([service.bus])
+
+    before = client_contracts(gateway)["stock"]
+    [move] = service.bus(service.QueryMoves(criteria=Criteria())).moves
+
+    assert move.route == "R-1"
+    assert client_contracts(gateway)["stock"] == before
+
+
+def test_what_a_database_keeps_is_published_whatever_is_read_in_memory():
+    move = a_stock().core.Move
+    before = contract_of(move)
+
+    MemoryRepository().search(move, Criteria())
+
+    assert contract_of(move) == before
+    assert before["properties"]["partner"]["x-sincpro"]["navigable"] is True
+
+
+def test_what_a_database_keeps_is_published_without_what_only_memory_extends_it_with():
+    """A test extends a mapped entity with a class no table holds, in the process of the others."""
+    core = a_stock().core
+
+    MemoryRepository().extended(core.Move, a_module_over(core))
+
+    assert not set(ADDED) & set(contract_of(core.Move)["properties"])
+
+
+def test_a_relation_no_store_keeps_is_published_as_one_no_filter_crosses():
+    partner = contract_of(a_core().Move)["properties"]["partner"]["x-sincpro"]
+
+    assert partner["type"] == "many2one"
+    assert "navigable" not in partner
+
+
+# ── the version a client compares ─────────────────────────────────────────────
+
+
+def test_a_module_changes_the_version_of_the_model_and_a_reading_answers_it(engine_url):
+    """A client holding the model without the fields of the module is told, by its next read, that
+    the model is another one."""
+    stock = a_stock()
+    before, of_the_partner = the_version_of(stock.core.Move), the_version_of(
+        stock.core.Partner
+    )
+
+    install_a_module(stock)
+    repository = Repository(fresh(engine_url, stock.metadata))
+    service = a_service_over(repository, stock.core)
+    answered = service.bus(service.QueryMoves(criteria=Criteria()))
+
+    assert the_version_of(stock.core.Move) != before
+    assert answered.model_version == the_version_of(stock.core.Move)
+    assert the_version_of(stock.core.Partner) == of_the_partner  # nothing extends it
+
+
+def test_the_version_is_the_same_wherever_the_same_module_runs():
+    def the_version_with(install: Callable[[Stock], Any]) -> str:
+        stock = a_stock()
+        install(stock)
+        return the_version_of(stock.core.Move)
+
+    installed = the_version_with(install_a_module)
+
+    assert the_version_with(install_a_module) == installed
+    assert the_version_with(lambda stock: install_a_module(stock, "Zone")) != installed
+
+
+def test_a_module_in_memory_changes_the_version_too():
+    core = a_core()
+    before = the_version_of(core.Move)
+
+    MemoryRepository().extended(core.Move, a_module_over(core))
+
+    assert the_version_of(core.Move) != before
+
+
+# ── the events of a context ───────────────────────────────────────────────────
+
+
+def a_count_of(core: Core) -> Any:
+    """An event declared after its base was mapped."""
+
+    @dataclass(kw_only=True)
+    class Counted(core.StockEvent):
+        quantity: int = 0
+
+    return Counted
+
+
+def test_an_event_is_published_with_the_fields_its_answers_carry(engine_url):
+    """And no other: its payload and how its delivery went are columns of the table."""
+    stock = a_stock()
+    Counted = a_count_of(stock.core)
+    published = set(contract_of(Counted)["properties"])
+
+    repository = Repository(fresh(engine_url, stock.metadata))
+    with repository.context() as unit:
+        unit.save(Counted(quantity=3))
+    [counted] = repository.search(stock.core.StockEvent, Criteria())
+
+    assert set(json.loads(counted.as_json())) == published
+    assert published == {*contract_of(stock.core.StockEvent)["properties"], "quantity"}
+
+
+def test_a_field_of_an_event_offers_only_what_its_table_answers(engine_url):
+    stock = a_stock()
+    Counted = a_count_of(stock.core)
+    repository = Repository(fresh(engine_url, stock.metadata))
+
+    offered, answered = set(), set()
+    for name in contract_of(Counted)["properties"]:
+        if what_a_criteria_asks(Counted, name).get("sortable"):
+            offered.add(name)
+        with contextlib.suppress(exceptions.InvalidCriteria):
+            repository.search(Counted, Criteria(order=(Sort(field=name),)))
+            answered.add(name)
+
+    assert offered == answered >= {"created_at", "entity_id", "actor"}
+    assert what_a_criteria_asks(Counted, "quantity") == {}  # it rides in the row's payload
+    assert what_a_criteria_asks(Counted, "updated_at") == {}  # an event is written once
+    assert what_a_criteria_asks(Counted, "version") == {}
+
+
+def test_mapping_the_events_changes_what_is_asked_of_them_and_never_what_they_hold():
+    StockEvent = a_core().StockEvent
+    held = what_each_field_holds(StockEvent)
+    assert what_a_criteria_asks(StockEvent, "updated_at") != {}
+
+    map_events(registry(), StockEvent, event_table("stock_events", MetaData()))
+
+    assert what_a_criteria_asks(StockEvent, "updated_at") == {}
+    assert what_each_field_holds(StockEvent) == held

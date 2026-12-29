@@ -76,7 +76,9 @@ def test_every_field_of_a_log_has_a_label_and_only_the_meaningful_ones_group():
     member.record(PaymentRefused(reason="blurry proof"))
     repository.save(member)
 
-    model = metamodel_of(bus)["models"]["DuesEvent"]["properties"]
+    metamodel = metamodel_of(bus, events=True)
+    refused = metamodel["events"]["dues.payment.v1.refused"]["schema"]["properties"]
+    model = metamodel["models"]["DuesEvent"]["properties"]
     said = {name: prop["x-sincpro"] for name, prop in model.items()}
 
     assert {name: one.get("label", {}).get("es") for name, one in said.items()} == {
@@ -93,8 +95,9 @@ def test_every_field_of_a_log_has_a_label_and_only_the_meaningful_ones_group():
         "entity_version": "Versión del registro",
         "entity_display": "Registro",
         "actor": "Por",
-        "reason": "Motivo",  # an event's own field keeps the label its class gives it
     }
+    # An event's own field is in that event's definition, with the label its class gives it.
+    assert refused["reason"]["x-sincpro"]["label"] == {"default": "Reason", "es": "Motivo"}
     assert sorted(name for name, one in said.items() if one.get("groupable")) == [
         "actor",
         "created_at",
@@ -102,7 +105,6 @@ def test_every_field_of_a_log_has_a_label_and_only_the_meaningful_ones_group():
         "entity_id",
         "entity_type",
         "name",
-        "reason",
         "updated_at",
     ]
 
