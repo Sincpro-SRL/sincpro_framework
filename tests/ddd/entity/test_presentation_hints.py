@@ -8,6 +8,7 @@ it: the definition as JSON, each condition rebuilt and evaluated over the record
 """
 
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -15,6 +16,7 @@ from typing import Any
 import pytest
 
 from sincpro_framework import UseFramework, exceptions
+from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     All,
@@ -31,9 +33,11 @@ from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd import presentation_of
 from sincpro_framework.ddd.criteria import (
     Evaluation,
+    FromContext,
     MeasureFunction,
     Node,
     Operator,
+    Today,
 )
 from sincpro_framework.ddd.criteria.domain.expression import (
     Any_,
@@ -281,6 +285,55 @@ def test_the_card_reference_appears_and_is_asked_for_only_when_paying_by_card():
 
     assert shown == {"cash": [], "card": ["card_reference"], "transfer": ["bank_account"]}
     assert asked == {"cash": [], "card": ["card_reference"], "transfer": ["bank_account"]}
+
+
+@dataclass(kw_only=True)
+class Task(Entity):
+    """Its hints ask what is only known when they are read: who looks at it, and what day it is."""
+
+    owner: str | None = None
+    due: date | None = None
+    starts_at: datetime | None = None
+    note: str = ""
+    reason: str = ""
+    place: str = ""
+    wanted_by: str = ""
+
+    presentation = Presentation["Task"](
+        readonly_when=lambda task: [
+            When(Condition.on(task.owner, Operator.NE, FromContext(key="user_id")), task.note)
+        ],
+        required_when=lambda task: [
+            When(Condition.on(task.due, Operator.LT, Today()), task.reason)
+        ],
+        visible_when=lambda task: [
+            When(Condition.on(task.starts_at, Operator.LT, Today()), task.place),
+            When(Condition.on(task.owner, Operator.EQ, None), task.wanted_by),
+        ],
+    )
+
+
+def test_a_hint_may_ask_what_day_it_is_and_who_looks():
+    long_ago, far_ahead = datetime(2020, 1, 1, tzinfo=UTC), datetime(2120, 1, 1, tzinfo=UTC)
+    late = Task(owner="ana", due=long_ago.date(), starts_at=long_ago)
+    ahead = Task(owner="beto", due=far_ahead.date(), starts_at=far_ahead)
+
+    with use_context().scoped({"user_id": "ana"}):
+        of_ana, of_beto = states_of(late), states_of(ahead)
+
+    assert (of_ana["note"].readonly, of_beto["note"].readonly) == (False, True)
+    assert (of_ana["reason"].required, of_beto["reason"].required) == (True, False)
+    assert (of_ana["place"].visible, of_beto["place"].visible) == (True, False)
+
+
+def test_a_hint_that_cannot_be_told_does_not_hold():
+    """Nobody said who looks: the record is read all the same, and its note is not greyed."""
+    assert states_of(Task(owner="ana"))["note"].readonly is False
+
+
+def test_a_hint_may_ask_whether_a_field_holds_nothing():
+    assert states_of(Task())["wanted_by"].visible is True
+    assert states_of(Task(owner="ana"))["wanted_by"].visible is False
 
 
 def test_a_field_without_a_visibility_condition_is_always_shown():

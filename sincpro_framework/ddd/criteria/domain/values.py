@@ -17,6 +17,7 @@ In Python the nodes are written as their classes and shifted with `before`, `aft
 """
 
 import calendar
+import re
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
@@ -27,6 +28,31 @@ from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria.domain.local_time import local_time
 from sincpro_framework.ddd.criteria.domain.resolution import ResolutionContext
 from sincpro_framework.ddd.criteria.domain.strict import Strict, StrictValue
+
+WRITTEN_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+"""How a text that writes a date starts. Its groups are opened by how it starts, so another ISO
+spelling of a day, `20261201` or `2026-W49-2`, is not cut."""
+
+
+def _on_the_clock(value: date | str, timezone: tzinfo) -> date:
+    """What a grain or a part cuts: an instant as the clock in `timezone` reads it, a date as it
+    is, and a text as the ISO date it writes — it names no instant, so no clock moves it.
+
+        _on_the_clock(datetime(2026, 12, 1, 2, tzinfo=UTC), La_Paz)   ->  2026-11-30 22:00
+        _on_the_clock("2026-12-01T02:00:00Z", La_Paz)                 ->  2026-12-01 02:00
+        _on_the_clock("acme", La_Paz)                                 ->  InvalidCriteria
+    """
+    if not isinstance(value, str):
+        return local_time(value, timezone)
+    try:
+        written = datetime.fromisoformat(value) if WRITTEN_DAY.match(value) else None
+    except ValueError:
+        written = None
+    if written is None:
+        raise exceptions.InvalidCriteria(
+            f"{value!r} is not a date: it cannot be cut to a unit of time"
+        )
+    return written.replace(tzinfo=None)
 
 
 class Grain(StrEnum):
@@ -98,16 +124,50 @@ class Grain(StrEnum):
         """
         match self:
             case Grain.YEAR:
-                return f"{day.year}"
+                return f"{day.year:04d}"
             case Grain.QUARTER:
-                return f"{day.year}-Q{(day.month - 1) // 3 + 1}"
+                return f"{day.year:04d}-Q{(day.month - 1) // 3 + 1}"
             case Grain.MONTH:
-                return f"{day.year}-{day.month:02d}"
+                return f"{day.year:04d}-{day.month:02d}"
             case Grain.WEEK:
                 year, week, _ = day.isocalendar()
-                return f"{year}-W{week:02d}"
+                return f"{year:04d}-W{week:02d}"
             case Grain.DAY:
                 return day.isoformat()
+
+    def of(self, value: date | str | None, timezone: tzinfo = UTC) -> str | None:
+        """The unit of this grain a date falls in, by its text, on the clock of `timezone`: what a
+        database cuts the column to.
+
+            Grain.MONTH.of(datetime(2026, 12, 1, 2), ZoneInfo("America/La_Paz"))
+                                                                    ->  '2026-11'   22:00 on the 30th
+            Grain.MONTH.of(date(2026, 12, 1), ZoneInfo("America/La_Paz"))   ->  '2026-12'
+            Grain.MONTH.of(None)                                            ->  None
+        """
+        if value is None:
+            return None
+        local = _on_the_clock(value, timezone)
+        return self.label(local.date() if isinstance(local, datetime) else local)
+
+    def start(self, label: str) -> date:
+        """The first day of the unit `label` names: what `label` writes, read back.
+
+        Grain.WEEK.start("2026-W01")      ->  date(2025, 12, 29)    # its Monday
+        Grain.QUARTER.start("2026-Q3")    ->  date(2026, 7, 1)
+        """
+        match self:
+            case Grain.YEAR:
+                return date(int(label), 1, 1)
+            case Grain.QUARTER:
+                year, quarter = label.split("-Q")
+                return date(int(year), 3 * int(quarter) - 2, 1)
+            case Grain.MONTH:
+                return date.fromisoformat(f"{label}-01")
+            case Grain.WEEK:
+                year, week = label.split("-W")
+                return date.fromisocalendar(int(year), int(week), 1)
+            case Grain.DAY:
+                return date.fromisoformat(label)
 
 
 class Part(StrEnum):
@@ -139,20 +199,17 @@ class Part(StrEnum):
                                                           ->  11    # 22:00 on 30 November there
 
         1. No value: `None` — a row with no date has no part.
-        2. Text is read as an ISO date or datetime.
-        3. An instant is read on the clock of `timezone` (`local_time`); a date stays the day it is.
-        4. The part:
-           4.1 `YEAR`, `MONTH`, `DAY_OF_MONTH`, `HOUR` — the field of the value, a date's hour 0;
-           4.2 `QUARTER` — the month's quarter, 1 to 4;
-           4.3 `ISO_WEEK` — the ISO week number;
-           4.4 `DAY_OF_WEEK` — the ISO weekday, Monday 1 to Sunday 7.
+        2. The value read on the clock of `timezone` (`_on_the_clock`).
+        3. The part:
+           3.1 `YEAR`, `MONTH`, `DAY_OF_MONTH`, `HOUR` — the field of the value, a date's hour 0;
+           3.2 `QUARTER` — the month's quarter, 1 to 4;
+           3.3 `ISO_WEEK` — the ISO week number;
+           3.4 `DAY_OF_WEEK` — the ISO weekday, Monday 1 to Sunday 7.
         Final: that number, as a database's `EXTRACT` would answer it.
         """
         if value is None:
             return None
-        if isinstance(value, str):
-            value = datetime.fromisoformat(value)
-        value = local_time(value, timezone)
+        value = _on_the_clock(value, timezone)
         match self:
             case Part.YEAR:
                 return value.year

@@ -203,6 +203,8 @@ form sends an empty box as `null`. Memory and every engine read it alike, before
 | `boxes > "7"` | `boxes > 7` |
 | `code = 7`, a text field | `code = "7"` |
 | `sent_at > "2026-03-07T12:00:00"` | noon in UTC, when no zone is written |
+| `sent_at >= "2026-03-07"`, `sent_at >= {"$": "today"}` | since the midnight of that day, on the clock of whoever asks |
+| `due = "2026-03-07T02:00:00Z"`, a date | the day it was then, on the clock of whoever asks |
 | `note = null`, `note != null` | the records without a note, the ones with one |
 | `floor not in [null, 1]` | the floors that are not 1; `null` is no member of a list |
 | `boxes = 59171234567`, larger than the column holds | none — and every one is below it |
@@ -212,8 +214,30 @@ A dropped condition is answered without, and the page says so, because a criteri
 that outlive the schema. A filter over the groups (`where_measures`) reads its values as what each
 measure answers, and refuses the ones it cannot (`InvalidCriteria`): groups have nowhere to say it.
 
+**A day belongs to a clock.** The clock is the context's `timezone`, UTC without one. Over a date-time a
+day is its midnight on that clock — written (`"2026-03-07"`, a `date`), alone or in a range, or read when
+the filter runs (`today`, a named period, the start of one) —, and over a date a moment is the day it is
+there: the day it writes, when nobody said a clock. A group of a date-time cut to a `grain` (every month
+of time) or a `part` (every March, whatever the year) is cut on the same clock. A date names the same day
+everywhere: no clock moves it, nor a text that starts with one (`2026-12-01`). A field that holds no date
+cannot be cut, and is refused.
+
+**A group opens on the records it counts.** Each carries its own `criteria`, the question's narrowed to
+its value or its range of time — to the days it is written with, for a text that writes a date: a screen
+sends it back as it came to list them. A `part` is the exception — "every March" is no range — and says so
+with `openable: false`. A list, a translation or an embedded value is not one value to split by, and is
+refused.
+
 A page (`EntityCollection`) carries `count` (`Count(value, exact)`), `cursor` (the token for the
-next page, `None` at the end) and `dropped` (parts of the criteria a reader could not apply).
+next page, `None` at the end) and `dropped` (parts of the criteria a reader could not apply). Beside
+groups, `count` is every record that matches; when the question asks for the first rows of every group
+too, it is how many rows were answered.
+
+**The answers are written down.** Two files of questions and answers hold every engine to one contract:
+`criteria-parity.json` (which records each filter brings) and `criteria-answers.json` (pages, order,
+cursors, dropped parts, clocks, groups and measures, and what is refused, with its words). Memory, SQLite
+and PostgreSQL run them here, and `@sincpro/criteria` runs the same two in TypeScript.
+`make criteria-contract` writes them again.
 
 ## What it does not do
 

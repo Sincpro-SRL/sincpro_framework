@@ -14,10 +14,12 @@ import re
 import weakref
 from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
+from datetime import UTC
 from typing import Any
 
 from sincpro_log.logger import LoggerProxy
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import DateTime, Dialect, Engine, create_engine, event
+from sqlalchemy.dialects import sqlite
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import TextClause
@@ -46,7 +48,11 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.transaction_hook
     install as hooks_per_transaction,
 )
 from sincpro_framework.ddd.criteria.domain.accents import FOLDING_FUNCTION, fold
-from sincpro_framework.ddd.criteria.domain.local_time import LOCAL_TIME_FUNCTION, local_text
+from sincpro_framework.ddd.criteria.domain.local_time import (
+    LOCAL_TIME_FUNCTION,
+    local_text,
+    local_time,
+)
 from sincpro_framework.ddd.editing.preview import is_read_only
 from sincpro_framework.ddd.entity import utc_now
 from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
@@ -138,6 +144,20 @@ def _local_time(connection: Any, _record: Any) -> None:
     connection.create_function(LOCAL_TIME_FUNCTION, 2, local_text, deterministic=True)
 
 
+class _SqliteInstant(sqlite.DATETIME):
+    """SQLite writes a date-time as text with no zone, and what it holds is read as UTC: one that
+    carries another zone is written as UTC reads it, the same instant every other engine stores.
+
+        2026-01-09T20:00-04:00    ->  "2026-01-10 00:00:00.000000", in a row and in a filter
+
+    Context: SQLAlchemy writes the clock it was given and leaves the offset out — 20:00, four
+    hours before."""
+
+    def bind_processor(self, dialect: Dialect) -> Any:
+        written: Any = super().bind_processor(dialect)
+        return lambda value: written(local_time(value, UTC))
+
+
 ENGINES: "weakref.WeakSet[Engine]" = weakref.WeakSet()
 """Every engine built here: what has to forget its compiled statements when a mapper changes."""
 
@@ -198,7 +218,9 @@ class Database:
 
         1. The URL, the database's name from it, and the engine — registered among `ENGINES`
            and observed (statements logged, traced) under that name.
-        2. On SQLite with `enforce_foreign_keys`, every new connection turns foreign keys on.
+        2. On SQLite, every new connection given the text and time functions it lacks — and its
+           foreign keys turned on with `enforce_foreign_keys` —, and an instant written as UTC
+           reads it.
         3. The session factory: nothing expires on commit, autoflush on, in-place changes
            watched — first, so the next hooks see them as changes.
         4. Before each flush, in this order: the stamping, the change tracking, the preview
@@ -219,6 +241,8 @@ class Database:
         if self.engine.dialect.name == "sqlite":
             event.listen(self.engine, "connect", _folding_text)
             event.listen(self.engine, "connect", _local_time)
+            dialect = self.engine.dialect
+            dialect.colspecs = {**dialect.colspecs, DateTime: _SqliteInstant}
 
         self.filters: DataFilters = (
             filters if isinstance(filters, DataFilters) else DataFilters(*filters)

@@ -6,11 +6,12 @@ against the engine has found a bug in the engine, not in the double.
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
 from sincpro_framework import exceptions
+from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import (
@@ -191,16 +192,25 @@ def test_a_page_asked_gives_every_group_its_ids(ledger):
         assert ledger.browse(Accounts, bucket.ids).ids == bucket.ids
 
 
-def test_a_date_grain_says_it_is_the_database_that_answers_it(ledger):
-    with pytest.raises(exceptions.ProgrammingError, match="date grain"):
-        ledger.group_by_levels(
-            Accounts,
-            Criteria(
-                grouping=Grouping(
-                    group_by=(GroupingLevel(field="created_at", grain=Grain.MONTH),)
-                )
-            ),
-        )
+def test_a_date_is_cut_to_a_unit_of_time_on_the_callers_clock():
+    """02:00 UTC on 1 December is still November in La Paz, and what opens November there is its
+    range of instants."""
+    ledger = MemoryRepository(
+        Account(code="1", created_at=datetime(2026, 11, 5, tzinfo=UTC)),
+        Account(code="2", created_at=datetime(2026, 12, 1, 2, tzinfo=UTC)),
+        Account(code="3", created_at=datetime(2026, 12, 9, tzinfo=UTC)),
+    )
+    by_month = Criteria(
+        grouping=Grouping(group_by=(GroupingLevel(field="created_at", grain=Grain.MONTH),))
+    )
+
+    with use_context().scoped({"timezone": "America/La_Paz"}):
+        november, december = ledger.group_by_levels(Accounts, by_month)
+
+        assert (november.value, november.count) == ("2026-11", 2)
+        assert (december.value, december.count) == ("2026-12", 1)
+        opened = ledger.search(Accounts, november.criteria)
+        assert sorted(opened.mapped("code")) == ["1", "2"]
 
 
 def test_saving_raises_the_version_and_refuses_a_stale_write(ledger):

@@ -101,10 +101,12 @@ specification gives way to the whole when touched inside a context.
 | a page with a relation from another context | `+ 1` here, `+ 1` command on the other |
 
 Defaults, not ceilings: a to-many node without a `pagination` brings 40 per parent; a node that
-asks for more gets more, at any depth. A name the model does not have is dropped as
-`unknown_field`, a relation nothing declared how to resolve as `not_expandable` — both reported in
-`page.dropped`, never raised. A provider that wants a ceiling merges a criteria of its own on the
-way in. `repository.explain(...)` says how many calls a criteria will cost before running it.
+asks for more gets more, at any depth. A node's page starts at its first record: to go on, ask the
+related aggregate for the records of that parent, in the node's order, with the cursor its page came
+with. A name the model does not have is dropped as `unknown_field`, a relation nothing declared how
+to resolve as `not_expandable` — both reported in `page.dropped`, never raised. A provider that
+wants a ceiling merges a criteria of its own on the way in. `repository.explain(...)` says how many
+calls a criteria will cost before running it.
 
 ## Cross-context
 

@@ -498,7 +498,8 @@ class ResponsePaginatedQuery(DataTransferObject):
 
     count: Count | None = None
     """How many match in total, capped unless the criteria asked for the exact number.
-    `exact=False` means *at least* that many."""
+    `exact=False` means *at least* that many. Beside the first rows of every group, how many rows
+    were answered: each group says its own total."""
 
     model_version: str = ""
     """The version of the model of the records — the fingerprint its published contract carries

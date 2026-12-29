@@ -5,7 +5,7 @@ import types
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import Numeric, Select, and_, cast, distinct, func, or_, select
+from sqlalchemy import Numeric, Select, String, and_, cast, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
 from sincpro_framework.data_layer import exceptions
@@ -29,6 +29,7 @@ from sincpro_framework.ddd.criteria import (
     PivotCell,
 )
 from sincpro_framework.ddd.criteria.domain.grouping import GROUP_COUNT
+from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.entity_meta import FieldType, Meta, ambient_resolution
 
 WITHOUT_PERCENTILES = frozenset({"sqlite"})
@@ -95,7 +96,7 @@ def measure_columns(
     1. Each measure read as `Measure.read` writes it, its field checked on the model, and its
        function on what the field's type folds (`Grouping.check_measures`) — a `Money` folds
        nothing, so no sum ever adds two currencies.
-    2. Its column, then by function:
+    2. The column of each, then by function:
        2.1 `count_distinct` — `count(DISTINCT column)`;
        2.2 `percentile` and `median` — refused on a dialect without them, otherwise
            `percentile_cont(fraction) WITHIN GROUP (ORDER BY column)`, 0.5 for the median.
@@ -105,12 +106,12 @@ def measure_columns(
        2.4 anything else — `func.<function>(column)`.
     Final: the columns, each labelled with its measure's name, in the order given.
     """
+    asked = {name: Measure.read(written) for name, written in measures.items()}
+    Grouping(measures=asked).check_measures(
+        {name: field.aggregates for name, field in meta.fields.items()}
+    )
     columns = []
-    for name, written in measures.items():
-        measure = Measure.read(written)
-        Grouping(measures={name: measure}).check_measures(
-            {measure.field: meta.field(measure.field).aggregates}
-        )
+    for name, measure in asked.items():
         column = sql_translator.column_attribute(model, measure.field)
 
         if measure.function is MeasureFunction.COUNT_DISTINCT:
@@ -295,14 +296,52 @@ def first_level_page(
     dialect: str,
     readable: Readable,
 ) -> list[Any]:
-    """The values of the first level's groups on the page the grouping asked for — what the
-    rows read beside a page of groups are narrowed to (`one_of`)."""
+    """The values of the first level's groups the grouping answers, on the page it asked for: what
+    the rows read beside them are narrowed to (`one_of`)."""
     joins, column, measures = first_level_columns(model, grouping, dialect, readable)
     statement = level_statement(joins, [column], [], clause, grouping, measures)
     page = grouping.pagination
     if page is not None:
         statement = statement.limit(page.limit).offset(page.skipped())
     return [row[0] for row in session.execute(statement).all()]
+
+
+def filtered_groups(
+    joins: Joins,
+    columns: Sequence[GroupingColumn],
+    grouping: Grouping,
+    clause: Any,
+    dialect: str,
+) -> list[tuple[Any, Select[Any]]]:
+    """Per level, the group each row is in and the ones the filter over the groups leaves, each
+    group named by the least identity of its rows.
+
+        levels [state, customer], where_measures count > 1
+            ->  [(min(id) OVER (PARTITION BY state),
+                  SELECT min(id) FROM … GROUP BY state HAVING count(*) > 1),
+                 (min(id) OVER (PARTITION BY state, customer),
+                  SELECT min(id) FROM … GROUP BY state, customer HAVING count(*) > 1)]
+
+    Context: a row is of a group that is answered when every level says so. An identity names the
+    empty group as any other, which its value, `NULL`, does not: `IN` never matches it. A first
+    level with a page is left out: the ones on it were filtered already (`first_level_page`).
+    """
+    model = joins.model
+    measures = measured(model, ModelIntrospection.describe(model), grouping, dialect)
+    identity = sql_translator.column_attribute(model, identity_name(model))
+    named = func.min(cast(identity, String))
+    filtered = []
+    first = 1 if grouping.pagination is None else 2
+    for depth in range(first, len(columns) + 1):
+        above = columns[:depth]
+        groups = level_statement(joins, above, [], clause, grouping, measures)
+        filtered.append(
+            (
+                named.over(partition_by=[column.key for column in above]),
+                groups.with_only_columns(named).order_by(None),
+            )
+        )
+    return filtered
 
 
 def ids_per_group(

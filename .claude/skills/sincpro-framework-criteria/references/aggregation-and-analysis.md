@@ -46,6 +46,10 @@ for bucket in repository.group_by_levels(Invoice, criteria):
     repository.search(Invoices, bucket.criteria)                     # opens the bucket's rows
 ```
 
+- A level cut to a unit of time (`grain` or `part`) needs a field that holds a date: a `date`, a
+  `datetime`, or a text that starts with one (`2026-12-01`). Any other is refused by name, on every
+  store. A group of a `grain` opens on its rows — one of a text, by what the text starts with —; a
+  group of a `part` does not (`openable` is false): «every March» is no condition on a date.
 - `where_measures` filters the groups the rows made; it reads the names in `measures` plus
   `count`, each value as what that measure answers (`count > "10"` is `count > 10`). A name outside
   them, or a value the measure could not answer, is refused rather than dropped.
@@ -62,9 +66,11 @@ for bucket in repository.group_by_levels(Invoice, criteria):
   `where_measures`, whatever page was asked — one `count` in SQL.
 - With `Criteria.pagination` asked too, every deepest bucket carries the `ids` of its first page and
   a `cursor` to continue inside that group; a bucket above another carries none.
-- `search` with both `grouping` and `pagination` answers "the first `limit` rows of every group" on
-  the page of groups in one statement, with the relations its `specification` names — what the other
-  side of a relation resolved through a bus receives. `pagination.limit: 0` reads no rows.
+- `search` with both `grouping` and `pagination` answers "the first `limit` rows of every group" that is
+  answered — on the page of groups, and left by `where_measures` at every level — in one statement, with
+  the relations its `specification` names: what the other side of a relation resolved through a bus
+  receives. `count` is then how many were answered; with `pagination.limit: 0`, which reads no rows, it
+  is every record that matches.
 - **The generic `Search` answers the groups.** A `Search[T, R]` answered by `EntityReads`, sent a
   criteria with `grouping`, answers `groups` (`list[Bucket]`, every level `group_by` names) and
   `groups_count` (how many first-level groups there are, for «more groups») beside its records. It is the same DTO, the same route and the same criteria, over REST, JSON-RPC and MCP alike.

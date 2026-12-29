@@ -34,9 +34,11 @@ back, a change never saved is put back, `for_update` holds a row until the block
 `after_commit` waits for it — so a Feature that writes in a unit of work is tested here as it runs
 there. Outside `context()` every call stands on its own, as it does on the engine.
 
-Two things it does not have, which is where a database starts. A date is cut to no grain. And a
-relation is the attribute the record holds: a filter crosses it, but nothing resolves it by its key,
-and a data filter that hides the record it points at does not empty it.
+What it does not have, which is where a database starts: a relation is the attribute the record
+holds. A filter crosses it, but nothing resolves it by its key, no group is made by a field of the
+other side, and a data filter that hides the record it points at does not empty it. A relation a
+specification names is written whole, cut to its fields: the filter, the order and the page of its
+node are the database's.
 """
 
 import dataclasses
@@ -1013,12 +1015,10 @@ class MemoryRepository(
         return measured(rows, asked)
 
     def _refuse_ungroupable(self, aggregate: type, grouping: Grouping) -> None:
-        """The levels only a database can split by. A **grain** is the adapter's: cutting a date to
-        a month is SQL a database writes, and a double that guessed it would be a second
-        implementation to maintain in step. So is a level across a **relation** (`customer`,
-        `customer.country`): joining tables, and reading what each relation reads. A **part** is
-        extraction — a number a date holds — so it is answered here, by the same arithmetic the
-        database does, on the call's clock."""
+        """The levels only a database can split by: one across a **relation** (`customer`,
+        `customer.country`) joins tables, and reads what each relation reads. A date is cut here
+        too, to a unit of time or to a part of it, on the call's clock (`Grain.of`, `Part.of`).
+        """
         meta = self.definition(aggregate)
         for level in grouping.group_by:
             if len(level.path) > 1 or meta.field(level.field).kind == "relation":
@@ -1026,11 +1026,7 @@ class MemoryRepository(
                     f"a memory repository cannot group by '{level.field}' across a relation; a "
                     "path to another record is answered by the database adapter"
                 )
-            if level.grain is not None:
-                raise exceptions.ProgrammingError(
-                    f"a memory repository cannot cut '{level.field}' to a {level.grain}; "
-                    "a date grain is answered by the database adapter"
-                )
+            meta.field(level.field).check_level(level)
         self._refuse_unanswerable(
             aggregate,
             [level.field for level in grouping.group_by]
@@ -1068,14 +1064,21 @@ class MemoryRepository(
         self, aggregate: type, criteria: Criteria, ordered: list[Any]
     ) -> list[Any]:
         """`grouping` with a page of rows: the first `limit` of every group of the deepest level —
-        with a page of groups asked too, of the groups on it alone."""
+        of the ones that are answered alone, when a page or a filter over the groups leaves some
+        out."""
         grouping, timezone = criteria.grouping, ambient_resolution().timezone
         self._refuse_ungroupable(aggregate, grouping)
-        if grouping.paged:
+        if grouping.narrowed:
             counted = criteria.model_copy(update={"pagination": Pagination()})
-            on_page = {one.value for one in self._grouped(aggregate, counted, grouping)}
-            first = grouping.group_by[0]
-            ordered = [one for one in ordered if group_of(one, first, timezone) in on_page]
+            answered = {
+                path for path, _ in leaves_of(self._grouped(aggregate, counted, grouping))
+            }
+            ordered = [
+                one
+                for one in ordered
+                if tuple(group_of(one, level, timezone) for level in grouping.group_by)
+                in answered
+            ]
         return first_of_each_group(ordered, grouping.group_by, criteria.limit, timezone)
 
     # ---------------------------------------------------------------- writing
@@ -1102,7 +1105,7 @@ class MemoryRepository(
         """The matches folded as a tree, the way `criteria.grouping` describes it — levels,
         measures, having, order, page and filled axes — answered in memory over the records
         held. A grouping that names no level is refused: it would be a count, and asking for
-        it as a grouping is a mistake. A date grain is refused too (see `_grouped`).
+        it as a grouping is a mistake.
         """
         criteria = criteria or Criteria()
         if not criteria.grouping.asked:

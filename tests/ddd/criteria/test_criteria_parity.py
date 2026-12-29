@@ -111,6 +111,30 @@ CASES: list[dict[str, Any]] = [
         "name": "is not null",
         "selection": {"field": "owner", "operator": "is null", "value": False},
     },
+    {
+        "name": "equal to null is without a value",
+        "selection": {"field": "owner", "operator": "=", "value": None},
+    },
+    {
+        "name": "other than null is with a value",
+        "selection": {"field": "owner", "operator": "!=", "value": None},
+    },
+    {
+        "name": "null in a list is no member of it",
+        "selection": {"field": "owner", "operator": "in", "value": [None, "ana"]},
+    },
+    {
+        "name": "nobody is in a list of nothing but null",
+        "selection": {"field": "owner", "operator": "in", "value": [None]},
+    },
+    {
+        "name": "null in the list of not in leaves out nobody else",
+        "selection": {"field": "owner", "operator": "not in", "value": [None, "ana"]},
+    },
+    {
+        "name": "not in a list of nothing but null is with a value",
+        "selection": {"field": "owner", "operator": "not in", "value": [None]},
+    },
     {"name": "greater than", "selection": {"field": "size", "operator": ">", "value": 120}},
     {
         "name": "greater or equal",

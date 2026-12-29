@@ -131,6 +131,19 @@ def test_a_page_narrows_itself_by_the_same_filter_a_caller_would_send(store):
     assert page.filtered_by(None).ids == page.ids
 
 
+def test_a_page_narrowed_to_the_records_without_a_value_is_what_the_store_answers(store):
+    everything = Criteria(pagination=Pagination(limit=ROW_COUNT + 10))
+    nobodys = Condition(field="owner", value=None)
+
+    in_hand = store.search(Things, everything).filtered_by(nobodys)
+
+    assert (
+        in_hand.ids
+        == store.search(Things, everything.merged_with(Criteria(selection=nobodys))).ids
+    )
+    assert in_hand.ids
+
+
 def test_a_hand_built_collection_can_be_filtered_too(things):
     held = Things(items=tuple(things), count=Count(value=ROW_COUNT, exact=True))
 

@@ -6,13 +6,13 @@ checks it is what keeps a client from rebuilding that filter by hand and driftin
 """
 
 import re
-from datetime import datetime
+from datetime import date
 
 import pytest
 
-from sincpro_framework.data_layer.orm.sqlalchemy.services.sql_translator import bucket_range
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import (
+    Aggregation,
     All,
     Any,
     Condition,
@@ -111,6 +111,13 @@ def test_grouping_by_a_field_that_does_not_exist_is_refused(store):
         )
 
 
+def test_grouping_by_a_value_made_of_others_is_refused(store):
+    by_tags = Grouping(group_by=(GroupingLevel(field="tags"),))
+
+    with pytest.raises(exceptions.InvalidCriteria, match="cannot group by 'tags': a list"):
+        store.group_by_levels(Things, Criteria(grouping=by_tags))
+
+
 def test_a_date_is_grouped_at_the_grain_asked_for(store):
     """Without this, grouping a catalogue by date gives one bucket per row: a listing with
     extra steps."""
@@ -190,34 +197,61 @@ def test_date_levels_add_up_to_what_the_parent_says(store):
 
 
 @pytest.mark.parametrize(
-    "grain, value, start, end",
+    "grain, value, first, next_first",
     [
-        ("year", "2026", datetime(2026, 1, 1), datetime(2027, 1, 1)),
-        ("month", "2026-09", datetime(2026, 9, 1), datetime(2026, 10, 1)),
-        # December crosses the year: `(12 % 12) + 1` gives January, and the year adds one.
-        ("month", "2026-12", datetime(2026, 12, 1), datetime(2027, 1, 1)),
-        ("quarter", "2026-Q3", datetime(2026, 7, 1), datetime(2026, 10, 1)),
-        ("quarter", "2026-Q4", datetime(2026, 10, 1), datetime(2027, 1, 1)),
-        ("week", "2026-W37", datetime(2026, 9, 7), datetime(2026, 9, 14)),  # ISO week
-        ("day", "2026-09-13", datetime(2026, 9, 13), datetime(2026, 9, 14)),
+        (Grain.YEAR, "2026", "2026-01-01", "2027-01-01"),
+        (Grain.MONTH, Grain.MONTH.label(date(999, 1, 15)), "0999-01-01", "0999-02-01"),
+        (Grain.MONTH, "2026-09", "2026-09-01", "2026-10-01"),
+        (Grain.MONTH, "2026-12", "2026-12-01", "2027-01-01"),
+        (Grain.QUARTER, "2026-Q3", "2026-07-01", "2026-10-01"),
+        (Grain.QUARTER, "2026-Q4", "2026-10-01", "2027-01-01"),
+        (Grain.WEEK, "2026-W37", "2026-09-07", "2026-09-14"),  # ISO week
+        (Grain.WEEK, "2026-W01", "2025-12-29", "2026-01-05"),
+        (Grain.DAY, "2026-09-13", "2026-09-13", "2026-09-14"),
     ],
 )
-def test_each_grain_says_where_its_bucket_starts_and_ends(grain, value, start, end):
-    assert bucket_range(grain, value) == (start, end)
-
-
-def test_the_end_of_a_bucket_is_the_start_of_the_next():
+def test_a_group_of_time_opens_from_its_first_day_to_the_next_ones(
+    grain, value, first, next_first
+):
     """Half open, and that is why the counts of the levels add up to the parent's: with an
     inclusive range, a row saved at 00:00 on the first of the next month would fall in two."""
-    _, end = bucket_range("month", "2026-09")
-    start, _ = bucket_range("month", "2026-10")
+    level = GroupingLevel(field="made_at", grain=grain)
 
-    assert end == start
+    opened = Aggregation.opening("made_at", level, value, days=True)
+
+    from_day = Condition(field="made_at", operator=Operator.GTE, value=first)
+    to_day = Condition(field="made_at", operator=Operator.LT, value=next_first)
+    assert opened == All(all=[from_day, to_day])
 
 
-def test_a_range_grain_that_does_not_exist_is_refused_too():
-    with pytest.raises(exceptions.InvalidCriteria, match="granularity"):
-        bucket_range("fortnight", "2026-Q3")
+@pytest.mark.parametrize(
+    "grain, value, starts",
+    [
+        (Grain.YEAR, "2026", ["2026"]),
+        (Grain.MONTH, "2026-12", ["2026-12"]),
+        (Grain.QUARTER, "2026-Q4", ["2026-10", "2026-11", "2026-12"]),
+        (
+            Grain.WEEK,
+            "2026-W01",
+            [f"2025-12-{day}" for day in (29, 30, 31)]
+            + [f"2026-01-0{day}" for day in (1, 2, 3, 4)],
+        ),
+        (Grain.DAY, "2026-09-13", ["2026-09-13"]),
+    ],
+)
+def test_a_group_of_dates_kept_as_text_opens_on_what_it_starts_with(grain, value, starts):
+    """No field of text answers `>=`: the range would be dropped, and the group open on every
+    record there is."""
+    level = GroupingLevel(field="received", grain=grain)
+
+    opened = Aggregation.opening("received", level, value, text=True)
+
+    assert opened == Any(
+        any=[
+            Condition(field="received", operator=Operator.STARTS_WITH, value=one)
+            for one in starts
+        ]
+    )
 
 
 # ── a page of ids per group ──────────────────────────────────────────────────
@@ -313,6 +347,20 @@ def test_a_search_with_a_grouping_and_a_page_answers_a_page_per_group(store, thi
         for mine in per_owner.values()
     )
     assert page.cursor is None and page.count == Count(value=len(page), exact=True)
+
+
+def test_the_rows_of_the_groups_a_filter_leaves_are_read_in_one_statement(store, queries_run):
+    """However many groups it leaves: the database finds them, and none is sent back to it."""
+    crowded = Condition(field="count", value=8, operator=Operator.GT)
+    paged = paged_by_owner(limit=2)
+    grouping = paged.grouping.model_copy(update={"where_measures": crowded})
+    answered = store.group_by_levels(Things, Criteria(grouping=grouping))
+
+    with queries_run() as statements:
+        page = store.search(Things, paged.model_copy(update={"grouping": grouping}))
+
+    assert len(statements) == 1
+    assert {thing.owner for thing in page} == {group.value for group in answered}
 
 
 # ── groups that filter, order and page ───────────────────────────────────────

@@ -6,7 +6,7 @@ what a different backend would cost. See `docs/core/persistence/README.md`.
 
 import json
 from collections.abc import Callable, Sequence
-from datetime import UTC, date, datetime, timedelta, tzinfo
+from datetime import UTC, tzinfo
 from functools import partial
 from typing import Any
 
@@ -826,11 +826,12 @@ GRAINS: tuple[str, ...] = tuple(one.value for one in Grain)
 # How a date is cut to a grain, per engine. One of the few pieces that change with the
 # database — SQLite has `strftime`, Postgres `to_char` — so it is a registry the provider
 # extends and not a table the framework closes. Every translator answers the same text for
-# the same grain, which is what lets `bucket_range` read a bucket back without knowing who
+# the same grain, which is what lets `Aggregation.opening` read a group back without knowing who
 # produced it.
 # Labels for the window a page per group is cut with. Names no column could be called, so a
 # table with a `position` or a `total` column never collides with them.
 POSITION, TOTAL, GROUP_KEY = "_sincpro_position", "_sincpro_total", "_sincpro_group_"
+GROUP_NAME = "_sincpro_group_name_"
 
 GrainTranslator = Callable[[Any, str], ColumnElement[Any]]
 
@@ -860,8 +861,17 @@ def _sqlite_iso_week(column: Any) -> ColumnElement[Any]:
     return (cast(func.strftime("%j", _thursday_of(column)), Integer) - 1) // 7 + 1
 
 
+def _as_written(column: Any) -> Any:
+    """A date kept as text without the zone it may say, which SQLite would move to UTC before it
+    cuts it: the text names no instant, and the month it is in is the one it writes. No cut is
+    finer than the minute, the 16 characters read."""
+    is_text = isinstance(getattr(column, "type", None), String)
+    return func.substr(column, 1, 16) if is_text else column
+
+
 def _sqlite_grain(column: Any, grain: str) -> ColumnElement[Any]:
     """SQLite has no quarter in `strftime`: it is the year, `-Q` and the month rounded up to three."""
+    column = _as_written(column)
     if grain == "quarter":
         month = cast(func.strftime("%m", column), Integer)
         return (
@@ -921,6 +931,7 @@ _POSTGRESQL_PARTS = {
 def _sqlite_part(column: Any, part: str) -> ColumnElement[Any]:
     """A number out of a date, the way `strftime` writes it, read back as an integer. SQLite has
     no quarter: it is the month rounded up to three."""
+    column = _as_written(column)
     if part == "quarter":
         return (cast(func.strftime("%m", column), Integer) + 2) // 3
     if part == "iso_week":
@@ -1057,109 +1068,3 @@ def cut(
             f"{sorted(GRAIN_TRANSLATORS)} — add yours with register_grain_translator()"
         )
     return translator(column, level.grain)
-
-
-def bucket_range(grain: str, value: str) -> tuple[datetime, datetime]:
-    """Where a date bucket starts and ends, half open.
-
-        in   "year",  "2026"        →  out  (2026-01-01, 2027-01-01)
-        in   "month", "2026-09"     →  out  (2026-09-01, 2026-10-01)
-        in   "day",   "2026-09-13"  →  out  (2026-09-13, 2026-09-14)
-        in   "week",  "2026-W37"    →  out  (2026-09-07, 2026-09-14)
-        in   "quarter", "2026-Q3"   →  out  (2026-07-01, 2026-10-01)
-
-    **The end is OUT**, and that is not a detail: with an inclusive `between`, a row saved at
-    00:00:00 on the first of the next month would fall in both buckets, and the counts of the
-    levels would stop adding up to the parent's.
-
-    1. A year: its January 1st, to the next year's.
-    2. A month: its 1st, to the next month's — January of the next year after December.
-    3. A quarter: the 1st of its first month, to the next quarter's.
-    4. An ISO week: its Monday, seven days on.
-    5. A day: its midnight, one day on.
-    Final: any other grain is refused as `InvalidCriteria`.
-    """
-    if grain == "year":
-        start = datetime(int(value), 1, 1)
-        return start, datetime(start.year + 1, 1, 1)
-    if grain == "month":
-        year, month = (int(part) for part in value.split("-"))
-        start = datetime(year, month, 1)
-        return start, datetime(year + (1 if month == 12 else 0), (month % 12) + 1, 1)
-    if grain == "quarter":
-        year, quarter = (int(part) for part in value.split("-Q"))
-        start = datetime(year, 3 * (quarter - 1) + 1, 1)
-        return start, datetime(year + (1 if quarter == 4 else 0), (3 * quarter) % 12 + 1, 1)
-    if grain == "week":
-        # ISO: "2026-W01" is the week holding the year's first Thursday, Monday to Sunday.
-        year, week = (int(part) for part in value.split("-W"))
-        start = datetime.fromisocalendar(year, week, 1)
-        return start, start + timedelta(days=7)
-    if grain == "day":
-        start = datetime.fromisoformat(value)
-        return start, start + timedelta(days=1)
-
-    raise exceptions.InvalidCriteria(
-        f"{grain!r} is not a granularity; use one of {sorted(GRAINS)}"
-    )
-
-
-def bucket_condition(
-    field: str,
-    level: GroupingLevel,
-    value: Any,
-    timezone: tzinfo = UTC,
-    dates: bool = False,
-) -> Expression:
-    """The condition on `field` that opens a group of `level` holding `value`: what to ask to see
-    its rows.
-
-        in   "encoding", GroupingLevel(encoding), "utf-8"
-        out  Condition(encoding = 'utf-8')
-
-        in   "registered_at", GroupingLevel(registered_at, grain=year), "2026"
-        out  All([registered_at >= 2026-01-01T00:00:00, registered_at < 2027-01-01T00:00:00])
-
-        in   …, "2026-12" by month, La Paz
-        out  All([… >= 2026-12-01T04:00:00+00:00, … < 2027-01-01T04:00:00+00:00])
-                                                    La Paz's midnights, as instants
-
-        in   "due_on", GroupingLevel(due_on, grain=month), "2026-12", dates=True
-        out  All([due_on >= 2026-12-01, due_on < 2027-01-01])          days, not instants
-
-        in   "registered_at", GroupingLevel(registered_at, grain=year), None
-        out  Condition(registered_at = None)          the rows with no date: is null
-
-    **Without a grain it is an equality; with a grain it CANNOT be.** The value of a cut
-    bucket is what `strftime` answered — the text "2026" — and asking a date column whether it
-    equals "2026" cannot be answered: the model drops it as an unreadable value, the condition
-    vanishes, and opening the bucket returns the whole catalogue as if the cut never existed.
-    The range is the calendar's (`bucket_range`), read back as the field holds it: a date field
-    compares days, a date-time compares the instants where the caller's calendar turns.
-
-    1. No value, or no grain: an equality — `None` is the empty group, `is null`.
-    2. The calendar range of the group's text.
-    3. A date field: the two days. A date-time: the two local midnights in `timezone`, as UTC
-       instants — kept as they were when the zone is UTC.
-    Final: the half-open range `[start, end)`, its bounds in ISO.
-    """
-    if value is None or level.grain is None:
-        return Condition(field=field, operator=Operator.EQ, value=value)
-
-    start, end = bucket_range(level.grain, str(value))
-    low: date = start
-    high: date = end
-    if dates:
-        low, high = start.date(), end.date()
-    elif not is_utc(timezone):
-        low = start.replace(tzinfo=timezone).astimezone(UTC)
-        high = end.replace(tzinfo=timezone).astimezone(UTC)
-    # In ISO and not as `datetime`: the bucket's criteria travels to the client as JSON, and
-    # a `datetime` is not a JSON value. The model reads it back into a date when it accepts
-    # it, the same path any filter written by hand in a URL takes.
-    return All(
-        all=[
-            Condition(field=field, operator=Operator.GTE, value=low.isoformat()),
-            Condition(field=field, operator=Operator.LT, value=high.isoformat()),
-        ]
-    )

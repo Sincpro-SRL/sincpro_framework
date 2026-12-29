@@ -38,6 +38,7 @@ NOON = datetime(2026, 3, 14, 12)
         (FieldType.BOOLEAN, 1, True),
         (FieldType.DATE, "2026-03-14", date(2026, 3, 14)),
         (FieldType.DATE, NOON, date(2026, 3, 14)),
+        (FieldType.DATE, "2026-03-14T12:00:00", date(2026, 3, 14)),
         (FieldType.DATETIME, "2026-03-14T12:00:00", NOON),
         (FieldType.DATETIME, NOON, NOON),
         (FieldType.UUID, str(TOKEN), TOKEN),
@@ -54,10 +55,20 @@ def test_a_value_is_read_as_what_the_field_holds(kind, written, read):
     assert (answered, type(answered)) == (read, type(read))
 
 
-def test_a_date_asked_of_a_datetime_is_its_midnight_where_it_was_asked():
-    asked = FieldType.DATETIME.read(date(2026, 3, 14), ZoneInfo("America/La_Paz"))
+@pytest.mark.parametrize("day", [date(2026, 3, 14), "2026-03-14"])
+def test_a_day_asked_of_a_date_time_is_its_midnight_where_it_was_asked(day):
+    asked = FieldType.DATETIME.read(day, ZoneInfo("America/La_Paz"))
 
     assert asked == datetime(2026, 3, 14, 4, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "moment", [datetime(2026, 3, 14, 2, tzinfo=UTC), "2026-03-14T02:00:00Z"]
+)
+def test_a_moment_asked_of_a_date_is_the_day_it_falls_on_where_it_was_asked(moment):
+    asked = FieldType.DATE.read(moment, ZoneInfo("America/La_Paz"))
+
+    assert asked == date(2026, 3, 13)
 
 
 @pytest.mark.parametrize(

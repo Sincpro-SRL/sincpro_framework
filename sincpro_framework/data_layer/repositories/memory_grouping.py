@@ -21,7 +21,6 @@ from sincpro_framework.ddd.by_tenant import ByTenant
 from sincpro_framework.ddd.criteria import (
     Aggregation,
     Bucket,
-    Condition,
     Criteria,
     CursorKeys,
     Evaluation,
@@ -29,11 +28,10 @@ from sincpro_framework.ddd.criteria import (
     GroupingLevel,
     Measure,
     MeasureFunction,
-    Operator,
     Sort,
 )
 from sincpro_framework.ddd.criteria.domain.grouping import GROUP_COUNT
-from sincpro_framework.ddd.entity.entity_meta import Meta
+from sincpro_framework.ddd.entity.entity_meta import FieldType, Meta
 
 
 def _percentile(values: list[Any], fraction: float) -> Any:
@@ -71,8 +69,9 @@ only one that takes an argument of its own."""
 
 def field_value(record: Any, field: str) -> Any:
     """A record's field as a statement reads it — a value per tenant as the tenant in play's,
-    what SQL compares, orders, groups and answers."""
-    found = getattr(record, field)
+    what SQL compares, orders, groups and answers. A field its class does not have, an extension's
+    on a record that is not one, is no value: its column is NULL."""
+    found = getattr(record, field, None)
     return found.current if isinstance(found, ByTenant) else found
 
 
@@ -188,10 +187,11 @@ def _page_of_ids(
 
 
 def group_of(record: Any, level: GroupingLevel, timezone: tzinfo) -> Any:
-    """The value of the group a record falls in at a level: its field, or the part of the date the
-    level asks for, on the clock of `timezone`."""
+    """The value of the group a record falls in at a level: its field, or the date in it cut to the
+    unit of time or the part the level asks for, on the clock of `timezone`."""
     value = field_value(record, level.field)
-    return value if level.part is None else level.part.of(value, timezone)
+    cut = level.grain or level.part
+    return value if cut is None else cut.of(value, timezone)
 
 
 def first_of_each_group(
@@ -249,8 +249,8 @@ def bucket_tree(
 
     1. The rows of each group (`_rows_by_value`), and its measures.
     2. A group the having leaves out is not told.
-    3. What opens it: the criteria with its value, as a condition — the criteria as it was for a
-       part of a date, which no condition says.
+    3. What opens it, a plain reading of its rows: the criteria with its value, or its range of
+       time, as a condition — with none for a part of a date, which no condition says.
     4. The ids of its first page, on the deepest level alone: a group above another shows the
        groups below it, not rows, as the database does.
     Final: the groups, in the grouping's order.
@@ -258,6 +258,7 @@ def bucket_tree(
     if not levels:
         return []
     level, rest = levels[0], levels[1:]
+    holds = meta.field(level.field).type
     having = grouping.where_measures
     buckets: list[Bucket] = []
     for value, mine in _rows_by_value(rows, level, meta, where, timezone).items():
@@ -266,12 +267,17 @@ def bucket_tree(
             _Measured(count=len(mine), **measures), having
         ):
             continue
-        opens = criteria
-        if level.part is None:
-            its_value = Condition(field=level.field, operator=Operator.EQ, value=value)
-            opens = criteria.merged_with(Criteria(selection=its_value)).model_copy(
-                update={"grouping": Grouping()}
+        opens = criteria.model_copy(update={"grouping": Grouping()})
+        if level.opens:
+            its_own = Aggregation.opening(
+                level.field,
+                level,
+                value,
+                timezone,
+                days=holds is FieldType.DATE,
+                text=holds is FieldType.TEXT,
             )
+            opens = opens.merged_with(Criteria(selection=its_own))
         ids, cursor = ([], None) if rest else _page_of_ids(mine, criteria, meta)
         buckets.append(
             Bucket(
