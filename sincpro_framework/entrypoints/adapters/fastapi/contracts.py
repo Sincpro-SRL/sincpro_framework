@@ -31,6 +31,37 @@ PARAMETER = "-Parameter"
 """What tells a definition the URL parameters use from another class of the same name."""
 
 
+def _shape(schema: Any) -> Any:
+    """`schema` without what only the framework says of a class — that a text is a decimal
+    (`ContractSchema`) —, to tell whether two descriptions are of one class.
+
+        _shape({"type": "string", "format": "decimal"})  ->  {"type": "string"}
+        _shape({"default": {"format": "decimal"}})       ->  the same: a value, not a schema
+    """
+    if isinstance(schema, dict):
+        decimal = schema.get("type") == "string" and schema.get("format") == "decimal"
+        return {
+            key: _shape(value)
+            for key, value in schema.items()
+            if not (decimal and key == "format")
+        }
+    if isinstance(schema, list):
+        return [_shape(one) for one in schema]
+    return schema
+
+
+def _suffixes() -> Iterator[str]:
+    """What follows a definition's name, in the order it is tried: nothing, then a suffix that
+    says where it is used, as FastAPI's own `-Input` and `-Output` do.
+
+        _suffixes()  ->  "", "-Parameter", "-Parameter-2", "-Parameter-3", …
+    """
+    yield ""
+    yield PARAMETER
+    for number in count(2):
+        yield f"{PARAMETER}-{number}"
+
+
 def inlined(schema: Any, defs: Mapping[str, Any], seen: frozenset[str] = frozenset()) -> Any:
     """`schema` with each `#/$defs/X` replaced by X itself — what a plain parameter holds, its
     enum written in place. A model that contains itself stays an open object."""
@@ -68,37 +99,6 @@ def contracted_document(document: dict[str, Any]) -> dict[str, Any]:
                     {one: pointed(schema, pointers) for one, schema in definitions.items()}
                 )
     return document
-
-
-def _shape(schema: Any) -> Any:
-    """`schema` without what only the framework says of a class — that a text is a decimal
-    (`ContractSchema`) —, to tell whether two descriptions are of one class.
-
-        _shape({"type": "string", "format": "decimal"})  ->  {"type": "string"}
-        _shape({"default": {"format": "decimal"}})       ->  the same: a value, not a schema
-    """
-    if isinstance(schema, dict):
-        decimal = schema.get("type") == "string" and schema.get("format") == "decimal"
-        return {
-            key: _shape(value)
-            for key, value in schema.items()
-            if not (decimal and key == "format")
-        }
-    if isinstance(schema, list):
-        return [_shape(one) for one in schema]
-    return schema
-
-
-def _suffixes() -> Iterator[str]:
-    """What follows a definition's name, in the order it is tried: nothing, then a suffix that
-    says where it is used, as FastAPI's own `-Input` and `-Output` do.
-
-        _suffixes()  ->  "", "-Parameter", "-Parameter-2", "-Parameter-3", …
-    """
-    yield ""
-    yield PARAMETER
-    for number in count(2):
-        yield f"{PARAMETER}-{number}"
 
 
 def referenced_document(document: dict[str, Any]) -> dict[str, Any]:

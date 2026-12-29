@@ -190,36 +190,6 @@ def held_relations(model: Model, navigable: bool) -> dict[str, FieldMeta]:
     return relations
 
 
-def extended_fields(
-    added: Iterable[tuple[Meta, Collection[str]]], taken: Collection[str]
-) -> dict[str, FieldMeta]:
-    """The fields the extensions of an entity add to its description, each marked with the class
-    it comes from. `added` is the description of each extension with the names it adds; `taken`,
-    the names the entity has.
-
-        extended_fields([(<MoveDelivery's>, ["route"])], {"id", "number"})
-            ->  {"route": <the field MoveDelivery describes, that may be absent, its owner said>}
-
-    1. A name the entity has, or an earlier extension added, is left out.
-    2. Every field may be absent, whatever its extension says — a record that is not one has none
-       of them —, and a value is asked for by `is null` too; a to-many holds an empty page.
-    Final: the fields, in the order the extensions add them.
-    """
-    found: dict[str, FieldMeta] = {}
-    for extension, names in added:
-        for name in names:
-            own = extension.fields.get(name)
-            if own is None or name in taken or name in found:
-                continue
-            said: dict[str, Any] = {"owner": extension.aggregate}
-            if own.type not in (FieldType.ONE2MANY, FieldType.MANY2MANY):
-                said["nullable"] = True
-            if not (own.nullable or own.type.is_relational or own.type is FieldType.EMBEDDED):
-                said["ops"] = (*own.ops, IS_NULL)
-            found[name] = own.model_copy(update=said)
-    return found
-
-
 def _widget_of(meta: FieldMeta) -> str:
     """The widget a field's type gives: the one its value already names (an amount, money), a
     select for a choice, a decimal input for an exact number, lines for a list of records, the
@@ -298,6 +268,36 @@ def _overlaid(fields: dict[str, FieldMeta], model: Model) -> dict[str, FieldMeta
                 }
             )
     return fields
+
+
+def extended_fields(
+    added: Iterable[tuple[Meta, Collection[str]]], taken: Collection[str]
+) -> dict[str, FieldMeta]:
+    """The fields the extensions of an entity add to its description, each marked with the class
+    it comes from. `added` is the description of each extension with the names it adds; `taken`,
+    the names the entity has.
+
+        extended_fields([(<MoveDelivery's>, ["route"])], {"id", "number"})
+            ->  {"route": <the field MoveDelivery describes, that may be absent, its owner said>}
+
+    1. A name the entity has, or an earlier extension added, is left out.
+    2. Every field may be absent, whatever its extension says — a record that is not one has none
+       of them —, and a value is asked for by `is null` too; a to-many holds an empty page.
+    Final: the fields, in the order the extensions add them.
+    """
+    found: dict[str, FieldMeta] = {}
+    for extension, names in added:
+        for name in names:
+            own = extension.fields.get(name)
+            if own is None or name in taken or name in found:
+                continue
+            said: dict[str, Any] = {"owner": extension.aggregate}
+            if own.type not in (FieldType.ONE2MANY, FieldType.MANY2MANY):
+                said["nullable"] = True
+            if not (own.nullable or own.type.is_relational or own.type is FieldType.EMBEDDED):
+                said["ops"] = (*own.ops, IS_NULL)
+            found[name] = own.model_copy(update=said)
+    return found
 
 
 def described(model: Model, facts: StoreFacts) -> Meta:

@@ -27,6 +27,66 @@ from sincpro_framework.ddd.metamodel.services.description import (
 )
 from sincpro_framework.sincpro_logger import logger
 
+_contracts: dict[type, tuple[int, dict[str, Any]]] = {}
+"""Each contract `contract_of` rendered, with the models' revision it was rendered at."""
+
+_published_versions: dict[type, str] = {}
+"""The version each entity was last published with."""
+
+
+def _as_annotated(declared: type) -> StoreFacts:
+    """What the annotations of `declared` alone say, what extends it aside: found by its first
+    field, a field holding another entity a relation no filter crosses."""
+    return StoreFacts(
+        identity=identity_name(declared),
+        relations=held_relations(models.of(declared), False),
+    )
+
+
+def _kept_by_no_store(declared: type) -> StoreFacts:
+    """What is published of an entity no store keeps: what its annotations say (`_as_annotated`)
+    and the fields its extensions add (`extensions.under`), each extension described once."""
+    added = (
+        (described(models.of(one.entity), _as_annotated(one.entity)), one.fields)
+        for one in extensions.under(declared)
+    )
+    return dataclasses.replace(
+        _as_annotated(declared),
+        extended=extended_fields(added, models.of(declared).annotations),
+    )
+
+
+def _entities_held(declared: type, published: Meta) -> list[type]:
+    """The entities the fields published of `declared` hold — one, or a list of them —, each a
+    definition of its contract, as the class that declares the field says: `declared`, or the
+    extension that adds it (`owner`). A field an extension has and is not published holds none.
+
+        Move(customer: Customer | None), extended by MoveDelivery(carrier: Carrier | None)
+            ->  [Customer, Carrier]
+    """
+    owners = {one.entity.__name__: one.entity for one in extensions.under(declared)}
+    found: list[type] = []
+    for name, field in published.fields.items():
+        declaring = owners.get(field.owner or "", declared)
+        held, _ = related_class(models.of(declaring).annotations.get(name))
+        if held is not None and issubclass(held, Entity):
+            found.append(held)
+    return found
+
+
+def _log_new_version(declared: type) -> None:
+    """A line in the log when `declared` is published with another version than the last time — an
+    extension installed on a running service —, naming both: what a client that holds the old one
+    has to hear. A service still being put together has published none, so it says nothing."""
+    model = models.of(declared)
+    before = _published_versions.get(declared, model.fingerprint)
+    if before != model.fingerprint:
+        logger.info(
+            f"metamodel: {model.name} changed, version {before[:12]} -> "
+            f"{model.fingerprint[:12]}"
+        )
+    _published_versions[declared] = model.fingerprint
+
 
 def model_of(declared: type) -> Model:
     """The compiled model of `declared` — compiled the first time, the same object after."""
@@ -73,67 +133,6 @@ def register_facts_source(source: FactsSource) -> None:
     framework's own data layer.
     """
     models.add_source(source)
-
-
-def _as_annotated(declared: type) -> StoreFacts:
-    """What the annotations of `declared` alone say, what extends it aside: found by its first
-    field, a field holding another entity a relation no filter crosses."""
-    return StoreFacts(
-        identity=identity_name(declared),
-        relations=held_relations(models.of(declared), False),
-    )
-
-
-def _kept_by_no_store(declared: type) -> StoreFacts:
-    """What is published of an entity no store keeps: what its annotations say (`_as_annotated`)
-    and the fields its extensions add (`extensions.under`), each extension described once."""
-    added = (
-        (description_of(one.entity, _as_annotated(one.entity)), one.fields)
-        for one in extensions.under(declared)
-    )
-    return dataclasses.replace(
-        _as_annotated(declared),
-        extended=extended_fields(added, models.of(declared).annotations),
-    )
-
-
-def _entities_held(declared: type, published: Meta) -> list[type]:
-    """The entities the fields published of `declared` hold — one, or a list of them —, each a
-    definition of its contract, as the class that declares the field says: `declared`, or the
-    extension that adds it (`owner`). A field an extension has and is not published holds none.
-
-        Move(customer: Customer | None), extended by MoveDelivery(carrier: Carrier | None)
-            ->  [Customer, Carrier]
-    """
-    owners = {one.entity.__name__: one.entity for one in extensions.under(declared)}
-    declaring = (
-        (models.of(owners.get(field.owner or "", declared)), name)
-        for name, field in published.fields.items()
-    )
-    held = (related_class(model.annotations.get(name))[0] for model, name in declaring)
-    return [one for one in held if one is not None and issubclass(one, Entity)]
-
-
-_published_versions: dict[type, str] = {}
-"""The version each entity was last published with."""
-
-
-def _log_new_version(declared: type) -> None:
-    """A line in the log when `declared` is published with another version than the last time — an
-    extension installed on a running service —, naming both: what a client that holds the old one
-    has to hear. A service still being put together has published none, so it says nothing."""
-    model = models.of(declared)
-    before = _published_versions.get(declared, model.fingerprint)
-    if before != model.fingerprint:
-        logger.info(
-            f"metamodel: {model.name} changed, version {before[:12]} -> "
-            f"{model.fingerprint[:12]}"
-        )
-    _published_versions[declared] = model.fingerprint
-
-
-_contracts: dict[type, tuple[int, dict[str, Any]]] = {}
-"""Each contract `contract_of` rendered, with the models' revision it was rendered at."""
 
 
 def contract_of(declared: type) -> dict[str, Any]:

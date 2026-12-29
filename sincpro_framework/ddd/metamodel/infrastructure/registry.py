@@ -45,6 +45,18 @@ class Models:
         to what it was when something was rendered from them, that rendering still holds."""
         return self._revision
 
+    def _added_by(self, declared: type) -> dict[str, Model]:
+        """Each field the classes that extend `declared` add, with the model of the one that adds
+        it. When two add one name, the first registered: the one that is published.
+
+            _added_by(Move)   ->  {"route": <the model of MoveDelivery>, "cufd": <MoveFiscal's>}
+        """
+        added: dict[str, Model] = {}
+        for one in extensions.under(declared):
+            for name in one.fields:
+                added.setdefault(name, self.of(one.entity))
+        return added
+
     def of(self, declared: type) -> Model:
         """The model of `declared`, compiled the first time it is asked for.
 
@@ -63,18 +75,6 @@ class Models:
                 held = compiled(declaration_of(declared), self._added_by(declared))
                 self._held[declared] = held
             return held
-
-    def _added_by(self, declared: type) -> dict[str, Model]:
-        """Each field the classes that extend `declared` add, with the model of the one that adds
-        it. When two add one name, the first registered: the one that is published.
-
-            _added_by(Move)   ->  {"route": <the model of MoveDelivery>, "cufd": <MoveFiscal's>}
-        """
-        added: dict[str, Model] = {}
-        for one in extensions.under(declared):
-            for name in one.fields:
-                added.setdefault(name, self.of(one.entity))
-        return added
 
     def forget(self, *declared: type) -> None:
         """Let go of the models of `declared` — of every model when none is named; the next read
