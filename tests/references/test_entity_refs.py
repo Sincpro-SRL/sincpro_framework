@@ -6,7 +6,7 @@ reads declare nothing — open. Whoever resolves a ref is decided by the record'
 lent the permission of the use case that asked.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, make_dataclass
 
 import pytest
 
@@ -263,7 +263,7 @@ def test_many_refs_resolve_in_the_order_asked_with_none_for_a_record_not_there(w
     assert (member.name, invoice.number, gone) == ("Ana Pérez", "F-0042", None)
 
 
-def test_a_ref_to_a_record_a_module_extended_is_read_with_the_get_nearest_to_it():
+def test_a_ref_to_a_record_a_module_extended_is_read_with_the_get_of_what_it_extends():
     """A shipment, one the tracking module follows, and one the express module takes from that:
     a ref says which class its record is, and stock reads the first two."""
     repository = MemoryRepository().extended(Shipment, TrackedShipment, ExpressShipment)
@@ -288,10 +288,36 @@ def test_a_ref_to_a_record_a_module_extended_is_read_with_the_get_nearest_to_it(
 
     assert [references.reads(one)[1] for one in (to_tracked, to_express)] == [
         QueryGetTrackedShipment,
-        QueryGetTrackedShipment,
+        QueryGetShipment,
     ]
     with pytest.raises(ddd_exceptions.AggregateNotFound, match="reads no Parcel by a Get"):
         references.resolve(EntityRef("stock", "Parcel", tracked.id))
+
+
+def test_a_ref_is_not_read_as_another_record_that_happens_to_have_its_key():
+    """The customs module finds its shipments by their declaration, and two modules call their
+    class `Insured`, one of a shipment and one of an invoice: the `Get` of what they extend
+    would look for that key among its own."""
+    Declared = make_dataclass(
+        "Declared",
+        [("declaration", str, "")],
+        bases=(Shipment,),
+        namespace={"DEFAULT_GET_ID": classmethod(lambda cls: "declaration")},
+    )
+    repository = (
+        MemoryRepository()
+        .extended(Shipment, Declared, make_dataclass("Insured", [], bases=(Shipment,)))
+        .extended(Invoice, make_dataclass("Insured", [], bases=(Invoice,)))
+    )
+    stock = UseFramework("stock", log_after_execution=False)
+    stock.add_dependency("repository", repository)
+    stock.feature(QueryGetShipment)(EntityReads[Shipment])
+    stock.feature(QueryGetInvoice)(EntityReads[Invoice])
+    repository.save(Shipment(id="D-7", number="S-7"))
+
+    for name in ("Declared", "Insured"):
+        with pytest.raises(ddd_exceptions.AggregateNotFound, match=f"reads no {name} by a"):
+            EntityRefs([stock]).resolve(EntityRef("stock", name, "D-7"))
 
 
 def test_resolving_never_lends_a_permission_the_caller_lacks(world: World):

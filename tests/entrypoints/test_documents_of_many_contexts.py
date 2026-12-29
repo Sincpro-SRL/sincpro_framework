@@ -338,6 +338,83 @@ def test_one_answer_describes_each_of_the_two_classes_of_one_name_it_holds(
 
 
 @EVERY_DOCUMENT
+def test_two_classes_one_function_makes_are_told_apart_in_whatever_order_they_are_met(
+    document_of: Callable[[list[UseFramework]], Document],
+) -> None:
+    """They share the module and the name, so pydantic numbers them in each answer: the first one
+    of what was shipped is the second one of what came back."""
+    SaleLine, DeliveryLine = (
+        make_dataclass("Line", [(one, str, "")], module=__name__)
+        for one in ("product", "lot")
+    )
+    orders = UseFramework("orders", log_after_execution=False)
+
+    class QueryShipped(ReadOnly):
+        pass
+
+    class ResponseShipped(DataTransferObject):
+        sold: SaleLine
+        delivered: DeliveryLine
+
+    class QueryReturned(ReadOnly):
+        pass
+
+    class ResponseReturned(DataTransferObject):
+        delivered: DeliveryLine
+        sold: SaleLine
+
+    @orders.feature(QueryShipped)
+    @rest.get("/shipped")
+    @rpc()
+    class Shipped(Feature):
+        def execute(self, dto: QueryShipped) -> ResponseShipped:
+            raise NotImplementedError
+
+    @orders.feature(QueryReturned)
+    @rest.get("/returned")
+    @rpc()
+    class Returned(Feature):
+        def execute(self, dto: QueryReturned) -> ResponseReturned:
+            raise NotImplementedError
+
+    document = document_of([orders])
+
+    for command in ("QueryShipped", "QueryReturned"):
+        answer = _answer_of(_operation_of(document, "orders", command))
+        assert _fields_of(document, answer, "sold") == {"product"}
+        assert _fields_of(document, answer, "delivered") == {"lot"}
+
+
+@EVERY_DOCUMENT
+def test_a_list_never_takes_the_place_of_the_class_it_lists(
+    document_of: Callable[[list[UseFramework]], Document],
+) -> None:
+    """`QueryItemsAnswer` is also what REST calls the list `QueryItems` answers."""
+
+    class QueryItems(ReadOnly):
+        pass
+
+    class QueryItemsAnswer(DataTransferObject):
+        product: str
+
+    stock = UseFramework("stock", log_after_execution=False)
+
+    @stock.feature(QueryItems)
+    @rest.get("/items")
+    @rpc()
+    class Items(Feature):
+        def execute(self, dto: QueryItems) -> list[QueryItemsAnswer]:
+            return []
+
+    document = document_of([stock])
+
+    listed = document["components"]["schemas"]["QueryItemsAnswer"]
+    assert set(listed.get("properties", ())) == {"product"}
+    answer = _answer_of(_operation_of(document, "stock", "QueryItems"))
+    assert _followed(document, answer) is listed
+
+
+@EVERY_DOCUMENT
 def test_a_class_named_like_one_of_the_framework_keeps_its_own_fields(
     document_of: Callable[[list[UseFramework]], Document],
 ) -> None:

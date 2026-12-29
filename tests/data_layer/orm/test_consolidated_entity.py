@@ -11,15 +11,23 @@ import pytest
 from sqlalchemy import Column, ForeignKey, MetaData, Numeric, Table, Text, text
 from sqlalchemy.orm import registry
 
-from sincpro_framework import exceptions
+from sincpro_framework import UseFramework, exceptions
 from sincpro_framework.data_layer.orm import Consolidated, map_aggregates, map_events
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
     entity_table,
     event_table,
 )
-from sincpro_framework.ddd import DomainEvent, Entity, history_of
+from sincpro_framework.ddd import (
+    DomainEvent,
+    Entity,
+    EntityReads,
+    Get,
+    ResponseRecord,
+    history_of,
+)
 from sincpro_framework.ddd.criteria import Condition, Criteria, MeasureFunction, Sort
+from sincpro_framework.references import EntityRef, EntityRefs
 
 from .engines import fresh
 
@@ -115,6 +123,33 @@ def test_the_history_of_a_record_holds_what_it_recorded_as_the_consolidated_clas
     ]
 
     assert [sorted(one) for one in histories] == [["MoveConsolidated", "MoveDelivery"]] * 3
+
+
+def test_a_ref_to_a_consolidated_record_is_read_whichever_rows_it_has(engine_url):
+    """The delivery module reads its own moves too, and this one has no delivery."""
+    reg, md, (Move, MoveDelivery, MoveFiscal, MoveConsolidated) = world(engine_url)
+    map_aggregates(reg, {MoveConsolidated: Consolidated(Move, MoveDelivery, MoveFiscal)})
+    store = Repository(fresh(engine_url, md))
+
+    class ResponseMove(ResponseRecord):
+        move: Move
+
+    class QueryMove(Get[Move, ResponseMove]):
+        pass
+
+    class QueryMoveDelivery(Get[MoveDelivery, ResponseMove]):
+        pass
+
+    stock = UseFramework("stock", log_after_execution=False)
+    stock.add_dependency("repository", store)
+    stock.feature(QueryMove)(EntityReads[Move])
+    stock.feature(QueryMoveDelivery)(EntityReads[MoveDelivery])
+    store.save(Move(id="M1", number="F-1"))
+
+    ref = EntityRef.of(store.get(MoveConsolidated, "M1"), bounded_context="stock")
+
+    assert str(ref) == "stock.MoveConsolidated:M1"
+    assert EntityRefs([stock]).resolve(ref).number == "F-1"
 
 
 def test_a_save_of_the_consolidated_record_writes_one_row_in_each_table(engine_url):

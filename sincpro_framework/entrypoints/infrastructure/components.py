@@ -13,6 +13,7 @@ written from (`classes_in`), never guessed from its text: one class may be descr
 by the contract of the entity that holds it, by a DTO that holds it too — and two classes in one.
 """
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -51,11 +52,20 @@ class Components:
         self, definitions: Mapping[str, Any], classes: Mapping[str, Any], context: str
     ) -> dict[str, str]:
         """The name each of `definitions` has in the document, every one written there — the
-        first description of a class stays —, pointing at the others where they are. One no class
-        is behind, a list an operation answers, is its context's alone."""
+        first description of a class stays —, pointing at the others where they are. One whose
+        class is not in `classes` is told apart by what it says, inside its context: a list an
+        operation answers, two classes that one function makes."""
         names = {
-            name: self._name_of(name, classes.get(name, f"{context}.{name}"), context)
-            for name in definitions
+            name: self._name_of(
+                name,
+                (
+                    classes[name]
+                    if name in classes
+                    else json.dumps([context, name, definition], sort_keys=True)
+                ),
+                context,
+            )
+            for name, definition in definitions.items()
         }
         pointers = {name: f"{COMPONENTS}{published}" for name, published in names.items()}
         for name, definition in definitions.items():

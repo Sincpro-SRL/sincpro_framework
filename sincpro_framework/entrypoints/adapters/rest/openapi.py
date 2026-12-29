@@ -13,6 +13,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from sincpro_framework.auth import OPEN, AccessControl, DeclarationKind
+from sincpro_framework.common.naming import free_name
 from sincpro_framework.data_layer.store import ChangeNotice
 from sincpro_framework.ddd.metamodel.services.contract import classes_in
 from sincpro_framework.entrypoints.adapters.rest.routing import RestRoute, is_plain
@@ -182,7 +183,8 @@ def _operation(route: RestRoute, method: str, components: Components) -> dict[st
         classes = classes_in(operation.response)
         titled = operation.response_json_schema.get("title", f"{operation.name}Answer")
         name = next(
-            (one for one, held in classes.items() if held is operation.response), titled
+            (one for one, held in classes.items() if held is operation.response),
+            free_name(titled, classes),
         )
         answered = reference(
             components.register(name, operation.response_json_schema, classes, route.alias)

@@ -332,8 +332,8 @@ def classes_in(annotation: Any, contracts: bool = True) -> dict[str, Any]:
     2. With `contracts`, what only the contract of an entity says (`contract_of`): the fields its
        modules add, how many a collection holds. Each by its name, or with its module before it
        when step 1 gave that name away.
-    Final: every class under a name of its own; two made by one function, which share the module
-    too, are told apart by a number.
+    Final: every class under the name of its definition. Two that one function makes share the
+    module too, and pydantic numbers them in the order it meets them: neither is found by it here.
     """
     walked: set[Any] = set()
     declared = _defined_by([annotation], walked)
@@ -347,7 +347,7 @@ def classes_in(annotation: Any, contracts: bool = True) -> dict[str, Any]:
     classes: dict[str, Any] = {}
     for one in declared:
         own, qualified = definition_names(one)
-        classes[own if sharing[own] == 1 else free_name(qualified, classes)] = one
+        classes[own if sharing[own] == 1 else qualified] = one
     for one in added:
         own, qualified = definition_names(one)
         classes[own if own not in classes else free_name(qualified, classes)] = one

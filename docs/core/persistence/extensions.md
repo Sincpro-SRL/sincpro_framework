@@ -314,8 +314,10 @@ What looks a record up by its class understands every class it is read as:
 | `PublishOnCommit(publisher, entities=[Move])` | What the class of a module records too |
 | The `Get` of `Move`, given an `EntityRef` of a `MoveDelivery` | The move, when its context registers no `Get` of the module's class |
 
-A field a module guards is left out of the history for a caller who may not read it, whichever class
-the history is asked for. A criteria written by hand on `entity_type` compares the name it is given:
+A caller who may not read a field a module guards is not told how it changed, whichever class it
+asks the history for: `DomainEvents` and the timeline leave it out. A field the event declares itself
+is answered as it was recorded, and a search the project writes with `history_of` reads the events
+whole. A criteria written by hand on `entity_type` compares the name it is given:
 `entity_type = "Move"` finds the events recorded while no module had the move.
 
 ### What the module proves in its own CI

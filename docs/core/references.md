@@ -26,7 +26,9 @@ target.
 
 A record a module [extends](persistence/extensions.md) is referred to by the class it was read as,
 `stock.MoveDelivery:0192…`. It resolves through the `Get` of that class or, when its context
-registers none, through the one of the entity the module extends.
+registers none, through the one of the entity the module extends. That one has to find a record by
+the same field (`DEFAULT_GET_ID`), and no other entity may have a module with a class of that name:
+otherwise the context registers the `Get` of the module's class.
 
 Before publishing a reference in an event or contract, check whether the recipient knows that
 model identity and can represent an unresolved or inaccessible target. Keep identity stable

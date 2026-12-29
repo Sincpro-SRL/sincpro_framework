@@ -169,7 +169,8 @@ its path is sent with no body.
   `x-sincpro`; MCP: the resource `metamodel://<context>`), and a read answers only
   `model_version`. A client reads the document once (`metaFromContract` in `@sincpro/criteria`,
   `restTransport` in the web framework) — docs/core/domain.md. In a document of several contexts
-  a class is found by `x-sincpro-entities` of its operation, never by guessing `Session`: the second
+  a class is found by following the `$ref` of its operation, whose entities are named in
+  `x-sincpro-entities` (OpenAPI) or its tags (OpenRPC), never by guessing `Session`: the second
   context with a class of that name publishes `courses.Session`.
 - **Calling a sincpro API from Python with hand-written `httpx` calls and copied DTOs.** Generate the
   client: `python -m sincpro_framework.entrypoints export-client-contract app.http:gateways contracts`,
