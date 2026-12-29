@@ -11,11 +11,12 @@ the old model was told, on every read, that it was up to date.
 import contextlib
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, make_dataclass
 from typing import Any, NamedTuple
 
 from sqlalchemy import Column, ForeignKey, MetaData, Table, Text
 from sqlalchemy.orm import registry
+from structlog.testing import capture_logs
 
 from sincpro_framework import UseFramework
 from sincpro_framework.data_layer.orm import TypedJson, map_aggregates, map_events
@@ -36,7 +37,7 @@ from sincpro_framework.ddd import (
     Sort,
     exceptions,
 )
-from sincpro_framework.ddd.metamodel import contract_of
+from sincpro_framework.ddd.metamodel import contract_of, model_of
 from sincpro_framework.entrypoints import FastApiGateway, client_contracts, rest
 
 from .engines import fresh
@@ -102,8 +103,7 @@ class Stock(NamedTuple):
     mapper: registry
 
 
-def a_stock() -> Stock:
-    core, metadata, mapper = a_core(), MetaData(), registry()
+def the_tables_of(core: Core, metadata: MetaData) -> dict[Any, Table]:
     partners = entity_table("partner", metadata, Column("name", Text))
     moves = entity_table(
         "move",
@@ -111,7 +111,12 @@ def a_stock() -> Stock:
         Column("number", Text),
         Column("partner_id", Text, ForeignKey("partner.id")),
     )
-    map_aggregates(mapper, {core.Partner: partners, core.Move: moves})
+    return {core.Partner: partners, core.Move: moves}
+
+
+def a_stock() -> Stock:
+    core, metadata, mapper = a_core(), MetaData(), registry()
+    map_aggregates(mapper, the_tables_of(core, metadata))
     map_events(mapper, core.StockEvent, event_table("stock_events", metadata))
     return Stock(core, metadata, mapper)
 
@@ -294,6 +299,58 @@ def test_what_a_database_keeps_is_published_without_what_only_memory_extends_it_
     assert not set(ADDED) & set(contract_of(core.Move)["properties"])
 
 
+def test_a_field_that_is_not_published_defines_nothing_in_the_contract():
+    """The incident: what only memory extends a mapped move with pointed at another class named
+    like its partner, and the contract defined that one in place of the partner of the core.
+    """
+    move = a_stock().core.Move
+    before = contract_of(move)["$defs"]
+    Homonym = make_dataclass("Partner", [("plate", str, "")], bases=(Entity,), kw_only=True)
+    Vehicle = make_dataclass("Vehicle", [("plate", str, "")], bases=(Entity,), kw_only=True)
+    added = [("driver", Homonym | None, None), ("vehicle", Vehicle | None, None)]
+    MoveInMemory = make_dataclass("MoveInMemory", added, bases=(move,), kw_only=True)
+
+    MemoryRepository().extended(move, MoveInMemory)
+
+    assert contract_of(move)["$defs"] == before
+
+
+def test_an_entity_kept_whole_in_a_column_is_defined_in_the_contract():
+    """A client has a type of its own for it, though the table knows no relation by it."""
+
+    @dataclass(kw_only=True)
+    class Address(Entity):
+        street: str = ""
+
+    @dataclass(kw_only=True)
+    class Trip(Entity):
+        address: Address | None = None
+
+    trips = entity_table("trip", MetaData(), Column("address", TypedJson(Address)))
+    map_aggregates(registry(), {Trip: trips})
+
+    assert "street" in contract_of(Trip)["$defs"]["Address"]["properties"]
+
+
+def test_a_module_mapped_in_one_call_with_its_core_knows_the_relations_of_the_core():
+    """The incident: the model of the delivery was compiled while the move was being mapped, and
+    stayed without the key of the partner that the mapping gives the move."""
+    core, metadata = a_core(), MetaData()
+    MoveDelivery = make_dataclass(
+        "MoveDelivery", [("route", str, "")], bases=(core.Move,), kw_only=True
+    )
+    deliveries = Table(
+        "move_delivery",
+        metadata,
+        Column("id", Text, ForeignKey("move.id"), primary_key=True),
+        Column("route", Text),
+    )
+
+    map_aggregates(registry(), {**the_tables_of(core, metadata), MoveDelivery: deliveries})
+
+    assert model_of(MoveDelivery).foreign_keys == {"partner": ("partner_id", "id")}
+
+
 def test_a_relation_no_store_keeps_is_published_as_one_no_filter_crosses():
     partner = contract_of(a_core().Move)["properties"]["partner"]["x-sincpro"]
 
@@ -344,6 +401,17 @@ def test_a_module_in_memory_changes_the_version_too():
 
 
 # ── the events of a context ───────────────────────────────────────────────────
+
+
+def test_a_service_being_put_together_logs_no_new_version():
+    """The incident: each module installed logged that the model of the move had changed, naming
+    versions no client had been given — forty modules, forty lines at every start."""
+    with capture_logs() as logs:
+        stock = a_stock()
+        install_a_module(stock)
+        contract_of(stock.core.Move)
+
+    assert not [one["event"] for one in logs if "changed" in one["event"]]
 
 
 def a_count_of(core: Core) -> Any:

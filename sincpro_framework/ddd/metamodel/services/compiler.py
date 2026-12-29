@@ -10,7 +10,7 @@ repository, a preview, a save, the description a client gets — asks for the mo
 import dataclasses
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any, cast
 
 from sincpro_framework.common.naming import type_name
@@ -220,10 +220,10 @@ def _formulas(declaration: Declaration) -> dict[str, Any]:
     return found
 
 
-def _fingerprint(declaration: Declaration, extended_by: Mapping[str, str]) -> str:
+def _fingerprint(declaration: Declaration, added_by: Mapping[str, str]) -> str:
     """The declaration's content hashed — the same text wherever the same code runs, another one
-    the moment anything it declares changes, or anything a class that extends it does
-    (`extended_by`: the fingerprint of each one, by its name).
+    the moment anything it declares changes, or anything of what extends it does (`added_by`:
+    each field added, with the fingerprint of the class that adds it).
 
     Context: what is hashed is what a reader can see — names, types by their names and never the
     modules they live in, what is computed from what,
@@ -270,20 +270,20 @@ def _fingerprint(declaration: Declaration, extended_by: Mapping[str, str]) -> st
         "ungroupable": sorted(declaration.ungroupable),
         "overlays": declaration.overlays,
         "formulas": _formulas(declaration),
-        **({"extended_by": extended_by} if extended_by else {}),
+        **({"added_by": added_by} if added_by else {}),
     }
     text = json.dumps(content, sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def compiled(declaration: Declaration, extended_by: Iterable[Model] = ()) -> Model:
-    """The model of `declaration`: what it declares, and what follows from it. `extended_by` are
-    the models of the classes that extend it: what they add is published beside its own fields,
-    so its fingerprint changes with theirs.
+def compiled(declaration: Declaration, added_by: Mapping[str, Model] | None = None) -> Model:
+    """The model of `declaration`: what it declares, and what follows from it. `added_by` are the
+    fields the classes that extend it add, each with the model of the one that adds it: they are
+    published beside its own, so its fingerprint changes with them.
 
         compiled(declaration_of(Sale))
             ->  Model(name="Sale", owned=("lines",), affects={"lines": ("total",)}, …)
-        compiled(declaration_of(Move), [<the model of MoveDelivery>])
+        compiled(declaration_of(Move), {"route": <the model of MoveDelivery>})
             ->  Model(name="Move", …)    another fingerprint than Move alone
 
     1. What it declares is carried as the declaration says it.
@@ -318,6 +318,6 @@ def compiled(declaration: Declaration, extended_by: Iterable[Model] = ()) -> Mod
         affects=affects,
         judged_by=judged_by,
         fingerprint=_fingerprint(
-            declaration, {one.name: one.fingerprint for one in extended_by}
+            declaration, {name: one.fingerprint for name, one in (added_by or {}).items()}
         ),
     )

@@ -25,6 +25,7 @@ from sincpro_framework.ddd.metamodel.services.description import (
     extended_fields,
     held_relations,
 )
+from sincpro_framework.sincpro_logger import logger
 
 
 def model_of(declared: type) -> Model:
@@ -96,19 +97,39 @@ def _kept_by_no_store(declared: type) -> StoreFacts:
     )
 
 
-def _held_entities(declared: type) -> list[type]:
-    """The entities a published field of `declared` holds — one, or a list of them —, whether the
-    field is its own or one its extensions add: each one a definition its contract points at.
+def _entities_held(declared: type, published: Meta) -> list[type]:
+    """The entities the fields published of `declared` hold — one, or a list of them —, each a
+    definition of its contract, as the class that declares the field says: `declared`, or the
+    extension that adds it (`owner`). A field an extension has and is not published holds none.
 
         Move(customer: Customer | None), extended by MoveDelivery(carrier: Carrier | None)
             ->  [Customer, Carrier]
     """
-    annotations = list(models.of(declared).annotations.values())
-    for extension in extensions.under(declared):
-        added = models.of(extension.entity).annotations
-        annotations += [added[name] for name in extension.fields if name in added]
-    held = (related_class(annotation)[0] for annotation in annotations)
+    owners = {one.entity.__name__: one.entity for one in extensions.under(declared)}
+    declaring = (
+        (models.of(owners.get(field.owner or "", declared)), name)
+        for name, field in published.fields.items()
+    )
+    held = (related_class(model.annotations.get(name))[0] for model, name in declaring)
     return [one for one in held if one is not None and issubclass(one, Entity)]
+
+
+_published_versions: dict[type, str] = {}
+"""The version each entity was last published with."""
+
+
+def _log_new_version(declared: type) -> None:
+    """A line in the log when `declared` is published with another version than the last time — an
+    extension installed on a running service —, naming both: what a client that holds the old one
+    has to hear. A service still being put together has published none, so it says nothing."""
+    model = models.of(declared)
+    before = _published_versions.get(declared, model.fingerprint)
+    if before != model.fingerprint:
+        logger.info(
+            f"metamodel: {model.name} changed, version {before[:12]} -> "
+            f"{model.fingerprint[:12]}"
+        )
+    _published_versions[declared] = model.fingerprint
 
 
 _contracts: dict[type, tuple[int, dict[str, Any]]] = {}
@@ -117,19 +138,19 @@ _contracts: dict[type, tuple[int, dict[str, Any]]] = {}
 
 def contract_of(declared: type) -> dict[str, Any]:
     """The published contract of `declared`: its JSON Schema 2020-12 with one `x-sincpro` per
-    schema and per property, and the entities its relations point at under `$defs`.
+    schema and per property, and the entities its fields hold under `$defs`.
 
         contract_of(Sale)
             ->  {"type": "object", "title": "Sale", "properties": {…},
                  "x-sincpro": {"entity": "Sale", "identity": "id", "version": "3f9c…", …},
                  "$defs": {"Customer": {…}, "SaleLine": {…}, "Discount": {…}}}
 
-    1. The entities reached: `declared`, then each entity a field of one reached holds
-       (`_held_entities`), once each.
-    2. Each described as the store that keeps it knows it, asked now (`models.facts_of`) — or,
-       when none does, as its annotations say (`_kept_by_no_store`) —, and rendered with the
-       fingerprint of its model as its version; each shape a record holds inside written once, by
-       its class's name (`shapes`), the entities' names taken from the start.
+    1. `declared`, then each entity a field published of one of them holds (`_entities_held`),
+       once each: described as the store that keeps it knows it, asked now (`models.facts_of`) —
+       or, when none does, as its annotations say (`_kept_by_no_store`).
+    2. Each rendered with the fingerprint of its model as its version; each shape a record holds
+       inside written once, by its class's name (`shapes`), the entities' names taken from the
+       start. A version other than the one published before is logged (`_log_new_version`).
     3. Held with the models' revision: rendered again only once a model was let go or another
        store is asked (`models.revision`) — a gateway asks for the same contract from every
        route, catalog and document it builds.
@@ -141,19 +162,20 @@ def contract_of(declared: type) -> dict[str, Any]:
     if held is not None and held[0] == revision:
         return copy.deepcopy(held[1])
     reached: list[type] = [declared]
+    published: dict[type, Meta] = {}
     for one in reached:
-        for held_entity in _held_entities(one):
+        facts = models.facts_of(one) or _kept_by_no_store(one)
+        published[one] = described(models.of(one), facts)
+        for held_entity in _entities_held(one, published[one]):
             if held_entity not in reached:
                 reached.append(held_entity)
     shapes: dict[str, Any] = {one.__name__: {} for one in reached}
     schemas = {
-        one.__name__: rendered(
-            described(models.of(one), models.facts_of(one) or _kept_by_no_store(one)),
-            models.of(one).fingerprint,
-            shapes,
-        )
-        for one in reached
+        one.__name__: rendered(description, models.of(one).fingerprint, shapes)
+        for one, description in published.items()
     }
+    for one in published:
+        _log_new_version(one)
     contract = schemas.pop(declared.__name__)
     beside = {**shapes, **schemas}
     beside.pop(declared.__name__)

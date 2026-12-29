@@ -172,6 +172,32 @@ def test_what_an_extension_changes_changes_the_version_of_what_it_extends():
     assert model_of(Move).fingerprint != before
 
 
+def test_a_field_added_by_another_extension_changes_the_version():
+    """Two modules add a field of one name and the first registered is published: with the other
+    in its place the model is another one, though the same modules are installed."""
+
+    @dataclass(kw_only=True)
+    class Move(Entity):
+        number: str = ""
+
+    @dataclass(kw_only=True)
+    class MoveDelivery(Move):
+        route: str = ""
+
+    @dataclass(kw_only=True)
+    class MovePickup(Move):
+        route: int = 0
+
+    MemoryRepository().extended(Move, MoveDelivery, MovePickup)
+    before = contract_of(Move)
+    MemoryRepository().extended(Move, MoveDelivery)  # registered again: now after the other
+    after = contract_of(Move)
+
+    assert before["properties"]["route"]["x-sincpro"]["owner"] == "MoveDelivery"
+    assert after["properties"]["route"]["x-sincpro"]["owner"] == "MovePickup"
+    assert after["x-sincpro"]["version"] != before["x-sincpro"]["version"]
+
+
 def test_a_declaration_that_names_no_field_fails_when_it_is_compiled():
     @dataclass
     class Broken(Entity):
