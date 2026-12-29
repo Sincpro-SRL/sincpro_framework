@@ -786,6 +786,46 @@ def test_a_history_never_tells_a_field_the_caller_may_not_read():
     assert [sorted(one) for one in changes_told(his)] == [["margin", "title"]]
 
 
+@dataclass
+class FreightDeal(Deal):
+    """The deal of a module that adds its freight, and names it by the carrier's code."""
+
+    cost: Decimal = Decimal("0")
+    carrier_code: str = ""
+
+    @classmethod
+    def DEFAULT_DISPLAY(cls) -> str:
+        return "carrier_code"
+
+
+def test_a_history_never_tells_a_field_guarded_by_the_module_that_adds_it():
+    auth = AccessControl[SalesPermission]()
+    auth.field_rule(
+        FreightDeal,
+        read=lambda d: {
+            d.cost: SalesPermission.READ_MARGIN,
+            d.carrier_code: SalesPermission.READ_MARGIN,
+        },
+    )
+    bus, repository = deals(auth)
+    repository.extended(Deal, FreightDeal)
+    deal = FreightDeal(title="first", cost=Decimal("10"), carrier_code="DHL-7")
+    repository.save(deal)
+    deal.title, deal.cost = "second", Decimal("12")
+    repository.save(deal)
+
+    with ana():
+        hers = bus(QueryDealEvents(id=deal.id), ResponseDealEvents)
+    with boss():
+        his = bus(QueryDealEvents(id=deal.id), ResponseDealEvents)
+
+    assert hers is not None and his is not None
+    assert [sorted(one) for one in changes_told(hers)] == [["title"]]
+    assert [one.entity_display for one in hers.events] == [""]
+    assert [sorted(one) for one in changes_told(his)] == [["cost", "title"]]
+    assert [one.entity_display for one in his.events] == ["DHL-7"]
+
+
 def test_a_history_is_read_within_reach_in_the_trash_too_never_past_it():
     auth = AccessControl[SalesPermission]()
     auth.record_rule(

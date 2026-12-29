@@ -45,7 +45,7 @@ from sincpro_framework.ddd.criteria import (
     Pagination,
     Sort,
 )
-from sincpro_framework.ddd.entity import utc_now
+from sincpro_framework.ddd.entity import extensions, utc_now
 from sincpro_framework.ddd.events import DeliverableEventMixin, DomainEvent
 from sincpro_framework.ddd.repositories.capabilities import Transacts
 from sincpro_framework.sincpro_logger import logger
@@ -84,13 +84,14 @@ class PublishOnCommit:
 
     def publishes(self, event: DomainEvent) -> bool:
         """Whether `event` goes out: marked `DeliverableEventMixin`, recorded by one of
-        `entities` when they were given, and admitted by `when`. Override to say otherwise."""
+        `entities` — or by a class that extends it — when they were given, and admitted by
+        `when`. Override to say otherwise."""
+        recording = {
+            one.__name__ for entity in self.entities for one in extensions.classes_of(entity)
+        }
         return (
             isinstance(event, DeliverableEventMixin)
-            and (
-                not self.entities
-                or event.entity_type in {one.__name__ for one in self.entities}
-            )
+            and (not recording or event.entity_type in recording)
             and (self.when is None or self.when(event))
         )
 

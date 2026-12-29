@@ -35,27 +35,25 @@ def page(
     message_class: type[Message],
     events_class: type | None,
     about: tuple[str, str],
-    record: tuple[str, str],
+    record: tuple[type, str],
     reads_internal: bool,
     cursor: str | None,
     limit: int,
-    unreadable: frozenset[str],
-    display: str,
     after: str | None = None,
     thread_id: str = "",
 ) -> tuple[list[Any], str | None]:
     """One page of the timeline — messages and events newest first — and the cursor of the
     next, none when this one is the last.
 
-        page(repo, SalesMessage, SalesEvent, ("sales.Order", "0192…"), ("Order", "0192…"),
-             True, None, 50, frozenset(), "number")
+        page(repo, SalesMessage, SalesEvent, ("sales.Order", "0192…"), (Order, "0192…"),
+             True, None, 50)
             ->  ([SalesMessage(…), OrderPaid(…), SalesMessage(…)], "0193…")
 
     1. The record's messages (`about`) of the main timeline — or of the thread `thread_id`
        names —, without notes unless `reads_internal`, older than `cursor`, `limit + 1` of
        them.
     2. With `events_class`, in the main timeline only, the record's own events (`record`: its
-       entity and identity) the same way, each as the caller is told it (`told`).
+       entity and identity) the same way, as the caller is told them (`told`).
     3. With `after`, the same reads forward: newer than `after`, oldest first.
     Final: both merged by id, cut at `limit`; the cursor is the last id when more are left.
     """
@@ -96,7 +94,7 @@ def page(
                 count=CountMode.NONE,
             ),
         ).items
-        found.extend(told(one, unreadable, display) for one in events)
+        found.extend(told(events, record[0]))
     found.sort(key=lambda one: one.id, reverse=not forward)
     answered = found[:limit]
     more = len(found) > limit

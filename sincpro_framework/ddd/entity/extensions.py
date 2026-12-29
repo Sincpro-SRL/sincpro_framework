@@ -6,7 +6,9 @@
 The data layer registers an extension when it maps it (`map_aggregates`); everything that has to
 know whose a field is asks here — `Meta` (the owner of each field), the answer's schema and its
 shape (flat, or each extension under its own key), `Edit` (which class a record is created as),
-and the filters (which table a field lives in). Nothing here knows how the fields are stored.
+and the filters (which table a field lives in). So does whoever looks a record up by the name of
+its class, which a module changes when it extends the record: its history, the events that go out,
+a reference to it. Nothing here knows how the fields are stored.
 """
 
 import re
@@ -53,6 +55,13 @@ class EntityExtension:
 EXTENSIONS: dict[type, list[EntityExtension]] = {}
 """By root, in the order they were registered."""
 
+BELOW: dict[type, list[EntityExtension]] = {}
+"""By every class an extension extends — its root, another module's —, in the order they were
+registered: what `under` answers, asked of each entity on every read and event."""
+
+MADE_OF: dict[type, tuple[type, ...]] = {}
+"""By consolidated class, the entity and the extensions it is made of."""
+
 OVERLAYABLE = ("label", "help", "readonly", "required")
 """What a module may say differently about a field of the core: how it is shown, never what it is."""
 
@@ -91,7 +100,8 @@ def register(root: type, entity: type, fields: tuple[str, ...]) -> EntityExtensi
     2. Any earlier registration of the same class under this root is dropped.
     3. Another extension already answering under the same key is refused — a delegated answer
        would nest both under one name.
-    Final: appended in registration order, and handed back.
+    Final: appended in registration order, under its root and under every class it extends
+    (`BELOW`), and handed back.
     """
     found = EntityExtension(
         entity, root, fields, key_of(root, entity), identity_of(entity), len(entity.__mro__)
@@ -106,6 +116,9 @@ def register(root: type, entity: type, fields: tuple[str, ...]) -> EntityExtensi
             f"{root.__name__}: rename one of them"
         )
     registered.append(found)
+    for extended in entity.__mro__[1:]:
+        others = (one for one in BELOW.get(extended, ()) if one.entity is not entity)
+        BELOW[extended] = [*others, found]
     return found
 
 
@@ -115,12 +128,36 @@ def under(entity: type) -> list[EntityExtension]:
     under(Move)          →  [MoveDelivery, MoveTracking, MoveFiscal]
     under(MoveDelivery)  →  [MoveTracking]
     """
-    return [
-        one
-        for registered in EXTENSIONS.values()
-        for one in registered
-        if one.entity is not entity and entity in one.entity.__mro__
+    return list(BELOW.get(entity, ()))
+
+
+def root_of(entity: type) -> type:
+    """The entity at the top of the chain `entity` is in; `entity` itself when it extends none.
+
+    root_of(MoveTracking)  →  Move
+    root_of(MoveWhole)     →  Move         a consolidated class of Move and its modules
+    root_of(Partner)       →  Partner
+    """
+    first = MADE_OF.get(entity, (entity,))[0]
+    for extended in first.__mro__:
+        if any(one.entity is first for one in EXTENSIONS.get(extended, ())):
+            return extended
+    return first
+
+
+def classes_of(entity: type) -> list[type]:
+    """The classes a record of `entity` is read as: itself first, what extends it, and the
+    consolidated classes made of any of them.
+
+    classes_of(Move)          →  [Move, MoveDelivery, MoveTracking, MoveFiscal, MoveWhole]
+    classes_of(MoveDelivery)  →  [MoveDelivery, MoveTracking, MoveWhole]
+    classes_of(Partner)       →  [Partner]
+    """
+    classes = [entity, *(one.entity for one in under(entity))]
+    consolidated = [
+        whole for whole, parts in MADE_OF.items() if any(one in classes for one in parts)
     ]
+    return [*classes, *consolidated]
 
 
 def chain(root: type, within: type) -> list[EntityExtension]:

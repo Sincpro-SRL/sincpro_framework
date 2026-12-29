@@ -69,8 +69,6 @@ from sincpro_framework.conversations.services import (
 )
 from sincpro_framework.ddd.entity.entity_collection import identity_name
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
-from sincpro_framework.ddd.field_access import FieldAccess
-from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.ddd.reads.reads import EntityReads, declared_by, named_in_type
 from sincpro_framework.ddd.stored_file import StoredFile, answer_context
@@ -518,21 +516,21 @@ class EntityConversation[T](EntityReads[T]):
 
     def about_record(
         self, entity: type, record: Any
-    ) -> tuple[type, tuple[str, str], tuple[str, str]]:
-        """`record` as a conversation names it (`("sales.Order", "0192…")`) and as its events do
-        (`("Order", "0192…")`)."""
+    ) -> tuple[type, tuple[str, str], tuple[type, str]]:
+        """`record` as a conversation names it (`("sales.Order", "0192…")`) and as its events are
+        found by (`(Order, "0192…")`, see `subject`)."""
         identity = str(getattr(record, identity_name(entity)))
         bus = use_context().bus
         bounded_context = bus.label if bus is not None else ""
         return (
             entity,
             (f"{bounded_context}.{entity.__name__}", identity),
-            (entity.__name__, identity),
+            (entity, identity),
         )
 
-    def about(self, dto: Any) -> tuple[type, tuple[str, str], tuple[str, str]]:
+    def about(self, dto: Any) -> tuple[type, tuple[str, str], tuple[type, str]]:
         """The entity `dto` names, and the record it is about as a conversation names it and as
-        its events do — the record read within the caller's reach (`reached`)."""
+        its events are found by — the record read within the caller's reach (`reached`)."""
         entity, record = self.reached(dto)
         return self.about_record(entity, record)
 
@@ -649,7 +647,7 @@ class EntityConversation[T](EntityReads[T]):
         """A page of the record's messages — and of its events, when the response names their
         class and the call wants them —, newest first: the main timeline, each message with how
         many replies it has, or the replies of the thread `thread_id` names, with its root."""
-        entity, subject, record = self.about(dto)
+        _, subject, record = self.about(dto)
         _, response = declared_by(type(dto))
         message_class, events_class = generic_arguments(response, ResponseTimeline)
         reads_internal = self.may(MessageAction.READ_INTERNAL, None, dto)
@@ -683,8 +681,6 @@ class EntityConversation[T](EntityReads[T]):
             reads_internal,
             dto.cursor,
             dto.limit,
-            FieldAccess.current().unreadable(entity),
-            model_of(entity).presented.display,
             dto.after,
             dto.thread_id,
         )

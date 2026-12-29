@@ -17,7 +17,6 @@ from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services import (
     extension_mapping,
-    extension_typing,
     sql_translator,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.data_mapper import (
@@ -216,7 +215,7 @@ def map_aggregates(
     # first and the consolidated last: what a class takes from others is declared by then.
     mapped = [mapper.class_ for mapper in mapper_registry.mappers]
     for aggregate in sorted(
-        mapped, key=lambda one: (one in extension_typing.MADE_OF, len(one.__mro__))
+        mapped, key=lambda one: (one in extensions.MADE_OF, len(one.__mro__))
     ):
         install(aggregate, extension_mapping.relations_consolidated(aggregate))
         install(aggregate, inferred_foreign_keys(mapper_registry, aggregate))

@@ -60,9 +60,6 @@ CONSOLIDATED: dict[type, list[tuple[Table, Column[Any], tuple[str, ...], type]]]
 """By consolidated class: each extension's table, its key, the fields of the class it holds and
 the extension itself."""
 
-MADE_OF: dict[type, tuple[type, ...]] = {}
-"""By consolidated class: the entity and the extensions it is made of."""
-
 
 def classes_of_row(entity: type) -> list[type]:
     """Every class a row `entity` is read from may have: `entity` first, then the root and

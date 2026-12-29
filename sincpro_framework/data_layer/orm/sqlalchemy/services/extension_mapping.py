@@ -226,7 +226,7 @@ def map_consolidated(
         confirm_deleted_rows=False,  # an extension the record never had has no row to delete
     )
     extension_typing.ROOT_OF[entity] = extension_typing.ROOT_OF[consolidation.core]
-    extension_typing.MADE_OF[entity] = (consolidation.core, *consolidation.extensions)
+    extensions.MADE_OF[entity] = (consolidation.core, *consolidation.extensions)
     extension_typing.CONSOLIDATED[entity] = [
         (
             table,
@@ -267,7 +267,7 @@ def relations_consolidated(entity: type) -> dict[str, Relation]:
     declared = model_of(entity).annotations
     return {
         name: relation
-        for level in extension_typing.MADE_OF.get(entity, ())
+        for level in extensions.MADE_OF.get(entity, ())
         for name, relation in mapping_registry.relations_of(level).items()
         if name in declared
     }

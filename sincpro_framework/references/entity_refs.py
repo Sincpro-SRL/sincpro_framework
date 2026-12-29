@@ -18,6 +18,7 @@ from typing import Any
 
 from sincpro_framework.auth import security
 from sincpro_framework.ddd import exceptions
+from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.reads.reads import (
@@ -41,9 +42,14 @@ class EntityRefs:
         """The bus of `ref`'s bounded context, the `Get` it reads the entity with, and its
         `GetMany` when it registered one — read from what is registered now.
 
+            billing.Invoice:0192…        ->  billing, QueryGetInvoice, QueryGetManyInvoices
+            stock.MoveDelivery:0192…     ->  stock, QueryGetMove, None
+
         1. A bounded context it was not given: `AggregateNotFound`, naming the ones it was.
-        2. An entity its bus reads by no `Get`: `AggregateNotFound`, saying what is missing.
-        Final: the bus and its reads.
+        2. The entity it reads the ref with: the one the ref names, else the nearest one whose
+           records are read as that class too — the entity a module extends.
+        3. None with a `Get`: `AggregateNotFound`, saying what is missing.
+        Final: the bus and the reads of that entity.
         """
         bus = self.buses.get(ref.bounded_context)
         if bus is None:
@@ -51,22 +57,25 @@ class EntityRefs:
                 f"{ref}: no bounded context {ref.bounded_context!r} resolves here — "
                 f"only {', '.join(sorted(self.buses)) or 'none'}"
             )
-        get: type | None = None
-        many: type | None = None
+        gets: dict[type, type] = {}
+        many: dict[type, type] = {}
         for dto in bus.dto_registry.values():
             named = named_in_type(dto)
-            if named is None or named[0].__name__ != ref.entity:
-                continue
-            if get is None and issubclass(dto, Get):
-                get = dto
-            elif many is None and issubclass(dto, GetMany):
-                many = dto
-        if get is None:
+            if named is not None and issubclass(dto, Get):
+                gets.setdefault(named[0], dto)
+            elif named is not None and issubclass(dto, GetMany):
+                many.setdefault(named[0], dto)
+        candidates = [one for one in gets if one.__name__ == ref.entity] or [
+            one
+            for one in sorted(gets, key=lambda one: -len(one.__mro__))
+            if ref.entity in {kind.__name__ for kind in extensions.classes_of(one)}
+        ]
+        if not candidates:
             raise exceptions.AggregateNotFound(
                 f"{ref}: {ref.bounded_context} reads no {ref.entity} by a Get — register one "
                 "for its refs to resolve"
             )
-        return bus, get, many
+        return bus, gets[candidates[0]], many.get(candidates[0])
 
     def resolve(self, ref: EntityRef) -> Any:
         """The record `ref` names, as its `Get` answers it — `AggregateNotFound` when there is

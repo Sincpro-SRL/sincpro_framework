@@ -378,7 +378,7 @@ assert ledger[-1] == ("F-5", 10)                         # poison parked, the re
 |---|---|---|
 | `publish_on_commit=` | `Repository(database, hooks, publish_on_commit=...)`, `MemoryRepository(publish_on_commit=...)` | Takes a publisher, or a `PublishOnCommit` |
 | `PublishOnCommit` | `(publisher, entities=(), when=None)` | In `sincpro_framework.ddd.repositories` |
-| `publishes(event)` | override | `True` for a `DeliverableEventMixin` event recorded by one of `entities` and admitted by `when` |
+| `publishes(event)` | override | `True` for a `DeliverableEventMixin` event recorded by one of `entities`, or by a class that [extends](../core/persistence/extensions.md) it, and admitted by `when` |
 | `publisher_of(event)` | override | The publisher for that event; the given one by default |
 | `redeliver(repository, event_class, older_than, limit, max_attempts)` | defaults `timedelta(minutes=1)`, `100`, `None` | Hands on unstamped rows older than `older_than`, oldest first; returns the number handed on |
 

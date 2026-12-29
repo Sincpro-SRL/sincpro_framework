@@ -24,6 +24,10 @@ target context preserves ownership of visibility, authorization and its response
 reference held in another context is an identifier. It does not grant read access to its
 target.
 
+A record a module [extends](persistence/extensions.md) is referred to by the class it was read as,
+`stock.MoveDelivery:0192…`. It resolves through the `Get` of that class or, when its context
+registers none, through the one of the entity the module extends.
+
 Before publishing a reference in an event or contract, check whether the recipient knows that
 model identity and can represent an unresolved or inaccessible target. Keep identity stable
 when changing an internal table or adapter.

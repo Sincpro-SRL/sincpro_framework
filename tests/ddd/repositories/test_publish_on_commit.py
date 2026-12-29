@@ -43,6 +43,13 @@ class Shelf(Entity):
         self.record(OrderShipped())
 
 
+@dataclass
+class ColdShelf(Shelf):
+    """A shelf of the module that adds refrigeration."""
+
+    degrees: int = 4
+
+
 class Broker:
     def __init__(self) -> None:
         self.sent: list[DomainEvent] = []
@@ -176,6 +183,22 @@ def test_entities_and_when_narrow_what_goes_out():
     repository.save([order, shelf, labelled])
 
     assert [one.entity_id for one in broker.sent] == [shelf.id]
+
+
+def test_an_entity_named_is_published_as_what_a_module_extends_it_into_too():
+    every_shelf, cold_shelves = Broker(), Broker()
+
+    for broker, entity in ((every_shelf, Shelf), (cold_shelves, ColdShelf)):
+        repository = MemoryRepository(
+            publish_on_commit=PublishOnCommit(broker, entities=[entity])
+        ).extended(Shelf, ColdShelf)
+        shelf, cold = Shelf(), ColdShelf()
+        shelf.ship()
+        cold.ship()
+        repository.save([shelf, cold])
+
+    assert [one.entity_type for one in every_shelf.sent] == ["Shelf", "ColdShelf"]
+    assert [one.entity_type for one in cold_shelves.sent] == ["ColdShelf"]
 
 
 def test_a_subclass_picks_a_publisher_per_event_and_what_goes_out():
