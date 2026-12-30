@@ -212,4 +212,4 @@ service's `Problem`:
 
 [Client](../../../sincpro_framework/infrastructure/http_client/http_client.py) ·
 [Its errors](../../../sincpro_framework/infrastructure/http_client/exceptions.py) ·
-[Tests](../../../tests/http_client/test_http_client.py)
+[Tests](../../../tests/infrastructure/http_client/test_http_client.py)

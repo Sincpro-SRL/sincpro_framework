@@ -126,7 +126,7 @@ anybody (`open`); `@auth.authenticated` anybody *known*. `security.as_system(rea
   ```
 
   `common` builds on nothing; every other on `common`; `access_control` and `grants` also on
-  `administration`, `server` on `accounts` (`tests/auth/test_doors.py`).
+  `administration`, `server` on `accounts` (`tests/plugins/auth/test_doors.py`).
 - HS256 and HMAC, scrypt, TOTP and the HTTP client (`UrllibHttp`) are the standard library;
   asymmetric JOSE (RS/PS/ES/EdDSA, JWKS, DPoP, mTLS, AES-GCM) is the `[jwt]` extra (PyJWT +
   cryptography), argon2 the `[argon2]` one. PyJWT only signs and verifies: claims are always

@@ -95,5 +95,5 @@ To read what a request caused in the service, use the client of its
 
 [Generator](../../sincpro_framework/entrypoints/service_client/generation.py) ·
 [Client](../../sincpro_framework/entrypoints/service_client/client.py) ·
-[Tests](../../tests/service_client/test_generated_client.py) ·
+[Tests](../../tests/entrypoints/service_client/test_generated_client.py) ·
 [Client contract](contracts.md)

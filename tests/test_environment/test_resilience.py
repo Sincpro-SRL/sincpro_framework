@@ -41,7 +41,7 @@ from sincpro_framework.test_environment.entrypoint.remote import (
     RemoteTestEnvironment,
 )
 from sincpro_framework.test_environment.infrastructure.test_run_storage import TestRunStorage
-from tests.common.leased_store import LeasedStore
+from tests.data_layer.store.leased_store import LeasedStore
 
 from .payments_application import CommandChargePayment, CommandCreatePayment, Payment
 

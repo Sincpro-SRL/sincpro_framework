@@ -83,7 +83,7 @@ explicit exceptions for background and support operations. Check cache keys and 
 state such as drafts and interactions for the same scope.
 
 [Tenancy implementation](../../../sincpro_framework/plugins/tenancy/) ·
-[Tenancy tests](../../../tests/tenancy/) · [Repository data policy](../../core/persistence/access.md)
+[Tenancy tests](../../../tests/plugins/tenancy/) · [Repository data policy](../../core/persistence/access.md)
 
 ## Tenant resolution
 
@@ -192,8 +192,8 @@ so rather than pass. As new reads are added to the bus, they are run too.
 ### Reproduce an isolation check
 
 With the repository's test dependencies installed, run
-`pytest -q tests/tenancy/test_tenancy_isolation_contract.py`. Its Billing fixture uses
+`pytest -q tests/plugins/tenancy/test_tenancy_isolation_contract.py`. Its Billing fixture uses
 `TenantOwnedMixin` on the invoice and the same bus for both tenants. Follow the seeded
 invoice from the first tenant into a list, export and ID lookup by the second tenant.
 The contract also exercises a deliberately unfiltered read to prove it detects the leak.
-[Complete Billing fixture and assertions](../../../tests/tenancy/test_tenancy_isolation_contract.py)
+[Complete Billing fixture and assertions](../../../tests/plugins/tenancy/test_tenancy_isolation_contract.py)

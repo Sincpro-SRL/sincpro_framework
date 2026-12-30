@@ -144,7 +144,7 @@ English-facing build path (`.yamllint`'s rule comments are also Spanish, `.yamll
 operator grepping for the English wording will not find it.
 
 `format-yaml` is asymmetric on purpose: prettier rewrites **every** `*.yml`/`*.yaml` in the repository,
-while yamllint lints only `sincpro_framework/settings/conf/*.yml tests/core/config/resources/*.yml`
+while yamllint lints only `sincpro_framework/settings/conf/*.yml tests/settings/resources/*.yml`
 (`Makefile:69-81`). `.prettierignore` keeps the generated documentation out of the rewrite
 (`openwiki/`, `AGENTS.md`, `CLAUDE.md`, `.github/workflows/openwiki-update.yml`,
 `.prettierignore:1-13`), so a format run never dirties agent-owned files. `.yamllint` extends the

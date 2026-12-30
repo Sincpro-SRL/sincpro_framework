@@ -99,7 +99,7 @@ format-yaml:
 	fi
 	@if command -v yamllint > /dev/null; then \
 		echo "Linting YAML files with yamllint..."; \
-		yamllint -f parsable sincpro_framework/settings/conf/*.yml tests/core/config/resources/*.yml; \
+		yamllint -f parsable sincpro_framework/settings/conf/*.yml tests/settings/resources/*.yml; \
 	else \
 		echo "yamllint not found. Install with: pip install yamllint"; \
 	fi
@@ -270,8 +270,8 @@ lint-desktop:
 test-desktop: export SINCPRO_DESKTOP_EVERY_CUT = 1
 test-desktop:
 	cargo test --locked --lib --manifest-path $(DESKTOP_RUNTIME)
-	poetry run pytest tests/desktop --ignore=tests/desktop/packed --numprocesses=$(WORKERS) --dist=loadfile -rs
-	$(DESKTOP_SCREEN) poetry run pytest tests/desktop/packed --verbose --override-ini=faulthandler_timeout=1200 --durations=10 -rs
+	poetry run pytest tests/entrypoints/desktop --ignore=tests/entrypoints/desktop/packed --numprocesses=$(WORKERS) --dist=loadfile -rs
+	$(DESKTOP_SCREEN) poetry run pytest tests/entrypoints/desktop/packed --verbose --override-ini=faulthandler_timeout=1200 --durations=10 -rs
 
 test-coverage: test-unit
 	poetry run coverage html

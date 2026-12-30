@@ -349,6 +349,6 @@ Record rules apply to archived records the same as to live ones.
 - It is not database RLS: a client connecting to the database directly is outside it.
 
 [Data access rules](../../../sincpro_framework/plugins/auth/access_control/domain/data_access.py) ·
-[Data access tests](../../../tests/auth/test_data_access.py) ·
+[Data access tests](../../../tests/plugins/auth/test_data_access.py) ·
 [Tenancy](../../application_components/identity/tenancy.md) ·
 [Record operations](../../application_components/records.md)

@@ -11,8 +11,8 @@ import ast
 from pathlib import Path
 
 import sincpro_framework
+from tests.core.test_exported_names import _answered_lazily as answered_lazily
 from tests.docs.test_doc_imports import _imports as documented_imports
-from tests.runtime.test_exported_names import _answered_lazily as answered_lazily
 
 PACKAGE = Path(sincpro_framework.__file__).parent
 WRITTEN = Path(__file__).parent / "public-names.txt"

@@ -1,13 +1,13 @@
-"""Which package knows which: an import between two packages of the framework that closes a cycle
-between them — at any depth, lazy or for typing only — is one the code already has, listed here, or
-a new one that fails. The list only shrinks: an import gone stops being a cycle, and the test asks
-for its line to go too.
+"""What the root of the framework holds, and which package knows which.
 
-    a new import closing a cycle      ->  fails, naming it: import the other way, or move the piece
-    a listed import no longer cyclic  ->  fails, naming it: drop it from KNOWN_CYCLIC
+    a folder that is not in ROOT            ->  fails: it is a plugin, a way in or infrastructure
+    a file that starts to know a plugin     ->  fails, naming it: a plugin is what nothing else needs
+    a new import closing a cycle            ->  fails, naming it: import the other way, or move the piece
+    a listed one that is gone               ->  fails, naming it: drop its line
 
-Context: the framework loads with no cycle between its modules (`import_cycles`), but its packages
-still know each other both ways; this ratchet stops that from growing while it is paid down.
+Context: ten folders arrived at the root in six weeks, and nobody could tell the core from what hangs
+from it. The framework loads with no cycle between its modules (`import_cycles`), but its packages
+still know each other both ways, and some know a plugin: both lists only shrink.
 """
 
 import ast
@@ -15,79 +15,106 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "sincpro_framework"
 
+CORE = {
+    "aio",
+    "bus_pipeline",
+    "common",
+    "context",
+    "ddd",
+    "event_driven",
+    "interactions",
+    "introspection",
+    "observability",
+    "remote_execution",
+    "settings",
+}
+"""With the files of the bus: what a use case is written with, and what tells another one."""
+
+AROUND_THE_CORE = {
+    "data_layer",
+    "entrypoints",
+    "infrastructure",
+    "plugins",
+    "test_environment",
+}
+"""Where data is stored, the ways in, what is not functional, the features nothing else needs, and
+what tests an application."""
+
+KNOW_A_PLUGIN = {
+    "data_layer/orm/sqlalchemy/adapters/runtime_use_cases.py",
+    "data_layer/orm/sqlalchemy/entrypoint/auth_stores.py",
+    "data_layer/orm/sqlalchemy/entrypoint/template_table/tenancy.py",
+    "data_layer/orm/sqlalchemy/entrypoint/tenancy_stores.py",
+    "ddd/references/entity_refs.py",
+    "entrypoints/adapters/fastapi/calling.py",
+    "entrypoints/adapters/fastapi/exceptions.py",
+    "entrypoints/adapters/fastapi/problems.py",
+    "entrypoints/adapters/fastapi/wire.py",
+    "entrypoints/adapters/grpc/exceptions.py",
+    "entrypoints/adapters/grpc/wire.py",
+    "entrypoints/adapters/mcp/auth.py",
+    "entrypoints/adapters/mcp/exceptions.py",
+    "entrypoints/adapters/mcp/mcp.py",
+    "entrypoints/adapters/queue/wire.py",
+    "entrypoints/adapters/rest/exceptions.py",
+    "entrypoints/adapters/rest/openapi.py",
+    "entrypoints/adapters/rest/routing.py",
+    "entrypoints/adapters/rest/serving.py",
+    "entrypoints/adapters/rpc/exceptions.py",
+    "entrypoints/adapters/rpc/jrpc.py",
+    "entrypoints/adapters/rpc/serving.py",
+    "entrypoints/adapters/rpc/wire.py",
+    "entrypoints/domain/layers.py",
+    "entrypoints/entrypoint/mcp.py",
+    "entrypoints/entrypoint/rest.py",
+    "entrypoints/entrypoint/rpc.py",
+    "entrypoints/services/architecture_facts.py",
+    "entrypoints/services/architecture_measures.py",
+    "entrypoints/services/gateway.py",
+    "entrypoints/services/scalar_execution.py",
+    "infrastructure/transport/grpc.py",
+    "remote_execution/adapters/grpc.py",
+    "remote_execution/adapters/http.py",
+    "remote_execution/entrypoint/grpc.py",
+    "remote_execution/entrypoint/http.py",
+    "remote_execution/services/hosted_execution.py",
+    "use_bus.py",
+}
+"""The files outside of `plugins` that import one. What tests an application knows all of it."""
+
 KNOWN_CYCLIC = {
-    ("aio", "context"),
-    ("auth", "common"),
-    ("auth", "context"),
-    ("auth", "data_layer"),
-    ("auth", "ddd"),
-    ("auth", "rate_limiter"),
     ("bus_pipeline", "common"),
     ("bus_pipeline", "context"),
     ("bus_pipeline", "ddd"),
-    ("circuit_breaker", "common"),
-    ("circuit_breaker", "context"),
-    ("circuit_breaker", "data_layer"),
-    ("common", "auth"),
-    ("common", "context"),
     ("common", "ddd"),
-    ("common", "observability"),
     ("context", "common"),
     ("context", "data_layer"),
     ("context", "observability"),
-    ("data_layer", "auth"),
     ("data_layer", "common"),
     ("data_layer", "context"),
     ("data_layer", "ddd"),
+    ("data_layer", "infrastructure"),
     ("data_layer", "observability"),
-    ("data_layer", "runtime"),
-    ("data_layer", "tenancy"),
+    ("data_layer", "plugins"),
     ("ddd", "common"),
     ("ddd", "context"),
     ("ddd", "data_layer"),
-    ("event_driven", "circuit_breaker"),
-    ("event_driven", "common"),
-    ("event_driven", "context"),
-    ("event_driven", "data_layer"),
-    ("event_driven", "ddd"),
-    ("event_driven", "observability"),
-    ("interactions", "common"),
-    ("interactions", "context"),
-    ("interactions", "data_layer"),
-    ("interactions", "ddd"),
-    ("introspection", "bus_pipeline"),
-    ("introspection", "common"),
-    ("introspection", "ddd"),
-    ("introspection", "interactions"),
+    ("ddd", "infrastructure"),
+    ("ddd", "plugins"),
+    ("infrastructure", "common"),
+    ("infrastructure", "context"),
+    ("infrastructure", "data_layer"),
+    ("infrastructure", "observability"),
+    ("infrastructure", "plugins"),
     ("observability", "common"),
     ("observability", "context"),
-    ("rate_limiter", "context"),
-    ("rate_limiter", "data_layer"),
-    ("rate_limiter", "observability"),
-    ("remote_execution", "aio"),
-    ("remote_execution", "auth"),
-    ("remote_execution", "circuit_breaker"),
-    ("remote_execution", "common"),
-    ("remote_execution", "context"),
-    ("remote_execution", "observability"),
-    ("runtime", "auth"),
-    ("runtime", "common"),
-    ("runtime", "context"),
-    ("runtime", "data_layer"),
-    ("runtime", "ddd"),
-    ("runtime", "event_driven"),
-    ("runtime", "introspection"),
-    ("runtime", "remote_execution"),
-    ("runtime", "settings"),
-    ("runtime", "tenancy"),
-    ("settings", "common"),
-    ("settings", "remote_execution"),
-    ("tenancy", "auth"),
-    ("tenancy", "common"),
-    ("tenancy", "context"),
-    ("tenancy", "data_layer"),
-    ("tenancy", "ddd"),
-    ("tenancy", "observability"),
+    ("plugins", "bus_pipeline"),
+    ("plugins", "common"),
+    ("plugins", "context"),
+    ("plugins", "data_layer"),
+    ("plugins", "ddd"),
+    ("plugins", "infrastructure"),
+    ("plugins", "observability"),
 }
 """`(importer, imported)` — the imports between packages that close a cycle today."""
 
@@ -148,3 +175,25 @@ def test_no_new_import_closes_a_cycle_between_packages():
 
     assert sorted(cyclic - KNOWN_CYCLIC) == [], "import the other way, or move the piece"
     assert sorted(KNOWN_CYCLIC - cyclic) == [], "no longer a cycle: drop it from KNOWN_CYCLIC"
+
+
+def test_the_root_holds_the_core_and_what_is_around_it():
+    folders = {
+        one.name for one in ROOT.iterdir() if one.is_dir() and one.name != "__pycache__"
+    }
+
+    assert folders == CORE | AROUND_THE_CORE
+
+
+def test_nothing_new_knows_a_plugin():
+    know = {
+        path.relative_to(ROOT).as_posix()
+        for path in ROOT.rglob("*.py")
+        if path.relative_to(ROOT).parts[0] not in ("plugins", "test_environment")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        for module in _imported(path, node)
+        if module.startswith("sincpro_framework.plugins.")
+    }
+
+    assert sorted(know - KNOW_A_PLUGIN) == [], "a plugin is what nothing else needs"
+    assert sorted(KNOW_A_PLUGIN - know) == [], "it knows none now: drop it from KNOW_A_PLUGIN"

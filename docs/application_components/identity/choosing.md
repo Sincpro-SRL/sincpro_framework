@@ -336,7 +336,7 @@ on without knowing of the others.
   answer trades: fewer requests for a window in which a revoked token still works. `cache_for` is
   that window.
 
-[Tenant choice tests](../../../tests/tenancy/test_tenant_choice.py) ·
-[Token freshness tests](../../../tests/auth/test_token_freshness.py) ·
-[Open sessions tests](../../../tests/auth/test_open_sessions.py) ·
-[Refresh token storage tests](../../../tests/auth/test_refresh_token_storage.py)
+[Tenant choice tests](../../../tests/plugins/tenancy/test_tenant_choice.py) ·
+[Token freshness tests](../../../tests/plugins/auth/test_token_freshness.py) ·
+[Open sessions tests](../../../tests/plugins/auth/test_open_sessions.py) ·
+[Refresh token storage tests](../../../tests/plugins/auth/test_refresh_token_storage.py)

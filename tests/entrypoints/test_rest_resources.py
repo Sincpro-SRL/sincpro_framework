@@ -14,7 +14,8 @@ from sincpro_framework.entrypoints.services.route_table import routes, table
 from sincpro_framework.interactions import Interaction, InteractionCommand, InteractionQuery
 from sincpro_framework.plugins.conversations import EntityConversation
 from sincpro_framework.sincpro_abstractions import Feature, ReadOnly
-from tests.conversations.shop import (
+from tests.data_layer.orm.engines import fresh
+from tests.plugins.conversations.shop import (
     CommandChangeOrderMessage,
     CommandEditOrderMessage,
     CommandFollowOrder,
@@ -26,7 +27,6 @@ from tests.conversations.shop import (
     QueryOrderTimeline,
     metadata,
 )
-from tests.data_layer.orm.engines import fresh
 
 pytest.importorskip("fastapi")
 
@@ -288,7 +288,7 @@ def test_a_component_on_derived_paths_is_named_and_one_on_a_resource_is_not():
 def test_the_inbox_and_the_conversations_list_are_resources_of_the_caller():
     from sincpro_framework.entrypoints import FastApiGateway
     from sincpro_framework.plugins.conversations import ConversationListing, NotificationInbox
-    from tests.conversations.test_conversations_sql import (
+    from tests.plugins.conversations.test_conversations_sql import (
         CommandReadMyNotifications,
         QueryMyConversations,
         QueryMyInbox,

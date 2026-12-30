@@ -576,7 +576,7 @@ column, and [tenancy](identity/tenancy.md) stamps and narrows every row. The Fea
 classes (`message_class`, `subscription_class`, `notification_class`, `summary_class`,
 `delivery_class`, `marker_class`). A person who works in two companies reads each company's inbox
 apart; another company's caller is answered not found.
-[Tenancy recipe test](../../tests/conversations/test_conversation_tenancy.py)
+[Tenancy recipe test](../../tests/plugins/conversations/test_conversation_tenancy.py)
 
 ### Chats
 
@@ -596,7 +596,7 @@ operation above works on it; `ChatDirectory[Chat]` adds who takes part and
 `LEFT` row. A private chat is not found for anyone outside it through any read.
 `ChatDirectory.may(action, chat, dto)` decides what is done to a chat (`ChatAction`);
 `ChatConversation.may(action, message, dto)` decides what is said in it.
-[Chat tests](../../tests/conversations/test_chats.py)
+[Chat tests](../../tests/plugins/conversations/test_chats.py)
 
 ## Reference
 
@@ -701,6 +701,6 @@ map_events(registry, MessageEvent, message_event_table("message_events", metadat
 
 [Conversations implementation](../../sincpro_framework/plugins/conversations/) ·
 [Message content and cards](../../sincpro_framework/plugins/conversations/messages/) ·
-[Conversation tests](../../tests/conversations/) ·
-[Reliability tests](../../tests/conversations/test_conversation_reliability.py) ·
-[Channel tests](../../tests/conversations/test_channels.py)
+[Conversation tests](../../tests/plugins/conversations/) ·
+[Reliability tests](../../tests/plugins/conversations/test_conversation_reliability.py) ·
+[Channel tests](../../tests/plugins/conversations/test_channels.py)
