@@ -13,7 +13,7 @@ import httpx
 import pytest
 import requests
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth import (
     CredentialsRejected,
     EndpointUnavailable,
@@ -22,19 +22,27 @@ from sincpro_framework.plugins.auth import (
     security,
 )
 from sincpro_framework.plugins.auth.client import (
-    ApiKeyHeader,
-    BasicCredentials,
-    ClientCredentials,
-    ClientSecretPost,
     OutgoingRequest,
-    StaticToken,
-    TenantTokenSources,
-    TokenCache,
     TokenSource,
     call_with_credentials,
     httpx_auth,
     requests_auth,
 )
+from sincpro_framework.plugins.auth.client.adapters.client_authentication import (
+    ClientSecretPost,
+)
+from sincpro_framework.plugins.auth.client.adapters.client_credentials import (
+    ClientCredentials,
+)
+from sincpro_framework.plugins.auth.client.adapters.static_credentials import (
+    ApiKeyHeader,
+    BasicCredentials,
+    StaticToken,
+)
+from sincpro_framework.plugins.auth.client.adapters.tenant_token_sources import (
+    TenantTokenSources,
+)
+from sincpro_framework.plugins.auth.client.adapters.token_cache import TokenCache
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.test_environment.unit import (
     FakeTokenEndpoint,

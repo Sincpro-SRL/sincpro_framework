@@ -17,7 +17,8 @@ Run these blocks in order in one Python module. The documentation tests execute 
 ```python
 from datetime import timedelta
 
-from sincpro_framework.data_layer.object_storage import InMemoryObjectStore, ObjectAlreadyExists, ObjectStorage
+from sincpro_framework.data_layer.object_storage import ObjectAlreadyExists, ObjectStorage
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 
 storage = ObjectStorage(InMemoryObjectStore(), "the-service-secret")
 
@@ -48,7 +49,7 @@ import csv
 import hashlib
 import io
 
-from sincpro_framework.data_layer.object_storage import LocalObjectStore
+from sincpro_framework.data_layer.object_storage.adapters.local import LocalObjectStore
 
 storage.put("exports/movements.csv", b"account,amount\n1101,100\n1102,250\n", "text/csv")
 
@@ -223,7 +224,8 @@ import io
 
 from PIL import Image
 
-from sincpro_framework.data_layer.object_storage import ImageRefusal, ImageRefused, PillowImages
+from sincpro_framework.data_layer.object_storage import ImageRefusal, ImageRefused
+from sincpro_framework.data_layer.object_storage.adapters.pillow_images import PillowImages
 
 pictures = ObjectStorage(InMemoryObjectStore(), "the-service-secret", images=PillowImages())
 camera = io.BytesIO()
@@ -320,7 +322,9 @@ assert (refused.status, refused.reason, refused.extensions) == (413, "FILE_TOO_L
 import boto3
 from botocore.config import Config
 
-from sincpro_framework.data_layer.object_storage import S3CompatibleObjectStore
+from sincpro_framework.data_layer.object_storage.adapters.s3_compatible import (
+    S3CompatibleObjectStore,
+)
 
 client = boto3.client(
     "s3",
@@ -390,7 +394,7 @@ assert own.get("a.txt") == b"hello"
 ### Making it yours
 
 ```python
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 
 audited = ObjectStorage(InMemoryObjectStore(), "the-service-secret", context_store=InMemoryContexts())
 share = audited.publish("contracts/7.pdf", metadata={"for_user": "ana"})

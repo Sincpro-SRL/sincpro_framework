@@ -38,7 +38,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.caching import CacheFacade, JsonCodec
+from sincpro_framework.data_layer.caching import CacheFacade
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
 
 payments = UseFramework("simple-payments", log_after_execution=False)
 asked_rates: list[str] = []
@@ -117,8 +118,9 @@ assert first == again and paid == ["r-1"]
 ```python
 import fakeredis
 
-from sincpro_framework.context import KeyValueContexts, store_context_in
-from sincpro_framework.data_layer.store import RedisKeyValue
+from sincpro_framework.context import store_context_in
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 
 shared = RedisKeyValue(fakeredis.FakeRedis())               # RedisKeyValue(redis.Redis.from_url(...))
 store_context_in(shared)                                     # the whole service: every bus with none
@@ -325,11 +327,9 @@ class Balance(ApplicationService):
 A repeated call in the same tenant can reuse the answer. Query identity and caller-sensitive dimensions determine the reuse boundary.
 
 ```python
-from sincpro_framework.data_layer.caching import QueryCachePolicy, QueryCaching
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.caching import QueryCachePolicy
 
-caching = QueryCaching(InMemoryKeyValue(), sensitive=("user_id",))
-caching.on(billing, QueryBalance, QueryCachePolicy(ttl=timedelta(minutes=5)))
+caching = billing.cache.queries(QueryBalance, QueryCachePolicy(ttl=timedelta(minutes=5)))
 
 with billing.context({"tenant_id": "acme"}):
     first = billing(QueryBalance(customer_id="c1"), ResponseBalance)
@@ -369,24 +369,27 @@ policy = QueryCachePolicy(
 
 ### Partition a shared store and bypass caching when needed
 
-Separate namespaces keep invalidation within the intended boundary. Bypassing is useful when comparing cached behavior with the underlying query.
+Each bounded context caches under its own name, so two of them on one store never touch each other's answers. Bypassing is useful when comparing cached behavior with the underlying query.
 
 ```python
-shared = InMemoryKeyValue()
-billing_cache = QueryCaching(shared, namespace="billing")
-catalog_cache = QueryCaching(shared, namespace="catalog")
-billing_cache.invalidate()  # billing's answers only; catalog's stay
-billing_cache.enabled = False  # every billing query runs its use case, nothing cached
+caching.invalidate()     # billing's answers only; those of the other contexts on the store stay
+caching.enabled = False  # every billing query runs its use case, nothing cached
 
+with billing.context({"tenant_id": "acme"}):
+    billing(QueryBalance(customer_id="c1"), ResponseBalance)
+    billing(QueryBalance(customer_id="c1"), ResponseBalance)
+
+assert computed == ["c1", "c1", "c1", "c1"]
 assert [name.rsplit(".", 1)[-1] for name in caching.policies()] == ["QueryBalance"]
 ```
 
 ### Cache an adapter value without a bus query
 
-This is appropriate when the reused item belongs to a provider adapter or a computation rather than an application query. Choose the serialization and ownership for that value.
+This is appropriate when the reused item belongs to a provider adapter or a computation rather than an application query. `cache` is the whole service's, and `bus.cache` the one of a bounded context: both are used by hand the same way. Choose the serialization and ownership for that value.
 
 ```python
-from sincpro_framework.data_layer.caching import Cache, ExternalVersion, JsonCodec, CachePolicy
+from sincpro_framework import cache
+from sincpro_framework.data_layer.caching import CachePolicy, ExternalVersion
 
 
 class Tenant(DataTransferObject):
@@ -414,31 +417,28 @@ def version_of(tenant: Tenant) -> str:
 
 
 registry = Registry()
-tenants = Cache()  # no store: objects in this process, never encoded
 by_version = CachePolicy[Tenant](
     validation=ExternalVersion(
         registry.current_version, version_of=version_of, trusted_for=timedelta(minutes=5)
     )
 )
+tenants = cache(by_version, namespace="tenants")
 
 
 def tenant_of(token: str) -> Tenant:
-    return tenants.get_or_compute(("tenant", token), lambda: registry.resolve(token), by_version)
+    return tenants.get_or_compute(("tenant", token), lambda: registry.resolve(token))
 
 
 assert tenant_of("tok") == tenant_of("tok")
 assert registry.resolved == ["tok"]
 ```
 
-```python
-from sincpro_framework.data_layer.caching import TimeToLive
+A value of a store that replicas share is bytes, so it is given a codec:
 
-catalogs = Cache(InMemoryKeyValue(), namespace="catalog")   # RedisKeyValue(...) on replicas
-five_minutes = CachePolicy[Tenant](
-    freshness=TimeToLive(ttl=timedelta(minutes=5), jitter=0.1, stale_for=timedelta(minutes=1))
-)
-shared = catalogs.get_or_compute(
-    ("catalog", "acme"), lambda: registry.resolve("acme"), five_minutes, JsonCodec(Tenant)
+```python
+catalogs = cache.ttl(timedelta(minutes=5), stale_for=timedelta(minutes=1), namespace="catalog")
+shared_catalog = catalogs.get_or_compute(
+    ("catalog", "acme"), lambda: registry.resolve("acme"), JsonCodec(Tenant)
 )
 catalogs.invalidate(("catalog", "acme"), JsonCodec(Tenant))      # here and on every replica
 ```
@@ -450,15 +450,12 @@ Decide whether recent reads should extend the value’s lifetime. An often-read 
 ```python
 from datetime import UTC, datetime
 
-from sincpro_framework.data_layer.caching import CacheOutcome, CountingObserver, FailSafe, Sliding
 from sincpro_framework.test_environment.unit import ManualClock
 
 clock = ManualClock(datetime(2026, 9, 29, 12, 0, tzinfo=UTC))
-observed = CountingObserver()
-sessions = Cache(now=clock.now, namespace="sessions", observer=observed)
-while_active = CachePolicy[Tenant](
-    freshness=Sliding(idle_for=timedelta(minutes=10), at_most=timedelta(hours=1))
-)
+front_desk = UseFramework("front-desk", log_after_execution=False)
+front_desk.cache.now = clock.now      # a test moves the clock; a service leaves it as it is
+sessions = front_desk.cache.sliding(idle_for=timedelta(minutes=10), at_most=timedelta(hours=1))
 
 opened: list[str] = []
 
@@ -469,7 +466,7 @@ def session_of(token: str) -> Tenant:
 
 
 for _ in range(6):                    # a hit every 5 minutes: never sent to the source again
-    sessions.get_or_compute(("session", "tok"), lambda: session_of("tok"), while_active)
+    sessions.get_or_compute(("session", "tok"), lambda: session_of("tok"))
     clock.advance(minutes=5)
 
 assert opened == ["tok"]
@@ -480,6 +477,9 @@ assert opened == ["tok"]
 Use fallback data only for operations that can tolerate the chosen age. A current balance used to authorize a write can have a different policy from an informational display.
 
 ```python
+from sincpro_framework.data_layer.caching import FailSafe
+
+
 class DownRegistry(Registry):
     def resolve(self, token: str) -> Tenant:
         if self.version == "down":
@@ -488,34 +488,22 @@ class DownRegistry(Registry):
 
 
 flaky = DownRegistry()
-fail_safe = CachePolicy[Tenant](
-    freshness=TimeToLive(ttl=timedelta(minutes=5)),
-    failure=FailSafe(serve_for=timedelta(hours=1), errors=[ConnectionError, TimeoutError]),
-)
-guarded = Cache(now=clock.now, namespace="tenants", observer=observed)
-before = guarded.get_or_compute("acme", lambda: flaky.resolve("acme"), fail_safe)
+last_good = FailSafe(serve_for=timedelta(hours=1), errors=[ConnectionError, TimeoutError])
+guarded = front_desk.cache.ttl(timedelta(minutes=5), fail_safe=last_good, namespace="tenants")
+before = guarded.get_or_compute("acme", lambda: flaky.resolve("acme"))
 
 flaky.version = "down"
 clock.advance(minutes=6)
-during = guarded.get_or_compute("acme", lambda: flaky.resolve("acme"), fail_safe)
+during = guarded.get_or_compute("acme", lambda: flaky.resolve("acme"))
 
 assert during == before
-assert observed.of(CacheOutcome.FALLBACK, "tenants") == 1
 ```
 
 ### Treat cache availability and memory limits as policy
 
 Check bypass and the process-local tier separately. A cache outage changes load and latency even when the query can still reach its source.
 
-```python
-from sincpro_framework.data_layer.caching import Lru
-
-bounded = Cache(eviction=Lru(max_entries=2))
-for customer in ("c1", "c2", "c3"):
-    bounded.get_or_compute(("balance", customer), lambda: 0)
-
-assert len(bounded._process._cached) == 2           # c1, the least recently used, went
-```
+This process holds, at most, the 10,000 values of each cache that were used last. What a store that replicas share holds is bounded by the store.
 
 ### Replay a completed command outcome
 
@@ -523,7 +511,6 @@ The caller must carry a stable operation key across attempts. A retry with diffe
 
 ```python
 from sincpro_framework import Feature, UseFramework
-from sincpro_framework.data_layer.caching import Idempotency, IdempotencyPolicy
 from sincpro_framework.data_layer.caching.domain import exceptions
 
 
@@ -540,12 +527,11 @@ class ResponseIssueReceipt(DataTransferObject):
 
 
 receipts = UseFramework("receipts", log_after_execution=False)
-idempotency = Idempotency(InMemoryKeyValue())                # RedisKeyValue(...) on replicas
 issued: list[int] = []
 
 
 @receipts.feature(CommandIssueReceipt)
-@idempotency.once(
+@receipts.idempotency(
     expires_after=timedelta(minutes=2),       # a transport retry, not a person on purpose
     in_progress_for=timedelta(minutes=1),     # a claim left by a dead replica expires
     wait_for_completion=timedelta(seconds=5), # a duplicate mid-run waits for the answer
@@ -623,8 +609,9 @@ assert written == replayed and Repository(database).count(Receipt).value == 1
 Run the contract for the adapter your application installs. An in-memory example can demonstrate an API and a key scheme, while a distributed deployment needs its own conflict and outage tests.
 
 ```python
-from sincpro_framework.test_environment.unit import KeyValueStoreContract
 from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.test_environment.unit import KeyValueStoreContract
 
 
 class DictStore(InMemoryKeyValue):
@@ -642,7 +629,8 @@ class TestDictStore(KeyValueStoreContract):
 ```
 
 ```python
-from sincpro_framework.data_layer.caching import Eviction, Freshness, Unbounded
+from sincpro_framework.data_layer.caching import Eviction, Freshness, Sliding
+from sincpro_framework.data_layer.caching.adapters.eviction import Unbounded
 from sincpro_framework.test_environment.unit import CodecContract, EvictionContract, FreshnessContract
 
 
@@ -669,7 +657,7 @@ class TestFewKeys(EvictionContract):
 ```python
 from datetime import UTC, datetime
 
-from sincpro_framework.entrypoints.adapters.cron import KeyValueRuns
+from sincpro_framework.entrypoints.adapters.cron.adapters.key_value_runs import KeyValueRuns
 
 shared = InMemoryKeyValue()                   # RedisKeyValue(...) on real replicas
 one, other = KeyValueRuns(shared), KeyValueRuns(shared)

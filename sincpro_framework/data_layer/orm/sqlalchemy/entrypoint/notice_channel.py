@@ -16,7 +16,8 @@ from typing import Any
 from sqlalchemy import func, select
 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.data_layer.store import ChangeNotice, Heard, Listeners, NoticeChannel
+from sincpro_framework.data_layer.store import ChangeNotice, NoticeChannel
+from sincpro_framework.data_layer.store.infrastructure.listeners import Heard, Listeners
 from sincpro_framework.exceptions import ProgrammingError
 
 

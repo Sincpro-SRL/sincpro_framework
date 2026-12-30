@@ -1,7 +1,9 @@
 """The Alembic engine for `sincpro_framework.data_layer.migrations` — SQL stores, behind the
 `[migrations]` extra.
 
-    from sincpro_framework.data_layer.orm import AlembicEngine
+    from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
+        AlembicEngine,
+    )
 
     billing_migrations.store("main", AlembicEngine(tables.metadata, database))
 """

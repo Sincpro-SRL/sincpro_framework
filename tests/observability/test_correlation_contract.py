@@ -16,7 +16,8 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.observability.domain import installed_version, resolve_identity
-from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 from sincpro_framework.settings import framework_settings
 
 from .errors.test_sentry import CaptureState, _install_fake_sentry

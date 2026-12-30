@@ -126,7 +126,8 @@ from sincpro_framework.ddd import (
     DomainEvent,
     Entity,
 )
-from sincpro_framework.entrypoints import architecture_of, effective_patterns
+from sincpro_framework.entrypoints import architecture_of
+from sincpro_framework.entrypoints import effective_patterns
 
 
 class BillingPermission(Permission):
@@ -332,7 +333,6 @@ without this page.
 | `export_architecture(buses, path)` | `sincpro_framework.entrypoints` | Writes the map as indented JSON with sorted keys and a final newline; answers its version. |
 | `effective_patterns(mechanisms)` | `sincpro_framework.entrypoints` | `exp(H)` of a `{mechanism: uses}` mapping, to two decimals; `0.0` for none. |
 | `python -m sincpro_framework.entrypoints architecture module:targets` | command line | The map of the buses and gateways `targets` names, as JSON on stdout; the framework's logs go to stderr. |
-| `composition_of(targets)` | `sincpro_framework.entrypoints` | The buses and gateways a bus, a gateway, a registry or any collection of them names: what `architecture_of` and the command line accept. |
 | `focused(architecture, context)` | `sincpro_framework.entrypoints` | The map seen from one context: that context alone in `contexts`, the integrations and problems that concern it, `focus` naming it; `summary`, `patterns` and `complexity` kept whole. An unknown context raises `ProgrammingError`. |
 | `architecture_review(targets, context=None, full=False)` / `architecture --review [--context NAME] [--full]` | `sincpro_framework.entrypoints` | A prompt for an agent to review the architecture by priority, domain first, followed by the view as Markdown — the composition and each context, or the composition and `context`. With `full`, the category prompt followed by the whole map as compact JSON, `focused` on `context` when given. |
 | `architecture_view(architecture, context=None)` | `sincpro_framework.entrypoints` | The map read by priority: the composition (`level: composition` — a row per context, the integrations, use cases, events, access, data rules, surface, health) or one context (`level: context` — `overview`, `domain`, `use_cases`, `events`, `integrations`, `access` — gates by kind, the `open` use cases, what each gated one `requires`, `as_system`, `within` —, `surface`, `health`). An unknown context raises `ProgrammingError`. |
@@ -386,9 +386,9 @@ without this page.
 - It maps the buses it is given: a context hosted elsewhere is a bus dependency of the caller,
   not a context of the map.
 
-[Implementation](../../sincpro_framework/entrypoints/services/architecture.py) ·
+[Implementation](../../sincpro_framework/entrypoints/entrypoint/architecture.py) ·
 [the facts](../../sincpro_framework/entrypoints/services/architecture_facts.py) ·
 [the measures](../../sincpro_framework/entrypoints/services/architecture_measures.py) ·
-[the view](../../sincpro_framework/entrypoints/services/architecture_view.py) ·
+[the view](../../sincpro_framework/entrypoints/entrypoint/architecture_view.py) ·
 [tests](../../tests/entrypoints/test_architecture.py) ·
 [the view's tests](../../tests/entrypoints/test_architecture_view.py)

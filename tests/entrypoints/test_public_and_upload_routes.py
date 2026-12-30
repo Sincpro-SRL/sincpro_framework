@@ -9,12 +9,8 @@ from datetime import timedelta
 import pytest
 
 from sincpro_framework import UseFramework
-from sincpro_framework.data_layer.object_storage import (
-    Access,
-    FileType,
-    InMemoryObjectStore,
-    ObjectStorage,
-)
+from sincpro_framework.data_layer.object_storage import Access, FileType, ObjectStorage
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, Get, ResponseRecord, StoredFile
 from sincpro_framework.entrypoints import rest

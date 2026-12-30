@@ -9,7 +9,8 @@ import yaml
 
 from sincpro_framework.entrypoints.desktop.core.domain.settings import DesktopSettings
 from sincpro_framework.entrypoints.desktop.core.infrastructure.whole_files import write_whole
-from sincpro_framework.settings import build_config_obj, load_yaml_file
+from sincpro_framework.settings import build_config_obj
+from sincpro_framework.settings.adapters.yaml_file import load_yaml_file
 
 OWN_SECTION = """\
 # How this program gets its new versions, and how often it makes a backup.

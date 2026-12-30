@@ -18,13 +18,9 @@ from typing import Any
 import pytest
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import (
-    ContextLevel,
-    InMemoryContexts,
-    store_context_in,
-    use_context,
-)
+from sincpro_framework.context import ContextLevel, store_context_in, use_context
 from sincpro_framework.context.adapters.propagation import extract
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.context.domain.level import EntrypointKind
 from sincpro_framework.context.services.propagation import inject
 from tests.remote_execution.hosting import TRANSPORTS, host_over
@@ -522,8 +518,8 @@ def test_every_node_is_kept_for_the_ttl_the_bus_was_given():
 
 def test_over_redis_every_key_of_a_node_expires_nothing_grows_without_end():
     fakeredis = pytest.importorskip("fakeredis")
-    from sincpro_framework.context import KeyValueContexts
-    from sincpro_framework.data_layer.store import RedisKeyValue
+    from sincpro_framework.context.adapters.stores import KeyValueContexts
+    from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 
     redis = fakeredis.FakeRedis()
     store = KeyValueContexts(RedisKeyValue(redis))

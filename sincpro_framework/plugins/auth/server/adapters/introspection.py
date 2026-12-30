@@ -24,14 +24,9 @@ from collections.abc import Callable, Iterable, Sequence
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from sincpro_framework.data_layer.caching import (
-    Cache,
-    CachePolicy,
-    FailSafe,
-    JsonCodec,
-    Raise,
-    TimeToLive,
-)
+from sincpro_framework.data_layer.caching import CachePolicy, FailSafe, Raise, TimeToLive
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
+from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.plugins.auth.common.adapters.server_metadata import (
     OidcDiscovery,
     resolve_discovery,
@@ -39,6 +34,12 @@ from sincpro_framework.plugins.auth.common.adapters.server_metadata import (
 )
 from sincpro_framework.plugins.auth.common.adapters.urllib_http import UrllibHttp
 from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.claim_mapping import ClaimMapping
+from sincpro_framework.plugins.auth.common.domain.claims import (
+    audiences_of,
+    claim_datetime,
+    numeric_date,
+)
 from sincpro_framework.plugins.auth.common.domain.http import (
     ClientAuthentication,
     HttpClient,
@@ -52,12 +53,11 @@ from sincpro_framework.plugins.auth.common.domain.revocations import (
     related_subjects,
 )
 from sincpro_framework.plugins.auth.common.infrastructure import jws
-from sincpro_framework.plugins.auth.common.infrastructure.claim_mapping import ClaimMapping
 from sincpro_framework.plugins.auth.common.infrastructure.digests import digest
 from sincpro_framework.plugins.auth.common.infrastructure.permission_versions import (
     cached_permission_versions,
 )
-from sincpro_framework.plugins.auth.server.adapters.resource_server.bearer_tokens.token_binding import (
+from sincpro_framework.plugins.auth.server.adapters.token_binding import (
     presented_token,
     verify_binding,
 )
@@ -67,7 +67,7 @@ from sincpro_framework.plugins.auth.server.domain.resource_server.token_binding 
 from sincpro_framework.sincpro_logger import logger
 
 if TYPE_CHECKING:
-    from sincpro_framework.plugins.auth.server.adapters.resource_server.bearer_tokens.dpop_proofs import (
+    from sincpro_framework.plugins.auth.server.adapters.dpop_proofs import (
         DpopProofs,
     )
 
@@ -203,9 +203,9 @@ class IntrospectionProvider(AuthProvider):
             raise exceptions.Unauthenticated("token is not active")
         if self.issuer is not None and response.get("iss", self.issuer) != self.issuer:
             raise exceptions.Unauthenticated("token is from another issuer")
-        if self.audiences is not None and not jws.audiences_of(response) & self.audiences:
+        if self.audiences is not None and not audiences_of(response) & self.audiences:
             raise exceptions.Unauthenticated("token is for another audience")
-        expires = jws.numeric_date(response, "exp")
+        expires = numeric_date(response, "exp")
         if expires is not None and self.clock() >= expires:
             raise exceptions.Unauthenticated("token expired")
 
@@ -234,7 +234,7 @@ class IntrospectionProvider(AuthProvider):
                     identity.session,
                     related_subjects(identity),
                 )
-                refusal = state.revocation_reason(jws.claim_datetime(claims, "iat"))
+                refusal = state.revocation_reason(claim_datetime(claims, "iat"))
                 if refusal is not None:
                     raise exceptions.Unauthenticated(refusal)
             return resolved(identity, self.resolvers)

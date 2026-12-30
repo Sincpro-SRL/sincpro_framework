@@ -14,8 +14,6 @@ them, `registry` the `Crons` of a bounded context, `gateway/` how they run. This
 what a project uses; `ManualClock`, for tests, is in `sincpro_framework.test_environment.unit`.
 """
 
-from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import InMemoryRuns
-from sincpro_framework.entrypoints.adapters.cron.adapters.key_value_runs import KeyValueRuns
 from sincpro_framework.entrypoints.adapters.cron.domain.cron import (
     Cron,
     Missed,
@@ -38,8 +36,6 @@ __all__ = [
     "CronRuns",
     "CronStatus",
     "Crons",
-    "InMemoryRuns",
-    "KeyValueRuns",
     "Missed",
     "Overlap",
     "Run",

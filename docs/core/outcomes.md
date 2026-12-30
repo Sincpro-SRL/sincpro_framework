@@ -94,7 +94,8 @@ assert (retries[0].kind, retries[0].retry_after) == ("unavailable", 30.0)
 ### Who hears it
 
 ```python
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 ops = UseFramework("ops-failures", log_after_execution=False)
 incidents: list[ExecutionFailed] = []

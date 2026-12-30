@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework.context import KeyValueContexts
+from sincpro_framework.context.adapters.stores import KeyValueContexts
 from sincpro_framework.data_layer.object_storage import (
     Access,
     Grant,
@@ -17,7 +17,7 @@ from sincpro_framework.data_layer.object_storage import (
 )
 from sincpro_framework.data_layer.object_storage.services.ids import PublicationIds
 from sincpro_framework.data_layer.object_storage.services.publications import Publications
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.exceptions import FailureKind, ProgrammingError
 from sincpro_framework.test_environment.unit import ManualClock, fresh_context
 

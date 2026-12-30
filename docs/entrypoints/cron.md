@@ -114,7 +114,8 @@ The crons end with their service, however it ends, and the runs in progress fini
 | outlives them: the crons were killed | `is_alive()` answers `False`, `stop()` returns at once and `start()` spawns new ones |
 
 ```python
-from sincpro_framework.entrypoints.adapters.cron import InMemoryRuns, RunOutcome
+from sincpro_framework.entrypoints.adapters.cron import RunOutcome
+from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import InMemoryRuns
 from sincpro_framework.test_environment.unit import ManualClock
 
 clock = ManualClock(datetime(2026, 9, 26, 5, 59, tzinfo=UTC))       # 01:59 in La Paz

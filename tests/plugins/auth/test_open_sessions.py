@@ -7,14 +7,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth import Assurance, Identity, Unauthenticated
 from sincpro_framework.plugins.auth.accounts import (
-    InMemoryRefreshTokens,
-    InMemorySessionAttributes,
     IssuedTokens,
-    KeyValueRefreshTokens,
-    KeyValueSessionAttributes,
     RefreshRecord,
     RefreshTokenReused,
     RefreshTokens,
@@ -26,8 +22,16 @@ from sincpro_framework.plugins.auth.accounts import (
 from sincpro_framework.plugins.auth.accounts.adapters.database_refresh_tokens import (
     DatabaseRefreshTokens,
 )
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
+    InMemoryRefreshTokens,
+    KeyValueRefreshTokens,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.session_attributes import (
+    InMemorySessionAttributes,
+    KeyValueSessionAttributes,
+)
 from sincpro_framework.plugins.auth.common.domain import exceptions
-from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from tests.plugins.auth import test_database_stores
 from tests.plugins.auth.test_session_tenants_and_logout import Members, Recorder
 from tests.plugins.auth.test_token_issuer import Clock, bearer, issuer, refresh_of

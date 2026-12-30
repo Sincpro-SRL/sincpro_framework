@@ -12,29 +12,26 @@ from sqlalchemy import MetaData
 
 from sincpro_framework.data_layer.orm import Database, DatabaseKeyValue, template_table
 from sincpro_framework.data_layer.store import KeyValueStore
-from sincpro_framework.plugins.auth import (
-    Credentials,
-    Identity,
-    KeyValueRevocations,
-    Revocations,
-    Unauthenticated,
-)
-from sincpro_framework.plugins.auth.accounts import RefreshTokens, SigningKeys, TokenIssuer
+from sincpro_framework.plugins.auth import Credentials, Identity, Revocations, Unauthenticated
+from sincpro_framework.plugins.auth.accounts import RefreshTokens, TokenIssuer
 from sincpro_framework.plugins.auth.accounts.adapters.database_refresh_tokens import (
     DatabaseRefreshTokens,
     refresh_token_table,
 )
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.common.adapters.revocations import KeyValueRevocations
 from sincpro_framework.plugins.auth.grants import GrantStore
 from sincpro_framework.plugins.auth.grants.adapters.database_grants import (
     DatabaseGrants,
     entitlement_table,
     grant_assignment_table,
 )
-from sincpro_framework.plugins.auth.server import ApiKeyStore, JwtProvider
+from sincpro_framework.plugins.auth.server import ApiKeyStore
 from sincpro_framework.plugins.auth.server.adapters.database_api_keys import (
     DatabaseApiKeys,
     api_key_table,
 )
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.test_environment.unit import (
     GrantStoreContract,
     KeyValueStoreContract,

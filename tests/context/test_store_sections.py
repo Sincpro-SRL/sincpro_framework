@@ -14,20 +14,13 @@ import fakeredis
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import (
-    InMemoryContexts,
-    KeyValueContexts,
-    StoreSection,
-    store_context_in,
-    use_context,
-)
+from sincpro_framework.context import StoreSection, store_context_in, use_context
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.context.entrypoint.resolution import current_store, process_store
-from sincpro_framework.data_layer.store import (
-    ChangeNotice,
-    InMemoryKeyValue,
-    InMemoryNoticeChannel,
-    RedisKeyValue,
-)
+from sincpro_framework.data_layer.store import ChangeNotice
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.notice_channels import InMemoryNoticeChannel
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.interactions import Interaction, InteractionCommand
 
 

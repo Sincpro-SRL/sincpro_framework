@@ -8,11 +8,9 @@ from dataclasses import dataclass
 from PIL import Image
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine, insert, select
 
-from sincpro_framework.data_layer.object_storage import (
-    InMemoryObjectStore,
-    ObjectStorage,
-    PillowImages,
-)
+from sincpro_framework.data_layer.object_storage import ObjectStorage
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
+from sincpro_framework.data_layer.object_storage.adapters.pillow_images import PillowImages
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.custom_fields import TypedJson
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (

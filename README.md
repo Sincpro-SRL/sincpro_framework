@@ -539,7 +539,7 @@ See [docs/application_components/brokers.md](docs/application_components/brokers
 See [Cache and idempotency](docs/application_components/reliability/cache-idempotency.md).
 
 - Infrastructure the use case never sees: the composition says which Queries cache their answers —
-  `bus.cache.queries(Query)`, or `QueryCaching(store).on(bus, Query, QueryCachePolicy(ttl=…))`.
+  `bus.cache.queries(Query, QueryCachePolicy(ttl=…))`.
 - An answer is partitioned by tenant unless its policy says `owned_by=()` (reference data), and by
   caller under auth's record or field rules: no caller is served an answer computed for another.
 - An answer is tagged by the aggregates the repository noted it read, and invalidated when a commit
@@ -1023,7 +1023,8 @@ takes, and it keeps every event in order — handing each one on to the queue it
 given one, so the subscribers still hear it.
 
 ```python
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from sincpro_framework.test_environment.unit import RecordingQueue
 
 
@@ -1340,7 +1341,9 @@ store into one timeline and moves the whole system along it.
 from pathlib import Path
 
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations, command_line
-from sincpro_framework.data_layer.orm import AlembicEngine            # the [migrations] extra
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
+    AlembicEngine,
+)
 
 billing_migrations = ContextMigrations("billing", Path("domains/billing/entrypoints/migrations"))
 billing_migrations.store("main", AlembicEngine(billing_tables, database))

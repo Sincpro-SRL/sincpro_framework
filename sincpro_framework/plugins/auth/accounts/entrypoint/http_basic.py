@@ -29,7 +29,7 @@ from sincpro_framework.plugins.auth.accounts.adapters.password_hasher import Pas
 from sincpro_framework.plugins.auth.accounts.domain.credential_verifier import (
     CredentialVerifier,
 )
-from sincpro_framework.plugins.auth.accounts.services.login_attempts import LoginAttempts
+from sincpro_framework.plugins.auth.accounts.entrypoint.login_attempts import LoginAttempts
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.domain.identity import Credentials, Identity
 from sincpro_framework.plugins.auth.common.domain.provider import AuthProvider

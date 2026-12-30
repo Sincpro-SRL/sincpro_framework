@@ -12,9 +12,9 @@ from datetime import timedelta
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, exceptions
-from sincpro_framework.data_layer.caching import Idempotency
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import (
     Entity,
     EntityReads,

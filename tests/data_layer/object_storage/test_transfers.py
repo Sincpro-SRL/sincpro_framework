@@ -10,12 +10,10 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework.data_layer.object_storage import (
-    Access,
-    InMemoryObjectStore,
-    LocalObjectStore,
-    ObjectNotFound,
-    ObjectStream,
+from sincpro_framework.data_layer.object_storage import Access, ObjectNotFound, ObjectStream
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
+from sincpro_framework.data_layer.object_storage.adapters.local import LocalObjectStore
+from sincpro_framework.data_layer.object_storage.adapters.s3_compatible import (
     S3CompatibleObjectStore,
 )
 from sincpro_framework.data_layer.object_storage.services.objects import Objects

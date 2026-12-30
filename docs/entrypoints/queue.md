@@ -396,7 +396,8 @@ own; here they are called directly.
 from collections.abc import Callable
 
 from sincpro_framework.entrypoints import subscribe
-from sincpro_framework.event_driven import Queue, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Queue, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from sincpro_framework.test_environment.unit import QueueContract
 
 

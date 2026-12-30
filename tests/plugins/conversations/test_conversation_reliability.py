@@ -390,7 +390,10 @@ def test_a_message_deleted_before_its_event_is_delivered_again_tells_nobody(repo
 
 def test_the_old_channel_keyword_is_refused_by_name():
     from sincpro_framework.context import store_context_in
-    from sincpro_framework.data_layer.store import InMemoryKeyValue, InMemoryNoticeChannel
+    from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+    from sincpro_framework.data_layer.store.adapters.notice_channels import (
+        InMemoryNoticeChannel,
+    )
 
     with pytest.raises(Exception, match="notice_channel="):
         store_context_in(InMemoryKeyValue(), notices=InMemoryNoticeChannel())  # type: ignore[arg-type]

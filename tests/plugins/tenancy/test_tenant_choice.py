@@ -21,22 +21,21 @@ from sincpro_framework.plugins.auth import (
     Identity,
     Permission,
     PermissionDenied,
-    acting_tenant,
     security,
     select_tenants,
 )
-from sincpro_framework.plugins.auth.accounts import IssuedTokens, SigningKeys, TokenIssuer
-from sincpro_framework.plugins.auth.grants import GrantCatalog, GrantResolver, Role
-from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.auth.accounts import IssuedTokens, TokenIssuer
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.common.infrastructure.security_context import (
+    acting_tenant,
+)
+from sincpro_framework.plugins.auth.grants import GrantCatalog, Role
+from sincpro_framework.plugins.auth.grants.services.grant_resolver import GrantResolver
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.plugins.tenancy import (
     ActiveTenants,
-    ByHeader,
     GetTenantContext,
     IdentityTenant,
-    InMemoryActiveTenants,
-    InMemoryMemberships,
-    MembershipRoles,
-    RememberedBy,
     ResponseTenantContext,
     ResponseTenantSwitched,
     SwitchTenant,
@@ -44,6 +43,13 @@ from sincpro_framework.plugins.tenancy import (
     TenantNotAllowed,
     TenantUseCases,
 )
+from sincpro_framework.plugins.tenancy.adapters.active_tenants import (
+    InMemoryActiveTenants,
+    RememberedBy,
+)
+from sincpro_framework.plugins.tenancy.adapters.grants import MembershipRoles
+from sincpro_framework.plugins.tenancy.adapters.identification import ByHeader
+from sincpro_framework.plugins.tenancy.adapters.memory import InMemoryMemberships
 
 HEADER = "x-tenant-id"
 

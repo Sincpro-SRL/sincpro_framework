@@ -33,8 +33,9 @@ from sincpro_framework.common.failures import (
 )
 from sincpro_framework.common.naming import registered_name
 from sincpro_framework.context import ContextKey, EntrypointKind, context_propagation
-from sincpro_framework.data_layer.caching import IdempotencyRecords, KeyValueRecords
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.caching import IdempotencyRecords
+from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.adapters.queue.flavours import (
     BrokerName,

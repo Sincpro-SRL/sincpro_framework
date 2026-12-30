@@ -23,12 +23,9 @@ from faststream.rabbit import RabbitBroker, TestRabbitBroker
 from faststream.redis import RedisBroker, TestRedisBroker
 
 from sincpro_framework import Feature, UseFramework, exceptions
-from sincpro_framework.data_layer.caching import (
-    IdempotencyRecord,
-    KeyValueRecords,
-    RecordState,
-)
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.caching import IdempotencyRecord, RecordState
+from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import DomainEvent
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.entrypoints import QueueGateway, queue
@@ -47,8 +44,11 @@ from sincpro_framework.entrypoints.adapters.queue.flavours import FLAVOURS
 from sincpro_framework.event_driven import ATTEMPTS_HEADER, Envelope
 from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue
 from sincpro_framework.plugins.auth import AccessControl, HexDigest, Permission, security
-from sincpro_framework.plugins.auth.client import OutgoingRequest, RequestSigner
-from sincpro_framework.plugins.auth.server import SignatureProvider
+from sincpro_framework.plugins.auth.client import OutgoingRequest
+from sincpro_framework.plugins.auth.client.adapters.request_signer import RequestSigner
+from sincpro_framework.plugins.auth.server.adapters.webhook_signatures import (
+    SignatureProvider,
+)
 
 from .test_queue_gateway import (
     ISSUE_CHANNEL,

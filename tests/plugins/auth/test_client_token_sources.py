@@ -13,29 +13,43 @@ from urllib.parse import parse_qsl
 import httpx
 import pytest
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth import CredentialsRejected, EndpointUnavailable, Identity
 from sincpro_framework.plugins.auth.client import (
-    ClientCredentials,
-    ClientSecretBasic,
-    DeviceAuthorization,
-    DeviceAuthorizationPrompt,
-    DpopProver,
-    InMemoryOAuthGrants,
-    OutboundCredentialsProvider,
     OutgoingRequest,
-    PrivateKeyJwt,
-    RefreshTokenSource,
-    StaticToken,
-    TenantTokenSources,
-    TokenCache,
-    TokenEndpoint,
-    TokenExchange,
     TokenSource,
     TokenTypeIdentifier,
     call_with_credentials,
     httpx_auth,
 )
+from sincpro_framework.plugins.auth.client.adapters.client_authentication import (
+    ClientSecretBasic,
+)
+from sincpro_framework.plugins.auth.client.adapters.client_credentials import (
+    ClientCredentials,
+)
+from sincpro_framework.plugins.auth.client.adapters.device_authorization import (
+    DeviceAuthorization,
+    DeviceAuthorizationPrompt,
+)
+from sincpro_framework.plugins.auth.client.adapters.dpop_prover import DpopProver
+from sincpro_framework.plugins.auth.client.adapters.oauth_grant_store import (
+    InMemoryOAuthGrants,
+)
+from sincpro_framework.plugins.auth.client.adapters.outbound_provider import (
+    OutboundCredentialsProvider,
+)
+from sincpro_framework.plugins.auth.client.adapters.private_key_jwt import PrivateKeyJwt
+from sincpro_framework.plugins.auth.client.adapters.refresh_token_source import (
+    RefreshTokenSource,
+)
+from sincpro_framework.plugins.auth.client.adapters.static_credentials import StaticToken
+from sincpro_framework.plugins.auth.client.adapters.tenant_token_sources import (
+    TenantTokenSources,
+)
+from sincpro_framework.plugins.auth.client.adapters.token_cache import TokenCache
+from sincpro_framework.plugins.auth.client.adapters.token_endpoint import TokenEndpoint
+from sincpro_framework.plugins.auth.client.adapters.token_exchange import TokenExchange
 from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.domain.http import HttpRequest

@@ -104,7 +104,7 @@ from decimal import Decimal
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.ddd import DomainError
-from sincpro_framework.event_driven import SyncQueue
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from sincpro_framework.test_environment.unit import HostedContextContract, QueueContract
 
 
@@ -238,7 +238,7 @@ The [draft lifecycle](drafts.md#request-to-activation) locates the responsible o
 
 [Contract tests](../../sincpro_framework/test_environment/unit/contracts/) ·
 [Hosted-context contract tests](../../tests/remote_execution/test_hosted_context_contract.py) ·
-[Service map](../../sincpro_framework/entrypoints/services/service_map.py) ·
+[Service map](../../sincpro_framework/entrypoints/entrypoint/service_map.py) ·
 [Deploy a service](../entrypoints/deployment.md) · [Readiness](../entrypoints/readiness.md) ·
 [Context stores](../core/context.md#store-selection) · [Transactions](../core/persistence/transactions.md) ·
 [Events](events.md) · [Published contracts](../entrypoints/contracts.md)

@@ -90,8 +90,6 @@ from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
 from sincpro_framework.plugins.tenancy import (
     GetTenantContext,
-    InMemoryMemberships,
-    InMemoryTenantCatalog,
     JoinTenant,
     ResponseMembership,
     ResponseTenantContext,
@@ -99,6 +97,10 @@ from sincpro_framework.plugins.tenancy import (
     TenantNotAllowed,
     TenantOwnedMixin,
     TenantUseCases,
+)
+from sincpro_framework.plugins.tenancy.adapters.memory import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
 )
 
 

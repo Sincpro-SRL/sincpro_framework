@@ -35,7 +35,7 @@ from sincpro_framework.entrypoints.adapters.grpc.wire import (
     struct_to_scalar,
 )
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, security
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 GENERATED = "/parity.v1.ParityService/IssueInvoice"
 HAND_WRITTEN = "/parity.v1.HandService/IssueInvoice"

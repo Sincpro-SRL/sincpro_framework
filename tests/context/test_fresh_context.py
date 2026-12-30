@@ -3,8 +3,9 @@
 import fakeredis
 
 from sincpro_framework import cache
-from sincpro_framework.context import ContextStore, KeyValueContexts, use_context
-from sincpro_framework.data_layer.store import RedisKeyValue
+from sincpro_framework.context import ContextStore, use_context
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.test_environment.unit import fresh_context
 
 

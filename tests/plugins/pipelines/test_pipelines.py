@@ -21,7 +21,8 @@ from sincpro_framework.bus_pipeline.outcomes.listeners import (
     completion_listeners,
     failure_listeners,
 )
-from sincpro_framework.context import InMemoryContexts, use_context
+from sincpro_framework.context import use_context
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.context.domain import exceptions as context_exceptions
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.context.domain.owner import Owner

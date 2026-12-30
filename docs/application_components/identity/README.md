@@ -485,7 +485,8 @@ assert auth.verify() == []
 
 ```python
 from sincpro_framework.plugins.auth import AccessRefused, AuthEvent
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 audit_trail: list[AuthEvent] = []
 audit = UseFramework("audit", log_after_execution=False)
@@ -519,7 +520,9 @@ assert (refused.use_case, refused.actor, refused.requirement) == (
 ### Requirements added at runtime
 
 ```python
-from sincpro_framework.plugins.auth import InMemoryAccessPolicies
+from sincpro_framework.plugins.auth.access_control.adapters.access_policies import (
+    InMemoryAccessPolicies,
+)
 
 
 class CommandRefund(DataTransferObject):
@@ -560,12 +563,12 @@ assert [one.permissions for one in payments_auth.policies.required("bo")] == [
 ### Entrypoints authenticate by themselves
 
 ```python
-from sincpro_framework.plugins.auth.server import (
-    ApiKey,
+from sincpro_framework.plugins.auth.server import ApiKey
+from sincpro_framework.plugins.auth.server.adapters.api_keys import (
     ApiKeyProvider,
     InMemoryApiKeys,
-    ServiceTokenProvider,
 )
+from sincpro_framework.plugins.auth.server.adapters.service_tokens import ServiceTokenProvider
 from sincpro_framework.entrypoints import Exposure, RpcGateway
 
 api_keys = InMemoryApiKeys()

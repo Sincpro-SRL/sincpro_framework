@@ -18,7 +18,6 @@ path, AWS); `services/` how a shape is resolved (sections, nested shapes, the ca
 described; `entrypoint/` `build_config_obj` and `framework_settings`, the framework's own. See `docs/core/settings.md`.
 """
 
-from sincpro_framework.settings.adapters.yaml_file import load_yaml_file
 from sincpro_framework.settings.domain.config import (
     FrameworkSettings,
     Secret,
@@ -30,7 +29,7 @@ from sincpro_framework.settings.entrypoint.building import (
     build_config_obj,
     framework_settings,
 )
-from sincpro_framework.settings.services.description import describe_settings
+from sincpro_framework.settings.entrypoint.description import describe_settings
 
 __all__ = [
     "FrameworkSettings",
@@ -41,5 +40,4 @@ __all__ = [
     "build_config_obj",
     "describe_settings",
     "framework_settings",
-    "load_yaml_file",
 ]

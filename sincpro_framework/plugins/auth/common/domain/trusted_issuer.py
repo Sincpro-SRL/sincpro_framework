@@ -8,9 +8,9 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 
 from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.claim_mapping import ClaimMapping
+from sincpro_framework.plugins.auth.common.domain.claims import ClaimRules
 from sincpro_framework.plugins.auth.common.domain.keys import KeySource
-from sincpro_framework.plugins.auth.common.infrastructure import jws
-from sincpro_framework.plugins.auth.common.infrastructure.claim_mapping import ClaimMapping
 
 
 @dataclass(frozen=True)
@@ -64,9 +64,9 @@ class TrustedIssuer:
         """The audiences, as a set — `None` for any."""
         return None if self.audience is None else frozenset(self.audience)
 
-    def rules(self) -> jws.ClaimRules:
+    def rules(self) -> ClaimRules:
         """The registered-claim rules its tokens are checked by."""
-        return jws.ClaimRules(
+        return ClaimRules(
             issuer=self.issuer,
             audiences=self.audiences,
             leeway=self.leeway.total_seconds(),

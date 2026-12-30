@@ -59,24 +59,26 @@ def _listed(module: ast.Module) -> set[str]:
     }
 
 
-def public_names() -> set[str]:
-    """Every name a project may import, with the module it is imported from.
-
-    1. What each package lists in its `__all__`, and what it loads lazily.
-    2. What the pages teach to import from any other module — `exceptions`.
-    """
-    names, packages = set(), set()
+def exported_names() -> set[tuple[str, str]]:
+    """Each package with a name of its door: what it lists in `__all__`, and what it loads lazily."""
+    names = set()
     for path in PACKAGE.rglob("__init__.py"):
         listed = _listed(_parsed(path))
         if listed:
             package = ".".join(path.parent.relative_to(PACKAGE.parent).parts)
-            packages.add(package)
-            names |= {f"{package}.{name}" for name in listed | answered_lazily(_parsed(path))}
-    return names | {
-        f"{module}.{name}"
-        for _, module, name in documented_imports()
-        if module not in packages
+            names |= {(package, name) for name in listed | answered_lazily(_parsed(path))}
+    return names
+
+
+def public_names() -> set[str]:
+    """Every name a project may import, with the module it is imported from: what the doors export,
+    and what the pages teach to import from any other module — `exceptions`, an adapter."""
+    exported = exported_names()
+    packages = {package for package, _ in exported}
+    taught = {
+        (module, name) for _, module, name in documented_imports() if module not in packages
     }
+    return {f"{module}.{name}" for module, name in exported | taught}
 
 
 def _said_after(body: list[ast.stmt], position: int) -> str:
@@ -168,6 +170,23 @@ def _found(module: str, name: str) -> tuple[ast.stmt, str] | None:
     if inner is None:
         return None
     return _parsed(inner).body[0], ast.get_docstring(_parsed(inner)) or ""
+
+
+def defined_in(module: str, name: str) -> str:
+    """The module a name is defined in, followed from the package that exports it.
+
+    defined_in("sincpro_framework.data_layer.orm", "Repository")
+        ->  "sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository"
+    """
+    path = _file_of(module)
+    if path is None or _definitions(path, _parsed(path).body, name):
+        return module
+    imported = _import_of(path, name)
+    if imported is None:
+        return module
+    if _file_of(f"{imported[0]}.{imported[1]}") is not None:
+        return f"{imported[0]}.{imported[1]}"
+    return defined_in(*imported)
 
 
 def is_there(dotted: str) -> bool:

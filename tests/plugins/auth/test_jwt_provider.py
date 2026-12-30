@@ -23,16 +23,17 @@ from sincpro_framework.plugins.auth import (
     Credentials,
     IdentityKind,
     IdentityMiddleware,
-    InMemoryRevocations,
     Permission,
-    SharedSecrets,
     TrustedIssuer,
     security,
 )
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
+from sincpro_framework.plugins.auth.common.adapters.shared_secrets import SharedSecrets
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.infrastructure import jws
 from sincpro_framework.plugins.auth.grants import RolePermissions
-from sincpro_framework.plugins.auth.server import JwtProvider, ProtectedResource
+from sincpro_framework.plugins.auth.server import ProtectedResource
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.test_environment.unit import AuthProviderContract
 
 KEYCLOAK = "https://auth.acme.bo/realms/acme"

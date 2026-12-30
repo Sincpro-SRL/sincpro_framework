@@ -45,8 +45,8 @@ deep docs it names live in the framework repository, not in the package.
 | `Poll` | A loop: call `tick` every `every`, at once and then on the interval; a failing tick is logged and the loop continues | adapter | `from sincpro_framework.entrypoints import Poll` |
 | `Loop` | `run` blocks, `stop` makes it return. `CronGateway` and `Poll` are loops | port | `sincpro_framework.entrypoints` |
 | `CronRuns` | The record of runs and the once-per-tick claim: `claim`, `finish`, `running`, `last`, `last_success` | port (abstract) | `from sincpro_framework.entrypoints.adapters.cron import CronRuns` |
-| `InMemoryRuns` | Default `CronRuns`, in the process — one replica only | adapter | `from sincpro_framework.entrypoints.adapters.cron import InMemoryRuns` |
-| `KeyValueRuns` | `CronRuns` over any `KeyValueStore` (Redis/Valkey/Memcached) — shared by replicas | adapter | `from sincpro_framework.entrypoints.adapters.cron import KeyValueRuns` |
+| `InMemoryRuns` | Default `CronRuns`, in the process — one replica only | adapter | `from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import InMemoryRuns` |
+| `KeyValueRuns` | `CronRuns` over any `KeyValueStore` (Redis/Valkey/Memcached) — shared by replicas | adapter | `from sincpro_framework.entrypoints.adapters.cron.adapters.key_value_runs import KeyValueRuns` |
 | `Run` / `RunOutcome` / `CronStatus` | One claimed tick / `SUCCEEDED`, `FAILED`, `SKIPPED` / `last_run`, `last_success`, `next_tick` | DTO | `from sincpro_framework.entrypoints.adapters.cron import Run, RunOutcome, CronStatus` |
 | `ManualClock` | A clock that moves when the test says (`advance(minutes=2)`) | adapter | `from sincpro_framework.test_environment.unit import ManualClock` |
 | `ContextMigrations` | What one context migrates: its name, its folder, one engine per store | registry | `from sincpro_framework.data_layer.migrations import ContextMigrations` |
@@ -56,8 +56,8 @@ deep docs it names live in the framework repository, not in the package.
 | Timeline | `migrations.status().timeline`: every step of every chain in run order, with whether it is applied | function | — |
 | `command_line` | The CLI the Makefile calls; exit 1 on refusal, failure or a `check` problem | function | `from sincpro_framework.data_layer.migrations import command_line` |
 | `MigrationEngine` | What a store implements: `position`, `record`, `apply`, `revert`, `scaffold`, `transactional`; optional `drift`, `checksums`/`record_checksums`, `warnings` | port (abstract) | `from sincpro_framework.data_layer.migrations import MigrationEngine` |
-| `AlembicEngine` | SQL stores: autogenerates from the context's `MetaData`, one version table per chain | adapter | `from sincpro_framework.data_layer.orm import AlembicEngine` (extra `[migrations]`) |
-| `InMemoryEngine` | A store in memory — tests and learning | adapter | `from sincpro_framework.data_layer.migrations import InMemoryEngine` |
+| `AlembicEngine` | SQL stores: autogenerates from the context's `MetaData`, one version table per chain | adapter | `from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import AlembicEngine` (extra `[migrations]`) |
+| `InMemoryEngine` | A store in memory — tests and learning | adapter | `from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine` |
 | `ChainState` / `ChainStatus` / `MigrationStatus` / `Position` | `UP_TO_DATE`/`BEHIND`/`AHEAD`/`DIRTY`; per-chain status; whole status; `head` + `dirty` | DTO | `from sincpro_framework.data_layer.migrations import ChainState, ChainStatus, MigrationStatus, Position` |
 
 Look-alikes: the framework's `Cron` (abstract) vs the context's own `Cron(_Cron,
@@ -199,7 +199,9 @@ dependency the registry lacks fails when the gateway is built, not at 02:00. Ful
 from pathlib import Path
 
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations, command_line
-from sincpro_framework.data_layer.orm import AlembicEngine
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
+    AlembicEngine,
+)
 
 # domains/billing/entrypoints/migrations/__init__.py
 billing_migrations = ContextMigrations("billing", Path(__file__).parent)

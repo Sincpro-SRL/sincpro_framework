@@ -23,11 +23,8 @@ from pydantic import Field
 
 from sincpro_framework.aio.async_threads import on_async_thread
 from sincpro_framework.context import EntrypointKind, context_executions, context_propagation
-from sincpro_framework.data_layer.caching import (
-    IDEMPOTENCY_KEY,
-    Idempotency,
-    IdempotentCommand,
-)
+from sincpro_framework.data_layer.caching import IDEMPOTENCY_KEY, IdempotentCommand
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.ddd.query import ACCEPTED_FORMATS
 from sincpro_framework.entrypoints.adapters.fastapi import exceptions
 from sincpro_framework.entrypoints.adapters.fastapi.problems import BUSES_STATE

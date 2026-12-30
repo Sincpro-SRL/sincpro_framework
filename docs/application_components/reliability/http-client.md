@@ -125,7 +125,7 @@ assert received == ["POST", "POST"]                         # the bank runs one 
 
 ```python
 from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker, CircuitOpen
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 guarded = HttpClient(
     "bank",

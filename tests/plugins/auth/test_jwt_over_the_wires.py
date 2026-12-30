@@ -26,7 +26,7 @@ from sincpro_framework.entrypoints.adapters.grpc.wire import (
 from sincpro_framework.plugins.auth import AccessControl, security
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.grants import RolePermissions
-from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 
 from .test_jwt_provider import NOW, Perm, claims, issuer, mint
 

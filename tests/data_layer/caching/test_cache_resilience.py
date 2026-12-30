@@ -14,16 +14,17 @@ import pytest
 
 from sincpro_framework import DataTransferObject
 from sincpro_framework.data_layer.caching import (
-    Cache,
     CacheOutcome,
     CachePolicy,
-    CountingObserver,
     ExternalVersion,
     FailSafe,
-    JsonCodec,
     TimeToLive,
 )
-from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
+from sincpro_framework.data_layer.caching.adapters.observers import CountingObserver
+from sincpro_framework.data_layer.caching.services.cache import Cache
+from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.test_environment.unit import ManualClock
 
 

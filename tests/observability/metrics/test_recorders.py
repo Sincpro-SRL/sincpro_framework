@@ -13,7 +13,8 @@ from prometheus_client import CollectorRegistry
 
 from sincpro_framework import Feature, UseFramework
 from sincpro_framework.observability.field_paths import field_path
-from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 from sincpro_framework.observability.metrics.adapters.otel import OtelRecorder
 from sincpro_framework.observability.metrics.adapters.prometheus import (
     PrometheusRecorder,

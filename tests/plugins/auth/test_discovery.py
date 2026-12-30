@@ -6,15 +6,21 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework.data_layer.caching import Cache
-from sincpro_framework.plugins.auth import EndpointUnavailable, OidcDiscovery
-from sincpro_framework.plugins.auth.client import ClientCredentials, ClientSecretBasic
+from sincpro_framework.data_layer.caching.services.cache import Cache
+from sincpro_framework.plugins.auth import EndpointUnavailable
+from sincpro_framework.plugins.auth.client.adapters.client_authentication import (
+    ClientSecretBasic,
+)
+from sincpro_framework.plugins.auth.client.adapters.client_credentials import (
+    ClientCredentials,
+)
 from sincpro_framework.plugins.auth.common.adapters.server_metadata import (
+    OidcDiscovery,
     resolve_discovery,
     resolve_endpoint,
 )
 from sincpro_framework.plugins.auth.common.domain import exceptions
-from sincpro_framework.plugins.auth.server import IntrospectionProvider
+from sincpro_framework.plugins.auth.server.adapters.introspection import IntrospectionProvider
 from sincpro_framework.test_environment.unit import ManualClock, ScriptedHttp
 
 ISSUER = "https://auth.acme.bo/realms/acme"

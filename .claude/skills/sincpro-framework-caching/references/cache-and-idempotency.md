@@ -1,9 +1,8 @@
-# `Cache` and `Idempotency`
+# Any cached value, and a write that runs once
 
-Deeper, in the framework repo: `docs/application_components/reliability/cache-idempotency.md` §"The simple way", §"Any value" and §"A write
-that runs once".
+Deeper, in the framework repo: `docs/application_components/reliability/cache-idempotency.md`.
 
-## The facades first: `bus.cache`, `bus.idempotency`
+## `bus.cache`, `bus.idempotency`
 
 Every bus has them, stored where its context is stored (its `store_context_in`, else the process's
 `store_context_in`, else memory), keys apart by the bus's name and by whose the call is (the
@@ -29,48 +28,36 @@ class IssueReceipt(Feature): ...
 class IssueInvoice(Feature): ...                                 # the answer in the write's commit
 ```
 
-What follows is what they stand on — and how to build one by hand on a store of its own.
+## Any value, by its parameters
 
-## `Cache` — any value by its parameters
-
-`QueryCaching` knows when to let go because the repository saw what an answer read. What another
-system answers — a tenant a token resolves to, a catalog a service publishes — gives no such signal;
-it gives a **version**. `Cache` caches a value by its parameters and judges it by strategies.
+A Query's answer is let go because the repository saw what it read. What another system answers — a
+tenant a token resolves to, a catalog a service publishes — gives no such signal; it gives a
+**version**. A cached value is judged by strategies.
 
 ```python
 from datetime import timedelta
 
 from sincpro_framework.data_layer.caching import (
-
-    Cache,
-
     ExternalVersion,
-
     FailSafe,
-
-    JsonCodec,
-
     CachePolicy,
-
     TimeToLive,
-
 )
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue
-
-tenants = Cache(InMemoryKeyValue(), namespace="catalog")
 policy = CachePolicy[Tenant](
     freshness=TimeToLive(ttl=timedelta(minutes=5), jitter=0.1, stale_for=timedelta(minutes=1)),
     validation=ExternalVersion(registry.current_version, version_of=version_of, trusted_for=timedelta(minutes=5)),
     failure=FailSafe(serve_for=timedelta(hours=1), errors=[ConnectionError, TimeoutError]),
 )
-value = tenants.get_or_compute(("catalog", "acme"), lambda: registry.resolve("acme"), policy, JsonCodec(Tenant))
+tenants = billing.cache(policy, namespace="tenants")
+value = tenants.get_or_compute(("catalog", "acme"), lambda: registry.resolve("acme"), JsonCodec(Tenant))
 tenants.invalidate(("catalog", "acme"), JsonCodec(Tenant))
 ```
 
-- `Cache()` with no store holds the objects themselves in this process (no codec, nothing leaves
-  the process — right for a value carrying a credential). `Cache(store)` stores bytes shared by
-  replicas and requires a `Codec` on every call.
+- With no codec the objects themselves are held in this process: nothing leaves it, which is right for
+  a value that carries a credential. On a store that replicas share, bytes are, and each call gives its
+  `Codec`.
 - The key is the parameters, written canonically and hashed — a token used as a key is never readable
   in the store. Every parameter the value depends on (the tenant) belongs in the key.
 - `CachePolicy()` (also what a call with no policy gets) is `TimeToLive(ttl=None)`: cached until
@@ -100,13 +87,11 @@ A shared-store exception opens its breaker for `bypass_for` (30 s): the call is 
 process tier (still one caller per key) and reports `BYPASSED`; a failure to *write* never fails the
 call. `invalidate` is the exception: an invalidation that reached no replica raises.
 
-## `Idempotency` — a write that runs once
+## A write that runs once
 
 ```python
 from sincpro_framework import DataTransferObject
-from sincpro_framework.data_layer.caching import Idempotency
 from sincpro_framework.data_layer.caching.domain import exceptions
-from sincpro_framework.data_layer.store import InMemoryKeyValue
 
 class CommandIssueReceipt(DataTransferObject):
     request_id: str
@@ -114,10 +99,8 @@ class CommandIssueReceipt(DataTransferObject):
     def idempotency_key(self) -> str:          # what identifies one request
         return self.request_id
 
-idempotency = Idempotency(InMemoryKeyValue())  # by hand, on a store of its own; else @receipts.idempotency
-
 @receipts.feature(CommandIssueReceipt)
-@idempotency.once(
+@receipts.idempotency(
     expires_after=timedelta(minutes=2),        # a transport retry, not a person
     in_progress_for=timedelta(minutes=1),      # a claim left by a dead replica expires
     wait_for_completion=timedelta(seconds=5),  # a duplicate mid-run waits for the answer
@@ -137,12 +120,12 @@ class IssueReceipt(Feature): ...
 - `vary_by` names the context keys the key is separated by. Without the tenant, two tenants sending
   the same `request_id` share one answer.
 - `in_progress_for` must outlive the longest run: an expired claim lets a duplicate run.
-- `once(...)` wraps the use case's own `execute`; the use case still runs inside the bus (Sentry,
+- It wraps the use case's own `execute`; the use case still runs inside the bus (Sentry,
   span, access guard), so a replayed answer is still authorized. A subclass that inherits `execute`
-  inherits `once()`; a `replaces=` handler declares its own. An `async def execute` is refused; async
+  inherits it; a `replaces=` handler declares its own. An `async def execute` is refused; async
   callers reach it through `bus.get_async_bus()`. `execute` must declare its return type (the
   replayed answer is decoded as it).
-- By hand, around anything: `idempotency.run(key, write, IdempotencyPolicy(expires_after=...),
+- By hand, around anything: `bus.idempotency.run(key, write, IdempotencyPolicy(expires_after=...),
   JsonCodec(Answer), payload=body)`.
 - Underneath it needs a place replicas share to claim a key and store its answer:
   `KeyValueRecords(store)` (best effort for a replica that dies after the side effect), or
@@ -150,4 +133,4 @@ class IssueReceipt(Feature): ...
   `bus.idempotency.exactly_once(records)`: the claim commits on its own, the use case runs in a
   unit of work every repository on that database joins, and the answer commits with the write —
   a crash before the commit leaves neither. Records of yours answer `transaction()` and prove
-  themselves with `IdempotencyRecordsContract`. Inside the write, `Idempotency.current_key()` is the key.
+  themselves with `IdempotencyRecordsContract`.

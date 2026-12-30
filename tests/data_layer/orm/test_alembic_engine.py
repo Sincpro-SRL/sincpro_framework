@@ -36,11 +36,9 @@ from sincpro_framework.data_layer.migrations import (
     Migrations,
 )
 from sincpro_framework.data_layer.migrations.domain import exceptions
-from sincpro_framework.data_layer.orm import (
+from sincpro_framework.data_layer.orm import Database, JsonText, TypedJson
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
-    Database,
-    JsonText,
-    TypedJson,
     version_table,
 )
 

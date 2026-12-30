@@ -12,8 +12,9 @@ import fakeredis
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import KeyValueContexts
-from sincpro_framework.data_layer.store import InMemoryKeyValue, StoreUnavailable
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.data_layer.store import StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.plugins.auth import (
     AccessControl,
@@ -21,28 +22,32 @@ from sincpro_framework.plugins.auth import (
     Credentials,
     Identity,
     IdentityKind,
-    InMemoryRevocations,
-    KeyValueRevocations,
-    PrivateKey,
-    PublicKeys,
     TrustedIssuer,
     security,
 )
 from sincpro_framework.plugins.auth.accounts import (
-    InMemoryRefreshTokens,
     IssuedTokens,
-    KeyValueRefreshTokens,
     RefreshRecord,
     RefreshTokens,
     SignedOut,
-    SigningKeys,
     TokenIssuer,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
+    InMemoryRefreshTokens,
+    KeyValueRefreshTokens,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey
+from sincpro_framework.plugins.auth.common.adapters.public_keys import PublicKeys
+from sincpro_framework.plugins.auth.common.adapters.revocations import (
+    InMemoryRevocations,
+    KeyValueRevocations,
 )
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.infrastructure import jws
 from sincpro_framework.plugins.auth.common.infrastructure.digests import digest
 from sincpro_framework.plugins.auth.grants import GrantCatalog, Grants, Role
-from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.test_environment.unit.contracts.refresh_tokens import (
     RefreshTokensContract,
 )

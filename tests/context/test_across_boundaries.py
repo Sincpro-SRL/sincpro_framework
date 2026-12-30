@@ -9,10 +9,11 @@ from typing import Any
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import Execution, travelling
+from sincpro_framework.context import Execution
 from sincpro_framework.context.adapters.propagation import CONTEXT_HEADER, read, written
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.context.infrastructure import travel
+from sincpro_framework.context.infrastructure.travel import travelling
 from sincpro_framework.context.services.executions import current_execution
 from sincpro_framework.ddd import DomainEvent
 

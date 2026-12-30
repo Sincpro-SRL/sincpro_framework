@@ -21,12 +21,12 @@ from structlog.testing import capture_logs
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import (
     ContextLevel,
-    InMemoryContexts,
     context_propagation,
     context_scopes,
     store_context_in,
     use_context,
 )
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.context.domain.level import EntrypointKind
 from tests.remote_execution.hosting import TRANSPORTS, host_over
 

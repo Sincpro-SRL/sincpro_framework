@@ -8,25 +8,26 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework.data_layer.caching import Cache
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.caching.services.cache import Cache
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth import (
     AuthProvider,
     ClaimMapping,
     Credentials,
     EndpointUnavailable,
     HttpRequest,
-    PrivateKey,
-    PublicKey,
 )
-from sincpro_framework.plugins.auth.client import ClientSecretBasic, DpopProver, PrivateKeyJwt
+from sincpro_framework.plugins.auth.client.adapters.client_authentication import (
+    ClientSecretBasic,
+)
+from sincpro_framework.plugins.auth.client.adapters.dpop_prover import DpopProver
+from sincpro_framework.plugins.auth.client.adapters.private_key_jwt import PrivateKeyJwt
+from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey, PublicKey
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.infrastructure import jws
-from sincpro_framework.plugins.auth.server import (
-    DpopProofs,
-    IntrospectionProvider,
-    WhenUnproven,
-)
+from sincpro_framework.plugins.auth.server import WhenUnproven
+from sincpro_framework.plugins.auth.server.adapters.dpop_proofs import DpopProofs
+from sincpro_framework.plugins.auth.server.adapters.introspection import IntrospectionProvider
 from sincpro_framework.test_environment.unit import (
     AuthProviderContract,
     ManualClock,

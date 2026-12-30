@@ -247,9 +247,10 @@ class BookPayment(Feature):
 from typing import Any
 
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd.repositories import PublishOnCommit
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 
 class Broker:
@@ -401,8 +402,8 @@ commit; an event saved as a record of its own goes out when it was never tried.
 | `Forwarding(name, breaker, hooks, wait, longest_wait)` | `sincpro_framework.event_driven` | One thread, in order, backoff from `wait` doubling up to `longest_wait`; a `PERMANENT` failure is set aside |
 | `Forwarded` | `sincpro_framework.event_driven` | `attempts`, `delivered_at`, `last_error`, `set_aside` |
 | `ForwardingHook` | `sincpro_framework.event_driven` | `after_delivery(message, forwarded)`, `after_failure(message, forwarded)` |
-| `SyncQueue(subscriber)` or `SyncQueue(build_subscriber)` | `sincpro_framework.event_driven` | Runs the subscriber in the call |
-| `BackgroundQueue(build_subscriber)` | `sincpro_framework.event_driven` | `start()` spawns a worker process; `stop()` ends it, and so does the end of its service, killed or not; in memory |
+| `SyncQueue(subscriber)` or `SyncQueue(build_subscriber)` | `sincpro_framework.event_driven.adapters.sync_queue` | Runs the subscriber in the call |
+| `BackgroundQueue(build_subscriber)` | `sincpro_framework.event_driven.adapters.background_queue` | `start()` spawns a worker process; `stop()` ends it, and so does the end of its service, killed or not; in memory |
 | `Subscriber(*buses, receipts=None, keep_for=timedelta(days=1))` | `sincpro_framework.event_driven` | Runs every bus that registered the event's name; with `receipts`, a redelivery runs only the buses that have not handled that event id |
 
 A `DomainEvent` published inside an execution goes out as a copy caused by it and in its flow
@@ -436,7 +437,7 @@ flow and the execution chain the same way as `SyncQueue`; see the
 [Publication and redelivery](../../sincpro_framework/ddd/repositories/publication.py) ·
 [DeliverableEventMixin](../../sincpro_framework/ddd/events/mixins/deliverable.py) ·
 [Publisher](../../sincpro_framework/event_driven/entrypoint/publisher.py) ·
-[Forwarding](../../sincpro_framework/event_driven/services/forwarding.py) ·
+[Forwarding](../../sincpro_framework/event_driven/entrypoint/forwarding.py) ·
 [Publish-on-commit and redelivery tests](../../tests/ddd/repositories/test_publish_on_commit.py) ·
 [Queue contract tests](../../tests/event_driven/test_queue_contract.py) ·
 [Brokers](brokers.md) · [Queue entrypoint](../entrypoints/queue.md) · [Workers](../entrypoints/workers.md)

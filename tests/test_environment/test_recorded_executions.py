@@ -19,10 +19,10 @@ from sincpro_framework.test_environment import (
     DependencyCall,
     EnvironmentTarget,
     ExecutionStatus,
-    TestDatabase,
     TestEnvironment,
     TestEnvironmentConfiguration,
 )
+from sincpro_framework.test_environment.adapters.database import TestDatabase
 from sincpro_framework.test_environment.unit import granting
 
 from .billing import CommandPay, CommandRefund, ResponsePay, billing_context

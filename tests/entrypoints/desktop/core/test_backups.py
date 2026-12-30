@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 import time_machine
 
-from sincpro_framework.entrypoints.desktop import DesktopBackups, desktop_backups
+from sincpro_framework.entrypoints.desktop import desktop_backups
 from sincpro_framework.entrypoints.desktop.core.domain import exceptions
 from sincpro_framework.entrypoints.desktop.core.domain.backup import BackupFacts
 from sincpro_framework.entrypoints.desktop.core.domain.folders import DesktopFolders
@@ -26,7 +26,10 @@ from sincpro_framework.entrypoints.desktop.core.domain.installation import (
     ProgramFacts,
 )
 from sincpro_framework.entrypoints.desktop.core.services import backups
-from sincpro_framework.entrypoints.desktop.core.services.backups import RegularBackups
+from sincpro_framework.entrypoints.desktop.core.services.backups import (
+    DesktopBackups,
+    RegularBackups,
+)
 from sincpro_framework.entrypoints.desktop.core.services.installation import (
     prepare_installation,
 )

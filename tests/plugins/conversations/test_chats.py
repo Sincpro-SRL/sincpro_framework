@@ -202,7 +202,7 @@ def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
     from sincpro_framework import UseFramework
     from sincpro_framework.data_layer.orm import Repository
     from sincpro_framework.entrypoints import FastApiGateway, rest
-    from sincpro_framework.entrypoints.services.route_table import routes
+    from sincpro_framework.entrypoints.entrypoint.route_table import routes
     from sincpro_framework.plugins.conversations import ChatConversation, ChatDirectory
     from tests.data_layer.orm.engines import fresh
     from tests.plugins.conversations.shop import Chat, CommandEditChatMessage, metadata

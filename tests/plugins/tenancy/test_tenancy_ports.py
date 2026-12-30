@@ -4,16 +4,14 @@ project's own adapter inherits."""
 import pytest
 from sqlalchemy import MetaData
 
-from sincpro_framework.plugins.tenancy import (
-    InMemoryMemberships,
-    InMemoryTenantCatalog,
-    Tenant,
-    TenantCatalog,
-    TenantStatus,
-)
+from sincpro_framework.plugins.tenancy import Tenant, TenantCatalog, TenantStatus
 from sincpro_framework.plugins.tenancy.adapters.database_stores import (
     DatabaseMemberships,
     DatabaseTenantCatalog,
+)
+from sincpro_framework.plugins.tenancy.adapters.memory import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
 )
 from sincpro_framework.plugins.tenancy.adapters.tables import membership_table, tenant_table
 from sincpro_framework.test_environment.unit import MembershipsContract, TenantCatalogContract

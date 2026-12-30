@@ -39,9 +39,9 @@ from sincpro_framework.plugins.pipelines.domain.run import (
     PipelineState,
     StepStatus,
 )
+from sincpro_framework.plugins.pipelines.domain.runs import PipelineRuns
 from sincpro_framework.plugins.pipelines.entrypoint.pipeline import Pipeline
 from sincpro_framework.plugins.pipelines.entrypoint.reads import PipelineReads
-from sincpro_framework.plugins.pipelines.services.runs import PipelineRuns
 
 __all__ = [
     "Await",

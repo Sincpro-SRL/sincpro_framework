@@ -16,12 +16,8 @@ from datetime import timedelta
 
 from pydantic import TypeAdapter
 
-from sincpro_framework.data_layer.store import (
-    InMemoryKeyValue,
-    KeyValueStore,
-    Leases,
-    LeaseTaken,
-)
+from sincpro_framework.data_layer.store import KeyValueStore, Leases, LeaseTaken
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.executions import Execution
 from sincpro_framework.test_environment.domain.monkey_patches import (

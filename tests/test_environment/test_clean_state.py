@@ -10,28 +10,25 @@ import pytest
 from sqlalchemy import Column, MetaData, String, Table, insert, select
 
 from sincpro_framework import UseFramework
-from sincpro_framework.context import ContextStore, InMemoryContexts, KeyValueContexts
-from sincpro_framework.data_layer.caching import (
-    Cache,
-    CachePolicy,
-    Idempotency,
-    IdempotencyPolicy,
-    JsonCodec,
-)
-from sincpro_framework.data_layer.object_storage import (
-    InMemoryObjectStore,
-    LocalObjectStore,
-    ObjectStorage,
+from sincpro_framework.context import ContextStore
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
+from sincpro_framework.data_layer.caching import CachePolicy, IdempotencyPolicy
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
+from sincpro_framework.data_layer.caching.services.cache import Cache
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
+from sincpro_framework.data_layer.object_storage import ObjectStorage
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
+from sincpro_framework.data_layer.object_storage.adapters.local import LocalObjectStore
+from sincpro_framework.data_layer.object_storage.adapters.s3_compatible import (
     S3CompatibleObjectStore,
 )
 from sincpro_framework.data_layer.orm import Database
-from sincpro_framework.data_layer.store import (
-    InMemoryKeyValue,
-    MemcachedKeyValue,
-    RedisKeyValue,
-)
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.memcached import MemcachedKeyValue
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.test_environment import Isolation, TestDatabase
+from sincpro_framework.test_environment import Isolation
+from sincpro_framework.test_environment.adapters.database import TestDatabase
 from sincpro_framework.test_environment.adapters.stores import (
     TestStore,
     empty_process_memory,

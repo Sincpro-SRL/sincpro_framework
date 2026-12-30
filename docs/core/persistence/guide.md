@@ -438,7 +438,8 @@ class InvoicePosted(BillingEvent):
 ```
 
 ```python
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 notifications = UseFramework("notifications", log_after_execution=False)
 sent: list[str] = []
@@ -751,7 +752,7 @@ The saved working values have a draft revision. The business record has its own 
 ```python
 from decimal import Decimal
 
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework import UseFramework
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (

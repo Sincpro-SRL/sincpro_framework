@@ -5,7 +5,7 @@ import asyncio
 
 from faststream.rabbit import RabbitBroker, RabbitQueue, TestRabbitBroker
 
-from sincpro_framework.test_environment import BrokerListener
+from sincpro_framework.test_environment.adapters.broker_listener import BrokerListener
 
 
 def test_a_queue_of_its_own_hears_what_the_service_also_receives():

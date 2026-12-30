@@ -9,13 +9,9 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, entrypoints
-from sincpro_framework.data_layer.object_storage import (
-    Access,
-    FileType,
-    InMemoryObjectStore,
-    LocalObjectStore,
-    ObjectStorage,
-)
+from sincpro_framework.data_layer.object_storage import Access, FileType, ObjectStorage
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
+from sincpro_framework.data_layer.object_storage.adapters.local import LocalObjectStore
 from sincpro_framework.ddd import Entity, ResponseRecord, StoredFile
 from sincpro_framework.entrypoints.desktop import DesktopApplication, desktop_folders
 from sincpro_framework.exceptions import ProgrammingError

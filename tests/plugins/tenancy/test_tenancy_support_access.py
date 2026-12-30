@@ -19,23 +19,20 @@ from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.ddd.exceptions import InvalidValue
 from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.plugins.auth import Identity, InMemoryRevocations
-from sincpro_framework.plugins.auth.accounts import (
+from sincpro_framework.plugins.auth import Identity
+from sincpro_framework.plugins.auth.accounts import IssuedTokens, TokenIssuer
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
     InMemoryRefreshTokens,
-    IssuedTokens,
-    SigningKeys,
-    TokenIssuer,
 )
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
 from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
 from sincpro_framework.plugins.tenancy import (
     CloseSupportAccess,
-    InMemoryMemberships,
-    InMemoryTenantCatalog,
     LeaveTenant,
     OpenSupportAccess,
     ResponseSupportAccess,
     SupportAccessClosed,
-    SupportAccesses,
     SupportAccessOpened,
     Tenancy,
     Tenant,
@@ -44,6 +41,11 @@ from sincpro_framework.plugins.tenancy import (
     TenantStatus,
     TenantUseCases,
 )
+from sincpro_framework.plugins.tenancy.adapters.memory import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
+)
+from sincpro_framework.plugins.tenancy.adapters.support import SupportAccesses
 from sincpro_framework.test_environment.unit import ManualClock
 
 CALLER = EntrypointKind.REST

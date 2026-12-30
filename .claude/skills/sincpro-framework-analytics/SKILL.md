@@ -40,7 +40,7 @@ Exceptions: `ProgrammingError` (narrowing a frame that stopped at a page), `Prog
 (`data_analysis`); `UseCaseRefused` (a stored use case that does not load — the bus stays as it
 was).
 
-Look-alikes: `QueryCache` (in-process frames for analysis) vs `QueryCaching` in
+Look-alikes: `QueryCache` (in-process frames for analysis) vs `bus.cache.queries` in
 `sincpro_framework.data_layer.caching` (a bus Query's answer, shared by replicas). A **runtime use case** *is* a use case
 on the bus. `registry.current` (the generation answering) vs the
 context's bus `billing` (the code only, never sees a stored use case).
@@ -100,7 +100,7 @@ request → registry.execute("billing.CommandQuote", payload)
   are never seen. Wire `invalidate_on_commit` in the writing process; do not hold aggregates
   another process writes.
 - **Fetching every row to sum in Python** — an aggregate is a `Criteria` with measures/group_by in
-  the database (`sincpro-framework-criteria`); a cross-replica answer cache is `QueryCaching`.
+  the database (`sincpro-framework-criteria`); a cross-replica answer cache is `bus.cache.queries`.
 - **Serving from the context's bus, or mounting an entrypoint on one generation** — `billing` never
   answers a stored use case, and a stored `replaces=` silently loses to the code handler there. An
   entrypoint holds the bus object it was given and still answers that generation after a

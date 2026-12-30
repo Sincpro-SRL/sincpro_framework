@@ -2,7 +2,7 @@
 of uses, to read or to write. No URL, no entrypoint, no owner: a key is the caller's, the URL the
 entrypoint's, and `ObjectStorage` is injected as any adapter.
 
-    from sincpro_framework.data_layer.object_storage import Access, ObjectStorage, S3CompatibleObjectStore
+    from sincpro_framework.data_layer.object_storage import Access, ObjectStorage
 
     billing.add_dependency("storage", ObjectStorage(S3CompatibleObjectStore("documents", boto3_client), secret))
 
@@ -27,12 +27,6 @@ entrypoint's, and `ObjectStorage` is injected as any adapter.
     entrypoint/  ObjectStorage, the facade a project injects
 """
 
-from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
-from sincpro_framework.data_layer.object_storage.adapters.local import LocalObjectStore
-from sincpro_framework.data_layer.object_storage.adapters.pillow_images import PillowImages
-from sincpro_framework.data_layer.object_storage.adapters.s3_compatible import (
-    S3CompatibleObjectStore,
-)
 from sincpro_framework.data_layer.object_storage.domain.exceptions import (
     FetchFailed,
     FetchRefused,
@@ -71,7 +65,6 @@ from sincpro_framework.data_layer.object_storage.domain.publication import (
 from sincpro_framework.data_layer.object_storage.entrypoint.object_storage import (
     ObjectStorage,
 )
-from sincpro_framework.data_layer.object_storage.services.links import Linked
 
 __all__ = [
     "Access",
@@ -87,22 +80,17 @@ __all__ = [
     "ImageRefusal",
     "ImageRefused",
     "ImageSize",
-    "InMemoryObjectStore",
-    "Linked",
-    "LocalObjectStore",
     "ObjectAlreadyExists",
     "ObjectNotFound",
     "ObjectRef",
     "ObjectStorage",
     "ObjectStore",
     "ObjectStream",
-    "PillowImages",
     "Processed",
     "Publication",
     "PublicationRefused",
     "Refusal",
     "Rendered",
-    "S3CompatibleObjectStore",
     "StoredObject",
     "sniff",
 ]

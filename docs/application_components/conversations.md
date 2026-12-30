@@ -140,7 +140,7 @@ racing deliveries and webhooks safe.
 from dataclasses import dataclass
 
 from sincpro_framework import UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.plugins.conversations import (
     Channel,
     ConversationEvents,
@@ -176,7 +176,8 @@ from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import DomainEvent, Entity
 from sincpro_framework.ddd.events import DeliverableEventMixin
 from sincpro_framework.ddd.repositories import PublishOnCommit
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 
 @dataclass(kw_only=True)

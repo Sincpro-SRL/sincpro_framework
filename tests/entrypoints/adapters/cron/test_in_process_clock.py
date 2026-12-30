@@ -3,14 +3,9 @@
 from datetime import datetime, timedelta
 from threading import Event, Thread
 
-from sincpro_framework.entrypoints.adapters.cron import (
-    Cron,
-    CronGateway,
-    Crons,
-    InMemoryRuns,
-    Tick,
-)
+from sincpro_framework.entrypoints.adapters.cron import Cron, CronGateway, Crons, Tick
 from sincpro_framework.entrypoints.adapters.cron.adapters.clocks import InProcessClock
+from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import InMemoryRuns
 
 
 def test_the_clock_ticks_on_its_thread_until_it_is_stopped():

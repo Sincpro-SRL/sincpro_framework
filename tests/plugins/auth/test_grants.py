@@ -10,23 +10,26 @@ import fakeredis
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.caching import Cache
-from sincpro_framework.data_layer.store import InMemoryKeyValue, StoreUnavailable
+from sincpro_framework.data_layer.caching.services.cache import Cache
+from sincpro_framework.data_layer.store import StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.plugins.auth import (
     AccessControl,
     ClaimMapping,
     Credentials,
     Identity,
-    InMemoryRevocations,
     InvalidGrant,
-    KeyValueRevocations,
     Permission,
     PermissionDenied,
-    SharedSecrets,
     TrustedIssuer,
     security,
 )
+from sincpro_framework.plugins.auth.common.adapters.revocations import (
+    InMemoryRevocations,
+    KeyValueRevocations,
+)
+from sincpro_framework.plugins.auth.common.adapters.shared_secrets import SharedSecrets
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.infrastructure import jws
 from sincpro_framework.plugins.auth.grants import (
@@ -34,18 +37,20 @@ from sincpro_framework.plugins.auth.grants import (
     Category,
     Entitlement,
     GrantCatalog,
-    GrantResolver,
     GrantStore,
-    InMemoryGrants,
-    KeyValueGrants,
     Privilege,
     Role,
     RoleMapping,
     RolePermissions,
     ScopeLimit,
 )
+from sincpro_framework.plugins.auth.grants.adapters.stores import (
+    InMemoryGrants,
+    KeyValueGrants,
+)
 from sincpro_framework.plugins.auth.grants.services.administration import GrantAdministration
-from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.auth.grants.services.grant_resolver import GrantResolver
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.test_environment.unit import GrantStoreContract, ManualClock
 
 

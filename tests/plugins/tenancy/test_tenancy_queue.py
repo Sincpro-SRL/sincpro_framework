@@ -24,12 +24,15 @@ from sincpro_framework.entrypoints import QueueGateway, queue
 from sincpro_framework.entrypoints.adapters.queue import DEAD_LETTER_KIND, QueueOptions
 from sincpro_framework.event_driven import Envelope
 from sincpro_framework.plugins.auth import AccessControl, HexDigest, Permission
-from sincpro_framework.plugins.auth.client import OutgoingRequest, RequestSigner
-from sincpro_framework.plugins.auth.server import SignatureProvider
-from sincpro_framework.plugins.tenancy import (
+from sincpro_framework.plugins.auth.client import OutgoingRequest
+from sincpro_framework.plugins.auth.client.adapters.request_signer import RequestSigner
+from sincpro_framework.plugins.auth.server.adapters.webhook_signatures import (
+    SignatureProvider,
+)
+from sincpro_framework.plugins.tenancy import Tenancy
+from sincpro_framework.plugins.tenancy.adapters.memory import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
-    Tenancy,
 )
 
 CHANNEL = "billing.dunning"

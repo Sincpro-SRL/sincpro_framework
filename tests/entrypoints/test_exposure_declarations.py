@@ -216,7 +216,7 @@ class Ping(Feature):
 
 assert set(entrypoint_bindings.of(Ping)) == {"rest", "rpc", "grpc", "mcp", "queue"}
 
-from sincpro_framework.entrypoints import Gateway
+from sincpro_framework.entrypoints.services.gateway import Gateway
 
 class RestSurface(Gateway):
     wire = "rest"

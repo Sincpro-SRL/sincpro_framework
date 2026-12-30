@@ -29,8 +29,8 @@ from sincpro_framework.plugins.auth.common.domain.identity import (
     IdentityKind,
 )
 from sincpro_framework.plugins.auth.common.domain.provider import AuthProvider
+from sincpro_framework.plugins.auth.common.domain.signatures import SignatureScheme
 from sincpro_framework.plugins.auth.common.infrastructure.digests import digest, reveal_secret
-from sincpro_framework.plugins.auth.common.infrastructure.signatures import SignatureScheme
 
 
 class SignatureProvider(AuthProvider):

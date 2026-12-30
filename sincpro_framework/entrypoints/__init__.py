@@ -28,6 +28,7 @@ from sincpro_framework.entrypoints.domain.bindings import (
 )
 from sincpro_framework.entrypoints.domain.exceptions import NotReady
 from sincpro_framework.entrypoints.domain.packed import PackedFeatureOrAppService
+from sincpro_framework.entrypoints.domain.patterns import effective_patterns
 from sincpro_framework.entrypoints.domain.readiness import CheckReport, ReadinessReport
 from sincpro_framework.entrypoints.domain.surface import (
     Exposure,
@@ -38,7 +39,23 @@ from sincpro_framework.entrypoints.domain.surface import (
     Resolved,
     Wire,
 )
+from sincpro_framework.entrypoints.entrypoint.architecture import (
+    architecture_of,
+    architecture_review,
+    architecture_views,
+    export_architecture,
+    export_architecture_view,
+    focused,
+)
+from sincpro_framework.entrypoints.entrypoint.architecture_view import (
+    architecture_markdown,
+    architecture_view,
+)
 from sincpro_framework.entrypoints.entrypoint.aws_lambda import sqs_handler
+from sincpro_framework.entrypoints.entrypoint.client_contract import (
+    client_contracts,
+    export_client_contract,
+)
 from sincpro_framework.entrypoints.entrypoint.decorators import (
     declare,
     grpc,
@@ -54,41 +71,17 @@ from sincpro_framework.entrypoints.entrypoint.queue import QueueGateway, subscri
 from sincpro_framework.entrypoints.entrypoint.rest import RestGateway
 from sincpro_framework.entrypoints.entrypoint.rpc import RpcGateway
 from sincpro_framework.entrypoints.entrypoint.workers import Loop, Poll, Process
-from sincpro_framework.entrypoints.services.architecture import (
-    architecture_of,
-    architecture_review,
-    architecture_views,
-    export_architecture,
-    export_architecture_view,
-    focused,
-)
-from sincpro_framework.entrypoints.services.architecture_facts import composition_of
-from sincpro_framework.entrypoints.services.architecture_measures import effective_patterns
-from sincpro_framework.entrypoints.services.architecture_view import (
-    architecture_markdown,
-    architecture_view,
-)
-from sincpro_framework.entrypoints.services.catalog import Catalog
-from sincpro_framework.entrypoints.services.client_contract import (
-    client_contracts,
-    export_client_contract,
-)
-from sincpro_framework.entrypoints.services.gateway import Buses, Gateway
-from sincpro_framework.entrypoints.services.readiness import ReadinessChecks
 
 if TYPE_CHECKING:
     from sincpro_framework.entrypoints.entrypoint.fastapi import FastApiGateway
 
 __all__ = [
     "Binding",
-    "Buses",
-    "Catalog",
     "CheckReport",
     "Deprecation",
     "Entrypoint",
     "Exposure",
     "FastApiGateway",
-    "Gateway",
     "Group",
     "GrpcBinding",
     "GrpcGateway",
@@ -104,7 +97,6 @@ __all__ = [
     "Profile",
     "QueueBinding",
     "QueueGateway",
-    "ReadinessChecks",
     "ReadinessReport",
     "Resolved",
     "RestBinding",
@@ -117,7 +109,6 @@ __all__ = [
     "architecture_review",
     "architecture_view",
     "architecture_views",
-    "composition_of",
     "bus_call",
     "client_contracts",
     "declare",

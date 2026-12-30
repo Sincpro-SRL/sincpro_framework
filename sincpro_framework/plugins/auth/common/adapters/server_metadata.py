@@ -25,13 +25,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import Field
 
-from sincpro_framework.data_layer.caching import (
-    Cache,
-    CachePolicy,
-    FailSafe,
-    JsonCodec,
-    TimeToLive,
-)
+from sincpro_framework.data_layer.caching import CachePolicy, FailSafe, TimeToLive
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
+from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.exceptions import ServiceUnavailableError
 from sincpro_framework.plugins.auth.common.adapters.urllib_http import UrllibHttp
 from sincpro_framework.plugins.auth.common.domain import exceptions

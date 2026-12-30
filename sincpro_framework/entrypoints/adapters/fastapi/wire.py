@@ -36,7 +36,7 @@ from starlette.convertors import CONVERTOR_TYPES
 
 from sincpro_framework.common import failures
 from sincpro_framework.common.naming import kebab
-from sincpro_framework.data_layer.caching import Idempotency
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.ddd.query import MEDIA_TYPES, PARQUET, Streamed
 from sincpro_framework.ddd.reads.reads import Search, named_in_type, parquet_written
 from sincpro_framework.entrypoints.adapters.fastapi import exceptions

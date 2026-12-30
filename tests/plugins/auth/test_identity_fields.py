@@ -9,14 +9,14 @@ from pydantic import SecretStr
 
 from sincpro_framework.plugins.auth import Assurance, Credentials, Identity
 from sincpro_framework.plugins.auth.common.domain import exceptions
-from sincpro_framework.plugins.auth.server import (
-    ApiKey,
+from sincpro_framework.plugins.auth.server import ApiKey
+from sincpro_framework.plugins.auth.server.adapters.api_keys import (
     ApiKeyProvider,
     InMemoryApiKeys,
-    ServiceTokenProvider,
 )
-from sincpro_framework.plugins.auth.server.adapters.resource_server.service_tokens import (
+from sincpro_framework.plugins.auth.server.adapters.service_tokens import (
     HEADER,
+    ServiceTokenProvider,
 )
 
 

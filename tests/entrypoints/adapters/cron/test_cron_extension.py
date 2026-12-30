@@ -14,10 +14,10 @@ from sincpro_framework.entrypoints.adapters.cron import (
     Cron,
     CronGateway,
     Crons,
-    InMemoryRuns,
     RunOutcome,
     Tick,
 )
+from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import InMemoryRuns
 from sincpro_framework.test_environment.unit import ManualClock
 
 START = datetime(2026, 9, 26, 1, 59, tzinfo=UTC)

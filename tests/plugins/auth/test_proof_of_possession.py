@@ -12,25 +12,25 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.plugins.auth import Credentials, SharedSecrets, TrustedIssuer
-from sincpro_framework.plugins.auth.client import (
-    AesGcmEncryptor,
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.plugins.auth import Credentials, TrustedIssuer
+from sincpro_framework.plugins.auth.client import OAuthGrant, OutgoingRequest
+from sincpro_framework.plugins.auth.client.adapters.aes_gcm_encryptor import AesGcmEncryptor
+from sincpro_framework.plugins.auth.client.adapters.client_credentials import (
     ClientCredentials,
-    DpopProver,
-    KeyValueOAuthGrants,
-    OAuthGrant,
-    OutgoingRequest,
-    TokenCache,
 )
+from sincpro_framework.plugins.auth.client.adapters.dpop_prover import DpopProver
+from sincpro_framework.plugins.auth.client.adapters.oauth_grant_store import (
+    KeyValueOAuthGrants,
+)
+from sincpro_framework.plugins.auth.client.adapters.token_cache import TokenCache
+from sincpro_framework.plugins.auth.common.adapters.shared_secrets import SharedSecrets
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.infrastructure import jws
-from sincpro_framework.plugins.auth.server import (
-    CertificateProvider,
-    DpopProofs,
-    JwtProvider,
-    WhenUnproven,
-)
+from sincpro_framework.plugins.auth.server import WhenUnproven
+from sincpro_framework.plugins.auth.server.adapters.certificates import CertificateProvider
+from sincpro_framework.plugins.auth.server.adapters.dpop_proofs import DpopProofs
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.test_environment.unit import FakeTokenEndpoint
 
 SECRET = "a shared secret of thirty-two by!"

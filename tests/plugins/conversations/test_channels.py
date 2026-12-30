@@ -11,7 +11,8 @@ import pytest
 
 from sincpro_framework import Feature, UseFramework
 from sincpro_framework.ddd.criteria import Criteria
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from sincpro_framework.plugins.conversations import (
     Channel,
     ChannelDeliveries,

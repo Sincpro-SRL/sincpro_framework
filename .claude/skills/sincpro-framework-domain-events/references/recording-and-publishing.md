@@ -5,7 +5,8 @@
 ```python
 from dataclasses import dataclass
 from sincpro_framework.ddd import DomainEvent, Entity
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 
 @dataclass(kw_only=True)

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from sincpro_framework import UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Criteria,

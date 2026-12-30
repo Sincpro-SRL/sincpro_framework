@@ -32,10 +32,18 @@ minutes more.
 import time
 from datetime import timedelta
 
-from sincpro_framework.plugins.auth import Credentials, Identity, InMemoryRevocations, Unauthenticated
-from sincpro_framework.plugins.auth.accounts import InMemoryRefreshTokens, SigningKeys, TokenIssuer
-from sincpro_framework.plugins.auth.client import ClientSecretBasic
-from sincpro_framework.plugins.auth.server import IntrospectionProvider, JwtProvider
+from sincpro_framework.plugins.auth import Credentials, Identity, Unauthenticated
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
+from sincpro_framework.plugins.auth.accounts import TokenIssuer
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
+    InMemoryRefreshTokens,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.client.adapters.client_authentication import (
+    ClientSecretBasic,
+)
+from sincpro_framework.plugins.auth.server.adapters.introspection import IntrospectionProvider
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.test_environment.unit import ScriptedHttp
 
 keys = SigningKeys.hmac({"2026-12": "a token secret of thirty-two bytes!"})
@@ -115,16 +123,16 @@ from sincpro_framework.plugins.auth import AccessControl, PermissionDenied, secu
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.plugins.tenancy import (
     ActiveTenants,
-    ByHeader,
     GetTenantContext,
     IdentityTenant,
-    InMemoryActiveTenants,
-    InMemoryMemberships,
     SwitchTenant,
     Tenancy,
     TenantNotAllowed,
     TenantUseCases,
 )
+from sincpro_framework.plugins.tenancy.adapters.active_tenants import InMemoryActiveTenants
+from sincpro_framework.plugins.tenancy.adapters.identification import ByHeader
+from sincpro_framework.plugins.tenancy.adapters.memory import InMemoryMemberships
 
 
 class QueryWhere(DataTransferObject):

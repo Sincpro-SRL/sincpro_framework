@@ -32,13 +32,13 @@ from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.exceptions import InvalidValue
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.plugins.tenancy import (
-    InMemoryTenantCatalog,
     Shared,
     Tenancy,
     Tenant,
     TenantNotAllowed,
     TenantStatus,
 )
+from sincpro_framework.plugins.tenancy.adapters.memory import InMemoryTenantCatalog
 from sincpro_framework.plugins.tenancy.adapters.tables import tenant_columns
 from tests.data_layer.orm.engines import ENGINES, fresh
 

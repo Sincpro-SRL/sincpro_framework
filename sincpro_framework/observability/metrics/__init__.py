@@ -13,7 +13,6 @@ of `field_path`, the field reference the span attributes (`traces`) take too.
 """
 
 from sincpro_framework.observability.field_paths import field_path
-from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 from sincpro_framework.observability.metrics.domain.instruments import (
     Instrument,
     InstrumentKind,
@@ -22,7 +21,6 @@ from sincpro_framework.observability.metrics.domain.recorder import Recorder
 from sincpro_framework.observability.metrics.entrypoint.facade import Metrics, metrics
 
 __all__ = [
-    "InMemoryRecorder",
     "Instrument",
     "InstrumentKind",
     "Metrics",

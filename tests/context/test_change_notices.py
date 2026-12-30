@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import MetaData
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import InMemoryContexts, KeyValueContexts, use_context
+from sincpro_framework.context import use_context
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.data_layer.orm import (
     Database,
     DatabaseKeyValue,
@@ -25,14 +26,16 @@ from sincpro_framework.data_layer.orm import (
 from sincpro_framework.data_layer.store import (
     ChangeNotice,
     ChangeNotices,
-    InMemoryKeyValue,
-    InMemoryNoticeChannel,
     KeyValueStore,
     NoticeChannel,
-    RedisKeyValue,
-    RedisNoticeChannel,
     watch_notices,
 )
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.notice_channels import (
+    InMemoryNoticeChannel,
+    RedisNoticeChannel,
+)
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.entrypoints import FastApiGateway, Profile, RestGateway
 from sincpro_framework.interactions import Interaction, InteractionCommand
 from sincpro_framework.test_environment.unit import NoticeChannelContract

@@ -28,17 +28,17 @@ import json
 import sys
 from typing import Any
 
-from sincpro_framework.entrypoints.services import route_table
-from sincpro_framework.entrypoints.services.architecture import (
+from sincpro_framework.entrypoints.entrypoint import route_table
+from sincpro_framework.entrypoints.entrypoint.architecture import (
     architecture_of,
     architecture_review,
     architecture_views,
     export_architecture_view,
     focused,
 )
-from sincpro_framework.entrypoints.services.architecture_view import architecture_markdown
-from sincpro_framework.entrypoints.services.client_contract import export_client_contract
-from sincpro_framework.entrypoints.services.service_map import service_map
+from sincpro_framework.entrypoints.entrypoint.architecture_view import architecture_markdown
+from sincpro_framework.entrypoints.entrypoint.client_contract import export_client_contract
+from sincpro_framework.entrypoints.entrypoint.service_map import service_map
 
 
 def _loaded(target: str) -> Any:

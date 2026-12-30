@@ -15,25 +15,19 @@ import pytest
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.plugins.auth import (
-    AccessControl,
-    Credentials,
-    Identity,
-    InMemoryRevocations,
-    security,
-)
-from sincpro_framework.plugins.auth.accounts import (
+from sincpro_framework.plugins.auth import AccessControl, Credentials, Identity, security
+from sincpro_framework.plugins.auth.accounts import IssuedTokens, TokenIssuer
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
     InMemoryRefreshTokens,
-    InMemorySessionAttributes,
-    IssuedTokens,
-    SigningKeys,
-    TokenIssuer,
 )
-from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.auth.accounts.adapters.session_attributes import (
+    InMemorySessionAttributes,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.plugins.tenancy import (
     GetTenantContext,
-    InMemoryMemberships,
-    InMemoryTenantCatalog,
     ResponseTenantContext,
     ResponseTenantSwitched,
     SwitchTenant,
@@ -42,6 +36,10 @@ from sincpro_framework.plugins.tenancy import (
     TenantNotAllowed,
     TenantStatus,
     TenantUseCases,
+)
+from sincpro_framework.plugins.tenancy.adapters.memory import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
 )
 
 

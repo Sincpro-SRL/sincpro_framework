@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 
 from sincpro_framework import exceptions
 from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker, CircuitOpen, CircuitState
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 at = [datetime(2026, 10, 24, tzinfo=UTC)]               # one clock, moved by hand
 store = InMemoryKeyValue(now=lambda: at[0])
@@ -107,7 +107,7 @@ assert list(pages()) == ["page 1", "page 2"]
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 
 payments = CircuitBreaker("payments-docs", failures=1)         # no store: the context's
 contexts = InMemoryContexts()                           # KeyValueContexts(RedisKeyValue(...)) on replicas

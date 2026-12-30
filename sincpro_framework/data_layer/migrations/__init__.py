@@ -17,7 +17,6 @@ ids of new steps; `services/` the timeline and the operations; `entrypoint/` wha
 drives: the `Migrations` facade and the command line.
 """
 
-from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine
 from sincpro_framework.data_layer.migrations.domain.context_migrations import (
     ContextMigrations,
 )
@@ -48,7 +47,6 @@ __all__ = [
     "ChainState",
     "ChainStatus",
     "ContextMigrations",
-    "InMemoryEngine",
     "MigrationEngine",
     "MigrationFailed",
     "MigrationRefused",

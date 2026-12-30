@@ -11,11 +11,9 @@ import pytest
 from PIL import Image
 
 from sincpro_framework import UseFramework
-from sincpro_framework.data_layer.object_storage import (
-    InMemoryObjectStore,
-    ObjectStorage,
-    PillowImages,
-)
+from sincpro_framework.data_layer.object_storage import ObjectStorage
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
+from sincpro_framework.data_layer.object_storage.adapters.pillow_images import PillowImages
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, Get, ResponseRecord, StoredFile
 from sincpro_framework.entrypoints import rest

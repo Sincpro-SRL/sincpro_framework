@@ -18,7 +18,7 @@ from sincpro_framework.plugins.auth.common.adapters.urllib_http import UrllibHtt
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.domain.http import HttpClient
 from sincpro_framework.plugins.auth.common.domain.identity import Identity
-from sincpro_framework.plugins.auth.server.adapters.resource_server.policy.requests import (
+from sincpro_framework.plugins.auth.server.adapters.policy_requests import (
     DescribeResource,
     post_json,
     resource_of,

@@ -21,11 +21,13 @@ import pytest
 
 from sincpro_framework import CallNext, DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.common.failures import refined_failure_kind, retry_after
-from sincpro_framework.context import InMemoryContexts
-from sincpro_framework.data_layer.store import InMemoryKeyValue, StoreUnavailable
+from sincpro_framework.context.adapters.stores import InMemoryContexts
+from sincpro_framework.data_layer.store import StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker, CircuitState
 from sincpro_framework.infrastructure.rate_limiter import RateLimited, RateLimiter
-from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 
 
 class Clock:
@@ -261,7 +263,7 @@ def shared_stores() -> list:
     try:
         import fakeredis
 
-        from sincpro_framework.data_layer.store import RedisKeyValue
+        from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 
         found.append(pytest.param(RedisKeyValue(fakeredis.FakeRedis()), id="redis"))
     except ImportError:

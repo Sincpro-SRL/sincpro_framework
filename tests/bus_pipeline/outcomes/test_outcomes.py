@@ -23,7 +23,8 @@ from sincpro_framework.bus_pipeline.outcomes.listeners import (
     failure_listeners,
 )
 from sincpro_framework.context.services.executions import current_execution
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 
 class CommandIssueInvoice(DataTransferObject):

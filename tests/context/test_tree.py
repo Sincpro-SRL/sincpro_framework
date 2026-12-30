@@ -13,11 +13,11 @@ from sincpro_framework.context import (
     Context,
     ContextLevel,
     EntrypointKind,
-    InMemoryContexts,
     carrying,
     context_propagation,
     use_context,
 )
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
 from sincpro_framework.ddd.repositories import Hook, Hooks

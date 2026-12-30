@@ -4,7 +4,7 @@
     refuse_stale(draft, invoice)                 StaleAggregate when the invoice moved on
     apply_values(invoice, draft.values)
 
-The drafts themselves are stored by the context (`sincpro_framework.context.Drafts`): whose
+The drafts themselves are stored by the context (`use_context().drafts()`): whose
 they are is the context's to say; what a record does with one is the domain's.
 """
 

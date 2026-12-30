@@ -30,7 +30,7 @@ from sincpro_framework.entrypoints import (
     internal,
 )
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 
 class Perm(Permission):

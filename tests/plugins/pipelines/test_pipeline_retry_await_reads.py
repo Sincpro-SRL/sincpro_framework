@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.reads.reads import named_in_type
 from sincpro_framework.exceptions import FailureKind

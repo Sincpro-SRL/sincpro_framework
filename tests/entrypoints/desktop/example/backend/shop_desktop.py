@@ -6,7 +6,9 @@ from shop import backups  # noqa: F401  what the screens ask of them
 from shop.sales import database, sales, tables
 
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
-from sincpro_framework.data_layer.orm import AlembicEngine
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
+    AlembicEngine,
+)
 from sincpro_framework.entrypoints import FastApiGateway
 from sincpro_framework.entrypoints.desktop import DesktopApplication
 

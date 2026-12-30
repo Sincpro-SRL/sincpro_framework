@@ -53,6 +53,10 @@ from pathlib import Path
 from typing import Any
 
 from sincpro_framework import exceptions
+from sincpro_framework.entrypoints.entrypoint.architecture_view import (
+    architecture_markdown,
+    architecture_view,
+)
 from sincpro_framework.entrypoints.services.architecture_facts import (
     composition_of,
     contexts_of,
@@ -63,10 +67,6 @@ from sincpro_framework.entrypoints.services.architecture_measures import (
     patterns_of,
     problems_of,
     summary_of,
-)
-from sincpro_framework.entrypoints.services.architecture_view import (
-    architecture_markdown,
-    architecture_view,
 )
 from sincpro_framework.introspection.class_source import classes_in
 

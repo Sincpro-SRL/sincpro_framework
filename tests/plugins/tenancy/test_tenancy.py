@@ -25,8 +25,6 @@ from sincpro_framework.ddd.exceptions import AggregateNotFound
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.plugins.tenancy import (
     GetTenantContext,
-    InMemoryMemberships,
-    InMemoryTenantCatalog,
     JoinTenant,
     LeaveTenant,
     ListTenantMembers,
@@ -46,6 +44,10 @@ from sincpro_framework.plugins.tenancy import (
     TenantUseCases,
     WhenMissing,
     WhenUndeclared,
+)
+from sincpro_framework.plugins.tenancy.adapters.memory import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
 )
 
 

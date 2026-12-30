@@ -19,13 +19,15 @@ from sincpro_framework.plugins.auth import (
     PermissionDenied,
     security,
 )
-from sincpro_framework.plugins.auth.server import (
+from sincpro_framework.plugins.auth.server.adapters.policy_engine_provider import (
+    PolicyEngineProvider,
+)
+from sincpro_framework.plugins.auth.server.adapters.policy_engines import (
     AuthZenEngine,
     OpaEngine,
     OpenFgaEngine,
-    PolicyEngineProvider,
-    StaticProvider,
 )
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 from sincpro_framework.test_environment.unit import ScriptedHttp
 
 PDP = "https://pdp.internal"

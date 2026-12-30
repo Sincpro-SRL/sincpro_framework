@@ -27,7 +27,7 @@ from sincpro_framework.bus_pipeline.outcomes.listeners import (
     failure_listeners,
 )
 from sincpro_framework.ddd.events import DomainEvent
-from sincpro_framework.entrypoints.services import route_table
+from sincpro_framework.entrypoints.entrypoint import route_table
 from sincpro_framework.use_bus import UseFramework
 
 

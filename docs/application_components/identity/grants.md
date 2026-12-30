@@ -49,7 +49,7 @@ from datetime import UTC, datetime, timedelta
 
 from sincpro_framework.plugins.auth import Identity, InvalidGrant, PermissionDenied, security
 from sincpro_framework.plugins.auth.grants import Grants
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 store = InMemoryKeyValue()                        # the context's store when not given: Redis
 grants = Grants(catalog, store=store)

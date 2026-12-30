@@ -5,13 +5,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.data_layer.migrations import Migrations
-from sincpro_framework.entrypoints import Gateway, Loop
+from sincpro_framework.entrypoints import Loop
 from sincpro_framework.entrypoints.desktop.core.adapters.local_application import (
     LocalApplication,
 )
 from sincpro_framework.entrypoints.desktop.core.domain import exceptions
 from sincpro_framework.entrypoints.desktop.core.domain.installation import Installation
 from sincpro_framework.entrypoints.desktop.core.services.backend import Backend
+from sincpro_framework.entrypoints.services.gateway import Gateway
 
 if TYPE_CHECKING:
     from sincpro_framework.data_layer.object_storage import ObjectStorage

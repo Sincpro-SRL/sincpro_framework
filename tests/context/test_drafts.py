@@ -17,18 +17,12 @@ import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.common.failures import refined_failure_kind
-from sincpro_framework.context import (
-    ContextStore,
-    Draft,
-    Drafts,
-    Entry,
-    InMemoryContexts,
-    KeyValueContexts,
-    use_context,
-)
+from sincpro_framework.context import ContextStore, Draft, Entry, use_context
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.context.domain import exceptions as context_exceptions
+from sincpro_framework.context.services.drafts import Drafts
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import apply_values
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.editing.drafts import refuse_stale
@@ -363,7 +357,7 @@ def test_under_racing_tabs_every_kept_draft_is_unique_and_the_last_is_what_read_
 
 def test_every_key_of_a_draft_carries_the_ttl_over_redis():
     fakeredis = pytest.importorskip("fakeredis")
-    from sincpro_framework.data_layer.store import RedisKeyValue
+    from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 
     redis = fakeredis.FakeRedis()
     drafts = Drafts(KeyValueContexts(RedisKeyValue(redis), entry_ttl=TTL), ANA)
@@ -417,7 +411,7 @@ def test_a_head_the_store_evicted_is_found_again_from_the_chain():
 
 def test_over_redis_an_evicted_head_neither_hides_the_draft_nor_locks_the_key():
     fakeredis = pytest.importorskip("fakeredis")
-    from sincpro_framework.data_layer.store import RedisKeyValue
+    from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 
     redis = fakeredis.FakeRedis()
     drafts = Drafts(KeyValueContexts(RedisKeyValue(redis), entry_ttl=TTL), ANA)

@@ -9,11 +9,12 @@ from datetime import date, timedelta
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.data_layer.caching import Idempotency
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import DomainEvent, Query
-from sincpro_framework.entrypoints import Gateway, internal, mcp, queue, rest, rpc
+from sincpro_framework.entrypoints import internal, mcp, queue, rest, rpc
 from sincpro_framework.entrypoints.domain.bindings import Deprecation, RestBinding
+from sincpro_framework.entrypoints.services.gateway import Gateway
 from sincpro_framework.plugins.auth import AccessControl, Permission
 
 

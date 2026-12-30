@@ -17,13 +17,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import timedelta
 from typing import Any
 
-from sincpro_framework.data_layer.caching import (
-    Cache,
-    CachePolicy,
-    FailSafe,
-    JsonCodec,
-    TimeToLive,
-)
+from sincpro_framework.data_layer.caching import CachePolicy, FailSafe, TimeToLive
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
+from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.exceptions import ServiceUnavailableError
 from sincpro_framework.plugins.auth.common.adapters.jose_keys import PublicKey, is_compatible
 from sincpro_framework.plugins.auth.common.adapters.public_keys import asymmetric_algorithms

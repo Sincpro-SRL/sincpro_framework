@@ -23,7 +23,10 @@ from pathlib import Path
 from sqlalchemy import Column, ForeignKey, Integer, MetaData, String, Table
 
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
-from sincpro_framework.data_layer.orm import AlembicEngine, Database
+from sincpro_framework.data_layer.orm import Database
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
+    AlembicEngine,
+)
 
 database = Database("sqlite:///erp.sqlite3")
 
@@ -366,7 +369,8 @@ with existing.engine.begin() as connection:
 
 ```python
 from sincpro_framework.data_layer.migrations import command_line
-from sincpro_framework.plugins.tenancy import InMemoryTenantCatalog, Tenancy, Tenant, TenantStatus
+from sincpro_framework.plugins.tenancy import Tenancy, Tenant, TenantStatus
+from sincpro_framework.plugins.tenancy.adapters.memory import InMemoryTenantCatalog
 
 ledger_tables = MetaData()
 Table("entry", ledger_tables, Column("id", Integer, primary_key=True), Column("amount", Integer))

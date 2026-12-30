@@ -25,32 +25,31 @@ from sincpro_framework.plugins.auth import (
     CredentialRefused,
     Credentials,
     Identity,
-    InMemoryRevocations,
-    SharedSecrets,
     TrustedIssuer,
 )
 from sincpro_framework.plugins.auth.accounts import (
-    InMemoryRefreshTokens,
     IssuedTokens,
     RefreshTokenReused,
     SignedOut,
-    SigningKeys,
     TenantSwitched,
     TokenIssuer,
     WhenReused,
 )
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
+    InMemoryRefreshTokens,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
+from sincpro_framework.plugins.auth.common.adapters.shared_secrets import SharedSecrets
 from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.claim_mapping import ClaimMapping
 from sincpro_framework.plugins.auth.common.infrastructure import jws
-from sincpro_framework.plugins.auth.common.infrastructure.claim_mapping import ClaimMapping
-from sincpro_framework.plugins.auth.server import (
-    AuthorizationRequest,
-    AuthorizationServer,
-    InMemoryOAuthClients,
+from sincpro_framework.plugins.auth.server import AuthorizationRequest, AuthorizationServer
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import (
+    BACK_CHANNEL_LOGOUT,
     JwtProvider,
 )
-from sincpro_framework.plugins.auth.server.adapters.resource_server.bearer_tokens.jwt_provider import (
-    BACK_CHANNEL_LOGOUT,
-)
+from sincpro_framework.plugins.auth.server.adapters.oauth_clients import InMemoryOAuthClients
 
 SECRET = "a token secret of thirty-two bytes!"
 ANA = Identity.user("user:ana", tenant="acme")

@@ -10,7 +10,8 @@ import pytest
 from pydantic import Field
 
 from sincpro_framework import DataTransferObject, UseFramework
-from sincpro_framework.context import InMemoryContexts, Owner
+from sincpro_framework.context import Owner
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.exceptions import ClientError
 from sincpro_framework.interactions import (
     Concurrency,

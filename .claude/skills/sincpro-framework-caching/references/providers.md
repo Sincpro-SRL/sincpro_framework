@@ -12,9 +12,9 @@ it is not abstract, so a store of yours without it is still a store until a leas
 
 | Provider | Import | Install |
 |---|---|---|
-| `InMemoryKeyValue(now=)` | `sincpro_framework.data_layer.store` | none (standard library); one process only |
-| `RedisKeyValue(client, prefix=)` | `sincpro_framework.data_layer.store` | `sincpro-framework[redis]` (Valkey too; `take` needs Redis 6.2+) |
-| `MemcachedKeyValue(client, prefix=)` | `sincpro_framework.data_layer.store` | `sincpro-framework[memcached]` (ttl in whole seconds) |
+| `InMemoryKeyValue(now=)` | `sincpro_framework.data_layer.store.adapters.in_memory` | none (standard library); one process only |
+| `RedisKeyValue(client, prefix=)` | `sincpro_framework.data_layer.store.adapters.redis` | `sincpro-framework[redis]` (Valkey too; `take` needs Redis 6.2+) |
+| `MemcachedKeyValue(client, prefix=)` | `sincpro_framework.data_layer.store.adapters.memcached` | `sincpro-framework[memcached]` (ttl in whole seconds) |
 
 Every engine is exported from `sincpro_framework.data_layer.store` only, and none loads its
 library until it is used: the extra is needed only by the project that builds one. The client is yours (pool, TLS, timeouts); `prefix`
@@ -22,13 +22,14 @@ lets several services share one server.
 
 ```python
 import redis
-from sincpro_framework.data_layer.store import RedisKeyValue
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 
 STORE = RedisKeyValue(redis.Redis.from_url("redis://cache:6379/0"), prefix="billing:")
 ```
 
-Build the store once per process, in the context's `infrastructure/`, and hand the same instance
-to `QueryCaching`, `Cache` and `Idempotency` (each with its own `namespace`).
+Build the store once per process, in the context's `infrastructure/`, and hand it to
+`store_context_in(STORE)` — or to `billing.store_context_in(KeyValueContexts(STORE))` for one bounded
+context —: its caches and its idempotency are stored there, each under its own name.
 
 A store of yours proves itself with the contract the built-ins pass:
 
@@ -67,8 +68,8 @@ within that database.
 The record several cron replicas share: one of them runs each tick.
 
 ```python
-from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.entrypoints.adapters.cron import KeyValueRuns
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.entrypoints.adapters.cron.adapters.key_value_runs import KeyValueRuns
 
 shared = InMemoryKeyValue()                   # RedisKeyValue(...) on real replicas
 one, other = KeyValueRuns(shared), KeyValueRuns(shared)
@@ -79,7 +80,7 @@ assert one.claim("close-books", tick) and not other.claim("close-books", tick)
 ## Not to be confused with
 
 - `QueryCache` (`sincpro_framework.data_layer.data_analysis`) — the rows of a read held **in one process** for
-  analysis (pandas/polars/DuckDB). `QueryCaching` is a Query's answer cached for its bus across
+  analysis (pandas/polars/DuckDB). `bus.cache.queries` is a Query's answer cached for its bus across
   replicas. Different things.
 - `ManualClock` (`sincpro_framework.test_environment.unit`) — a clock for tests: `InMemoryKeyValue(now=clock.now)`,
-  `Cache(now=clock.now)`, `QueryCaching(store, now=clock.now)`.
+  `billing.cache.now = clock.now` before its first call.

@@ -13,7 +13,7 @@ from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework, exceptions
 from sincpro_framework.common.failures import problem_of
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import TableRelation, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table

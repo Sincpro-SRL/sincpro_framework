@@ -17,7 +17,7 @@ import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.common.failures import retry_after
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.exceptions import FailureKind, OutcomeUnknownError
 from sincpro_framework.infrastructure.circuit_breaker import (

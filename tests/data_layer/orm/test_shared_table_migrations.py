@@ -11,7 +11,10 @@ import pytest
 from sqlalchemy import Column, ForeignKey, MetaData, Table, Text, inspect
 
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
-from sincpro_framework.data_layer.orm import AlembicEngine, Database
+from sincpro_framework.data_layer.orm import Database
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
+    AlembicEngine,
+)
 
 from .engines import fresh
 

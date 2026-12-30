@@ -21,7 +21,8 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore
+from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth.common.adapters.key_value import KeyValueStoreMixin
 from sincpro_framework.plugins.auth.common.infrastructure.digests import digest
 from sincpro_framework.plugins.auth.grants.domain.assignments import Assignment, GrantStore

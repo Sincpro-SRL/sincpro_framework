@@ -9,14 +9,14 @@ from typing import Any
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from sincpro_framework.plugins.auth import (
     AccessControl,
     AccessRefused,
     AuthEvent,
     Identity,
-    InMemoryRevocations,
     Permission,
     PermissionDenied,
     Unauthenticated,
@@ -26,7 +26,6 @@ from sincpro_framework.plugins.auth import (
 from sincpro_framework.plugins.auth.accounts import (
     AccountLocked,
     AccountUnlocked,
-    InMemoryRefreshTokens,
     LoginAttempts,
     OneTimeTokenIssued,
     OneTimeTokenRedeemed,
@@ -35,15 +34,18 @@ from sincpro_framework.plugins.auth.accounts import (
     SignedIn,
     SignedOut,
     SignedOutEverywhere,
-    SigningKeys,
     TokenIssuer,
     WhenReused,
 )
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
+    InMemoryRefreshTokens,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
 from sincpro_framework.plugins.auth.grants import (
     Entitlement,
     EntitlementWithdrawn,
     GrantCatalog,
-    InMemoryGrants,
     LevelChanged,
     Privilege,
     Role,
@@ -51,6 +53,7 @@ from sincpro_framework.plugins.auth.grants import (
     RoleUnassigned,
     TenantEntitled,
 )
+from sincpro_framework.plugins.auth.grants.adapters.stores import InMemoryGrants
 from sincpro_framework.plugins.auth.grants.services.administration import GrantAdministration
 
 

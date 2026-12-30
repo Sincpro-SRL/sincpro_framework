@@ -57,7 +57,8 @@ from typing import Any, ClassVar, cast
 
 from pydantic import field_validator
 
-from sincpro_framework.context import Draft, Drafts, Owner, use_context
+from sincpro_framework.context import Draft, Owner, use_context
+from sincpro_framework.context.services.drafts import Drafts
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import (
     All,

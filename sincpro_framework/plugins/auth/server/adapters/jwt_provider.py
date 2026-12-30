@@ -27,6 +27,8 @@ from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 
 from sincpro_framework.plugins.auth.accounts import SignedOut
 from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.claim_mapping import ClaimMapping
+from sincpro_framework.plugins.auth.common.domain.claims import ClaimRules, claim_datetime
 from sincpro_framework.plugins.auth.common.domain.events import SUBJECT, EventPublisher
 from sincpro_framework.plugins.auth.common.domain.http import HttpClient
 from sincpro_framework.plugins.auth.common.domain.identity import Credentials, Identity
@@ -36,19 +38,18 @@ from sincpro_framework.plugins.auth.common.domain.revocations import (
     Revocations,
     related_subjects,
 )
+from sincpro_framework.plugins.auth.common.domain.trusted_issuer import TrustedIssuer
 from sincpro_framework.plugins.auth.common.infrastructure import jws
 from sincpro_framework.plugins.auth.common.infrastructure.challenge_text import (
     challenge_quoted,
 )
-from sincpro_framework.plugins.auth.common.infrastructure.claim_mapping import ClaimMapping
 from sincpro_framework.plugins.auth.common.infrastructure.event_publishing import (
     publish_event,
 )
 from sincpro_framework.plugins.auth.common.infrastructure.permission_versions import (
     cached_permission_versions,
 )
-from sincpro_framework.plugins.auth.common.infrastructure.trusted_issuer import TrustedIssuer
-from sincpro_framework.plugins.auth.server.adapters.resource_server.bearer_tokens.token_binding import (
+from sincpro_framework.plugins.auth.server.adapters.token_binding import (
     presented_token,
     verify_binding,
 )
@@ -62,7 +63,7 @@ from sincpro_framework.plugins.auth.server.domain.resource_server.token_binding 
 if TYPE_CHECKING:
     from sincpro_framework.plugins.auth.accounts import TokenIssuer
     from sincpro_framework.plugins.auth.common.adapters.server_metadata import OidcDiscovery
-    from sincpro_framework.plugins.auth.server.adapters.resource_server.bearer_tokens.dpop_proofs import (
+    from sincpro_framework.plugins.auth.server.adapters.dpop_proofs import (
         DpopProofs,
     )
 
@@ -180,7 +181,7 @@ class JwtProvider(AuthProvider):
         Context: nothing is fetched here — the discovery document and the keys are read on the
         first token, so a service starts while its identity provider is down.
         """
-        from sincpro_framework.plugins.auth.server.adapters.resource_server.bearer_tokens.jwks import (
+        from sincpro_framework.plugins.auth.server.adapters.jwks import (
             Jwks,
         )
 
@@ -237,7 +238,7 @@ class JwtProvider(AuthProvider):
         return self.issuers.get(named) if isinstance(named, str) else None
 
     def _verify_signature(
-        self, parsed: jws.Jws, issuer: TrustedIssuer, rules: jws.ClaimRules
+        self, parsed: jws.Jws, issuer: TrustedIssuer, rules: ClaimRules
     ) -> None:
         """The token's header, signature and registered claims checked against `issuer`.
 
@@ -290,7 +291,7 @@ class JwtProvider(AuthProvider):
         )
         carried = parsed.claims.get("pv")
         refusal = state.revocation_reason(
-            jws.claim_datetime(parsed.claims, "iat"),
+            claim_datetime(parsed.claims, "iat"),
             carried if isinstance(carried, int) else None,
         )
         if refusal is not None:

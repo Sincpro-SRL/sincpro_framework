@@ -19,7 +19,7 @@ from sincpro_framework.plugins.auth import (
     Permission,
     security,
 )
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 
 class SalesPermission(Permission):

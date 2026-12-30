@@ -36,7 +36,7 @@ from sincpro_framework.plugins.pipelines.domain.run import (
     StepState,
     StepStatus,
 )
-from sincpro_framework.plugins.pipelines.services.runs import PipelineRuns
+from sincpro_framework.plugins.pipelines.domain.runs import PipelineRuns
 from sincpro_framework.sincpro_logger import logger
 
 

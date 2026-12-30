@@ -11,14 +11,10 @@ from typing import Any
 import pytest
 
 from sincpro_framework import DataTransferObject, UseFramework
-from sincpro_framework.context import (
-    ContextStore,
-    Entry,
-    InMemoryContexts,
-    KeyValueContexts,
-    Owner,
-)
-from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore, Leases
+from sincpro_framework.context import ContextStore, Entry, Owner
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
+from sincpro_framework.data_layer.store import KeyValueStore, Leases
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import (
     Interaction,

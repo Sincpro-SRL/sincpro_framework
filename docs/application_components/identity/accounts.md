@@ -15,7 +15,11 @@ Run these blocks in order in one Python module. The documentation tests execute 
 ### Passwords
 
 ```python
-from sincpro_framework.plugins.auth.accounts import HashScheme, PasswordHasher, ScryptCost
+from sincpro_framework.plugins.auth.accounts.adapters.password_hasher import (
+    HashScheme,
+    PasswordHasher,
+    ScryptCost,
+)
 
 hasher = PasswordHasher(scheme=HashScheme.SCRYPT, scrypt=ScryptCost(ln=12))   # ln=15 in production
 stored = hasher.hash("correct horse battery")
@@ -32,7 +36,7 @@ from datetime import timedelta
 
 from sincpro_framework.plugins.auth import Unauthenticated
 from sincpro_framework.plugins.auth.accounts import LoginAttempts
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.infrastructure.rate_limiter import RateLimited
 
 attempts = LoginAttempts(InMemoryKeyValue(), max_failures=3, lock_ttl=timedelta(minutes=15))
@@ -107,9 +111,14 @@ assert members(CommandSignIn(username="ana", password="a long passphrase"), Sign
 ### Issuing tokens
 
 ```python
-from sincpro_framework.plugins.auth import AccessControl, Assurance, Credentials, InMemoryRevocations
-from sincpro_framework.plugins.auth.accounts import InMemoryRefreshTokens, SigningKeys, TokenIssuer
-from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.auth import AccessControl, Assurance, Credentials
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
+from sincpro_framework.plugins.auth.accounts import TokenIssuer
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
+    InMemoryRefreshTokens,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 
 sessions = TokenIssuer(
     "https://example.com",
@@ -186,7 +195,7 @@ except Unauthenticated as refused:
 ### Changing the signing keys
 
 ```python
-from sincpro_framework.plugins.auth import PrivateKey
+from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey
 
 shared_secret = SigningKeys.hmac({"2026-09": "a token secret of thirty-two bytes!"})
 published = SigningKeys.private({"2026-12": PrivateKey.generate("ES256").pem()})
@@ -205,7 +214,9 @@ by itself and never says which company. So the server moves the session, and the
 already has follows it.
 
 ```python
-from sincpro_framework.plugins.auth.accounts import InMemorySessionAttributes
+from sincpro_framework.plugins.auth.accounts.adapters.session_attributes import (
+    InMemorySessionAttributes,
+)
 
 
 class Companies:                                             # or `tenancy.memberships`
@@ -305,7 +316,7 @@ assert basic.authenticate(
 ```python
 from sqlalchemy import MetaData
 
-from sincpro_framework.plugins.auth import KeyValueRevocations
+from sincpro_framework.plugins.auth.common.adapters.revocations import KeyValueRevocations
 from sincpro_framework.data_layer.orm import Database, DatabaseKeyValue, template_table
 from sincpro_framework.plugins.auth.accounts.adapters.database_refresh_tokens import (
     DatabaseRefreshTokens,

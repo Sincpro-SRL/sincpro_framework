@@ -16,12 +16,10 @@ import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.common.failures import refined_failure_kind, retry_after
-from sincpro_framework.context import ContextStore, InMemoryContexts
-from sincpro_framework.data_layer.store import (
-    InMemoryKeyValue,
-    KeyValueStore,
-    StoreUnavailable,
-)
+from sincpro_framework.context import ContextStore
+from sincpro_framework.context.adapters.stores import InMemoryContexts
+from sincpro_framework.data_layer.store import KeyValueStore, StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.infrastructure.circuit_breaker import (
     CircuitBreaker,

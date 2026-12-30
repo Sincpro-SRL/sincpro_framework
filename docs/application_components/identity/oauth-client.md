@@ -15,10 +15,10 @@ Run these blocks in order in one Python module. The documentation tests execute 
 ### Static credentials
 
 ```python
-from sincpro_framework.plugins.auth.client import (
+from sincpro_framework.plugins.auth.client import OutgoingRequest
+from sincpro_framework.plugins.auth.client.adapters.static_credentials import (
     ApiKeyHeader,
     BasicCredentials,
-    OutgoingRequest,
     StaticToken,
 )
 
@@ -32,8 +32,12 @@ assert BasicCredentials("billing", "pw").headers_for(request)["authorization"].s
 ### Client credentials: a token for this service, shared
 
 ```python
-from sincpro_framework.plugins.auth.client import call_with_credentials, ClientCredentials, TokenCache
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.plugins.auth.client import call_with_credentials
+from sincpro_framework.plugins.auth.client.adapters.client_credentials import (
+    ClientCredentials,
+)
+from sincpro_framework.plugins.auth.client.adapters.token_cache import TokenCache
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.test_environment.unit import FakeTokenEndpoint
 
 server = FakeTokenEndpoint("https://auth.bank.bo", clients={"billing": "s3cret"})
@@ -71,7 +75,9 @@ with httpx.Client(transport=transport, auth=httpx_auth(bank)) as client:
 
 ```python
 from sincpro_framework.plugins.auth import Identity, MissingCredentials, security
-from sincpro_framework.plugins.auth.client import TenantTokenSources
+from sincpro_framework.plugins.auth.client.adapters.tenant_token_sources import (
+    TenantTokenSources,
+)
 
 siat_by_tenant = TenantTokenSources({
     "bo-001": StaticToken("token-of-001", header="apikey", scheme="TokenApi"),
@@ -92,12 +98,14 @@ except MissingCredentials:
 ```python
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.plugins.auth import AccessControl, Credentials
-from sincpro_framework.plugins.auth.client import (
+from sincpro_framework.plugins.auth.client.adapters.client_authentication import (
     ClientSecretBasic,
-    OutboundCredentialsProvider,
-    TokenExchange,
 )
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.client.adapters.outbound_provider import (
+    OutboundCredentialsProvider,
+)
+from sincpro_framework.plugins.auth.client.adapters.token_exchange import TokenExchange
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 orders_token = TokenExchange(
     "orders-api",
@@ -138,9 +146,13 @@ assert carried.headers["authorization"].startswith("Bearer at-")
 ### Consent: refresh tokens and device authorization
 
 ```python
-from sincpro_framework.plugins.auth.client import (
+from sincpro_framework.plugins.auth.client.adapters.device_authorization import (
     DeviceAuthorization,
+)
+from sincpro_framework.plugins.auth.client.adapters.oauth_grant_store import (
     InMemoryOAuthGrants,
+)
+from sincpro_framework.plugins.auth.client.adapters.refresh_token_source import (
     RefreshTokenSource,
 )
 

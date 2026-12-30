@@ -13,7 +13,7 @@ from sincpro_framework.plugins.auth.common.infrastructure.moments import (
     read_moment,
     stored_moment,
 )
-from sincpro_framework.plugins.auth.server.adapters.resource_server.api_keys import (
+from sincpro_framework.plugins.auth.server.domain.resource_server.api_keys import (
     ApiKey,
     ApiKeyStore,
 )

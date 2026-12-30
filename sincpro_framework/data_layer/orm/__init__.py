@@ -13,8 +13,6 @@ checks names and not signatures, so an implementation with the wrong arguments p
 bounded context talks to, and its migrations — is in `docs/core/persistence/README.md`.
 """
 
-from typing import TYPE_CHECKING, Any
-
 SQLALCHEMY_MISSING = (
     "SQLAlchemy is not installed. Install with: pip install sincpro-framework[sqlalchemy]"
 )
@@ -26,7 +24,6 @@ except (
 ) as error:  # pragma: no cover - exercised by tests/data_layer/orm/test_optional_extra.py
     raise ImportError(SQLALCHEMY_MISSING) from error
 
-from sincpro_framework.data_layer.orm.sqlalchemy.adapters.numbering import DatabaseNumbering
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.consolidation import Consolidated
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.custom_fields import (
     JsonText,
@@ -41,6 +38,9 @@ from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Isola
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint import template_table
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.aggregate_repository import (
     DatabaseAggregateRepository,
+)
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.cache_invalidation import (
+    invalidate_on_commit,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.idempotency_records import (
     DatabaseIdempotencyRecords,
@@ -58,24 +58,13 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.notice_channel impor
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.data_layer.orm.sqlalchemy.services.cache_invalidation import (
-    invalidate_on_commit,
-)
-
-if TYPE_CHECKING:
-    from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations import (
-        AlembicEngine,
-        version_table,
-    )
 
 __all__ = [
-    "AlembicEngine",
     "Consolidated",
     "Database",
     "DatabaseAggregateRepository",
     "DatabaseIdempotencyRecords",
     "DatabaseKeyValue",
-    "DatabaseNumbering",
     "Isolation",
     "JsonText",
     "Orphans",
@@ -92,17 +81,4 @@ __all__ = [
     "register_local_time_translator",
     "register_part_translator",
     "template_table",
-    "version_table",
 ]
-
-
-def __getattr__(name: str) -> Any:
-    """`AlembicEngine` and `version_table` load Alembic only when asked: the `[sqlalchemy]` extra
-    never requires the `[migrations]` one."""
-    if name in ("AlembicEngine", "version_table"):
-        from sincpro_framework.data_layer.orm.sqlalchemy.adapters import migrations
-
-        return getattr(migrations, name)
-    raise AttributeError(
-        f"module 'sincpro_framework.data_layer.orm' has no attribute {name!r}"
-    )

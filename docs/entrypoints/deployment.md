@@ -419,7 +419,7 @@ products share, not for a separate wire.
 - `APP_RELEASE` is taken as given. The framework does not compare it with the running image.
 
 [Command implementation](../../sincpro_framework/entrypoints/__main__.py) ·
-[Service map](../../sincpro_framework/entrypoints/services/service_map.py) ·
+[Service map](../../sincpro_framework/entrypoints/entrypoint/service_map.py) ·
 [Hosting and forwarding](../../sincpro_framework/remote_execution/) ·
 [Release identity](../../sincpro_framework/observability/domain.py) ·
 [Service map tests](../../tests/entrypoints/test_service_map.py) ·

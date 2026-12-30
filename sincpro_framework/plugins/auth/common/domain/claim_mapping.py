@@ -15,12 +15,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.claims import claim_datetime, claim_names
 from sincpro_framework.plugins.auth.common.domain.identity import (
     Assurance,
     Identity,
     IdentityKind,
 )
-from sincpro_framework.plugins.auth.common.infrastructure import jws
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 
@@ -117,7 +117,7 @@ class ClaimMapping(ImmutableDataTransferObject):
 
     def _names(self, claims: Mapping[str, Any], paths: tuple[str, ...]) -> frozenset[str]:
         """The union of the names held at each path."""
-        return frozenset().union(*(jws.claim_names(value_at(claims, path)) for path in paths))
+        return frozenset().union(*(claim_names(value_at(claims, path)) for path in paths))
 
     def _first_text(self, claims: Mapping[str, Any], paths: tuple[str, ...]) -> str | None:
         """The first path holding text."""
@@ -163,10 +163,10 @@ class ClaimMapping(ImmutableDataTransferObject):
             claims=dict(claims),
             session=claims.get("sid") if isinstance(claims.get("sid"), str) else None,
             token_id=claims.get("jti") if isinstance(claims.get("jti"), str) else None,
-            authenticated_at=jws.claim_datetime(claims, "auth_time"),
-            expires_at=jws.claim_datetime(claims, "exp"),
+            authenticated_at=claim_datetime(claims, "auth_time"),
+            expires_at=claim_datetime(claims, "exp"),
             assurance=Assurance(
                 level=level if isinstance(level, str) else None,
-                methods=jws.claim_names(claims.get("amr")),
+                methods=claim_names(claims.get("amr")),
             ),
         )

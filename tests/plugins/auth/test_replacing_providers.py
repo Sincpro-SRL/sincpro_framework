@@ -21,7 +21,7 @@ from sincpro_framework.plugins.auth import (
     security,
 )
 from sincpro_framework.plugins.auth.common.domain import exceptions
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 from sincpro_framework.test_environment.unit import AuthProviderContract
 
 

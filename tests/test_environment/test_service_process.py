@@ -14,9 +14,12 @@ import httpx
 import pytest
 
 from sincpro_framework import exceptions
-from sincpro_framework.test_environment import ServiceProcess, TestSystem
+from sincpro_framework.test_environment import TestSystem
 from sincpro_framework.test_environment.__main__ import main
-from sincpro_framework.test_environment.adapters.service_process import RunningProcesses
+from sincpro_framework.test_environment.adapters.service_process import (
+    RunningProcesses,
+    ServiceProcess,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = "import http.server, os, sys; print('serving', flush=True); "

@@ -38,6 +38,7 @@ from sincpro_framework.plugins.auth.client.domain.token_response import (
 )
 from sincpro_framework.plugins.auth.common.adapters.server_metadata import OidcDiscovery
 from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.claims import claim_datetime
 from sincpro_framework.plugins.auth.common.domain.http import ClientAuthentication, HttpClient
 from sincpro_framework.plugins.auth.common.infrastructure import jws
 from sincpro_framework.plugins.auth.common.infrastructure.digests import short_digest
@@ -140,7 +141,7 @@ class TokenExchange(CachedTokenSource):
         if not jws.looks_like_jws(subject_token):
             return issued
         try:
-            expires = jws.claim_datetime(jws.parse(subject_token).claims, "exp")
+            expires = claim_datetime(jws.parse(subject_token).claims, "exp")
         except exceptions.Unauthenticated:
             return issued
         if expires is None or expires >= issued.expires_at:

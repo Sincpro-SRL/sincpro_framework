@@ -7,12 +7,8 @@ from datetime import timedelta
 import pytest
 
 from sincpro_framework import Preview, UseFramework, exceptions
-from sincpro_framework.data_layer.object_storage import (
-    Access,
-    Grant,
-    InMemoryObjectStore,
-    ObjectStorage,
-)
+from sincpro_framework.data_layer.object_storage import Access, Grant, ObjectStorage
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Entity,
@@ -22,7 +18,7 @@ from sincpro_framework.ddd import (
     ImportUpload,
     ResponseImport,
 )
-from sincpro_framework.entrypoints import Catalog
+from sincpro_framework.entrypoints.services.catalog import Catalog
 
 
 @dataclass

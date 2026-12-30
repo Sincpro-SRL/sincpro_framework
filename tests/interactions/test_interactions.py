@@ -14,7 +14,8 @@ import pytest
 from pydantic import Field
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import ContextKey, InMemoryContexts, KeyValueContexts, Owner
+from sincpro_framework.context import ContextKey, Owner
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.context.domain.exceptions import EntryConflict
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd.exceptions import DomainError

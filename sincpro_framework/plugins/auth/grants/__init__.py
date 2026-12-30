@@ -24,14 +24,6 @@ defined at runtime, and what a caller holds resolved on every call — `Grants`,
 administer. `RolePermissions` is the short form: a table of roles to permissions, no catalog.
 """
 
-from sincpro_framework.plugins.auth.grants.adapters.definitions import (
-    InMemoryRoleDefinitions,
-    KeyValueRoleDefinitions,
-)
-from sincpro_framework.plugins.auth.grants.adapters.stores import (
-    InMemoryGrants,
-    KeyValueGrants,
-)
 from sincpro_framework.plugins.auth.grants.domain.assignments import (
     Assignment,
     GrantSource,
@@ -61,13 +53,10 @@ from sincpro_framework.plugins.auth.grants.domain.events import (
     RoleUnassigned,
     TenantEntitled,
 )
+from sincpro_framework.plugins.auth.grants.domain.role_mapping import RoleMapping
 from sincpro_framework.plugins.auth.grants.domain.role_permissions import RolePermissions
+from sincpro_framework.plugins.auth.grants.domain.scope_limit import ScopeLimit
 from sincpro_framework.plugins.auth.grants.entrypoint.grants import Grants
-from sincpro_framework.plugins.auth.grants.services.grant_resolver import (
-    GrantResolver,
-    RoleMapping,
-    ScopeLimit,
-)
 
 __all__ = [
     "Assignment",
@@ -78,14 +67,9 @@ __all__ = [
     "GrantAction",
     "GrantCatalog",
     "GrantChange",
-    "GrantResolver",
     "GrantSource",
     "GrantStore",
     "Grants",
-    "InMemoryGrants",
-    "InMemoryRoleDefinitions",
-    "KeyValueGrants",
-    "KeyValueRoleDefinitions",
     "LevelChanged",
     "Privilege",
     "Role",

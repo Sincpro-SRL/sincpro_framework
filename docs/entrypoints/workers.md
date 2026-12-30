@@ -118,7 +118,8 @@ from sincpro_framework.ddd import DeliverableEventMixin, DomainEvent
 from sincpro_framework.ddd.entity import utc_now
 from sincpro_framework.ddd.repositories import PublishOnCommit
 from sincpro_framework.entrypoints import Poll, Process
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 
 @dataclass(kw_only=True)

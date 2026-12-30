@@ -12,11 +12,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth import (
     Credentials,
     Identity,
-    InMemoryRevocations,
     OAuthError,
     OAuthErrorCode,
     ResourcePolicy,
@@ -25,21 +24,25 @@ from sincpro_framework.plugins.auth import (
     canonical_resource,
 )
 from sincpro_framework.plugins.auth.accounts import (
-    InMemoryRefreshTokens,
-    InMemorySessionAttributes,
     SessionAttributes,
     SessionLifetime,
-    SigningKeys,
     TokenIssuer,
 )
-from sincpro_framework.plugins.auth.server import (
-    AuthorizationRequest,
-    AuthorizationServer,
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
+    InMemoryRefreshTokens,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.session_attributes import (
+    InMemorySessionAttributes,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
+from sincpro_framework.plugins.auth.server import AuthorizationRequest, AuthorizationServer
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
+from sincpro_framework.plugins.auth.server.adapters.metadata_documents import (
     ClientRegistries,
-    InMemoryOAuthClients,
-    JwtProvider,
     MetadataDocumentClients,
 )
+from sincpro_framework.plugins.auth.server.adapters.oauth_clients import InMemoryOAuthClients
 from sincpro_framework.test_environment.unit import ScriptedHttp, SessionAttributesContract
 
 ISSUER = "https://mcp.sincpro.com.bo"

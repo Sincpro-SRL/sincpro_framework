@@ -32,7 +32,7 @@ from pydantic import BaseModel, ValidationError
 
 from sincpro_framework import exceptions
 from sincpro_framework.common.naming import registered_name
-from sincpro_framework.data_layer.caching import Idempotency
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.domain.bindings import (
     BUILT_IN_BINDINGS,

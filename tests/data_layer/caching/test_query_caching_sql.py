@@ -9,7 +9,8 @@ from sqlalchemy import Column, Integer, Text
 from sqlalchemy.orm import registry
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.caching import QueryCachePolicy, QueryCaching
+from sincpro_framework.data_layer.caching import QueryCachePolicy
+from sincpro_framework.data_layer.caching.services.query_caching import QueryCaching
 from sincpro_framework.data_layer.orm import (
     Database,
     Repository,
@@ -17,7 +18,7 @@ from sincpro_framework.data_layer.orm import (
     map_aggregates,
     template_table,
 )
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import Entity
 
 

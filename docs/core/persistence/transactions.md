@@ -375,7 +375,8 @@ assert repository.get_by(Account, holder="dan").balance == 40     # the credit w
 ### Numbers without gaps
 
 ```python
-from sincpro_framework.data_layer.orm import DatabaseNumbering, template_table
+from sincpro_framework.data_layer.orm import template_table
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.numbering import DatabaseNumbering
 
 counters = template_table.numbering_table("numbering", treasury.metadata)
 treasury.metadata.create_all(database.engine)

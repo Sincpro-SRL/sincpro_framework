@@ -24,7 +24,8 @@ from sincpro_framework.context.adapters.entries import InMemoryEntries, KeyValue
 from sincpro_framework.context.domain import exceptions
 from sincpro_framework.context.domain.codec import ContextCodec
 from sincpro_framework.context.domain.store import ContextStore, Entry
-from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore, Leases
+from sincpro_framework.data_layer.store import KeyValueStore, Leases
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.sincpro_logger import logger
 
 ENTRY_TTL = timedelta(days=7)

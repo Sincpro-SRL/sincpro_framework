@@ -15,7 +15,7 @@ from sincpro_framework.plugins.auth.server.domain.resource_server.token_binding 
 )
 
 if TYPE_CHECKING:
-    from sincpro_framework.plugins.auth.server.adapters.resource_server.bearer_tokens.dpop_proofs import (
+    from sincpro_framework.plugins.auth.server.adapters.dpop_proofs import (
         DpopProofs,
     )
 

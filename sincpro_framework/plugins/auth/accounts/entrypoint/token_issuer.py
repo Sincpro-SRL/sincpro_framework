@@ -81,6 +81,10 @@ from sincpro_framework.plugins.auth.accounts.domain.sessions import (
     TenantMemberships,
 )
 from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.claim_mapping import (
+    ClaimMapping,
+    ClaimTest,
+)
 from sincpro_framework.plugins.auth.common.domain.events import SUBJECT, EventPublisher
 from sincpro_framework.plugins.auth.common.domain.identity import (
     Assurance,
@@ -90,16 +94,12 @@ from sincpro_framework.plugins.auth.common.domain.identity import (
 from sincpro_framework.plugins.auth.common.domain.resolver import IdentityResolver, resolved
 from sincpro_framework.plugins.auth.common.domain.resources import ResourcePolicy
 from sincpro_framework.plugins.auth.common.domain.revocations import Revocations
+from sincpro_framework.plugins.auth.common.domain.trusted_issuer import TrustedIssuer
 from sincpro_framework.plugins.auth.common.infrastructure import jws
-from sincpro_framework.plugins.auth.common.infrastructure.claim_mapping import (
-    ClaimMapping,
-    ClaimTest,
-)
 from sincpro_framework.plugins.auth.common.infrastructure.digests import digest, random_token
 from sincpro_framework.plugins.auth.common.infrastructure.event_publishing import (
     publish_event,
 )
-from sincpro_framework.plugins.auth.common.infrastructure.trusted_issuer import TrustedIssuer
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 

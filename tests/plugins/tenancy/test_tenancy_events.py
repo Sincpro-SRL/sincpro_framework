@@ -19,8 +19,6 @@ from structlog.testing import capture_logs
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import ContextKey, EntrypointKind, use_context
 from sincpro_framework.plugins.tenancy import (
-    InMemoryMemberships,
-    InMemoryTenantCatalog,
     PutTenant,
     Tenancy,
     Tenant,
@@ -29,6 +27,10 @@ from sincpro_framework.plugins.tenancy import (
     TenantStatus,
     TenantStatusChanged,
     TenantUseCases,
+)
+from sincpro_framework.plugins.tenancy.adapters.memory import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
 )
 
 CALLER = EntrypointKind.REST

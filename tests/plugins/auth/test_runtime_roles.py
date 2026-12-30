@@ -12,11 +12,11 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue, LeaseTaken, StoreUnavailable
+from sincpro_framework.data_layer.store import LeaseTaken, StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth import (
     DelegatedAdministration,
     Identity,
-    InMemoryRevocations,
     InvalidGrant,
     Permission,
     PermissionDenied,
@@ -28,12 +28,9 @@ from sincpro_framework.plugins.auth.administration.adapters.locks import Adminis
 from sincpro_framework.plugins.auth.administration.infrastructure.tenant_cache import (
     TenantCache,
 )
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
 from sincpro_framework.plugins.auth.grants import (
     GrantCatalog,
-    GrantResolver,
-    InMemoryGrants,
-    InMemoryRoleDefinitions,
-    KeyValueRoleDefinitions,
     Privilege,
     Role,
     RoleChanged,
@@ -42,12 +39,18 @@ from sincpro_framework.plugins.auth.grants import (
     RoleRemoved,
     RoleUnassigned,
 )
+from sincpro_framework.plugins.auth.grants.adapters.definitions import (
+    InMemoryRoleDefinitions,
+    KeyValueRoleDefinitions,
+)
+from sincpro_framework.plugins.auth.grants.adapters.stores import InMemoryGrants
 from sincpro_framework.plugins.auth.grants.domain.assignment_authority import (
     AssignmentAuthority,
 )
 from sincpro_framework.plugins.auth.grants.domain.catalog_builder import CatalogBuilder
 from sincpro_framework.plugins.auth.grants.domain.definitions import DefinedRoles
 from sincpro_framework.plugins.auth.grants.services.administration import GrantAdministration
+from sincpro_framework.plugins.auth.grants.services.grant_resolver import GrantResolver
 from sincpro_framework.plugins.auth.grants.services.role_administration import (
     RoleAdministration,
 )

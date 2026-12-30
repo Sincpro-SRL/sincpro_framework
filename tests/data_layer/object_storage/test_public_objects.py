@@ -3,11 +3,8 @@ nothing outside its prefix is ever reached through it."""
 
 import pytest
 
-from sincpro_framework.data_layer.object_storage import (
-    InMemoryObjectStore,
-    ObjectNotFound,
-    ObjectStorage,
-)
+from sincpro_framework.data_layer.object_storage import ObjectNotFound, ObjectStorage
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 from sincpro_framework.exceptions import ProgrammingError
 
 

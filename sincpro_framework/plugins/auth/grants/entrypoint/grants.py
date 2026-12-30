@@ -54,12 +54,10 @@ from sincpro_framework.plugins.auth.grants.domain.definitions import (
     RoleDefinition,
     RoleDefinitions,
 )
+from sincpro_framework.plugins.auth.grants.domain.role_mapping import RoleMapping
+from sincpro_framework.plugins.auth.grants.domain.scope_limit import ScopeLimit
 from sincpro_framework.plugins.auth.grants.services.administration import GrantAdministration
-from sincpro_framework.plugins.auth.grants.services.grant_resolver import (
-    GrantResolver,
-    RoleMapping,
-    ScopeLimit,
-)
+from sincpro_framework.plugins.auth.grants.services.grant_resolver import GrantResolver
 from sincpro_framework.plugins.auth.grants.services.role_administration import (
     RoleAdministration,
 )

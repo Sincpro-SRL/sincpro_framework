@@ -17,7 +17,7 @@ execution it goes out caused by it and in its flow (`causation_id`, `correlation
 already says otherwise — as a copy; the one handed in is untouched. A message of the project's own
 goes into the queue as it is, and what the queue can carry is the queue's to say.
 
-**Forwarded, when the publisher forwards.** The message goes to its `Forwarding` instead of the
+**Forwarded, when the publisher forwards.** The message is handed to its `Forward` instead of the
 queue, chained here, where the execution is: the publish returns at once with a `Future` of how it
 went, so it can promise no answer.
 """
@@ -28,26 +28,22 @@ from typing import Any
 from sincpro_framework import exceptions
 from sincpro_framework.context import context_executions
 from sincpro_framework.ddd.events import DeliverableEventMixin, DomainEvent
+from sincpro_framework.event_driven.domain.forwarding import Forward
 from sincpro_framework.event_driven.domain.queue import Queue
-from sincpro_framework.event_driven.services.forwarding import Forwarding
 from sincpro_framework.sincpro_logger import logger
 
 
 class EventPublication:
-    """Puts messages into one queue — or its forwarding — and reads back the one answer a typed
-    publish promised."""
+    """Puts messages into one queue, now or later, and reads back the one answer a typed publish
+    promised."""
 
-    def __init__(self, queue: Queue, forwarding: bool | Forwarding = False) -> None:
+    def __init__(self, queue: Queue, forward: Forward | None = None) -> None:
         """Publish into `queue` — which one decides whether an answer can come back — or hand
-        each message to a forwarding bound to it: the defaults for `True`, the one given."""
+        each message to `forward`, which puts it there later."""
         self.queue = queue
-        self.forwarding: Forwarding | None = None
+        self.forward = forward
         self._warned_named_after_class: set[type] = set()
         """The event classes already warned about, named after their class — each one once."""
-        if forwarding is True:
-            self.forwarding = Forwarding().bound_to(queue)
-        elif isinstance(forwarding, Forwarding):
-            self.forwarding = forwarding.bound_to(queue)
 
     def _chained(self, message: Any) -> Any:
         """The message as it goes out: a `DomainEvent` as a copy caused by the execution in play
@@ -89,8 +85,8 @@ class EventPublication:
             )
         return answers[0]
 
-    def _forwarded(self, forwarding: Forwarding, message: Any, return_type: Any) -> Any:
-        """The message to the forwarding, chained here — refused with a return type, since a
+    def _forwarded(self, forward: Forward, message: Any, return_type: Any) -> Any:
+        """The message to whoever forwards, chained here — refused with a return type, since a
         forwarded message answers later or never."""
         if return_type is not None:
             raise exceptions.ProgrammingError(
@@ -98,7 +94,7 @@ class EventPublication:
                 ": it returns before the message went out — publish without a return type, or "
                 "through a publisher that does not forward"
             )
-        return forwarding.forward(self._chained(message))
+        return forward(self._chained(message))
 
     def put(self, message: Any, return_type: Any = None) -> Any:
         """The message into the queue; and, when a type is named, the one answer back.
@@ -107,15 +103,14 @@ class EventPublication:
         in      DatasetRegistered(...), ResponsePlan    →  ResponsePlan(...)
         in      DatasetRegistered(...), forwarded       →  Future[Forwarded], at once
         """
-        if self.forwarding is not None:
-            return self._forwarded(self.forwarding, message, return_type)
+        if self.forward is not None:
+            return self._forwarded(self.forward, message, return_type)
         answers = self.queue.put(self._chained(message))
         return None if return_type is None else self._one_answer(message, answers)
 
     async def aput(self, message: Any, return_type: Any = None) -> Any:
-        """`put`, awaited on the queue's `aput` — or handed to the forwarding, which never
-        waits."""
-        if self.forwarding is not None:
-            return self._forwarded(self.forwarding, message, return_type)
+        """`put`, awaited on the queue's `aput` — or forwarded, which never waits."""
+        if self.forward is not None:
+            return self._forwarded(self.forward, message, return_type)
         answers = await self.queue.aput(self._chained(message))
         return None if return_type is None else self._one_answer(message, answers)

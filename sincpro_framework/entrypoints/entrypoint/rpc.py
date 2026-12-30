@@ -26,8 +26,8 @@ from sincpro_framework.entrypoints.adapters.rpc.wire import (
 )
 from sincpro_framework.entrypoints.domain.bindings import RpcBinding
 from sincpro_framework.entrypoints.domain.surface import Exposure, Resolved, Wire
+from sincpro_framework.entrypoints.entrypoint.client_contract import contract_of
 from sincpro_framework.entrypoints.infrastructure.http import contract_route
-from sincpro_framework.entrypoints.services.client_contract import contract_of
 from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.plugins.auth import Credentials, security
 from sincpro_framework.use_bus import UseFramework

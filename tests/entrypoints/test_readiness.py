@@ -10,7 +10,8 @@ import pytest
 from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.entrypoints import ReadinessChecks, RestGateway, RpcGateway
+from sincpro_framework.entrypoints import RestGateway, RpcGateway
+from sincpro_framework.entrypoints.services.readiness import ReadinessChecks
 
 QUICK = timedelta(milliseconds=200)
 

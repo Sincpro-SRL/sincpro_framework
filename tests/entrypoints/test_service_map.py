@@ -9,7 +9,7 @@ from sincpro_framework.ddd import DomainEvent
 from sincpro_framework.entrypoints import RpcGateway
 from sincpro_framework.entrypoints.__main__ import main
 from sincpro_framework.entrypoints.domain.surface import Exposure
-from sincpro_framework.entrypoints.services.service_map import service_map
+from sincpro_framework.entrypoints.entrypoint.service_map import service_map
 
 
 class CommandMapPay(DataTransferObject):

@@ -50,7 +50,7 @@ Each is a pattern to copy, not a framework piece.
 - **Idempotency**: the key travels in the context; cache the answer, run once (the framework's own
   version is in `sincpro-framework-caching`).
 - **Cache a Query**: keyed by `dto.model_dump_json()` (the framework's own version is
-  `QueryCaching`, `sincpro-framework-caching`).
+  `bus.cache.queries`, `sincpro-framework-caching`).
 - **Retry on `StaleAggregate`** (`sincpro_framework.ddd`): attempt up to N, re-raise the last.
 - **Feature flag**: adjust the response for some tenants.
 - **Timing**: a number you act on inside the process (the framework already spans every Command).

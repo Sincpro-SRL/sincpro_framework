@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from sincpro_framework.common.naming import snake
-from sincpro_framework.data_layer.caching import Idempotency
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.entrypoints.domain.bindings import Deprecation, McpBinding
 from sincpro_framework.entrypoints.domain.packed import PackedFeatureOrAppService
 from sincpro_framework.entrypoints.domain.surface import Group, Operation, Resolved, Wire

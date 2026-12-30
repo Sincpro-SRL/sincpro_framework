@@ -11,12 +11,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework.data_layer.store import (
-    InMemoryKeyValue,
-    Leases,
-    LeaseState,
-    StoreUnavailable,
-)
+from sincpro_framework.data_layer.store import Leases, LeaseState, StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.infrastructure.rate_limiter import RateLimited
 from sincpro_framework.plugins.auth import (
     AuthProvider,
@@ -28,12 +24,14 @@ from sincpro_framework.plugins.auth.accounts import (
     BasicProvider,
     CredentialVerifier,
     HashedCredentials,
-    HashScheme,
     LoginAttempts,
+)
+from sincpro_framework.plugins.auth.accounts.adapters import password_hasher
+from sincpro_framework.plugins.auth.accounts.adapters.password_hasher import (
+    HashScheme,
     PasswordHasher,
     ScryptCost,
 )
-from sincpro_framework.plugins.auth.accounts.adapters import password_hasher
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.infrastructure.digests import digest
 from sincpro_framework.test_environment.unit import AuthProviderContract

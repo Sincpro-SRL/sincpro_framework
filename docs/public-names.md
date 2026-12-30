@@ -181,22 +181,15 @@ each component says how its names are used: [every page](README.md#every-page).
 | `ContextThread` | A `threading.Thread` that starts in the context of whoever created it. |
 | `Draft` | One stored draft: the form's values, as JSON, and the versions that guard them. |
 | `DraftConflict` | A save named a version that is no longer the draft's: another tab, another device, saved in between, or the draft expired. |
-| `Drafts` | The drafts of one owner — the values of `by`, read from a context. |
 | `Entry` | One thing saved beside the contexts with a version: a draft, a pipeline run. |
 | `EntryConflict` | A save named a version that is no longer the entry's: another writer — a tab, a device, a replica — saved in between, or the entry expired. |
 | `EntrypointKind` | Which entrance opened a flow. `DIRECT`, `REST`, `RPC`, `GRPC`, `MCP`, `QUEUE`, `CRON`, `REMOTE` |
 | `Execution` | One execution of a use case. |
 | `FrameworkContext` | `bus.context(...)`: a scope of the bus for the block — or, with `global_scope`, what the bus publishes for every execution of its own. |
-| `InMemoryContexts` | A context store in this process's memory — tests and a single worker: lost with the process, never seen by a replica. |
-| `KeyValueContexts` | A context store on a `KeyValueStore` — Redis, Valkey, Memcached: every replica and every service that sets the same store reads what the others saved. |
 | `Origin` | The node a value came from. |
 | `Owner` | Whose something saved is — the keys that name an owner, and the owner a context names by them. |
-| `PickleCodec` | Pickle, one value at a time — any picklable value round-trips as itself between processes of the same deployment; one value that cannot be written or read costs only its own key. |
-| `PlainCodec` | JSON of the travelling keys — what any reader understands, at the cost of types: a datetime goes as text and comes back as text. |
 | `Session` | One session: the id a client holds, what the backend keeps for it, and until when it lasts if nobody uses it again. |
-| `Sessions` | The sessions of one namespace on a `KeyValueStore` — how long each lasts unused, and at most. |
 | `StoreSection` | What a component saves beside the context — each a section a project may put on a store of its own (`store_context_in(store, cache=…, interactions=…)`); a section not named is saved on the one store. `CACHE`, `IDEMPOTENCY`, `DRAFTS`, `SESSIONS`, `INTERACTIONS`, `PIPELINES`, `NOTICES`, `LEASES`, `CIRCUITS`, `RATE_LIMITS`, `AUTH`, `OBJECTS` |
-| `TypedCodec` | JSON validated by the project's context schema both ways — each value comes back with its type: an enum as the enum, a datetime as a datetime, a `Secret` as a `Secret`. |
 | `carrying` | Every bus executed inside the block starts from `context` — what a caller that is not a bus, a cron or a worker, hands the buses it calls. |
 | `context_executions` | The one `ContextExecutions` of the process — what the buses and every component beside them use. |
 | `context_propagation` | The one `ContextPropagation` of the process — what every wire and every broker uses. |
@@ -205,15 +198,26 @@ each component says how its names are used: [every page](README.md#every-page).
 | `requires_context` | The keys a Feature or an ApplicationService cannot run without — checked before its handler, refused with `ContextRequired` when one is missing. |
 | `said_by_caller` | Whether the value of `key` is the caller's own — set by the entrypoint a wire opened, not by code, a provider or a scope. |
 | `store_context_in` | Save what the context saves, for the whole process, on `store` — a `KeyValueStore` (Redis, Valkey, Memcached, DynamoDB) or a `ContextStore` built with a codec of its own. |
-| `travelling` | The keys of `context` a header can carry: simple values — a `Secret` as the value it holds — the trace's plumbing left to its own headers. |
 | `use_context` | The context in play. |
+
+## `sincpro_framework.context.adapters.codecs`
+
+| Name | What it is |
+|---|---|
+| `TypedCodec` | JSON validated by the project's context schema both ways — each value comes back with its type: an enum as the enum, a datetime as a datetime, a `Secret` as a `Secret`. |
+
+## `sincpro_framework.context.adapters.stores`
+
+| Name | What it is |
+|---|---|
+| `InMemoryContexts` | A context store in this process's memory — tests and a single worker: lost with the process, never seen by a replica. |
+| `KeyValueContexts` | A context store on a `KeyValueStore` — Redis, Valkey, Memcached: every replica and every service that sets the same store reads what the others saved. |
 
 ## `sincpro_framework.data_layer.caching`
 
 | Name | What it is |
 |---|---|
 | `AlreadyInProgress` | The same key is being run elsewhere right now — try again once it completes. |
-| `Cache` | A value cached by its parameters, on two tiers — see the module header for the order a call is answered in. |
 | `CacheDescription` | What `CacheFacade.describe()` answers. |
 | `CacheFacade` | The cache of a bounded context (`billing.cache`) or of the whole service (`cache`). |
 | `CacheObserver` | The port: told every outcome, by namespace — a span, a metric, a test list. |
@@ -221,39 +225,45 @@ each component says how its names are used: [every page](README.md#every-page).
 | `CachePolicy` | How `Cache` judges one cached value — one strategy per question, plus two bounds. |
 | `Codec` | The port: a value to bytes and back, with a fingerprint of the shape it encodes. |
 | `ConfiguredCache` | A facade's cache configured with one policy (`billing.cache.ttl(...)`): a decorator of functions, methods and coroutines, and a tool by hand — `get_or_compute(key, compute)`, `get(key)`, `set(key, value)`, `invalidate(key)`. |
-| `CountingObserver` | How many times each outcome happened, per namespace — for a metrics exporter to read, or a test to assert on. |
 | `Eviction` | The port: told what the process tier serves, stores and drops; answers what goes. |
 | `ExternalVersion` | An ETag: the value is cached with the source's version, and holds while it is current. |
 | `FailSafe` | RFC 5861's `stale-if-error`: the last good value stands in for `errors`, throttled. |
 | `FailurePolicy` | The port: which failures are answered with the last good value, and for how long. |
 | `Freshness` | The port: the moments of one cached value's timeline, answered without I/O. |
 | `IDEMPOTENCY_KEY` | The bus context's key for a request key a transport received (REST's `Idempotency-Key`). |
-| `Idempotency` | Writes run once per key on shared records — declared on a use case (`once(...)`) or around any callable (`run(...)`). |
 | `IdempotencyFacade` | The idempotency of a bounded context (`billing.idempotency`) or of the whole service. |
 | `IdempotencyOutcome` | What an idempotent run did with its key — exactly one per call. `CLAIMED`, `REPLAYED`, `IN_PROGRESS`, `KEY_REUSED` |
 | `IdempotencyPolicy` | How `Idempotency` limits a write to once per key — how long, and per which context keys. |
 | `IdempotencyRecord` | What one idempotency key holds: its state, who claimed it, and the answer once done. |
 | `IdempotencyRecords` | The port: claim, read, complete and release the record under an idempotency key. |
 | `IdempotentCommand` | A Command that names its own request key — checked at runtime with `isinstance`. |
-| `JsonCodec` | The `Codec` on pydantic's `TypeAdapter` — JSON bytes out, validated objects back. |
-| `KeyEncoder` | Writes parameters canonically and hashes them — what every key of caching and idempotency is made of. |
 | `KeyReused` | The key was used before for a different payload — a new request needs a new key. |
-| `KeyValueRecords` | The `IdempotencyRecords` port on a `KeyValueStore` — best effort, no transaction. |
-| `Lru` | Least recently used first: the keys in serving order, the oldest let go past the bound. |
-| `MetricsObserver` | One more on `instrument` per outcome, in whichever recorder the process uses. |
 | `NEVER` | The moment a value with no expiry stops being fresh. |
-| `NoObserver` | Nothing is observed — for a cache whose outcomes nobody looks at. |
-| `Observers` | Several observers as one — each told every outcome, none able to stop the others. |
 | `QueryCachePolicy` | How `QueryCaching` caches one Query's answers — flat knobs, turned into a `TimeToLive`. |
-| `QueryCaching` | Query answers cached by their parameters and let go of by the aggregates they read — see the module header for what each answer carries. |
 | `Raise` | Nothing is served past the value's servable life: the error is the answer. |
 | `RecordState` | Where a key is: claimed and running, or completed with its answer stored. `IN_PROGRESS`, `COMPLETED` |
 | `Sliding` | Fresh for `idle_for` after each time it is served, never past `at_most` after it was computed — JCache's `AccessedExpiryPolicy`. |
-| `SpanObserver` | Each outcome as a `sincpro.caching` event on the current span. |
 | `TimeToLive` | A fixed life from the moment a value is cached — spread, stretched stale, and recomputed early on demand; the four knobs are in the module header. |
-| `Unbounded` | Nothing is ever let go of — for a tier whose keys are known and few. |
 | `Unconditional` | No validator: a value is right for as long as its lifetime says. |
 | `Validation` | The port: the mark a value is cached with, and whether that mark still holds. |
+
+## `sincpro_framework.data_layer.caching.adapters.eviction`
+
+| Name | What it is |
+|---|---|
+| `Unbounded` | Nothing is ever let go of — for a tier whose keys are known and few. |
+
+## `sincpro_framework.data_layer.caching.adapters.json_codec`
+
+| Name | What it is |
+|---|---|
+| `JsonCodec` | The `Codec` on pydantic's `TypeAdapter` — JSON bytes out, validated objects back. |
+
+## `sincpro_framework.data_layer.caching.adapters.key_value_records`
+
+| Name | What it is |
+|---|---|
+| `KeyValueRecords` | The `IdempotencyRecords` port on a `KeyValueStore` — best effort, no transaction. |
 
 ## `sincpro_framework.data_layer.caching.domain`
 
@@ -284,7 +294,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `ChainState` | What a store's position means against the steps the code knows for its chain. `UP_TO_DATE`, `BEHIND`, `AHEAD`, `DIRTY` |
 | `ChainStatus` | Where one chain stands: its store's position, the state that position means against the steps the code knows, the steps it has not applied yet and the ones it has. |
 | `ContextMigrations` | What one bounded context migrates: a name, the folder of its manifest and step bodies, and one engine per store it declares. |
-| `InMemoryEngine` | An engine whose positions live in a dict: nothing is migrated, `applied` and `reverted` record what ran, and `fail_on` makes a step raise — so a test exercises the orchestrator's order, refusals and dirty marks without a store. |
 | `MigrationEngine` | The contract a store implements to be migrated: it reads and records where the store stands, runs and reverts one step, and writes a new step's body. |
 | `MigrationFailed` | A step failed; the steps before it stay applied, the ones after it did not run. |
 | `MigrationRefused` | Nothing ran: the system is not where the command can start from, or it asked for something the code does not have. |
@@ -313,36 +322,47 @@ each component says how its names are used: [every page](README.md#every-page).
 | `ImageRefusal` | Why a file is not taken as a picture. `NOT_AN_IMAGE`, `FORMAT_NOT_ALLOWED`, `TOO_MANY_PIXELS`, `TOO_LARGE` |
 | `ImageRefused` | A file sent as a picture that is not taken as one, and why (`reason`) — nothing of it is stored. |
 | `ImageSize` | A rendition: its name, and the longest side it fits in — the other follows the picture's proportion. |
-| `InMemoryObjectStore` | Objects in a dict, under a lock. |
-| `Linked` | What a link opens: the object's key, and when the link ends. |
-| `LocalObjectStore` | Objects under one directory, created when missing. |
 | `ObjectAlreadyExists` | A put `if_absent` found an object under its key — another writer came first. |
 | `ObjectNotFound` | No object is stored under the key asked. |
 | `ObjectRef` | An object without its bytes: its key, what it is, and what was said of it. |
 | `ObjectStorage` | Objects on one `ObjectStore`, and publications of them by id. |
 | `ObjectStore` | Where objects are stored, by key. |
 | `ObjectStream` | An object read by parts: a binary file of the standard library, with what the object is (`ref`) — what `csv`, `hashlib.file_digest`, `shutil.copyfileobj` and `put` take as they are. |
-| `PillowImages` | Pictures read and encoded with Pillow, in-process. |
 | `Processed` | A picture read: its size in pixels as it is shown (oriented), the type it was sent in — by what it is, not by its name —, and its renditions by name. |
 | `Publication` | An object reachable by `id` until `expires_at`, `max_uses` times — every time with `None`. |
 | `PublicationRefused` | A publication's id — or a signed link — that does not open its object, and why (`reason`). |
 | `Refusal` | Why a publication's id does not open its object. `FORGED`, `UNKNOWN`, `EXPIRED`, `USED_UP`, `WRONG_ACCESS` |
 | `Rendered` | One rendition, encoded: its bytes, their type, its size in pixels. |
-| `S3CompatibleObjectStore` | Objects on one bucket of an object storage, under an optional prefix. |
 | `StoredObject` | An object with its bytes: what `open` and `take` answer, in one read of the store. |
 | `sniff` | The type the first bytes of a file say it is — `None` when they match no signature. |
+
+## `sincpro_framework.data_layer.object_storage.adapters.in_memory`
+
+| Name | What it is |
+|---|---|
+| `InMemoryObjectStore` | Objects in a dict, under a lock. |
+
+## `sincpro_framework.data_layer.object_storage.adapters.local`
+
+| Name | What it is |
+|---|---|
+| `LocalObjectStore` | Objects under one directory, created when missing. |
+
+## `sincpro_framework.data_layer.object_storage.adapters.pillow_images`
+
+| Name | What it is |
+|---|---|
+| `PillowImages` | Pictures read and encoded with Pillow, in-process. |
 
 ## `sincpro_framework.data_layer.orm`
 
 | Name | What it is |
 |---|---|
-| `AlembicEngine` | The chain of one context's `MetaData` on one `Database`. |
 | `Consolidated` | The entities one flat class is made of: the core, then each extension. |
 | `Database` | One engine, its pool and its session factory — and the rules every write through it follows, whoever opens the session. |
 | `DatabaseAggregateRepository` | One aggregate, read and written through the database repository with everything it answers: analysis, bulk writes, the unit of work, and SQLAlchemy underneath. |
 | `DatabaseIdempotencyRecords` | Records in `table`, completed in the unit of work in play on `database`. |
 | `DatabaseKeyValue` | Keys, values and expiries in `table`. |
-| `DatabaseNumbering` | Gapless numbers from `table`, in the unit of work in play on `database`. |
 | `Isolation` | How much of what other transactions do a unit of work may see while it runs. `READ_COMMITTED`, `REPEATABLE_READ`, `SERIALIZABLE` |
 | `JsonText` | A list or dict in Python, a JSON string in the column. |
 | `Orphans` | What a child becomes when its root is removed, or no longer holds it. `REFUSE`, `DELETE`, `DETACH` |
@@ -359,7 +379,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `register_local_time_translator` | Teaches the translator how another engine reads an instant on a time zone's clock. |
 | `register_part_translator` | Teaches the translator how another engine extracts a number from a date. |
 | `template_table` | The tables a project declares, one file per kind — what the framework's conventions need. |
-| `version_table` | The Alembic version table of one chain — one per (context × store), lower-cased and reduced to `[a-z0-9_]`. |
 
 ## `sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations`
 
@@ -367,6 +386,12 @@ each component says how its names are used: [every page](README.md#every-page).
 |---|---|
 | `AlembicEngine` | The chain of one context's `MetaData` on one `Database`. |
 | `version_table` | The Alembic version table of one chain — one per (context × store), lower-cased and reduced to `[a-z0-9_]`. |
+
+## `sincpro_framework.data_layer.orm.sqlalchemy.adapters.numbering`
+
+| Name | What it is |
+|---|---|
+| `DatabaseNumbering` | Gapless numbers from `table`, in the unit of work in play on `database`. |
 
 ## `sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table`
 
@@ -385,12 +410,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `numbering_table` | The counters `DatabaseNumbering` takes gapless numbers from: one row per series and scope, holding the last number taken. |
 | `properties_column` | The column an extensible entity reserves from its first release. |
 | `slot_field` | A key of the slot, mapped as a field of the entity. |
-
-## `sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection`
-
-| Name | What it is |
-|---|---|
-| `ModelIntrospection` | What this layer asks SQLAlchemy about a mapped class — the one place it does. |
 
 ## `sincpro_framework.data_layer.reads`
 
@@ -414,24 +433,34 @@ each component says how its names are used: [every page](README.md#every-page).
 |---|---|
 | `ChangeNotice` | One topic, and where it stands now — empty when nothing is stored under it. |
 | `ChangeNotices` | Where each topic stands, saved on `store` for `ttl` from its last write, and `channel`, what wakes whoever waits. |
-| `DynamoKeyValue` | The `KeyValueStore` port on one DynamoDB table, expiry checked against `clock` on every read. |
-| `Heard` | What a store calls with each message it hears of its channel. |
-| `InMemoryKeyValue` | A dict of `key → (value, expires_at)` behind one lock — atomic within the process, and nothing beyond it: two replicas each have their own. |
-| `InMemoryNoticeChannel` | This process's channel: every listener of the process hears every topic announced in it, in the announcer's thread. |
 | `KeyValueStore` | The protocol a key-value engine satisfies: six abstract operations, `replace` when the store can compare before it writes, `get` for free, and `shared` — true unless the engine lives in this process only. |
 | `Lease` | A lease taken: who holds it, its fence, and whether it was lost. |
 | `LeaseLost` | The holder no longer holds the lease: its time passed before it was renewed, and somebody else may have taken it. |
 | `LeaseState` | Where a name stands, as `Leases.state` reads it — three: expired is not free. `FREE`, `HELD`, `EXPIRED` |
 | `LeaseTaken` | Somebody else holds the lease — the same work running elsewhere. |
 | `Leases` | The leases of one store, under one prefix. |
-| `Listeners` | The callbacks of one store, and — given `hearing` — the thread that feeds them. |
-| `MemcachedKeyValue` | The `KeyValueStore` port on pymemcache, every write acknowledged (`noreply=False`). |
 | `NoticeChannel` | How the processes waiting on topics are woken: a topic announced reaches every listener in every process that shares the channel — Redis pub/sub, Postgres `LISTEN`/`NOTIFY`, or this process's memory. |
-| `RedisKeyValue` | The `KeyValueStore` port on redis-py — one command per operation, ttl in `PX`. |
-| `RedisNoticeChannel` | Redis pub/sub: one `PUBLISH` on `{prefix}SINCPRO_NOTICE` per notice, one subscription per process however many listen. |
 | `StoreBypass` | Open for `bypass_for` after any store failure; closed again by the clock alone. |
 | `StoreUnavailable` | The store did not answer — down, unreachable, past its timeout. |
 | `watch_notices` | The topics whose position moved from the one the client holds, as they move — on any number of stores, each with the positions the client last saw. |
+
+## `sincpro_framework.data_layer.store.adapters.in_memory`
+
+| Name | What it is |
+|---|---|
+| `InMemoryKeyValue` | A dict of `key → (value, expires_at)` behind one lock — atomic within the process, and nothing beyond it: two replicas each have their own. |
+
+## `sincpro_framework.data_layer.store.adapters.notice_channels`
+
+| Name | What it is |
+|---|---|
+| `InMemoryNoticeChannel` | This process's channel: every listener of the process hears every topic announced in it, in the announcer's thread. |
+
+## `sincpro_framework.data_layer.store.adapters.redis`
+
+| Name | What it is |
+|---|---|
+| `RedisKeyValue` | The `KeyValueStore` port on redis-py — one command per operation, ttl in `PX`. |
 
 ## `sincpro_framework.ddd`
 
@@ -788,14 +817,11 @@ each component says how its names are used: [every page](README.md#every-page).
 | Name | What it is |
 |---|---|
 | `Binding` | What one use case declares for one wire. |
-| `Buses` | `{"billing": billing}` names each bus; `[billing, sales]` publishes each under its own name. |
-| `Catalog` | One UseFramework instance as a filtered list of Features/ApplicationServices. |
 | `CheckReport` | One readiness check, as it answered. |
 | `Deprecation` | A binding on its way out: since when, when it stops being answered, and the DTO that replaces it. |
 | `Entrypoint` | MCP facade over one UseFramework instance: every JSON-safe use case a tool named by its DTO class, with no declaration needed. |
 | `Exposure` | `DECLARED` publishes only the use cases with a binding for the gateway's wire — nothing is public by forgetting; `CATALOG` publishes every use case of every bus, and logs each one it publishes, so an automatic surface is never a surprise. `DECLARED`, `CATALOG` |
 | `FastApiGateway` | The REST wire on FastAPI — the buses' surface as `APIRouter`s, or as a whole app. |
-| `Gateway` | What every entrypoint shares: the buses it serves, each as a filtered `Catalog`, and the resolution of which use cases its wire publishes. |
 | `Group` | The conventions of one bounded context on a wire — `None` leaves the wire's default: REST a prefix, tags and a version segment; JSON-RPC a namespace; gRPC a package. |
 | `GrpcBinding` | A method of a gRPC service — `service` splits a context's one service. |
 | `GrpcGateway` | gRPC facade over one or more UseFramework instances. |
@@ -811,7 +837,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Profile` | How `FastApiGateway` derives its routes: `RESOURCE`, the default, publishes only what a use case declares (`@rest...`, `Exposure.DECLARED`); `RPC` publishes every use case (`Exposure.CATALOG`) at `POST /{group}/{kebab(Dto)}` — RPC over HTTP, never REST. `RESOURCE`, `RPC` |
 | `QueueBinding` | A use case run from a broker: a Command it `consumes` from one channel, point to point, from the `producers` allowed; or a DomainEvent it `hears` in a consumer `group`. |
 | `QueueGateway` | The queue entrypoint: the buses' declared Commands consumed and their events heard from one broker, every delivery settled from its verdict. |
-| `ReadinessChecks` | The readiness checks of a service, by name. |
 | `ReadinessReport` | Every readiness check of a gateway, as they answered: ready when each one is. |
 | `Resolved` | One operation with its binding resolved by precedence — what a wire builds from. |
 | `RestBinding` | An HTTP operation: `method` + `path`, a template whose `{field}` names a Command field; `location` a template whose `{field}` names a response field (the `Location` of a 201). |
@@ -826,7 +851,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `architecture_views` | The views of a map: the whole `composition`, and each of its `contexts` by name — or, with `context`, that one alone (an unknown one raises `ProgrammingError`). |
 | `bus_call` | A hand-written servicer's call to the bus, on the path a generated method takes — the `[grpc]` extra. |
 | `client_contracts` | The client contract of each bounded context `gateways` publish — one gateway per wire, or a single one —, by the alias they publish it under. |
-| `composition_of` | The buses and gateways `targets` names — a bus, a gateway, a registry (`.all()`), or any collection mixing them —, every bus a gateway was given included, each once, in order. |
 | `declare` | Record `binding` for the handler `cls` — what every exposure decorator does, and what a project's own transport's decorator does with its own binding type. |
 | `effective_patterns` | How many mechanisms answer one question, weighed by use: `exp(H)`, the Shannon entropy `H = −Σ pᵢ·ln pᵢ` of their shares (Hill number of order 1), to two decimals. |
 | `export_architecture` | Write the architecture map of `targets` to `path` as JSON — keys sorted, indented, ending in a newline, so the same code writes the same bytes and a diff shows only what changed — and answer its version. |
@@ -858,14 +882,24 @@ each component says how its names are used: [every page](README.md#every-page).
 | `CronRuns` | The once-per-tick guard, and the record the next tick is decided from. |
 | `CronStatus` | What `CronGateway.status()` answers per cron — a health page, an admin screen. |
 | `Crons` | Parameterize with the bounded context's `CronDependencyContextType` so `deps` is typed, the way a bus is `UseFramework[DependencyContextType]`. |
-| `InMemoryRuns` | The record of runs in a dict, behind a lock — the default of a `CronGateway` given no `runs`. |
-| `KeyValueRuns` | The record of runs in a `KeyValueStore` the replicas share — one key per claimed run, two pointers per cron. |
 | `Missed` | What happens to ticks that passed while nothing ran — a deploy, an outage. `SKIP`, `RUN_LATEST`, `RUN_ALL` |
 | `Overlap` | What a tick does while the previous run of its cron has not finished. `SKIP`, `ALLOW` |
 | `Run` | One claimed tick — a DTO because the shared record stores it as JSON. |
 | `RunOutcome` | How a claimed tick ended — `SKIPPED` when it was claimed but not run, because the previous run still held the cron (`overlap=SKIP`). `SUCCEEDED`, `FAILED`, `SKIPPED` |
 | `Tick` | The run in progress: which cron, and the tick it answers. |
 | `interaction_sweeps` | A cron registry with one cron per interaction `bus` registered, each sweeping it `every` — named `<bus>.<Class>.sweep` in runs, logs and status. |
+
+## `sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs`
+
+| Name | What it is |
+|---|---|
+| `InMemoryRuns` | The record of runs in a dict, behind a lock — the default of a `CronGateway` given no `runs`. |
+
+## `sincpro_framework.entrypoints.adapters.cron.adapters.key_value_runs`
+
+| Name | What it is |
+|---|---|
+| `KeyValueRuns` | The record of runs in a `KeyValueStore` the replicas share — one key per claimed run, two pointers per cron. |
 
 ## `sincpro_framework.entrypoints.adapters.fastapi`
 
@@ -958,7 +992,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `BackupWithoutRoom` | There is no room for it on a disk. |
 | `DesktopApplication` | An application whose backend, screens and data live on one machine. |
 | `DesktopBackup` | A backup, and the file it is in. |
-| `DesktopBackups` | The backups of one installation. |
 | `DesktopDatabase` | A `Database` in the data folder of this installation, with what a server does by itself and one file on a customer's machine has to be asked for. |
 | `DesktopFolders` | The data folder of this installation, and what is where inside. |
 | `DesktopProgram` | A program in another language, which the manifest declares and the package brings. |
@@ -975,19 +1008,19 @@ each component says how its names are used: [every page](README.md#every-page).
 |---|---|
 | `resource_route` | Where `dto` is served under `base`: what its handler says for it, else the table by its role, else an action of the resource — each fixed segment renamed by `segments`. |
 
+## `sincpro_framework.entrypoints.entrypoint.route_table`
+
+| Name | What it is |
+|---|---|
+| `routes` | Every operation the gateways serve, sorted by path then method: where a client reaches it (`addresses`), the DTO and the handler that answers it, who may call it and what it is for its entity. |
+| `table` | The lines as aligned columns under their names. |
+
 ## `sincpro_framework.entrypoints.service_client`
 
 | Name | What it is |
 |---|---|
 | `OperationFailed` | The service answered a failure: `problem` is what it said of it — its `kind`, its stable `reason`, the `next_step`, the fields it refused (`errors`). |
 | `ServiceClient` | One service, reached at its base URL. |
-
-## `sincpro_framework.entrypoints.services.route_table`
-
-| Name | What it is |
-|---|---|
-| `routes` | Every operation the gateways serve, sorted by path then method: where a client reaches it (`addresses`), the DTO and the handler that answers it, who may call it and what it is for its entity. |
-| `table` | The lines as aligned columns under their names. |
 
 ## `sincpro_framework.event_driven`
 
@@ -996,7 +1029,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `ATTEMPTS_HEADER` | How many times this message was already tried — written by the gateway when it retries by publishing a copy, read with the broker's own delivery count. |
 | `AsyncPublisher` | `Publisher` for an `async def` caller — `aput` instead of `put`, the same rules. |
 | `AsyncSubscriber` | `Subscriber` for an `async def` caller — each bus through its `get_async_bus()`. |
-| `BackgroundQueue` | Another process consumes: `start()` spawns it with the subscriber `build_subscriber` answers, `put` hands the event over and returns, `stop()` lets it finish and waits. |
 | `Broker` | What the queue wire and a broker queue use of a broker. |
 | `Delivery` | One message as a broker handed it over, and how it is settled. |
 | `EVENT_HEADER` | The event's wire name, so a channel several events share still routes each to its class. |
@@ -1008,7 +1040,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `Publisher` | Puts messages into a queue — what a Feature holds to tell whoever listens. |
 | `Queue` | What a publisher puts into. |
 | `Subscriber` | Hands an event to every bus, of the ones given, that answers its wire name. |
-| `SyncQueue` | The subscriber answers in the same call. |
 
 ## `sincpro_framework.event_driven.adapters.aws`
 
@@ -1027,6 +1058,12 @@ each component says how its names are used: [every page](README.md#every-page).
 | `as_json` | The default body: a `DomainEvent`'s or a `DataTransferObject`'s own JSON; refused, naming `serializer=`, for anything else. |
 | `by_event_name` | The default channel: the message's wire name — `billing.InvoicePaid` on its own topic; refused, naming `channel_of=`, for a message that has none. |
 | `keyed_by_partition` | Kafka: the event's `partition_key` as the message key — its entity, or what the event belongs to (a message's conversation) — so those events stay in order. |
+
+## `sincpro_framework.event_driven.adapters.sync_queue`
+
+| Name | What it is |
+|---|---|
+| `SyncQueue` | The subscriber answers in the same call. |
 
 ## `sincpro_framework.exceptions`
 
@@ -1150,12 +1187,17 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
-| `InMemoryRecorder` | Every measurement held in memory, behind one lock — sums per series, observations as lists; read back with `totals`, `observations`, `names` and `instrument`. |
 | `Instrument` | One metric: its name, what it counts in, and the labels every measurement carries. |
 | `InstrumentKind` | The three kinds every backend has — a sum that only grows, one that moves both ways, and a distribution. `COUNTER`, `UP_DOWN`, `HISTOGRAM` |
 | `Metrics` | The process's metrics: what use cases declare, and which recorder takes it. |
 | `Recorder` | A metrics backend — two methods, one per kind of instrument; see the module. |
 | `metrics` | What a use case measures, declared on it, and which recorder takes it. |
+
+## `sincpro_framework.observability.metrics.adapters.in_memory`
+
+| Name | What it is |
+|---|---|
+| `InMemoryRecorder` | Every measurement held in memory, behind one lock — sums per series, observations as lists; read back with `totals`, `observations`, `names` and `instrument`. |
 
 ## `sincpro_framework.observability.metrics.adapters.prometheus`
 
@@ -1190,7 +1232,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `AuthEvent` | Every fact auth publishes — what a project maps to its audit table, or subscribes to. |
 | `AuthProvider` | The port every way of authenticating implements — see the module for the contract. |
 | `ByField` | Met as the requirement the Command's own `field` names — `auth.by_field(...)`: what a use case needs depends on what it was asked. |
-| `CachingRevocations` | `Revocations` whose permission versions, once read inside `cached_permission_versions()`, are answered from that read — the base of every implementation the framework ships. |
 | `ClaimMapping` | Which claims say who the caller is — the defaults are RFC 9068's, an OAuth access token's. |
 | `ClaimTest` | A test on one claim — equal to a value, or starting with a prefix. |
 | `ClientAuthentication` | How a client proves who it is to an authorization server's endpoint — token, introspection, revocation, exchange, device authorization (RFC 6749 §2.3, RFC 7523). |
@@ -1212,24 +1253,15 @@ each component says how its names are used: [every page](README.md#every-page).
 | `IdentityKind` | What kind of caller an `Identity` is — a person, a peer service, the system acting on its own (which every requirement admits), or nobody. `USER`, `SERVICE`, `SYSTEM`, `ANONYMOUS` |
 | `IdentityMiddleware` | ASGI middleware that authenticates each HTTP or WebSocket request and runs the app inside `as_identity` of who it turned out to be. |
 | `IdentityResolver` | The port: the identity, resolved further — never `None`; a resolver that has nothing to add answers it as it came. |
-| `InMemoryAccessPolicies` | The requirements of this process — a test, a single replica. |
-| `InMemoryRevocations` | Revocations in this process — a test, a CLI, one replica; lost when it ends. |
 | `InvalidGrant` | A grant that cannot be given — a role the catalog does not declare, two roles never held together, two levels of one privilege — said to whoever administers it (400). |
 | `JwsAlgorithm` | The JWS algorithms auth signs and verifies (RFC 7518) — HMAC with the standard library, the asymmetric ones with the `[jwt]` extra. `HS256`, `HS384`, `HS512`, `RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `ES256`, `ES384`, `ES512`, `EDDSA` |
-| `KeySources` | Several `KeySource`s as one, asked in the order given. |
-| `KeyValueAccessPolicies` | The requirements every replica shares — `<key>` for every tenant, `<key>:<tenant>`. |
-| `KeyValueRevocations` | Revocations stored as keys with a time to live, under `prefix`. |
 | `MissingCredentials` | The tenant this call acts for has no credentials for the API it asked — never answered with another tenant's (403): a `PermissionDenied`, caught as one. |
 | `OAuthError` | A request the authorization server refuses, as OAuth says it: a code and a description a client reads (400; `invalid_client` and `invalid_token` are 401, the caller did not prove who it is). |
 | `OAuthErrorCode` | What an authorization server answers a refused request with — RFC 6749 §5.2 and §4.1.2.1. `INVALID_REQUEST`, `INVALID_CLIENT`, `INVALID_GRANT`, `UNAUTHORIZED_CLIENT`, `UNSUPPORTED_GRANT_TYPE`, `INVALID_SCOPE`, `ACCESS_DENIED`, `INVALID_CLIENT_METADATA`, `INVALID_REDIRECT_URI`, `UNSUPPORTED_RESPONSE_TYPE`, `INVALID_TARGET`, `INVALID_TOKEN` |
 | `OPEN` | How a use case that declares nothing is described — in `describe()`, the manifest, OpenAPI and the logs: anyone may run it. |
-| `OidcDiscovery` | Issuers' metadata, fetched through `http` and cached. |
 | `PasswordRejected` | A password that cannot be taken as it came — longer than a hasher accepts (400). |
 | `Permission` | Written `context.aggregate.action`: `billing.invoice.issue`. |
 | `PermissionDenied` | A known identity may not do this — raised by the guard, or by a provider that wants to say why. |
-| `PrivateKey` | A private key that signs one asymmetric algorithm — this service's own issuer, a client assertion, a DPoP proof. |
-| `PublicKey` | A public key that verifies one asymmetric algorithm. |
-| `PublicKeys` | Public keys given by hand — a partner's PEM, a JWK copied from its documentation. |
 | `ResourcePolicy` | The port: which resources tokens are issued for, and which audiences are served. |
 | `Resources` | A fixed list of resources, compared in canonical form. |
 | `RevocationState` | What `Revocations` says about one credential of one subject, read at once. |
@@ -1237,19 +1269,14 @@ each component says how its names are used: [every page](README.md#every-page).
 | `RoleRequirement` | Met when the identity holds one of `roles` — `auth.role(...)`: Odoo's `groups=`. |
 | `Rule` | Met when `check` says so of the call — `auth.rule(...)`: whatever the project decides with the identity, the Command, the resource or the context. |
 | `RuntimePolicies` | The requirements `store` holds, judged by `access` on every call. |
-| `ServerMetadata` | An authorization server's metadata — the fields auth reads, and the whole document. |
-| `SharedSecrets` | HMAC keys by id, all of one algorithm. |
 | `SignatureScheme` | How a signature is written in a header, and what it covers. |
 | `TenantSelection` | The port: the tenant a call acts in. |
 | `TimestampedSignature` | `t=<unix>,v1=<hex>` of `"<t>." + body` — Stripe's shape: the moment is signed too. |
 | `TrustedIssuer` | One issuer this service trusts: who it is, which audience its tokens must name, where its keys are, how its claims read, and how much clock skew is tolerated. |
 | `Unauthenticated` | Who is calling is not known well enough. |
 | `UnrestrictedAdministration` | Whoever is known may administer anything — the administrators are trusted, as Odoo trusts its access-rights group. |
-| `UrllibHttp` | Requests sent with `urllib`, within their timeout, their answer capped at `max_bytes`. |
 | `WhenDenied` | What a guarded use case or hook does when the identity lacks what it requires. `RAISE`, `SKIP` |
 | `WhenUnavailable` | What a credential gets while the revocations store does not answer. `REFUSE`, `ADMIT` |
-| `acting_tenant` | The tenant `identity` acts in: its own — the tenant its credential was issued for —, else the one the call names (`tenant_id` of the execution context). |
-| `cached_permission_versions` | Within it, every permission version a `CachingRevocations` reads is cached — asked again, it is answered without the store. |
 | `canonical_resource` | `uri` in the one form a token's `aud` carries: scheme and host lower-case, the default port dropped, no trailing slash, no fragment — the spellings a client may send of one resource compare equal. |
 | `security` | The one `SecurityContext` of the process — what every wire and every test uses. |
 | `select_tenants` | `selection` decides the tenant of every call the guard of `bus` lets in. |
@@ -1262,30 +1289,22 @@ each component says how its names are used: [every page](README.md#every-page).
 | `AccountUnlocked` | A lock lifted before its time — by an admin, a support desk: `entity_id` is the username or key counted. |
 | `BasicProvider` | HTTP Basic credentials, verified, cached for a minute, locked when guessed at. |
 | `CredentialVerifier` | The port: who a username and a password belong to — `None` when either is wrong, and the same `None` whichever was, so nobody learns which usernames exist. |
-| `HashScheme` | How new passwords are hashed — every scheme is still verified. `AUTO`, `SCRYPT`, `ARGON2ID` |
 | `HashedCredentials` | Usernames with their password hash and the identity they stand for — a few service accounts stored in settings. |
-| `InMemoryRefreshTokens` | Refresh tokens in this process — a test, a CLI, one replica; what ended is swept. |
-| `InMemorySessionAttributes` | What sessions hold, in this process — a test, a CLI, one replica. |
 | `IssuedTokens` | What was handed out — its secrets as `SecretStr`, shown by no `repr`. |
-| `KeyValueRefreshTokens` | Refresh tokens on a `KeyValueStore`, the live one of a session until the session ends. |
-| `KeyValueSessionAttributes` | What sessions hold, on a `KeyValueStore`, one key per session. |
 | `LoginAttempts` | Attempts per key, one at a time, and the lock too many failures lead to. |
 | `OneTimeTokenIssued` | A one-time link issued to a subject for a purpose — a password reset, an invitation. |
 | `OneTimeTokenRecord` | What a one-time token was issued for. |
 | `OneTimeTokenRedeemed` | A one-time link used — once. |
 | `OneTimeTokens` | Single-use tokens per purpose, on a `KeyValueStore`. |
-| `PasswordHasher` | Hashes and verifies passwords in one scheme, and verifies the ones of `legacy` too. |
 | `RefreshRecord` | A refresh token this service issued, stored by its digest — never the token. |
 | `RefreshTokenReused` | A refresh token used again past its grace, and refused — its session revoked too when the issuer says so (`WhenReused.REVOKE_SESSION`). |
 | `RefreshTokens` | The port: refresh tokens by digest, rotated atomically. |
-| `ScryptCost` | scrypt's cost — N = 2**ln, r, p (RFC 7914). |
 | `SessionAttributes` | The port: what a session holds on the server, by its id — stored by digest. |
 | `SessionAttributesResolver` | The resolver that gives a verified identity of a session what the session holds on the server: its attributes as claims — the token's own win a clash (#336) —, and the tenant it was moved to (#481). |
 | `SessionLifetime` | How long one session lives: `idle` after its last refresh, and never past `at_most` after it began — `None`, no absolute end: it lasts while it is used. |
 | `SignedIn` | A session begun: the tokens `TokenIssuer.issue` handed out. |
 | `SignedOut` | A session ended — a logout, the subject taken out of its tenant, its identity provider signing it out — its tokens refused from now on. |
 | `SignedOutEverywhere` | Every session of a subject ended — a password changed, an account disabled. |
-| `SigningKeys` | Keys by id — the last given signs. |
 | `TenantMemberships` | The tenants each subject belongs to — the ones a session may switch to (`TokenIssuer.switch_tenant(...)`, `refresh(token, tenant=...)`). |
 | `TenantSwitched` | A session moved to another tenant of its subject — `TokenIssuer.switch_tenant(...)` or `refresh(token, tenant=...)`: the same session, its tokens of the new tenant from now on. |
 | `TokenIssuer` | Access tokens signed by `keys`, refresh tokens stored in `refresh_tokens`, taken back through `revocations`. |
@@ -1293,37 +1312,20 @@ each component says how its names are used: [every page](README.md#every-page).
 | `TotpAlgorithm` | The HMAC a code is computed with — what the authenticator app is told in the QR code. `SHA1`, `SHA256`, `SHA512` |
 | `WhenReused` | What a refresh token already used gets when it is presented again — `TokenIssuer(when_reused=...)`, or per client and tenant with `TokenIssuer.when_reused_for`. `ACCEPT`, `REFUSE`, `REVOKE_SESSION` |
 
+## `sincpro_framework.plugins.auth.accounts.adapters.signing_keys`
+
+| Name | What it is |
+|---|---|
+| `SigningKeys` | Keys by id — the last given signs. |
+
 ## `sincpro_framework.plugins.auth.client`
 
 | Name | What it is |
 |---|---|
-| `AesGcmEncryptor` | AES-GCM with one key — `encrypt` and `decrypt`. |
-| `ApiKeyHeader` | A fixed API key in its own header — `x-api-key` by default. |
-| `BasicCredentials` | HTTP Basic (RFC 7617): a username and a password, base64 in `Authorization`. |
-| `CachedTokenSource` | A token from a token endpoint, cached by `_cache_key` and fetched by `_fetch`. |
-| `ClientCredentials` | A client-credentials token for one API, cached and shared. |
-| `ClientSecretBasic` | `client_secret_basic`: the id and secret in `Authorization: Basic`, each form-encoded before base64 — RFC 6749 §2.3.1, which most clients forget, so a secret with a `:` or a `%` fails against a strict server. |
-| `ClientSecretJwt` | `client_secret_jwt` (RFC 7523): a one-minute HS256 assertion signed with the secret — the secret never travels. |
-| `ClientSecretPost` | `client_secret_post`: `client_id` and `client_secret` in the form body. |
-| `DeviceAuthorization` | One device authorization, shown with `on_prompt` and polled until it is answered. |
-| `DeviceAuthorizationPrompt` | What the person is shown: where to go and the code to enter. |
-| `DpopProver` | A key and the proofs it signs. |
 | `Encryptor` | Encrypts what a shared store holds of a secret — a token cached on Redis — and decrypts it. |
-| `InMemoryOAuthGrants` | OAuth grants in this process — a CLI, a test, one replica. |
-| `KeyValueOAuthGrants` | OAuth grants on a `KeyValueStore`, under digested keys, encrypted when given a `Encryptor`. |
 | `OAuthGrant` | A grant this service holds from another authorization server — the refresh token, the access token it last got, when that one arrived and expires. |
 | `OAuthGrantStore` | The port: where the OAuth grants this service holds live, written by compare-and-set on their `version` — two replicas refreshing at once never both store their answer. |
-| `OutboundCredentialsProvider` | The headers of `sources[audience]` for a call to `audience`. |
 | `OutgoingRequest` | The request credentials are asked for — what a source may sign or bind a token to. |
-| `PrivateKeyJwt` | `private_key_jwt`: a one-minute assertion for the endpoint, signed with `key`. |
-| `PublicClient` | A client with no secret — a CLI, a device, a single-page app: `client_id` alone. |
-| `RefreshTokenSource` | The access token of a stored grant, refreshed under a lease and stored by compare-and-set. |
-| `RequestSigner` | The signature header of a request's body, with `secret`. |
-| `StaticToken` | A fixed token in `header`, after `scheme` when there is one. |
-| `TenantTokenSources` | A `TokenSource` per tenant, resolved from a table or a function. |
-| `TokenCache` | Tokens by the parameters of their grant, on the store given or the running context's. |
-| `TokenEndpoint` | Grants POSTed to `endpoint` as `client`, through `http`. |
-| `TokenExchange` | A token for `audience`, exchanged for the caller's own. |
 | `TokenResponse` | What a token endpoint answered (RFC 6749 §5.1) — its secrets as `SecretStr`, shown by no `repr`. |
 | `TokenSource` | The port: the headers an outgoing request carries to authenticate. |
 | `TokenType` | The `token_type` a token endpoint may answer that this client can present — RFC 6749 §7.1, RFC 9449 (`DPoP`), RFC 8693 §2.2.1 (`N_A`, a token that is not an access token). `BEARER`, `DPOP`, `N_A` |
@@ -1331,6 +1333,49 @@ each component says how its names are used: [every page](README.md#every-page).
 | `call_with_credentials` | `send` called with the source's headers; on a 401, once more with new ones — see `send_with_credentials`. |
 | `httpx_auth` | An `httpx.Auth` adding `source`'s headers, and sending once more on a 401 — for a client and an async client alike. |
 | `requests_auth` | A `requests.auth.AuthBase` adding `source`'s headers, and sending once more on a 401. |
+
+## `sincpro_framework.plugins.auth.client.adapters.dpop_prover`
+
+| Name | What it is |
+|---|---|
+| `DpopProver` | A key and the proofs it signs. |
+
+## `sincpro_framework.plugins.auth.client.adapters.request_signer`
+
+| Name | What it is |
+|---|---|
+| `RequestSigner` | The signature header of a request's body, with `secret`. |
+
+## `sincpro_framework.plugins.auth.client.adapters.token_cache`
+
+| Name | What it is |
+|---|---|
+| `TokenCache` | Tokens by the parameters of their grant, on the store given or the running context's. |
+
+## `sincpro_framework.plugins.auth.client.adapters.token_exchange`
+
+| Name | What it is |
+|---|---|
+| `TokenExchange` | A token for `audience`, exchanged for the caller's own. |
+
+## `sincpro_framework.plugins.auth.common.adapters.jose_keys`
+
+| Name | What it is |
+|---|---|
+| `PrivateKey` | A private key that signs one asymmetric algorithm — this service's own issuer, a client assertion, a DPoP proof. |
+
+## `sincpro_framework.plugins.auth.common.adapters.revocations`
+
+| Name | What it is |
+|---|---|
+| `InMemoryRevocations` | Revocations in this process — a test, a CLI, one replica; lost when it ends. |
+| `KeyValueRevocations` | Revocations stored as keys with a time to live, under `prefix`. |
+
+## `sincpro_framework.plugins.auth.common.adapters.shared_secrets`
+
+| Name | What it is |
+|---|---|
+| `SharedSecrets` | HMAC keys by id, all of one algorithm. |
 
 ## `sincpro_framework.plugins.auth.common.domain`
 
@@ -1350,14 +1395,9 @@ each component says how its names are used: [every page](README.md#every-page).
 | `GrantAction` | What an administrator is about to do — what a rule of `@grants.allow` reads. `ASSIGN`, `UNASSIGN`, `SET_LEVEL`, `ENTITLE`, `WITHDRAW`, `DEFINE`, `REMOVE` |
 | `GrantCatalog` | The roles a service declares, their closure, their levels and what they grant. |
 | `GrantChange` | What an administrator is about to change, and who. |
-| `GrantResolver` | An `IdentityResolver` over a catalog — a `GrantCatalog`, or `TenantCatalogs` with the roles defined at runtime — and, given one, a `GrantSource`. |
 | `GrantSource` | The port: what a subject holds in a tenant. |
 | `GrantStore` | A `GrantSource` the service writes — assignments and entitlements, stored as given. |
 | `Grants` | Roles held per tenant, resolved per call, administered at runtime. |
-| `InMemoryGrants` | Assignments and entitlements in this process — a test, a CLI, one replica. |
-| `InMemoryRoleDefinitions` | The roles of this process — a test, a single replica. |
-| `KeyValueGrants` | Assignments and entitlements on a `KeyValueStore`, under `prefix`. |
-| `KeyValueRoleDefinitions` | The roles every replica shares — `<key>` for every tenant, `<key>:<tenant>` for one. |
 | `LevelChanged` | The one level a subject holds of a privilege — `level` empty for no access. |
 | `Privilege` | One choice on that screen: which level of it a person holds, or none (`placeholder`) — Odoo 20's `res.groups.privilege`. |
 | `Role` | What a role grants and which roles it implies — Odoo's group with its `implied_ids`. |
@@ -1379,49 +1419,58 @@ each component says how its names are used: [every page](README.md#every-page).
 | Name | What it is |
 |---|---|
 | `ApiKey` | Who a key stands for — never the key itself, which only its `digest` remembers. |
-| `ApiKeyProvider` | An `AuthProvider` that vouches for a caller presenting an API key from `store`. |
 | `ApiKeyStore` | The port where the keys live — `find` and `save` by digest; issuing and revoking come with it. |
-| `AuthZenEngine` | An OpenID AuthZEN Policy Decision Point: `/access/v1/evaluation` and `/evaluations`. |
 | `AuthorizationCode` | What a code stands for: the request it answers, and who signed in and how. |
-| `AuthorizationCodeGrant` | The authorization code grant. |
 | `AuthorizationRequest` | What a client asked for at `/authorize`. |
 | `AuthorizationServer` | Every capability of an OAuth authorization server — compose fewer for a server that serves fewer. |
-| `AuthorizationServerCore` | An authorization server's name, its token issuer, its clients and its policy. |
 | `AuthorizationServerEndpoint` | An endpoint of the authorization server, by the name its URL is given to `metadata`. `AUTHORIZATION`, `TOKEN`, `REGISTRATION`, `REVOCATION`, `JWKS` |
-| `AuthorizationServerMetadata` | The authorization server metadata document. |
-| `CertificateProvider` | Callers by the client certificate they presented. |
 | `ClientAuthMethod` | How a client proves itself at the token endpoint — RFC 7591 §2. `NONE`, `CLIENT_SECRET_BASIC`, `CLIENT_SECRET_POST` |
-| `ClientRegistration` | Dynamic client registration. |
-| `ClientRegistries` | Several registries as one: the first that knows a client answers; a registration is saved in the first. |
 | `ClientRegistry` | The port: the clients by their id. |
 | `CodeChallengeMethod` | How a PKCE challenge is derived from its verifier — RFC 7636 §4.2. `S256`, `PLAIN` |
-| `DpopProofs` | The proofs a resource server checks. |
 | `GrantType` | How a client obtains tokens — the grants this authorization server knows. `AUTHORIZATION_CODE`, `REFRESH_TOKEN` |
-| `InMemoryApiKeys` | An `ApiKeyStore` in a dict — for tests, and for a process issuing its keys at start. |
-| `InMemoryOAuthClients` | Clients in this process — a test, one replica, a fixed list given at start. |
-| `IntrospectionProvider` | Opaque bearer tokens, introspected and cached by digest. |
-| `Jwks` | An issuer's published key set, fetched, cached, refetched for a key it does not hold. |
-| `JwtProvider` | Bearer JWTs of the issuers given, verified and mapped; the identities resolved further. |
-| `KeyValueOAuthClients` | Clients on a `KeyValueStore`, one key each, stored until replaced. |
-| `MetadataDocumentClients` | Clients whose `client_id` is the https URL of their metadata document — fetched, checked and cached on a `KeyValueStore` (the running context's when none is given). |
 | `OAuthClient` | A client of the authorization server, as it was registered. |
-| `OpaEngine` | Open Policy Agent: `POST /v1/data/<path>` with the decision's input; `result: true` allows, anything else — an undefined rule included — refuses. |
-| `OpenFgaEngine` | OpenFGA: a permission is a relation of the subject to the resource (`check`), many at once (`batch-check`), and the records it may read are the objects it relates to (`list-objects`). |
 | `PendingAuthorization` | An authorization waiting for the person to sign in — what the project's login page shows, by its `id`, and completes or denies. |
 | `PkcePolicy` | Which clients must prove their requests with PKCE. `REQUIRED`, `PUBLIC_CLIENTS`, `OPTIONAL` |
 | `PolicyEngine` | The port: may `identity` do `permission` on `resource`, in `context`. |
-| `PolicyEngineProvider` | `provider` authenticates; `engine` decides. |
 | `ProtectedResource` | The resource's identifier and the authorization servers that issue tokens for it. |
-| `RefreshTokenGrant` | The refresh token grant. |
-| `RegisteredClient` | A client just registered, and its secret — shown once, `None` for a public client. |
-| `ResolvingProvider` | `provider`, its identities resolved by `resolvers` in order. |
-| `ServiceTokenProvider` | An `AuthProvider` that both issues the service token a call carries out and verifies the one a call carries in. |
-| `SignatureProvider` | Requests signed with one of `secrets` in `style`, vouched for as `subject`. |
-| `StaticProvider` | An `AuthProvider` over a fixed table of bearer token to identity. |
-| `SystemCalls` | What a call made as the system (`as_system`) carries to a peer — both are valid, the project chooses. `STAY`, `CROSS` |
-| `TokenRevocation` | Revocation of an access or a refresh token. |
 | `WhenUnproven` | What a bound token gets when this service cannot verify the binding: no `dpop=` was given, or the connection brought no certificate. `ADMIT`, `REFUSE` |
-| `api_key_digest` | The SHA-256 of `key`, in hex — what a store saves and looks a key up by. |
+
+## `sincpro_framework.plugins.auth.server.adapters.dpop_proofs`
+
+| Name | What it is |
+|---|---|
+| `DpopProofs` | The proofs a resource server checks. |
+
+## `sincpro_framework.plugins.auth.server.adapters.introspection`
+
+| Name | What it is |
+|---|---|
+| `IntrospectionProvider` | Opaque bearer tokens, introspected and cached by digest. |
+
+## `sincpro_framework.plugins.auth.server.adapters.jwt_provider`
+
+| Name | What it is |
+|---|---|
+| `JwtProvider` | Bearer JWTs of the issuers given, verified and mapped; the identities resolved further. |
+
+## `sincpro_framework.plugins.auth.server.adapters.oauth_clients`
+
+| Name | What it is |
+|---|---|
+| `InMemoryOAuthClients` | Clients in this process — a test, one replica, a fixed list given at start. |
+| `KeyValueOAuthClients` | Clients on a `KeyValueStore`, one key each, stored until replaced. |
+
+## `sincpro_framework.plugins.auth.server.adapters.service_tokens`
+
+| Name | What it is |
+|---|---|
+| `ServiceTokenProvider` | An `AuthProvider` that both issues the service token a call carries out and verifies the one a call carries in. |
+
+## `sincpro_framework.plugins.auth.server.adapters.static_tokens`
+
+| Name | What it is |
+|---|---|
+| `StaticProvider` | An `AuthProvider` over a fixed table of bearer token to identity. |
 
 ## `sincpro_framework.plugins.conversations`
 
@@ -1574,33 +1623,17 @@ each component says how its names are used: [every page](README.md#every-page).
 | Name | What it is |
 |---|---|
 | `ActiveTenants` | The port: the tenant each person, or each of their sessions, works in. |
-| `ByDeployment` | The tenant the deployment serves — one deployment per customer (`TENANT`, or `tenant` in `OTEL_RESOURCE_ATTRIBUTES`), or the one given. |
-| `ByHeader` | The tenant a header names: `X-Tenant-Id: acme` — a mobile app, a script, a partner. |
-| `ByHost` | The tenant a host names, by a pattern with a `tenant` group: `ByHost(r"(?P<tenant>[a-z0-9-]+)\.sincpro\.app")` — a domain per customer. |
-| `BySubdomain` | The first label under `domain`: `acme.app.sincpro.com` under `app.sincpro.com` is `acme`. |
-| `CachedMemberships` | `memberships` read through `cache` for `ttl` — what a subject belongs to, asked once per expiry instead of once per request. |
-| `CachedTenantCatalog` | `catalog` read through `cache` for `ttl` — a tenant's record, the ids in a status, a company's branches. |
 | `CloseSupportAccess` | The caller's support access to `tenant` closed now. |
-| `Discriminators` | How each aggregate is partitioned — declared, inherited from `TenantOwnedMixin`, or not at all. |
 | `GetTenantContext` | The caller's tenant context. |
-| `IdentityMemberships` | Memberships read from the verified identity of the call in play — nothing stored, nothing administered here. |
 | `IdentityTenant` | What the tenant of a verified identity says. `FIXED`, `DEFAULT` |
-| `InMemoryActiveTenants` | Active tenants in this process — a test, one replica. |
-| `InMemoryMemberships` | Memberships held in a dict. |
-| `InMemoryTenantCatalog` | Tenants held in a dict. |
-| `IsolatedRepository` | Any repository — a database's, the one in memory, an aggregate's view, a project's own — whose every call runs isolated. |
 | `JoinTenant` | `subject` made a member of `tenant` with `role`; one that already is gets the new role. |
-| `KeyValueActiveTenants` | Active tenants on a `KeyValueStore`. |
 | `LeaveTenant` | `subject` no longer a member of `tenant`, and signed out of its sessions there. |
 | `ListTenantMembers` | Who belongs to `tenant`. |
 | `ListTenants` | The tenants of the catalog in one status. |
 | `Membership` | A subject's place in one tenant. |
-| `MembershipRoles` | The roles of a subject's memberships in a tenant — and, given the catalog, in every tenant above it. |
 | `Memberships` | The tenants each subject belongs to. |
 | `OpenSupportAccess` | The caller let into `tenant` for `reason`, for `minutes`. |
-| `PerTenant` | One `T` per tenant, built by `build` from the tenant's record. |
 | `PutTenant` | A tenant added, or changed in what this names — what is left out, or null, stays as the tenant has it, whatever a wire sends for it: a suspension names its status alone. |
-| `RememberedBy` | Whose choice is remembered. `SESSION`, `SUBJECT` |
 | `ResponseMembership` | A subject in a tenant, its role, and whether it is still a member. |
 | `ResponseSupportAccess` | An access for support: why, until when, and whether it is open. |
 | `ResponseTenant` | One tenant of the catalog. |
@@ -1612,9 +1645,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `SupportAccess` | `subject` let into `tenant` for `reason` until `until`. |
 | `SupportAccessClosed` | A support access to a tenant closed before it ended. |
 | `SupportAccessOpened` | Someone of the platform let into a tenant for support (`actor`): why, and until when. |
-| `SupportAccesses` | Who is let into which tenant for support, why and until when. |
 | `SwitchTenant` | The caller's session moved to `tenant`, from its next call on. |
-| `TENANT_FILTER` | The name the tenant filter is turned off by — `DataFilters.disabled(TENANT_FILTER)`. |
 | `Tenancy` | Multi-tenancy for the buses it is put on — every step optional: |
 | `TenancyDescription` | What `Tenancy.describe()` answers. |
 | `TenancyEvent` | Every fact tenancy publishes. |
@@ -1624,7 +1655,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `TenantContext` | The tenants one execution works in. |
 | `TenantDiscriminator` | The field of an aggregate that names its tenant. |
 | `TenantEnteredAcross` | A caller worked in tenants it is no member of — let in by `cross_tenant`, or by a support access: who (`actor`), where, and, for a support access, why and until when. |
-| `TenantFilter` | The data filter that confines an execution to its tenants — applied by `isolated`, never registered on a store. |
 | `TenantIdentifier` | One way to find the tenant of a call. |
 | `TenantNotAllowed` | The caller names a tenant its memberships do not reach, or one that is not active. |
 | `TenantOwnedMixin` | An aggregate that belongs to one tenant. |
@@ -1635,6 +1665,25 @@ each component says how its names are used: [every page](README.md#every-page).
 | `TenantUseCases` | The Feature that answers every built-in use case of tenancy, each overridable alone. |
 | `WhenMissing` | What an isolated use case does when the execution names no tenant — auth's `WhenDenied`, for tenants. `RAISE`, `SKIP`, `SHARED` |
 | `WhenUndeclared` | What a bus does with a use case that declares nothing about tenants — chosen where tenancy is put on it: `tenancy.on(bus, when_undeclared=WhenUndeclared.ISOLATE)`. `ISOLATE`, `WARN`, `IGNORE` |
+
+## `sincpro_framework.plugins.tenancy.adapters.active_tenants`
+
+| Name | What it is |
+|---|---|
+| `InMemoryActiveTenants` | Active tenants in this process — a test, one replica. |
+
+## `sincpro_framework.plugins.tenancy.adapters.identification`
+
+| Name | What it is |
+|---|---|
+| `ByHeader` | The tenant a header names: `X-Tenant-Id: acme` — a mobile app, a script, a partner. |
+
+## `sincpro_framework.plugins.tenancy.adapters.memory`
+
+| Name | What it is |
+|---|---|
+| `InMemoryMemberships` | Memberships held in a dict. |
+| `InMemoryTenantCatalog` | Tenants held in a dict. |
 
 ## `sincpro_framework.registry`
 
@@ -1674,14 +1723,12 @@ each component says how its names are used: [every page](README.md#every-page).
 | `build_config_obj` | Build `class_config_obj` from the YAML file at `config_path`, read at the section `sub_key` names — a dotted path reaches a section inside another (`"sincpro_payments_sdk.qr"`); no `sub_key` reads the whole document. |
 | `describe_settings` | Every value of `settings`, nested sections included, by path, in declaration order. |
 | `framework_settings` | The framework's own settings, built once from its file and the environment — what every `FrameworkSettings` a project builds hands its values to. |
-| `load_yaml_file` | The YAML file at `file_path`, parsed with `safe_load` — no tag of the file builds a Python object. |
 
 ## `sincpro_framework.test_environment`
 
 | Name | What it is |
 |---|---|
 | `AppliedMonkeyPatch` | A patch as the audit keeps it. |
-| `BrokerListener` | The messages heard on a broker's channels, for a test that waits for one. |
 | `BusinessRule` | A rule that always holds: answers what breaks it — empty when nothing does. |
 | `BusinessRuleViolation` | A business rule the stored data breaks, and what breaks it. |
 | `CallOriginal` | Runs the method: a step of `SequentialBehaviors`. |
@@ -1717,11 +1764,9 @@ each component says how its names are used: [every page](README.md#every-page).
 | `RemoteTestEnvironment` | The application under test, in another process. |
 | `ReturnResponse` | Answers `response`, read as what the method says it answers. |
 | `SequentialBehaviors` | One behavior for each call, in order; the last one for every call after. |
-| `ServiceProcess` | How one process of the system is started. |
 | `SqlStatement` | One statement a use case ran, without its values. |
 | `StoredDataChanged` | Something was stored, changed or removed where nothing had to; the text says where. |
 | `TestDataManager` | The data of a test: created before it, cleaned after. |
-| `TestDatabase` | One database of the project, as its tests use it. |
 | `TestEnvironment` | The application under test, in this process. |
 | `TestEnvironmentConfiguration` | The declaration of a test environment. |
 | `TestEnvironmentServer` | The HTTP door of one test environment. |
@@ -1731,6 +1776,12 @@ each component says how its names are used: [every page](README.md#every-page).
 | `TestRunFailed` | The test passed its own checks and the environment found something else wrong. |
 | `TestRunNotOpen` | Something was asked of a test run that never began, ended or expired. |
 | `TestSystem` | A system's services, databases and stores, for a test running outside every one of them. |
+
+## `sincpro_framework.test_environment.adapters.database`
+
+| Name | What it is |
+|---|---|
+| `TestDatabase` | One database of the project, as its tests use it. |
 
 ## `sincpro_framework.test_environment.unit`
 

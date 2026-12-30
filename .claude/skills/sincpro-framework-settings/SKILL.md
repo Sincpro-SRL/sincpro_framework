@@ -38,7 +38,7 @@ subset. The same mechanism configures the framework itself (log, OTLP, Sentry, r
 | `FrameworkSettings` | The shape of the framework's own settings; a project's shared shape may inherit it | DTO | `from sincpro_framework.settings import FrameworkSettings` |
 | `framework_settings` | The framework's own settings, built at import | setting | `from sincpro_framework.settings import framework_settings` |
 | `SINCPRO_FRAMEWORK_CONFIG_FILE` | Env var: another file for the framework's own settings | setting | (environment) |
-| `load_yaml_file` | Reads the YAML document as a dict | adapter | `from sincpro_framework.settings import load_yaml_file` |
+| `load_yaml_file` | Reads the YAML document as a dict | adapter | `from sincpro_framework.settings.adapters.yaml_file import load_yaml_file` |
 | `settings_scope_violations` | Test helper: a context reading another context's section | function | `from sincpro_framework.test_environment.unit import settings_scope_violations` |
 | `override_dependencies` | Test helper: swap a registered dependency (a settings copy) | function | `from sincpro_framework.test_environment.unit import override_dependencies` |
 

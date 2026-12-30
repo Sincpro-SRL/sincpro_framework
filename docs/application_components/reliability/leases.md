@@ -17,13 +17,8 @@ Run these blocks in order in one Python module. The documentation tests execute 
 ```python
 from datetime import timedelta
 
-from sincpro_framework.data_layer.store import (
-    InMemoryKeyValue,
-    LeaseLost,
-    Leases,
-    LeaseState,
-    LeaseTaken,
-)
+from sincpro_framework.data_layer.store import LeaseLost, Leases, LeaseState, LeaseTaken
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 leases = Leases(InMemoryKeyValue())                    # RedisKeyValue, DynamoKeyValue on replicas
 
@@ -66,7 +61,7 @@ assert quiet.holder("import:2026-10-23") == "worker-b"
 
 ```python
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.plugins.pipelines import Pipeline, PipelineRun, PipelineRuns, PipelineState
 
 

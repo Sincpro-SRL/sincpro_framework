@@ -13,10 +13,11 @@ from decimal import Decimal
 import pytest
 
 from sincpro_framework import UseFramework, exceptions
-from sincpro_framework.context import ContextStore, InMemoryContexts, KeyValueContexts
+from sincpro_framework.context import ContextStore
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.context.domain import exceptions as context_exceptions
 from sincpro_framework.data_layer.repositories import MemoryNumbering, MemoryRepository
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import (
     Criteria,
     Delete,

@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.plugins.auth.common.adapters.jose_keys import PublicKey
 from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.claims import numeric_date
 from sincpro_framework.plugins.auth.common.domain.identity import Credentials
 from sincpro_framework.plugins.auth.common.infrastructure import jws
 from sincpro_framework.plugins.auth.common.infrastructure.digests import digest
@@ -104,7 +105,7 @@ class DpopProofs:
         named = urlsplit(str(said.get("htu", "")))._replace(query="", fragment="").geturl()
         if named != self._expected_htu(credentials):
             raise exceptions.Unauthenticated("DPoP proof is for another URL")
-        issued = jws.numeric_date(said, "iat", "DPoP proof")
+        issued = numeric_date(said, "iat", "DPoP proof")
         if issued is None or abs(self.clock() - issued) > self.max_age.total_seconds():
             raise exceptions.Unauthenticated("DPoP proof is too old or from the future")
         if said.get("ath") != access_token_hash(token):

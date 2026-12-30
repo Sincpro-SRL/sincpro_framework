@@ -19,6 +19,7 @@ from enum import StrEnum
 from typing import Any
 
 from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.claims import ClaimRules, claim_datetime
 from sincpro_framework.plugins.auth.common.domain.identity import (
     Credentials,
     Identity,
@@ -97,7 +98,7 @@ class ServiceTokenProvider(AuthProvider):
         self.clock = clock
         self.system = system
         self._warned_system_stays = False
-        self._rules = jws.ClaimRules(
+        self._rules = ClaimRules(
             audiences=frozenset({audience}),
             leeway=leeway_seconds,
             required=frozenset({"exp", "sub", "iss"}),
@@ -182,7 +183,7 @@ class ServiceTokenProvider(AuthProvider):
             actor=Identity.service(claims["iss"]),
             reason=claims.get("reason"),
             token_id=claims.get("jti"),
-            expires_at=jws.claim_datetime(claims, "exp"),
+            expires_at=claim_datetime(claims, "exp"),
         )
 
     def security_scheme(self) -> dict[str, Any] | None:

@@ -26,8 +26,8 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
-from sincpro_framework.data_layer.caching import Idempotency
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import Query
 from sincpro_framework.entrypoints import Exposure, RpcGateway, rpc
 from sincpro_framework.entrypoints.adapters.rpc import (
@@ -42,7 +42,7 @@ from sincpro_framework.entrypoints.adapters.rpc.errors import METHOD_NOT_FOUND
 from sincpro_framework.entrypoints.domain.bindings import RpcBinding
 from sincpro_framework.entrypoints.domain.surface import Wire
 from sincpro_framework.plugins.auth import AccessControl, Credentials, Identity, Permission
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 
 class CommandIssueInvoice(DataTransferObject):

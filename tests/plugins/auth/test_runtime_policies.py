@@ -8,7 +8,8 @@ from typing import Any, cast
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.store import InMemoryKeyValue, StoreUnavailable
+from sincpro_framework.data_layer.store import StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.plugins.auth import (
     AccessControl,
@@ -17,19 +18,21 @@ from sincpro_framework.plugins.auth import (
     AccessPolicyRemoved,
     Credentials,
     Identity,
-    InMemoryAccessPolicies,
     InvalidGrant,
-    KeyValueAccessPolicies,
     Permission,
     PermissionDenied,
     RuntimePolicies,
     Unauthenticated,
     security,
 )
+from sincpro_framework.plugins.auth.access_control.adapters.access_policies import (
+    InMemoryAccessPolicies,
+    KeyValueAccessPolicies,
+)
 from sincpro_framework.plugins.auth.access_control.domain.access_policies import (
     AccessPolicies,
 )
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 
 class P(Permission):

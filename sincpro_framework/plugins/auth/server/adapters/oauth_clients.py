@@ -5,7 +5,8 @@ process's memory. A registry of the project's own — its database, Odoo — imp
 
 from collections.abc import Iterable
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore
+from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth.common.adapters.key_value import KeyValueStoreMixin
 from sincpro_framework.plugins.auth.server.domain.authorization_server.clients import (
     ClientRegistry,

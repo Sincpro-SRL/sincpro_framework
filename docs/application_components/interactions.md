@@ -160,7 +160,8 @@ from datetime import UTC, datetime, timedelta
 from pydantic import Field
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import EntryConflict, InMemoryContexts, Owner, use_context
+from sincpro_framework.context import EntryConflict, Owner, use_context
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.interactions import (
     Interaction,

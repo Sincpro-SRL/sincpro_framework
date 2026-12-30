@@ -76,7 +76,7 @@ def test_the_document_says_an_export_answers_bytes_never_a_json_body():
 
 
 def test_the_client_contract_says_the_answer_is_streamed_bytes():
-    from sincpro_framework.entrypoints.services.client_contract import client_contracts
+    from sincpro_framework.entrypoints.entrypoint.client_contract import client_contracts
 
     repository = MemoryRepository()
     bus = UseFramework("shop", log_after_execution=False)

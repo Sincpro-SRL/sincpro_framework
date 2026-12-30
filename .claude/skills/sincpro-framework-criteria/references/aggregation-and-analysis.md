@@ -154,4 +154,4 @@ september = whole.narrow({"field": "posted_at", "operator": ">=", "value": "2026
 - `invalidate_on_commit(database, cache, *aggregates)` (from `sincpro_framework.data_layer.orm`) lets go of an
   aggregate's reads when a write of it commits (not at the flush, not on rollback).
 
-The cache of a bus Query's answer is `QueryCaching` (`sincpro-framework-caching`), a different thing.
+The cache of a bus Query's answer is `bus.cache.queries` (`sincpro-framework-caching`), a different thing.

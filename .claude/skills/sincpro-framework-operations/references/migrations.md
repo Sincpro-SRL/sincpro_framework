@@ -25,7 +25,9 @@ entrypoints/migrations.py  # the composition root: every context, and the comman
 from pathlib import Path
 
 from sincpro_framework.data_layer.migrations import ContextMigrations
-from sincpro_framework.data_layer.orm import AlembicEngine
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
+    AlembicEngine,
+)
 
 billing_migrations = ContextMigrations("billing", Path(__file__).parent)
 billing_migrations.store("main", AlembicEngine(billing_tables, database))   # MetaData, Database

@@ -123,7 +123,7 @@ def test_inside_the_process_an_answer_is_objects_however_large():
 
 
 def test_the_document_and_the_contract_say_a_search_may_answer_parquet():
-    from sincpro_framework.entrypoints.services.client_contract import client_contracts
+    from sincpro_framework.entrypoints.entrypoint.client_contract import client_contracts
 
     gateway = FastApiGateway([_bus()])
     document = TestClient(gateway.app()).get("/openapi.json").json()

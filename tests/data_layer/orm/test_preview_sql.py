@@ -13,7 +13,8 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import UseFramework, exceptions
 from sincpro_framework.common.ids import new_entity_id
-from sincpro_framework.context import Drafts, InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
+from sincpro_framework.context.services.drafts import Drafts
 from sincpro_framework.data_layer.orm import map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.numbering import DatabaseNumbering
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Writes

@@ -47,8 +47,8 @@ broker is down.
 | `Forwarded` / `ForwardingHook` | How one message went (`attempts`, `delivered_at`, `last_error`, `set_aside`) / told `after_delivery` and `after_failure` | DTO / hook | `sincpro_framework.event_driven` |
 | `PublishOnCommit` | `publish_on_commit=` on a repository: what a write recorded, to a publisher once it committed; `entities`, `when`, or override `publishes` / `publisher_of`; `redeliver(repository, EventClass, older_than=, limit=, max_attempts=)` from a cron hands on again the stored rows with no `delivered_at` (a crash between commit and hand-off): rows claimed `FOR UPDATE SKIP LOCKED` (replicas never hand the same event twice), paged by cursor, each hand-off noted in `delivery["handed_at"]`, rows past `max_attempts` parked; one transaction per call | class | `sincpro_framework.ddd.repositories` |
 | `Queue` | Protocol: `put(event)` / `aput(event)` | port (abstract) | `sincpro_framework.event_driven` |
-| `SyncQueue` | Runs the subscriber inside the `publish` call, same process | adapter | `sincpro_framework.event_driven` |
-| `BackgroundQueue` | A spawned child consumes from a `multiprocessing.Queue`; `start()`/`stop()`. That child is this queue's, not `sincpro_framework.entrypoints.Process` | adapter | `sincpro_framework.event_driven` |
+| `SyncQueue` | Runs the subscriber inside the `publish` call, same process | adapter | `sincpro_framework.event_driven.adapters.sync_queue` |
+| `BackgroundQueue` | A spawned child consumes from a `multiprocessing.Queue`; `start()`/`stop()`. That child is this queue's, not `sincpro_framework.entrypoints.Process` | adapter | `sincpro_framework.event_driven.adapters.background_queue` |
 | `Subscriber` / `AsyncSubscriber` | The buses that hear events; executes every bus whose registry knows `event.name`; `receipts=store` makes a redelivery run only the bus that failed | registry | `sincpro_framework.event_driven` |
 | `@bus.feature(SomeEvent)` | The subscription itself: an ordinary Feature registered for the event class | decorator | (`UseFramework`) |
 | `RecordingQueue` | Test queue that records what was published (`.of(Event)`), optionally forwarding | adapter | `sincpro_framework.test_environment.unit` |
@@ -166,7 +166,8 @@ persists mapped events, and a publisher sends — the Feature's own, or the repo
 from dataclasses import dataclass
 
 from sincpro_framework.ddd import DomainEvent, Entity
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 
 @dataclass(kw_only=True)                 # required: without it the fields are not fields

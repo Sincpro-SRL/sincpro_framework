@@ -19,20 +19,20 @@ from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.plugins.auth import (
     AccessControl,
     Identity,
-    InMemoryAccessPolicies,
     PermissionDenied,
     Unauthenticated,
     security,
 )
-from sincpro_framework.plugins.auth.common.infrastructure.claim_mapping import ClaimMapping
-from sincpro_framework.plugins.auth.grants import Assignment, GrantResolver, InMemoryGrants
-from sincpro_framework.plugins.tenancy import (
-    IdentityMemberships,
-    InMemoryMemberships,
-    Tenancy,
-    TenantNotAllowed,
-    TenantRequired,
+from sincpro_framework.plugins.auth.access_control.adapters.access_policies import (
+    InMemoryAccessPolicies,
 )
+from sincpro_framework.plugins.auth.common.domain.claim_mapping import ClaimMapping
+from sincpro_framework.plugins.auth.grants import Assignment
+from sincpro_framework.plugins.auth.grants.adapters.stores import InMemoryGrants
+from sincpro_framework.plugins.auth.grants.services.grant_resolver import GrantResolver
+from sincpro_framework.plugins.tenancy import Tenancy, TenantNotAllowed, TenantRequired
+from sincpro_framework.plugins.tenancy.adapters.identity import IdentityMemberships
+from sincpro_framework.plugins.tenancy.adapters.memory import InMemoryMemberships
 from tests.plugins.auth.test_grants import P as GrantP
 from tests.plugins.auth.test_grants import catalog
 from tests.plugins.auth.test_runtime_policies import (
@@ -130,7 +130,7 @@ def test_a_platform_role_holds_in_every_tenant_the_platform_enters():
 def test_a_token_of_no_tenant_never_embeds_the_tenant_its_sign_in_named():
     """Signed in while the request named tenant A, a token of no tenant embeds only what holds in
     no tenant — A's admin role would otherwise travel into every other tenant."""
-    from sincpro_framework.plugins.auth.server import JwtProvider
+    from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
     from tests.plugins.auth.test_token_issuer import bearer, issuer
 
     grants = InMemoryGrants()

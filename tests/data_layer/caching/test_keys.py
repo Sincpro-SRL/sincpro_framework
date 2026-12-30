@@ -7,7 +7,7 @@ from decimal import Decimal
 from enum import Enum
 
 from sincpro_framework import DataTransferObject
-from sincpro_framework.data_layer.caching import KeyEncoder
+from sincpro_framework.data_layer.caching.adapters.keys import KeyEncoder
 
 
 class Currency(Enum):

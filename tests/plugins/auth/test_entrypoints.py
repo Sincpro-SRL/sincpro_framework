@@ -24,8 +24,9 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.common.serialization import rebuilt
-from sincpro_framework.context import KeyValueContexts, use_context
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.context import use_context
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.entrypoints import GrpcGateway, RpcGateway
 from sincpro_framework.entrypoints.adapters.grpc.wire import (
     scalar_to_struct,
@@ -50,17 +51,17 @@ from sincpro_framework.plugins.auth import (
     security,
 )
 from sincpro_framework.plugins.auth.common.domain import exceptions
-from sincpro_framework.plugins.auth.server import (
-    ApiKey,
+from sincpro_framework.plugins.auth.server import ApiKey
+from sincpro_framework.plugins.auth.server.adapters.api_keys import (
     ApiKeyProvider,
     InMemoryApiKeys,
+)
+from sincpro_framework.plugins.auth.server.adapters.service_tokens import (
+    HEADER,
     ServiceTokenProvider,
-    StaticProvider,
     SystemCalls,
 )
-from sincpro_framework.plugins.auth.server.adapters.resource_server.service_tokens import (
-    HEADER,
-)
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 from sincpro_framework.remote_execution.domain.payload import Payload
 from sincpro_framework.remote_execution.services.hosted_execution import execute_hosted
 from sincpro_framework.test_environment.unit import AuthProviderContract

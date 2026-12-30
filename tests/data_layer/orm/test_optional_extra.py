@@ -50,12 +50,15 @@ import sys
 
 sys.modules["alembic"] = None
 
-from sincpro_framework.data_layer.migrations import ContextMigrations, InMemoryEngine, Migrations
+from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine
 
 import sincpro_framework.data_layer.orm  # the [sqlalchemy] extra never requires the [migrations] one
 
 try:
-    from sincpro_framework.data_layer.orm import AlembicEngine  # noqa: F401
+    from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
+        AlembicEngine,
+    )
 except ImportError as error:
     assert "sincpro-framework[migrations]" in str(error), error
     print("ok")

@@ -18,11 +18,11 @@ the next call on any replica resolves anew — no wait for a token to expire. Pe
 `Identity.permissions`, and `has_permission` stays a set lookup.
 """
 
-from collections.abc import Iterable, Mapping
 from datetime import timedelta
-from fnmatch import fnmatchcase
 
-from sincpro_framework.data_layer.caching import Cache, CachePolicy, JsonCodec, TimeToLive
+from sincpro_framework.data_layer.caching import CachePolicy, TimeToLive
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
+from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.plugins.auth.common.domain.identity import Identity
 from sincpro_framework.plugins.auth.common.domain.revocations import (
     Revocations,
@@ -36,66 +36,8 @@ from sincpro_framework.plugins.auth.grants.domain.assignments import (
     SubjectGrants,
 )
 from sincpro_framework.plugins.auth.grants.domain.catalog import CatalogSource
-
-
-class RoleMapping:
-    """The roles a token carries, named as the catalog names them.
-
-    RoleMapping({"app:billing": "billing.clerk", "sincpro:finance": ["billing.manager"]})
-        .map_roles({"app:billing", "offline_access"})   ->  {"billing.clerk"}
-    """
-
-    def __init__(
-        self, mapping: Mapping[str, str | Iterable[str]], include_unmapped: bool = False
-    ) -> None:
-        """`include_unmapped` includes a role the mapping does not name, as it came."""
-        self.mapping: dict[str, frozenset[str]] = {
-            key: frozenset({value}) if isinstance(value, str) else frozenset(value)
-            for key, value in mapping.items()
-        }
-        self.include_unmapped = include_unmapped
-
-    def map_roles(self, roles: Iterable[str]) -> frozenset[str]:
-        """The catalog's roles for `roles`."""
-        found: set[str] = set()
-        for role in roles:
-            if role in self.mapping:
-                found |= self.mapping[role]
-            elif self.include_unmapped:
-                found.add(role)
-        return frozenset(found)
-
-
-class ScopeLimit:
-    """What a token's scopes allow, as permission patterns — a client acting for a person never
-    does more than its scopes say, whatever the person may.
-
-        ScopeLimit({"billing:read": ["billing.*.read"], "billing:write": ["billing.*"]},
-                     first_party={"billing-web"})
-
-    Context: a first-party client — the service's own application — acts with everything its
-    person holds: its token carries `openid profile`, never the service's scopes.
-    """
-
-    def __init__(
-        self, scopes: Mapping[str, Iterable[str]], first_party: Iterable[str] = ()
-    ) -> None:
-        self.scopes: dict[str, tuple[str, ...]] = {
-            scope: tuple(patterns) for scope, patterns in scopes.items()
-        }
-        self.first_party: frozenset[str] = frozenset(first_party)
-
-    def restrict(self, permissions: frozenset[str], identity: Identity) -> frozenset[str]:
-        """`permissions` a pattern of the identity's scopes allows — all of them for a
-        first-party client."""
-        if identity.client is not None and identity.client in self.first_party:
-            return permissions
-        patterns = [one for scope in identity.scopes for one in self.scopes.get(scope, ())]
-        return frozenset(
-            permission
-            for permission in permissions
-            if any(fnmatchcase(permission, pattern) for pattern in patterns)
-        )
+from sincpro_framework.plugins.auth.grants.domain.role_mapping import RoleMapping
+from sincpro_framework.plugins.auth.grants.domain.scope_limit import ScopeLimit
 
 
 class GrantResolver:
