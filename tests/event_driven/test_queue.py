@@ -3,6 +3,8 @@ the background one crosses to a worker that built its own subscriber."""
 
 import json
 import multiprocessing
+import os
+import signal
 
 import pytest
 
@@ -14,6 +16,7 @@ from sincpro_framework.event_driven import (
     Subscriber,
     SyncQueue,
 )
+from tests.other_processes import PATIENCE_SECONDS, ended_by_itself
 
 from .models import (
     FragileSubscriber,
@@ -236,6 +239,42 @@ def test_a_background_queue_whose_worker_died_refuses_what_is_published(backgrou
 
     with pytest.raises(exceptions.ProgrammingError, match="no longer running"):
         Publisher(background_queue).publish(TicketClosed(reason="lost"))
+
+
+def test_ctrl_c_in_a_terminal_leaves_the_worker_to_its_service(background_queue, answers):
+    """The terminal signals every process it started: the worker goes on delivering until the
+    service, which got the same Ctrl+C, stops the queue."""
+    publisher = Publisher(background_queue)
+    publisher.publish(TicketClosed(reason="before"))
+    delivered = [answers.get(timeout=PATIENCE_SECONDS) for _ in range(2)]
+
+    os.kill(background_queue.process.pid, signal.SIGINT)
+    publisher.publish(TicketClosed(reason="after"))
+    delivered += [answers.get(timeout=PATIENCE_SECONDS) for _ in range(2)]
+
+    assert {reason for _, reason in delivered} == {"before", "after"}
+
+
+def serve_a_queue_until_killed(answers: "multiprocessing.Queue") -> None:
+    """A service with its worker beside it, in a process of its own: what a test may kill."""
+    queue = BackgroundQueue(ReportingSubscriber(answers)).start()
+    answers.put(queue.process.pid)
+    signal.pause()
+
+
+def test_a_service_killed_leaves_no_worker_behind(answers):
+    """Nobody is left to stop it, and nothing would ever reach its inbox again."""
+    service = multiprocessing.get_context("spawn").Process(
+        target=serve_a_queue_until_killed, args=(answers,)
+    )
+    service.start()
+    try:
+        worker = answers.get(timeout=PATIENCE_SECONDS)
+    finally:
+        service.kill()
+        service.join()
+
+    assert ended_by_itself(worker)
 
 
 def test_an_event_published_under_its_class_name_is_warned_about_once():

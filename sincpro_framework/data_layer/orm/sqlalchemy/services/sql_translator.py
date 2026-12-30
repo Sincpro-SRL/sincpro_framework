@@ -26,6 +26,7 @@ from sqlalchemy import (
     and_,
     any_,
     bindparam,
+    case,
     cast,
     false,
     func,
@@ -704,6 +705,25 @@ def order_over(
         else:
             clauses.append(column.asc().nulls_first())
     return clauses
+
+
+def value_order(column: Any, choices: Sequence[Any]) -> tuple[ColumnElement[Any], ...]:
+    """What places the values a column holds among themselves, each told once — groups, the axes
+    of a pivot, distinct values: where a choice is declared, then the value.
+
+        in      ticket.priority, ["low", "high", "urgent"]
+        out     (CASE WHEN priority = 'low' THEN 0 … ELSE 3 END, priority)
+        in      ticket.subject, []
+        out     (subject,)
+
+    Context: a choice is stored as its value or as the name of its member, and the letters of
+    neither say anything to who reads them: an invoice is open before it is cancelled. A value
+    stored before its choice was taken out follows the declared ones.
+    """
+    if not choices:
+        return (column,)
+    declared = [(column == choice, position) for position, choice in enumerate(choices)]
+    return (case(*declared, else_=len(choices)), column)
 
 
 def order_clauses(entity: type, sorts: tuple[Sort, ...]) -> list[UnaryExpression[Any]]:

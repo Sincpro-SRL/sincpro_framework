@@ -123,6 +123,8 @@ queue.stop()
 
 - The worker is a *spawned* interpreter (`fork` is refused) that builds its own buses; a built
   `Subscriber` or a lambda cannot be sent to it.
+- The worker ends with its service, killed or not, once it handled what was in the inbox; Ctrl+C is
+  the service's to obey.
 - The event crosses as its **wire name** and JSON, and is rebuilt as the class the subscriber knows.
   An event no bus there registered is skipped; a failing handler is logged and reported in the
   worker, and the worker continues.

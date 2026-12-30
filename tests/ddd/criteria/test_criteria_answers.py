@@ -46,10 +46,13 @@ ABOUT = (
 
 
 class State(StrEnum):
+    """Declared in the order an invoice goes through them, which is not the alphabet's: an engine
+    that places its groups by the letters of what it stores says so here."""
+
     DRAFT = "draft"
     OPEN = "open"
-    PAID = "paid"
     VOID = "void"
+    PAID = "paid"
 
 
 @dataclass(kw_only=True)
@@ -318,6 +321,10 @@ GROUPS: dict[str, dict[str, Any]] = {
     "by a number, descending": grouped("items", order=by_measure("items", True)),
     "by a boolean": grouped("settled"),
     "by a day": grouped("due"),
+    "by a choice, as its choices are declared, the empty one last": grouped("state"),
+    "by a choice, the last one declared first": grouped(
+        "state", order=by_measure("state", True)
+    ),
     "by how many they hold, a tie by their value": grouped(
         "state", order=by_measure("count", True)
     ),

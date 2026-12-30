@@ -234,6 +234,8 @@ class UnitOfWork(RepositoryState):
         answers every method the outer one does, and what it was narrowed to still holds
         inside. Nesting reuses the session in play; a nested block that asks for different
         options is refused, because the transaction they would configure has already begun.
+        Kept after its block, it goes on as the outer one: what it writes then is committed on
+        its own, never left in a session nobody commits.
 
         **Every repository on this database joins it while the block runs** — the one a Feature
         called through the bus holds included (`infrastructure/unit_in_play.py`):

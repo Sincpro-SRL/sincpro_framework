@@ -186,6 +186,9 @@ Silent ones first — the runtime says nothing.
   an `EntityReads` subclass overriding `get`/`search`. The guard already applies a provider's
   `scope()` and every `record_rule` to every read of the call (`GetMany`, exports, previews,
   history, the project's own reads included); by hand only where the store sees no ORM (`text()`).
+- **Deciding who may read a record inside `EntityEdits.change`.** A draft and a save pass through it;
+  a `DISCARD` answers the record as it is stored and never does, so another client's record is read
+  by asking to discard it. That is a `record_rule`'s: every gesture of a form is narrowed by it.
 - **A record rule that reads the context** (`FromContext`, `use_context()["user_id"]`). The caller
   writes the context; the rule is a function of the verified identity:
   `lambda me: Condition(field="seller_id", value=me.subject)`.

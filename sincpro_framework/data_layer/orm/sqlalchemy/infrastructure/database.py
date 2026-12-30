@@ -162,6 +162,10 @@ ENGINES: "weakref.WeakSet[Engine]" = weakref.WeakSet()
 """Every engine built here: what has to forget its compiled statements when a mapper changes."""
 
 
+ENDED = "sincpro_ended"
+"""The key of `session.info` that says its unit of work is over: nobody commits that session any
+more, so a repository that still holds it runs without it (`RepositoryState`)."""
+
 FILTERS = "sincpro_data_filters"
 """The key of `Session.info` that holds a database's own data filters."""
 
@@ -355,6 +359,7 @@ class Database:
             raise
         finally:
             session.close()
+            session.info[ENDED] = True
             records_put_back(session)
 
 

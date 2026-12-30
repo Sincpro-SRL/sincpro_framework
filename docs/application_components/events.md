@@ -402,7 +402,7 @@ commit; an event saved as a record of its own goes out when it was never tried.
 | `Forwarded` | `sincpro_framework.event_driven` | `attempts`, `delivered_at`, `last_error`, `set_aside` |
 | `ForwardingHook` | `sincpro_framework.event_driven` | `after_delivery(message, forwarded)`, `after_failure(message, forwarded)` |
 | `SyncQueue(subscriber)` or `SyncQueue(build_subscriber)` | `sincpro_framework.event_driven` | Runs the subscriber in the call |
-| `BackgroundQueue(build_subscriber)` | `sincpro_framework.event_driven` | `start()` spawns a worker process, `stop()` ends it; in memory |
+| `BackgroundQueue(build_subscriber)` | `sincpro_framework.event_driven` | `start()` spawns a worker process; `stop()` ends it, and so does the end of its service, killed or not; in memory |
 | `Subscriber(*buses, receipts=None, keep_for=timedelta(days=1))` | `sincpro_framework.event_driven` | Runs every bus that registered the event's name; with `receipts`, a redelivery runs only the buses that have not handled that event id |
 
 A `DomainEvent` published inside an execution goes out as a copy caused by it and in its flow

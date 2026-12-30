@@ -58,8 +58,10 @@ class Aggregation:
         grouping: Grouping,
         level: GroupingLevel,
         read: Callable[[Group], tuple[Any, Mapping[str, Any]]],
+        choices: Sequence[Any] = (),
     ) -> list[Group]:
         """The groups of one level in the grouping's order, `read` answering a group's own value
         and its numbers, `count` among them — what an engine that groups in Python orders with,
-        and any engine once `fill` added groups its own `ORDER BY` never saw."""
-        return axes.in_order(groups, grouping, level, read)
+        and any engine once `fill` added groups its own `ORDER BY` never saw. `choices` are the
+        ones the level's field declares: its groups come in that order."""
+        return axes.in_order(groups, grouping, level, read, choices)
