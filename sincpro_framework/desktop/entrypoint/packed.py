@@ -2,8 +2,8 @@
 
 main(Path(sys._MEIPASS) / "application.json")
 
-example-shop          under the window, which speaks to it over its standard streams
-example-shop run      in a console: a machine with no window, or a person looking for an error
+example-shop-backend        under the window, which speaks to it over its standard streams
+example-shop-backend run    in a console: a machine with no window, or a person looking for an error
 """
 
 import argparse

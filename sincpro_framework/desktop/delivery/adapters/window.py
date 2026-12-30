@@ -2,8 +2,8 @@
 addresses of this one, compiled and put in an installer by Tauri.
 
 Context: `runtime/` is the same for every product. What changes is configuration, so a product has
-no Rust of its own to keep. The copy it is built from stays in `work/`, and with it what Cargo
-already compiled: the first build takes minutes and the next ones seconds.
+no Rust of its own. The copy it is built from stays in `work/`, and with it what Cargo already
+compiled: the first build takes minutes and the next ones seconds.
 """
 
 import json

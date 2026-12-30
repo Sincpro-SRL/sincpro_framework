@@ -1,6 +1,7 @@
 """The window of a product, opened by a test and closed as a person does."""
 
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -53,20 +54,24 @@ def home_beside(data_folder: Path) -> Path:
         return Path.home()
     home = data_folder.with_name("home")
     (home / "Downloads").mkdir(parents=True, exist_ok=True)
-    if (
-        sys.platform == "linux"
-    ):  # where that folder is, as a desktop writes it at the first login
+    if sys.platform == "linux":
+        (home / "temporary").mkdir(exist_ok=True)
+        # Where the downloads are, as a desktop writes it at the first login.
         (home / ".config").mkdir(exist_ok=True)
         places = home / ".config" / "user-dirs.dirs"
         places.write_text('XDG_DOWNLOAD_DIR="$HOME/Downloads"\n', encoding="utf-8")
     return home
 
 
-def _started(
+def started(
     program: Path, data_folder: Path, variables: Mapping[str, str]
 ) -> subprocess.Popen[bytes]:
-    """The program running; what it writes to a console nobody sees is beside its logs. An AppImage
-    opens on a machine that cannot mount it, as most of the ones of a CI."""
+    """The program running, in a group of its own; what it writes to a console nobody sees is beside
+    its logs.
+
+    Context: most machines of a CI cannot mount an AppImage. It opens there from its files, brought
+    to the temporary folder, and the window is a child of the process that brought them.
+    """
     logs = data_folder / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     home = str(home_beside(data_folder))
@@ -76,6 +81,7 @@ def _started(
         "linux": {
             "HOME": home,
             "XDG_CONFIG_HOME": f"{home}/.config",
+            "TMPDIR": f"{home}/temporary",
             "APPIMAGE_EXTRACT_AND_RUN": "1",
         },
     }[sys.platform]
@@ -86,7 +92,42 @@ def _started(
             stdin=subprocess.DEVNULL,
             stdout=console,
             stderr=console,
+            start_new_session=sys.platform != "win32",
         )
+
+
+def _is_running(process: subprocess.Popen[bytes]) -> bool:
+    """Whether something of the program runs: what opened it, its window, its backend or its
+    programs."""
+    if process.poll() is None:
+        return True
+    if sys.platform == "win32":
+        return False
+    try:
+        os.killpg(process.pid, 0)
+    except OSError:  # nobody is left in its group
+        return False
+    return True
+
+
+def _end_at_once(process: subprocess.Popen[bytes]) -> None:
+    """End everything of a program that does not answer."""
+    if sys.platform == "win32":
+        process.kill()
+    else:
+        os.killpg(process.pid, signal.SIGKILL)
+
+
+def _wait_for_its_end(process: subprocess.Popen[bytes], data_folder: Path) -> None:
+    """Until nothing of the program runs; one that does not end is ended, and refused."""
+    limit = time.monotonic() + SECONDS_TO_CLOSE
+    while _is_running(process):
+        if time.monotonic() > limit:
+            _end_at_once(process)
+            raise exceptions.DeliveryRefused(
+                f"the program did not end in {SECONDS_TO_CLOSE:.0f} seconds\n{_logs(data_folder)}"
+            )
+        time.sleep(0.05)
 
 
 def _wait(
@@ -108,25 +149,22 @@ def _wait(
                 f"the program ended with {code} before {what}\n{_logs(data_folder)}"
             )
         if time.monotonic() > limit:
-            process.kill()
+            _end_at_once(process)
             raise exceptions.DeliveryRefused(
                 f"{SECONDS_TO_OPEN:.0f} seconds passed before {what}\n{_logs(data_folder)}"
             )
         time.sleep(0.05)
 
 
-def _end(process: subprocess.Popen[bytes]) -> None:
-    """Ask the program to end, as the system does when the person closes their session."""
+def _end(process: subprocess.Popen[bytes], data_folder: Path) -> None:
+    """Ask everything of the program to end, as the system does when the person closes their
+    session."""
     if sys.platform == "win32":
         asked = ["taskkill", "/PID", str(process.pid)]
         subprocess.run(asked, check=False, capture_output=True)
     else:
-        process.terminate()
-    try:
-        process.wait(SECONDS_TO_CLOSE)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        raise
+        os.killpg(process.pid, signal.SIGTERM)
+    _wait_for_its_end(process, data_folder)
 
 
 def open_as_a_customer(program: Path, data_folder: Path) -> None:
@@ -136,9 +174,9 @@ def open_as_a_customer(program: Path, data_folder: Path) -> None:
         log = data_folder / "logs" / "window.log"
         return log.exists() and SCREENS_ARE_OPEN in log.read_text(encoding="utf-8")
 
-    process = _started(program, data_folder, {})
+    process = started(program, data_folder, {})
     _wait(process, data_folder, is_open, "its screens were open")
-    _end(process)
+    _end(process, data_folder)
 
 
 class OpenWindow:
@@ -210,17 +248,13 @@ class OpenWindow:
         if process is None:
             return
         if driver is None:
-            _end(process)
+            _end(process, self.data_folder)
             return
         try:
             driver.close()
         except Exception:  # it ended while it was answering
             pass
-        try:
-            process.wait(SECONDS_TO_CLOSE)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            raise
+        _wait_for_its_end(process, self.data_folder)
 
     def open(self, allows_failure: bool = False) -> WebDriver:
         """Open the program, wait for its screens and answer the driver.
@@ -232,7 +266,7 @@ class OpenWindow:
         variables = {WEBDRIVER_PORT: str(self._port)}
         if self.tested.program_folder is not None:
             variables[PROGRAM_FOLDER] = str(self.tested.program_folder)
-        process = _started(self.tested.window, self.data_folder, variables)
+        process = started(self.tested.window, self.data_folder, variables)
         self._process = process
         _wait(process, self.data_folder, self._is_connected, "a test could drive it")
         _wait(process, self.data_folder, self._is_settled, "its screens were open")

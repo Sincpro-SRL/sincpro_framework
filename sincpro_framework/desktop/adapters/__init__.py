@@ -1,1 +1,1 @@
-"""What is outside: SQLite, the web server, the tools a program is built with."""
+"""What is outside: the databases and their copies, the web server, the person's settings."""

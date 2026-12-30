@@ -65,13 +65,11 @@ def _tool_problems() -> Iterator[str]:
             "pip install sincpro-framework[desktop]"
         )
     if sys.platform == "linux":
-        found = (
-            shutil.which("pkg-config")
-            and not subprocess.run(
-                ["pkg-config", "--exists", WEB_VIEW], check=False
-            ).returncode
-        )
-        if not found:
+        asked = ["pkg-config", "--exists", WEB_VIEW]
+        if (
+            shutil.which("pkg-config") is None
+            or subprocess.run(asked, check=False).returncode
+        ):
             yield f"{WEB_VIEW} is not installed: the window is made with it"
 
 

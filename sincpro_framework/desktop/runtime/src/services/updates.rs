@@ -310,7 +310,7 @@ pub fn go_back(handle: &AppHandle) -> Result<(), RuntimeError> {
 
 /// Look for a newer version once the program is open, and some hours later: a till is not closed
 /// for days. It ends with the program.
-pub fn keep_looking(handle: &AppHandle) {
+pub fn look_for_newer_ones(handle: &AppHandle) {
     loop {
         thread::sleep(UNTIL_READY);
         let BackendState::Ready { download: mode, .. } = backend::state(handle) else {

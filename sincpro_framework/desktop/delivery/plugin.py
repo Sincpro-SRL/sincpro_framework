@@ -16,6 +16,7 @@ them. When one fails, the picture of the window and the logs are in the folder i
 
 import os
 from collections.abc import Generator, Iterator
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +49,8 @@ def desktop(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
 
     window = OpenWindow(TestedProgram.model_validate_json(given), tmp_path / "data")
     yield window
-    if request.node.stash.get(FAILED, False) and window.is_open:
-        window.driver.save_screenshot(str(tmp_path / "window.png"))
+    if request.node.stash.get(FAILED, False):
         request.node.add_report_section("teardown", "desktop", f"see {tmp_path}")
+        with suppress(Exception):  # it is closed, or it ended by itself: there is no picture
+            window.driver.save_screenshot(str(tmp_path / "window.png"))
     window.close()

@@ -9,7 +9,8 @@ use std::thread;
 
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{
-    App, AppHandle, Context, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder,
+    App, AppHandle, Context, Manager, RunEvent, Url, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
 };
 use uuid::Uuid;
 
@@ -43,6 +44,19 @@ fn this_installation(application: &App) -> tauri::Result<Installation> {
     Ok(Installation { program_folder: program_folder(application)?, data_folder })
 }
 
+/// On macOS a window that a page opened speaks to the runtime as the one that opened it, and
+/// `window.print()` would print that one: it says which one it is.
+fn print_itself(window: &WebviewWindow) {
+    let label = window.label();
+    let print = format!(
+        "window.print = () =>
+            window.__TAURI_INTERNALS__.invoke('plugin:webview|print', {{ label: '{label}' }});"
+    );
+    if let Err(error) = window.eval(print) {
+        window.state::<Log>().say(&format!("a window of a page will not print: {error}"));
+    }
+}
+
 /// A page opens another window — a receipt, a report. Ours is a window of the program; one of
 /// outside goes to the person's browser.
 fn open_another_window(
@@ -59,10 +73,19 @@ fn open_another_window(
         .title(&handle.package_info().name)
         .window_features(features)
         .on_navigation(move |address| screens::may_go_to(&guarded, address))
+        .on_page_load(|window, page| {
+            if cfg!(target_os = "macos") && page.event() == PageLoadEvent::Finished {
+                print_itself(&window);
+            }
+        })
         .build();
     match window {
         Ok(window) => NewWindowResponse::Create { window },
-        Err(_) => NewWindowResponse::Deny,
+        Err(error) => {
+            let said = format!("the window of a page did not open: {error}");
+            handle.state::<Log>().say(&said);
+            NewWindowResponse::Deny
+        }
     }
 }
 
@@ -137,7 +160,7 @@ fn open(application: &mut App) -> Result<(), Box<dyn Error>> {
     updates::remember(&handle);
     open_window(&handle, &installation)?;
     backend::start(&handle, false);
-    thread::spawn(move || updates::keep_looking(&handle));
+    thread::spawn(move || updates::look_for_newer_ones(&handle));
     Ok(())
 }
 

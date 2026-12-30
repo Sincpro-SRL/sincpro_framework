@@ -84,6 +84,9 @@ tests: tests/desktop
 frontend's development server with `/api` sent to it; open what `run --screens http://127.0.0.1:5173`
 prints. It needs no Rust.
 
+**To print**, `window.print()` with a style for paper, `@media print`. Never from a hidden `iframe`: on macOS it
+prints nothing.
+
 **5. Test first, at the right level.** A rule: a use case test. An answer: `TestClient(application.app())`,
 with `SINCPRO_DESKTOP_DATA_FOLDER` pointing at a folder of the test. Only what the window alone has — the
 data stays after closing, it prints, it updates — opens it:

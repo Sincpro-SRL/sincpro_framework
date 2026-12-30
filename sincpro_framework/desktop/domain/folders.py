@@ -1,4 +1,4 @@
-"""Where one installation keeps what is the customer's, apart from the program."""
+"""Where the customer's own things are on one machine, apart from the program."""
 
 from pathlib import Path
 

@@ -18,9 +18,9 @@ import pytest
 from sincpro_framework.desktop.adapters.local_server import free_port
 from sincpro_framework.desktop.delivery.adapters.installed_copy import installed_copy
 from sincpro_framework.desktop.delivery.adapters.open_window import (
-    DATA_FOLDER,
     SCREENS_ARE_OPEN,
     WEBDRIVER_PORT,
+    started,
 )
 from sincpro_framework.desktop.delivery.adapters.package_files import PackageFiles
 from sincpro_framework.desktop.delivery.adapters.packed_backend import (
@@ -113,8 +113,10 @@ def test_a_customer_gets_nothing_that_tests_or_builds(project_folder, built):
     files = [
         file.relative_to(project.program).as_posix() for file in project.program.rglob("*")
     ]
+    # A library may bring a folder of its own with that name, as pyarrow does.
     ours = re.compile(
-        r"(^|/)(tests?|conftest\.py|test_[^/]*\.py|check_shop\.py|.*\.key(\.pub)?)$"
+        r"(^|/)(conftest\.py|test_[^/]*\.py|check_shop\.py|.*\.key(\.pub)?)$"
+        r"|/_internal/((shop|sincpro_framework)/(.*/)?)?tests?$"
     )
     assert [file for file in files if ours.search(file)] == []
 
@@ -128,10 +130,8 @@ def test_no_program_of_the_machine_can_drive_the_window_of_a_customer(
     folder, port = tmp_path.resolve(), free_port()
     with installed_copy(project, package, folder) as program:
         shop = InstalledShop(program, folder / "data")
-        variables = {DATA_FOLDER: str(shop.data_folder), WEBDRIVER_PORT: str(port)}
-        (shop.data_folder / "logs").mkdir(parents=True)
+        started(program, shop.data_folder, {WEBDRIVER_PORT: str(port)})
         (shop.data_folder / "logs/window.log").touch()
-        subprocess.Popen([program], env={**os.environ, **variables})
         try:
             until(lambda: SCREENS_ARE_OPEN in shop.log(), "it is open")
             with pytest.raises(ConnectionRefusedError):

@@ -22,8 +22,9 @@ from sincpro_framework.desktop.delivery.adapters.open_window import (
 )
 from sincpro_framework.desktop.delivery.domain.tested_program import TestedProgram
 
-OF_THE_SHOP = re.compile(r"[/\\\\](example-shop|example-shop-backend|scale)(\.exe)?$")
-"""The executables of the example. Only one of them is installed at a time."""
+OF_THE_SHOP = re.compile(r"(^|[/\\\\])(example-shop|example-shop-backend|scale)(\.exe)?$")
+"""The executables of the example, by their name or with their folder. Only one of them is installed
+at a time."""
 AT_ONCE = signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL
 """What ends a process with no time to do anything."""
 
@@ -153,10 +154,13 @@ class InstalledShop(OpenWindow):
         return self.driver
 
     def end_at_once(self, name: str) -> None:
-        """End one of its processes — `example-shop`, `example-shop-backend` — with no time to do
-        anything, as a system with no memory does."""
-        [number] = [number for number, path in self._running() if Path(path).stem == name]
-        os.kill(number, AT_ONCE)
+        """End one of its parts — `example-shop`, `example-shop-backend` — with no time to do
+        anything, as a system with no memory does. The window of an AppImage is two processes: what
+        brought its files, and what it opened."""
+        numbers = [number for number, path in self._running() if Path(path).stem == name]
+        assert numbers, f"{name} does not run"
+        for number in numbers:
+            os.kill(number, AT_ONCE)
 
     def end_everything(self) -> None:
         """End all of it at once, whoever opened it, as a cut of the power would."""
@@ -176,7 +180,7 @@ class InstalledShop(OpenWindow):
             listed = 'Get-Process | ForEach-Object { "$($_.Id) $($_.Path)" }'
             command = ["powershell", "-NoProfile", "-Command", listed]
         else:
-            command = ["ps", "-axo", "pid=,command="]
+            command = ["ps", "-axww", "-o", "pid=,command="]
         answered = subprocess.run(command, capture_output=True, text=True).stdout
         lines = [line.strip().partition(" ") for line in answered.splitlines()]
         return [(int(number), path) for number, _, path in lines if OF_THE_SHOP.search(path)]

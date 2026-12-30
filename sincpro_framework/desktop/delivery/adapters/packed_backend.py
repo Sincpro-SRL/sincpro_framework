@@ -42,6 +42,7 @@ LEFT_OUT = (
     "sincpro_framework.observability.metrics.testing",
     "sincpro_framework.runtime.testing",
     "sincpro_framework.test_environment",
+    "IPython",
     "PyInstaller",
     "_pytest",
     "conftest",
@@ -50,7 +51,7 @@ LEFT_OUT = (
     "selenium",
     "tests",
 )
-"""What builds and what tests: no customer has it."""
+"""What builds, what tests and the console of who programs: no customer has it."""
 
 
 def is_left_out(module: str, backend: Path) -> bool:
@@ -119,10 +120,9 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
     hooks.mkdir(exist_ok=True)
     (hooks / f"hook-{START_IMPORTS}.py").write_text(f"hiddenimports = {seen}\n", "utf-8")
 
+    # What loads its parts by their name.
     uses_auth = any(module.startswith("sincpro_framework.auth") for module in seen)
-    by_name = (
-        ["sincpro_framework.auth"] if uses_auth else []
-    )  # it loads its parts by their name
+    by_name = ["sincpro_framework.auth"] if uses_auth else []
     options = [
         *("--name", project.backend_name, "--console", "--noconfirm", "--noupx"),
         *("--log-level", "WARN", "--icon", str(icon), "--python-option", "X utf8"),

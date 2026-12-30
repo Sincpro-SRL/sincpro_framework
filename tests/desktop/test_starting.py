@@ -107,7 +107,9 @@ def test_a_day_of_work_and_the_next_one(opened, program, data):
         assert [one["total"] for one in browser.get("/api/shop/sales").json()["sales"]] == [
             1500
         ]
-    assert second.said[-1]["port"] == ready["port"], "the browser keeps what it saved"
+    assert (
+        second.said[-1]["port"] == ready["port"]
+    ), "what the browser stored is found by its address"
     assert len(second.said) == 2, "nothing to prepare on an ordinary day"
     assert second.end()[0] == 0
 

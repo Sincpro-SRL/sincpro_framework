@@ -363,8 +363,9 @@ They open the same `backend/` and the same `web/` the customer gets. The window 
 that is delivered has no way to be driven, because any program of the machine could use it. So `test`
 also installs and opens the delivered one, as a person does, until its screens are there.
 
-Test here what only the window has: that it opens, that the data stays, that it prints, that the person can
-update. The rest of the product is faster to test through its API, as above.
+Test here what only the window has: that it opens, that the data stays, that a file is exported. And the
+update your customers will go through: copy the data an older version left into `desktop.data_folder` before
+`open()`, and look for it on the screens. The rest of the product is faster to test through its API, as above.
 
 ## What the screens may ask the program
 
@@ -388,8 +389,11 @@ While there is a version to install, `state().update` says which, its notes, its
 the last attempt: `no_answer`, `not_verified`, `nothing_to_install` or `failed`. A refused call rejects with
 `{ code, message }`.
 
-An outside address opens in the person's browser. A file the screens export goes to their *Downloads*, and
-`window.print()` prints.
+An outside address opens in the person's browser, and a file the screens export goes to their *Downloads*.
+
+`window.print()` prints the page. What is only for the paper — a receipt, a report — is on the page with a
+style for it, `@media print`, or in a window of its own that the page opens and prints. A hidden `iframe`,
+which some libraries use, prints nothing on macOS.
 
 ## The customer's machine
 

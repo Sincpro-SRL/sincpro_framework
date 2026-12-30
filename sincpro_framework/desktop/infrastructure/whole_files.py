@@ -18,9 +18,8 @@ def write_whole(path: Path, text: str) -> None:
         writing.flush()
         os.fsync(writing.fileno())
     part.replace(path)
-    if (
-        sys.platform != "win32"
-    ):  # Windows opens no folder, and writes its names in order by itself
+    # Windows opens no folder, and writes its names in order by itself.
+    if sys.platform != "win32":
         folder = os.open(path.parent, os.O_RDONLY)
         try:
             os.fsync(folder)
