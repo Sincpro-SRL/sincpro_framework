@@ -31,9 +31,11 @@ def test_the_framework_does_not_know_there_are_desktop_programs():
 
 
 def test_the_desktop_has_three_parts_and_no_layer_outside_of_them():
-    folders = {one.name for one in (FRAMEWORK / "desktop").iterdir() if one.is_dir()}
+    desktop = FRAMEWORK / "desktop"
+    files = [file.relative_to(desktop) for file in desktop.rglob("*") if file.is_file()]
+    written = {file.parts[0] for file in files if "__pycache__" not in file.parts}
 
-    assert folders - {"__pycache__"} == {"core", "delivery", "runtime"}
+    assert written == {"__init__.py", "__main__.py", "core", "delivery", "runtime"}
 
 
 def test_what_a_customer_has_never_imports_what_only_our_machines_do():

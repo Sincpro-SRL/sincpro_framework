@@ -38,15 +38,6 @@ from sincpro_framework.desktop.delivery.services.releasing import release
 from .installed_shop import InstalledShop
 from .versions import broken_version, copy_of_the_shop, new_key, next_version
 
-
-def pytest_collection_modifyitems(items) -> None:
-    """Everything under this directory is `packed`: it needs Rust, Node and some minutes."""
-    here = os.path.dirname(__file__)
-    for item in items:
-        if str(item.fspath).startswith(here):
-            item.add_marker(pytest.mark.packed)
-
-
 REASONS = pytest.StashKey[list[str]]()
 
 

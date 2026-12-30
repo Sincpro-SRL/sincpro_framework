@@ -209,9 +209,9 @@ testpaths = ["tests"]
 # waits shows its stack in the log instead of only the time it took.
 faulthandler_timeout = 60
 markers = [
-    "realworld: end-to-end cases over a populated ledger; `make test-realworld`",
-    "stress: the real-world cases at volume, timed; `make test-stress`",
-    "packed: a desktop program built, installed and driven for real; `make test-desktop`",
+    "integration: a real server, other processes or a whole system; `make test-integration`",
+    "load: many records, timed; `make test-load`",
+    "desktop: the program of a customer, built and used for real; `make test-desktop`",
 ]
 filterwarnings = [
     "ignore:Dialect sqlite\\+pysqlite does \\*not\\* support Decimal:sqlalchemy.exc.SAWarning",

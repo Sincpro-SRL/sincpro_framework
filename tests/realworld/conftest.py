@@ -8,10 +8,10 @@ accounts too. The files run in any order, and several rebuild a balance from the
 
 **Volume and engine come from the environment**, not from the code:
 
-    SINCPRO_REALWORLD_ENTRIES   how many entries; 2 000 by default, 25 000 under `make test-stress`
+    SINCPRO_REALWORLD_ENTRIES   how many entries; 2 000 by default, 25 000 under `make test-load`
     DATABASE_URL                any SQLAlchemy URL; a SQLite file under the pytest tmp dir by default
 
-Every test in this directory is marked `realworld`; `make test` leaves them out.
+They are integration tests, and the ones at volume are of `load`: `tests/categories.py`.
 """
 
 import multiprocessing
@@ -50,14 +50,6 @@ class Timing:
 
 
 TIMINGS: list[Timing] = []
-
-
-def pytest_collection_modifyitems(items) -> None:
-    """Everything under this directory is `realworld`; the stress tests say so themselves."""
-    here = os.path.dirname(__file__)
-    for item in items:
-        if str(item.fspath).startswith(here):
-            item.add_marker(pytest.mark.realworld)
 
 
 def pytest_terminal_summary(terminalreporter) -> None:

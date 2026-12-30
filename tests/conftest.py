@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from .categories import category_of
 from .fixtures import *  # noqa
 
 os.environ.setdefault("SINCPRO_TEST_TARGET", "local")
@@ -21,6 +22,14 @@ test environment asks before it empties a database (`sincpro_framework.test_envi
 
 pytest_plugins = ("pytester",)
 """`pytester`: a pytest session of its own, for the tests of its plugin."""
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark what does not run on every push with its category, which `categories.py` says."""
+    for item in items:
+        category = category_of(item.path)
+        if category is not None:
+            item.add_marker(category)
 
 
 @pytest.fixture(autouse=True)
