@@ -57,7 +57,8 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 from sincpro_framework.data_layer.caching.adapters.eviction import Lru
@@ -69,7 +70,6 @@ from sincpro_framework.data_layer.caching.domain.eviction import Eviction
 from sincpro_framework.data_layer.caching.domain.freshness import NEVER
 from sincpro_framework.data_layer.caching.domain.observer import CacheObserver, CacheOutcome
 from sincpro_framework.data_layer.caching.domain.policies import CachePolicy
-from sincpro_framework.data_layer.caching.infrastructure.clock import utc_now
 from sincpro_framework.data_layer.caching.infrastructure.flight import (
     LocalSingleFlight,
     StoreSingleFlight,
@@ -394,7 +394,7 @@ class Cache:
         self,
         store: KeyValueStore | None = None,
         namespace: str = "",
-        now: Callable[[], datetime] = utc_now,
+        now: Callable[[], datetime] = partial(datetime.now, UTC),
         random: Callable[[], float] = random.random,
         enabled: bool = True,
         observer: CacheObserver | None = None,

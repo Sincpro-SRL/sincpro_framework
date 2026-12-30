@@ -15,11 +15,11 @@ from typing import Any
 from sqlalchemy import Column, DateTime, Index, MetaData, Table, Text, delete, select, update
 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.plugins.auth.accounts import RefreshRecord, RefreshTokens
-from sincpro_framework.plugins.auth.common.infrastructure.moments import (
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.stored_moments import (
     read_moment,
     stored_moment,
 )
+from sincpro_framework.plugins.auth.accounts import RefreshRecord, RefreshTokens
 
 
 def refresh_token_table(name: str, metadata: MetaData) -> Table:

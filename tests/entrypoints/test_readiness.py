@@ -128,6 +128,7 @@ def test_rest_answers_readiness_apart_from_liveness():
 
     assert (ready.status_code, ready.json()["ready"]) == (200, True)
     assert not_ready.status_code == 503
+    assert not_ready.headers["content-type"] == "application/problem+json"
     assert client.get("/healthz").status_code == 200  # alive: nothing to restart
     said = not_ready.json()
     assert (said["kind"], said["next_step"]) == ("unavailable", "retry_later")
@@ -149,6 +150,7 @@ def test_json_rpc_answers_readiness_and_shares_the_checks_of_another_gateway():
     answered = TestClient(rpc.app()).get("/readyz")
 
     assert answered.status_code == 503
+    assert answered.headers["content-type"] == "application/problem+json"
     assert answered.json()["detail"] == "not ready: tesseract (the check answered False)"
 
 

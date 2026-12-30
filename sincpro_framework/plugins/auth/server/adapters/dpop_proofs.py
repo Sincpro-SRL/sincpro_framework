@@ -17,6 +17,7 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
+from sincpro_framework.common.serialization import base64url_encode
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.plugins.auth.common.adapters.jose_keys import PublicKey
 from sincpro_framework.plugins.auth.common.domain import exceptions
@@ -30,7 +31,7 @@ DEFAULT_ALGORITHMS = ("ES256", "PS256", "EdDSA", "RS256")
 
 def access_token_hash(token: str) -> str:
     """`ath`: the base64url SHA-256 of the access token."""
-    return jws.base64url_encode(hashlib.sha256(token.encode()).digest())
+    return base64url_encode(hashlib.sha256(token.encode()).digest())
 
 
 class DpopProofs:

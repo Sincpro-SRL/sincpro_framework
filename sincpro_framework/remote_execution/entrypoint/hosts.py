@@ -17,7 +17,6 @@ the contexts' public catalog; HTTP hosting is a route on the service's own app i
 `sincpro_framework.remote_execution.entrypoint.http`.
 """
 
-import importlib
 import json
 import os
 import queue
@@ -31,6 +30,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Literal, overload
 
+from sincpro_framework.common.naming import imported_object
 from sincpro_framework.remote_execution.domain.address import HostTls
 
 if TYPE_CHECKING:
@@ -159,15 +159,6 @@ def _import_path(context: "UseFramework") -> str:
     )
 
 
-def _imported(path: str) -> "UseFramework":
-    """The context a `module:attribute` path names, its module imported.
-
-    _imported("billing.framework:billing")   ->  the `billing` UseFramework
-    """
-    module, _, attribute = path.partition(":")
-    return getattr(importlib.import_module(module), attribute)
-
-
 def _forwarded(lines: Iterator[str], ready: "queue.Queue[str]") -> None:
     """A hosting process's stdout: its ready line handed over, everything else — its logs —
     forwarded to this process's stdout, so its pipe never fills."""
@@ -267,7 +258,7 @@ def serve_contexts(
             address,
             tls,
         )
-    served = [_imported(one) if isinstance(one, str) else one for one in contexts]
+    served = [imported_object(one) if isinstance(one, str) else one for one in contexts]
     if attach == Attach.FOREGROUND:
         from sincpro_framework.infrastructure.transport.grpc import serve_until_terminated
 

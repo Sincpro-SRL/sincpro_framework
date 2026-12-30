@@ -56,6 +56,7 @@ from sincpro_framework.ddd.multi_language import MultiLanguage
 from sincpro_framework.ddd.reads.reads import EntityReads, declared_by, named_in_type
 from sincpro_framework.ddd.stored_file import StoredFile, answer_context
 from sincpro_framework.plugins.conversations.domain import exceptions
+from sincpro_framework.plugins.conversations.domain.generic_arguments import generic_arguments
 from sincpro_framework.plugins.conversations.domain.message import Message, MessageAction
 from sincpro_framework.plugins.conversations.domain.subscription import (
     Notification,
@@ -209,19 +210,6 @@ class MarkConversationRead[T, R: DataTransferObject](DataTransferObject):
 
     id: str
     last_read: str
-
-
-def generic_arguments(response: type, origin: type) -> tuple[Any, ...]:
-    """The classes `response` gave `origin` — `(SalesMessage, SalesEvent)` for a
-    `ResponseTimeline[SalesMessage, SalesEvent]` —, refused when it extends none."""
-    for klass in response.__mro__:
-        generic = getattr(klass, "__pydantic_generic_metadata__", None) or {}
-        if generic.get("origin") is origin and generic.get("args"):
-            return tuple(generic["args"])
-    raise exceptions.ProgrammingError(
-        f"{response.__name__} does not extend {origin.__name__}: "
-        f"class {response.__name__}({origin.__name__}[SalesMessage, …])"
-    )
 
 
 def _message_limits(schema: dict[str, Any], dto: type) -> None:

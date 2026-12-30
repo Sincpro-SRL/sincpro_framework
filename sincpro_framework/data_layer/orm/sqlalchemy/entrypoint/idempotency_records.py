@@ -42,6 +42,9 @@ from sincpro_framework.data_layer.caching import (
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.stored_moments import (
+    stored_moment,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import in_play
 from sincpro_framework.sincpro_logger import logger
 
@@ -62,9 +65,8 @@ class DatabaseIdempotencyRecords(IdempotencyRecords):
         self._said = False
 
     def _moment(self) -> datetime:
-        """Now, by the injected clock, as the table stores it: UTC, with no zone, alike on every
-        engine."""
-        return self.now().astimezone(UTC).replace(tzinfo=None)
+        """Now, as the table holds it."""
+        return stored_moment(self.now())
 
     def _row(
         self, key: str, record: IdempotencyRecord, lasting: timedelta

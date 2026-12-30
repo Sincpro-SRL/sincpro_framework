@@ -24,13 +24,13 @@ OAuth 2.1 — or of public clients only, as RFC 6749 + 7636 had it, or optional.
 method accepted by default; `plain` (the verifier as the challenge) only where a server allows it.
 """
 
-import base64
 import hashlib
 import hmac
 from collections.abc import Mapping
 from enum import StrEnum
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from sincpro_framework.common.serialization import base64url_encode
 from sincpro_framework.plugins.auth.common.domain.exceptions import OAuthError, OAuthErrorCode
 from sincpro_framework.plugins.auth.common.domain.identity import Assurance, Identity
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
@@ -166,5 +166,5 @@ class AuthorizationCode(ImmutableDataTransferObject):
             computed = code_verifier
         else:
             hashed = hashlib.sha256(code_verifier.encode("ascii", "replace")).digest()
-            computed = base64.urlsafe_b64encode(hashed).rstrip(b"=").decode()
+            computed = base64url_encode(hashed)
         return hmac.compare_digest(computed, challenge)

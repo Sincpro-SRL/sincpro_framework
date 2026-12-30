@@ -131,7 +131,7 @@ from sincpro_framework.ddd.reads.defaults import detail_of, literal_criteria
 from sincpro_framework.ddd.reads.readable import readable_criteria, readable_groups
 from sincpro_framework.ddd.repositories.capabilities import Analyzes
 from sincpro_framework.ddd.repositories.data_filters import DataFilterState, holds_for
-from sincpro_framework.ddd.repositories.repository import IRepository
+from sincpro_framework.ddd.repositories.uses_repository import UsesRepository
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
 
 
@@ -479,7 +479,7 @@ def told(events: Iterable[Any], entity: type) -> list[Any]:
     return answered
 
 
-class EntityReads[T](Feature):
+class EntityReads[T](UsesRepository, Feature):
     """The Feature that answers `Get`, `LiteralSearch` and `Search` for one entity.
 
     @accounting.feature([QueryGetAccount, QueryFindAccounts, QueryListAccounts])
@@ -493,17 +493,6 @@ class EntityReads[T](Feature):
     drafts_by: ClassVar[Sequence[str]] = Owner.BY_TENANT_AND_USER
     """Whose the drafts of this form are — a user's within its tenant by default; `Owner.BY_TENANT`
     everybody's of the tenant, `()` nobody's: one draft of a record that every user opens."""
-
-    def reads_from(self) -> IRepository:
-        """The repository read from: the dependency named `repository`. Override it when the
-        bounded context named it otherwise."""
-        repository = getattr(self, "repository", None)
-        if not isinstance(repository, IRepository):
-            raise exceptions.ProgrammingError(
-                f"{type(self).__name__} reads from the dependency named 'repository', and the "
-                "bus has none: add it, or override reads_from()"
-            )
-        return repository
 
     def drafts(self) -> Drafts:
         """The drafts this form reads and saves, owned by the keys of `drafts_by`.

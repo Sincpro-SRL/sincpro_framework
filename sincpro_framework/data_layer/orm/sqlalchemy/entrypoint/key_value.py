@@ -21,6 +21,9 @@ from sqlalchemy import Table, delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.stored_moments import (
+    stored_moment,
+)
 from sincpro_framework.data_layer.store import KeyValueStore
 
 ATTEMPTS = 64
@@ -41,8 +44,8 @@ class DatabaseKeyValue(KeyValueStore):
         self.now = now
 
     def _moment(self) -> datetime:
-        """Now, as the table stores it: UTC with no zone, alike on every engine."""
-        return self.now().astimezone(UTC).replace(tzinfo=None)
+        """Now, as the table holds it."""
+        return stored_moment(self.now())
 
     def _until(self, ttl: timedelta | None) -> datetime | None:
         return None if ttl is None else self._moment() + ttl

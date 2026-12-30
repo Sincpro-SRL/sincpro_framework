@@ -44,7 +44,8 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, get_type_hints
 from weakref import WeakKeyDictionary
 
@@ -56,7 +57,6 @@ from sincpro_framework.context.entrypoint.resolution import current_store, key_v
 from sincpro_framework.data_layer.caching.adapters.keys import KeyEncoder
 from sincpro_framework.data_layer.caching.domain import exceptions
 from sincpro_framework.data_layer.caching.domain.policies import QueryCachePolicy
-from sincpro_framework.data_layer.caching.infrastructure.clock import utc_now
 from sincpro_framework.data_layer.caching.infrastructure.flight import (
     StoreSingleFlight,
     awaited,
@@ -129,7 +129,7 @@ class QueryCaching:
         store: KeyValueStore | None = None,
         near: timedelta | None = None,
         sensitive: tuple[str, ...] = (),
-        now: Callable[[], datetime] = utc_now,
+        now: Callable[[], datetime] = partial(datetime.now, UTC),
         random: Callable[[], float] = random.random,
         namespace: str = "",
         enabled: bool = True,

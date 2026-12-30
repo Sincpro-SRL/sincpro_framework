@@ -12,8 +12,6 @@ it costs, and the cost grows with the offset. See `docs/core/persistence/README.
 becomes in a `WHERE` is the adapter's business, and it asks `Pagination.keys_for` for the keys.
 """
 
-import base64
-import binascii
 import json
 import uuid
 from datetime import date, datetime
@@ -31,6 +29,7 @@ if TYPE_CHECKING:
     # buys nothing and closes the cycle: a criteria carries its pagination.
     from sincpro_framework.ddd.criteria.domain.sort import Sort
 
+from sincpro_framework.common.serialization import base64url_decode, base64url_encode
 from sincpro_framework.ddd import exceptions
 
 DEFAULT_LIMIT = 50
@@ -130,7 +129,7 @@ class CursorKeys(DataTransferObject):
             decode  {"k": ["a"], "o": "-id"}
             out     CursorKeys(keys=('a',), ordering='-id')
 
-        1. Pad and decode; one that will not parse is a corrupted or hand-edited URL.
+        1. Decoded; one that will not parse is a corrupted or hand-edited URL.
         2. Final: refuse one minted under another ordering — the caller's fix is to drop it,
            not to retry.
 
@@ -139,11 +138,10 @@ class CursorKeys(DataTransferObject):
         >>> CursorKeys.read("eyJrIjpbImEiXSwibyI6Ii1pZCJ9", "-row_count")
         InvalidCriteria: this cursor belongs to a different ordering
         """
-        padded = token + "=" * (-len(token) % 4)
         try:
-            payload = json.loads(base64.urlsafe_b64decode(padded))
+            payload = json.loads(base64url_decode(token))
             keys, minted_under = payload["k"], payload["o"]
-        except (ValueError, KeyError, TypeError, binascii.Error) as error:
+        except (ValueError, KeyError, TypeError) as error:
             raise exceptions.InvalidCriteria(f"cursor is not readable: {error}") from error
 
         if minted_under != ordering:
@@ -163,7 +161,7 @@ class CursorKeys(DataTransferObject):
             {"k": [_tagged(key) for key in self.keys], "o": self.ordering},
             separators=(",", ":"),
         )
-        return base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=")
+        return base64url_encode(payload.encode())
 
 
 class Offset(Strict):

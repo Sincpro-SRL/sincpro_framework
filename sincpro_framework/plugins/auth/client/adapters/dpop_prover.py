@@ -17,6 +17,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from sincpro_framework.common.serialization import base64url_encode
 from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey
 from sincpro_framework.plugins.auth.common.infrastructure import jws
 from sincpro_framework.plugins.auth.common.infrastructure.digests import random_token
@@ -58,9 +59,7 @@ class DpopProver:
             "iat": int(self.clock()),
         }
         if access_token is not None:
-            claims["ath"] = jws.base64url_encode(
-                hashlib.sha256(access_token.encode()).digest()
-            )
+            claims["ath"] = base64url_encode(hashlib.sha256(access_token.encode()).digest())
         with self._lock:
             nonce = self._nonces.get(_origin(url))
         if nonce is not None:

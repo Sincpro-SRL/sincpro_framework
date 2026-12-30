@@ -11,11 +11,11 @@ Context: the secret is the project's, the same on every replica. Another signatu
 algorithm, a key rotation — is an override of `signed` and `unsigned`.
 """
 
-import base64
 import hashlib
 import hmac
 import uuid
 
+from sincpro_framework.common.serialization import base64url_encode
 from sincpro_framework.data_layer.object_storage.domain import exceptions
 from sincpro_framework.data_layer.object_storage.domain.publication import Refusal
 
@@ -33,7 +33,7 @@ class PublicationIds:
         if self.secret is None:
             return raw
         digest = hmac.new(self.secret, raw.encode(), hashlib.sha256).digest()[:16]
-        return f"{raw}.{base64.urlsafe_b64encode(digest).decode().rstrip('=')}"
+        return f"{raw}.{base64url_encode(digest)}"
 
     def unsigned(self, id: str) -> str:
         """The `raw` an id was made from, when it was made here — `PublicationRefused`

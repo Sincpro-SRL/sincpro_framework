@@ -20,7 +20,6 @@ validated once. The route calls the bus through `bus_call` — the helper a hand
 uses, so the two cannot differ.
 """
 
-import asyncio
 import inspect
 import json
 import re
@@ -53,7 +52,6 @@ from sincpro_framework.entrypoints.adapters.fastapi.contracts import (
 from sincpro_framework.entrypoints.adapters.fastapi.problems import (
     BODY_EXTENSION,
     INSTALLED,
-    PROBLEM_JSON,
     SCHEMES_EXTENSION,
     install_problem_handlers,
     problem_response,
@@ -78,6 +76,7 @@ from sincpro_framework.entrypoints.domain.surface import (
     Resolved,
     Wire,
 )
+from sincpro_framework.entrypoints.infrastructure.probes import health_route, ready_route
 from sincpro_framework.introspection.entity_tags import role_of
 from sincpro_framework.introspection.schemas import schema_of
 from sincpro_framework.observability.metrics import metrics
@@ -918,8 +917,7 @@ def fastapi_app(
        with its `ETag`, `304` to a client holding it (`TaggedDocument`).
     3. `router` included.
     4. The liveness check at `health_path`, out of the OpenAPI document — unless `None`.
-    5. The readiness check at `ready_path`, out of the document — `readiness()` in a worker
-       thread, its status and body; `application/problem+json` when it fails.
+    5. The readiness check at `ready_path`, out of the document.
     Final: the scrape mounted at `metrics_path`, when the process's metrics are scraped.
     """
     fastapi_kwargs.setdefault("separate_input_output_schemas", False)
@@ -929,29 +927,9 @@ def fastapi_app(
         app.add_middleware(TaggedDocument, document=app.openapi, path=app.openapi_url)
     app.include_router(router)
     if health_path is not None:
-
-        @app.get(health_path, include_in_schema=False)
-        async def health() -> Response:
-            """200 `{"status": "ok"}` while every bus is built, else 503 `unhealthy`."""
-            healthy = is_healthy()
-            return Response(
-                json.dumps({"status": "ok" if healthy else "unhealthy"}),
-                status_code=200 if healthy else 503,
-                media_type="application/json",
-            )
-
+        app.router.routes.append(health_route(is_healthy, health_path))
     if readiness is not None and ready_path is not None:
-
-        @app.get(ready_path, include_in_schema=False)
-        async def ready() -> Response:
-            """200 and every check while each passes, else 503 and the problem naming them."""
-            status, body = await asyncio.to_thread(readiness)
-            return Response(
-                json.dumps(body),
-                status_code=status,
-                media_type="application/json" if status == 200 else PROBLEM_JSON,
-            )
-
+        app.router.routes.append(ready_route(readiness, ready_path))
     scrape = _scrape_app()
     if metrics_path is not None and scrape is not None:
         app.mount(metrics_path, scrape)

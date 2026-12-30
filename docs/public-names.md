@@ -118,8 +118,10 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
+| `NamesNoObject` | A text that is not `module:name`: nothing was imported. |
 | `definition_names` | How pydantic names a class in a schema: by its own name, and with its module before it, for when another class of that schema shares it. |
 | `free_name` | `name`, or the first of `name-2`, `name-3`, … that `taken` does not hold. |
+| `imported_object` | The object `module:name` names, its module imported. |
 | `kebab` | A CamelCase name in kebab-case — acronyms whole; what a REST path segment is. |
 | `local_name` | `name` as the context `context` knows it alone: its identity without the context. |
 | `pascal` | A snake_case name in PascalCase — an inner capital is preserved. |
@@ -148,6 +150,8 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
+| `base64url_decode` | The bytes of an unpadded base64url `text`; `ValueError` for anything else. |
+| `base64url_encode` | `raw` as base64url, without padding. |
 | `disposition` | A `Content-Disposition` that keeps a file's name in any language (RFC 6266): in ASCII for old clients (`header_text`, its quotes and backslashes left out), whole in UTF-8 for the rest — `kind` is `inline` to see it, `attachment` to save it. |
 | `document_text` | A document as JSON, for a file or an answer. |
 | `document_version` | The fingerprint of everything a document says besides its own `version` — the order of the fields too, so whoever holds it reads it again when they are moved. |

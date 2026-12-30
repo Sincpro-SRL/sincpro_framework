@@ -10,11 +10,12 @@ describe payments.entrypoints.test_environment:server      what a test sees, and
 
 import argparse
 import contextlib
-import importlib
 import sys
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
+
+from sincpro_framework.common.naming import NamesNoObject, imported_object
 
 
 def _described(server: Any) -> list[str]:
@@ -30,6 +31,14 @@ def _described(server: Any) -> list[str]:
     for context, use_cases in server.test_environment.use_cases().items():
         lines.append(f"executions {context}: {', '.join(sorted(use_cases)) or 'no use case'}")
     return lines
+
+
+def _named(parser: argparse.ArgumentParser, name: str) -> Any:
+    """What `module:name` names — or the usage of the command, when it names nothing."""
+    try:
+        return imported_object(name)
+    except NamesNoObject as error:
+        parser.error(str(error))
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -79,10 +88,6 @@ def main(arguments: list[str] | None = None) -> int:
             .read_text("utf-8")
         )
         return 0
-    named = given.processes if given.command == "run" else given.server
-    module, _, name = named.partition(":")
-    if not module or not name:
-        parser.error(f"{named!r} names nothing: write it module:name")
     if given.command == "run":
         from sincpro_framework.test_environment.entrypoint.system_command import run_on_system
 
@@ -91,9 +96,8 @@ def main(arguments: list[str] | None = None) -> int:
             parser.error("no command to run: write it after --")
         if given.systems < 1:
             parser.error("--systems is one or more")
-        return run_on_system(
-            getattr(importlib.import_module(module), name), told, given.systems, given.logs
-        )
+        processes = _named(parser, given.processes)
+        return run_on_system(processes, told, given.systems, given.logs)
     with contextlib.redirect_stdout(sys.stderr):
         from sincpro_framework.test_environment.entrypoint.client_generation import (
             ClientLanguage,
@@ -101,7 +105,7 @@ def main(arguments: list[str] | None = None) -> int:
             outdated_files,
         )
 
-        server = getattr(importlib.import_module(module), name)
+        server = _named(parser, given.server)
         if given.command == "describe":
             told = _described(server)
         elif given.check:

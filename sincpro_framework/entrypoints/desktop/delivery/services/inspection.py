@@ -5,12 +5,12 @@ asked by one that already has other modules with those names, and a project that
 while it is imported ends only this one.
 """
 
-import importlib
 import sys
 import traceback
 from collections.abc import Iterator
 from pathlib import Path
 
+from sincpro_framework.common.naming import imported_object
 from sincpro_framework.data_layer.migrations import Migrations
 from sincpro_framework.entrypoints import export_client_contract
 from sincpro_framework.entrypoints.desktop.core.entrypoint.application import (
@@ -66,8 +66,7 @@ def _loaded(project: Project, data_folder: Path) -> DesktopApplication:
     """The application of the manifest, with the folders and the settings of a first start."""
     prepare_installation(installation_of(project, data_folder))
     sys.path.insert(0, str(project.path(project.manifest.backend_folder)))
-    module, _, name = project.manifest.backend.partition(":")
-    application = getattr(importlib.import_module(module), name)
+    application = imported_object(project.manifest.backend)
     if not isinstance(application, DesktopApplication):
         raise TypeError(f"it is a {type(application).__name__}, and not a DesktopApplication")
     return application

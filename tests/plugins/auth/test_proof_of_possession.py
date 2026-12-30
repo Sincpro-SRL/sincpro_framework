@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+from sincpro_framework.common.serialization import base64url_encode
 from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth import Credentials, TrustedIssuer
 from sincpro_framework.plugins.auth.client import OAuthGrant, OutgoingRequest
@@ -216,9 +217,7 @@ def test_a_client_proves_its_key_for_the_token_and_for_each_request() -> None:
     scheme, access = headers["authorization"].split()
     proof = jws.parse(headers["dpop"])
     assert scheme == "DPoP" and proof.claims["htu"] == f"{API}/qr"
-    assert proof.claims["ath"] == jws.base64url_encode(
-        hashlib.sha256(access.encode()).digest()
-    )
+    assert proof.claims["ath"] == base64url_encode(hashlib.sha256(access.encode()).digest())
     assert bank.invalidate(request, headers, {"dpop-nonce": "n-1"})
     assert jws.parse(bank.headers_for(request)["dpop"]).claims["nonce"] == "n-1"
 
