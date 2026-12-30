@@ -39,6 +39,7 @@ LAYERED = {
     "data_layer.store": "data_layer.store",
     "ddd.criteria": "ddd.criteria",
     "ddd.metamodel": "ddd.metamodel",
+    "desktop": "desktop",
     "entrypoints": "entrypoints",
     "event_driven": "event_driven",
     "observability.metrics": "observability.metrics",

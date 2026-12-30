@@ -236,6 +236,7 @@ Anything that fits none of these: stop and ask. Do not invent a fourth kind of s
 | Traces, errors, logs, metrics | `sincpro-framework-observability` |
 | Configuration, secrets, environment | `sincpro-framework-settings` |
 | REST / FastAPI / RPC / gRPC / MCP / queue, context map | `sincpro-framework-entrypoints` |
+| A program on the customer's own machine: its installer, its updates, its data, its window | `sincpro-framework-desktop` |
 | Permissions, identity, providers | `sincpro-framework-auth` |
 | Several customers/companies in one service, data filtered by tenant, work per tenant, a global query filter | `sincpro-framework-tenancy` |
 | Crons, a process and its loops, migrations | `sincpro-framework-operations` |

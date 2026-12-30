@@ -229,7 +229,7 @@ class Manifest(DataTransferObject):
         if not path.exists():
             return cls(context=context, stores={})
         try:
-            written = json.loads(path.read_text())
+            written = json.loads(path.read_text(encoding="utf-8"))
             if written.get("format") != FORMAT or written.get("context") != context:
                 raise exceptions.MigrationRefused(
                     f"{path} is format {written.get('format')} of context "
@@ -282,4 +282,4 @@ class Manifest(DataTransferObject):
             "sum": self.sum,
         }
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / MANIFEST).write_text(json.dumps(raw, indent=2) + "\n")
+        (folder / MANIFEST).write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")

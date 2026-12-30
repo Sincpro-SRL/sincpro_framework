@@ -1,0 +1,5 @@
+[project]
+name = "example-shop"
+version = "3.5.0"
+requires-python = ">=3.12"
+dependencies = ["sincpro-framework[desktop]"]

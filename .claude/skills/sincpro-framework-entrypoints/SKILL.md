@@ -24,6 +24,7 @@ It is not where a use case is defined, composed or adapted. That happens in `ser
 The wires of this package are the transports above. A program that stays up and runs loops
 (`CronGateway`, a poll of a table the project owns) lives in this package
 (`sincpro_framework.entrypoints.entrypoint.workers`) but is not a wire: see `sincpro-framework-operations`.
+The same gateway installed on a customer's own machine, with its window: `sincpro-framework-desktop`.
 
 ## Abstractions
 
@@ -385,6 +386,7 @@ handler inherits, wire by wire, the binding of the one it replaces.
 
 ## Related
 
+- A program on the customer's machine: `sincpro-framework-desktop`
 - Caching and idempotency around a use case: `sincpro-framework-caching`
 - Auth declarations and providers: `sincpro-framework-auth`
 - The bus itself: `sincpro-framework`

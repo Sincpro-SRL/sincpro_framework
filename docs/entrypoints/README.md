@@ -22,6 +22,7 @@ stays in the Feature.
 | Call a service from Python: a test, a script, another service | [A Python client of a service](python-client.md) |
 | Let a screen know that what it read is stale | [Live changes](changes.md) |
 | Move a bounded context to another host | [Remote bounded contexts](remote-contexts.md) |
+| Install the application on the customer's own machine, with or without internet | [Desktop](desktop.md) |
 | Deploy, name the release, probe and lay out the host | [Deploy a service](deployment.md), [readiness](readiness.md) |
 
 <a id="exposure"></a>
@@ -72,6 +73,7 @@ may do. Where the operation runs, here or on another host, is configuration that
 | Queue | Inbound message dispatch, inbox and delivery settlement | [Queues](queue.md) |
 | Cron and worker processes | Scheduled invocation and lifecycle of resident loops | [Cron](cron.md), [Workers](workers.md) |
 | Open host | A bounded context served to other services over gRPC or HTTP | [Remote bounded contexts](remote-contexts.md) |
+| Desktop | The whole application as a program on one machine: its window, its updates and its data | [Desktop](desktop.md) |
 
 [Contracts and generation](contracts.md) covers the public metadata. [Deployment](deployment.md)
 covers topology, release identity, mounting and service boundaries. [Readiness](readiness.md)
@@ -97,6 +99,7 @@ freshness.
 | [Remote bounded contexts](remote-contexts.md) | A context runs on another host with the same call. |
 | [Liveness and readiness](readiness.md) | The orchestrator decides between restarting and withdrawing traffic. |
 | [Deploy a service](deployment.md) | You place contexts, name the release, probe and lay out the host. |
+| [Desktop](desktop.md) | The application is installed on the customer's machine, and updated there. |
 
 [Core](../core/README.md) · [Application components](../application_components/README.md) ·
 [Documentation home](../README.md)

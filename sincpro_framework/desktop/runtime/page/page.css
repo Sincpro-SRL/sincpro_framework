@@ -1,0 +1,119 @@
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#ffffff, #1b1d21);
+  --text: light-dark(#1b1d21, #f1f2f4);
+  --quiet: light-dark(#5c6370, #a4abb8);
+  --line: light-dark(#d9dce1, #3a3e46);
+  --accent: light-dark(#2353c8, #8fb0ff);
+  --on-accent: light-dark(#ffffff, #11141a);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--text);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+main {
+  box-sizing: border-box;
+  width: min(100%, 36rem);
+  padding: 2rem;
+}
+
+h1 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+#product,
+summary {
+  color: var(--quiet);
+}
+
+#explanation {
+  white-space: pre-line;
+}
+
+progress {
+  appearance: none;
+  width: 100%;
+  height: 0.5rem;
+  border-radius: 0.25rem;
+  overflow: hidden;
+  background: var(--line);
+}
+
+progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+/* While nobody knows how long it takes it moves by steps. The one of the browser never stops moving,
+   and without a graphics card it takes a whole processor from the backend that is starting. */
+progress:indeterminate {
+  background: linear-gradient(var(--accent) 0 0) 0 / 25% 100% no-repeat var(--line);
+  animation: advance 2s steps(9) infinite;
+}
+
+@keyframes advance {
+  to {
+    background-position-x: 112.5%;
+  }
+}
+
+#actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 1.5rem;
+}
+
+button {
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:first-child {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+pre {
+  margin: 0.75rem 0 0;
+  padding: 1rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+[hidden] {
+  display: none;
+}

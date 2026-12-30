@@ -47,6 +47,9 @@ cryptography = {version = ">=44", optional = true}
 argon2-cffi = {version = ">=23.1", optional = true}
 time-machine = {version = ">=3.2", optional = true}
 httpx = {version = ">=0.28", optional = true}
+pyinstaller = {version = ">=6.22", optional = true, python = "<3.16"}
+selenium = {version = ">=4.40", optional = true}
+tzdata = {version = ">=2025.2", optional = true}
 
 [tool.poetry.extras]
 opentelemetry = [
@@ -75,6 +78,18 @@ jwt = ["pyjwt", "cryptography"]
 argon2 = ["argon2-cffi"]
 testing = ["time-machine"]
 httpx = ["httpx"]
+desktop = [
+    "fastapi",
+    "uvicorn",
+    "sqlalchemy",
+    "alembic",
+    "httpx",
+    "opentelemetry-api",
+    "opentelemetry-sdk",
+    "tzdata",
+    "pyinstaller",
+    "selenium",
+]
 
 [tool.poetry.group.dev.dependencies]
 isort = "^9.0.1"
@@ -127,6 +142,8 @@ httpx = ">=0.28"
 pytest-xdist = ">=3.8"
 pytz = ">=2025.2"
 playwright = ">=1.55"
+pyinstaller = {version = ">=6.22", python = "<3.16"}
+selenium = ">=4.40"
 
 
 [build-system]
@@ -194,6 +211,7 @@ faulthandler_timeout = 60
 markers = [
     "realworld: end-to-end cases over a populated ledger; `make test-realworld`",
     "stress: the real-world cases at volume, timed; `make test-stress`",
+    "packed: a desktop program built, installed and driven for real; `make test-desktop`",
 ]
 filterwarnings = [
     "ignore:Dialect sqlite\\+pysqlite does \\*not\\* support Decimal:sqlalchemy.exc.SAWarning",

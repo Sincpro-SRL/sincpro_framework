@@ -1,0 +1,61 @@
+[package]
+name = "sincpro_desktop_runtime"
+version = "0.0.0" # the product's own is given by `build`
+description = "The window of a program made with sincpro_framework.desktop"
+license = "MIT"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[lib]
+name = "desktop_runtime"
+
+[[bin]]
+name = "desktop_runtime_window"
+path = "src/main.rs"
+
+[features]
+# A WebDriver server, so a test drives the real window. What a customer gets never has it.
+webdriver = ["dep:tauri-plugin-wdio-webdriver"]
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+open = "5"
+os_info = { version = "3", default-features = false }
+reqwest = { version = "0.13", default-features = false } # the one of the updater
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+semver = { version = "1", features = ["serde"] }
+tauri = "2.13"
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-updater = "2.14"
+tauri-plugin-wdio-webdriver = { version = "2", optional = true }
+thiserror = "2"
+time = { version = "0.3", features = ["formatting", "macros"] }
+uuid = { version = "1", features = ["v4"] }
+zip = { version = "4", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+rustls = { version = "0.23", default-features = false } # the one of the updater
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "3" # the one of the window
+
+[target.'cfg(target_os = "macos")'.dependencies]
+sys-locale = "0.3"
+
+[profile.release]
+codegen-units = 16
+opt-level = 1 # it opens a window and waits: what takes time is not here
+strip = true
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+must_use_candidate = "allow" # for libraries: this is a program

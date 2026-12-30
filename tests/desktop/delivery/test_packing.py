@@ -1,0 +1,82 @@
+"""What travels inside the program of a customer, and what never does."""
+
+import importlib.util
+import struct
+import sys
+from pathlib import Path
+
+import pytest
+
+import sincpro_framework
+from sincpro_framework.desktop.delivery.adapters.packed_backend import (
+    FRAMEWORK_FILES,
+    LEFT_OUT,
+    is_left_out,
+)
+from sincpro_framework.desktop.delivery.adapters.packed_files import files_for_a_newer_system
+
+FRAMEWORK = Path(sincpro_framework.__file__).parent
+NOBODY_READS = {".pyi", ".typed"}
+"""What tells the types to an editor."""
+OF_OUR_MACHINES = ("desktop/runtime", "desktop/delivery", "test_environment")
+
+
+def test_every_file_the_framework_reads_is_packed():
+    """One that is read and not packed works while it is developed, and stops every customer."""
+    files = {
+        file.relative_to(FRAMEWORK)
+        for file in FRAMEWORK.rglob("*")
+        if file.is_file() and file.suffix not in {".py", ".pyc", *NOBODY_READS}
+    }
+    read = {file for file in files if not str(file.as_posix()).startswith(OF_OUR_MACHINES)}
+
+    assert {
+        file for file in read if not any(map(file.is_relative_to, FRAMEWORK_FILES))
+    } == set()
+
+
+def test_what_builds_and_tests_is_still_called_as_it_is_left_out():
+    """A module that is renamed would travel again."""
+    ours = [name for name in LEFT_OUT if name.startswith("sincpro_framework")]
+    found = {name: importlib.util.find_spec(name) for name in ours}
+
+    # a folder with no code that an older version left is found too, with no origin
+    assert [name for name, spec in found.items() if not (spec and spec.origin)] == []
+
+
+@pytest.mark.parametrize(
+    ("module", "is_left"),
+    [
+        ("sincpro_framework.desktop.delivery.plugin", True),
+        ("sincpro_framework.test_environment", True),
+        ("sincpro_framework.desktop.entrypoint.packed", False),
+        ("pytest", True),
+        ("_pytest.fixtures", True),
+        ("shop.sales", False),
+        ("shop.tests.test_sales", True),
+        ("shop.test_sales", True),
+        ("shop.conftest", True),
+        ("sqlalchemy.testing", False),
+    ],
+)
+def test_a_test_is_left_out_wherever_the_project_has_it(shop, module, is_left):
+    assert is_left_out(module, shop / "backend") is is_left
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS says it in each file")
+def test_a_file_made_for_a_newer_system_is_found(tmp_path):
+    pytest.importorskip("macholib")
+
+    def library(name: str, version: int) -> None:
+        """The first bytes of a library for ARM64: its header, and the macOS it asks for."""
+        header = struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 6, 1, 24, 0, 0)
+        asked = struct.pack("<6I", 0x32, 24, 1, version << 16, version << 16, 0)
+        (tmp_path / name).write_bytes(header + asked)
+
+    library("old.dylib", 11)
+    library("new.dylib", 15)
+    (tmp_path / "py.typed").touch()
+    (tmp_path / "notes.txt").write_text("it has no code")
+
+    assert files_for_a_newer_system(tmp_path, "13.0") == ["new.dylib asks for macOS 15.0"]
+    assert files_for_a_newer_system(tmp_path, "15.0") == []

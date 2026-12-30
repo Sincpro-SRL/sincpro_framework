@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "context": "shop",
+  "stores": {
+    "main": {
+      "engine": "alembic",
+      "steps": [
+        {
+          "id": "01a2c502fc29703480cd429eda6aad9c",
+          "parent": null,
+          "message": "sales",
+          "file": "01a2c502fc29703480cd429eda6aad9c_sales.py",
+          "checksum": "v2:32223451b84494299143cc17f353d22e7c828b828807a45fd9b003de6469459a"
+        }
+      ]
+    }
+  },
+  "sum": "v1:fe9c0c8488e6a5a0eb30b812b4b556d4081028d19ed53514753c096adc5a2f46"
+}

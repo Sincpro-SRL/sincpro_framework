@@ -46,6 +46,7 @@ written test first. Read it before creating a suite.
 | `backend/tests/flows/` | What crosses bounded contexts |
 | `frontend/e2e/<bounded_context>/` | What a person can finish, in the browser: few, only what is critical |
 | `frontend/e2e/clients/` | Generated; never edited |
+| `tests/desktop/` | In a program for the customer's machine, the packed one and its real window: `sincpro-framework-desktop` |
 
 ## A feature, test first
 

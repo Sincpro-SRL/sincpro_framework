@@ -1,0 +1,23 @@
+{
+  "identifier": "runtime",
+  "description": "What the runtime's own page may ask, for the day the screens do not open.",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "allow-desktop-page-state",
+    "allow-desktop-try-again",
+    "allow-desktop-install-again",
+    "allow-desktop-go-back",
+    "allow-desktop-open-copy",
+    "allow-desktop-open-backup",
+    "allow-desktop-choose-backup",
+    "allow-desktop-open-data-folder",
+    "allow-desktop-save-report",
+    "allow-desktop-check",
+    "allow-desktop-download",
+    "allow-desktop-install-now",
+    "allow-desktop-log-failure",
+    "core:window:allow-close",
+    "core:webview:allow-set-webview-zoom"
+  ]
+}

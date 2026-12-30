@@ -1,0 +1,3 @@
+NSCameraUsageDescription = "Las pantallas de este programa usan la cámara.";
+NSLocalNetworkUsageDescription = "Este programa usa las impresoras y los otros aparatos de tu red.";
+NSMicrophoneUsageDescription = "Las pantallas de este programa usan el micrófono.";
