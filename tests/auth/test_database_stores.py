@@ -10,16 +10,6 @@ from pathlib import Path
 import pytest
 from sqlalchemy import MetaData
 
-from sincpro_framework.auth import (
-    Credentials,
-    Identity,
-    KeyValueRevocations,
-    Revocations,
-    Unauthenticated,
-)
-from sincpro_framework.auth.accounts import RefreshTokens, SigningKeys, TokenIssuer
-from sincpro_framework.auth.grants import GrantStore
-from sincpro_framework.auth.server import ApiKeyStore, JwtProvider
 from sincpro_framework.data_layer.orm import (
     Database,
     DatabaseApiKeys,
@@ -29,14 +19,28 @@ from sincpro_framework.data_layer.orm import (
     template_table,
 )
 from sincpro_framework.data_layer.store import KeyValueStore
-from sincpro_framework.runtime.testing import (
+from sincpro_framework.plugins.auth import (
+    Credentials,
+    Identity,
+    KeyValueRevocations,
+    Revocations,
+    Unauthenticated,
+)
+from sincpro_framework.plugins.auth.accounts import RefreshTokens, SigningKeys, TokenIssuer
+from sincpro_framework.plugins.auth.grants import GrantStore
+from sincpro_framework.plugins.auth.server import ApiKeyStore, JwtProvider
+from sincpro_framework.test_environment.unit import (
     GrantStoreContract,
     KeyValueStoreContract,
     ManualClock,
     RevocationsContract,
 )
-from sincpro_framework.runtime.testing.contracts.api_key_store import ApiKeyStoreContract
-from sincpro_framework.runtime.testing.contracts.refresh_tokens import RefreshTokensContract
+from sincpro_framework.test_environment.unit.contracts.api_key_store import (
+    ApiKeyStoreContract,
+)
+from sincpro_framework.test_environment.unit.contracts.refresh_tokens import (
+    RefreshTokensContract,
+)
 
 metadata = MetaData()
 key_values = template_table.key_value_table("auth_key_value", metadata)

@@ -10,7 +10,7 @@ customer counts on:
 import pytest
 
 from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.tenancy import InMemoryTenantCatalog, Tenancy, TenantRequired
+from sincpro_framework.plugins.tenancy import InMemoryTenantCatalog, Tenancy, TenantRequired
 
 
 @pytest.fixture

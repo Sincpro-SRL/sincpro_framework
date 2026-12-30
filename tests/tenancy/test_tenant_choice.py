@@ -12,7 +12,10 @@ import pytest
 from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.context import ContextKey, EntrypointKind
+from sincpro_framework.entrypoints import RestGateway
+from sincpro_framework.exceptions import ProgrammingError
+from sincpro_framework.plugins.auth import (
     AccessControl,
     Credentials,
     Identity,
@@ -22,13 +25,10 @@ from sincpro_framework.auth import (
     security,
     select_tenants,
 )
-from sincpro_framework.auth.accounts import IssuedTokens, SigningKeys, TokenIssuer
-from sincpro_framework.auth.grants import GrantCatalog, GrantResolver, Role
-from sincpro_framework.auth.server import JwtProvider
-from sincpro_framework.context import ContextKey, EntrypointKind
-from sincpro_framework.entrypoints import RestGateway
-from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.auth.accounts import IssuedTokens, SigningKeys, TokenIssuer
+from sincpro_framework.plugins.auth.grants import GrantCatalog, GrantResolver, Role
+from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.tenancy import (
     ActiveTenants,
     ByHeader,
     GetTenantContext,

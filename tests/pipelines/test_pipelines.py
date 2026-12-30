@@ -25,7 +25,7 @@ from sincpro_framework.context import InMemoryContexts, use_context
 from sincpro_framework.context.domain import exceptions as context_exceptions
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.context.domain.owner import Owner
-from sincpro_framework.pipelines import (
+from sincpro_framework.plugins.pipelines import (
     Pipeline,
     PipelineRun,
     PipelineRuns,
@@ -33,8 +33,8 @@ from sincpro_framework.pipelines import (
     Resume,
     StepStatus,
 )
-from sincpro_framework.pipelines.entrypoint import pipeline as pipeline_module
-from sincpro_framework.pipelines.services import recorder as recorder_module
+from sincpro_framework.plugins.pipelines.entrypoint import pipeline as pipeline_module
+from sincpro_framework.plugins.pipelines.services import recorder as recorder_module
 
 
 class CommandRunNightly(DataTransferObject):
@@ -332,7 +332,7 @@ def test_a_run_that_continues_goes_on_after_the_last_step_that_succeeded():
 def test_a_run_kept_under_another_recipe_starts_over_and_says_so(monkeypatch):
     said: list[str] = []
     monkeypatch.setattr(
-        "sincpro_framework.pipelines.services.recorder.logger",
+        "sincpro_framework.plugins.pipelines.services.recorder.logger",
         type("L", (), {"warning": said.append})(),
     )
     store = InMemoryContexts()

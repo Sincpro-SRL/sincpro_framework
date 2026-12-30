@@ -28,13 +28,13 @@ from collections.abc import Callable, Mapping
 from datetime import timedelta
 from typing import Any
 
-from sincpro_framework.common.aws import aws_client
 from sincpro_framework.entrypoints.adapters.queue.flavours import (
     DeadLetterBy,
     Flavour,
     RetryBy,
 )
 from sincpro_framework.event_driven import EVENT_HEADER, HEADERS_ATTRIBUTE
+from sincpro_framework.infrastructure.aws import aws_client
 from sincpro_framework.sincpro_logger import logger
 
 

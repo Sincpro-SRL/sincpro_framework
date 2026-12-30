@@ -19,7 +19,6 @@ import json
 from typing import Any
 
 from sincpro_framework import exceptions
-from sincpro_framework.common.aws import aws_client
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.event_driven.adapters.aws.attributes import (
     AttributesOf,
@@ -28,6 +27,7 @@ from sincpro_framework.event_driven.adapters.aws.attributes import (
     message_attributes,
 )
 from sincpro_framework.event_driven.domain.envelope import Envelope
+from sincpro_framework.infrastructure.aws import aws_client
 
 
 def _sent(service: str, event: DomainEvent, send: Any) -> None:

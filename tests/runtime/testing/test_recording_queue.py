@@ -11,7 +11,7 @@ from sincpro_framework.event_driven import (
     Subscriber,
     SyncQueue,
 )
-from sincpro_framework.runtime.testing import RecordingQueue
+from sincpro_framework.test_environment.unit import RecordingQueue
 
 
 @dataclass(kw_only=True)

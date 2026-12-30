@@ -12,7 +12,10 @@ import fakeredis
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.context import KeyValueContexts
+from sincpro_framework.data_layer.store import InMemoryKeyValue, StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
+from sincpro_framework.plugins.auth import (
     AccessControl,
     Assurance,
     Credentials,
@@ -25,7 +28,7 @@ from sincpro_framework.auth import (
     TrustedIssuer,
     security,
 )
-from sincpro_framework.auth.accounts import (
+from sincpro_framework.plugins.auth.accounts import (
     InMemoryRefreshTokens,
     IssuedTokens,
     KeyValueRefreshTokens,
@@ -35,15 +38,14 @@ from sincpro_framework.auth.accounts import (
     SigningKeys,
     TokenIssuer,
 )
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.auth.common.infrastructure.digests import digest
-from sincpro_framework.auth.grants import GrantCatalog, Grants, Role
-from sincpro_framework.auth.server import JwtProvider
-from sincpro_framework.context import KeyValueContexts
-from sincpro_framework.data_layer.store import InMemoryKeyValue, StoreUnavailable
-from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
-from sincpro_framework.runtime.testing.contracts.refresh_tokens import RefreshTokensContract
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.infrastructure import jws
+from sincpro_framework.plugins.auth.common.infrastructure.digests import digest
+from sincpro_framework.plugins.auth.grants import GrantCatalog, Grants, Role
+from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.test_environment.unit.contracts.refresh_tokens import (
+    RefreshTokensContract,
+)
 
 SECRET = "a token secret of thirty-two bytes!"
 

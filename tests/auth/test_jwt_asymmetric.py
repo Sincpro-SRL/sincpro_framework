@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework.auth import (
+from sincpro_framework.plugins.auth import (
     ClaimMapping,
     Credentials,
     EndpointUnavailable,
@@ -20,12 +20,14 @@ from sincpro_framework.auth import (
     SharedSecrets,
     TrustedIssuer,
 )
-from sincpro_framework.auth.common.adapters.key_sources import KeySources
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.auth.server import DpopProofs, JwtProvider
-from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.jwks import Jwks
-from sincpro_framework.runtime.testing import ScriptedHttp
+from sincpro_framework.plugins.auth.common.adapters.key_sources import KeySources
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.infrastructure import jws
+from sincpro_framework.plugins.auth.server import DpopProofs, JwtProvider
+from sincpro_framework.plugins.auth.server.adapters.resource_server.bearer_tokens.jwks import (
+    Jwks,
+)
+from sincpro_framework.test_environment.unit import ScriptedHttp
 from tests.auth.test_session_tenants_and_logout import Recorder
 
 ISSUER = "https://auth.acme.bo/realms/acme"

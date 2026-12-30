@@ -17,16 +17,17 @@ import httpx
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen
-from sincpro_framework.common.failures import RETRYABLE, Retry, refined_failure_kind
+from sincpro_framework.common.failures import RETRYABLE, refined_failure_kind
 from sincpro_framework.context.entrypoint.threads import call_cancelled
 from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.http_client import (
+from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker, CircuitOpen
+from sincpro_framework.infrastructure.http_client import (
     HttpClient,
     HttpOutcomeUnknown,
     HttpServiceUnavailable,
     HttpStatusError,
 )
+from sincpro_framework.infrastructure.retry import Retry
 
 type Answer = httpx.Response | Exception
 
@@ -51,7 +52,7 @@ def waited(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """The seconds each retry waited — none of them waited for."""
     seconds: list[float] = []
     monkeypatch.setattr(
-        "sincpro_framework.http_client.http_client.time.sleep", seconds.append
+        "sincpro_framework.infrastructure.http_client.http_client.time.sleep", seconds.append
     )
     return seconds
 

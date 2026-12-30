@@ -7,15 +7,17 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import SecretStr
 
-from sincpro_framework.auth import Assurance, Credentials, Identity
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.server import (
+from sincpro_framework.plugins.auth import Assurance, Credentials, Identity
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.server import (
     ApiKey,
     ApiKeyProvider,
     InMemoryApiKeys,
     ServiceTokenProvider,
 )
-from sincpro_framework.auth.server.adapters.resource_server.service_tokens import HEADER
+from sincpro_framework.plugins.auth.server.adapters.resource_server.service_tokens import (
+    HEADER,
+)
 
 
 def test_an_identity_built_the_old_way_has_every_new_field_at_its_default() -> None:

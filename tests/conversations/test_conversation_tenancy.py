@@ -12,7 +12,20 @@ from sqlalchemy import Column, Text
 from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework
-from sincpro_framework.conversations import (
+from sincpro_framework.data_layer.orm import (
+    Repository,
+    map_aggregates,
+    map_events,
+    template_table,
+)
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table.tenancy import (
+    tenant_columns,
+)
+from sincpro_framework.ddd import Entity
+from sincpro_framework.ddd.criteria import Criteria, Sort
+from sincpro_framework.ddd.events import DeliverableEventMixin
+from sincpro_framework.ddd.exceptions import AggregateNotFound
+from sincpro_framework.plugins.conversations import (
     ConversationEvents,
     ConversationList,
     ConversationListing,
@@ -32,7 +45,7 @@ from sincpro_framework.conversations import (
     Subscription,
     Timeline,
 )
-from sincpro_framework.conversations.adapters.tables import (
+from sincpro_framework.plugins.conversations.adapters.tables import (
     message_event_table,
     message_table,
     notification_table,
@@ -40,20 +53,7 @@ from sincpro_framework.conversations.adapters.tables import (
     subscription_table,
     summary_table,
 )
-from sincpro_framework.data_layer.orm import (
-    Repository,
-    map_aggregates,
-    map_events,
-    template_table,
-)
-from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table.tenancy import (
-    tenant_columns,
-)
-from sincpro_framework.ddd import Entity
-from sincpro_framework.ddd.criteria import Criteria, Sort
-from sincpro_framework.ddd.events import DeliverableEventMixin
-from sincpro_framework.ddd.exceptions import AggregateNotFound
-from sincpro_framework.tenancy import Tenancy, TenantOwnedMixin
+from sincpro_framework.plugins.tenancy import Tenancy, TenantOwnedMixin
 from tests.data_layer.orm.engines import fresh
 
 

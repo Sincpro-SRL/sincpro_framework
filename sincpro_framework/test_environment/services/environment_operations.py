@@ -16,8 +16,8 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
-from sincpro_framework.auth import security
 from sincpro_framework.context import ContextKey, StoreSection, carrying
+from sincpro_framework.plugins.auth import security
 from sincpro_framework.test_environment.adapters.introspection import DependencyIntrospection
 from sincpro_framework.test_environment.adapters.stored_events import events_under
 from sincpro_framework.test_environment.adapters.stores import TestStore

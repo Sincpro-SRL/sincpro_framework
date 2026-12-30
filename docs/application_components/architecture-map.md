@@ -118,7 +118,7 @@ module.
 from dataclasses import dataclass
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, Permission
+from sincpro_framework.plugins.auth import AccessControl, Permission
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     ActiveRecordMixin,

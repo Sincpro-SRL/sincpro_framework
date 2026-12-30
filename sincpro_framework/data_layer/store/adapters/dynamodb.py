@@ -26,8 +26,8 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
-from sincpro_framework.common.aws import aws_client
 from sincpro_framework.data_layer.store.infrastructure.client import ClientKeyValue
+from sincpro_framework.infrastructure.aws import aws_client
 
 KEY = "key"
 VALUE = "value"

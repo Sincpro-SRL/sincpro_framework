@@ -9,14 +9,14 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
     membership_table,
     tenant_table,
 )
-from sincpro_framework.runtime.testing import MembershipsContract, TenantCatalogContract
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.tenancy import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
     Tenant,
     TenantCatalog,
     TenantStatus,
 )
+from sincpro_framework.test_environment.unit import MembershipsContract, TenantCatalogContract
 from tests.data_layer.orm.engines import ENGINES, fresh
 
 tables = MetaData()

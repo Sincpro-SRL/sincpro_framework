@@ -16,7 +16,7 @@ from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
 from sincpro_framework.ddd.criteria import Criteria
-from sincpro_framework.tenancy import InMemoryTenantCatalog, Tenancy, WhenUndeclared
+from sincpro_framework.plugins.tenancy import InMemoryTenantCatalog, Tenancy, WhenUndeclared
 
 UNDECIDED = "a partitioned aggregate touched without a tenancy decision"
 

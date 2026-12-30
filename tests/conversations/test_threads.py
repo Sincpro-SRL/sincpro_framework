@@ -5,10 +5,10 @@ only with the main timeline."""
 
 import pytest
 
-from sincpro_framework.conversations import ConversationSummary, NotificationLevel
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from sincpro_framework.exceptions import ClientError
+from sincpro_framework.plugins.conversations import ConversationSummary, NotificationLevel
 from tests.conversations.shop import (
     CUSTOMER,
     STAFF,

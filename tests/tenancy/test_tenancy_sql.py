@@ -27,7 +27,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
 from sincpro_framework.ddd import Entity, ExternalKey
 from sincpro_framework.ddd.criteria import Condition, Criteria, Operator
 from sincpro_framework.ddd.repositories.data_filters import DataFilters
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.tenancy import (
     Shared,
     Tenancy,
     Tenant,

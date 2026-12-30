@@ -11,8 +11,6 @@ from dataclasses import dataclass, field, make_dataclass
 import pytest
 
 from sincpro_framework import UseFramework, exceptions
-from sincpro_framework.auth import AccessControl, Identity, Permission, security
-from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Entity,
@@ -24,13 +22,15 @@ from sincpro_framework.ddd import (
     Specification,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.references import (
+from sincpro_framework.ddd.references import (
     EntityRef,
     EntityRefResolution,
     EntityRefs,
     Resolve,
     ResponseResolve,
 )
+from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, security
+from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
 
 
 class BillingPermission(Permission):

@@ -19,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 
 from sincpro_framework import CallNext, DataTransferObject, Feature, UseFramework
 from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.rate_limiter import RateLimited, RateLimiter
+from sincpro_framework.infrastructure.rate_limiter import RateLimited, RateLimiter
 
 at = [datetime(2026, 11, 19, 12, 0, tzinfo=UTC)]        # one clock, moved by hand
 store = InMemoryKeyValue(now=lambda: at[0])

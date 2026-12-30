@@ -94,7 +94,7 @@ KNOWN_CYCLIC = {
 
 def _imported(path: Path, node: ast.AST) -> list[str]:
     """The absolute modules `node` of the file at `path` imports — `from sincpro_framework
-    import auth` as `sincpro_framework.auth`, `from .. import auth` resolved from the file's
+    import auth` as `sincpro_framework.plugins.auth`, `from .. import auth` resolved from the file's
     place."""
     if isinstance(node, ast.Import):
         return [one.name for one in node.names]

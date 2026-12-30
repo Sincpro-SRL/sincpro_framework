@@ -136,7 +136,7 @@ queue.stop()
 ## Testing what was published
 
 ```python
-from sincpro_framework.runtime.testing import RecordingQueue, override_dependencies
+from sincpro_framework.test_environment.unit import RecordingQueue, override_dependencies
 
 published = RecordingQueue()                              # or RecordingQueue(SyncQueue(...)) to also deliver
 with override_dependencies(billing, publisher=Publisher(published)):

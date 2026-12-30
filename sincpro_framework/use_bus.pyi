@@ -28,7 +28,6 @@ from sincpro_framework.observability.tracing.span_context import FrameworkSpanCo
 from .aio import AsyncBus
 from .bus import FrameworkBus
 from .bus_pipeline.interceptors.interceptor import Intercepting
-from .circuit_breaker import CircuitBreaker
 from .context.domain.level import EntrypointKind
 from .context.domain.providers import ContextProviderFunction
 from .context.domain.store import ContextStore, StoreSection, StoreSections
@@ -41,6 +40,7 @@ from .ddd.repositories.active_record import ActiveRecordMixin
 from .ddd.repositories.repository import IRepository
 from .dependencies import TDeps
 from .error_handler import ErrorHandler
+from .infrastructure.circuit_breaker import CircuitBreaker
 from .interactions.mixins.bus_interactions import InteractionRegistration
 from .remote_execution.domain.address import HostedAt, HostTls
 from .remote_execution.entrypoint.hosts import Attach, OpenHost

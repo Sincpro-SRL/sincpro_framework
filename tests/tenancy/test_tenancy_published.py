@@ -11,7 +11,7 @@ import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.entrypoints import Exposure, McpGateway, RestGateway, RpcGateway
-from sincpro_framework.tenancy import Tenancy
+from sincpro_framework.plugins.tenancy import Tenancy
 
 
 class CommandIssueInvoice(DataTransferObject):

@@ -10,9 +10,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from sincpro_framework.auth import EndpointUnavailable, HttpAnswer, HttpRequest, UrllibHttp
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.domain.http import redact_url
+from sincpro_framework.plugins.auth import (
+    EndpointUnavailable,
+    HttpAnswer,
+    HttpRequest,
+    UrllibHttp,
+)
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.http import redact_url
 
 hits: list[str] = []
 

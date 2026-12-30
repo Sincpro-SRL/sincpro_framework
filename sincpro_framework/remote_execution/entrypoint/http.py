@@ -16,9 +16,9 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from sincpro_framework.aio.async_threads import on_async_thread
-from sincpro_framework.auth import Credentials
 from sincpro_framework.observability import process
 from sincpro_framework.observability.tracing.propagation import TRACE_HEADERS
+from sincpro_framework.plugins.auth import Credentials
 from sincpro_framework.remote_execution.adapters.http import (
     CONTEXT_HEADER,
     ERROR_DETAILS_HEADER,

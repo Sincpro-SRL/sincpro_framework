@@ -23,7 +23,10 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
-from sincpro_framework.auth import (
+from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.ddd import Condition, Criteria, Entity
+from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
+from sincpro_framework.plugins.auth import (
     OPEN,
     AccessControl,
     AuthProvider,
@@ -33,14 +36,11 @@ from sincpro_framework.auth import (
     WhenDenied,
     security,
 )
-from sincpro_framework.auth.access_control.services.guard import BusGuard
-from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
-from sincpro_framework.auth.grants import RolePermissions
-from sincpro_framework.auth.server import StaticProvider
-from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import Condition, Criteria, Entity
-from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
-from sincpro_framework.runtime.testing import (
+from sincpro_framework.plugins.auth.access_control.services.guard import BusGuard
+from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.auth.grants import RolePermissions
+from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.test_environment.unit import (
     AuthProviderContract,
     RecordingProvider,
     granting,

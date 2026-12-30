@@ -11,12 +11,6 @@
 from dataclasses import dataclass
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, Permission
-from sincpro_framework.auth.access_control.services.data_access import (
-    RecordRules,
-    RunningUseCases,
-)
-from sincpro_framework.auth.access_control.services.decisions import Decisions
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Condition,
@@ -28,7 +22,13 @@ from sincpro_framework.ddd import (
     Search,
     Sort,
 )
-from sincpro_framework.runtime.testing import granting
+from sincpro_framework.plugins.auth import AccessControl, Permission
+from sincpro_framework.plugins.auth.access_control.services.data_access import (
+    RecordRules,
+    RunningUseCases,
+)
+from sincpro_framework.plugins.auth.access_control.services.decisions import Decisions
+from sincpro_framework.test_environment.unit import granting
 
 PAYING = ["ACTIVE", "LATE"]
 

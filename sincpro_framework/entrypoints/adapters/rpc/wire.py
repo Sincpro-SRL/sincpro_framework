@@ -18,7 +18,6 @@ from collections.abc import Mapping, Sequence
 from functools import cached_property
 from typing import Any
 
-from sincpro_framework.auth import Credentials, Unauthenticated, security
 from sincpro_framework.common.naming import snake
 from sincpro_framework.entrypoints.adapters.rpc.errors import UNAUTHENTICATED
 from sincpro_framework.entrypoints.adapters.rpc.jrpc import (
@@ -35,6 +34,7 @@ from sincpro_framework.entrypoints.domain.bindings import RpcBinding
 from sincpro_framework.entrypoints.domain.surface import Group, Operation, Resolved, Wire
 from sincpro_framework.entrypoints.infrastructure.components import Components
 from sincpro_framework.entrypoints.infrastructure.http import merge_http_context
+from sincpro_framework.plugins.auth import Credentials, Unauthenticated, security
 from sincpro_framework.use_bus import UseFramework
 
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")

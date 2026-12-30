@@ -367,7 +367,7 @@ with existing.engine.begin() as connection:
 
 ```python
 from sincpro_framework.data_layer.migrations import command_line
-from sincpro_framework.tenancy import InMemoryTenantCatalog, Tenancy, Tenant, TenantStatus
+from sincpro_framework.plugins.tenancy import InMemoryTenantCatalog, Tenancy, Tenant, TenantStatus
 
 ledger_tables = MetaData()
 Table("entry", ledger_tables, Column("id", Integer, primary_key=True), Column("amount", Integer))

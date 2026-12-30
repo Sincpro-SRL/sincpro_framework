@@ -12,7 +12,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from sincpro_framework.auth import (
+from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.plugins.auth import (
     Credentials,
     Identity,
     InMemoryRevocations,
@@ -23,7 +24,7 @@ from sincpro_framework.auth import (
     Unauthenticated,
     canonical_resource,
 )
-from sincpro_framework.auth.accounts import (
+from sincpro_framework.plugins.auth.accounts import (
     InMemoryRefreshTokens,
     InMemorySessionAttributes,
     SessionAttributes,
@@ -31,7 +32,7 @@ from sincpro_framework.auth.accounts import (
     SigningKeys,
     TokenIssuer,
 )
-from sincpro_framework.auth.server import (
+from sincpro_framework.plugins.auth.server import (
     AuthorizationRequest,
     AuthorizationServer,
     ClientRegistries,
@@ -39,8 +40,7 @@ from sincpro_framework.auth.server import (
     JwtProvider,
     MetadataDocumentClients,
 )
-from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.runtime.testing import ScriptedHttp, SessionAttributesContract
+from sincpro_framework.test_environment.unit import ScriptedHttp, SessionAttributesContract
 
 ISSUER = "https://mcp.sincpro.com.bo"
 MCP = "https://mcp.sincpro.com.bo/mcp"

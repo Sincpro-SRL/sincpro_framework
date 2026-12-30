@@ -6,7 +6,7 @@ from enum import StrEnum
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
     Credentials,
@@ -14,7 +14,7 @@ from sincpro_framework.auth import (
     Permission,
     security,
 )
-from sincpro_framework.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain import exceptions
 
 
 class FinancePermission(Permission):

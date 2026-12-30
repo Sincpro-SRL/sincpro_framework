@@ -19,11 +19,11 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
-from sincpro_framework.auth import AccessControl, Permission
-from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
-from sincpro_framework.pipelines import Pipeline
-from sincpro_framework.pipelines.services.recorder import PipelineRecorder
-from sincpro_framework.runtime.testing import granting
+from sincpro_framework.plugins.auth import AccessControl, Permission
+from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.pipelines import Pipeline
+from sincpro_framework.plugins.pipelines.services.recorder import PipelineRecorder
+from sincpro_framework.test_environment.unit import granting
 
 
 class CommandPing(DataTransferObject):

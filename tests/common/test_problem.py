@@ -7,7 +7,6 @@ import pytest
 from pydantic import ValidationError
 
 from sincpro_framework import DataTransferObject, UseFramework, exceptions
-from sincpro_framework.auth.common.domain.exceptions import PermissionDenied, Unauthenticated
 from sincpro_framework.common.failures import (
     GUIDANCE_OF,
     NEXT_STEP_OF,
@@ -18,6 +17,10 @@ from sincpro_framework.common.failures import (
 )
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.plugins.auth.common.domain.exceptions import (
+    PermissionDenied,
+    Unauthenticated,
+)
 
 
 class InvoiceNotFound(exceptions.ClientError):

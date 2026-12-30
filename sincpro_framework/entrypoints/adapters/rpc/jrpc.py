@@ -11,7 +11,6 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from sincpro_framework.auth import OPEN, Credentials
 from sincpro_framework.context import EntrypointKind, use_context
 from sincpro_framework.ddd.metamodel.services.contract import classes_in
 from sincpro_framework.entrypoints.adapters.rpc import exceptions
@@ -32,6 +31,7 @@ from sincpro_framework.entrypoints.domain.surface import Resolved
 from sincpro_framework.entrypoints.infrastructure.components import Components
 from sincpro_framework.introspection.entity_tags import role_of
 from sincpro_framework.observability import process
+from sincpro_framework.plugins.auth import OPEN, Credentials
 from sincpro_framework.sincpro_logger import logger
 
 DISCOVER_METHOD = "rpc.discover"

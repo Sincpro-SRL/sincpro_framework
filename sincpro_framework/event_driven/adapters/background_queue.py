@@ -16,10 +16,10 @@ from typing import Any
 from pydantic import ValidationError
 
 from sincpro_framework import exceptions
-from sincpro_framework.common.child_process import ends_with_its_service
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.events.domain_event import NAME
 from sincpro_framework.event_driven.domain.subscribes import Subscribes
+from sincpro_framework.infrastructure.child_process import ends_with_its_service
 from sincpro_framework.observability import process, trace_carrier, within_trace
 from sincpro_framework.sincpro_logger import logger
 

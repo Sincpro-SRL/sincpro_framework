@@ -6,7 +6,8 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework.auth import (
+from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.plugins.auth import (
     Identity,
     InvalidGrant,
     Permission,
@@ -14,7 +15,7 @@ from sincpro_framework.auth import (
     UnrestrictedAdministration,
     security,
 )
-from sincpro_framework.auth.grants import (
+from sincpro_framework.plugins.auth.grants import (
     GrantAction,
     GrantCatalog,
     GrantChange,
@@ -24,7 +25,6 @@ from sincpro_framework.auth.grants import (
     RoleAssigned,
     RoleDefined,
 )
-from sincpro_framework.data_layer.store import InMemoryKeyValue
 
 
 class P(Permission):

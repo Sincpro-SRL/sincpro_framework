@@ -91,7 +91,7 @@ def _identity() -> Any:
     """The authenticated caller, when auth is in play — `None` otherwise."""
     # Only when auth is already loaded: a service that never authenticates has no identity to
     # read, and must not load the auth layer (and the DDD one under it) for it.
-    module = sys.modules.get("sincpro_framework.auth")
+    module = sys.modules.get("sincpro_framework.plugins.auth")
     if module is None:
         return None
     try:

@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from sincpro_framework.auth import (
+from sincpro_framework.plugins.auth import (
     AccessControl,
     CredentialRefused,
     Credentials,
@@ -29,7 +29,7 @@ from sincpro_framework.auth import (
     SharedSecrets,
     TrustedIssuer,
 )
-from sincpro_framework.auth.accounts import (
+from sincpro_framework.plugins.auth.accounts import (
     InMemoryRefreshTokens,
     IssuedTokens,
     RefreshTokenReused,
@@ -39,16 +39,16 @@ from sincpro_framework.auth.accounts import (
     TokenIssuer,
     WhenReused,
 )
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.auth.common.infrastructure.claim_mapping import ClaimMapping
-from sincpro_framework.auth.server import (
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.infrastructure import jws
+from sincpro_framework.plugins.auth.common.infrastructure.claim_mapping import ClaimMapping
+from sincpro_framework.plugins.auth.server import (
     AuthorizationRequest,
     AuthorizationServer,
     InMemoryOAuthClients,
     JwtProvider,
 )
-from sincpro_framework.auth.server.adapters.resource_server.bearer_tokens.jwt_provider import (
+from sincpro_framework.plugins.auth.server.adapters.resource_server.bearer_tokens.jwt_provider import (
     BACK_CHANNEL_LOGOUT,
 )
 

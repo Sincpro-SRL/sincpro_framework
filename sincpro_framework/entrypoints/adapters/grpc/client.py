@@ -11,10 +11,10 @@ from collections.abc import Mapping, Sequence
 from types import TracebackType
 from typing import Any, Self
 
-from sincpro_framework.common.transport.grpc import metadata_from_context
 from sincpro_framework.entrypoints.adapters.grpc import proto, wire
 from sincpro_framework.entrypoints.adapters.grpc.wire import Struct, grpc
 from sincpro_framework.entrypoints.domain.layers import Scalar
+from sincpro_framework.infrastructure.transport.grpc import metadata_from_context
 
 
 class GrpcClient:

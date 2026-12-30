@@ -17,10 +17,10 @@ from typing import Any
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
-from sincpro_framework.auth import Credentials, security
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.entrypoints.domain.layers import TRACE_KEYS, RunFn, Scalar
 from sincpro_framework.introspection.schemas import adapter
+from sincpro_framework.plugins.auth import Credentials, security
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.use_bus import UseFramework
 

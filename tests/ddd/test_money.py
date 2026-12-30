@@ -19,7 +19,7 @@ from sincpro_framework.ddd import (
 )
 from sincpro_framework.ddd.money import ISO_CURRENCIES
 from sincpro_framework.observability.metrics import InMemoryRecorder, field_path, metrics
-from sincpro_framework.runtime.testing import ExchangeRatesContract
+from sincpro_framework.test_environment.unit import ExchangeRatesContract
 
 BTC = Currency("BTC", 8)
 ETH = Currency("ETH", 18)

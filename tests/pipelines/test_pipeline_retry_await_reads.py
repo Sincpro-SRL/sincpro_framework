@@ -11,7 +11,7 @@ from sincpro_framework.context import InMemoryContexts
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.reads.reads import named_in_type
 from sincpro_framework.exceptions import FailureKind
-from sincpro_framework.pipelines import (
+from sincpro_framework.plugins.pipelines import (
     Await,
     FindRuns,
     GetRun,
@@ -24,7 +24,7 @@ from sincpro_framework.pipelines import (
     Retry,
     StepStatus,
 )
-from sincpro_framework.pipelines.domain import exceptions as pipelines_exceptions
+from sincpro_framework.plugins.pipelines.domain import exceptions as pipelines_exceptions
 
 
 class CommandRunIssue(DataTransferObject):

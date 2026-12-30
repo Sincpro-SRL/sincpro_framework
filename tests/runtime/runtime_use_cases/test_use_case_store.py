@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import MetaData, inspect
 
 from sincpro_framework.data_layer.orm import Database, SqlUseCases, template_table
-from sincpro_framework.runtime.runtime_use_cases import (
+from sincpro_framework.plugins.runtime_use_cases import (
     BusRegistry,
     InMemoryUseCases,
     RuntimeUseCase,

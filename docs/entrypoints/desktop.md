@@ -77,7 +77,7 @@ It never touches the database. Python never replaces the program.
 | Making the backups and restoring one | | ✔ |
 | The loops, and the programs in other languages | | ✔ |
 
-In `sincpro_framework/desktop/` they are three parts, each with the layers of the framework:
+In `sincpro_framework/entrypoints/desktop/` they are three parts, each with the layers of the framework:
 
 | Part | What it is | Who has it |
 |---|---|---|
@@ -175,7 +175,7 @@ from sincpro_framework.data_layer.orm import (
     template_table,
 )
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
-from sincpro_framework.desktop import (
+from sincpro_framework.entrypoints.desktop import (
     DesktopApplication,
     DesktopBackup,
     DesktopDatabase,
@@ -341,11 +341,11 @@ framework that writes an `index.html`, and they speak to the API at `/api`, on t
 ## From the sources to a customer
 
 ```text
-python -m sincpro_framework.desktop run                      # in the browser, from the sources
-python -m sincpro_framework.desktop check                    # what would stop a build or a customer
-python -m sincpro_framework.desktop build                    # the installer of this system
-python -m sincpro_framework.desktop test                     # that program, installed and driven
-python -m sincpro_framework.desktop release --channel beta   # the files the installed ones read
+python -m sincpro_framework.entrypoints.desktop run                      # in the browser, from the sources
+python -m sincpro_framework.entrypoints.desktop check                    # what would stop a build or a customer
+python -m sincpro_framework.entrypoints.desktop build                    # the installer of this system
+python -m sincpro_framework.entrypoints.desktop test                     # that program, installed and driven
+python -m sincpro_framework.entrypoints.desktop release --channel beta   # the files the installed ones read
 ```
 
 **Develop** with `run`. It is the same start a customer has — the copy, the migrations, the log, the
@@ -388,13 +388,13 @@ VERSION := $(shell poetry version --short)
 PACKAGES := dist/desktop/packages
 
 publish:
-	poetry run python -m sincpro_framework.desktop build
-	poetry run python -m sincpro_framework.desktop test
+	poetry run python -m sincpro_framework.entrypoints.desktop build
+	poetry run python -m sincpro_framework.entrypoints.desktop test
 	gh release upload $(VERSION) $(PACKAGES)/$(VERSION)/*
 
 offer:
 	gh release download $(VERSION) --dir $(PACKAGES)/$(VERSION)
-	poetry run python -m sincpro_framework.desktop release --channel stable --notes notes.md
+	poetry run python -m sincpro_framework.entrypoints.desktop release --channel stable --notes notes.md
 	gh release upload $(VERSION) $(PACKAGES)/$(VERSION)/release.json --clobber
 	gh release upload channels $(PACKAGES)/channels/stable.json --clobber
 ```
@@ -427,7 +427,7 @@ data folder of the test:
 
 ```text
 # tests/conftest.py
-pytest_plugins = ["sincpro_framework.desktop.delivery.plugin"]
+pytest_plugins = ["sincpro_framework.entrypoints.desktop.delivery.plugin"]
 
 # tests/desktop/test_sales.py
 from selenium.webdriver.common.by import By
@@ -439,7 +439,7 @@ def test_a_sale_is_there_the_next_day(desktop):
     assert desktop.open().find_element(By.ID, "count").text == "1"
 ```
 
-`python -m sincpro_framework.desktop test` runs them, and what follows it is for pytest: `test -k sale`. A
+`python -m sincpro_framework.entrypoints.desktop test` runs them, and what follows it is for pytest: `test -k sale`. A
 plain `pytest` skips them. One that fails says what the program wrote in its logs, and names the folder
 where they are with its data and the picture of the window.
 
@@ -704,7 +704,7 @@ it is given, for a project that serves it in its own way.
 
 ## Reference
 
-### `sincpro_framework.desktop`
+### `sincpro_framework.entrypoints.desktop`
 
 | Symbol | Role |
 |---|---|
@@ -723,7 +723,7 @@ copied before an update. One that would not be is refused.
 
 ### The command line
 
-`python -m sincpro_framework.desktop [--project <folder>] <command>`. It ends with 1 when it is refused, with a
+`python -m sincpro_framework.entrypoints.desktop [--project <folder>] <command>`. It ends with 1 when it is refused, with a
 sentence for each reason.
 
 | Command | Options | Answers |

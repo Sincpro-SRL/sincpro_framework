@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from sincpro_framework.desktop.delivery.adapters import window
-from sincpro_framework.desktop.delivery.adapters.project_files import read_project
-from sincpro_framework.desktop.delivery.adapters.window import SIGNING_KEY, Window
+from sincpro_framework.entrypoints.desktop.delivery.adapters import window
+from sincpro_framework.entrypoints.desktop.delivery.adapters.project_files import read_project
+from sincpro_framework.entrypoints.desktop.delivery.adapters.window import SIGNING_KEY, Window
 
 
 def test_the_key_of_the_project_is_found_where_the_window_is_compiled(shop, monkeypatch):

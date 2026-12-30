@@ -16,7 +16,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
     ClaimMapping,
@@ -29,11 +29,11 @@ from sincpro_framework.auth import (
     TrustedIssuer,
     security,
 )
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.auth.grants import RolePermissions
-from sincpro_framework.auth.server import JwtProvider, ProtectedResource
-from sincpro_framework.runtime.testing import AuthProviderContract
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.infrastructure import jws
+from sincpro_framework.plugins.auth.grants import RolePermissions
+from sincpro_framework.plugins.auth.server import JwtProvider, ProtectedResource
+from sincpro_framework.test_environment.unit import AuthProviderContract
 
 KEYCLOAK = "https://auth.acme.bo/realms/acme"
 SECRET = "a shared secret of thirty-two by!"
@@ -402,7 +402,7 @@ def test_a_challenge_is_printable_ascii_whatever_the_reason_says() -> None:
 
 
 def test_every_challenge_reaches_the_header_in_ascii_whoever_wrote_it() -> None:
-    from sincpro_framework.auth.access_control.services.authentication import (
+    from sincpro_framework.plugins.auth.access_control.services.authentication import (
         build_challenges,
     )
 

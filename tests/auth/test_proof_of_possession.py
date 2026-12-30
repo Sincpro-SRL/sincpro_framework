@@ -12,8 +12,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from sincpro_framework.auth import Credentials, SharedSecrets, TrustedIssuer
-from sincpro_framework.auth.client import (
+from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.plugins.auth import Credentials, SharedSecrets, TrustedIssuer
+from sincpro_framework.plugins.auth.client import (
     AesGcmEncryptor,
     ClientCredentials,
     DpopProver,
@@ -22,16 +23,15 @@ from sincpro_framework.auth.client import (
     OutgoingRequest,
     TokenCache,
 )
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.auth.server import (
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.infrastructure import jws
+from sincpro_framework.plugins.auth.server import (
     CertificateProvider,
     DpopProofs,
     JwtProvider,
     WhenUnproven,
 )
-from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.runtime.testing import FakeTokenEndpoint
+from sincpro_framework.test_environment.unit import FakeTokenEndpoint
 
 SECRET = "a shared secret of thirty-two by!"
 API = "https://api.example.com"

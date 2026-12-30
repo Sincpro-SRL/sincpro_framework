@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from sincpro_framework.runtime.testing import import_cycles, layer_violations
+from sincpro_framework.test_environment.unit import import_cycles, layer_violations
 
 
 @pytest.fixture

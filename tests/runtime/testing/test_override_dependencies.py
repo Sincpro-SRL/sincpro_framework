@@ -9,7 +9,7 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
-from sincpro_framework.runtime.testing import override_dependencies
+from sincpro_framework.test_environment.unit import override_dependencies
 
 
 class Gateway:

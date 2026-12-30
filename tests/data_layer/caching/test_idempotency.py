@@ -14,7 +14,6 @@ import pytest
 from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
 from sincpro_framework.data_layer.caching import (
     IDEMPOTENCY_KEY,
     Idempotency,
@@ -25,7 +24,8 @@ from sincpro_framework.data_layer.caching import (
 )
 from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
 from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore, RedisKeyValue
-from sincpro_framework.runtime.testing import IdempotencyRecordsContract, ManualClock
+from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.test_environment.unit import IdempotencyRecordsContract, ManualClock
 
 
 class Receipt(DataTransferObject):
@@ -441,8 +441,8 @@ def test_an_async_caller_racing_duplicates_through_the_async_bus_writes_once():
 def test_a_replayed_answer_is_still_authorized():
     """The guard runs inside the access guard: an answer kept for one caller is not handed to
     someone who may not run the use case."""
-    from sincpro_framework.auth import AccessControl, Permission
-    from sincpro_framework.runtime.testing import granting
+    from sincpro_framework.plugins.auth import AccessControl, Permission
+    from sincpro_framework.test_environment.unit import granting
 
     class BillingPermission(Permission):
         ISSUE = "billing.invoice.issue"

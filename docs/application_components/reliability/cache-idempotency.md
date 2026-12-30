@@ -138,7 +138,7 @@ Decide whether two callers are entitled to the same cached value. A shared cache
 from datetime import UTC, datetime
 
 from sincpro_framework.data_layer.caching import CachePolicy, IdempotencyOutcome
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.test_environment.unit import ManualClock
 
 decoded: list[str] = []
 
@@ -451,7 +451,7 @@ Decide whether recent reads should extend the value’s lifetime. An often-read 
 from datetime import UTC, datetime
 
 from sincpro_framework.data_layer.caching import CacheOutcome, CountingObserver, FailSafe, Sliding
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.test_environment.unit import ManualClock
 
 clock = ManualClock(datetime(2026, 9, 29, 12, 0, tzinfo=UTC))
 observed = CountingObserver()
@@ -623,7 +623,7 @@ assert written == replayed and Repository(database).count(Receipt).value == 1
 Run the contract for the adapter your application installs. An in-memory example can demonstrate an API and a key scheme, while a distributed deployment needs its own conflict and outage tests.
 
 ```python
-from sincpro_framework.runtime.testing import KeyValueStoreContract
+from sincpro_framework.test_environment.unit import KeyValueStoreContract
 from sincpro_framework.data_layer.store import KeyValueStore
 
 
@@ -643,7 +643,7 @@ class TestDictStore(KeyValueStoreContract):
 
 ```python
 from sincpro_framework.data_layer.caching import Eviction, Freshness, Unbounded
-from sincpro_framework.runtime.testing import CodecContract, EvictionContract, FreshnessContract
+from sincpro_framework.test_environment.unit import CodecContract, EvictionContract, FreshnessContract
 
 
 class TestTenantCodec(CodecContract):

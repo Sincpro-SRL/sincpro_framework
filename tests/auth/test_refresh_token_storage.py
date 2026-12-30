@@ -7,18 +7,18 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import func, select
 
-from sincpro_framework.auth import Identity
-from sincpro_framework.auth.accounts import (
+from sincpro_framework.data_layer.orm import DatabaseRefreshTokens
+from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.plugins.auth import Identity
+from sincpro_framework.plugins.auth.accounts import (
     InMemoryRefreshTokens,
     KeyValueRefreshTokens,
     RefreshRecord,
     RefreshTokens,
     WhenReused,
 )
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.infrastructure.digests import digest
-from sincpro_framework.data_layer.orm import DatabaseRefreshTokens
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.infrastructure.digests import digest
 from tests.auth import test_database_stores
 from tests.auth.test_token_issuer import ANA, Clock, issuer, refresh_of
 

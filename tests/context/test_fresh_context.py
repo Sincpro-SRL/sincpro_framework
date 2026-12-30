@@ -5,7 +5,7 @@ import fakeredis
 from sincpro_framework import cache
 from sincpro_framework.context import ContextStore, KeyValueContexts, use_context
 from sincpro_framework.data_layer.store import RedisKeyValue
-from sincpro_framework.runtime.testing import fresh_context
+from sincpro_framework.test_environment.unit import fresh_context
 
 
 def test_what_one_block_caches_the_next_never_reads():

@@ -15,9 +15,13 @@ from sincpro_framework.ddd import (
     ResponseRecord,
     Search,
 )
-from sincpro_framework.desktop import DesktopDatabase, desktop_folders, desktop_program
 from sincpro_framework.entrypoints import rest
-from sincpro_framework.http_client import HttpClient
+from sincpro_framework.entrypoints.desktop import (
+    DesktopDatabase,
+    desktop_folders,
+    desktop_program,
+)
+from sincpro_framework.infrastructure.http_client import HttpClient
 from sincpro_framework.settings import SincproConfig, build_config_obj
 
 

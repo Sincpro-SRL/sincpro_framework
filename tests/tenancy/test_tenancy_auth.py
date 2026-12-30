@@ -12,7 +12,11 @@ from typing import Any
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.context import EntrypointKind
+from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.ddd import Entity
+from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.plugins.auth import (
     AccessControl,
     Identity,
     InMemoryAccessPolicies,
@@ -20,13 +24,9 @@ from sincpro_framework.auth import (
     Unauthenticated,
     security,
 )
-from sincpro_framework.auth.common.infrastructure.claim_mapping import ClaimMapping
-from sincpro_framework.auth.grants import Assignment, GrantResolver, InMemoryGrants
-from sincpro_framework.context import EntrypointKind
-from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import Entity
-from sincpro_framework.ddd.criteria import Criteria
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.auth.common.infrastructure.claim_mapping import ClaimMapping
+from sincpro_framework.plugins.auth.grants import Assignment, GrantResolver, InMemoryGrants
+from sincpro_framework.plugins.tenancy import (
     IdentityMemberships,
     InMemoryMemberships,
     Tenancy,
@@ -130,7 +130,7 @@ def test_a_platform_role_holds_in_every_tenant_the_platform_enters():
 def test_a_token_of_no_tenant_never_embeds_the_tenant_its_sign_in_named():
     """Signed in while the request named tenant A, a token of no tenant embeds only what holds in
     no tenant — A's admin role would otherwise travel into every other tenant."""
-    from sincpro_framework.auth.server import JwtProvider
+    from sincpro_framework.plugins.auth.server import JwtProvider
     from tests.auth.test_token_issuer import bearer, issuer
 
     grants = InMemoryGrants()

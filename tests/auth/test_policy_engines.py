@@ -8,7 +8,8 @@ from dataclasses import dataclass
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.ddd.criteria import Condition
+from sincpro_framework.plugins.auth import (
     AccessControl,
     Credentials,
     EndpointUnavailable,
@@ -18,15 +19,14 @@ from sincpro_framework.auth import (
     PermissionDenied,
     security,
 )
-from sincpro_framework.auth.server import (
+from sincpro_framework.plugins.auth.server import (
     AuthZenEngine,
     OpaEngine,
     OpenFgaEngine,
     PolicyEngineProvider,
     StaticProvider,
 )
-from sincpro_framework.ddd.criteria import Condition
-from sincpro_framework.runtime.testing import ScriptedHttp
+from sincpro_framework.test_environment.unit import ScriptedHttp
 
 PDP = "https://pdp.internal"
 ANA = Identity.user("user:ana", tenant="bo", roles={"accountant"})

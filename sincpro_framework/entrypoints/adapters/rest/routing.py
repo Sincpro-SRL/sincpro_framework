@@ -23,7 +23,6 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from sincpro_framework.auth import Credentials
 from sincpro_framework.common.failures import Problem, problem_of
 from sincpro_framework.common.naming import kebab
 from sincpro_framework.context import EntrypointKind, use_context
@@ -31,6 +30,7 @@ from sincpro_framework.entrypoints.adapters.rest import exceptions
 from sincpro_framework.entrypoints.domain.layers import Scalar
 from sincpro_framework.entrypoints.domain.packed import PackedFeatureOrAppService
 from sincpro_framework.observability import process
+from sincpro_framework.plugins.auth import Credentials
 from sincpro_framework.sincpro_abstractions import ReadOnly
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.use_bus import UseFramework

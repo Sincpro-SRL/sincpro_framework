@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-import sincpro_framework.desktop
-from sincpro_framework.desktop.core.domain.contract import (
+import sincpro_framework.entrypoints.desktop
+from sincpro_framework.entrypoints.desktop.core.domain.contract import (
     CONTRACT,
     BackendStatus,
     Failed,
@@ -16,7 +16,7 @@ from sincpro_framework.desktop.core.domain.contract import (
     Ready,
 )
 
-RUNTIME = Path(sincpro_framework.desktop.__file__).parent / "runtime"
+RUNTIME = Path(sincpro_framework.entrypoints.desktop.__file__).parent / "runtime"
 EXAMPLES = json.loads((RUNTIME / "tests/contract.json").read_text(encoding="utf-8"))
 SAID_WITH = {
     BackendStatus.PREPARING: Preparing,

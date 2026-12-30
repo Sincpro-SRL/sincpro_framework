@@ -23,26 +23,6 @@ from starlette.testclient import TestClient
 from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
-    AccessControl,
-    AuthProvider,
-    Credentials,
-    Identity,
-    IdentityKind,
-    IdentityMiddleware,
-    Permission,
-    security,
-)
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.server import (
-    ApiKey,
-    ApiKeyProvider,
-    InMemoryApiKeys,
-    ServiceTokenProvider,
-    StaticProvider,
-    SystemCalls,
-)
-from sincpro_framework.auth.server.adapters.resource_server.service_tokens import HEADER
 from sincpro_framework.common.serialization import rebuilt
 from sincpro_framework.context import KeyValueContexts, use_context
 from sincpro_framework.data_layer.store import InMemoryKeyValue
@@ -59,9 +39,31 @@ from sincpro_framework.entrypoints.adapters.rpc.errors import (
 )
 from sincpro_framework.entrypoints.domain.bindings import GrpcBinding, RpcBinding
 from sincpro_framework.entrypoints.domain.surface import Exposure
+from sincpro_framework.plugins.auth import (
+    AccessControl,
+    AuthProvider,
+    Credentials,
+    Identity,
+    IdentityKind,
+    IdentityMiddleware,
+    Permission,
+    security,
+)
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.server import (
+    ApiKey,
+    ApiKeyProvider,
+    InMemoryApiKeys,
+    ServiceTokenProvider,
+    StaticProvider,
+    SystemCalls,
+)
+from sincpro_framework.plugins.auth.server.adapters.resource_server.service_tokens import (
+    HEADER,
+)
 from sincpro_framework.remote_execution.domain.payload import Payload
 from sincpro_framework.remote_execution.services.hosted_execution import execute_hosted
-from sincpro_framework.runtime.testing import AuthProviderContract
+from sincpro_framework.test_environment.unit import AuthProviderContract
 
 
 class Perm(Permission):

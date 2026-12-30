@@ -177,7 +177,7 @@ from sincpro_framework.remote_execution import (
     Scheme,
     serve_contexts,
 )
-from sincpro_framework.runtime.testing import HostedContextContract
+from sincpro_framework.test_environment.unit import HostedContextContract
 
 
 class CommandIssueInvoice(DataTransferObject):
@@ -495,7 +495,7 @@ Error details travel up to 4096 bytes; past that the error travels by its messag
 [Hosting and forwarding implementation](../../sincpro_framework/remote_execution/) ·
 [Caller side](../../sincpro_framework/remote_execution/entrypoint/hosted_context.py) ·
 [Failure codec](../../sincpro_framework/remote_execution/domain/failure_codec.py) ·
-[Hosted-context contract](../../sincpro_framework/runtime/testing/contracts/hosted_context.py) ·
+[Hosted-context contract](../../sincpro_framework/test_environment/unit/contracts/hosted_context.py) ·
 [Across-services tests](../../tests/remote_execution/test_across_services.py) ·
 [Contract suite](../../tests/remote_execution/test_contract.py) ·
 [Circuit breaker tests](../../tests/remote_execution/test_remote_circuit_breaker.py) ·

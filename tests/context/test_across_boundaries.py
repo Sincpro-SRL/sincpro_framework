@@ -80,7 +80,7 @@ def test_rest_reads_the_identity_headers():
 
 
 def test_grpc_reads_and_writes_the_identity_as_metadata():
-    from sincpro_framework.common.transport.grpc import (
+    from sincpro_framework.infrastructure.transport.grpc import (
         context_from_metadata,
         metadata_from_context,
     )

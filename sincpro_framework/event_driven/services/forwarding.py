@@ -34,11 +34,11 @@ from datetime import timedelta
 from typing import Any
 
 from sincpro_framework import exceptions
-from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen
 from sincpro_framework.common.failures import PERMANENT, refined_failure_kind, retry_after
 from sincpro_framework.ddd.entity import utc_now
 from sincpro_framework.event_driven.domain.forwarding import Forwarded, ForwardingHook
 from sincpro_framework.event_driven.domain.queue import Queue
+from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker, CircuitOpen
 from sincpro_framework.sincpro_logger import logger
 
 

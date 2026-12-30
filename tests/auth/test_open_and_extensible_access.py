@@ -8,7 +8,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.plugins.auth import (
     OPEN,
     AccessCall,
     AccessControl,
@@ -20,7 +20,7 @@ from sincpro_framework.auth import (
     WhenDenied,
     security,
 )
-from sincpro_framework.auth.grants import Category, GrantCatalog, Privilege, Role
+from sincpro_framework.plugins.auth.grants import Category, GrantCatalog, Privilege, Role
 
 
 class P(Permission):

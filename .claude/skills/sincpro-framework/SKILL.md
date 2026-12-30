@@ -92,7 +92,7 @@ What it is not:
 Dependencies point inward: `entrypoints → bus → services → domain`, with `adapters` implementing
 what `domain` declares and `infrastructure` choosing which adapter each context gets. Contexts form
 an acyclic graph; `common/` is the foundation and imports no sibling context.
-`sincpro_framework.runtime.testing.layer_violations("my_service")` checks these rules in a test.
+`sincpro_framework.test_environment.unit.layer_violations("my_service")` checks these rules in a test.
 
 ### Canonical tree of a multi-context service
 

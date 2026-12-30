@@ -21,8 +21,6 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
-from sincpro_framework.auth import AccessControl, Identity, Permission
-from sincpro_framework.auth.server import StaticProvider
 from sincpro_framework.data_layer.caching import Idempotency
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.ddd import Query
@@ -31,6 +29,8 @@ from sincpro_framework.entrypoints.adapters.mcp import McpWire, tool_name_of
 from sincpro_framework.entrypoints.domain.bindings import Deprecation, McpBinding
 from sincpro_framework.entrypoints.domain.surface import Exposure
 from sincpro_framework.entrypoints.entrypoint.decorators import mcp
+from sincpro_framework.plugins.auth import AccessControl, Identity, Permission
+from sincpro_framework.plugins.auth.server import StaticProvider
 
 fastmcp = pytest.importorskip("fastmcp")
 

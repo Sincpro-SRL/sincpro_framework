@@ -30,7 +30,7 @@ from sincpro_framework.data_layer.migrations import (
 )
 from sincpro_framework.data_layer.orm import AlembicEngine, Database
 from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.tenancy import (
     InMemoryTenantCatalog,
     Tenancy,
     Tenant,

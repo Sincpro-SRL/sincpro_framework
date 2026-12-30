@@ -6,23 +6,25 @@ from urllib.parse import unquote
 
 from pydantic import SecretStr
 
-from sincpro_framework.auth import (
+from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
     Credentials,
     Identity,
     Permission,
 )
-from sincpro_framework.auth.client import (
+from sincpro_framework.plugins.auth.client import (
     ClientSecretBasic,
     ClientSecretJwt,
     ClientSecretPost,
     PublicClient,
 )
-from sincpro_framework.auth.client.adapters.client_authentication import CLIENT_ASSERTION_TYPE
-from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.auth.grants import RolePermissions
-from sincpro_framework.auth.server import ResolvingProvider, StaticProvider
+from sincpro_framework.plugins.auth.client.adapters.client_authentication import (
+    CLIENT_ASSERTION_TYPE,
+)
+from sincpro_framework.plugins.auth.common.infrastructure import jws
+from sincpro_framework.plugins.auth.grants import RolePermissions
+from sincpro_framework.plugins.auth.server import ResolvingProvider, StaticProvider
 
 ENDPOINT = "https://auth.acme.bo/token"
 

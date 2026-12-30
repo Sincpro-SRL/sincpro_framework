@@ -13,7 +13,7 @@ from sincpro_framework.data_layer.store import (
     KeyValueStore,
     StoreUnavailable,
 )
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.test_environment.unit import ManualClock
 
 
 def _sessions(

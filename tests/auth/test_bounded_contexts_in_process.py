@@ -10,7 +10,8 @@ billing's `AccessControl` held no provider of that name and answered a `Programm
 from structlog.testing import capture_logs
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.ddd.criteria import Condition, Criteria
+from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
     Credentials,
@@ -18,8 +19,7 @@ from sincpro_framework.auth import (
     Permission,
     security,
 )
-from sincpro_framework.auth.server import StaticProvider
-from sincpro_framework.ddd.criteria import Condition, Criteria
+from sincpro_framework.plugins.auth.server import StaticProvider
 
 
 class SalesPermission(Permission):

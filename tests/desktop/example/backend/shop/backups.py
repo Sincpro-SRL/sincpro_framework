@@ -5,8 +5,8 @@ from pathlib import Path
 from shop.sales import sales
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly
-from sincpro_framework.desktop import BackupFacts, DesktopBackup, desktop_backups
 from sincpro_framework.entrypoints import rest
+from sincpro_framework.entrypoints.desktop import BackupFacts, DesktopBackup, desktop_backups
 
 
 class QueryBackups(ReadOnly):

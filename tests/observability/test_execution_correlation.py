@@ -23,10 +23,10 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
-from sincpro_framework.auth import Identity, security
 from sincpro_framework.context import ContextKey
 from sincpro_framework.observability.metrics import InMemoryRecorder, field_path, metrics
 from sincpro_framework.observability.tracing.attributes import traces
+from sincpro_framework.plugins.auth import Identity, security
 from sincpro_framework.sincpro_conf import settings
 
 from .errors.test_sentry import CaptureState, _install_fake_sentry

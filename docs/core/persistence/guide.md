@@ -686,7 +686,7 @@ The memory adapter makes a focused test easy to run. Use an engine-specific test
 
 ```python
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.runtime.testing import override_dependencies
+from sincpro_framework.test_environment.unit import override_dependencies
 
 
 def test_registering_a_customer_stores_it():

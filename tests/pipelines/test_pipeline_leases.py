@@ -12,7 +12,12 @@ from sincpro_framework import ApplicationService, DataTransferObject, Feature, U
 from sincpro_framework.context import InMemoryContexts, use_context
 from sincpro_framework.data_layer.store import LeaseState
 from sincpro_framework.data_layer.store.domain import exceptions as store_exceptions
-from sincpro_framework.pipelines import Pipeline, PipelineRun, PipelineRuns, PipelineState
+from sincpro_framework.plugins.pipelines import (
+    Pipeline,
+    PipelineRun,
+    PipelineRuns,
+    PipelineState,
+)
 
 PIPELINE = "leased-pipelines.CommandRunNightly"
 

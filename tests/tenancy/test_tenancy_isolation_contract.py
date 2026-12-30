@@ -30,13 +30,13 @@ from sincpro_framework.ddd import (
 )
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.exceptions import AggregateNotFound
-from sincpro_framework.runtime.testing import TenantIsolationContract
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.tenancy import (
     Tenancy,
     TenantNotAllowed,
     TenantOwnedMixin,
     WhenUndeclared,
 )
+from sincpro_framework.test_environment.unit import TenantIsolationContract
 
 
 @dataclass

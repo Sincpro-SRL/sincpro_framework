@@ -31,7 +31,7 @@ from sincpro_framework.event_driven import (
     Subscriber,
     SyncQueue,
 )
-from sincpro_framework.runtime.testing import ManualClock
+from sincpro_framework.test_environment.unit import ManualClock
 
 
 @dataclass

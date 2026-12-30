@@ -12,10 +12,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sincpro_framework.desktop.delivery.adapters.project_files import read_project
-from sincpro_framework.desktop.delivery.adapters.window import TAURI
-from sincpro_framework.desktop.delivery.domain.project import Project
-from sincpro_framework.desktop.delivery.infrastructure.tools import tool
+from sincpro_framework.entrypoints.desktop.delivery.adapters.project_files import read_project
+from sincpro_framework.entrypoints.desktop.delivery.adapters.window import TAURI
+from sincpro_framework.entrypoints.desktop.delivery.domain.project import Project
+from sincpro_framework.entrypoints.desktop.delivery.infrastructure.tools import tool
 
 EXAMPLE = Path(__file__).parents[1] / "example"
 FAILS_WITH_SALES = """\

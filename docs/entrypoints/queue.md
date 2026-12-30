@@ -397,7 +397,7 @@ from collections.abc import Callable
 
 from sincpro_framework.entrypoints import subscribe
 from sincpro_framework.event_driven import Queue, Subscriber, SyncQueue
-from sincpro_framework.runtime.testing import QueueContract
+from sincpro_framework.test_environment.unit import QueueContract
 
 
 class TestSyncQueue(QueueContract):
@@ -470,7 +470,7 @@ for contract in (TestSyncQueue(), TestKafkaQueue()):
 | `DEAD_LETTER_REASON`, `DEAD_LETTER_KIND`, `DEAD_LETTER_FROM` | `sincpro-dead-letter-reason`, `-kind`, `-from` |
 | `ATTEMPTS_HEADER`, `EVENT_HEADER` (`sincpro_framework.event_driven`) | `sincpro-attempts`, `sincpro-event` |
 | `Envelope.headers_for(message, source, type, id, subject, context)`, `Envelope.of(headers)` | Write and read the CloudEvents envelope |
-| `QueueContract` (`sincpro_framework.runtime.testing`) | The parity tests every `Queue` owes a listener |
+| `QueueContract` (`sincpro_framework.test_environment.unit`) | The parity tests every `Queue` owes a listener |
 
 Names without a module are in `sincpro_framework.entrypoints.adapters.queue`.
 
@@ -503,7 +503,7 @@ Names without a module are in `sincpro_framework.entrypoints.adapters.queue`.
 [Inbox](../../sincpro_framework/entrypoints/adapters/queue/inbox.py) ·
 [Verdicts](../../sincpro_framework/entrypoints/adapters/queue/verdicts.py) ·
 [Broker flavours](../../sincpro_framework/entrypoints/adapters/queue/flavours.py) ·
-[QueueContract](../../sincpro_framework/runtime/testing/contracts/queue.py) ·
+[QueueContract](../../sincpro_framework/test_environment/unit/contracts/queue.py) ·
 [Settlement and inbox tests](../../tests/entrypoints/adapters/queue/test_queue_settlement.py) ·
 [Inbox with the run tests](../../tests/data_layer/orm/test_idempotency_records.py) ·
 [Queue contract tests](../../tests/event_driven/test_queue_contract.py) ·

@@ -1,6 +1,6 @@
 # Conversations on a record — recipe
 
-`sincpro_framework.conversations` is opt-in: the core never imports it. Depth:
+`sincpro_framework.plugins.conversations` is opt-in: the core never imports it. Depth:
 `docs/application_components/conversations.md`.
 
 ## 1. Classes and tables
@@ -8,8 +8,8 @@
 ```python
 from dataclasses import dataclass
 
-from sincpro_framework.conversations import Message, MessageEvent
-from sincpro_framework.conversations.adapters.tables import message_event_table, message_table
+from sincpro_framework.plugins.conversations import Message, MessageEvent
+from sincpro_framework.plugins.conversations.adapters.tables import message_event_table, message_table
 from sincpro_framework.data_layer.orm import map_aggregates, map_events
 from sincpro_framework.ddd.events import DeliverableEventMixin
 
@@ -71,7 +71,7 @@ class OrderConversation(EntityConversation[Order]):
 
 The message class is what `MessageAnswer[...]` names; the record's event class is what
 `ResponseTimeline[..., E]` names — `ResponseTimeline[SalesMessage, None]` for a record with no
-events. Imports: `from sincpro_framework.conversations import EntityConversation, PostMessage,
+events. Imports: `from sincpro_framework.plugins.conversations import EntityConversation, PostMessage,
 Timeline, …, ConversationEvents, NotificationInbox, ConversationListing`.
 
 | Override | Default |

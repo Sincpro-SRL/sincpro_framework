@@ -4,7 +4,9 @@ recorded before the module took it as much as the ones it recorded since."""
 from dataclasses import dataclass
 
 from sincpro_framework import UseFramework
-from sincpro_framework.conversations import (
+from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.ddd import DomainEvent, Entity
+from sincpro_framework.plugins.conversations import (
     EntityConversation,
     Message,
     MessageAnswer,
@@ -12,8 +14,6 @@ from sincpro_framework.conversations import (
     ResponseTimeline,
     Timeline,
 )
-from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import DomainEvent, Entity
 
 
 @dataclass(kw_only=True)

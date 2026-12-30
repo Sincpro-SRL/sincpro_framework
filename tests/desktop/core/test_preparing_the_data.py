@@ -10,12 +10,14 @@ from threading import Timer
 
 import pytest
 
-from sincpro_framework.desktop.core.adapters.database_copies import DatabaseCopies
-from sincpro_framework.desktop.core.domain import exceptions
-from sincpro_framework.desktop.core.domain.contract import FailureCode, Preparing
-from sincpro_framework.desktop.core.domain.folders import DesktopFolders
-from sincpro_framework.desktop.core.infrastructure.whole_files import write_whole
-from sincpro_framework.desktop.core.services.data_preparation import DataPreparation
+from sincpro_framework.entrypoints.desktop.core.adapters.database_copies import DatabaseCopies
+from sincpro_framework.entrypoints.desktop.core.domain import exceptions
+from sincpro_framework.entrypoints.desktop.core.domain.contract import FailureCode, Preparing
+from sincpro_framework.entrypoints.desktop.core.domain.folders import DesktopFolders
+from sincpro_framework.entrypoints.desktop.core.infrastructure.whole_files import write_whole
+from sincpro_framework.entrypoints.desktop.core.services.data_preparation import (
+    DataPreparation,
+)
 from tests.desktop.core.shop import SALES, ShopRelease, content, sales_of, sell
 
 

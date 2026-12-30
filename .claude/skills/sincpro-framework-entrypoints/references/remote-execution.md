@@ -113,11 +113,11 @@ and `host.stop()` after.
 11. **Said when it cannot join** — a remote call made inside a local unit of work logs once per DTO
     that its write is not part of the local transaction.
 12. **System calls stay home unless the project says so** — `as_system(reason)` reaches the host only
-    with `ServiceTokenProvider(..., system=SystemCalls.CROSS)` (`sincpro_framework.auth.server`);
+    with `ServiceTokenProvider(..., system=SystemCalls.CROSS)` (`sincpro_framework.plugins.auth.server`);
     the default `SystemCalls.STAY` warns once.
 
 Prove the context answers the same locally and remotely with `HostedContextContract`
-(`sincpro_framework.runtime.testing`); see where each operation runs with
+(`sincpro_framework.test_environment.unit`); see where each operation runs with
 `python -m sincpro_framework.entrypoints map module:targets` (`runs`: `here` or `hosted at …`).
 
 ## Transports

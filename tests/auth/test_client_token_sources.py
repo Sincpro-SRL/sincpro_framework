@@ -13,8 +13,9 @@ from urllib.parse import parse_qsl
 import httpx
 import pytest
 
-from sincpro_framework.auth import CredentialsRejected, EndpointUnavailable, Identity
-from sincpro_framework.auth.client import (
+from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.plugins.auth import CredentialsRejected, EndpointUnavailable, Identity
+from sincpro_framework.plugins.auth.client import (
     ClientCredentials,
     ClientSecretBasic,
     DeviceAuthorization,
@@ -35,12 +36,11 @@ from sincpro_framework.auth.client import (
     call_with_credentials,
     httpx_auth,
 )
-from sincpro_framework.auth.common.adapters.jose_keys import PrivateKey
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.domain.http import HttpRequest
-from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.runtime.testing import FakeTokenEndpoint, ManualClock
+from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.http import HttpRequest
+from sincpro_framework.plugins.auth.common.infrastructure import jws
+from sincpro_framework.test_environment.unit import FakeTokenEndpoint, ManualClock
 
 API = OutgoingRequest(url="https://odoo.acme.bo/json/2/res.partner")
 CLIENT = ClientSecretBasic("billing", "s3cret")

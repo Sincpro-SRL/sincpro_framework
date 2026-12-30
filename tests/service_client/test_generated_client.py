@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from pydantic import Field, ValidationError
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
-from sincpro_framework.common.failures import Retry, problem_of
+from sincpro_framework.common.failures import problem_of
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
@@ -31,6 +31,9 @@ from sincpro_framework.entrypoints import (
     export_client_contract,
 )
 from sincpro_framework.entrypoints.entrypoint.decorators import rest, rpc
+from sincpro_framework.entrypoints.service_client import OperationFailed
+from sincpro_framework.entrypoints.service_client.__main__ import main
+from sincpro_framework.entrypoints.service_client.generation import client_source
 from sincpro_framework.exceptions import (
     ClientError,
     FailureKind,
@@ -38,10 +41,8 @@ from sincpro_framework.exceptions import (
     ProgrammingError,
     ServiceUnavailableError,
 )
-from sincpro_framework.http_client import HttpClient
-from sincpro_framework.service_client import OperationFailed
-from sincpro_framework.service_client.__main__ import main
-from sincpro_framework.service_client.generation import client_source
+from sincpro_framework.infrastructure.http_client import HttpClient
+from sincpro_framework.infrastructure.retry import Retry
 
 
 class Currency(StrEnum):
@@ -415,7 +416,7 @@ def test_the_generated_module_type_checks(generated):
 def test_nothing_of_the_framework_imports_the_client():
     code = (
         "import sys, sincpro_framework.entrypoints;"
-        "print('sincpro_framework.service_client' in sys.modules)"
+        "print('sincpro_framework.entrypoints.service_client' in sys.modules)"
     )
     ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert ran.stdout.strip().endswith("False"), ran.stderr

@@ -14,7 +14,21 @@ from sqlalchemy import (
 from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework
-from sincpro_framework.conversations import (
+from sincpro_framework.data_layer.orm import (
+    Repository,
+    map_aggregates,
+    map_events,
+)
+from sincpro_framework.ddd.criteria import (
+    Condition,
+    Criteria,
+    Sort,
+)
+from sincpro_framework.ddd.entity.entity_ref import EntityRef
+from sincpro_framework.ddd.events import DeliverableEventMixin
+from sincpro_framework.ddd.exceptions import InvalidValue
+from sincpro_framework.ddd.repositories.publication import PublishOnCommit
+from sincpro_framework.plugins.conversations import (
     ConversationEvents,
     ConversationSummary,
     Delivery,
@@ -33,24 +47,10 @@ from sincpro_framework.conversations import (
     SubscriptionReason,
     Timeline,
 )
-from sincpro_framework.conversations.adapters.tables import (
+from sincpro_framework.plugins.conversations.adapters.tables import (
     message_event_table,
     message_table,
 )
-from sincpro_framework.data_layer.orm import (
-    Repository,
-    map_aggregates,
-    map_events,
-)
-from sincpro_framework.ddd.criteria import (
-    Condition,
-    Criteria,
-    Sort,
-)
-from sincpro_framework.ddd.entity.entity_ref import EntityRef
-from sincpro_framework.ddd.events import DeliverableEventMixin
-from sincpro_framework.ddd.exceptions import InvalidValue
-from sincpro_framework.ddd.repositories.publication import PublishOnCommit
 from tests.conversations.shop import (
     CUSTOMER,
     DISCARDED,
@@ -521,7 +521,7 @@ def test_a_screen_streams_a_conversation_and_its_inbox_and_reads_again_when_told
 def test_two_people_who_react_at_once_both_count(repository):
     """Luis read the message before Ana reacted: his save finds a newer version, reads it
     again and reacts over it — no conflict reaches either of them."""
-    from sincpro_framework.conversations.services import changing
+    from sincpro_framework.plugins.conversations.services import changing
 
     bus = a_shop(repository)
     order = Order(number="O-1")
@@ -565,7 +565,7 @@ def test_what_a_post_takes_publishes_the_limits_of_its_message():
 
 
 def test_a_refusal_is_told_in_the_caller_s_language(repository):
-    from sincpro_framework.conversations.domain.exceptions import MessageRefused
+    from sincpro_framework.plugins.conversations.domain.exceptions import MessageRefused
 
     bus = a_shop(repository)
     order = Order(number="O-1")
@@ -584,7 +584,7 @@ def test_a_refusal_is_told_in_the_caller_s_language(repository):
 
 
 def test_find_problems_names_what_a_conversation_leaves_open(repository):
-    from sincpro_framework.conversations import find_problems
+    from sincpro_framework.plugins.conversations import find_problems
 
     assert find_problems(a_shop(repository)) == []
 
@@ -622,7 +622,7 @@ def test_a_message_s_events_keep_their_conversation_s_order_on_a_broker():
 def test_find_problems_names_a_message_event_nobody_hears():
     """The trap of a project's own event: a message class that records the framework's
     MessageEvent — or an event that is not deliverable — is never heard."""
-    from sincpro_framework.conversations import find_problems
+    from sincpro_framework.plugins.conversations import find_problems
 
     @dataclass(kw_only=True)
     class Quiet(MessageEvent):
@@ -666,8 +666,8 @@ def test_a_message_class_s_limits_are_enforced_on_a_post_and_an_edit(repository)
     class Short(ShopMessage):
         body_max = 10
 
-    from sincpro_framework.conversations.services import changing, posting
-    from sincpro_framework.messages.content import MessageContent
+    from sincpro_framework.plugins.conversations.messages.content import MessageContent
+    from sincpro_framework.plugins.conversations.services import changing, posting
 
     order = Order(number="O-1")
     repository.save(order)
@@ -832,7 +832,7 @@ def test_messages_of_a_context_table_fold_into_the_shared_one_typed_as_their_con
 
     from sqlalchemy import text as sql
 
-    from sincpro_framework.conversations.adapters.one_table import (
+    from sincpro_framework.plugins.conversations.adapters.one_table import (
         fold_messages,
         type_messages,
     )

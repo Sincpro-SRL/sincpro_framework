@@ -16,7 +16,7 @@ from sincpro_framework.data_layer.object_storage import (
     S3CompatibleObjectStore,
 )
 from sincpro_framework.exceptions import ExternalServiceError, ProgrammingError
-from sincpro_framework.runtime.testing import ObjectStoreContract
+from sincpro_framework.test_environment.unit import ObjectStoreContract
 
 NOON = datetime(2026, 10, 27, 12, 0, tzinfo=UTC)
 

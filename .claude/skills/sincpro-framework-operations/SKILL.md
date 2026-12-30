@@ -48,7 +48,7 @@ deep docs it names live in the framework repository, not in the package.
 | `InMemoryRuns` | Default `CronRuns`, in the process — one replica only | adapter | `from sincpro_framework.entrypoints.adapters.cron import InMemoryRuns` |
 | `KeyValueRuns` | `CronRuns` over any `KeyValueStore` (Redis/Valkey/Memcached) — shared by replicas | adapter | `from sincpro_framework.entrypoints.adapters.cron import KeyValueRuns` |
 | `Run` / `RunOutcome` / `CronStatus` | One claimed tick / `SUCCEEDED`, `FAILED`, `SKIPPED` / `last_run`, `last_success`, `next_tick` | DTO | `from sincpro_framework.entrypoints.adapters.cron import Run, RunOutcome, CronStatus` |
-| `ManualClock` | A clock that moves when the test says (`advance(minutes=2)`) | adapter | `from sincpro_framework.runtime.testing import ManualClock` |
+| `ManualClock` | A clock that moves when the test says (`advance(minutes=2)`) | adapter | `from sincpro_framework.test_environment.unit import ManualClock` |
 | `ContextMigrations` | What one context migrates: its name, its folder, one engine per store | registry | `from sincpro_framework.data_layer.migrations import ContextMigrations` |
 | `Chain` | One (context × store): steps run in order, position stored in the store itself | dataclass (frozen) | `from sincpro_framework.data_layer.migrations import Chain` |
 | `Step` | One migration: UUIDv7 `id`, `parent`, `requires` (`context/store/id`), `irreversible`, `checksum`; built by name | immutable DTO | `from sincpro_framework.data_layer.migrations import Step` |

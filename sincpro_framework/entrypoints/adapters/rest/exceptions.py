@@ -1,7 +1,7 @@
 """What the REST wire raises."""
 
-from sincpro_framework.auth import AuthError
 from sincpro_framework.exceptions import ClientError, FailureKind
+from sincpro_framework.plugins.auth import AuthError
 
 
 class InvalidRequest(ClientError):

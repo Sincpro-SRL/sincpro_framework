@@ -16,12 +16,12 @@ from google.rpc import error_details_pb2
 from grpc_status import rpc_status
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
 from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.entrypoints import GrpcGateway
 from sincpro_framework.entrypoints.adapters.grpc.wire import scalar_to_struct
 from sincpro_framework.entrypoints.domain.surface import Exposure
+from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
 
 
 class InvoiceNotFound(ddd_exceptions.DomainError):

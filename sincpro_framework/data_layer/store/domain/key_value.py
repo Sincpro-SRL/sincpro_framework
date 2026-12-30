@@ -17,7 +17,7 @@ either: by default it reads and replaces; every engine here has a command of its
 Context: everything clever — keys, tag versions, early expiry, single-flight, idempotency, the
 near cache, the context's entries — is built on these by the framework, so an engine is these six
 and nothing else, and it proves itself with
-`sincpro_framework.runtime.testing.KeyValueStoreContract`. `add`, `increment` and `take` are
+`sincpro_framework.test_environment.unit.KeyValueStoreContract`. `add`, `increment` and `take` are
 atomic: they are what several replicas coordinate on. A `Protocol`, because there are many
 engines and no consumer depends on one. An engine subclasses it, so it inherits `get`, `replace`
 and `shared`: the framework calls those too, and a class that only matches the six operations

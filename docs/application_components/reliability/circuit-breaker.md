@@ -18,7 +18,7 @@ Run these blocks in order in one Python module. The documentation tests execute 
 from datetime import UTC, datetime, timedelta
 
 from sincpro_framework import exceptions
-from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen, CircuitState
+from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker, CircuitOpen, CircuitState
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 
 at = [datetime(2026, 10, 24, tzinfo=UTC)]               # one clock, moved by hand

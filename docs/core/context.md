@@ -401,7 +401,7 @@ use_context().root.set("maintenance", False)            # every replica reads it
 ```
 
 ```python
-from sincpro_framework.runtime.testing import fresh_context
+from sincpro_framework.test_environment.unit import fresh_context
 
 with fresh_context() as kept:                                 # a new memory, its own caches
     assert use_context().root.get(ContextStore) is kept

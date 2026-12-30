@@ -8,14 +8,14 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework.conversations import (
+from sincpro_framework.ddd.entity.entity_ref import EntityRef
+from sincpro_framework.plugins.conversations import (
     ChatAction,
     ChatKind,
     MessageNotFound,
     MessageRefused,
     NotificationLevel,
 )
-from sincpro_framework.ddd.entity.entity_ref import EntityRef
 from tests.conversations.shop import (
     CommandChangeChatMembers,
     CommandEditChat,
@@ -200,10 +200,10 @@ def test_chats_and_their_conversations_are_served_under_one_base(tmp_path):
     from fastapi.testclient import TestClient
 
     from sincpro_framework import UseFramework
-    from sincpro_framework.conversations import ChatConversation, ChatDirectory
     from sincpro_framework.data_layer.orm import Repository
     from sincpro_framework.entrypoints import FastApiGateway, rest
     from sincpro_framework.entrypoints.services.route_table import routes
+    from sincpro_framework.plugins.conversations import ChatConversation, ChatDirectory
     from tests.conversations.shop import Chat, CommandEditChatMessage, metadata
     from tests.data_layer.orm.engines import fresh
 
@@ -302,7 +302,7 @@ def test_an_archived_chat_is_brought_back_by_who_opened_it(repository):
 
 
 def test_a_separator_in_a_person_s_id_never_makes_another_pair_s_key():
-    from sincpro_framework.conversations import Chat
+    from sincpro_framework.plugins.conversations import Chat
 
     assert Chat.key_of(["a|b", "c"]) != Chat.key_of(["a", "b|c"])
     chat = Chat(kind=ChatKind.DIRECT, direct_key=Chat.key_of(["a|b", "c"]))
@@ -313,11 +313,11 @@ def test_a_read_of_chats_answers_only_what_the_caller_sees(repository):
     """`Get` and `Search` of the chat entity — what a client's generated chat entity needs — are
     answered within what the caller sees: their chats and the channels. A private chat is not
     found for anyone else, through any read."""
-    from sincpro_framework.conversations import ChatDirectory
     from sincpro_framework.ddd.criteria import Criteria
     from sincpro_framework.ddd.exceptions import AggregateNotFound
     from sincpro_framework.ddd.query import ResponsePaginatedQuery
     from sincpro_framework.ddd.reads.reads import Get, ResponseRecord, Search
+    from sincpro_framework.plugins.conversations import ChatDirectory
     from tests.conversations.shop import Chat
 
     class ResponseChatRecord(ResponseRecord):

@@ -20,7 +20,7 @@ Run these blocks in order in one Python module. The documentation tests execute 
 ```python
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import InMemoryContexts
-from sincpro_framework.pipelines import Pipeline, PipelineRuns, PipelineState, Resume, StepStatus
+from sincpro_framework.plugins.pipelines import Pipeline, PipelineRuns, PipelineState, Resume, StepStatus
 
 
 class CommandRunNightly(DataTransferObject):
@@ -155,7 +155,7 @@ assert did == ["collect"]
 from datetime import timedelta
 
 from sincpro_framework.exceptions import FailureKind
-from sincpro_framework.pipelines import Retry
+from sincpro_framework.plugins.pipelines import Retry
 
 
 class GatewayBusy(Exception):
@@ -191,7 +191,7 @@ assert collected.state is PipelineState.SUCCEEDED and collected.steps[0].attempt
 ### Waiting for a decision
 
 ```python
-from sincpro_framework.pipelines import Await
+from sincpro_framework.plugins.pipelines import Await
 
 
 class CommandRunApproved(DataTransferObject):
@@ -235,7 +235,7 @@ assert billed == ["collect", "bill"]                # collect was not run again
 ### Reading the runs
 
 ```python
-from sincpro_framework.pipelines import FindRuns, GetRun, PipelineReads, ResponseRuns
+from sincpro_framework.plugins.pipelines import FindRuns, GetRun, PipelineReads, ResponseRuns
 
 
 class QueryApprovedRun(GetRun[CommandRunApproved]): ...

@@ -4,7 +4,7 @@ import contextlib
 import json
 import sqlite3
 
-from sincpro_framework.desktop.core.domain.settings import Channel
+from sincpro_framework.entrypoints.desktop.core.domain.settings import Channel
 
 from .installed_shop import InstalledShop, until
 

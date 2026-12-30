@@ -16,9 +16,11 @@ from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
 
-from sincpro_framework.desktop.delivery.adapters.open_window import OpenWindow
-from sincpro_framework.desktop.delivery.domain.tested_program import TestedProgram
-from sincpro_framework.desktop.delivery.infrastructure.open_program import home_beside
+from sincpro_framework.entrypoints.desktop.delivery.adapters.open_window import OpenWindow
+from sincpro_framework.entrypoints.desktop.delivery.domain.tested_program import TestedProgram
+from sincpro_framework.entrypoints.desktop.delivery.infrastructure.open_program import (
+    home_beside,
+)
 
 OF_THE_SHOP = re.compile(r"(^|[/\\\\])(example-shop|example-shop-backend|scale)(\.exe)?$")
 """The executables of the example, by their name or with their folder. Only one of them is installed

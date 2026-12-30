@@ -6,8 +6,10 @@ import pytest
 from sqlalchemy import Column, DateTime, MetaData, Table, select, text
 
 from sincpro_framework.data_layer.orm import Database
-from sincpro_framework.desktop import DesktopDatabase
-from sincpro_framework.desktop.core.infrastructure.installation_variables import DATA_FOLDER
+from sincpro_framework.entrypoints.desktop import DesktopDatabase
+from sincpro_framework.entrypoints.desktop.core.infrastructure.installation_variables import (
+    DATA_FOLDER,
+)
 
 LA_PAZ = timezone(timedelta(hours=-4))
 AT_EIGHT_IN_THE_EVENING = datetime(2026, 1, 9, 20, 0, tzinfo=LA_PAZ)

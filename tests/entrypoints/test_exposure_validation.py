@@ -9,13 +9,13 @@ from datetime import date, timedelta
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.auth import AccessControl, Permission
 from sincpro_framework.data_layer.caching import Idempotency
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.ddd import DomainEvent, Query
 from sincpro_framework.entrypoints import Gateway, internal
 from sincpro_framework.entrypoints.domain.bindings import Deprecation, RestBinding
 from sincpro_framework.entrypoints.entrypoint.decorators import mcp, queue, rest, rpc
+from sincpro_framework.plugins.auth import AccessControl, Permission
 
 
 class RestSurface(Gateway):

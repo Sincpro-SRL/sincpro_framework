@@ -10,7 +10,9 @@ from typing import Any
 import pytest
 
 from sincpro_framework import Feature, UseFramework
-from sincpro_framework.conversations import (
+from sincpro_framework.ddd.criteria import Criteria
+from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.plugins.conversations import (
     Channel,
     ChannelDeliveries,
     Delivery,
@@ -24,8 +26,6 @@ from sincpro_framework.conversations import (
     ResponseDelivery,
     Subscription,
 )
-from sincpro_framework.ddd.criteria import Criteria
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
 from tests.conversations.shop import (
     STAFF,
     CommandPostOrderMessage,
@@ -226,8 +226,8 @@ def test_a_retried_webhook_keeps_the_files_its_message_holds(repository):
 def test_a_provider_id_is_taken_once_even_when_two_webhooks_race(repository):
     """The database holds one message per conversation and provider id: a second insert that
     raced past the first read collides, and is answered the message already there."""
-    from sincpro_framework.conversations.services import receiving
-    from sincpro_framework.messages.content import MessageContent
+    from sincpro_framework.plugins.conversations.messages.content import MessageContent
+    from sincpro_framework.plugins.conversations.services import receiving
 
     order = Order(number="O-11")
     repository.save(order)

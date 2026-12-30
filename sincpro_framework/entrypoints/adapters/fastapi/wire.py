@@ -34,7 +34,6 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ValidationError
 from starlette.convertors import CONVERTOR_TYPES
 
-from sincpro_framework.auth import AccessControl
 from sincpro_framework.common import failures
 from sincpro_framework.common.naming import kebab
 from sincpro_framework.data_layer.caching import Idempotency
@@ -82,6 +81,7 @@ from sincpro_framework.entrypoints.domain.surface import (
 from sincpro_framework.introspection.entity_tags import role_of
 from sincpro_framework.introspection.schemas import schema_of
 from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.plugins.auth import AccessControl
 from sincpro_framework.sincpro_abstractions import DryRunnable, Preview
 from sincpro_framework.use_bus import UseFramework
 

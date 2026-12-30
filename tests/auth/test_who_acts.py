@@ -13,15 +13,15 @@ from typing import Any
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.context import ContextKey, EntrypointKind, use_context
+from sincpro_framework.entrypoints.infrastructure.http import merge_http_context
+from sincpro_framework.plugins.auth import (
     AccessControl,
     Identity,
     Permission,
     PermissionDenied,
     security,
 )
-from sincpro_framework.context import ContextKey, EntrypointKind, use_context
-from sincpro_framework.entrypoints.infrastructure.http import merge_http_context
 
 ANA = Identity.user("ana")
 

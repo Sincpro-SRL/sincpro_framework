@@ -54,7 +54,7 @@ from .interactions.mixins.bus_interactions import BusInteractionsMixin
 from .observability import Observability
 from .observability.correlation import declare_metric_labels
 from .observability.mixins.bus_observability import BusObservabilityMixin
-from .pipelines.entrypoint.bus_pipelines import BusPipelinesMixin
+from .plugins.pipelines.entrypoint.bus_pipelines import BusPipelinesMixin
 from .remote_execution.entrypoint.hosted_context import HostedContextMixin
 from .sincpro_abstractions import TypeDTO, TypeDTOResponse
 

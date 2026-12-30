@@ -17,7 +17,7 @@ from sincpro_framework.data_layer.object_storage import (
     ObjectStorage,
 )
 from sincpro_framework.ddd import Entity, ResponseRecord, StoredFile
-from sincpro_framework.desktop import DesktopApplication, desktop_folders
+from sincpro_framework.entrypoints.desktop import DesktopApplication, desktop_folders
 from sincpro_framework.exceptions import ProgrammingError
 
 PHOTO = b"\x89PNG\r\n\x1a\n a small one"

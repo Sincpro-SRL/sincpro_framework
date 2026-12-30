@@ -29,66 +29,66 @@ tells the caller: `Unauthenticated` or `PermissionDenied`. This skill stands alo
 
 ## Abstractions
 
-Every name below imports from `sincpro_framework.auth` — the contract — unless the Import column
+Every name below imports from `sincpro_framework.plugins.auth` — the contract — unless the Import column
 names its door: `auth.server` verifies what arrives, `auth.client` presents what goes out,
 `auth.grants` holds roles, `auth.accounts` the service's own accounts. One name, one door.
 
 | Term | What it is | Kind | Import |
 |---|---|---|---|
-| `Permission` | `StrEnum` base a context extends; value `context.aggregate.action` | DTO (enum) | `sincpro_framework.auth` |
-| `Credentials` | what arrived, normalized by the entrypoint; **not verified** | DTO | `sincpro_framework.auth` |
-| `Identity` | who the caller turned out to be: subject, kind, tenant, permissions, roles, provider | DTO | `sincpro_framework.auth` |
-| `IdentityKind` | `user` · `service` · `system` · `anonymous` | DTO (enum) | `sincpro_framework.auth` |
-| `AuthProvider` | the one contract: `authenticate` (+ optional `has_permission`, `scope`, …) | port | `sincpro_framework.auth` |
-| `StaticProvider` | fixed bearer tokens → identities (tests, local) | adapter | `sincpro_framework.auth.server` |
-| `ApiKeyProvider` / `ApiKeyStore` / `InMemoryApiKeys` / `ApiKey` | keys stored by SHA-256; store is the port | adapter / port / adapter / DTO | `sincpro_framework.auth.server` |
-| `ServiceTokenProvider` | service-to-service HS256 JWT, stdlib only, header `x-sp-service-token`; `system=SystemCalls.CROSS` lets `as_system` cross to the peer | adapter | `sincpro_framework.auth.server` |
-| `SystemCalls` | `STAY` (default: a system call never leaves the process, warned once) or `CROSS` | StrEnum | `sincpro_framework.auth.server` |
-| `RolePermissions` | roles → permissions, with implied roles | adapter (helper) | `sincpro_framework.auth.grants` |
-| `AccessControl[P]` | holds providers + declarations, decides, `on(bus)` wires the guard; `AccessControl.of(bus)` the one guarding a bus | registry | `sincpro_framework.auth` |
+| `Permission` | `StrEnum` base a context extends; value `context.aggregate.action` | DTO (enum) | `sincpro_framework.plugins.auth` |
+| `Credentials` | what arrived, normalized by the entrypoint; **not verified** | DTO | `sincpro_framework.plugins.auth` |
+| `Identity` | who the caller turned out to be: subject, kind, tenant, permissions, roles, provider | DTO | `sincpro_framework.plugins.auth` |
+| `IdentityKind` | `user` · `service` · `system` · `anonymous` | DTO (enum) | `sincpro_framework.plugins.auth` |
+| `AuthProvider` | the one contract: `authenticate` (+ optional `has_permission`, `scope`, …) | port | `sincpro_framework.plugins.auth` |
+| `StaticProvider` | fixed bearer tokens → identities (tests, local) | adapter | `sincpro_framework.plugins.auth.server` |
+| `ApiKeyProvider` / `ApiKeyStore` / `InMemoryApiKeys` / `ApiKey` | keys stored by SHA-256; store is the port | adapter / port / adapter / DTO | `sincpro_framework.plugins.auth.server` |
+| `ServiceTokenProvider` | service-to-service HS256 JWT, stdlib only, header `x-sp-service-token`; `system=SystemCalls.CROSS` lets `as_system` cross to the peer | adapter | `sincpro_framework.plugins.auth.server` |
+| `SystemCalls` | `STAY` (default: a system call never leaves the process, warned once) or `CROSS` | StrEnum | `sincpro_framework.plugins.auth.server` |
+| `RolePermissions` | roles → permissions, with implied roles | adapter (helper) | `sincpro_framework.plugins.auth.grants` |
+| `AccessControl[P]` | holds providers + declarations, decides, `on(bus)` wires the guard; `AccessControl.of(bus)` the one guarding a bus | registry | `sincpro_framework.plugins.auth` |
 | `@auth.requires(...)` / `@auth.authenticated` | restrict a Feature, ApplicationService or Hook — undeclared is open | decorator | methods of `AccessControl` |
-| `AnyOf`, built by `auth.any_of(A, B)` | one among several — permissions, roles, rules mixed ("its owner, or an admin") | function / DTO | `sincpro_framework.auth` |
-| `RoleRequirement`, built by `auth.role(*roles)` | Odoo's `groups=`: one of the roles held, read off their closure | function / DTO | `sincpro_framework.auth` |
-| `Rule`, built by `auth.rule(name, check)` / `AccessCall` | a requirement of the project's own: `check(call) -> bool` with the identity, use case, Command, resource and the execution's context | function / DTO | `sincpro_framework.auth` |
+| `AnyOf`, built by `auth.any_of(A, B)` | one among several — permissions, roles, rules mixed ("its owner, or an admin") | function / DTO | `sincpro_framework.plugins.auth` |
+| `RoleRequirement`, built by `auth.role(*roles)` | Odoo's `groups=`: one of the roles held, read off their closure | function / DTO | `sincpro_framework.plugins.auth` |
+| `Rule`, built by `auth.rule(name, check)` / `AccessCall` | a requirement of the project's own: `check(call) -> bool` with the identity, use case, Command, resource and the execution's context | function / DTO | `sincpro_framework.plugins.auth` |
 | `@auth.every_call` | an interceptor of the project's own, asked on every use case of every guarded bus — open or declared | decorator | method of `AccessControl` |
-| `WhenDenied.RAISE` / `.SKIP` | refuse, or answer `None` and log | setting | `sincpro_framework.auth` |
-| `DeclarationKind.AUTHENTICATED` / `.REQUIRES` | what an `AccessDeclaration` says it declared (`requirements_of(...).kind`) | DTO (enum) | `sincpro_framework.auth` |
+| `WhenDenied.RAISE` / `.SKIP` | refuse, or answer `None` and log | setting | `sincpro_framework.plugins.auth` |
+| `DeclarationKind.AUTHENTICATED` / `.REQUIRES` | what an `AccessDeclaration` says it declared (`requirements_of(...).kind`) | DTO (enum) | `sincpro_framework.plugins.auth` |
 | `enabled=` | `False` checks nothing | setting | `AccessControl(...)` |
 | `self.auth.allows` / `check` / `has_role` / `identity` / `permitted` / `scope_of` | in-handler decisions — `allows`/`check` take any requirement (permission, role, rule, `any_of`); `scope_of` answers what every read of a guarded call applies, for a `text()` read by hand | function | injected `auth` |
 | `auth.record_rule(Agg, condition, granted_by=P, name=…, within=(UseCase,))` / `auth.field_rule(Agg, read=…, write=…)` | which records of an aggregate a caller reads and writes (grants add up, a rule with no `granted_by` restricts everyone) and which fields it reads and changes — applied by the guard to every read of every guarded call, a provider's `scope()` beside them | function | `AccessControl` |
-| `security.identity` / `security.as_identity` / `security.as_system` | who the execution acts as (a `ContextVar`) | facade | `sincpro_framework.auth` |
-| `AuthError` → `Unauthenticated` (401) / `PermissionDenied` (403) | the two refusals, `ClientError`s; `.http_status`, `.refusal_body()` (`anonymous: true` when nothing was presented); `Unauthenticated.from_error_body(body)` rebuilds one from an answer | DTO (exception) | `sincpro_framework.auth` |
-| `IdentityMiddleware` | ASGI middleware for a project's own app | adapter | `sincpro_framework.auth` |
-| `Credentials.from_asgi` / `Credentials.from_headers` / `security.authenticated_as` / `security.as_authenticated` / `security.challenges` / `security.identity_headers` | what an entrypoint does — `as_authenticated` for an identity the transport already verified, keeping what arrived | classmethod / facade | `sincpro_framework.auth` |
+| `security.identity` / `security.as_identity` / `security.as_system` | who the execution acts as (a `ContextVar`) | facade | `sincpro_framework.plugins.auth` |
+| `AuthError` → `Unauthenticated` (401) / `PermissionDenied` (403) | the two refusals, `ClientError`s; `.http_status`, `.refusal_body()` (`anonymous: true` when nothing was presented); `Unauthenticated.from_error_body(body)` rebuilds one from an answer | DTO (exception) | `sincpro_framework.plugins.auth` |
+| `IdentityMiddleware` | ASGI middleware for a project's own app | adapter | `sincpro_framework.plugins.auth` |
+| `Credentials.from_asgi` / `Credentials.from_headers` / `security.authenticated_as` / `security.as_authenticated` / `security.challenges` / `security.identity_headers` | what an entrypoint does — `as_authenticated` for an identity the transport already verified, keeping what arrived | classmethod / facade | `sincpro_framework.plugins.auth` |
 | `describe()` / `verify()` / `requirements_of()` | introspection, test-time checks | function | `AccessControl` methods |
-| `JwtProvider` / `TrustedIssuer` / `ClaimMapping.keycloak()` / `.entra()` / `.google()` / `SharedSecrets` | bearer JWTs of the issuers trusted; claims → identity; HMAC keys (stdlib); `audience=None` accepts a token issued for any service | adapter / config | `from sincpro_framework.auth.server import JwtProvider`; `from sincpro_framework.auth import ClaimMapping, SharedSecrets, TrustedIssuer` |
-| `Jwks` / `PublicKeys` / `KeySources` / `JwtProvider.from_issuer` | public keys by OIDC discovery, cached, rotated — `[jwt]`, imported on first use; several sources as one while an issuer changes its keys (`SigningKeys.accepting(previous)` on its side) | adapter | `from sincpro_framework.auth.server import JwtProvider, Jwks`; `from sincpro_framework.auth import KeySources, PublicKeys` |
-| `IntrospectionProvider` | opaque tokens (RFC 7662), cached by digest; `skip_jwts=False` asks the issuer about JWTs too, in place of `JwtProvider` — at each call (`cache_for=timedelta(0)`) or every so often; `stale_if_error=` while it does not respond | adapter | `sincpro_framework.auth.server` |
-| `SignatureProvider` | a webhook signed with HMAC, verified | adapter | `sincpro_framework.auth.server` |
-| `RequestSigner` | a request this service signs | adapter | `sincpro_framework.auth.client` |
-| `HexDigest` / `TimestampedSignature` | the HMAC styles both sides share | config | `sincpro_framework.auth` |
-| `CertificateProvider` / `DpopProofs` / `WhenUnproven` | mTLS + SPIFFE (`[jwt]`; with `trust_domain`, SPIFFE IDs only — never a bare CN); DPoP proofs (`[jwt]`); what a bound token gets where nothing verifies it: `ADMIT` or `REFUSE` | adapter / option | `sincpro_framework.auth.server` |
-| `BasicProvider` / `CredentialVerifier` / `HashedCredentials` | HTTP Basic against the service's own accounts | adapter / port | `sincpro_framework.auth.accounts` |
-| `GrantCatalog` / `Category` / `Privilege` / `Role` / `Entitlement` | roles in code, Odoo 20's shape: implies, exclusive levels, disjoint, `describe()` | domain | `sincpro_framework.auth.grants` |
-| `Grants(catalog, store=None, publisher=, administration=, role_mapping=, scope_limit=, entitlements=)` — `.resolve`, `.assign`/`.unassign`/`.set_level`/`.entitle`/`.withdraw`, `.define`/`.remove`, `.catalog(tenant)`/`.defined`/`.problems`/`.assigned`, and `.allow`, a decorator (`GrantChange`, its `action` a `GrantAction`) | roles in one object: what a provider resolves with (`resolvers=[grants]`), what the screen calls, roles defined at runtime — every tenant's or a tenant's own, named by key, held as `<key>@<tenant>`; one store for everything, the context's when not given | facade | `sincpro_framework.auth.grants` |
-| `GrantStore` (`InMemoryGrants`, `KeyValueGrants`, `DatabaseGrants`) / `RoleDefinitions` (`InMemoryRoleDefinitions`, `KeyValueRoleDefinitions`) / `GrantResolver` / `RoleMapping` / `ScopeLimit` | where assignments and runtime roles are stored (`assignments=`, `definitions=` on `Grants`); `GrantResolver(catalog, source)` alone for roles another system records. Runtime roles only add; checked under the tenant's lease against what is stored; never break another role; a held role changes unless a holder would hold what the catalog says never is held together; levels are every tenant's; a shared key removed is not reused, a tenant's own is once nobody holds it; a change that may take away bumps its scope's version (`pv`) | port / adapter | `sincpro_framework.auth.grants`; `from sincpro_framework.data_layer.orm import DatabaseGrants` |
-| `AdministrationPolicy` / `DelegatedAdministration(superadmin=None)` / `UnrestrictedAdministration()` | who administers: by default the system and a superadmin anything; anyone else only in their own tenant, never on themselves, and only give or take away a role they hold (or their tenant defined from what they hold); entitlements and every tenant's roles are the platform's; nobody known nothing — a seed runs `security.as_system` | port / policy | `from sincpro_framework.auth import AdministrationPolicy, DelegatedAdministration, UnrestrictedAdministration` — given as `administration=` to `Grants` and to `AccessControl` |
-| `AccessControl(policies=True)` → `auth.policies.require(Command, P.X, auth.role(...), tenant=)` / `.release` / `.required` / `AccessPolicy` / `InMemoryAccessPolicies`, `KeyValueAccessPolicies` | an administrator requires more of a use case without a deploy — for every tenant or one; only adding, named by the Command's dotted name, judged as `requires`, bounded like every administration (only with what the actor holds); `policies=` takes a store too | property / service / DTO / adapter | `sincpro_framework.auth` |
-| `Revocations` (`KeyValueRevocations`, `on_unavailable=WhenUnavailable.REFUSE` / `.ADMIT`) / `cached_permission_versions()` | a token, a session, a subject signed out (to the second, as `iat`), a permission version — one read per authentication inside `cached_permission_versions()` | port / adapter / function | `sincpro_framework.auth` |
+| `JwtProvider` / `TrustedIssuer` / `ClaimMapping.keycloak()` / `.entra()` / `.google()` / `SharedSecrets` | bearer JWTs of the issuers trusted; claims → identity; HMAC keys (stdlib); `audience=None` accepts a token issued for any service | adapter / config | `from sincpro_framework.plugins.auth.server import JwtProvider`; `from sincpro_framework.plugins.auth import ClaimMapping, SharedSecrets, TrustedIssuer` |
+| `Jwks` / `PublicKeys` / `KeySources` / `JwtProvider.from_issuer` | public keys by OIDC discovery, cached, rotated — `[jwt]`, imported on first use; several sources as one while an issuer changes its keys (`SigningKeys.accepting(previous)` on its side) | adapter | `from sincpro_framework.plugins.auth.server import JwtProvider, Jwks`; `from sincpro_framework.plugins.auth import KeySources, PublicKeys` |
+| `IntrospectionProvider` | opaque tokens (RFC 7662), cached by digest; `skip_jwts=False` asks the issuer about JWTs too, in place of `JwtProvider` — at each call (`cache_for=timedelta(0)`) or every so often; `stale_if_error=` while it does not respond | adapter | `sincpro_framework.plugins.auth.server` |
+| `SignatureProvider` | a webhook signed with HMAC, verified | adapter | `sincpro_framework.plugins.auth.server` |
+| `RequestSigner` | a request this service signs | adapter | `sincpro_framework.plugins.auth.client` |
+| `HexDigest` / `TimestampedSignature` | the HMAC styles both sides share | config | `sincpro_framework.plugins.auth` |
+| `CertificateProvider` / `DpopProofs` / `WhenUnproven` | mTLS + SPIFFE (`[jwt]`; with `trust_domain`, SPIFFE IDs only — never a bare CN); DPoP proofs (`[jwt]`); what a bound token gets where nothing verifies it: `ADMIT` or `REFUSE` | adapter / option | `sincpro_framework.plugins.auth.server` |
+| `BasicProvider` / `CredentialVerifier` / `HashedCredentials` | HTTP Basic against the service's own accounts | adapter / port | `sincpro_framework.plugins.auth.accounts` |
+| `GrantCatalog` / `Category` / `Privilege` / `Role` / `Entitlement` | roles in code, Odoo 20's shape: implies, exclusive levels, disjoint, `describe()` | domain | `sincpro_framework.plugins.auth.grants` |
+| `Grants(catalog, store=None, publisher=, administration=, role_mapping=, scope_limit=, entitlements=)` — `.resolve`, `.assign`/`.unassign`/`.set_level`/`.entitle`/`.withdraw`, `.define`/`.remove`, `.catalog(tenant)`/`.defined`/`.problems`/`.assigned`, and `.allow`, a decorator (`GrantChange`, its `action` a `GrantAction`) | roles in one object: what a provider resolves with (`resolvers=[grants]`), what the screen calls, roles defined at runtime — every tenant's or a tenant's own, named by key, held as `<key>@<tenant>`; one store for everything, the context's when not given | facade | `sincpro_framework.plugins.auth.grants` |
+| `GrantStore` (`InMemoryGrants`, `KeyValueGrants`, `DatabaseGrants`) / `RoleDefinitions` (`InMemoryRoleDefinitions`, `KeyValueRoleDefinitions`) / `GrantResolver` / `RoleMapping` / `ScopeLimit` | where assignments and runtime roles are stored (`assignments=`, `definitions=` on `Grants`); `GrantResolver(catalog, source)` alone for roles another system records. Runtime roles only add; checked under the tenant's lease against what is stored; never break another role; a held role changes unless a holder would hold what the catalog says never is held together; levels are every tenant's; a shared key removed is not reused, a tenant's own is once nobody holds it; a change that may take away bumps its scope's version (`pv`) | port / adapter | `sincpro_framework.plugins.auth.grants`; `from sincpro_framework.data_layer.orm import DatabaseGrants` |
+| `AdministrationPolicy` / `DelegatedAdministration(superadmin=None)` / `UnrestrictedAdministration()` | who administers: by default the system and a superadmin anything; anyone else only in their own tenant, never on themselves, and only give or take away a role they hold (or their tenant defined from what they hold); entitlements and every tenant's roles are the platform's; nobody known nothing — a seed runs `security.as_system` | port / policy | `from sincpro_framework.plugins.auth import AdministrationPolicy, DelegatedAdministration, UnrestrictedAdministration` — given as `administration=` to `Grants` and to `AccessControl` |
+| `AccessControl(policies=True)` → `auth.policies.require(Command, P.X, auth.role(...), tenant=)` / `.release` / `.required` / `AccessPolicy` / `InMemoryAccessPolicies`, `KeyValueAccessPolicies` | an administrator requires more of a use case without a deploy — for every tenant or one; only adding, named by the Command's dotted name, judged as `requires`, bounded like every administration (only with what the actor holds); `policies=` takes a store too | property / service / DTO / adapter | `sincpro_framework.plugins.auth` |
+| `Revocations` (`KeyValueRevocations`, `on_unavailable=WhenUnavailable.REFUSE` / `.ADMIT`) / `cached_permission_versions()` | a token, a session, a subject signed out (to the second, as `iat`), a permission version — one read per authentication inside `cached_permission_versions()` | port / adapter / function | `sincpro_framework.plugins.auth` |
 | `auth.assurance(acr=, methods=, max_age=)` | step-up requirement (RFC 9470) | requirement | `AccessControl` method |
-| `TokenSource` / `StaticToken` / `ApiKeyHeader` / `BasicCredentials` / `ClientCredentials` / `TenantTokenSources` | what an outgoing request presents | port / adapter | `sincpro_framework.auth.client` |
-| `TokenExchange` + `OutboundCredentialsProvider` / `RefreshTokenSource` + `OAuthGrantStore` / `DeviceAuthorization` / `DpopProver` / `CachedTokenSource` | act for the caller (RFC 8693); store consent; RFC 8628; DPoP client; a project's own grant | adapter | `sincpro_framework.auth.client` |
-| `call_with_credentials` / `requests_auth` / `httpx_auth` | send, and once more after a 401 | function | `sincpro_framework.auth.client` |
-| `PasswordHasher` (`scheme=HashScheme.AUTO` / `.SCRYPT` / `.ARGON2ID`) / `LoginAttempts` / `OneTimeTokens` / `Totp` / `TokenIssuer` / `SigningKeys` | accounts the service manages itself | adapter | `sincpro_framework.auth.accounts` |
-| `WhenReused` / `TokenIssuer(when_reused=)` / `TokenIssuer.when_reused_for(identity, client)` | what a refresh token used again gets: a new pair (`ACCEPT`, when nothing is said), a 401 (`REFUSE`), or the end of its session (`REVOKE_SESSION`, needs `revocations=`) | option / method | `sincpro_framework.auth.accounts` |
-| `SessionLifetime` / `TokenIssuer.lifetime_for` / `SessionAttributes` (`KeyValueSessionAttributes`, `InMemorySessionAttributes`) / `TokenIssuer.session_attributes_for` / `TokenIssuer.update_session(session, subject, {...})` | how long a session lives (`session_ttl=None`: while used; per tenant or client) and what it holds server-side — never in a token, back on every refresh and verified call as `identity.claims`; changed atomically while it lives | DTO / method / port / adapter | `sincpro_framework.auth.accounts` |
-| `TokenIssuer.switch_tenant(session, subject, tenant)` / `TokenIssuer.refresh(token, tenant=)` / `TokenIssuer(memberships=)` / `TokenIssuer.revoke_subject(subject, tenant=)` / `TenantSwitched` | a session moved to another tenant of its subject, by the server (`switch_tenant`, needs `session_attributes=`: every token of the session, the one already issued included, works there from the next call — for a client that refreshes alone and names no tenant, an MCP connector) or by the client (a member there, else `PermissionDenied`; the sign-in's roles stay behind — the new tenant's come from resolvers; `tenant` on the refresh grant's form over OAuth); a subject signed out of one tenant's live sessions only — what `Tenancy(sessions=issuer)` calls when a member leaves | method / port / event | `sincpro_framework.auth.accounts` |
-| `JwtProvider.logout(logout_token, audience=)` / `JwtProvider(publisher=)` | OIDC back-channel logout: the IdP's logout token verified (signature, addressed to the client the URL is registered for, `events`, `sid`/`sub`, no `nonce`) and its session — or subject — revoked; never accepted as an access token, whatever the mapping; mounted by the project on the URL registered with Keycloak/Entra | method | `sincpro_framework.auth.server` |
-| `ResourcePolicy` / `Resources` / `canonical_resource` | the RFC 8707 resources a `TokenIssuer` issues for (`resources=`), refused as `invalid_target` otherwise, accepted by its own verifier | port / adapter / function | `sincpro_framework.auth` |
-| `AuthorizationServer` (`authorize`/`complete`/`deny`/`token`/`revoke`/`register_from_metadata`/`metadata`), `AuthorizationRequest.from_query`, `OAuthClient.tenant`, `.accepts_identity`, `.audience_for`, `.issue_tokens` / `ClientRegistry` (`KeyValueOAuthClients`, `MetadataDocumentClients` — CIMD —, `ClientRegistries`) | an OAuth 2.1 authorization server over the `TokenIssuer`; tenants, resources and clients decided by the project in the application layer — the transport only calls these | service / port / adapter | `sincpro_framework.auth.server` |
-| `AuthEvent` / `AccessRefused` / `CredentialRefused` / `EventPublisher` | the audit trail: `publisher=` on `AccessControl`, `Grants`, `TokenIssuer`, `LoginAttempts`, `OneTimeTokens`, `JwtProvider` publishes versioned `DomainEvent`s through the framework's `Publisher` — a credential refused at the door (naming its provider), grants' `RoleAssigned`, `RoleDefined`, `RoleChanged`…; `AccessPolicyAdded`…, accounts' `SignedIn`, `SignedOut`, `TenantSwitched`, `RefreshTokenReused` (each with its tenant), `AccountLocked`… | DTO (event) / port | `from sincpro_framework.auth import AccessRefused, AuthEvent, CredentialRefused, EventPublisher`; the events of a door, from that door |
-| `ScriptedHttp` / `FakeTokenEndpoint` / `TokenSourceContract` / `RevocationsContract` / `GrantStoreContract` / `RefreshTokensContract` / `SessionAttributesContract` / `ApiKeyStoreContract` | test doubles and contracts | double / contract | `sincpro_framework.runtime.testing` |
-| `granting` / `RecordingProvider` / `AuthProviderContract` | test helpers | function / adapter / port | `sincpro_framework.runtime.testing` |
+| `TokenSource` / `StaticToken` / `ApiKeyHeader` / `BasicCredentials` / `ClientCredentials` / `TenantTokenSources` | what an outgoing request presents | port / adapter | `sincpro_framework.plugins.auth.client` |
+| `TokenExchange` + `OutboundCredentialsProvider` / `RefreshTokenSource` + `OAuthGrantStore` / `DeviceAuthorization` / `DpopProver` / `CachedTokenSource` | act for the caller (RFC 8693); store consent; RFC 8628; DPoP client; a project's own grant | adapter | `sincpro_framework.plugins.auth.client` |
+| `call_with_credentials` / `requests_auth` / `httpx_auth` | send, and once more after a 401 | function | `sincpro_framework.plugins.auth.client` |
+| `PasswordHasher` (`scheme=HashScheme.AUTO` / `.SCRYPT` / `.ARGON2ID`) / `LoginAttempts` / `OneTimeTokens` / `Totp` / `TokenIssuer` / `SigningKeys` | accounts the service manages itself | adapter | `sincpro_framework.plugins.auth.accounts` |
+| `WhenReused` / `TokenIssuer(when_reused=)` / `TokenIssuer.when_reused_for(identity, client)` | what a refresh token used again gets: a new pair (`ACCEPT`, when nothing is said), a 401 (`REFUSE`), or the end of its session (`REVOKE_SESSION`, needs `revocations=`) | option / method | `sincpro_framework.plugins.auth.accounts` |
+| `SessionLifetime` / `TokenIssuer.lifetime_for` / `SessionAttributes` (`KeyValueSessionAttributes`, `InMemorySessionAttributes`) / `TokenIssuer.session_attributes_for` / `TokenIssuer.update_session(session, subject, {...})` | how long a session lives (`session_ttl=None`: while used; per tenant or client) and what it holds server-side — never in a token, back on every refresh and verified call as `identity.claims`; changed atomically while it lives | DTO / method / port / adapter | `sincpro_framework.plugins.auth.accounts` |
+| `TokenIssuer.switch_tenant(session, subject, tenant)` / `TokenIssuer.refresh(token, tenant=)` / `TokenIssuer(memberships=)` / `TokenIssuer.revoke_subject(subject, tenant=)` / `TenantSwitched` | a session moved to another tenant of its subject, by the server (`switch_tenant`, needs `session_attributes=`: every token of the session, the one already issued included, works there from the next call — for a client that refreshes alone and names no tenant, an MCP connector) or by the client (a member there, else `PermissionDenied`; the sign-in's roles stay behind — the new tenant's come from resolvers; `tenant` on the refresh grant's form over OAuth); a subject signed out of one tenant's live sessions only — what `Tenancy(sessions=issuer)` calls when a member leaves | method / port / event | `sincpro_framework.plugins.auth.accounts` |
+| `JwtProvider.logout(logout_token, audience=)` / `JwtProvider(publisher=)` | OIDC back-channel logout: the IdP's logout token verified (signature, addressed to the client the URL is registered for, `events`, `sid`/`sub`, no `nonce`) and its session — or subject — revoked; never accepted as an access token, whatever the mapping; mounted by the project on the URL registered with Keycloak/Entra | method | `sincpro_framework.plugins.auth.server` |
+| `ResourcePolicy` / `Resources` / `canonical_resource` | the RFC 8707 resources a `TokenIssuer` issues for (`resources=`), refused as `invalid_target` otherwise, accepted by its own verifier | port / adapter / function | `sincpro_framework.plugins.auth` |
+| `AuthorizationServer` (`authorize`/`complete`/`deny`/`token`/`revoke`/`register_from_metadata`/`metadata`), `AuthorizationRequest.from_query`, `OAuthClient.tenant`, `.accepts_identity`, `.audience_for`, `.issue_tokens` / `ClientRegistry` (`KeyValueOAuthClients`, `MetadataDocumentClients` — CIMD —, `ClientRegistries`) | an OAuth 2.1 authorization server over the `TokenIssuer`; tenants, resources and clients decided by the project in the application layer — the transport only calls these | service / port / adapter | `sincpro_framework.plugins.auth.server` |
+| `AuthEvent` / `AccessRefused` / `CredentialRefused` / `EventPublisher` | the audit trail: `publisher=` on `AccessControl`, `Grants`, `TokenIssuer`, `LoginAttempts`, `OneTimeTokens`, `JwtProvider` publishes versioned `DomainEvent`s through the framework's `Publisher` — a credential refused at the door (naming its provider), grants' `RoleAssigned`, `RoleDefined`, `RoleChanged`…; `AccessPolicyAdded`…, accounts' `SignedIn`, `SignedOut`, `TenantSwitched`, `RefreshTokenReused` (each with its tenant), `AccountLocked`… | DTO (event) / port | `from sincpro_framework.plugins.auth import AccessRefused, AuthEvent, CredentialRefused, EventPublisher`; the events of a door, from that door |
+| `ScriptedHttp` / `FakeTokenEndpoint` / `TokenSourceContract` / `RevocationsContract` / `GrantStoreContract` / `RefreshTokensContract` / `SessionAttributesContract` / `ApiKeyStoreContract` | test doubles and contracts | double / contract | `sincpro_framework.test_environment.unit` |
+| `granting` / `RecordingProvider` / `AuthProviderContract` | test helpers | function / adapter / port | `sincpro_framework.test_environment.unit` |
 
 Look-alikes: `auth.Identity` is **who calls**; `observability.ObservabilityIdentity` is **who the
 service is** (release, version). `PermissionDenied` is not Python's `PermissionError` (an `OSError`).
@@ -98,7 +98,7 @@ anybody (`open`); `@auth.authenticated` anybody *known*. `security.as_system(rea
 
 ## Architecture
 
-**Inside the framework** — package `sincpro_framework/auth/`, standard library only:
+**Inside the framework** — package `sincpro_framework/plugins/auth/`, standard library only:
 
 - One sub-context per job, each in the framework's layers — `domain/` (abstractions, ports),
   `services/` (operations), `adapters/` (what is external), `infrastructure/` (low-level
@@ -130,7 +130,7 @@ anybody (`open`); `@auth.authenticated` anybody *known*. `security.as_system(rea
 - HS256 and HMAC, scrypt, TOTP and the HTTP client (`UrllibHttp`) are the standard library;
   asymmetric JOSE (RS/PS/ES/EdDSA, JWKS, DPoP, mTLS, AES-GCM) is the `[jwt]` extra (PyJWT +
   cryptography), argon2 the `[argon2]` one. PyJWT only signs and verifies: claims are always
-  checked by `auth/common/infrastructure/jws.py`. `import sincpro_framework.auth` never loads an extra.
+  checked by `auth/common/infrastructure/jws.py`. `import sincpro_framework.plugins.auth` never loads an extra.
 
 **Inside a consumer service** (one `UseFramework` per bounded context, created in
 `infrastructure/framework.py` before `services/` is imported; `auth.on(bus)` before any gateway):
@@ -237,7 +237,7 @@ Silent ones first — the runtime says nothing.
 ## Permissions and a provider
 
 ```python
-from sincpro_framework.auth import (
+from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
     Credentials,
@@ -245,7 +245,7 @@ from sincpro_framework.auth import (
     Permission,
     WhenDenied,
 )
-from sincpro_framework.auth import Unauthenticated
+from sincpro_framework.plugins.auth import Unauthenticated
 
 
 class BillingPermission(Permission):
@@ -312,7 +312,7 @@ auth.on(billing)                                     # before any gateway
 ## Acting as someone
 
 ```python
-from sincpro_framework.auth import security
+from sincpro_framework.plugins.auth import security
 
 with security.as_identity(auth.authenticate(credentials)):    # what an entrypoint does
     billing(CommandIssueInvoice(...))

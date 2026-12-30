@@ -82,7 +82,7 @@ missing context, lookups by known ID, filters, and mutation of an existing row. 
 explicit exceptions for background and support operations. Check cache keys and application
 state such as drafts and interactions for the same scope.
 
-[Tenancy implementation](../../../sincpro_framework/tenancy/) ·
+[Tenancy implementation](../../../sincpro_framework/plugins/tenancy/) ·
 [Tenancy tests](../../../tests/tenancy/) · [Repository data policy](../../core/persistence/access.md)
 
 ## Tenant resolution
@@ -165,7 +165,7 @@ with tenancy.with_tenant("acme"), tenancy.isolated():
 
 `bus.context(...)` in a test is the code speaking: pass `kind=EntrypointKind.REST` to play a
 caller. A project's own `Memberships` or `TenantCatalog` proves itself by inheriting
-`MembershipsContract` / `TenantCatalogContract` (`sincpro_framework.runtime.testing`). One line
+`MembershipsContract` / `TenantCatalogContract` (`sincpro_framework.test_environment.unit`). One line
 keeps the wiring honest as the service grows: `assert tenancy.find_problems() == []`.
 
 A bus proves it never answers one tenant what another holds by inheriting

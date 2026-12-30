@@ -8,14 +8,15 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.data_layer.store import InMemoryKeyValue, Leases
+from sincpro_framework.plugins.auth import (
     AccessControl,
     Credentials,
     GrantRejected,
     Identity,
     security,
 )
-from sincpro_framework.auth.client import (
+from sincpro_framework.plugins.auth.client import (
     ClientSecretBasic,
     DeviceAuthorization,
     DeviceAuthorizationPrompt,
@@ -30,11 +31,12 @@ from sincpro_framework.auth.client import (
     TokenEndpoint,
     TokenExchange,
 )
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.infrastructure.security_context import as_presented_token
-from sincpro_framework.auth.server import StaticProvider
-from sincpro_framework.data_layer.store import InMemoryKeyValue, Leases
-from sincpro_framework.runtime.testing import FakeTokenEndpoint, ManualClock
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.infrastructure.security_context import (
+    as_presented_token,
+)
+from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.test_environment.unit import FakeTokenEndpoint, ManualClock
 
 API = OutgoingRequest(url="https://odoo.acme.bo/json/2/res.partner")
 CLIENT = ClientSecretBasic("billing", "s3cret")
@@ -240,7 +242,7 @@ def test_an_app_behind_the_middleware_can_exchange_the_token_it_was_called_with(
     from starlette.routing import Route
     from starlette.testclient import TestClient
 
-    from sincpro_framework.auth import IdentityMiddleware
+    from sincpro_framework.plugins.auth import IdentityMiddleware
 
     async def presented(request: Request) -> PlainTextResponse:
         return PlainTextResponse(security.presented or "")

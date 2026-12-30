@@ -10,7 +10,8 @@ import pytest
 from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.exceptions import ServiceUnavailableError
+from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
     Credentials,
@@ -19,10 +20,9 @@ from sincpro_framework.auth import (
     Permission,
     security,
 )
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.server import StaticProvider
-from sincpro_framework.exceptions import ServiceUnavailableError
-from sincpro_framework.runtime.testing import AuthProviderContract
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.test_environment.unit import AuthProviderContract
 
 
 class LedgerPermission(Permission):

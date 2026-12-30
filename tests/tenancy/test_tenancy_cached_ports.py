@@ -20,12 +20,7 @@ from sincpro_framework import UseFramework
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.caching import Cache
 from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.runtime.testing import (
-    ManualClock,
-    MembershipsContract,
-    TenantCatalogContract,
-)
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.tenancy import (
     CachedMemberships,
     CachedTenantCatalog,
     GetTenantContext,
@@ -39,6 +34,11 @@ from sincpro_framework.tenancy import (
     TenantNotAllowed,
     TenantStatus,
     TenantUseCases,
+)
+from sincpro_framework.test_environment.unit import (
+    ManualClock,
+    MembershipsContract,
+    TenantCatalogContract,
 )
 
 CALLER = EntrypointKind.REST

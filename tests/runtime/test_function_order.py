@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 import sincpro_framework
-from sincpro_framework.runtime.testing.analysis.function_order import in_dependency_order
+from sincpro_framework.test_environment.unit.analysis.function_order import (
+    in_dependency_order,
+)
 
 PACKAGE = Path(sincpro_framework.__file__).parent
 SOURCES = sorted(path for path in PACKAGE.rglob("*.py"))

@@ -38,7 +38,7 @@ host opened.
 | Need | How |
 |---|---|
 | to be someone, no provider, no bus | `with security.as_identity(Identity.user("user:1", permissions={...})):` |
-| only some permissions, one line | `with granting(BillingPermission.ISSUE_INVOICE):` (`sincpro_framework.runtime.testing`) |
+| only some permissions, one line | `with granting(BillingPermission.ISSUE_INVOICE):` (`sincpro_framework.test_environment.unit`) |
 | an entrypoint with fake tokens | `StaticProvider({"token-a": identity_a})` |
 | no access control at all | `AccessControl(enabled=False)`, or no `auth.on(bus)` |
 | what the provider was asked | `RecordingProvider(real_or_none)` → `.asked` |

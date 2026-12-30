@@ -18,13 +18,16 @@ from typing import Any, NoReturn
 
 from pydantic import ValidationError
 
-from sincpro_framework.auth import security
 from sincpro_framework.common.failures import (
     json_safe_validation_errors,
     problem_of,
     said_to_the_caller,
 )
-from sincpro_framework.common.transport.grpc import (
+from sincpro_framework.context import EntrypointKind, use_context
+from sincpro_framework.entrypoints.adapters.grpc import exceptions, proto
+from sincpro_framework.entrypoints.adapters.grpc.proto import GrpcMethodSpec
+from sincpro_framework.entrypoints.domain.layers import CallFn, Scalar
+from sincpro_framework.infrastructure.transport.grpc import (
     DEADLINE_KEY,
     GRPC_MISSING,
     context_from_metadata,
@@ -34,11 +37,8 @@ from sincpro_framework.common.transport.grpc import (
     health_handler,
     is_past,
 )
-from sincpro_framework.context import EntrypointKind, use_context
-from sincpro_framework.entrypoints.adapters.grpc import exceptions, proto
-from sincpro_framework.entrypoints.adapters.grpc.proto import GrpcMethodSpec
-from sincpro_framework.entrypoints.domain.layers import CallFn, Scalar
 from sincpro_framework.observability import process
+from sincpro_framework.plugins.auth import security
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.use_bus import UseFramework
 

@@ -407,7 +407,7 @@ commit; an event saved as a record of its own goes out when it was never tried.
 
 A `DomainEvent` published inside an execution goes out as a copy caused by it and in its flow
 (`causation_id`, `correlation_id`), as described in [execution context](../core/context.md).
-`QueueContract` (`sincpro_framework.runtime.testing`) proves that a queue carries the event, the
+`QueueContract` (`sincpro_framework.test_environment.unit`) proves that a queue carries the event, the
 flow and the execution chain the same way as `SyncQueue`; see the
 [queue entrypoint](../entrypoints/queue.md#parity).
 

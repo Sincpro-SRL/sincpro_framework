@@ -21,7 +21,6 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from sincpro_framework.aio.async_threads import on_async_thread
-from sincpro_framework.auth import Credentials
 from sincpro_framework.entrypoints.adapters.rpc.jrpc import (
     body_too_large,
     handle_single,
@@ -34,6 +33,7 @@ from sincpro_framework.entrypoints.adapters.rpc.wire import (
     http_status,
 )
 from sincpro_framework.entrypoints.infrastructure.http import document_tag, merge_http_context
+from sincpro_framework.plugins.auth import Credentials
 
 RPC_MISSING = (
     "Starlette/uvicorn is not installed. Install with: pip install sincpro-framework[rpc]"

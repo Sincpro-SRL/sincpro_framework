@@ -2,7 +2,7 @@
 that nobody registered — the check Spring and NestJS make at startup, asked for by a test."""
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.runtime.testing import unregistered_dependencies
+from sincpro_framework.test_environment.unit import unregistered_dependencies
 
 
 class Billing:

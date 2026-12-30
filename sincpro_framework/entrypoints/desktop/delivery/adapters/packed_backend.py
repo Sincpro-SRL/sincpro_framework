@@ -1,0 +1,156 @@
+"""The backend as a program that needs no Python on the machine: packed with PyInstaller.
+
+Context: PyInstaller reads the code to know what it imports. What it does not see is a module that
+is imported by a name made up at runtime, and a file that is read. The first ones come from the
+inspection, which imported the project for real; the files are the migrations, the ones of the
+manifest and the two the framework reads.
+"""
+
+import shutil
+import sys
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+
+import sincpro_framework
+from sincpro_framework.entrypoints.desktop.delivery.domain import exceptions
+from sincpro_framework.entrypoints.desktop.delivery.domain.inspection import Inspection
+from sincpro_framework.entrypoints.desktop.delivery.domain.project import Project
+from sincpro_framework.entrypoints.desktop.delivery.infrastructure.tools import run_tool
+
+START = """\
+\"\"\"The start of the packed backend, written by `build`.\"\"\"
+
+import sys
+from pathlib import Path
+
+from sincpro_framework.entrypoints.desktop.core.entrypoint.packed import main
+
+sys.exit(main(Path(sys._MEIPASS) / "application.json", sys.argv[1:]))
+"""
+START_IMPORTS = "sincpro_framework.entrypoints.desktop.core.entrypoint.packed"
+"""What the start imports: PyInstaller reads its hook, whatever the project is."""
+
+FRAMEWORK_FILES = (
+    Path("settings/conf"),
+    Path("data_layer/orm/sqlalchemy/adapters/migrations/environment"),
+)
+"""The folders of the framework with files it reads: its own settings, and what Alembic runs."""
+
+LEFT_OUT = (
+    "sincpro_framework.entrypoints.desktop.__main__",
+    "sincpro_framework.entrypoints.desktop.delivery",
+    "sincpro_framework.observability.metrics.testing",
+    "sincpro_framework.test_environment.unit",
+    "sincpro_framework.test_environment",
+    "IPython",
+    "PyInstaller",
+    "_pytest",
+    "conftest",
+    "playwright",
+    "pytest",
+    "selenium",
+    "tests",
+)
+"""What builds, what tests and the console of who programs: no customer has it."""
+
+
+def is_left_out(module: str, backend: Path) -> bool:
+    """Whether a module builds or tests: one of those above, or a test the project has among its
+    own modules, in `backend`."""
+    if any(module == name or module.startswith(f"{name}.") for name in LEFT_OUT):
+        return True
+    parts = module.split(".")
+    is_of_the_project = any(
+        (backend / f"{parts[0]}{ending}").exists() for ending in ("", ".py")
+    )
+    return is_of_the_project and any(
+        part in ("tests", "conftest") or part.startswith("test_") for part in parts
+    )
+
+
+def _repeated(option: str, values: Iterable[str]) -> Iterator[str]:
+    """`--paths a --paths b`: each value with its option before."""
+    for value in values:
+        yield from (option, value)
+
+
+def _files(project: Project, inspection: Inspection, facts: Path) -> Iterator[str]:
+    """Every file that travels beside the modules, as `where it is:where it goes`."""
+    framework = Path(sincpro_framework.__file__).parent
+    backend = project.path(project.manifest.backend_folder)
+    for folder in FRAMEWORK_FILES:
+        yield f"{framework / folder}:{Path('sincpro_framework') / folder}"
+    for packed in inspection.migrations:
+        yield f"{packed.folder}:{packed.place}"
+    for written in project.manifest.backend_files:
+        file = project.path(written)
+        place = file.relative_to(backend)
+        yield f"{file}:{place if file.is_dir() else place.parent}"
+    yield f"{facts}:."
+    if project.manifest.settings is not None:
+        yield f"{project.path(project.manifest.settings)}:."
+
+
+def packed_modules(program: Path) -> list[str]:
+    """The name of every module inside a packed program."""
+    from PyInstaller.archive.readers import CArchiveReader
+
+    return list(CArchiveReader(str(program)).open_embedded_archive("PYZ.pyz").toc)
+
+
+def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
+    """Pack the backend in `program/backend`; answers its executable.
+
+    1. What it is, beside it: its facts, and the template of `desktop.yml`.
+    2. What the inspection saw, in a hook of PyInstaller: they are hundreds of modules, and a
+       command of Windows has a limit of 32,767 characters.
+    3. PyInstaller, with nothing that builds or tests.
+    4. What this machine had compiled, left out: it says the folders of who built it.
+    5. The names of what was packed, read back: one that tests is refused.
+    Final: the folder of before is replaced whole.
+    """
+    modules = project.path(project.manifest.backend_folder)
+    work = project.work / "backend"
+    work.mkdir(parents=True, exist_ok=True)
+    start, facts = work / "start.py", work / "application.json"
+    start.write_text(START, encoding="utf-8")
+    facts.write_text(project.facts.model_dump_json(indent=2), encoding="utf-8")
+
+    seen = [module for module in inspection.modules if not is_left_out(module, modules)]
+    hooks = work / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / f"hook-{START_IMPORTS}.py").write_text(f"hiddenimports = {seen}\n", "utf-8")
+
+    # What loads its parts by their name.
+    uses_auth = any(module.startswith("sincpro_framework.plugins.auth") for module in seen)
+    by_name = ["sincpro_framework.plugins.auth"] if uses_auth else []
+    options = [
+        *("--name", project.backend_name, "--console", "--noconfirm", "--noupx"),
+        *("--log-level", "WARN", "--icon", str(icon), "--python-option", "X utf8"),
+        *("--distpath", str(work / "packed"), "--workpath", str(work / "analysis")),
+        *("--specpath", str(work), "--paths", str(modules)),
+        *("--additional-hooks-dir", str(hooks)),
+        *_repeated("--collect-submodules", by_name),
+        *_repeated("--collect-all", project.manifest.collected_packages),
+        *_repeated("--exclude-module", LEFT_OUT),
+        *_repeated("--add-data", _files(project, inspection, facts)),
+    ]
+    command = [sys.executable, "-m", "PyInstaller", *options, str(start)]
+    run_tool(command, project.folder, project.work / "logs" / "backend.log")
+
+    backend = project.program / "backend"
+    shutil.rmtree(backend, ignore_errors=True)
+    backend.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(work / "packed" / project.backend_name, backend)
+    for compiled in list(backend.rglob("__pycache__")):
+        shutil.rmtree(compiled)
+    ending = ".exe" if sys.platform == "win32" else ""
+    executable = backend / f"{project.backend_name}{ending}"
+    packed = packed_modules(executable)
+    tests = [module for module in packed if is_left_out(module, modules)]
+    if tests:
+        raise exceptions.DeliveryRefused(
+            f"the program would carry what tests it: {', '.join(sorted(tests)[:10])}. Something of "
+            f"{project.manifest.backend_folder} imports it"
+        )
+    return executable

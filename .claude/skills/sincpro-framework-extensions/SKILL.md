@@ -33,7 +33,7 @@ names live in the framework repository, not in the package.
 | `TableRelation.foreign_key(…, many=False)` | A relation an extension installs on a class it does not own, saying its own cardinality | function | `from sincpro_framework.data_layer.orm import TableRelation` |
 | `properties_column` / `slot_field` | The JSON slot a core reserves, and a key of it as a field | functions | `from sincpro_framework.data_layer.orm import template_table` |
 | `Repository.extend` / `reclassify` | A stored record as one of its extensions, given the rows it lacks, to be changed and saved / write the stored type of every row | methods | `delivery = unit.extend(move, MoveDelivery)` (capability `Extends`) |
-| `ExtensionContract` | What a module runs in its CI against the core it will be installed on | test base class | `from sincpro_framework.runtime.testing.contracts.extension import ExtensionContract` |
+| `ExtensionContract` | What a module runs in its CI against the core it will be installed on | test base class | `from sincpro_framework.test_environment.unit.contracts.extension import ExtensionContract` |
 | `FieldMeta.owner` | The extension that adds a field (`"MoveDelivery"`); `None` for the entity's own | field | `ModelIntrospection.describe(Move).fields["route"].owner` |
 
 ## Architecture

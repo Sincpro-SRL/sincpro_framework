@@ -30,7 +30,6 @@ from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from sincpro_framework.auth import Unauthenticated, security
 from sincpro_framework.common import failures
 from sincpro_framework.context import context_propagation, use_context
 from sincpro_framework.entrypoints.adapters.fastapi import exceptions
@@ -40,6 +39,7 @@ from sincpro_framework.entrypoints.adapters.fastapi.contracts import (
 )
 from sincpro_framework.observability import process
 from sincpro_framework.observability.tracing.propagation import trace_id_of
+from sincpro_framework.plugins.auth import Unauthenticated, security
 from sincpro_framework.sincpro_logger import logger
 
 PROBLEM_JSON = "application/problem+json"

@@ -6,12 +6,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework.auth import Credentials, Identity, InMemoryRevocations
-from sincpro_framework.auth.client import ClientSecretBasic
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.server import IntrospectionProvider, JwtProvider
 from sincpro_framework.data_layer.caching import Cache
-from sincpro_framework.runtime.testing import ScriptedHttp
+from sincpro_framework.plugins.auth import Credentials, Identity, InMemoryRevocations
+from sincpro_framework.plugins.auth.client import ClientSecretBasic
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.server import IntrospectionProvider, JwtProvider
+from sincpro_framework.test_environment.unit import ScriptedHttp
 from tests.auth.test_token_issuer import ANA, Clock, bearer, issuer
 
 MINUTES = 60

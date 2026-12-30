@@ -11,8 +11,20 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework.auth import AuthProvider, Credentials, Identity, PasswordRejected
-from sincpro_framework.auth.accounts import (
+from sincpro_framework.data_layer.store import (
+    InMemoryKeyValue,
+    Leases,
+    LeaseState,
+    StoreUnavailable,
+)
+from sincpro_framework.infrastructure.rate_limiter import RateLimited
+from sincpro_framework.plugins.auth import (
+    AuthProvider,
+    Credentials,
+    Identity,
+    PasswordRejected,
+)
+from sincpro_framework.plugins.auth.accounts import (
     BasicProvider,
     CredentialVerifier,
     HashedCredentials,
@@ -21,17 +33,10 @@ from sincpro_framework.auth.accounts import (
     PasswordHasher,
     ScryptCost,
 )
-from sincpro_framework.auth.accounts.adapters import password_hasher
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.infrastructure.digests import digest
-from sincpro_framework.data_layer.store import (
-    InMemoryKeyValue,
-    Leases,
-    LeaseState,
-    StoreUnavailable,
-)
-from sincpro_framework.rate_limiter import RateLimited
-from sincpro_framework.runtime.testing import AuthProviderContract
+from sincpro_framework.plugins.auth.accounts.adapters import password_hasher
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.infrastructure.digests import digest
+from sincpro_framework.test_environment.unit import AuthProviderContract
 
 CHEAP = ScryptCost(ln=10)
 

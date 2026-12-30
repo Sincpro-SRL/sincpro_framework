@@ -1,4 +1,4 @@
-"""`python -m sincpro_framework.desktop`: what a developer, a Makefile and a CI read of it."""
+"""`python -m sincpro_framework.entrypoints.desktop`: what a developer, a Makefile and a CI read of it."""
 
 import runpy
 import subprocess
@@ -7,14 +7,16 @@ import sys
 import httpx
 import pytest
 
-from sincpro_framework.desktop.core.infrastructure.installation_variables import DATA_FOLDER
-from sincpro_framework.desktop.core.infrastructure.system_folders import (
+from sincpro_framework.entrypoints.desktop.core.infrastructure.installation_variables import (
+    DATA_FOLDER,
+)
+from sincpro_framework.entrypoints.desktop.core.infrastructure.system_folders import (
     development_data_folder,
     system_data_folder,
 )
-from sincpro_framework.desktop.delivery.entrypoint import command_line
-from sincpro_framework.desktop.delivery.entrypoint.command_line import main
-from sincpro_framework.desktop.delivery.services import testing
+from sincpro_framework.entrypoints.desktop.delivery.entrypoint import command_line
+from sincpro_framework.entrypoints.desktop.delivery.entrypoint.command_line import main
+from sincpro_framework.entrypoints.desktop.delivery.services import testing
 
 from .conftest import replace
 
@@ -80,7 +82,13 @@ def test_run_in_a_console_touches_nothing_of_the_installed_program(
     monkeypatch.delenv(DATA_FOLDER, raising=False)
     for variable in ("HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME"):
         monkeypatch.setenv(variable, str(tmp_path / "home"))
-    command = [sys.executable, "-m", "sincpro_framework.desktop", "run", "--no-browser"]
+    command = [
+        sys.executable,
+        "-m",
+        "sincpro_framework.entrypoints.desktop",
+        "run",
+        "--no-browser",
+    ]
 
     with subprocess.Popen(command, cwd=shop, stdout=subprocess.PIPE, text=True) as console:
         try:
@@ -123,7 +131,7 @@ def test_it_is_a_module_and_each_command_explains_itself(command, monkeypatch, c
     monkeypatch.setattr(sys, "argv", ["desktop", command, "--help"])
 
     with pytest.raises(SystemExit) as ended:
-        runpy.run_module("sincpro_framework.desktop", run_name="__main__")
+        runpy.run_module("sincpro_framework.entrypoints.desktop", run_name="__main__")
 
     assert ended.value.code == 0
-    assert f"sincpro_framework.desktop {command}" in capsys.readouterr().out
+    assert f"sincpro_framework.entrypoints.desktop {command}" in capsys.readouterr().out

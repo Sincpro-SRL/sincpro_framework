@@ -5,15 +5,17 @@ import logging
 
 import pytest
 
-from sincpro_framework.desktop import (
+from sincpro_framework.entrypoints.desktop import (
     UnknownInstallation,
     UnknownProgram,
     desktop_folders,
     desktop_program,
 )
-from sincpro_framework.desktop.core.infrastructure.installation_variables import DATA_FOLDER
-from sincpro_framework.desktop.core.infrastructure.program_log import LogLine
-from sincpro_framework.desktop.core.infrastructure.system_folders import (
+from sincpro_framework.entrypoints.desktop.core.infrastructure.installation_variables import (
+    DATA_FOLDER,
+)
+from sincpro_framework.entrypoints.desktop.core.infrastructure.program_log import LogLine
+from sincpro_framework.entrypoints.desktop.core.infrastructure.system_folders import (
     development_data_folder,
 )
 from sincpro_framework.exceptions import ProgrammingError

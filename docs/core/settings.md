@@ -137,7 +137,7 @@ assert sources["tax_api_key"] == "env TAX_API_KEY"
 | `describe_settings(obj)` | Each value's `path`, `type`, `value` and `source` (`SettingDescription`) |
 | `FrameworkSettings` | The framework's own settings (log, OTLP, Sentry, release); a shared shape may inherit it |
 | `SINCPRO_FRAMEWORK_CONFIG_FILE` | Environment variable naming another file for the framework's own settings |
-| `settings_scope_violations` | Test helper (`sincpro_framework.runtime.testing`): a context reading another context's section |
+| `settings_scope_violations` | Test helper (`sincpro_framework.test_environment.unit`): a context reading another context's section |
 
 ## What it does not do
 

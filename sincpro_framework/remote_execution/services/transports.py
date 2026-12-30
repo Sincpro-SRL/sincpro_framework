@@ -11,7 +11,7 @@ extra.
 from datetime import timedelta
 from functools import lru_cache
 
-from sincpro_framework.circuit_breaker import CircuitBreaker
+from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker
 from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.domain.address import HostedAt, Scheme
 from sincpro_framework.remote_execution.domain.transport import Transport

@@ -19,8 +19,12 @@ from sqlalchemy.dialects import postgresql, sqlite
 
 from sincpro_framework.common.serialization import values_of
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.tenancy.domain.catalog import Tenant, TenantCatalog, TenantStatus
-from sincpro_framework.tenancy.domain.memberships import Membership, Memberships
+from sincpro_framework.plugins.tenancy.domain.catalog import (
+    Tenant,
+    TenantCatalog,
+    TenantStatus,
+)
+from sincpro_framework.plugins.tenancy.domain.memberships import Membership, Memberships
 
 
 def _upsert(

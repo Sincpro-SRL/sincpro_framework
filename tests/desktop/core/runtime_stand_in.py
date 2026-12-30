@@ -14,7 +14,7 @@ EXAMPLE = Path(__file__).parents[1] / "example"
 PROGRAM = """
 import sys
 from pathlib import Path
-from sincpro_framework.desktop.core.entrypoint.packed import main
+from sincpro_framework.entrypoints.desktop.core.entrypoint.packed import main
 sys.exit(main(Path(sys.argv.pop(1)), sys.argv[1:]))
 """
 """What `build` writes as the first file of the packed program."""

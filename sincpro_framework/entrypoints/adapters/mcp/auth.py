@@ -17,8 +17,8 @@ from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any
 
-from sincpro_framework.auth import AccessControl, Credentials, Identity, security
 from sincpro_framework.entrypoints.adapters.mcp import exceptions
+from sincpro_framework.plugins.auth import AccessControl, Credentials, Identity, security
 
 if TYPE_CHECKING:
     from sincpro_framework.use_bus import UseFramework

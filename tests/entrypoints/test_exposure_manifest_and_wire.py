@@ -13,13 +13,13 @@ import pytest
 from pydantic import ValidationError
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.auth import AccessControl, Permission
-from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
 from sincpro_framework.ddd import Query
 from sincpro_framework.entrypoints import Gateway, Group, declare
 from sincpro_framework.entrypoints.domain.bindings import Binding, Deprecation
 from sincpro_framework.entrypoints.domain.surface import Operation, Resolved, Wire
 from sincpro_framework.entrypoints.entrypoint.decorators import mcp, rest
+from sincpro_framework.plugins.auth import AccessControl, Permission
+from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
 
 
 class BillingPermission(Permission):

@@ -27,7 +27,7 @@ from sincpro_framework.ddd import (
     history_of,
 )
 from sincpro_framework.ddd.criteria import Condition, Criteria, MeasureFunction, Sort
-from sincpro_framework.references import EntityRef, EntityRefs
+from sincpro_framework.ddd.references import EntityRef, EntityRefs
 
 from .engines import fresh
 

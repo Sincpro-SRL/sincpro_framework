@@ -2,9 +2,12 @@
 
 import pytest
 
-from sincpro_framework.desktop.delivery.adapters.project_files import read_project
-from sincpro_framework.desktop.delivery.services import checking
-from sincpro_framework.desktop.delivery.services.checking import inspected, machine_problems
+from sincpro_framework.entrypoints.desktop.delivery.adapters.project_files import read_project
+from sincpro_framework.entrypoints.desktop.delivery.services import checking
+from sincpro_framework.entrypoints.desktop.delivery.services.checking import (
+    inspected,
+    machine_problems,
+)
 
 from .conftest import replace
 
@@ -63,7 +66,9 @@ def test_a_project_that_loads_answers_what_its_pack_needs(shop):
         (shop / "backend/shop/migrations").resolve(),
         "shop/migrations",
     )
-    assert {"shop.sales", "sincpro_framework.desktop", "sqlite3"} <= set(found.modules)
+    assert {"shop.sales", "sincpro_framework.entrypoints.desktop", "sqlite3"} <= set(
+        found.modules
+    )
 
 
 def test_a_model_without_its_migration_is_a_problem(shop):

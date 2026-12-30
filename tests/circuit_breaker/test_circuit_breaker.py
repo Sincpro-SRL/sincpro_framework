@@ -15,7 +15,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen, CircuitState
 from sincpro_framework.common.failures import refined_failure_kind, retry_after
 from sincpro_framework.context import ContextStore, InMemoryContexts
 from sincpro_framework.data_layer.store import (
@@ -24,6 +23,11 @@ from sincpro_framework.data_layer.store import (
     StoreUnavailable,
 )
 from sincpro_framework.ddd.exceptions import DomainError
+from sincpro_framework.infrastructure.circuit_breaker import (
+    CircuitBreaker,
+    CircuitOpen,
+    CircuitState,
+)
 
 
 class Clock:

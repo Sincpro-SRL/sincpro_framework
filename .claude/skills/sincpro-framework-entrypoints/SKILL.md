@@ -175,7 +175,7 @@ its path is sent with no body.
   context with a class of that name publishes `courses.Session`.
 - **Calling a sincpro API from Python with hand-written `httpx` calls and copied DTOs.** Generate the
   client: `python -m sincpro_framework.entrypoints export-client-contract app.http:gateways contracts`,
-  then `python -m sincpro_framework.service_client contracts/billing.contract.json --out clients`
+  then `python -m sincpro_framework.entrypoints.service_client contracts/billing.contract.json --out clients`
   (`--check` in CI). `BillingClient(url).open_account(CommandOpenAccount(…), {"x-correlation-id": …})`
   answers the typed DTO; a refusal is `OperationFailed.problem` (`docs/entrypoints/python-client.md`).
 - **Creating the gateway before `auth.on(bus)` / interceptors.** The gateway reads the bus's

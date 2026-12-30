@@ -33,7 +33,7 @@ from sincpro_framework.ddd import Entity, EntityID, new_entity_id
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.exceptions import InvalidValue
 from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.tenancy import (
     InMemoryTenantCatalog,
     Shared,
     Tenancy,

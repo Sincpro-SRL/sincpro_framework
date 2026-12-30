@@ -1,6 +1,8 @@
 """What the screens would miss on a machine with no internet."""
 
-from sincpro_framework.desktop.delivery.adapters.frontend import asked_of_the_internet
+from sincpro_framework.entrypoints.desktop.delivery.adapters.frontend import (
+    asked_of_the_internet,
+)
 
 PAGE = """
 <!doctype html>

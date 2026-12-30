@@ -16,7 +16,7 @@ from sincpro_framework import exceptions
 from sincpro_framework.common.failures import refined_failure_kind
 from sincpro_framework.data_layer.store import KeyValueStore, MemcachedKeyValue, RedisKeyValue
 from sincpro_framework.data_layer.store.domain import exceptions as store_exceptions
-from sincpro_framework.runtime.testing import KeyValueStoreContract
+from sincpro_framework.test_environment.unit import KeyValueStoreContract
 
 
 class TestRedisKeyValue(KeyValueStoreContract):

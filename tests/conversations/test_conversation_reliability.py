@@ -9,7 +9,9 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework.conversations import (
+from sincpro_framework.ddd.criteria import Criteria, Sort
+from sincpro_framework.ddd.entity.entity_ref import EntityRef
+from sincpro_framework.plugins.conversations import (
     Channel,
     ChannelDeliveries,
     ConversationSummary,
@@ -29,10 +31,8 @@ from sincpro_framework.conversations import (
     Subscription,
     SubscriptionReason,
 )
-from sincpro_framework.conversations.adapters.in_memory_channel import InMemoryChannel
-from sincpro_framework.conversations.services import notifying
-from sincpro_framework.ddd.criteria import Criteria, Sort
-from sincpro_framework.ddd.entity.entity_ref import EntityRef
+from sincpro_framework.plugins.conversations.adapters.in_memory_channel import InMemoryChannel
+from sincpro_framework.plugins.conversations.services import notifying
 from tests.conversations.shop import (
     CUSTOMER,
     EMAIL,
@@ -311,7 +311,7 @@ def test_a_late_receipt_never_brings_back_a_failed_delivery_and_a_resend_s_id_st
 def test_a_delivery_is_claimed_before_it_is_sent_so_two_senders_send_once(repository):
     """The send after a commit and a resend race for one queued delivery: the first claims it,
     the second finds it gone out and sends nothing."""
-    from sincpro_framework.conversations.services import delivering
+    from sincpro_framework.plugins.conversations.services import delivering
 
     EMAIL.sent.clear()
     bus = a_shop(repository)

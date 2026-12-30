@@ -8,11 +8,11 @@ from pydantic import Field
 
 from sincpro_framework import DataTransferObject, UseFramework
 from sincpro_framework.context import InMemoryContexts
-from sincpro_framework.conversations import EntityConversation
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.entrypoints import rest
 from sincpro_framework.entrypoints.services.route_table import routes, table
 from sincpro_framework.interactions import Interaction, InteractionCommand, InteractionQuery
+from sincpro_framework.plugins.conversations import EntityConversation
 from sincpro_framework.sincpro_abstractions import Feature, ReadOnly
 from tests.conversations.shop import (
     CommandChangeOrderMessage,
@@ -286,8 +286,8 @@ def test_a_component_on_derived_paths_is_named_and_one_on_a_resource_is_not():
 
 
 def test_the_inbox_and_the_conversations_list_are_resources_of_the_caller():
-    from sincpro_framework.conversations import ConversationListing, NotificationInbox
     from sincpro_framework.entrypoints import FastApiGateway
+    from sincpro_framework.plugins.conversations import ConversationListing, NotificationInbox
     from tests.conversations.test_conversations_sql import (
         CommandReadMyNotifications,
         QueryMyConversations,

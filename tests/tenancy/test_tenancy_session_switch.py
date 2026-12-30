@@ -13,24 +13,24 @@ from dataclasses import dataclass
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.context import EntrypointKind
+from sincpro_framework.exceptions import ProgrammingError
+from sincpro_framework.plugins.auth import (
     AccessControl,
     Credentials,
     Identity,
     InMemoryRevocations,
     security,
 )
-from sincpro_framework.auth.accounts import (
+from sincpro_framework.plugins.auth.accounts import (
     InMemoryRefreshTokens,
     InMemorySessionAttributes,
     IssuedTokens,
     SigningKeys,
     TokenIssuer,
 )
-from sincpro_framework.auth.server import JwtProvider
-from sincpro_framework.context import EntrypointKind
-from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.tenancy import (
     GetTenantContext,
     InMemoryMemberships,
     InMemoryTenantCatalog,

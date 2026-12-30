@@ -20,7 +20,7 @@ a caller can discover and address. Authorization runs when the caller attempts t
 Use [tenancy](tenancy.md) for company and membership decisions and
 [repository access](../../core/persistence/access.md) for constraints on the data.
 
-[Access control implementation](../../../sincpro_framework/auth/access_control/entrypoint/access_control.py) ·
+[Access control implementation](../../../sincpro_framework/plugins/auth/access_control/entrypoint/access_control.py) ·
 [HTTP authentication and permission tests](../../../tests/entrypoints/adapters/fastapi/test_fastapi_call_path.py)
 
 ## Executable examples
@@ -34,7 +34,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
     Credentials,
@@ -43,7 +43,7 @@ from sincpro_framework.auth import (
     WhenDenied,
     security,
 )
-from sincpro_framework.auth import PermissionDenied, Unauthenticated
+from sincpro_framework.plugins.auth import PermissionDenied, Unauthenticated
 
 
 class BillingPermission(Permission):
@@ -169,7 +169,7 @@ auth.on(billing)
 ### Roles, rules, and a check on every call
 
 ```python
-from sincpro_framework.auth import AccessCall, Identity, PermissionDenied, security
+from sincpro_framework.plugins.auth import AccessCall, Identity, PermissionDenied, security
 
 
 class LedgerPermission(Permission):
@@ -446,7 +446,7 @@ with security.as_identity(called_with("k-clerk")):
 ### Testing
 
 ```python
-from sincpro_framework.runtime.testing import AuthProviderContract, RecordingProvider, granting
+from sincpro_framework.test_environment.unit import AuthProviderContract, RecordingProvider, granting
 
 with granting(BillingPermission.ISSUE_INVOICE):
     billing(CommandIssueInvoice(total=1))
@@ -484,7 +484,7 @@ assert auth.verify() == []
 ### An audit trail: what auth publishes
 
 ```python
-from sincpro_framework.auth import AccessRefused, AuthEvent
+from sincpro_framework.plugins.auth import AccessRefused, AuthEvent
 from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
 
 audit_trail: list[AuthEvent] = []
@@ -519,7 +519,7 @@ assert (refused.use_case, refused.actor, refused.requirement) == (
 ### Requirements added at runtime
 
 ```python
-from sincpro_framework.auth import InMemoryAccessPolicies
+from sincpro_framework.plugins.auth import InMemoryAccessPolicies
 
 
 class CommandRefund(DataTransferObject):
@@ -560,7 +560,7 @@ assert [one.permissions for one in payments_auth.policies.required("bo")] == [
 ### Entrypoints authenticate by themselves
 
 ```python
-from sincpro_framework.auth.server import (
+from sincpro_framework.plugins.auth.server import (
     ApiKey,
     ApiKeyProvider,
     InMemoryApiKeys,

@@ -47,7 +47,7 @@ called. With `forwarding`, `publish` returns at once with a `Future[Forwarded]`:
 ```python
 from datetime import timedelta
 
-from sincpro_framework.circuit_breaker import CircuitBreaker
+from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker
 from sincpro_framework.event_driven import Forwarded, Forwarding, ForwardingHook, Publisher
 
 rabbit = Publisher(queue, forwarding=True)            # the defaults

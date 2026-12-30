@@ -116,7 +116,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
-from sincpro_framework.auth import AccessControl, Permission
+from sincpro_framework.plugins.auth import AccessControl, Permission
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Condition,
@@ -127,7 +127,7 @@ from sincpro_framework.ddd import (
     Search,
 )
 from sincpro_framework.ddd.criteria import Sort
-from sincpro_framework.runtime.testing import granting
+from sincpro_framework.test_environment.unit import granting
 
 
 class SalesPermission(Permission):
@@ -302,9 +302,9 @@ assert members_auth.describe().record_rules["Member"] == [
 |---|---|
 | `AccessControl.record_rule(aggregate, condition=None, granted_by=None, name="", within=())` | A row rule; with `granted_by` it grants, without it restricts every caller; with `within`, it exists only while those use cases (each by its Command or its handler), or one they call, run |
 | `AccessControl.field_rule(aggregate, read=None, write=None)` | Field requirements, written through the entity (`lambda o: {o.margin: ...}`) |
-| `RecordRule` / `FieldRule` | The declared rules (`sincpro_framework.auth.access_control.domain.data_access`); each keeps `declared_at`, the `path:line` of the project's call that declared it — what the architecture map points a reader at. Declare them in the context's `infrastructure/access.py` ([where each rule lives](../application-architecture.md)) |
+| `RecordRule` / `FieldRule` | The declared rules (`sincpro_framework.plugins.auth.access_control.domain.data_access`); each keeps `declared_at`, the `path:line` of the project's call that declared it — what the architecture map points a reader at. Declare them in the context's `infrastructure/access.py` ([where each rule lives](../application-architecture.md)) |
 | `security.as_system(reason)` | Reads and writes every record for one block |
-| `granting(*permissions, subject=)` | Test helper (`sincpro_framework.runtime.testing`): run as an identity holding them |
+| `granting(*permissions, subject=)` | Test helper (`sincpro_framework.test_environment.unit`): run as an identity holding them |
 | `describe()` / `verify()` | List the rules and the use cases each holds within; name a rule over a field the aggregate lacks, or within a use case no guarded bus runs |
 
 <a id="archive-selection"></a>
@@ -348,7 +348,7 @@ Record rules apply to archived records the same as to live ones.
   use case runs is not read from the context a caller writes either: the guard says it.
 - It is not database RLS: a client connecting to the database directly is outside it.
 
-[Data access rules](../../../sincpro_framework/auth/access_control/domain/data_access.py) ·
+[Data access rules](../../../sincpro_framework/plugins/auth/access_control/domain/data_access.py) ·
 [Data access tests](../../../tests/auth/test_data_access.py) ·
 [Tenancy](../../application_components/identity/tenancy.md) ·
 [Record operations](../../application_components/records.md)

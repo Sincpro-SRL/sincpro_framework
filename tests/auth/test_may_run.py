@@ -4,11 +4,17 @@ guard takes, so a catalog lists exactly what its caller may call."""
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessCall, AccessControl, Identity, Permission, security
-from sincpro_framework.auth.common.domain import exceptions
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.store import StoreUnavailable
 from sincpro_framework.entrypoints.infrastructure.http import merge_http_context
+from sincpro_framework.plugins.auth import (
+    AccessCall,
+    AccessControl,
+    Identity,
+    Permission,
+    security,
+)
+from sincpro_framework.plugins.auth.common.domain import exceptions
 
 
 class SalesPermission(Permission):

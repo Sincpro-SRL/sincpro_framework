@@ -13,7 +13,6 @@ from sqlalchemy.orm import registry
 from starlette.testclient import TestClient
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import Credentials, security
 from sincpro_framework.context import EntrypointKind
 from sincpro_framework.data_layer.orm import Database, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
@@ -32,7 +31,8 @@ from sincpro_framework.ddd import (
 )
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.entrypoints import RestGateway
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.auth import Credentials, security
+from sincpro_framework.plugins.tenancy import (
     ByDeployment,
     ByHeader,
     ByHost,
@@ -141,7 +141,7 @@ def test_a_door_read_outside_every_execution_keeps_nothing_on_the_process():
     """A project's own route behind `IdentityMiddleware` opens no node: the process's is in
     play, which every request shares — what one request identified is answered to it, never
     kept for the next."""
-    from sincpro_framework.auth import Identity
+    from sincpro_framework.plugins.auth import Identity
 
     tenancy = Tenancy(identifiers=[ByHeader()], catalog=InMemoryTenantCatalog.of("a", "b"))
     clients = tenancy.per_tenant(lambda t: Client(t.id))
@@ -565,7 +565,7 @@ def test_each_tenant_runs_several_at_once_each_in_its_own_tenant():
 def test_roles_held_on_a_company_add_up_on_its_branches():
     """As role assignments on a scope: a membership in a branch never takes away what the
     company grants."""
-    from sincpro_framework.tenancy import MembershipRoles
+    from sincpro_framework.plugins.tenancy import MembershipRoles
 
     memberships = InMemoryMemberships(
         {"ana": {"acme": "admin", "acme-sur": None, "acme-norte": "viewer"}}
@@ -580,9 +580,9 @@ def test_roles_held_on_a_company_add_up_on_its_branches():
 
 
 def test_a_member_s_role_in_a_tenant_is_its_role_there_and_a_branch_inherits_it():
-    from sincpro_framework.auth import Identity
-    from sincpro_framework.auth.grants import GrantResolver
-    from sincpro_framework.tenancy import MembershipRoles
+    from sincpro_framework.plugins.auth import Identity
+    from sincpro_framework.plugins.auth.grants import GrantResolver
+    from sincpro_framework.plugins.tenancy import MembershipRoles
     from tests.auth.test_grants import P as GrantP
     from tests.auth.test_grants import catalog as grants
 

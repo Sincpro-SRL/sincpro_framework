@@ -8,14 +8,14 @@ new version of a stored use case inheriting — or refused for — what the prev
 
 import pytest
 
-from sincpro_framework.auth import security
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.runtime.runtime_use_cases import (
+from sincpro_framework.plugins.auth import security
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.runtime_use_cases import (
     BusRegistry,
     InMemoryUseCases,
     RuntimeUseCase,
 )
-from sincpro_framework.runtime.testing import granting
+from sincpro_framework.test_environment.unit import granting
 from tests.auth.guarded_billing import (
     TAX_FOR_ANYONE_SIGNED_IN,
     BillingPermission,

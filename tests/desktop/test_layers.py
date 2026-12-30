@@ -25,7 +25,7 @@ def importers_of(package: str) -> list[str]:
 
 
 def test_the_framework_does_not_know_there_are_desktop_programs():
-    importers = importers_of("sincpro_framework.desktop")
+    importers = importers_of("sincpro_framework.entrypoints.desktop")
 
     assert [file for file in importers if not file.startswith("desktop/")] == []
 
@@ -39,7 +39,7 @@ def test_the_desktop_has_three_parts_and_no_layer_outside_of_them():
 
 
 def test_what_a_customer_has_never_imports_what_only_our_machines_do():
-    importers = importers_of("sincpro_framework.desktop.delivery")
+    importers = importers_of("sincpro_framework.entrypoints.desktop.delivery")
 
     assert [file for file in importers if not file.startswith("desktop/delivery/")] == [
         "desktop/__main__.py"

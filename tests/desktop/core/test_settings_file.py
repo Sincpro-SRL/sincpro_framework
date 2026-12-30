@@ -4,7 +4,7 @@ import locale
 
 import pytest
 
-from sincpro_framework.desktop.core.adapters.settings_file import SettingsFile
+from sincpro_framework.entrypoints.desktop.core.adapters.settings_file import SettingsFile
 from sincpro_framework.settings import load_yaml_file
 
 THEIRS = "# mía\nshop:\n  title: Doña Ana\n"

@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from sincpro_framework.auth import (
+from sincpro_framework.plugins.auth import (
     Credentials,
     Identity,
     InMemoryRevocations,
@@ -20,14 +20,14 @@ from sincpro_framework.auth import (
     Resources,
     Unauthenticated,
 )
-from sincpro_framework.auth.accounts import (
+from sincpro_framework.plugins.auth.accounts import (
     InMemoryRefreshTokens,
     IssuedTokens,
     SigningKeys,
     TokenIssuer,
     WhenReused,
 )
-from sincpro_framework.auth.server import (
+from sincpro_framework.plugins.auth.server import (
     AuthorizationCodeGrant,
     AuthorizationRequest,
     AuthorizationServer,

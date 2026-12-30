@@ -14,13 +14,13 @@ from faststream.kafka import KafkaBroker
 from faststream.rabbit import RabbitBroker
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.auth import AccessControl, Permission
 from sincpro_framework.ddd import DomainEvent
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.entrypoints import Exposure, QueueGateway
 from sincpro_framework.entrypoints.adapters.queue import QueueOptions, QueueWire
 from sincpro_framework.entrypoints.domain.bindings import QueueBinding
 from sincpro_framework.entrypoints.entrypoint.decorators import queue
+from sincpro_framework.plugins.auth import AccessControl, Permission
 
 # --- the contexts every queue test is written against ----------------------------------------
 

@@ -5,15 +5,18 @@ from pathlib import Path
 
 import pytest
 
-from sincpro_framework.desktop.core.domain.settings import Channel
-from sincpro_framework.desktop.delivery.adapters.package_files import PackageFiles
-from sincpro_framework.desktop.delivery.adapters.project_files import read_project
-from sincpro_framework.desktop.delivery.adapters.signatures import key_number
-from sincpro_framework.desktop.delivery.domain import exceptions
-from sincpro_framework.desktop.delivery.domain.built_package import BuiltPackage, SignedFile
-from sincpro_framework.desktop.delivery.domain.project import Project
-from sincpro_framework.desktop.delivery.infrastructure.checksums import checksum
-from sincpro_framework.desktop.delivery.services.releasing import release
+from sincpro_framework.entrypoints.desktop.core.domain.settings import Channel
+from sincpro_framework.entrypoints.desktop.delivery.adapters.package_files import PackageFiles
+from sincpro_framework.entrypoints.desktop.delivery.adapters.project_files import read_project
+from sincpro_framework.entrypoints.desktop.delivery.adapters.signatures import key_number
+from sincpro_framework.entrypoints.desktop.delivery.domain import exceptions
+from sincpro_framework.entrypoints.desktop.delivery.domain.built_package import (
+    BuiltPackage,
+    SignedFile,
+)
+from sincpro_framework.entrypoints.desktop.delivery.domain.project import Project
+from sincpro_framework.entrypoints.desktop.delivery.infrastructure.checksums import checksum
+from sincpro_framework.entrypoints.desktop.delivery.services.releasing import release
 
 from .conftest import replace
 

@@ -52,7 +52,7 @@ Run these blocks in order in one Python module. The documentation tests execute 
 ```python
 import httpx
 
-from sincpro_framework.http_client import HttpClient, HttpStatusError
+from sincpro_framework.infrastructure.http_client import HttpClient, HttpStatusError
 
 
 def answers(request: httpx.Request) -> httpx.Response:      # stands for the bank
@@ -87,7 +87,7 @@ catches nothing answers its caller `unavailable` when the bank is down.
 ### What is sent again, and what never is
 
 ```python
-from sincpro_framework.common.failures import Retry
+from sincpro_framework.infrastructure.retry import Retry
 from sincpro_framework.exceptions import OutcomeUnknownError
 
 received: list[str] = []
@@ -124,7 +124,7 @@ assert received == ["POST", "POST"]                         # the bank runs one 
 ### A service that is down
 
 ```python
-from sincpro_framework.circuit_breaker import CircuitBreaker, CircuitOpen
+from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker, CircuitOpen
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 
 guarded = HttpClient(
@@ -210,6 +210,6 @@ service's `Problem`:
 - It is synchronous, as use cases are. Asynchronous code uses `httpx.AsyncClient`.
 - It does not find services: the URL is configuration.
 
-[Client](../../../sincpro_framework/http_client/http_client.py) ·
-[Its errors](../../../sincpro_framework/http_client/exceptions.py) ·
+[Client](../../../sincpro_framework/infrastructure/http_client/http_client.py) ·
+[Its errors](../../../sincpro_framework/infrastructure/http_client/exceptions.py) ·
 [Tests](../../../tests/http_client/test_http_client.py)

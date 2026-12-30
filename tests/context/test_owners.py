@@ -20,7 +20,7 @@ from sincpro_framework.context import (
 )
 from sincpro_framework.context.domain.owner import Owner
 from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.pipelines import PipelineRun, PipelineRuns
+from sincpro_framework.plugins.pipelines import PipelineRun, PipelineRuns
 
 SHAPES = [
     pytest.param({}, "tenant_id=,tenant_ids=,user_id=", id="no tenant, no user"),

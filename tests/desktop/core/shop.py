@@ -17,7 +17,7 @@ from sqlalchemy.orm import registry
 
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
 from sincpro_framework.data_layer.orm import AlembicEngine, Database, template_table
-from sincpro_framework.desktop.core.domain.folders import DesktopFolders
+from sincpro_framework.entrypoints.desktop.core.domain.folders import DesktopFolders
 
 NEW_COLUMNS = {
     "3.5.0": None,

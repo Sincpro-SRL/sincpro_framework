@@ -60,9 +60,9 @@ from functools import partial
 from typing import Any, Self, overload
 
 from sincpro_framework.common.changes import differs
-from sincpro_framework.common.reads import note_read
 from sincpro_framework.common.units import units_in_play
 from sincpro_framework.data_layer import exceptions
+from sincpro_framework.data_layer.reads import note_read
 from sincpro_framework.data_layer.repositories.memory_grouping import (
     bucket_tree,
     field_value,

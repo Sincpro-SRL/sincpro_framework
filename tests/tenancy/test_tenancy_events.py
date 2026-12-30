@@ -18,7 +18,7 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import ContextKey, EntrypointKind, use_context
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.tenancy import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
     PutTenant,

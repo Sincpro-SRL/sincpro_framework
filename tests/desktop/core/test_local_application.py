@@ -10,7 +10,7 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from sincpro_framework.desktop import DesktopApplication
+from sincpro_framework.entrypoints.desktop import DesktopApplication
 from tests.desktop.core.runtime_stand_in import EXAMPLE
 
 SCREENS = EXAMPLE / "web" / "src"

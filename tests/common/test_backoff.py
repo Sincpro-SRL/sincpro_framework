@@ -8,13 +8,9 @@ from datetime import timedelta
 import pytest
 from pydantic import ValidationError
 
-from sincpro_framework.common.failures import (
-    Retry,
-    backoff,
-    declared_retry_after,
-    retry_after,
-)
+from sincpro_framework.common.failures import backoff, declared_retry_after, retry_after
 from sincpro_framework.exceptions import FailureKind
+from sincpro_framework.infrastructure.retry import Retry
 
 SECONDS_30 = timedelta(seconds=30)
 

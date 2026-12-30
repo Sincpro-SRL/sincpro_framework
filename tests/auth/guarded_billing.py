@@ -2,7 +2,7 @@
 their own access — what the runtime registry loads onto each new generation of the bus."""
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, Permission
+from sincpro_framework.plugins.auth import AccessControl, Permission
 
 
 class BillingPermission(Permission):

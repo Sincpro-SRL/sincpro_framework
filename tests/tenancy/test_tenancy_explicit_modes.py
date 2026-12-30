@@ -30,7 +30,7 @@ from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.exceptions import AggregateNotFound
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.tenancy import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
     Tenancy,

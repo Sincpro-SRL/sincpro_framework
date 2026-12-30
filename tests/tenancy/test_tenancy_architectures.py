@@ -16,7 +16,7 @@ from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.repositories.data_filters import DataFilterState
 from sincpro_framework.entrypoints.adapters.queue.wire import queue_context
 from sincpro_framework.event_driven.domain.envelope import Envelope
-from sincpro_framework.tenancy import Tenancy, TenantOwnedMixin
+from sincpro_framework.plugins.tenancy import Tenancy, TenantOwnedMixin
 
 
 @dataclass

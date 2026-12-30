@@ -2,8 +2,8 @@
 
 import pytest
 
-from sincpro_framework.desktop.delivery.adapters.project_files import read_project
-from sincpro_framework.desktop.delivery.domain import exceptions
+from sincpro_framework.entrypoints.desktop.delivery.adapters.project_files import read_project
+from sincpro_framework.entrypoints.desktop.delivery.domain import exceptions
 
 from .conftest import replace
 

@@ -19,7 +19,7 @@ stop a process from starting.
 import json
 from typing import Any
 
-from sincpro_framework.common.aws import aws_client
+from sincpro_framework.infrastructure.aws import aws_client
 
 NOT_FOUND = {"ParameterNotFound", "ResourceNotFoundException"}
 

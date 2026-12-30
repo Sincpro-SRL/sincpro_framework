@@ -26,7 +26,7 @@ caller in; when no provider of the process has that name, the identity answers w
 `permissions`. Give each context's `AccessControl` its own providers, or none: nothing is refused
 for having been verified by another context of the process.
 
-Prove a provider with `sincpro_framework.runtime.testing.AuthProviderContract`: inherit it, answer
+Prove a provider with `sincpro_framework.test_environment.unit.AuthProviderContract`: inherit it, answer
 `make_provider`, `accepted`, `foreign` and `rejected`, run with pytest.
 
 ## `Credentials` (DTO, frozen)
@@ -73,10 +73,10 @@ dependency of the project):
 ```python
 import jwt                                            # the project's dependency
 
-from sincpro_framework.auth import AuthProvider, Credentials, Identity
-from sincpro_framework.auth.grants import RolePermissions
+from sincpro_framework.plugins.auth import AuthProvider, Credentials, Identity
+from sincpro_framework.plugins.auth.grants import RolePermissions
 
-from sincpro_framework.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain import exceptions
 
 
 class KeycloakProvider(AuthProvider):

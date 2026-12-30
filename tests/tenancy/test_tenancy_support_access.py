@@ -16,19 +16,18 @@ from typing import Any
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import Identity, InMemoryRevocations
-from sincpro_framework.auth.accounts import (
+from sincpro_framework.context import EntrypointKind
+from sincpro_framework.ddd.exceptions import InvalidValue
+from sincpro_framework.exceptions import ProgrammingError
+from sincpro_framework.plugins.auth import Identity, InMemoryRevocations
+from sincpro_framework.plugins.auth.accounts import (
     InMemoryRefreshTokens,
     IssuedTokens,
     SigningKeys,
     TokenIssuer,
 )
-from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
-from sincpro_framework.context import EntrypointKind
-from sincpro_framework.ddd.exceptions import InvalidValue
-from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.runtime.testing import ManualClock
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.tenancy import (
     CloseSupportAccess,
     InMemoryMemberships,
     InMemoryTenantCatalog,
@@ -45,6 +44,7 @@ from sincpro_framework.tenancy import (
     TenantStatus,
     TenantUseCases,
 )
+from sincpro_framework.test_environment.unit import ManualClock
 
 CALLER = EntrypointKind.REST
 SUPPORT = {"user_id": "user:soporte"}

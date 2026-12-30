@@ -11,7 +11,7 @@
 
 `domain/` holds the vocabulary and the contracts, `adapters/` what the framework ships behind
 them, `registry` the `Crons` of a bounded context, `gateway/` how they run. This package answers
-what a project uses; `ManualClock`, for tests, is in `sincpro_framework.runtime.testing`.
+what a project uses; `ManualClock`, for tests, is in `sincpro_framework.test_environment.unit`.
 """
 
 from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import InMemoryRuns

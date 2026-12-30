@@ -16,8 +16,9 @@ from typing import Any
 import fakeredis
 import pytest
 
-from sincpro_framework.auth import Credentials, Identity
-from sincpro_framework.auth.accounts import (
+from sincpro_framework.data_layer.store import InMemoryKeyValue, RedisKeyValue
+from sincpro_framework.plugins.auth import Credentials, Identity
+from sincpro_framework.plugins.auth.accounts import (
     InMemoryRefreshTokens,
     InMemorySessionAttributes,
     IssuedTokens,
@@ -31,15 +32,14 @@ from sincpro_framework.auth.accounts import (
     TokenIssuer,
     WhenReused,
 )
-from sincpro_framework.auth.common.adapters.revocations import (
+from sincpro_framework.plugins.auth.common.adapters.revocations import (
     InMemoryRevocations,
     KeyValueRevocations,
 )
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.domain.resolver import IdentityResolver
-from sincpro_framework.auth.server import JwtProvider
-from sincpro_framework.data_layer.store import InMemoryKeyValue, RedisKeyValue
-from sincpro_framework.runtime.testing import ManualClock, SessionAttributesContract
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.resolver import IdentityResolver
+from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.test_environment.unit import ManualClock, SessionAttributesContract
 from tests.auth.test_session_tenants_and_logout import Members, Recorder, refresh_of
 
 SECRET = "a token secret of thirty-two bytes!"

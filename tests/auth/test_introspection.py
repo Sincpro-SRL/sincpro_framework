@@ -8,7 +8,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework.auth import (
+from sincpro_framework.data_layer.caching import Cache
+from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.plugins.auth import (
     AuthProvider,
     ClaimMapping,
     Credentials,
@@ -17,17 +19,19 @@ from sincpro_framework.auth import (
     PrivateKey,
     PublicKey,
 )
-from sincpro_framework.auth.client import ClientSecretBasic, DpopProver, PrivateKeyJwt
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.auth.server import (
+from sincpro_framework.plugins.auth.client import ClientSecretBasic, DpopProver, PrivateKeyJwt
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.infrastructure import jws
+from sincpro_framework.plugins.auth.server import (
     DpopProofs,
     IntrospectionProvider,
     WhenUnproven,
 )
-from sincpro_framework.data_layer.caching import Cache
-from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.runtime.testing import AuthProviderContract, ManualClock, ScriptedHttp
+from sincpro_framework.test_environment.unit import (
+    AuthProviderContract,
+    ManualClock,
+    ScriptedHttp,
+)
 
 ISSUER = "https://auth.acme.bo/realms/acme"
 ENDPOINT = f"{ISSUER}/protocol/openid-connect/token/introspect"

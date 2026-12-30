@@ -12,7 +12,6 @@ import sys
 import pytest
 
 from sincpro_framework import Feature, UseFramework
-from sincpro_framework.auth import AccessControl
 from sincpro_framework.ddd import Condition, Operator
 from sincpro_framework.entrypoints import (
     architecture_markdown,
@@ -26,6 +25,7 @@ from sincpro_framework.entrypoints.__main__ import main
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection import entity_tags
+from sincpro_framework.plugins.auth import AccessControl
 from tests.entrypoints.test_architecture import (
     ApproveInvoice,
     Bill,

@@ -12,7 +12,8 @@ from typing import Any
 
 import pytest
 
-from sincpro_framework.auth import (
+from sincpro_framework.data_layer.store import InMemoryKeyValue, LeaseTaken, StoreUnavailable
+from sincpro_framework.plugins.auth import (
     DelegatedAdministration,
     Identity,
     InMemoryRevocations,
@@ -23,9 +24,11 @@ from sincpro_framework.auth import (
     UnrestrictedAdministration,
     security,
 )
-from sincpro_framework.auth.administration.adapters.locks import AdministrationLocks
-from sincpro_framework.auth.administration.infrastructure.tenant_cache import TenantCache
-from sincpro_framework.auth.grants import (
+from sincpro_framework.plugins.auth.administration.adapters.locks import AdministrationLocks
+from sincpro_framework.plugins.auth.administration.infrastructure.tenant_cache import (
+    TenantCache,
+)
+from sincpro_framework.plugins.auth.grants import (
     GrantCatalog,
     GrantResolver,
     InMemoryGrants,
@@ -39,13 +42,16 @@ from sincpro_framework.auth.grants import (
     RoleRemoved,
     RoleUnassigned,
 )
-from sincpro_framework.auth.grants.domain.assignment_authority import AssignmentAuthority
-from sincpro_framework.auth.grants.domain.catalog_builder import CatalogBuilder
-from sincpro_framework.auth.grants.domain.definitions import DefinedRoles
-from sincpro_framework.auth.grants.services.administration import GrantAdministration
-from sincpro_framework.auth.grants.services.role_administration import RoleAdministration
-from sincpro_framework.auth.grants.services.tenant_catalogs import TenantCatalogs
-from sincpro_framework.data_layer.store import InMemoryKeyValue, LeaseTaken, StoreUnavailable
+from sincpro_framework.plugins.auth.grants.domain.assignment_authority import (
+    AssignmentAuthority,
+)
+from sincpro_framework.plugins.auth.grants.domain.catalog_builder import CatalogBuilder
+from sincpro_framework.plugins.auth.grants.domain.definitions import DefinedRoles
+from sincpro_framework.plugins.auth.grants.services.administration import GrantAdministration
+from sincpro_framework.plugins.auth.grants.services.role_administration import (
+    RoleAdministration,
+)
+from sincpro_framework.plugins.auth.grants.services.tenant_catalogs import TenantCatalogs
 
 
 class P(Permission):

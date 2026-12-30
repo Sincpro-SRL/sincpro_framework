@@ -15,7 +15,7 @@ Run these blocks in order in one Python module. The documentation tests execute 
 ### Passwords
 
 ```python
-from sincpro_framework.auth.accounts import HashScheme, PasswordHasher, ScryptCost
+from sincpro_framework.plugins.auth.accounts import HashScheme, PasswordHasher, ScryptCost
 
 hasher = PasswordHasher(scheme=HashScheme.SCRYPT, scrypt=ScryptCost(ln=12))   # ln=15 in production
 stored = hasher.hash("correct horse battery")
@@ -30,10 +30,10 @@ assert PasswordHasher(scheme=HashScheme.SCRYPT).needs_rehash(stored)      # the 
 ```python
 from datetime import timedelta
 
-from sincpro_framework.auth import Unauthenticated
-from sincpro_framework.auth.accounts import LoginAttempts
+from sincpro_framework.plugins.auth import Unauthenticated
+from sincpro_framework.plugins.auth.accounts import LoginAttempts
 from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.rate_limiter import RateLimited
+from sincpro_framework.infrastructure.rate_limiter import RateLimited
 
 attempts = LoginAttempts(InMemoryKeyValue(), max_failures=3, lock_ttl=timedelta(minutes=15))
 for _ in range(3):
@@ -59,7 +59,7 @@ assert not attempts.unlock("ana@example.com")                # nothing locked, n
 from dataclasses import dataclass
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, Identity, Permission, Unauthenticated
+from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, Unauthenticated
 
 
 @dataclass
@@ -107,9 +107,9 @@ assert members(CommandSignIn(username="ana", password="a long passphrase"), Sign
 ### Issuing tokens
 
 ```python
-from sincpro_framework.auth import AccessControl, Assurance, Credentials, InMemoryRevocations
-from sincpro_framework.auth.accounts import InMemoryRefreshTokens, SigningKeys, TokenIssuer
-from sincpro_framework.auth.server import JwtProvider
+from sincpro_framework.plugins.auth import AccessControl, Assurance, Credentials, InMemoryRevocations
+from sincpro_framework.plugins.auth.accounts import InMemoryRefreshTokens, SigningKeys, TokenIssuer
+from sincpro_framework.plugins.auth.server import JwtProvider
 
 sessions = TokenIssuer(
     "https://example.com",
@@ -143,7 +143,7 @@ credential, when a client lost the answer, or when somebody stole it: the server
 thing. `when_reused` says what it gets.
 
 ```python
-from sincpro_framework.auth.accounts import WhenReused
+from sincpro_framework.plugins.auth.accounts import WhenReused
 
 signed_in = sessions.issue(Identity.user("user:ana", tenant="acme"))
 shared = signed_in.refresh_token.get_secret_value()
@@ -186,7 +186,7 @@ except Unauthenticated as refused:
 ### Changing the signing keys
 
 ```python
-from sincpro_framework.auth import PrivateKey
+from sincpro_framework.plugins.auth import PrivateKey
 
 shared_secret = SigningKeys.hmac({"2026-09": "a token secret of thirty-two bytes!"})
 published = SigningKeys.private({"2026-12": PrivateKey.generate("ES256").pem()})
@@ -205,7 +205,7 @@ by itself and never says which company. So the server moves the session, and the
 already has follows it.
 
 ```python
-from sincpro_framework.auth.accounts import InMemorySessionAttributes
+from sincpro_framework.plugins.auth.accounts import InMemorySessionAttributes
 
 
 class Companies:                                             # or `tenancy.memberships`
@@ -268,7 +268,7 @@ the signature alone, without this store, reads the tenant the token names until 
 ### Links that work once, and a second factor
 
 ```python
-from sincpro_framework.auth.accounts import OneTimeTokens, Totp
+from sincpro_framework.plugins.auth.accounts import OneTimeTokens, Totp
 
 links = OneTimeTokens(InMemoryKeyValue())                  # the context's store in production
 reset = links.issue("password-reset", "user:ana", ttl=timedelta(minutes=30))
@@ -287,8 +287,8 @@ assert not totp.verify(secret, totp.current_code(secret), "user:ana")   # once o
 ```python
 import base64
 
-from sincpro_framework.auth import Credentials
-from sincpro_framework.auth.accounts import BasicProvider, HashedCredentials
+from sincpro_framework.plugins.auth import Credentials
+from sincpro_framework.plugins.auth.accounts import BasicProvider, HashedCredentials
 
 service_accounts = HashedCredentials(
     {"reports": (hasher.hash("reports secret"), Identity.service("reports"))}, hasher
@@ -305,7 +305,7 @@ assert basic.authenticate(
 ```python
 from sqlalchemy import MetaData
 
-from sincpro_framework.auth import KeyValueRevocations
+from sincpro_framework.plugins.auth import KeyValueRevocations
 from sincpro_framework.data_layer.orm import (
     Database,
     DatabaseKeyValue,

@@ -12,7 +12,7 @@ says who may run a use case; tenancy says which rows any use case may touch.
 ## Setup — once, in infrastructure/
 
 ```python
-from sincpro_framework.tenancy import Tenancy, WhenMissing, WhenUndeclared
+from sincpro_framework.plugins.tenancy import Tenancy, WhenMissing, WhenUndeclared
 
 tenancy = Tenancy(memberships=..., catalog=..., cross_tenant=lambda: auth.allows(P.SUPPORT))
 tenancy.discriminator(Invoice, field="company_id")   # declared — never by convention
@@ -121,7 +121,7 @@ with `tenants=` and `--every-tenant`) — one tenant that stops never stops the 
   `sincpro.tenancy`; every wire publishes it as `x-sincpro-tenancy` (OpenAPI, OpenRPC, MCP
   `_meta`) and `tenancy` on the manifest.
 - **Prove the isolation in CI**: a test class inherits `TenantIsolationContract`
-  (`sincpro_framework.runtime.testing`) with `make_bus()` and `seed(bus, tenant) -> [ids]`; every
+  (`sincpro_framework.test_environment.unit`) with `make_bus()` and `seed(bus, tenant) -> [ids]`; every
   read of the bus runs as each tenant, every `Get`/`GetMany` names the other's records —
   `reads` / `reads_of` add the reads that take arguments.
 - **Two companies in one write** is an ApplicationService: one unit of work,

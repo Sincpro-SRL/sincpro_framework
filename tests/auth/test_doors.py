@@ -30,7 +30,7 @@ on accounts too — its authorization server issues with accounts' `TokenIssuer`
 
 
 def _sub_contexts_imported(path: Path) -> set[str]:
-    """The sub-contexts a module imports, by any absolute import of `sincpro_framework.auth.<one>`."""
+    """The sub-contexts a module imports, by any absolute import of `sincpro_framework.plugins.auth.<one>`."""
     found = set()
     for node in ast.walk(ast.parse(path.read_text())):
         modules = (
@@ -69,8 +69,8 @@ def test_every_public_name_has_one_door() -> None:
     doors = {
         name: importlib.import_module(name)
         for name in (
-            "sincpro_framework.auth",
-            *(f"sincpro_framework.auth.{one}" for one in DOORS),
+            "sincpro_framework.plugins.auth",
+            *(f"sincpro_framework.plugins.auth.{one}" for one in DOORS),
         )
     }
     held: dict[str, list[str]] = {}
@@ -82,23 +82,25 @@ def test_every_public_name_has_one_door() -> None:
 
 def test_a_name_is_defined_inside_the_door_that_exports_it() -> None:
     for door in DOORS:
-        module = importlib.import_module(f"sincpro_framework.auth.{door}")
+        module = importlib.import_module(f"sincpro_framework.plugins.auth.{door}")
         outside = {
             name: getattr(module, name).__module__
             for name in module.__all__
             if not getattr(module, name).__module__.startswith(
-                f"sincpro_framework.auth.{door}"
+                f"sincpro_framework.plugins.auth.{door}"
             )
         }
         lazy_outside = {
             name: where
             for name, where in getattr(module, "_LAZY", {}).items()
-            if not where.startswith(f"sincpro_framework.auth.{door}")
+            if not where.startswith(f"sincpro_framework.plugins.auth.{door}")
         }
         assert outside == {} and lazy_outside == {}, door
 
 
 @pytest.mark.parametrize("door", ("", *DOORS))
 def test_a_star_import_needs_no_extra(door: str) -> None:
-    module = importlib.import_module("sincpro_framework.auth" + (f".{door}" if door else ""))
+    module = importlib.import_module(
+        "sincpro_framework.plugins.auth" + (f".{door}" if door else "")
+    )
     assert set(getattr(module, "_LAZY", {})).isdisjoint(module.__all__)

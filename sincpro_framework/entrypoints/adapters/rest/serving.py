@@ -19,7 +19,6 @@ from datetime import timedelta
 from typing import Any
 
 from sincpro_framework.aio.async_threads import on_async_thread
-from sincpro_framework.auth import AccessControl, Credentials, Unauthenticated
 from sincpro_framework.entrypoints.adapters.rest import exceptions
 from sincpro_framework.entrypoints.adapters.rest.routing import (
     RestRoute,
@@ -34,6 +33,7 @@ from sincpro_framework.entrypoints.infrastructure.http import (
     merge_http_context,
 )
 from sincpro_framework.exceptions import ClientError
+from sincpro_framework.plugins.auth import AccessControl, Credentials, Unauthenticated
 
 REST_MISSING = (
     "Starlette/uvicorn is not installed. Install with: pip install sincpro-framework[rest]"

@@ -18,7 +18,7 @@ from importlib.resources import files
 from typing import Any
 
 from sincpro_framework.common.naming import pascal, snake
-from sincpro_framework.service_client.names import Claimed, class_name
+from sincpro_framework.entrypoints.service_client.names import Claimed, class_name
 from sincpro_framework.test_environment.adapters.generated_clients.dependency_types import (
     dependency_types,
 )

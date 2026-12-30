@@ -28,17 +28,6 @@ from sqlalchemy import Boolean, Column, Numeric, String
 from sqlalchemy.orm import registry
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
-from sincpro_framework.auth import (
-    AccessControl,
-    AuthProvider,
-    Credentials,
-    Identity,
-    Permission,
-    security,
-)
-from sincpro_framework.auth.access_control.services.data_access import scopes
-from sincpro_framework.auth.common.domain import exceptions as auth_exceptions
-from sincpro_framework.auth.server import ResolvingProvider, StaticProvider
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.caching import QueryCachePolicy, QueryCaching
 from sincpro_framework.data_layer.orm import Repository, map_aggregates
@@ -84,14 +73,25 @@ from sincpro_framework.ddd.exceptions import (
     InvalidValue,
 )
 from sincpro_framework.ddd.field_access import FieldAccess
-from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.references import (
+from sincpro_framework.ddd.references import (
     EntityRefResolution,
     EntityRefs,
     Resolve,
     ResponseResolve,
 )
-from sincpro_framework.runtime.testing import granting
+from sincpro_framework.exceptions import ProgrammingError
+from sincpro_framework.plugins.auth import (
+    AccessControl,
+    AuthProvider,
+    Credentials,
+    Identity,
+    Permission,
+    security,
+)
+from sincpro_framework.plugins.auth.access_control.services.data_access import scopes
+from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
+from sincpro_framework.plugins.auth.server import ResolvingProvider, StaticProvider
+from sincpro_framework.test_environment.unit import granting
 
 from ..data_layer.orm.engines import ENGINES, fresh
 

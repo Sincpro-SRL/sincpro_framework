@@ -11,17 +11,17 @@ from typing import Any
 import pytest
 from sqlalchemy import event as engine_event
 
-from sincpro_framework.conversations import (
+from sincpro_framework.ddd.criteria import Criteria, Sort
+from sincpro_framework.plugins.conversations import (
     Delivery,
     DeliveryStatus,
     Notification,
     Subscription,
     SubscriptionReason,
 )
-from sincpro_framework.conversations.adapters.in_memory_channel import InMemoryChannel
-from sincpro_framework.conversations.services import chats, delivering, notifying
-from sincpro_framework.conversations.services.committed import saved_apart
-from sincpro_framework.ddd.criteria import Criteria, Sort
+from sincpro_framework.plugins.conversations.adapters.in_memory_channel import InMemoryChannel
+from sincpro_framework.plugins.conversations.services import chats, delivering, notifying
+from sincpro_framework.plugins.conversations.services.committed import saved_apart
 from tests.conversations.shop import (
     CommandChangeChatMembers,
     CommandOpenChat,

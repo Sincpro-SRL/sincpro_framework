@@ -347,7 +347,7 @@ from typing import Protocol
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
 from sincpro_framework.ddd import DomainError
-from sincpro_framework.runtime.testing import override_dependencies
+from sincpro_framework.test_environment.unit import override_dependencies
 
 # domains/common — its bus is its only door
 class CommandResolveCustomer(DataTransferObject):
@@ -503,10 +503,10 @@ The logs of that call share one `correlation_id` across `payments` and `common`:
 | `add_dependency(name, instance)` | on `UseFramework` | `self.<name>` in a handler, `bus.deps.<name>` outside; a name registered twice raises |
 | `DomainError` | `sincpro_framework.ddd` | An expected refusal of the business; every wire maps its kind ([failures](failures.md)) |
 | `BusAlreadyBuilt` | `sincpro_framework.exceptions` | A registration after the bus was built |
-| `layer_violations(package, ignore=())` | `sincpro_framework.runtime.testing` | The import rules below, read from the source without importing it |
-| `import_cycles(package)` | `sincpro_framework.runtime.testing` | Modules that import each other while loading |
-| `unregistered_dependencies(bus)` | `sincpro_framework.runtime.testing` | Every declared dependency nobody registered, per handler |
-| `override_dependencies(bus, **adapters)` | `sincpro_framework.runtime.testing` | Replaces named adapters for a block, in tests |
+| `layer_violations(package, ignore=())` | `sincpro_framework.test_environment.unit` | The import rules below, read from the source without importing it |
+| `import_cycles(package)` | `sincpro_framework.test_environment.unit` | Modules that import each other while loading |
+| `unregistered_dependencies(bus)` | `sincpro_framework.test_environment.unit` | Every declared dependency nobody registered, per handler |
+| `override_dependencies(bus, **adapters)` | `sincpro_framework.test_environment.unit` | Replaces named adapters for a block, in tests |
 
 The rules `layer_violations` checks:
 
@@ -532,4 +532,4 @@ They are conventions, not a cage: a project passes the ones it does not follow i
 - **It does not make a cross-context call atomic.** Contexts on different databases or services
   commit separately; design recovery at the boundary (see above).
 
-[Bus](../../sincpro_framework/use_bus.py) · [Layer checks](../../sincpro_framework/runtime/testing/analysis/architecture.py) · [Example test](../../tests/docs/test_persistence_guide.py)
+[Bus](../../sincpro_framework/use_bus.py) · [Layer checks](../../sincpro_framework/test_environment/unit/analysis/architecture.py) · [Example test](../../tests/docs/test_persistence_guide.py)

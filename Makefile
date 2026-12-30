@@ -99,7 +99,7 @@ format-yaml:
 	fi
 	@if command -v yamllint > /dev/null; then \
 		echo "Linting YAML files with yamllint..."; \
-		yamllint -f parsable sincpro_framework/conf/*.yml tests/core/config/resources/*.yml; \
+		yamllint -f parsable sincpro_framework/settings/conf/*.yml tests/core/config/resources/*.yml; \
 	else \
 		echo "yamllint not found. Install with: pip install yamllint"; \
 	fi
@@ -252,7 +252,7 @@ test-load:
 # of an example shop built, installed, sold in, updated and broken for real. It opens windows, one at a
 # time; a Linux with no screen is given one, and the bus of a session. The versions are left in
 # SINCPRO_DESKTOP_BUILT_SHOP when it names a folder, and are not built again while they are there.
-DESKTOP_RUNTIME := sincpro_framework/desktop/runtime/Cargo.toml
+DESKTOP_RUNTIME := sincpro_framework/entrypoints/desktop/runtime/Cargo.toml
 DESKTOP_SCREEN ?= $(if $(filter Linux,$(shell uname -s)),xvfb-run --auto-servernum dbus-run-session --)
 
 prepare-desktop-environment:

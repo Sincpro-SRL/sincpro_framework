@@ -51,7 +51,6 @@ from weakref import WeakKeyDictionary
 from pydantic import TypeAdapter
 
 from sincpro_framework.common.naming import registered_name
-from sincpro_framework.common.reads import aggregate_tag, noting_reads
 from sincpro_framework.context import Owner, StoreSection
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.caching.adapters.keys import KeyEncoder
@@ -62,6 +61,7 @@ from sincpro_framework.data_layer.caching.infrastructure.flight import (
     StoreSingleFlight,
     awaited,
 )
+from sincpro_framework.data_layer.reads import aggregate_tag, noting_reads
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.sincpro_abstractions import Feature
 

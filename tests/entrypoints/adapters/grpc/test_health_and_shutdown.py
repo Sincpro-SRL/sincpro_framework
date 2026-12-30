@@ -21,10 +21,10 @@ from grpc_health.v1 import (
 )
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.common.transport.grpc import HEALTH_SERVICE, SHUTDOWN_SIGNALS
 from sincpro_framework.entrypoints import GrpcGateway
 from sincpro_framework.entrypoints.adapters.grpc.client import GrpcClient
 from sincpro_framework.entrypoints.domain.surface import Exposure
+from sincpro_framework.infrastructure.transport.grpc import HEALTH_SERVICE, SHUTDOWN_SIGNALS
 
 
 class Ask(DataTransferObject):
@@ -251,7 +251,7 @@ def test_sigterm_drains_an_in_flight_call_before_the_server_stops():
         os.kill(os.getpid(), signal.SIGTERM)
 
     original_handler = signal.getsignal(signal.SIGTERM)
-    from sincpro_framework.common.transport.grpc import hook_graceful_shutdown
+    from sincpro_framework.infrastructure.transport.grpc import hook_graceful_shutdown
 
     hook_graceful_shutdown(server, "slow", grace=2.0)
     trigger = futures.ThreadPoolExecutor(max_workers=1)

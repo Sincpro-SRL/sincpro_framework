@@ -28,7 +28,6 @@ from sincpro_framework.common.failures.problem import (
     pointer,
     problem_of,
 )
-from sincpro_framework.common.failures.retry import Retry
 
 __all__ = [
     "DEFAULT_RETRY_AFTER",
@@ -44,7 +43,6 @@ __all__ = [
     "problem_of",
     "PERMANENT",
     "RETRYABLE",
-    "Retry",
     "backoff",
     "declared_retry_after",
     "failure_reason",

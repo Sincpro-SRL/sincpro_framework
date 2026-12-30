@@ -9,7 +9,9 @@ from typing import Any
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.plugins.auth import (
     AccessControl,
     AccessRefused,
     AuthEvent,
@@ -21,7 +23,7 @@ from sincpro_framework.auth import (
     WhenDenied,
     security,
 )
-from sincpro_framework.auth.accounts import (
+from sincpro_framework.plugins.auth.accounts import (
     AccountLocked,
     AccountUnlocked,
     InMemoryRefreshTokens,
@@ -37,7 +39,7 @@ from sincpro_framework.auth.accounts import (
     TokenIssuer,
     WhenReused,
 )
-from sincpro_framework.auth.grants import (
+from sincpro_framework.plugins.auth.grants import (
     Entitlement,
     EntitlementWithdrawn,
     GrantCatalog,
@@ -49,9 +51,7 @@ from sincpro_framework.auth.grants import (
     RoleUnassigned,
     TenantEntitled,
 )
-from sincpro_framework.auth.grants.services.administration import GrantAdministration
-from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.plugins.auth.grants.services.administration import GrantAdministration
 
 
 class P(Permission):

@@ -41,7 +41,7 @@ Owner and `vary_by` read **context keys only**. A guarded bus writes the identit
 tenancy the tenant it resolved; a service with neither gives it with a context provider:
 
 ```python
-from sincpro_framework.auth import security
+from sincpro_framework.plugins.auth import security
 
 @billing.context_provider(gives=["tenant_id"])
 def tenant_of_the_caller(context):

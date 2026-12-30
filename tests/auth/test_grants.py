@@ -10,7 +10,10 @@ import fakeredis
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.data_layer.caching import Cache
+from sincpro_framework.data_layer.store import InMemoryKeyValue, StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
+from sincpro_framework.plugins.auth import (
     AccessControl,
     ClaimMapping,
     Credentials,
@@ -24,9 +27,9 @@ from sincpro_framework.auth import (
     TrustedIssuer,
     security,
 )
-from sincpro_framework.auth.common.domain import exceptions
-from sincpro_framework.auth.common.infrastructure import jws
-from sincpro_framework.auth.grants import (
+from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.infrastructure import jws
+from sincpro_framework.plugins.auth.grants import (
     Assignment,
     Category,
     Entitlement,
@@ -41,12 +44,9 @@ from sincpro_framework.auth.grants import (
     RolePermissions,
     ScopeLimit,
 )
-from sincpro_framework.auth.grants.services.administration import GrantAdministration
-from sincpro_framework.auth.server import JwtProvider
-from sincpro_framework.data_layer.caching import Cache
-from sincpro_framework.data_layer.store import InMemoryKeyValue, StoreUnavailable
-from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
-from sincpro_framework.runtime.testing import GrantStoreContract, ManualClock
+from sincpro_framework.plugins.auth.grants.services.administration import GrantAdministration
+from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.test_environment.unit import GrantStoreContract, ManualClock
 
 
 @pytest.fixture(autouse=True)

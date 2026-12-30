@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from sincpro_framework.introspection import features
-from sincpro_framework.runtime.runtime_use_cases import (
+from sincpro_framework.plugins.runtime_use_cases import (
     BusRegistry,
     InMemoryUseCases,
     RuntimeUseCase,

@@ -1,6 +1,6 @@
 ---
 name: sincpro-framework-desktop
-description: Take a sincpro_framework application to the customer's own machine as a program — DesktopApplication, desktop.build.yml, `python -m sincpro_framework.desktop run|check|build|test|release`, the data folder with its copies and migrations, backups on another disk, updates and going back, window.sincproDesktop, ticket printers and scales, programs in other languages, and tests that drive the real window. Use whenever a task makes, packs, installs, updates, tests or releases a desktop or offline program (a point of sale, a till, a kiosk, a Raspberry Pi), or asks where such a program stores its SQLite database, settings or logs.
+description: Take a sincpro_framework application to the customer's own machine as a program — DesktopApplication, desktop.build.yml, `python -m sincpro_framework.entrypoints.desktop run|check|build|test|release`, the data folder with its copies and migrations, backups on another disk, updates and going back, window.sincproDesktop, ticket printers and scales, programs in other languages, and tests that drive the real window. Use whenever a task makes, packs, installs, updates, tests or releases a desktop or offline program (a point of sale, a till, a kiosk, a Raspberry Pi), or asks where such a program stores its SQLite database, settings or logs.
 ---
 
 # sincpro-framework-desktop
@@ -26,11 +26,11 @@ lives in the framework repository, not in the package: `docs/entrypoints/desktop
 
 | Term | What it is | Import |
 |---|---|---|
-| `DesktopApplication` | What a product declares: its gateway, migrations, loops, always-on programs and how many copies stay | `sincpro_framework.desktop` |
-| `DesktopDatabase` | The `Database` of a file of this machine: what is saved is on the disk, and a moment is read with its zone | `sincpro_framework.desktop` |
-| `desktop_folders` | The folders of this installation: `.data`, `.settings`, `.files`, `.logs`, `.copies` | `sincpro_framework.desktop` |
-| `desktop_backups` | Everything of the customer in one file on another disk: `.use_folder(folder)`, `.last`, `.make()`, `.made()`, `.restore(file)` | `sincpro_framework.desktop` |
-| `desktop_program` | A program in another language of the manifest: `.address`, `.key`, `.run(arguments)` | `sincpro_framework.desktop` |
+| `DesktopApplication` | What a product declares: its gateway, migrations, loops, always-on programs and how many copies stay | `sincpro_framework.entrypoints.desktop` |
+| `DesktopDatabase` | The `Database` of a file of this machine: what is saved is on the disk, and a moment is read with its zone | `sincpro_framework.entrypoints.desktop` |
+| `desktop_folders` | The folders of this installation: `.data`, `.settings`, `.files`, `.logs`, `.copies` | `sincpro_framework.entrypoints.desktop` |
+| `desktop_backups` | Everything of the customer in one file on another disk: `.use_folder(folder)`, `.last`, `.make()`, `.made()`, `.restore(file)` | `sincpro_framework.entrypoints.desktop` |
+| `desktop_program` | A program in another language of the manifest: `.address`, `.key`, `.run(arguments)` | `sincpro_framework.entrypoints.desktop` |
 | `desktop.build.yml` | The manifest: what is packed, its name, its identifier, the oldest system, where updates are | — |
 | `window.sincproDesktop` | What a screen may ask the program: `state()`, `updates.check/download/installOnClose/installNow()`, `saveReport()`, `chooseFolder()`, `openDataFolder()`, `restart()` | — |
 | `desktop` | The pytest fixture that opens the packed program: `.open()` answers Selenium's driver, `.close()` closes as a person does | — |
@@ -82,7 +82,7 @@ updates: { address: https://downloads.example.com/shop, public_key: update.key.p
 tests: tests/desktop
 ```
 
-**4. Develop in the browser**: `python -m sincpro_framework.desktop run --port 8000 --no-browser` beside the
+**4. Develop in the browser**: `python -m sincpro_framework.entrypoints.desktop run --port 8000 --no-browser` beside the
 frontend's development server with `/api` sent to it; open what `run --screens http://127.0.0.1:5173`
 prints. It needs no Rust.
 
@@ -97,7 +97,7 @@ data stays after closing, it prints, it updates — opens it:
 
 ```python
 # tests/conftest.py
-pytest_plugins = ["sincpro_framework.desktop.delivery.plugin"]
+pytest_plugins = ["sincpro_framework.entrypoints.desktop.delivery.plugin"]
 
 # tests/desktop/test_sales.py
 def test_a_sale_is_there_the_next_day(desktop):
@@ -135,9 +135,9 @@ one that opened it.
 **10. Deliver**, on a machine of each system, from the `Makefile`:
 
 ```bash
-python -m sincpro_framework.desktop build       # the installer and the signed package
-python -m sincpro_framework.desktop test        # installs it, opens it, runs tests/desktop on it
-python -m sincpro_framework.desktop release --channel beta    # once every system is there; prints what to upload
+python -m sincpro_framework.entrypoints.desktop build       # the installer and the signed package
+python -m sincpro_framework.entrypoints.desktop test        # installs it, opens it, runs tests/desktop on it
+python -m sincpro_framework.entrypoints.desktop release --channel beta    # once every system is there; prints what to upload
 ```
 
 `build --draft` makes one to try here, with no key; it is never released. The address of the updates may be the

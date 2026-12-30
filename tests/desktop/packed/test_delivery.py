@@ -15,20 +15,24 @@ from pathlib import Path
 
 import pytest
 
-from sincpro_framework.desktop.core.adapters.local_server import free_port
-from sincpro_framework.desktop.delivery.adapters.installed_copy import installed_copy
-from sincpro_framework.desktop.delivery.adapters.open_window import (
+from sincpro_framework.entrypoints.desktop.core.adapters.local_server import free_port
+from sincpro_framework.entrypoints.desktop.delivery.adapters.installed_copy import (
+    installed_copy,
+)
+from sincpro_framework.entrypoints.desktop.delivery.adapters.open_window import (
     DRIVEN_ON,
     SCREENS_ARE_OPEN,
 )
-from sincpro_framework.desktop.delivery.adapters.package_files import PackageFiles
-from sincpro_framework.desktop.delivery.adapters.packed_backend import (
+from sincpro_framework.entrypoints.desktop.delivery.adapters.package_files import PackageFiles
+from sincpro_framework.entrypoints.desktop.delivery.adapters.packed_backend import (
     LEFT_OUT,
     packed_modules,
 )
-from sincpro_framework.desktop.delivery.adapters.project_files import read_project
-from sincpro_framework.desktop.delivery.adapters.window import SIGNING_KEY
-from sincpro_framework.desktop.delivery.infrastructure.open_program import OpenProgram
+from sincpro_framework.entrypoints.desktop.delivery.adapters.project_files import read_project
+from sincpro_framework.entrypoints.desktop.delivery.adapters.window import SIGNING_KEY
+from sincpro_framework.entrypoints.desktop.delivery.infrastructure.open_program import (
+    OpenProgram,
+)
 
 from .installed_shop import InstalledShop, until
 from .versions import copy_of_the_shop, new_key, replace
@@ -53,7 +57,7 @@ def delivery(project_folder: Path) -> Delivery:
     environment = {**os.environ, SIGNING_KEY: str(project_folder.with_name("update.key"))}
 
     def run(*arguments: str) -> subprocess.CompletedProcess[str]:
-        command = [sys.executable, "-m", "sincpro_framework.desktop", *arguments]
+        command = [sys.executable, "-m", "sincpro_framework.entrypoints.desktop", *arguments]
         ended = subprocess.run(
             command, cwd=project_folder, env=environment, capture_output=True, text=True
         )
@@ -107,7 +111,7 @@ def test_a_customer_gets_nothing_that_tests_or_builds(project_folder, built):
 
     assert (
         "shop.sales" in modules
-        and "sincpro_framework.desktop.core.entrypoint.packed" in modules
+        and "sincpro_framework.entrypoints.desktop.core.entrypoint.packed" in modules
     )
     assert "shop.test_sales" not in modules
     assert [name for name in modules if name.startswith(tuple(LEFT_OUT))] == []

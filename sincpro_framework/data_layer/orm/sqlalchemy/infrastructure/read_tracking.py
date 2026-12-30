@@ -10,10 +10,10 @@ from sqlalchemy.orm import ORMExecuteState
 from sqlalchemy.sql import ClauseElement
 from sqlalchemy.sql.util import find_tables
 
-from sincpro_framework.common.reads import note_read, reading
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry import (
     mapping_registry,
 )
+from sincpro_framework.data_layer.reads import note_read, reading
 
 
 def note_statement_reads(state: ORMExecuteState) -> None:

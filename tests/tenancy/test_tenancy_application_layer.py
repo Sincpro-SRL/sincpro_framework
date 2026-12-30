@@ -19,7 +19,7 @@ from sincpro_framework.ddd import Entity, EntityID
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.introspection import describe
-from sincpro_framework.tenancy import (
+from sincpro_framework.plugins.tenancy import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
     Shared,

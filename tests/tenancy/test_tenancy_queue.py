@@ -20,14 +20,18 @@ from faststream import Context, StreamMessage
 from faststream.kafka import KafkaBroker, TestKafkaBroker
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import AccessControl, HexDigest, Permission
-from sincpro_framework.auth.client import OutgoingRequest, RequestSigner
-from sincpro_framework.auth.server import SignatureProvider
 from sincpro_framework.entrypoints import QueueGateway
 from sincpro_framework.entrypoints.adapters.queue import DEAD_LETTER_KIND, QueueOptions
 from sincpro_framework.entrypoints.entrypoint.decorators import queue
 from sincpro_framework.event_driven import Envelope
-from sincpro_framework.tenancy import InMemoryMemberships, InMemoryTenantCatalog, Tenancy
+from sincpro_framework.plugins.auth import AccessControl, HexDigest, Permission
+from sincpro_framework.plugins.auth.client import OutgoingRequest, RequestSigner
+from sincpro_framework.plugins.auth.server import SignatureProvider
+from sincpro_framework.plugins.tenancy import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
+    Tenancy,
+)
 
 CHANNEL = "billing.dunning"
 
@@ -146,7 +150,7 @@ def test_a_signed_message_is_judged_by_its_identity_even_on_a_trusted_queue():
 
 def test_the_refusal_names_the_option_that_fits():
     from sincpro_framework.context import EntrypointKind
-    from sincpro_framework.tenancy import TenantNotAllowed
+    from sincpro_framework.plugins.tenancy import TenantNotAllowed
 
     ran: list[str | None] = []
     bus = dunning(ran, access=None)

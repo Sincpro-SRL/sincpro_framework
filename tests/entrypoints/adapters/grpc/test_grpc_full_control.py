@@ -26,8 +26,6 @@ from sincpro_framework import (
     entrypoints,
     exceptions,
 )
-from sincpro_framework.auth import AccessControl, Identity, Permission, security
-from sincpro_framework.auth.server import StaticProvider
 from sincpro_framework.context import ContextKey
 from sincpro_framework.context.domain.execution import CHAIN_KEYS
 from sincpro_framework.entrypoints import GrpcGateway, bus_call
@@ -36,6 +34,8 @@ from sincpro_framework.entrypoints.adapters.grpc.wire import (
     scalar_to_struct,
     struct_to_scalar,
 )
+from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, security
+from sincpro_framework.plugins.auth.server import StaticProvider
 
 GENERATED = "/parity.v1.ParityService/IssueInvoice"
 HAND_WRITTEN = "/parity.v1.HandService/IssueInvoice"

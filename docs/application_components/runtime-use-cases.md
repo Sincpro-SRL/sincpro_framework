@@ -40,7 +40,7 @@ class ComputeTax(Feature):
 ### A stored use case
 
 ```python
-from sincpro_framework.runtime.runtime_use_cases import BusRegistry, InMemoryUseCases, RuntimeUseCase
+from sincpro_framework.plugins.runtime_use_cases import BusRegistry, InMemoryUseCases, RuntimeUseCase
 
 QUOTE = '''
 from decimal import Decimal
@@ -73,7 +73,7 @@ assert registry.current(CommandComputeTax(amount=Decimal("100")), ResponseComput
 ### A new version, swapped in whole
 
 ```python
-from sincpro_framework.runtime.runtime_use_cases import exceptions
+from sincpro_framework.plugins.runtime_use_cases import exceptions
 
 draft = RuntimeUseCase(name="quote", source=QUOTE.replace("1.13", "1.16"), version=2)
 registry.check(draft)
@@ -184,7 +184,7 @@ assert other_replica.execute("billing.CommandQuote", {"amount": 100}).total == D
 ```
 
 ```python
-from sincpro_framework.runtime.runtime_use_cases import UseCaseStore
+from sincpro_framework.plugins.runtime_use_cases import UseCaseStore
 
 
 class DictUseCases(UseCaseStore):

@@ -24,12 +24,19 @@ from pathlib import Path
 from sqlite3 import dbapi2
 from typing import Any
 
-from sincpro_framework.desktop.core.domain import exceptions
-from sincpro_framework.desktop.core.domain.folders import DesktopFolders
-from sincpro_framework.desktop.core.domain.installation import Installation, ProgramFacts
-from sincpro_framework.desktop.core.services.backups import DesktopBackups
-from sincpro_framework.desktop.core.services.data_preparation import DataPreparation
-from sincpro_framework.desktop.core.services.installation import prepare_installation
+from sincpro_framework.entrypoints.desktop.core.domain import exceptions
+from sincpro_framework.entrypoints.desktop.core.domain.folders import DesktopFolders
+from sincpro_framework.entrypoints.desktop.core.domain.installation import (
+    Installation,
+    ProgramFacts,
+)
+from sincpro_framework.entrypoints.desktop.core.services.backups import DesktopBackups
+from sincpro_framework.entrypoints.desktop.core.services.data_preparation import (
+    DataPreparation,
+)
+from sincpro_framework.entrypoints.desktop.core.services.installation import (
+    prepare_installation,
+)
 from tests.desktop.core.shop import SALES, ShopRelease, sales_of, sell
 
 ON_THE_DISK = {"os.rename", "os.remove", "os.mkdir", "sqlite3.connect"}

@@ -8,12 +8,14 @@ from pathlib import Path
 import pytest
 
 import sincpro_framework
-from sincpro_framework.desktop.delivery.adapters.packed_backend import (
+from sincpro_framework.entrypoints.desktop.delivery.adapters.packed_backend import (
     FRAMEWORK_FILES,
     LEFT_OUT,
     is_left_out,
 )
-from sincpro_framework.desktop.delivery.adapters.packed_files import files_for_a_newer_system
+from sincpro_framework.entrypoints.desktop.delivery.adapters.packed_files import (
+    files_for_a_newer_system,
+)
 
 FRAMEWORK = Path(sincpro_framework.__file__).parent
 NOBODY_READS = {".pyi", ".typed"}
@@ -47,9 +49,9 @@ def test_what_builds_and_tests_is_still_called_as_it_is_left_out():
 @pytest.mark.parametrize(
     ("module", "is_left"),
     [
-        ("sincpro_framework.desktop.delivery.plugin", True),
+        ("sincpro_framework.entrypoints.desktop.delivery.plugin", True),
         ("sincpro_framework.test_environment", True),
-        ("sincpro_framework.desktop.core.entrypoint.packed", False),
+        ("sincpro_framework.entrypoints.desktop.core.entrypoint.packed", False),
         ("pytest", True),
         ("_pytest.fixtures", True),
         ("shop.sales", False),

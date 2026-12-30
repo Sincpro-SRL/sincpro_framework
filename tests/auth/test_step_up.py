@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.auth import (
+from sincpro_framework.plugins.auth import (
     AccessControl,
     Assurance,
     Identity,
@@ -18,7 +18,7 @@ from sincpro_framework.auth import (
     WhenDenied,
     security,
 )
-from sincpro_framework.auth.server import JwtProvider
+from sincpro_framework.plugins.auth.server import JwtProvider
 
 NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 

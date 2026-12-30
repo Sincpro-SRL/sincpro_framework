@@ -23,7 +23,7 @@ A project builds its own cache as a dependency (`Cache(store)`), or takes the bu
 in memory by default, judged by the default strategies, declared with decorators. Every store
 operation is on `KeyValueStore` alone; the store engines and `StoreBypass`, the breaker of a store
 that does not answer, are the store's (`sincpro_framework.data_layer.store`). The contract
-suites a strategy of a project's passes live in `sincpro_framework.runtime.testing`. Nothing here
+suites a strategy of a project's passes live in `sincpro_framework.test_environment.unit`. Nothing here
 but `QueryCaching` knows about repositories.
 """
 
