@@ -47,7 +47,12 @@ from sincpro_framework.ddd.criteria import (
     Pagination,
     Specification,
 )
-from sincpro_framework.ddd.editing.editing import adapter_of, apply_values, recompute_whole
+from sincpro_framework.ddd.editing.editing import (
+    adapter_of,
+    apply_values,
+    placed,
+    recompute_whole,
+)
 from sincpro_framework.ddd.editing.form_record import (
     blank,
     copied,
@@ -57,7 +62,6 @@ from sincpro_framework.ddd.editing.form_record import (
 from sincpro_framework.ddd.editing.preview import read_only
 from sincpro_framework.ddd.entity import EntityID, extensions
 from sincpro_framework.ddd.entity.entity_collection import (
-    EntityCollection,
     identity_name,
     identity_of,
 )
@@ -283,26 +287,6 @@ def whole_records(
         yield held
 
 
-def _positions(record: Any, path: tuple[str | int, ...]) -> tuple[str | int, ...]:
-    """A path into the record with each child named by its position, as the file holds it,
-    instead of by its identity, as a check names it: `("lines", "0192…", "qty")` → `("lines", 1,
-    "qty")`."""
-    found: list[str | int] = []
-    value = record
-    for part in path:
-        items = list(value) if isinstance(value, (list, EntityCollection)) else None
-        if items is not None and isinstance(part, str):
-            part = next(
-                (at for at, one in enumerate(items) if str(identity_of(one)) == part), part
-            )
-        found.append(part)
-        if items is not None and isinstance(part, int):
-            value = items[part] if part < len(items) else None
-        else:
-            value = getattr(value, str(part), None)
-    return tuple(found)
-
-
 def located(
     error: exceptions.InvalidValue, at: tuple[str | int, ...], record: Any
 ) -> list[exceptions.InvalidValue]:
@@ -315,7 +299,7 @@ def located(
     failures = error.failures if isinstance(error, exceptions.ChecksFailed) else (error,)
     return [
         exceptions.InvalidValue(
-            str(one), (*at, *_positions(record, one.path)), "content", one.rule
+            str(one), (*at, *placed(record, one.path)), "content", one.rule
         )
         for one in failures
     ]

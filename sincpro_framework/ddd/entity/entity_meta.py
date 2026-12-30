@@ -27,6 +27,7 @@ from typing import (
     Any,
     ClassVar,
     Literal,
+    Self,
     Union,
     cast,
     get_args,
@@ -62,6 +63,7 @@ from sincpro_framework.ddd.criteria import (
 )
 from sincpro_framework.ddd.criteria.domain.local_time import day_of
 from sincpro_framework.ddd.criteria.domain.values import RESOLVERS, ResolverMeta
+from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity_collection import Dropped
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.field_access import FieldAccess
@@ -374,14 +376,36 @@ def without_optional(annotation: Any) -> Any:
     return annotation
 
 
+def _naming_itself(annotation: Any, itself: type) -> Any:
+    """An annotation with `Self` read as the class it stands for, however deep it is.
+
+    in  list[Self], Folder        →  out  list[Folder]
+    in  str | None, Folder        →  out  str | None
+    """
+    if annotation is Self:
+        return itself
+    held = get_args(annotation)
+    read = tuple(_naming_itself(one, itself) for one in held)
+    if read == held:
+        return annotation
+    origin = get_origin(annotation)
+    if origin in (Union, types.UnionType):
+        return Union[read]
+    return origin[read[0] if len(read) == 1 else read]
+
+
 def annotations_of(declared: type) -> dict[str, Any]:
     """The class's field annotations with forward references resolved against its module.
 
         in  Dataset  →  out  {'dataset_id': str, 'row_count': int, …}
 
-    A `ClassVar` is left out: it belongs to the class, not to a record (`Entity.presentation`).
-    A reference that does not resolve fails here, at boot, and names the class: a typo in a
-    forward reference should not surface as a missing relation at the first request.
+    1. A `ClassVar` is left out: it belongs to the class, not to a record (`Entity.presentation`).
+    2. `Self` is the class itself, wherever it took the field from — a base that is no entity too —,
+       except a field of the entity a module extends, which names that entity: `origin: Self` of a
+       `Move` is a `Move` in the `MoveDelivery` of a module.
+    Final: the annotations. A reference that does not resolve fails here, at boot, and names the
+    class: a typo in a forward reference should not surface as a missing relation at the first
+    request.
     """
     try:
         hints = get_type_hints(declared, vars(sys.modules[declared.__module__]))
@@ -389,8 +413,15 @@ def annotations_of(declared: type) -> dict[str, Any]:
         raise exceptions.ProgrammingError(
             f"{declared.__name__} names a type that cannot be resolved at runtime: {error}"
         ) from error
+    cores = [*reversed(extensions.above(declared)), declared]
     return {
-        name: hint
+        name: _naming_itself(
+            hint,
+            next(
+                (one for one in cores if name in getattr(one, "__dataclass_fields__", ())),
+                declared,
+            ),
+        )
         for name, hint in hints.items()
         if hint is not ClassVar and get_origin(hint) is not ClassVar
     }

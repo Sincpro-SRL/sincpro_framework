@@ -8,6 +8,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Self
 
 import pytest
 from sqlalchemy import Column, ForeignKey, Integer, Table, Text
@@ -31,8 +32,8 @@ class Category(Entity):
     name: str = ""
     size: int = 0
     parent_id: str | None = None
-    parent: "Category | None" = None
-    children: "list[Category]" = field(default_factory=list)
+    parent: Self | None = None
+    children: list[Self] = field(default_factory=list)
     similar: "list[Category]" = field(default_factory=list)
 
 

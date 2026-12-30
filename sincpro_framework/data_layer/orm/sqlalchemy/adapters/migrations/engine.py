@@ -15,8 +15,10 @@ never imports project code and never calls a constructor whose arguments `repr()
 show. `render_types` writes a type some other way.
 """
 
+import enum
 import re
 from collections.abc import Mapping, Sequence
+from copy import copy
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -41,6 +43,7 @@ from sqlalchemy import (
     Column,
     Connection,
     Dialect,
+    Enum,
     MetaData,
     String,
     Table,
@@ -189,11 +192,20 @@ def _written_as(
     A project's decorator is written as the type it stores on this store's engine — what its
     `load_dialect_impl` answers: `TypedJson` is `JSONB` on Postgres and `JSON` elsewhere.
 
+    The choices of an `Enum` given as its members (`values_callable=list`) are written as the texts
+    the store holds: a member is printed as `<Stage.DRAFT: 'draft'>`, which is no Python.
+
     Context: a type SQLAlchemy ships stays itself — `Interval` is a `TypeDecorator` too, and a
     native one on Postgres."""
     for cls in type(type_).__mro__:
         if cls in render_types:
             return render_types[cls]
+    if isinstance(type_, Enum) and any(isinstance(one, enum.Enum) for one in type_.enums):
+        written = copy(type_)
+        written.enums = [
+            str(one.value) if isinstance(one, enum.Enum) else one for one in type_.enums
+        ]
+        return written
     shipped = type(type_).__module__.startswith("sqlalchemy.")
     if isinstance(type_, TypeDecorator) and not shipped:
         return type_.load_dialect_impl(dialect)
