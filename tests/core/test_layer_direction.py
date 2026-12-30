@@ -20,29 +20,29 @@ FRAMEWORK = Path(__file__).parents[2] / "sincpro_framework"
 
 LAYERED = [
     "interactions",
-    "auth/access_control",
-    "auth/accounts",
-    "auth/client",
-    "auth/common",
-    "auth/grants",
-    "auth/server",
+    "plugins/auth/access_control",
+    "plugins/auth/accounts",
+    "plugins/auth/client",
+    "plugins/auth/common",
+    "plugins/auth/grants",
+    "plugins/auth/server",
     "context",
-    "conversations",
+    "plugins/conversations",
     "data_layer/caching",
     "data_layer/object_storage",
     "data_layer/migrations",
     "data_layer/orm/sqlalchemy",
     "data_layer/store",
     "ddd/criteria",
-    "desktop/core",
-    "desktop/delivery",
+    "entrypoints/desktop/core",
+    "entrypoints/desktop/delivery",
     "entrypoints",
     "event_driven",
     "observability/metrics",
-    "pipelines",
+    "plugins/pipelines",
     "remote_execution",
     "settings",
-    "tenancy",
+    "plugins/tenancy",
 ]
 
 BELOW = {
@@ -79,3 +79,9 @@ def _wrong_imports(package: str, layer: str) -> dict[str, list[str]]:
 @pytest.mark.parametrize("layer", sorted(BELOW))
 def test_a_layer_imports_only_the_layers_below_it(package, layer):
     assert _wrong_imports(package, layer) == {}
+
+
+@pytest.mark.parametrize("package", LAYERED)
+def test_every_package_it_looks_at_is_there(package):
+    """One that moved would pass every other test, for there is nothing in it to be wrong."""
+    assert any((FRAMEWORK / package / layer).is_dir() for layer in BELOW)

@@ -40,9 +40,9 @@ def _sub_contexts_imported(path: Path) -> set[str]:
         )
         for module in modules:
             parts = module.split(".")
-            if parts[:2] == ["sincpro_framework", "auth"] and len(parts) > 2:
-                if parts[2] in SUB_CONTEXTS:
-                    found.add(parts[2])
+            if parts[:3] == ["sincpro_framework", "plugins", "auth"] and len(parts) > 3:
+                if parts[3] in SUB_CONTEXTS:
+                    found.add(parts[3])
     return found
 
 

@@ -20,7 +20,11 @@ from sincpro_framework.entrypoints.desktop.delivery.adapters.packed_files import
 FRAMEWORK = Path(sincpro_framework.__file__).parent
 NOBODY_READS = {".pyi", ".typed"}
 """What tells the types to an editor."""
-OF_OUR_MACHINES = ("desktop/runtime", "desktop/delivery", "test_environment")
+OF_OUR_MACHINES = (
+    "entrypoints/desktop/runtime",
+    "entrypoints/desktop/delivery",
+    "test_environment",
+)
 
 
 def test_every_file_the_framework_reads_is_packed():
