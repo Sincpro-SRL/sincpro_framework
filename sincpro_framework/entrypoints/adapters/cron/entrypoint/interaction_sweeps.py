@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Any
 
 from sincpro_framework.entrypoints.adapters.cron.domain.cron import Cron, Tick
-from sincpro_framework.entrypoints.adapters.cron.registry import Crons
+from sincpro_framework.entrypoints.adapters.cron.entrypoint.registry import Crons
 from sincpro_framework.interactions.entrypoint.interaction import Interaction
 from sincpro_framework.interactions.entrypoint.problems import registered
 from sincpro_framework.use_bus import UseFramework

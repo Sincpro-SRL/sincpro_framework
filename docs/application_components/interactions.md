@@ -428,7 +428,7 @@ that takes an interaction's call without the operation mark.
   that answers a repeat.
 
 [Interaction implementation](../../sincpro_framework/interactions/) ·
-[Sweep cron](../../sincpro_framework/entrypoints/adapters/cron/interaction_sweeps.py) ·
+[Sweep cron](../../sincpro_framework/entrypoints/adapters/cron/entrypoint/interaction_sweeps.py) ·
 [Ownership and stale-version tests](../../tests/interactions/test_interactions.py) ·
 [Turns, timers and signals tests](../../tests/interactions/test_interaction_runtime.py) ·
 [Storage tests](../../tests/interactions/test_interaction_storage.py) ·

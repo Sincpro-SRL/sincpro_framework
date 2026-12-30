@@ -30,7 +30,7 @@ from sincpro_framework.entrypoints.adapters.cron.domain.cron import (
     Tick,
 )
 from sincpro_framework.entrypoints.adapters.cron.domain.runs import CronRuns, Run, RunOutcome
-from sincpro_framework.entrypoints.adapters.cron.registry import Crons
+from sincpro_framework.entrypoints.adapters.cron.entrypoint.registry import Crons
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 from sincpro_framework.sincpro_logger import logger
 

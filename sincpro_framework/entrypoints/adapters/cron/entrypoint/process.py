@@ -26,7 +26,7 @@ from threading import Thread
 from typing import Literal
 
 from sincpro_framework import exceptions
-from sincpro_framework.entrypoints.adapters.cron.gateway.gateway import CronGateway
+from sincpro_framework.entrypoints.adapters.cron.entrypoint.gateway import CronGateway
 from sincpro_framework.infrastructure.child_process import ends_with_its_service
 
 STOP = b"stop"

@@ -32,9 +32,6 @@ class JwsAlgorithm(StrEnum):
     EDDSA = "EdDSA"
 
 
-HMAC_ALGORITHMS = frozenset({JwsAlgorithm.HS256, JwsAlgorithm.HS384, JwsAlgorithm.HS512})
-"""The algorithms a shared secret verifies — never shared with public keys."""
-
 RSA_ALGORITHMS = frozenset(
     {
         JwsAlgorithm.RS256,

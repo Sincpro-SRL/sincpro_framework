@@ -46,8 +46,6 @@ type UseCase[Name: str] = type[Any] | Name
 
 DEFAULT_TIMEOUT = timedelta(seconds=10)
 LOOKS_EVERY = 0.05
-ANNOUNCED_WITHIN = timedelta(seconds=1)
-"""How long the end of an execution that is over may take to be announced."""
 
 
 class CurrentTestRun(Protocol):
