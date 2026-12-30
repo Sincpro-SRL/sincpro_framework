@@ -203,7 +203,9 @@ form sends an empty box as `null`. Memory and every engine read it alike, before
 | `boxes > "7"` | `boxes > 7` |
 | `code = 7`, a text field | `code = "7"` |
 | `sent_at > "2026-03-07T12:00:00"` | noon in UTC, when no zone is written |
-| `sent_at >= "2026-03-07"`, `sent_at >= {"$": "today"}` | since the midnight of that day, on the clock of whoever asks |
+| `sent_at >= "2026-03-07"`, `sent_at >= {"$": "today"}` | since that day started, on the clock of whoever asks |
+| `sent_at <= "2026-03-07"`, `sent_at = "2026-03-07"` | until that day is over; any moment of it |
+| `sent_at <= "2026-03-07T15:00:00"` | until that moment |
 | `due = "2026-03-07T02:00:00Z"`, a date | the day it was then, on the clock of whoever asks |
 | `note = null`, `note != null` | the records without a note, the ones with one |
 | `floor not in [null, 1]` | the floors that are not 1; `null` is no member of a list |
@@ -215,12 +217,13 @@ that outlive the schema. A filter over the groups (`where_measures`) reads its v
 measure answers, and refuses the ones it cannot (`InvalidCriteria`): groups have nowhere to say it.
 
 **A day belongs to a clock.** The clock is the context's `timezone`, UTC without one. Over a date-time a
-day is its midnight on that clock — written (`"2026-03-07"`, a `date`), alone or in a range, or read when
-the filter runs (`today`, a named period, the start of one) —, and over a date a moment is the day it is
-there: the day it writes, when nobody said a clock. A group of a date-time cut to a `grain` (every month
+day is the whole of it on that clock — written (`"2026-03-07"`, a `date`), alone or in a range, or read when
+the filter runs (`today`, a named period, the start of one) —: `<=` and `between` count what happened that
+night, `=` any moment of it, `>` what came after it. A value that says a time is that moment and no other.
+Over a date a moment is the day it is there: the day it writes, when nobody said a clock. A group of a date-time cut to a `grain` (every month
 of time) or a `part` (every March, whatever the year) is cut on the same clock. A date names the same day
 everywhere: no clock moves it, nor a text that starts with one (`2026-12-01`). A field that holds no date
-cannot be cut, and is refused.
+cannot be cut, and is refused; so is a text, when one of the records asked for holds no date in it.
 
 **A group opens on the records it counts.** Each carries its own `criteria`, the question's narrowed to
 its value or its range of time — to the days it is written with, for a text that writes a date: a screen
