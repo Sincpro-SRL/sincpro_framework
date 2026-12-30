@@ -12,11 +12,11 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from sincpro_framework.data_layer.migrations import Migrations
+from sincpro_framework.desktop.core.entrypoint.application import DesktopApplication
+from sincpro_framework.desktop.core.services.installation import prepare_installation
 from sincpro_framework.desktop.delivery.domain.inspection import Inspection, PackedFolder
 from sincpro_framework.desktop.delivery.domain.project import Project
 from sincpro_framework.desktop.delivery.services.development import installation_of
-from sincpro_framework.desktop.entrypoint.application import DesktopApplication
-from sincpro_framework.desktop.services.installation import prepare_installation
 from sincpro_framework.entrypoints import Gateway, export_client_contract
 
 

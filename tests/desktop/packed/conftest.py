@@ -23,7 +23,9 @@ from urllib.parse import unquote
 
 import pytest
 
-from sincpro_framework.desktop.adapters.local_server import free_port
+from sincpro_framework.desktop.core.adapters.local_server import free_port
+from sincpro_framework.desktop.core.domain.settings import Channel
+from sincpro_framework.desktop.core.infrastructure.system_folders import system_data_folder
 from sincpro_framework.desktop.delivery.adapters.installed_copy import installed_copy
 from sincpro_framework.desktop.delivery.adapters.open_window import logs_of
 from sincpro_framework.desktop.delivery.adapters.package_files import PackageFiles
@@ -32,8 +34,6 @@ from sincpro_framework.desktop.delivery.adapters.window import SIGNING_KEY
 from sincpro_framework.desktop.delivery.domain.project import Project
 from sincpro_framework.desktop.delivery.services.building import build
 from sincpro_framework.desktop.delivery.services.releasing import release
-from sincpro_framework.desktop.domain.settings import Channel
-from sincpro_framework.desktop.infrastructure.system_folders import system_data_folder
 
 from .installed_shop import InstalledShop
 from .versions import broken_version, copy_of_the_shop, new_key, next_version

@@ -1,5 +1,5 @@
-"""Who knows whom: the framework does not know there are desktop programs, and what a customer has
-does not know what only our machines do."""
+"""Who knows whom: the framework does not know there are desktop programs, and what a customer has —
+`core` — does not know what only our machines do — `delivery`."""
 
 import ast
 from pathlib import Path
@@ -28,6 +28,12 @@ def test_the_framework_does_not_know_there_are_desktop_programs():
     importers = importers_of("sincpro_framework.desktop")
 
     assert [file for file in importers if not file.startswith("desktop/")] == []
+
+
+def test_the_desktop_has_three_parts_and_no_layer_outside_of_them():
+    folders = {one.name for one in (FRAMEWORK / "desktop").iterdir() if one.is_dir()}
+
+    assert folders - {"__pycache__"} == {"core", "delivery", "runtime"}
 
 
 def test_what_a_customer_has_never_imports_what_only_our_machines_do():

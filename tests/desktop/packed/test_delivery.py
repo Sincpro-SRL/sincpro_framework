@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from sincpro_framework.desktop.adapters.local_server import free_port
+from sincpro_framework.desktop.core.adapters.local_server import free_port
 from sincpro_framework.desktop.delivery.adapters.installed_copy import installed_copy
 from sincpro_framework.desktop.delivery.adapters.open_window import (
     DRIVEN_ON,
@@ -106,7 +106,8 @@ def test_a_customer_gets_nothing_that_tests_or_builds(project_folder, built):
     modules = packed_modules(executable)
 
     assert (
-        "shop.sales" in modules and "sincpro_framework.desktop.entrypoint.packed" in modules
+        "shop.sales" in modules
+        and "sincpro_framework.desktop.core.entrypoint.packed" in modules
     )
     assert "shop.test_sales" not in modules
     assert [name for name in modules if name.startswith(tuple(LEFT_OUT))] == []

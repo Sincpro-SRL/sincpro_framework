@@ -4,10 +4,10 @@ import secrets
 import sys
 from pathlib import Path
 
-from sincpro_framework.desktop.adapters.local_server import free_port
+from sincpro_framework.desktop.core.adapters.local_server import free_port
+from sincpro_framework.desktop.core.domain.installation import Installation, InstalledProgram
 from sincpro_framework.desktop.delivery.domain.manifest import DeclaredProgram
 from sincpro_framework.desktop.delivery.domain.project import Project
-from sincpro_framework.desktop.domain.installation import Installation, InstalledProgram
 
 
 def program_file(project: Project, declared: DeclaredProgram) -> Path:

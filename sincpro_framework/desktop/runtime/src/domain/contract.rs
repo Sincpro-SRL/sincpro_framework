@@ -66,7 +66,7 @@ pub enum DownloadMode {
 /// Why the backend did not start.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[allow(missing_docs)] // each is explained in `sincpro_framework.desktop.domain.contract`
+#[allow(missing_docs)] // each is explained in `sincpro_framework.desktop.core.domain.contract`
 pub enum FailureCode {
     ConfigurationInvalid,
     MigrationFailed,

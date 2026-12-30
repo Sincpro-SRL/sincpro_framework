@@ -23,11 +23,11 @@ START = """\
 import sys
 from pathlib import Path
 
-from sincpro_framework.desktop.entrypoint.packed import main
+from sincpro_framework.desktop.core.entrypoint.packed import main
 
 sys.exit(main(Path(sys._MEIPASS) / "application.json", sys.argv[1:]))
 """
-START_IMPORTS = "sincpro_framework.desktop.entrypoint.packed"
+START_IMPORTS = "sincpro_framework.desktop.core.entrypoint.packed"
 """What the start imports: PyInstaller reads its hook, whatever the project is."""
 
 FRAMEWORK_FILES = (
