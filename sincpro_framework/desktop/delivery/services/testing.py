@@ -8,7 +8,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from sincpro_framework.desktop.delivery.adapters.installed_copy import installed_copy
-from sincpro_framework.desktop.delivery.adapters.open_window import open_as_a_customer
+from sincpro_framework.desktop.delivery.adapters.open_window import SCREENS_ARE_OPEN
 from sincpro_framework.desktop.delivery.adapters.package_files import PackageFiles
 from sincpro_framework.desktop.delivery.adapters.window import Window
 from sincpro_framework.desktop.delivery.domain import exceptions
@@ -19,6 +19,7 @@ from sincpro_framework.desktop.delivery.domain.tested_program import (
     TestedProgram,
 )
 from sincpro_framework.desktop.delivery.infrastructure.checksums import checksum
+from sincpro_framework.desktop.delivery.infrastructure.open_program import OpenProgram
 from sincpro_framework.desktop.delivery.infrastructure.this_system import platform_name
 
 PLUGIN = "sincpro_framework.desktop.delivery.plugin"
@@ -43,6 +44,17 @@ def _built(project: Project) -> BuiltPackage:
     return package
 
 
+def _open_as_a_customer(installed: Path, data_folder: Path) -> None:
+    """Open an installed program with nothing that drives it, wait for its screens and end it."""
+    log = data_folder / "logs" / "window.log"
+    program = OpenProgram(installed, data_folder)
+    program.wait(
+        lambda: log.exists() and SCREENS_ARE_OPEN in log.read_text(encoding="utf-8"),
+        "its screens were open",
+    )
+    program.end()
+
+
 def run_tests(
     project: Project, say: Callable[[str], None], pytest_arguments: Sequence[str] = ()
 ) -> None:
@@ -60,7 +72,7 @@ def run_tests(
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         folder = Path(temporary).resolve()  # macOS: the window does not open through a link
         with installed_copy(project, package, folder) as installed:
-            open_as_a_customer(installed, folder / "data")
+            _open_as_a_customer(installed, folder / "data")
 
     tests = project.manifest.tests
     if tests is None:
