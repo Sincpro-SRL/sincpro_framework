@@ -1,16 +1,19 @@
 name: Check desktop
 
 # The desktop entrypoint on each system it is made for: built, installed, updated and broken for real.
-# It compiles Rust, so it runs only when something it is made of changes.
+# It takes from half an hour on Linux to an hour on Windows. So it runs only when the desktop changes, no
+# version that is published waits for it, and a newer commit ends the check of the one before.
 on:
   push:
+    branches: ["**"]
     paths:
       - "sincpro_framework/desktop/**"
       - "tests/desktop/**"
-      - "poetry.lock"
-      - "Makefile"
-      - ".github/actions/prepare-env/action.yml"
       - ".github/workflows/06-check_desktop.yaml"
+
+concurrency:
+  group: check-desktop-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   GEMFURY_PUSH_TOKEN: ${{ secrets.GEMFURY_PUSH_TOKEN }}
