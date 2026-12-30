@@ -114,6 +114,24 @@ def test_a_day_of_work_and_the_next_one(opened, program, data):
     assert second.end()[0] == 0
 
 
+def test_the_data_opens_on_another_machine(opened, program, data, tmp_path):
+    first = opened(program, data)
+    with contextlib.closing(first.browser()) as browser:
+        sold = browser.post("/api/shop/sales", json={"number": 1, "total": 1500})
+        assert sold.status_code == 200, sold.text
+    assert first.end()[0] == 0
+
+    another = data.rename(tmp_path / "another machine")
+
+    second = opened(program, another)
+    with contextlib.closing(second.browser()) as browser:
+        sales = browser.get("/api/shop/sales").json()["sales"]
+    assert [one["total"] for one in sales] == [1500]
+    assert len(second.said) == 2, "nothing to prepare: it is an ordinary day there"
+    assert second.end()[0] == 0
+    assert not data.exists(), "nothing in it said where it was"
+
+
 def test_every_error_has_the_number_the_screen_shows(opened, program, data):
     backend = opened(program, data)
     with contextlib.closing(backend.browser()) as browser:

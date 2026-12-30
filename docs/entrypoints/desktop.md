@@ -416,6 +416,10 @@ browser/               what the screens store by themselves
 logs/                  what happened, to read or to send in a report
 ```
 
+**To take the data to another machine**, close the program, copy that folder whole to its place there, and
+install the program: the version that wrote it or a later one, which migrates it as an update does. The same
+copy, on another disk, is the backup for the day this one breaks.
+
 `desktop.yml` is written the first time, from the manifest's `settings`. A version that brings new sections
 adds them below what the person wrote. The section `desktop` is the framework's:
 

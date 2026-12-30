@@ -1,5 +1,6 @@
-"""What the uninstaller of Windows leaves. On the other systems a person deletes the program's own
-file, and nothing of it runs."""
+"""What the installer of Windows does by itself, opened by hand over the program there is, and what its
+uninstaller leaves. On the other systems a person replaces or deletes the program's own file, and
+nothing of ours runs."""
 
 import subprocess
 import sys
@@ -8,7 +9,7 @@ import pytest
 
 from .installed_shop import InstalledShop, until
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows has an uninstaller")
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows has an installer")
 
 
 def uninstall(installed: InstalledShop, *options: str) -> None:
@@ -17,6 +18,28 @@ def uninstall(installed: InstalledShop, *options: str) -> None:
     folder = installed.tested.window.parent
     command = [f'"{folder / "uninstall.exe"}"', "/S", *options, f"_?={folder}"]
     subprocess.run(" ".join(command), check=True)
+
+
+def test_the_installer_of_a_memory_stick_updates_an_open_program(shop, install):
+    """A machine that never has internet: somebody brings the installer of 4.0.0 and opens it."""
+    installed = install("3.5.0")
+    installed.open()
+    installed.sell(times=2)
+    of_before = installed.program_folder / "backend/of_before.txt"
+    of_before.write_text("of 3.5.0")
+
+    [package] = shop.packages.read("4.0.0")
+    [installer] = [name for name in package.installers if name.endswith("-setup.exe")]
+    opened = f'"{shop.packages.of("4.0.0") / installer}" /S /D={installed.program_folder}'
+    subprocess.run(opened, check=True)
+
+    assert not installed.is_running
+    assert not of_before.exists()
+    assert not (installed.program_folder / "being_installed").exists()
+    installed.open()
+    until(lambda: installed.text("count") == "2", "the sales are there")
+    assert installed.state()["version"] == "4.0.0"
+    assert (installed.data_folder / "copies/main_of_3.5.0_before_4.0.0.sqlite3").exists()
 
 
 def test_uninstalling_an_open_program_leaves_only_what_the_person_saved(install):
