@@ -39,6 +39,7 @@ from sincpro_framework.ddd import (
     Import,
     ImportFormat,
     ImportMode,
+    Operator,
     ResponseImport,
     Specification,
     check,
@@ -622,6 +623,37 @@ def test_a_rule_of_the_module_says_which_deliveries_a_file_writes(
         "F-1": ("", "R1"),
         "F-2": ("", "R7"),
     }
+
+
+@pytest.mark.parametrize(
+    "rows",
+    ["F-1,heavy,\n", "F-1,heavy,\nF-1,heavier,\n"],
+    ids=["one row", "two rows"],
+)
+def test_a_blank_cell_clears_no_route_of_a_delivery_a_rule_leaves_out(stock, store, rows):
+    store.save(
+        [MoveDelivery(number="F-1", route="R1"), MoveDelivery(number="F-2", route="R2")]
+    )
+    auth = AccessControl()
+    auth.record_rule(
+        MoveDelivery,
+        Condition(field="route", operator=Operator.NE, value="R1"),
+        name="every route but one",
+    )
+    auth.on(stock)
+
+    done = stock(
+        CommandImportMoves(
+            content=f"number,note,route\n{rows}F-2,heavy,\nF-3,heavy,\n".encode(),
+            skip_invalid=True,
+        ),
+        ResponseImport,
+    )
+
+    assert done.skipped[0].pointer == "#/content/2/number"
+    assert {
+        one.number: (one.note, getattr(one, "route", None)) for one in store.fetch_all(Move)
+    } == {"F-1": ("", "R1"), "F-2": ("heavy", ""), "F-3": ("heavy", None)}
 
 
 # ── who names a move ───────────────────────────────────────────────────────────

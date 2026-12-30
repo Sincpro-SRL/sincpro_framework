@@ -693,13 +693,48 @@ class EntityImports[T](EntityReads[T]):
             asked = (*asked, kind)
         return stored
 
+    def _left_out(
+        self, entity: type, stored: dict[str, Any], names: dict[str, set[str]]
+    ) -> set[str]:
+        """The identities of the stored records the file gives a field of a module, blank or not,
+        that this caller does not read as the class they are.
+
+        Context: a blank route asks for no delivery, so its row reads the core's move; on a move
+        that is a delivery it clears the route, and the rule of the module says whether it may.
+        """
+        owners = {
+            name: owner.entity
+            for name in set().union(*names.values())
+            if (owner := extensions.owner_of(entity, name)) is not None
+        }
+        by_class: dict[type, list[str]] = {}
+        for identity, record in stored.items():
+            if any(
+                isinstance(record, owners[one]) for one in names[identity] & owners.keys()
+            ):
+                by_class.setdefault(type(record), []).append(identity)
+        left_out: set[str] = set()
+        for kind, identities in by_class.items():
+            criteria = Criteria(
+                selection=Condition(
+                    field=identity_name(kind), operator=Operator.IN, value=identities
+                ),
+                pagination=Pagination(limit=len(identities)),
+                count=CountMode.NONE,
+            )
+            read = self.reads_from().fetch_all(kind, criteria)
+            left_out |= set(identities) - {str(identity_of(one)) for one in read}
+        return left_out
+
     def read_stored(self, dto: Any, batch: list[ImportRecord]) -> None:
         """The stored records the batch updates, read as the file needs them (`import_reading`) in
-        one search per class they are saved as; one that is not read fails, naming the key that
-        found it."""
+        one search per class they are saved as; one that is not read, or that is left out as the
+        class it is (`_left_out`), fails, naming the key that found it."""
         entity, _ = declared_by(type(dto))
         saved_as: dict[int, type] = {}
+        names: dict[str, set[str]] = {}
         for one in batch:
+            names.setdefault(one.identity, set()).update(one.values)
             with failing(one):
                 saved_as[id(one.same_record[-1])] = one.saved_as(entity)
         by_class: dict[type, list[ImportRecord]] = {}
@@ -709,8 +744,13 @@ class EntityImports[T](EntityReads[T]):
                 by_class.setdefault(saved_as[id(one)], []).append(one)
         for needed, records in by_class.items():
             stored = self._read_as(needed, records)
+            left_out = self._left_out(
+                entity,
+                {key: one for key, one in stored.items() if type(one) is not needed},
+                names,
+            )
             for one in records:
-                one.stored = stored.get(one.identity)
+                one.stored = None if one.identity in left_out else stored.get(one.identity)
                 if one.stored is None:
                     by, key = one.keys[0]
                     one.failure = exceptions.InvalidValue(
