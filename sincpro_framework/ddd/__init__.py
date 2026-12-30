@@ -9,6 +9,7 @@ Nothing here imports an ORM. Running a criteria against a database is `sincpro_f
 an optional extra; carrying events is `sincpro_framework.event_driven`.
 """
 
+from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.ddd.by_tenant import ByTenant
 from sincpro_framework.ddd.criteria import (
     TEXT,
@@ -60,7 +61,6 @@ from sincpro_framework.ddd.entity import (
     EntityRef,
     EventSourcedMixin,
     Reference,
-    new_entity_id,
     utc_now,
 )
 from sincpro_framework.ddd.entity.checks import check

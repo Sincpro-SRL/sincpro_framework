@@ -73,7 +73,7 @@ class Ping(Feature):
 
 
 from sincpro_framework.observability import traces
-from sincpro_framework.observability.metrics import field_path
+from sincpro_framework.observability.field_paths import field_path
 
 
 class CommandStamp(DataTransferObject):
@@ -487,7 +487,8 @@ for gateway, serve, extra in (
 
 from enum import StrEnum as _StrEnum
 
-from sincpro_framework.observability.metrics import InMemoryRecorder, field_path, metrics
+from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
+from sincpro_framework.observability.field_paths import field_path
 
 
 class Channel(_StrEnum):

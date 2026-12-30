@@ -32,7 +32,7 @@ skill stands alone; the deep docs it names live in the framework repository, not
 | `RuntimeUseCase` | A use case as data: `name`, `source`, `version`, `active`, `replaces` | DTO | `from sincpro_framework.plugins.runtime_use_cases import RuntimeUseCase` |
 | `UseCaseStore` | Where use cases are stored: `active()`, `save(use_case)` | port (abstract) | `from sincpro_framework.plugins.runtime_use_cases import UseCaseStore` |
 | `InMemoryUseCases` | Store in the process | adapter | `from sincpro_framework.plugins.runtime_use_cases import InMemoryUseCases` |
-| `SqlUseCases` / `use_case_table` | Store in a table of the context's database / that table on its `MetaData` | adapter / function | `from sincpro_framework.data_layer.orm import SqlUseCases, template_table` → `template_table.use_case_table` (extra `[sqlalchemy]`) |
+| `DatabaseUseCases` / `use_case_table` | Store in a table of the context's database / that table on its `MetaData` | adapter / function | `from sincpro_framework.plugins.runtime_use_cases.database_store import DatabaseUseCases, use_case_table` → `use_case_table` (extra `[sqlalchemy]`) |
 | `BusRegistry` | The code's bus plus the stored use cases, as generations: `current`, `generation`, `in_force`, `execute`, `reload`, `check`, `put`, `check_all` | registry | `from sincpro_framework.plugins.runtime_use_cases import BusRegistry` |
 | Generation | `bus.fresh()` (every code registration replayed) + stored sources, built, swapped in whole | function | `UseFramework.fresh()` |
 
@@ -65,7 +65,7 @@ myapp/
       framework.py            # the bus factory
       dependencies.py         # add_dependency("frames", invalidate_on_commit(database, QueryCache(...), InvoiceLine))
       tables.py               # MetaData, incl. use_case_table(metadata, "billing_runtime_use_case")
-      runtime_use_cases.py    # billing_registry = BusRegistry(billing, SqlUseCases(database, use_cases))
+      runtime_use_cases.py    # billing_registry = BusRegistry(billing, DatabaseUseCases(database, use_cases))
     services/                 # Features: a Query reading frames
   entrypoints/                # gateways only; a handler resolving billing_registry.current per request
 ```

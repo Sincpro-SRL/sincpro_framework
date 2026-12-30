@@ -10,14 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import MetaData
 
-from sincpro_framework.data_layer.orm import (
-    Database,
-    DatabaseApiKeys,
-    DatabaseGrants,
-    DatabaseKeyValue,
-    DatabaseRefreshTokens,
-    template_table,
-)
+from sincpro_framework.data_layer.orm import Database, DatabaseKeyValue, template_table
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.plugins.auth import (
     Credentials,
@@ -27,8 +20,21 @@ from sincpro_framework.plugins.auth import (
     Unauthenticated,
 )
 from sincpro_framework.plugins.auth.accounts import RefreshTokens, SigningKeys, TokenIssuer
+from sincpro_framework.plugins.auth.accounts.adapters.database_refresh_tokens import (
+    DatabaseRefreshTokens,
+    refresh_token_table,
+)
 from sincpro_framework.plugins.auth.grants import GrantStore
+from sincpro_framework.plugins.auth.grants.adapters.database_grants import (
+    DatabaseGrants,
+    entitlement_table,
+    grant_assignment_table,
+)
 from sincpro_framework.plugins.auth.server import ApiKeyStore, JwtProvider
+from sincpro_framework.plugins.auth.server.adapters.database_api_keys import (
+    DatabaseApiKeys,
+    api_key_table,
+)
 from sincpro_framework.test_environment.unit import (
     GrantStoreContract,
     KeyValueStoreContract,
@@ -44,10 +50,10 @@ from sincpro_framework.test_environment.unit.contracts.refresh_tokens import (
 
 metadata = MetaData()
 key_values = template_table.key_value_table("auth_key_value", metadata)
-api_keys = template_table.api_key_table("api_key", metadata)
-assignments = template_table.grant_assignment_table("grant_assignment", metadata)
-entitlements = template_table.entitlement_table("entitlement", metadata)
-refresh_tokens = template_table.refresh_token_table("refresh_token", metadata)
+api_keys = api_key_table("api_key", metadata)
+assignments = grant_assignment_table("grant_assignment", metadata)
+entitlements = entitlement_table("entitlement", metadata)
+refresh_tokens = refresh_token_table("refresh_token", metadata)
 
 
 def database() -> Database:

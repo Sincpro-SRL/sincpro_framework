@@ -24,10 +24,7 @@ from sqlalchemy.orm import registry
 
 from sincpro_framework.data_layer.orm import map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
-from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
-    entity_table,
-    tenant_columns,
-)
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityID, new_entity_id
 from sincpro_framework.ddd.criteria import Criteria
@@ -41,6 +38,7 @@ from sincpro_framework.plugins.tenancy import (
     TenantNotAllowed,
     TenantStatus,
 )
+from sincpro_framework.plugins.tenancy.adapters.tables import tenant_columns
 from tests.data_layer.orm.engines import ENGINES, fresh
 
 

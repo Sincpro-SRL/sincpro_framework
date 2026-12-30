@@ -10,7 +10,6 @@ how it is organized underneath, not something a caller needs to know. What an ag
 `sincpro_framework.ddd.events`, which builds on this package and never the other way round.
 """
 
-from sincpro_framework.common.ids import new_entity_id, uuid7
 from sincpro_framework.ddd.entity.entity import (
     RECORDED,
     Entity,
@@ -34,7 +33,5 @@ __all__ = [
     "EntityRef",
     "Reference",
     "json_serializer",
-    "new_entity_id",
     "utc_now",
-    "uuid7",
 ]

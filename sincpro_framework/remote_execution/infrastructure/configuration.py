@@ -16,7 +16,7 @@ from functools import lru_cache
 
 from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.domain.address import HostedAt, HostedContext
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 CONTEXT_MAP_ENV = "SINCPRO_CONTEXT_MAP"
 
@@ -37,5 +37,7 @@ def _configured(
 def configured_host(context: str) -> HostedAt | None:
     """Where this process's configuration hosts `context` — the conf file's `context_map`, with
     `SINCPRO_CONTEXT_MAP` winning per context — or `None` when it runs here."""
-    from_environment = os.environ.get(CONTEXT_MAP_ENV) or settings.context_map_override
-    return _configured(tuple(settings.context_map), from_environment).get(context)
+    from_environment = (
+        os.environ.get(CONTEXT_MAP_ENV) or framework_settings.context_map_override
+    )
+    return _configured(tuple(framework_settings.context_map), from_environment).get(context)

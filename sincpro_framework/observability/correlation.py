@@ -41,7 +41,7 @@ from sincpro_framework.observability.domain import (
     deployment_tenant,
 )
 from sincpro_framework.observability.registry import observability_registry
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 RELEASE = "release"
 SERVICE_NAME = "service.name"
@@ -305,7 +305,7 @@ def metric_label_keys() -> tuple[str, ...]:
     In that order, each key once — a declared key that is already there is not repeated.
     """
     try:
-        configured = tuple(getattr(settings, "metric_labels", None) or ())
+        configured = tuple(getattr(framework_settings, "metric_labels", None) or ())
     except Exception:
         configured = ()
     keys: list[str] = list(ALWAYS_ON_METRICS)

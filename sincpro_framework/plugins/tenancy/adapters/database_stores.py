@@ -1,9 +1,9 @@
 """Tenancy's ports on a database — the tenant catalog and the memberships — each on a template
-table the project declares (`template_table.tenant_table`, `template_table.membership_table`),
+table the project declares (`tenant_table`, `membership_table`),
 proven by the same contract as the ones in memory.
 
-    DatabaseTenantCatalog(database, template_table.tenant_table("tenant", metadata))
-    DatabaseMemberships(database, template_table.membership_table("tenant_membership", metadata))
+    DatabaseTenantCatalog(database, tenant_table("tenant", metadata))
+    DatabaseMemberships(database, membership_table("tenant_membership", metadata))
 
 Context: they read and write the catalog itself, a shared table — never through the tenant
 filter, which would narrow the list of tenants to the one asking.

@@ -27,7 +27,6 @@ except (
     raise ImportError(SQLALCHEMY_MISSING) from error
 
 from sincpro_framework.data_layer.orm.sqlalchemy.adapters.numbering import DatabaseNumbering
-from sincpro_framework.data_layer.orm.sqlalchemy.adapters.runtime_use_cases import SqlUseCases
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.consolidation import Consolidated
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.custom_fields import (
     JsonText,
@@ -42,11 +41,6 @@ from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Isola
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint import template_table
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.aggregate_repository import (
     DatabaseAggregateRepository,
-)
-from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.auth_stores import (
-    DatabaseApiKeys,
-    DatabaseGrants,
-    DatabaseRefreshTokens,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.idempotency_records import (
     DatabaseIdempotencyRecords,
@@ -63,10 +57,6 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.notice_channel impor
     PostgresNoticeChannel,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
-from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.tenancy_stores import (
-    DatabaseMemberships,
-    DatabaseTenantCatalog,
-)
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
 from sincpro_framework.data_layer.orm.sqlalchemy.services.cache_invalidation import (
     invalidate_on_commit,
@@ -83,20 +73,14 @@ __all__ = [
     "Consolidated",
     "Database",
     "DatabaseAggregateRepository",
-    "DatabaseApiKeys",
-    "DatabaseGrants",
     "DatabaseIdempotencyRecords",
     "DatabaseKeyValue",
-    "DatabaseMemberships",
     "DatabaseNumbering",
-    "DatabaseRefreshTokens",
-    "DatabaseTenantCatalog",
     "Isolation",
     "JsonText",
     "Orphans",
     "PostgresNoticeChannel",
     "Repository",
-    "SqlUseCases",
     "TableRelation",
     "TranslatedText",
     "TypedJson",

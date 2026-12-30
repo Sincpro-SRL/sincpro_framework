@@ -18,7 +18,7 @@ import pytest
 from sincpro_framework.observability import ObservabilityIdentity
 from sincpro_framework.observability.registry import observability_registry
 from sincpro_framework.observability.tracing import setup
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 pytest.importorskip("opentelemetry.sdk.trace")
 
@@ -107,7 +107,7 @@ def test_missing_sdk_turns_tracing_off(monkeypatch):
 
 def test_no_endpoint_and_no_host_provider_turns_tracing_off(monkeypatch):
     """Nothing configured anywhere is a legitimate state, not a failure."""
-    monkeypatch.setattr(settings, "otlp_endpoint", None)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", None)
     stub_host_provider(monkeypatch, proxy_provider())
 
     assert setup_for("payment") == {
@@ -119,7 +119,7 @@ def test_no_endpoint_and_no_host_provider_turns_tracing_off(monkeypatch):
 
 def test_host_provider_is_adopted_without_our_own_endpoint(monkeypatch):
     """When Odoo/FastAPI already configured OTel, sincpro rides on it and says so."""
-    monkeypatch.setattr(settings, "otlp_endpoint", None)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", None)
     stub_host_provider(monkeypatch, real_provider())
 
     assert setup_for("payment") == {"active": True, "state": "on", "reason": "host"}
@@ -127,7 +127,7 @@ def test_host_provider_is_adopted_without_our_own_endpoint(monkeypatch):
 
 def test_no_exporter_installed_is_reported_as_failed(monkeypatch):
     """An endpoint configured with no exporter to reach it is a real misconfiguration."""
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     monkeypatch.setitem(sys.modules, GRPC_EXPORTER, None)
     monkeypatch.setitem(sys.modules, HTTP_EXPORTER, None)
 
@@ -145,7 +145,7 @@ def test_setup_never_raises_when_the_provider_explodes(monkeypatch):
     def boom(**kwargs):
         raise RuntimeError("provider exploded")
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     monkeypatch.setattr(sdk_trace, "TracerProvider", boom)
 
     assert setup_for("payment") == {
@@ -157,7 +157,7 @@ def test_setup_never_raises_when_the_provider_explodes(monkeypatch):
 
 def test_http_exporter_covers_for_a_missing_grpc_exporter(monkeypatch):
     """Only the http extra installed still exports, to the endpoint from conf."""
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     monkeypatch.setitem(sys.modules, GRPC_EXPORTER, None)
     seen = fake_export_pipeline(monkeypatch, HTTP_EXPORTER)
     stub_host_provider(monkeypatch, proxy_provider())
@@ -176,7 +176,7 @@ def test_http_exporter_covers_for_a_missing_grpc_exporter(monkeypatch):
 def test_resource_names_the_artifact_and_carries_its_version_apart(monkeypatch):
     """Every span this bus exports is labelled with the artifact, stable across releases; the
     version is `service.version`, the bus is the span's context."""
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, real_provider())
 
@@ -190,8 +190,8 @@ def test_resource_names_the_artifact_and_carries_its_version_apart(monkeypatch):
 def test_the_tenant_travels_on_the_resource_of_every_span(monkeypatch):
     """A standalone service is found by tenant in Tempo without its deployment repeating
     `TENANT` in `OTEL_RESOURCE_ATTRIBUTES`."""
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(settings, "tenant", "acme")
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "tenant", "acme")
     monkeypatch.delenv("OTEL_RESOURCE_ATTRIBUTES", raising=False)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, real_provider())
@@ -204,8 +204,8 @@ def test_the_tenant_travels_on_the_resource_of_every_span(monkeypatch):
 def test_what_the_deployment_declares_wins_over_what_the_framework_derives(monkeypatch):
     """Odoo declares `tenant` (and may declare a version) in `OTEL_RESOURCE_ATTRIBUTES`; an SDK
     inside it must not replace them with its own `TENANT` or package version."""
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(settings, "tenant", "from-conf")
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "tenant", "from-conf")
     monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "tenant=dispel,service.version=host-1")
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, real_provider())
@@ -228,8 +228,8 @@ def test_what_the_deployment_declares_wins_over_what_the_framework_derives(monke
 def test_opentelemetrys_own_switch_builds_no_provider(monkeypatch, variable, value, reason):
     """`OTEL_TRACES_EXPORTER=none` / `OTEL_SDK_DISABLED=true` with an endpoint set: nothing of
     the framework's is built, and the status says why."""
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(settings, variable, value, raising=False)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, variable, value, raising=False)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, proxy_provider())
 
@@ -242,8 +242,8 @@ def test_opentelemetrys_own_switch_builds_no_provider(monkeypatch, variable, val
 def test_with_its_exporter_off_a_bus_still_rides_the_hosts_tracer(monkeypatch):
     """Inside Odoo the host exports its own spans; the framework's switch only concerns what
     the framework would build."""
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(settings, "otel_traces_exporter", "none", raising=False)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otel_traces_exporter", "none", raising=False)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, real_provider())
 
@@ -255,7 +255,7 @@ def test_with_its_exporter_off_a_bus_still_rides_the_hosts_tracer(monkeypatch):
 
 def test_a_real_host_provider_is_never_replaced(monkeypatch):
     """Registering ours globally would hijack the host's spans. It must not happen."""
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     fake_export_pipeline(monkeypatch)
     host_provider = real_provider()
     registered = stub_host_provider(monkeypatch, host_provider)
@@ -274,7 +274,7 @@ def test_the_process_takes_the_global_provider_never_a_bus(monkeypatch):
     """
     from sincpro_framework.observability.registry import PROCESS
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     fake_export_pipeline(monkeypatch)
     registered = stub_host_provider(monkeypatch, proxy_provider())
 
@@ -290,7 +290,7 @@ def test_the_process_provider_is_the_same_service_as_its_buses(monkeypatch):
     """A request belongs to the deployment, not to one of its buses."""
     from sincpro_framework.observability.registry import PROCESS
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, proxy_provider())
 
@@ -305,7 +305,7 @@ def test_every_bus_shares_one_process_provider(monkeypatch):
     """Three buses must not open three global providers, nor fight over it."""
     from sincpro_framework.observability.registry import PROCESS
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     fake_export_pipeline(monkeypatch)
     registered = stub_host_provider(monkeypatch, proxy_provider())
 
@@ -320,7 +320,7 @@ def test_the_process_provider_is_not_installed_when_the_host_owns_otel(monkeypat
     """Inside Odoo there is nothing for us to install: the host got there first."""
     from sincpro_framework.observability.registry import PROCESS
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     fake_export_pipeline(monkeypatch)
     registered = stub_host_provider(monkeypatch, real_provider())
 
@@ -333,7 +333,7 @@ def test_the_process_provider_is_not_installed_when_the_host_owns_otel(monkeypat
 def test_each_bus_keeps_its_own_provider_under_the_one_service(monkeypatch):
     """Two buses of one deployment are one service in Tempo; each keeps its own provider, and
     its spans say which context they belong to."""
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, proxy_provider())
 
@@ -349,7 +349,7 @@ def test_each_bus_keeps_its_own_provider_under_the_one_service(monkeypatch):
 
 def test_setting_up_the_same_bus_twice_reuses_its_provider(monkeypatch):
     """A second build_root_bus() must not stack another exporter on the same bus."""
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, proxy_provider())
 
@@ -443,7 +443,7 @@ def test_logger_starts_emitting_trace_ids_once_otlp_is_on(monkeypatch):
     """
     from sincpro_log.logger import create_logger
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, proxy_provider())
     logger = create_logger("with-endpoint-test")
@@ -482,8 +482,8 @@ def test_root_span_and_dto_spans_report_the_same_service(monkeypatch):
     """
     from sincpro_framework import DataTransferObject, Feature, UseFramework
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(settings, "app_release", "sincpro_mcp_odoo:0.8.0")
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "app_release", "sincpro_mcp_odoo:0.8.0")
     host_provider = real_provider()
     stub_host_provider(monkeypatch, host_provider)
     exporter = in_memory_pipeline(monkeypatch)
@@ -523,8 +523,8 @@ def test_everything_is_recorded_by_default(monkeypatch):
     """No sampling configured means no traces silently dropped."""
     from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(settings, "otlp_traces_sample_rate", 1.0)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_traces_sample_rate", 1.0)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, proxy_provider())
 
@@ -537,8 +537,8 @@ def test_a_ratio_records_only_that_share_of_new_traces(monkeypatch):
     """OTEL_TRACES_SAMPLER_ARG=0.1 must reach the provider as a 10% ratio."""
     from opentelemetry.sdk.trace.sampling import TraceIdRatioBased
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(settings, "otlp_traces_sample_rate", 0.1)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_traces_sample_rate", 0.1)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, proxy_provider())
 
@@ -552,8 +552,8 @@ def test_a_ratio_records_only_that_share_of_new_traces(monkeypatch):
 def test_zero_records_nothing_new(monkeypatch):
     from opentelemetry.sdk.trace.sampling import ALWAYS_OFF
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(settings, "otlp_traces_sample_rate", 0.0)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_traces_sample_rate", 0.0)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, proxy_provider())
 
@@ -566,8 +566,8 @@ def test_an_upstream_sampling_decision_is_always_honoured(monkeypatch):
     """A request Odoo already decided to sample must not be cut in half by our ratio."""
     from opentelemetry.sdk.trace.sampling import ParentBased
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(settings, "otlp_traces_sample_rate", 0.01)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_traces_sample_rate", 0.01)
     fake_export_pipeline(monkeypatch)
     stub_host_provider(monkeypatch, proxy_provider())
 

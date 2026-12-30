@@ -24,10 +24,11 @@ from sincpro_framework import (
     exceptions,
 )
 from sincpro_framework.context import ContextKey
-from sincpro_framework.observability.metrics import InMemoryRecorder, field_path, metrics
+from sincpro_framework.observability.field_paths import field_path
+from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
 from sincpro_framework.observability.tracing.attributes import traces
 from sincpro_framework.plugins.auth import Identity, security
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 from .errors.test_sentry import CaptureState, _install_fake_sentry
 
@@ -71,8 +72,8 @@ def _span(otel_setup, name: str):
 
 @pytest.fixture
 def deployed(monkeypatch):
-    monkeypatch.setattr(settings, "app_release", RELEASE)
-    monkeypatch.setattr(settings, "tenant", "deploy-tenant")
+    monkeypatch.setattr(framework_settings, "app_release", RELEASE)
+    monkeypatch.setattr(framework_settings, "tenant", "deploy-tenant")
     monkeypatch.delenv("OTEL_RESOURCE_ATTRIBUTES", raising=False)
 
 
@@ -131,7 +132,7 @@ def test_a_tenant_declared_only_in_the_resource_attributes_reaches_every_signal(
     monkeypatch, sentry, recorder, otel_setup
 ):
     """An SDK inside Odoo: the host sets `OTEL_RESOURCE_ATTRIBUTES`, never `TENANT`."""
-    monkeypatch.setattr(settings, "tenant", None)
+    monkeypatch.setattr(framework_settings, "tenant", None)
     monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", "tenant=dispel,env=production")
     framework = _bus()
 
@@ -156,7 +157,7 @@ def test_a_tenant_declared_only_in_the_resource_attributes_reaches_every_signal(
 
 
 def test_no_tenant_anywhere_is_no_tenant_at_all(monkeypatch, recorder, otel_setup):
-    monkeypatch.setattr(settings, "tenant", None)
+    monkeypatch.setattr(framework_settings, "tenant", None)
     monkeypatch.delenv("OTEL_RESOURCE_ATTRIBUTES", raising=False)
     framework = _bus()
 
@@ -382,7 +383,7 @@ def test_a_declared_metric_label_is_on_every_series_of_the_bus(deployed, recorde
 
 
 def test_a_metric_label_in_the_settings_is_on_every_series(monkeypatch, deployed, recorder):
-    monkeypatch.setattr(settings, "metric_labels", ["channel"], raising=False)
+    monkeypatch.setattr(framework_settings, "metric_labels", ["channel"], raising=False)
     framework = _bus()
 
     @framework.feature(CommandCharge)

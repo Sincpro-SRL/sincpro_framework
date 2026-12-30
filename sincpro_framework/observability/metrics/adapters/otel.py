@@ -26,7 +26,7 @@ from sincpro_framework.observability.metrics.domain.instruments import (
 )
 from sincpro_framework.observability.metrics.domain.recorder import Recorder
 from sincpro_framework.observability.otlp import metric_exporter
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 OTEL_MISSING = "OpenTelemetry is not installed. Install with: pip install sincpro-framework[opentelemetry]"
 PROXY_PROVIDERS = ("_ProxyMeterProvider", "ProxyMeterProvider", "NoOpMeterProvider")
@@ -115,9 +115,9 @@ class OtelRecorder(Recorder):
             OtelRecorder.for_process()   ->  OtelRecorder on the host's provider (Odoo)
 
         Without an endpoint nothing is installed: the recorder rides the global provider."""
-        if settings.otlp_endpoint and not host_meter_provider_is_real():
+        if framework_settings.otlp_endpoint and not host_meter_provider_is_real():
             install_otlp_meter_provider(
-                settings.otlp_endpoint, metrics_resource(process.identity)
+                framework_settings.otlp_endpoint, metrics_resource(process.identity)
             )
         return cls()
 

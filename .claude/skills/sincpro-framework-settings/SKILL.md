@@ -36,16 +36,15 @@ subset. The same mechanism configures the framework itself (log, OTLP, Sentry, r
 | `describe_settings(obj)` | Each value by path, with its type and where it came from | function | `from sincpro_framework.settings import describe_settings` |
 | `SettingDescription` | One row of `describe_settings`: `path`, `type`, `value`, `source` | DTO | `from sincpro_framework.settings import SettingDescription` |
 | `FrameworkSettings` | The shape of the framework's own settings; a project's shared shape may inherit it | DTO | `from sincpro_framework.settings import FrameworkSettings` |
-| `settings` (framework's) | The framework's settings object, built at import | setting | `from sincpro_framework.sincpro_conf import settings` |
+| `framework_settings` | The framework's own settings, built at import | setting | `from sincpro_framework.settings import framework_settings` |
 | `SINCPRO_FRAMEWORK_CONFIG_FILE` | Env var: another file for the framework's own settings | setting | (environment) |
 | `load_yaml_file` | Reads the YAML document as a dict | adapter | `from sincpro_framework.settings import load_yaml_file` |
 | `settings_scope_violations` | Test helper: a context reading another context's section | function | `from sincpro_framework.test_environment.unit import settings_scope_violations` |
 | `override_dependencies` | Test helper: swap a registered dependency (a settings copy) | function | `from sincpro_framework.test_environment.unit import override_dependencies` |
 
-Look-alikes: the **framework's** `settings` (`sincpro_framework.sincpro_conf.settings`) is not the
-**project's** singleton (`<pkg>.settings.settings`). `FrameworkSettings` is both the shape the
-framework builds for itself and the class a project's shared shape inherits. `sincpro_conf` and
-`sincpro_framework.settings` answer the same names; `sincpro_conf` also holds the framework's `settings`.
+Look-alikes: `framework_settings` is the framework's own and `<pkg>.settings.settings` the
+**project's** singleton. `FrameworkSettings` is both the shape the framework builds for itself and the
+class a project's shared shape inherits.
 
 ## Architecture
 
@@ -55,10 +54,9 @@ framework builds for itself and the class a project's shared shape inherits. `si
 settings/domain/      SincproConfig, Secret, FrameworkSettings, SettingDescription
 settings/adapters/    the document's sources: the YAML file, the environment by path, AWS
 settings/services/    resolution (sections, nested shapes, the cascade), building, description
-settings/entrypoint/  build_config_obj, and the framework's own `settings` built at import
-                      from conf/sincpro_framework_conf.yml (or $SINCPRO_FRAMEWORK_CONFIG_FILE)
-settings/__init__.py  the door of every public name but `settings`
-sincpro_conf.py       the door projects have always used: the same names, and the framework's `settings`
+settings/entrypoint/  build_config_obj, and `framework_settings` built at import from
+                      settings/conf/sincpro_framework_conf.yml (or $SINCPRO_FRAMEWORK_CONFIG_FILE)
+settings/__init__.py  the door of every public name
 ```
 
 No ports and no optional extras: the sources are plain functions.

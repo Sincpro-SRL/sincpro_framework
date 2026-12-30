@@ -20,7 +20,7 @@ from sincpro_framework.observability.domain import resolve_identity
 from sincpro_framework.observability.errors.record_error import record_error
 from sincpro_framework.observability.errors.setup import setup_errors
 from sincpro_framework.observability.registry import observability_registry
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 
 def identity_of(bus: str, version: str = "unknown", artifact: str = "unknown"):
@@ -95,7 +95,9 @@ def _install_fake_sentry(monkeypatch, state: CaptureState) -> None:
 
     observability_registry.reset()
     monkeypatch.setattr(sentry_mod, "SDK_AVAILABLE", True)
-    monkeypatch.setattr(sentry_mod.settings, "sentry_dsn", "https://key@glitchtip.example/1")
+    monkeypatch.setattr(
+        sentry_mod.framework_settings, "sentry_dsn", "https://key@glitchtip.example/1"
+    )
     monkeypatch.setitem(__import__("sys").modules, "sentry_sdk", FakeSentry)
 
 
@@ -103,7 +105,7 @@ def test_setup_sentry_silent_without_dsn(monkeypatch):
     from sincpro_framework.observability.errors import setup as sentry_mod
 
     monkeypatch.setattr(sentry_mod, "SDK_AVAILABLE", True)
-    monkeypatch.setattr(sentry_mod.settings, "sentry_dsn", None)
+    monkeypatch.setattr(sentry_mod.framework_settings, "sentry_dsn", None)
     status = setup_errors(resolve_identity("test-bc"))
     assert status.state == "off"
     assert status.reason == "dsn_missing"
@@ -131,7 +133,7 @@ def test_record_sentry_without_dsn_does_not_capture(monkeypatch):
     _install_fake_sentry(monkeypatch, state)
     from sincpro_framework.observability.errors import setup as sentry_mod
 
-    monkeypatch.setattr(sentry_mod.settings, "sentry_dsn", None)
+    monkeypatch.setattr(sentry_mod.framework_settings, "sentry_dsn", None)
     observability_registry.reset()
 
     record_error(
@@ -191,15 +193,15 @@ def test_framework_release_uses_package_version():
 
 def test_service_without_a_distribution_still_gets_a_version(monkeypatch):
     """A service entrypoint isn't an installed distribution — APP_RELEASE answers."""
-    monkeypatch.setattr(settings, "app_release", "2026.08.21")
-    monkeypatch.setattr(settings, "otel_service_name", None)
+    monkeypatch.setattr(framework_settings, "app_release", "2026.08.21")
+    monkeypatch.setattr(framework_settings, "otel_service_name", None)
 
     assert resolve_identity("payments", module_name="not_a_dist").release == "2026.08.21"
 
 
 def test_without_app_release_the_version_is_unknown(monkeypatch):
-    monkeypatch.setattr(settings, "app_release", None)
-    monkeypatch.setattr(settings, "otel_service_name", None)
+    monkeypatch.setattr(framework_settings, "app_release", None)
+    monkeypatch.setattr(framework_settings, "otel_service_name", None)
 
     identity = resolve_identity("payments", module_name="not_a_distribution")
 
@@ -246,7 +248,7 @@ def test_record_error_sends_every_metadata_field(monkeypatch):
     state = CaptureState()
     _install_fake_sentry(monkeypatch, state)
 
-    monkeypatch.setattr(settings, "tenant", "acme")
+    monkeypatch.setattr(framework_settings, "tenant", "acme")
 
     record_error(
         RuntimeError("declined"),
@@ -285,7 +287,7 @@ def test_record_error_sends_every_metadata_field(monkeypatch):
 def test_tenant_tag_comes_from_conf(monkeypatch):
     state = CaptureState()
     _install_fake_sentry(monkeypatch, state)
-    monkeypatch.setattr(settings, "tenant", "acme")
+    monkeypatch.setattr(framework_settings, "tenant", "acme")
 
     record_error(RuntimeError("x"), "BoomDTO", "feature", identity_of("payments"))
     assert state.tags["tenant"] == "acme"
@@ -453,7 +455,7 @@ def test_client_failure_does_not_break_the_bus(monkeypatch):
 
     monkeypatch.setattr(sentry_mod, "SDK_AVAILABLE", True)
     observability_registry.reset()
-    monkeypatch.setattr(sentry_mod.settings, "sentry_dsn", "https://key@host/1")
+    monkeypatch.setattr(sentry_mod.framework_settings, "sentry_dsn", "https://key@host/1")
     monkeypatch.setitem(__import__("sys").modules, "sentry_sdk", BoomSentry)
 
     app = UseFramework("payment-cybersource", log_after_execution=False)
@@ -474,7 +476,7 @@ def test_setup_sentry_reports_dsn_missing(monkeypatch):
     from sincpro_framework.observability.errors import setup as sentry_mod
 
     monkeypatch.setattr(sentry_mod, "SDK_AVAILABLE", True)
-    monkeypatch.setattr(sentry_mod.settings, "sentry_dsn", None)
+    monkeypatch.setattr(sentry_mod.framework_settings, "sentry_dsn", None)
 
     status = setup_errors(resolve_identity("test-bc"))
     assert status.active is False
@@ -493,7 +495,7 @@ def test_unusable_dsn_is_dsn_missing(monkeypatch):
     from sincpro_framework.observability.errors import setup as sentry_mod
 
     monkeypatch.setattr(sentry_mod, "SDK_AVAILABLE", True)
-    monkeypatch.setattr(sentry_mod.settings, "sentry_dsn", "not-a-dsn")
+    monkeypatch.setattr(sentry_mod.framework_settings, "sentry_dsn", "not-a-dsn")
 
     status = setup_errors(resolve_identity("test-bc"))
     assert status.reason == "dsn_missing"

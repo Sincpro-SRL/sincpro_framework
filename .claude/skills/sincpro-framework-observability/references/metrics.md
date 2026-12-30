@@ -19,7 +19,8 @@ Framework pieces that count themselves: `sincpro.cache.outcomes`, `sincpro.idemp
 ## Declared: decorate
 
 ```python
-from sincpro_framework.observability.metrics import field_path, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability.field_paths import field_path
 
 @billing.feature(CommandIssueInvoice)
 @metrics.counts(by=field_path(CommandIssueInvoice).currency)

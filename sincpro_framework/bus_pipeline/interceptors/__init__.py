@@ -6,9 +6,10 @@ def credit_check(dto: CommandCreateInvoice, call_next: CallNext[ResponseCreateIn
 """
 
 from sincpro_framework.bus_pipeline.interceptors.interceptor import (
+    BringsInterceptors,
     CallNext,
     Interceptor,
     InterceptorCall,
 )
 
-__all__ = ["CallNext", "Interceptor", "InterceptorCall"]
+__all__ = ["BringsInterceptors", "CallNext", "Interceptor", "InterceptorCall"]

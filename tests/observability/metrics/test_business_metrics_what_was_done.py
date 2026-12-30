@@ -11,7 +11,8 @@ from sincpro_framework import (
     UseFramework,
 )
 from sincpro_framework.context import InMemoryContexts
-from sincpro_framework.observability.metrics import InMemoryRecorder, field_path, metrics
+from sincpro_framework.observability.field_paths import field_path
+from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
 
 ANA = {"tenant_id": "acme", "user_id": "ana"}
 

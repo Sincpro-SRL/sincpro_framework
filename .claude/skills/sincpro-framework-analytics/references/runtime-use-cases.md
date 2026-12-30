@@ -68,7 +68,7 @@ registry.put(RuntimeUseCase(...))     # check + save + swap in, atomically
 ## Where use cases are stored
 
 `UseCaseStore` is the contract: `active()` and `save(use_case)`. `InMemoryUseCases` needs nothing;
-`SqlUseCases(database, table)` (`sincpro_framework.data_layer.orm`, `[sqlalchemy]`) stores them
+`DatabaseUseCases(database, table)` (`sincpro_framework.data_layer.orm`, `[sqlalchemy]`) stores them
 in the context's database — replicas share them, and a save by one is loaded by every one on its next
 `reload`. The table is declared on the context's own `MetaData` (`use_case_table(metadata)`), so its
 migrations create and change it.
@@ -85,6 +85,6 @@ not run.
 |---|---|
 | `RuntimeUseCase(name, source, version=1, active=True, replaces=None)` | a use case as data |
 | `BusRegistry(bus, store)` | `current`, `generation`, `reload()`, `check(use_case)`, `put(use_case)`, `check_all()`, `execute(dto_name, payload)`, `in_force` |
-| `UseCaseStore` / `InMemoryUseCases` / `SqlUseCases` / `use_case_table` | where they are stored |
+| `UseCaseStore` / `InMemoryUseCases` / `DatabaseUseCases` / `use_case_table` | where they are stored |
 | `UseCaseRefused` | a use case that cannot be loaded, named with its version |
 | `UseFramework.fresh()` / `.handler_of(dto)` | a new bus of the context / the handler registered now |

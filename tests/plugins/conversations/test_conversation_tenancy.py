@@ -18,9 +18,6 @@ from sincpro_framework.data_layer.orm import (
     map_events,
     template_table,
 )
-from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table.tenancy import (
-    tenant_columns,
-)
 from sincpro_framework.ddd import Entity
 from sincpro_framework.ddd.criteria import Criteria, Sort
 from sincpro_framework.ddd.events import DeliverableEventMixin
@@ -54,6 +51,7 @@ from sincpro_framework.plugins.conversations.adapters.tables import (
     summary_table,
 )
 from sincpro_framework.plugins.tenancy import Tenancy, TenantOwnedMixin
+from sincpro_framework.plugins.tenancy.adapters.tables import tenant_columns
 from tests.data_layer.orm.engines import fresh
 
 

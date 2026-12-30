@@ -33,7 +33,7 @@ from sincpro_log.logger import LoggerProxy
 
 from sincpro_framework.observability.api import process
 from sincpro_framework.observability.tracing.setup import current_otel_context
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 from sincpro_framework.sincpro_logger import create_logger
 
 type Scope = MutableMapping[str, Any]
@@ -118,12 +118,12 @@ def configure_process_logging(
     `stdlib`. With `stdlib` the framework already logs through the host's `logging` (Odoo): the
     root's handlers and format are the host's, and are left as they are; the libraries still
     propagate to them."""
-    backend = settings.sincpro_framework_log_backend
+    backend = framework_settings.sincpro_framework_log_backend
     if backend != "stdlib":
         processors = structlog.get_config()["processors"]
         handler: logging.Handler = (
-            logging.FileHandler(settings.sincpro_framework_log_file_path)
-            if backend == "file" and settings.sincpro_framework_log_file_path
+            logging.FileHandler(framework_settings.sincpro_framework_log_file_path)
+            if backend == "file" and framework_settings.sincpro_framework_log_file_path
             else logging.StreamHandler(sys.stdout)
         )
         handler.setFormatter(

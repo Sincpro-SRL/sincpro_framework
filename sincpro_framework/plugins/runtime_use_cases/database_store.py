@@ -1,5 +1,7 @@
-"""`SqlUseCases`: the stored use cases of a bounded context in a table of its database — what the
+"""The stored use cases of a bounded context in a table of its database, and that table — what the
 replicas of a service share, so a use case saved by one is loaded by every one on `reload`.
+
+    DatabaseUseCases(database, use_case_table(metadata))
 
 Context: the table is declared on the project's own `MetaData`, next to its other tables, so its
 migrations create and change it like any of them. One row per name: saving again updates the row,
@@ -9,20 +11,43 @@ and holds the place it took when it was first saved.
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Integer,
+    MetaData,
+    String,
     Table,
+    Text,
     func,
     select,
 )
 
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.plugins.runtime_use_cases import RuntimeUseCase, UseCaseStore
+from sincpro_framework.plugins.runtime_use_cases.domain import RuntimeUseCase, UseCaseStore
 
 
-class SqlUseCases(UseCaseStore):
+def use_case_table(metadata: MetaData, name: str = "runtime_use_case") -> Table:
+    """The table of a context's stored use cases, on `metadata` — named for the context when
+    several share a database: `use_case_table(metadata, "billing_use_case")`."""
+    return Table(
+        name,
+        metadata,
+        Column("name", String(200), primary_key=True),
+        Column("position", Integer, nullable=False),
+        Column("source", Text, nullable=False),
+        Column("version", Integer, nullable=False),
+        Column("active", Boolean, nullable=False),
+        Column("replaces", String(400), nullable=True),
+        Column("saved_at", DateTime(timezone=True), nullable=False),
+    )
+
+
+class DatabaseUseCases(UseCaseStore):
     """Stored use cases in `table` on `database` — shared by every replica that reads it."""
 
     def __init__(self, database: Database, table: Table) -> None:
-        """`table` is the one `template_table.use_case_table` declares on the
+        """`table` is the one `use_case_table` declares on the
         project's `MetaData`."""
         self.database = database
         self.table = table

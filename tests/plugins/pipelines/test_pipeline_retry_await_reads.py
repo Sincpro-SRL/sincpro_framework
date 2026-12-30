@@ -11,6 +11,7 @@ from sincpro_framework.context import InMemoryContexts
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.reads.reads import named_in_type
 from sincpro_framework.exceptions import FailureKind
+from sincpro_framework.infrastructure.retry import Retry
 from sincpro_framework.plugins.pipelines import (
     Await,
     FindRuns,
@@ -21,7 +22,6 @@ from sincpro_framework.plugins.pipelines import (
     PipelineRuns,
     PipelineState,
     ResponseRuns,
-    Retry,
     StepStatus,
 )
 from sincpro_framework.plugins.pipelines.domain import exceptions as pipelines_exceptions

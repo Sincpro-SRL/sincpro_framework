@@ -146,7 +146,8 @@ case, layer, outcome (`ok` or the failure's kind) and fault (`true` / `false`). 
 — **names come from the context, the use case and the field, never a string**:
 
 ```python
-from sincpro_framework.observability.metrics import field_path, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability.field_paths import field_path
 
 @billing.feature(CommandIssueInvoice)
 @metrics.counts(by=field_path(CommandIssueInvoice).currency)                 # billing.issue_invoice.runs

@@ -306,16 +306,15 @@ assert basic.authenticate(
 from sqlalchemy import MetaData
 
 from sincpro_framework.plugins.auth import KeyValueRevocations
-from sincpro_framework.data_layer.orm import (
-    Database,
-    DatabaseKeyValue,
+from sincpro_framework.data_layer.orm import Database, DatabaseKeyValue, template_table
+from sincpro_framework.plugins.auth.accounts.adapters.database_refresh_tokens import (
     DatabaseRefreshTokens,
-    template_table,
+    refresh_token_table,
 )
 
 auth_metadata = MetaData()
 key_values = template_table.key_value_table("auth_key_value", auth_metadata)
-refresh_table = template_table.refresh_token_table("refresh_token", auth_metadata)
+refresh_table = refresh_token_table("refresh_token", auth_metadata)
 database = Database("sqlite://")
 auth_metadata.create_all(database.engine)          # a real project runs its migrations
 

@@ -12,7 +12,8 @@ import pytest
 from prometheus_client import CollectorRegistry
 
 from sincpro_framework import Feature, UseFramework
-from sincpro_framework.observability.metrics import InMemoryRecorder, field_path, metrics
+from sincpro_framework.observability.field_paths import field_path
+from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
 from sincpro_framework.observability.metrics.adapters.otel import OtelRecorder
 from sincpro_framework.observability.metrics.adapters.prometheus import (
     PrometheusRecorder,
@@ -228,7 +229,9 @@ def test_what_the_bus_measured_reaches_the_otel_meter(otel_reader):
     [("off", None), ("prometheus", PrometheusRecorder), ("otel", OtelRecorder)],
 )
 def test_the_backend_is_the_configurations(monkeypatch, backend, chosen):
-    monkeypatch.setattr(recording.settings, "metrics_backend", backend, raising=False)
+    monkeypatch.setattr(
+        recording.framework_settings, "metrics_backend", backend, raising=False
+    )
 
     recorder = recording.from_settings()
 
@@ -238,16 +241,20 @@ def test_the_backend_is_the_configurations(monkeypatch, backend, chosen):
 def test_sincpro_metrics_backend_when_set_wins_over_the_standard_switch(monkeypatch):
     """The framework's own name for the switch: set, it decides — `SINCPRO_METRICS_BACKEND=
     prometheus` serves `/metrics` even when `OTEL_METRICS_EXPORTER` says none."""
-    monkeypatch.setattr(recording.settings, "metrics_backend", "prometheus", raising=False)
-    monkeypatch.setattr(recording.settings, "otel_metrics_exporter", "none", raising=False)
+    monkeypatch.setattr(
+        recording.framework_settings, "metrics_backend", "prometheus", raising=False
+    )
+    monkeypatch.setattr(
+        recording.framework_settings, "otel_metrics_exporter", "none", raising=False
+    )
 
     assert isinstance(recording.from_settings(), PrometheusRecorder)
 
 
 def test_auto_records_nothing_until_something_is_configured(monkeypatch):
     """Prometheus is never picked by guessing: an unscraped registry is a leak nobody reads."""
-    monkeypatch.setattr(recording.settings, "otel_metrics_exporter", None)
-    monkeypatch.setattr(recording.settings, "otlp_endpoint", None, raising=False)
+    monkeypatch.setattr(recording.framework_settings, "otel_metrics_exporter", None)
+    monkeypatch.setattr(recording.framework_settings, "otlp_endpoint", None, raising=False)
     monkeypatch.setattr(
         "sincpro_framework.observability.metrics.adapters.otel.host_meter_provider_is_real",
         lambda: False,
@@ -257,8 +264,10 @@ def test_auto_records_nothing_until_something_is_configured(monkeypatch):
 
 
 def test_auto_records_to_otel_when_an_endpoint_is_configured(monkeypatch):
-    monkeypatch.setattr(recording.settings, "otel_metrics_exporter", None)
-    monkeypatch.setattr(recording.settings, "otlp_endpoint", "http://collector:4317")
+    monkeypatch.setattr(recording.framework_settings, "otel_metrics_exporter", None)
+    monkeypatch.setattr(
+        recording.framework_settings, "otlp_endpoint", "http://collector:4317"
+    )
     monkeypatch.setattr(
         "sincpro_framework.observability.metrics.adapters.otel.install_otlp_meter_provider",
         lambda endpoint, service: None,
@@ -281,8 +290,12 @@ def test_opentelemetrys_own_switch_picks_the_backend(monkeypatch, exporter, chos
     """`OTEL_METRICS_EXPORTER`, as OpenTelemetry defines it — the switch an operator already
     knows, the same the traces obey. An exporter the framework does not build sends nothing.
     """
-    monkeypatch.setattr(recording.settings, "otel_metrics_exporter", exporter, raising=False)
-    monkeypatch.setattr(recording.settings, "otlp_endpoint", "http://collector:4317")
+    monkeypatch.setattr(
+        recording.framework_settings, "otel_metrics_exporter", exporter, raising=False
+    )
+    monkeypatch.setattr(
+        recording.framework_settings, "otlp_endpoint", "http://collector:4317"
+    )
     monkeypatch.setattr(
         "sincpro_framework.observability.metrics.adapters.otel.install_otlp_meter_provider",
         lambda endpoint, service: None,
@@ -294,9 +307,13 @@ def test_opentelemetrys_own_switch_picks_the_backend(monkeypatch, exporter, chos
 
 
 def test_the_sdk_disabled_records_nothing_even_with_an_endpoint(monkeypatch):
-    monkeypatch.setattr(recording.settings, "otel_metrics_exporter", None)
-    monkeypatch.setattr(recording.settings, "otel_sdk_disabled", True, raising=False)
-    monkeypatch.setattr(recording.settings, "otlp_endpoint", "http://collector:4317")
+    monkeypatch.setattr(recording.framework_settings, "otel_metrics_exporter", None)
+    monkeypatch.setattr(
+        recording.framework_settings, "otel_sdk_disabled", True, raising=False
+    )
+    monkeypatch.setattr(
+        recording.framework_settings, "otlp_endpoint", "http://collector:4317"
+    )
 
     assert recording.from_settings() is None
 

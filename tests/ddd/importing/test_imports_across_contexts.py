@@ -15,6 +15,7 @@ from decimal import Decimal
 import pytest
 
 from sincpro_framework import Preview, UseFramework
+from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Entity,
@@ -30,7 +31,6 @@ from sincpro_framework.ddd import (
     Streamed,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.ddd.entity import new_entity_id
 
 
 @dataclass

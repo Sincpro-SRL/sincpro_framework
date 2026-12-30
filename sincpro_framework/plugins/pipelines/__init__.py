@@ -8,7 +8,7 @@
         always = CommandClose
 
 A `Pipeline` is declared, not programmed: its `execute` runs the Commands in order, each filled from
-the input by the names of its fields. The bus attaches an interceptor that saves the run in the
+the input by the names of its fields. It brings an interceptor that saves the run in the
 context (`PipelineRuns.of()`), beside the drafts, wherever the context is stored. Every
 default is a default: `records = False` leaves the recorder out, a recipe may be picked by a field
 of the input (`by`), the same `run_id` may continue (`resume`), and what a run belongs to — no
@@ -18,9 +18,9 @@ none.
     domain/        PipelineDeclaration, Resume, Retry, Await — the recipe as data; PipelineRun,
                    StepState and their states; GetRun, FindRuns, ResponseRuns; RunNotFound
     services/      PipelineRuns — the runs of whoever the context says, in its store;
-                   PipelineRecorder — the interceptor that writes the run — and `recorders`
+                   PipelineRecorder — the interceptor that writes the run
     entrypoint/    Pipeline — the ApplicationService base; PipelineReads — the runs read through
-                   the bus; BusPipelinesMixin — what a UseFramework adds to attach the recorders
+                   the bus
 
 What a project writes grows with what it needs, never before:
 
@@ -32,7 +32,6 @@ What a project writes grows with what it needs, never before:
 The run is stored in the context's store, beside the drafts: there is no store of pipelines.
 """
 
-from sincpro_framework.infrastructure.retry import Retry
 from sincpro_framework.plugins.pipelines.domain.reads import FindRuns, GetRun, ResponseRuns
 from sincpro_framework.plugins.pipelines.domain.recipe import Await, Resume
 from sincpro_framework.plugins.pipelines.domain.run import (
@@ -55,6 +54,5 @@ __all__ = [
     "PipelineState",
     "ResponseRuns",
     "Resume",
-    "Retry",
     "StepStatus",
 ]

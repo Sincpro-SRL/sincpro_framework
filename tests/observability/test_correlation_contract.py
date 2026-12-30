@@ -17,7 +17,7 @@ from structlog.testing import capture_logs
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.observability.domain import installed_version, resolve_identity
 from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 from .errors.test_sentry import CaptureState, _install_fake_sentry
 
@@ -46,8 +46,8 @@ def _billing() -> UseFramework:
 
 
 def test_one_failure_carries_the_same_keys_on_every_signal(monkeypatch, otel_setup):
-    monkeypatch.setattr(settings, "app_release", RELEASE)
-    monkeypatch.setattr(settings, "tenant", "acme")
+    monkeypatch.setattr(framework_settings, "app_release", RELEASE)
+    monkeypatch.setattr(framework_settings, "tenant", "acme")
     sentry = CaptureState()
     _install_fake_sentry(monkeypatch, sentry)
     recorder = InMemoryRecorder()
@@ -107,7 +107,7 @@ def test_one_failure_carries_the_same_keys_on_every_signal(monkeypatch, otel_set
 def test_a_successful_run_is_ok_on_its_span_and_its_lines_name_where_they_ran(
     monkeypatch, otel_setup
 ):
-    monkeypatch.setattr(settings, "app_release", RELEASE)
+    monkeypatch.setattr(framework_settings, "app_release", RELEASE)
     framework = UseFramework("billing", log_after_execution=True)
     framework.observability._module_name = "not_a_distribution"
 
@@ -132,9 +132,9 @@ def test_an_sdk_inside_odoo_keeps_its_own_name_and_version(monkeypatch):
     """Odoo's `APP_RELEASE` names the host; the SDK that built the bus is still the SDK — the
     one that failed, in the version that failed."""
     monkeypatch.setattr(
-        settings, "app_release", "registry.digitalocean.com/sincpro/odoo:18.4.0"
+        framework_settings, "app_release", "registry.digitalocean.com/sincpro/odoo:18.4.0"
     )
-    monkeypatch.setattr(settings, "otel_service_name", "odoo")
+    monkeypatch.setattr(framework_settings, "otel_service_name", "odoo")
 
     identity = resolve_identity("siat-soap-sdk", module_name="sincpro_log")
 

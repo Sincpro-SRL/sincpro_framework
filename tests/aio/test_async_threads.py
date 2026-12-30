@@ -12,8 +12,9 @@ from collections.abc import Iterator
 
 import pytest
 
-from sincpro_framework import DataTransferObject, Feature, UseFramework, sincpro_conf
+from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.aio import async_threads
+from sincpro_framework.settings import framework_settings
 from sincpro_framework.settings.domain.config import FrameworkSettings
 from sincpro_framework.settings.entrypoint.building import DEFAULT_CONFIG_FILE_PATH
 from sincpro_framework.settings.services.building import build_settings
@@ -83,7 +84,7 @@ class Probe(Feature):
 def two_threads(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """A pool of its own, two threads — the process's is put back after the test."""
     monkeypatch.setattr(async_threads, "_shared", None)
-    monkeypatch.setattr(sincpro_conf.settings, "async_threads", 2)
+    monkeypatch.setattr(framework_settings, "async_threads", 2)
     yield
     if async_threads._shared is not None:
         async_threads._shared.shutdown(wait=True)

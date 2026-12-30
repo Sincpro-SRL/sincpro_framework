@@ -155,7 +155,7 @@ assert did == ["collect"]
 from datetime import timedelta
 
 from sincpro_framework.exceptions import FailureKind
-from sincpro_framework.plugins.pipelines import Retry
+from sincpro_framework.infrastructure.retry import Retry
 
 
 class GatewayBusy(Exception):

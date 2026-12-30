@@ -41,10 +41,6 @@ AROUND_THE_CORE = {
 what tests an application."""
 
 KNOW_A_PLUGIN = {
-    "data_layer/orm/sqlalchemy/adapters/runtime_use_cases.py",
-    "data_layer/orm/sqlalchemy/entrypoint/auth_stores.py",
-    "data_layer/orm/sqlalchemy/entrypoint/template_table/tenancy.py",
-    "data_layer/orm/sqlalchemy/entrypoint/tenancy_stores.py",
     "ddd/references/entity_refs.py",
     "entrypoints/adapters/fastapi/calling.py",
     "entrypoints/adapters/fastapi/exceptions.py",
@@ -78,11 +74,12 @@ KNOW_A_PLUGIN = {
     "remote_execution/entrypoint/grpc.py",
     "remote_execution/entrypoint/http.py",
     "remote_execution/services/hosted_execution.py",
-    "use_bus.py",
 }
 """The files outside of `plugins` that import one. What tests an application knows all of it."""
 
 KNOWN_CYCLIC = {
+    ("aio", "context"),
+    ("aio", "settings"),
     ("bus_pipeline", "common"),
     ("bus_pipeline", "context"),
     ("bus_pipeline", "ddd"),
@@ -95,7 +92,6 @@ KNOWN_CYCLIC = {
     ("data_layer", "ddd"),
     ("data_layer", "infrastructure"),
     ("data_layer", "observability"),
-    ("data_layer", "plugins"),
     ("ddd", "common"),
     ("ddd", "context"),
     ("ddd", "data_layer"),
@@ -108,6 +104,7 @@ KNOWN_CYCLIC = {
     ("infrastructure", "plugins"),
     ("observability", "common"),
     ("observability", "context"),
+    ("observability", "settings"),
     ("plugins", "bus_pipeline"),
     ("plugins", "common"),
     ("plugins", "context"),
@@ -115,6 +112,16 @@ KNOWN_CYCLIC = {
     ("plugins", "ddd"),
     ("plugins", "infrastructure"),
     ("plugins", "observability"),
+    ("remote_execution", "aio"),
+    ("remote_execution", "common"),
+    ("remote_execution", "context"),
+    ("remote_execution", "infrastructure"),
+    ("remote_execution", "observability"),
+    ("remote_execution", "plugins"),
+    ("remote_execution", "settings"),
+    ("settings", "common"),
+    ("settings", "infrastructure"),
+    ("settings", "remote_execution"),
 }
 """`(importer, imported)` — the imports between packages that close a cycle today."""
 

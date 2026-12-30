@@ -15,8 +15,7 @@
 `domain/` holds what a shape is (`SincproConfig`, `Secret`, `FrameworkSettings`) and what a
 description is; `adapters/` where the document comes from (the YAML file, the environment by
 path, AWS); `services/` how a shape is resolved (sections, nested shapes, the cascade), built and
-described; `entrypoint/` `build_config_obj` and the framework's own `settings`, whose door is
-`sincpro_framework.sincpro_conf`. See `docs/core/settings.md`.
+described; `entrypoint/` `build_config_obj` and `framework_settings`, the framework's own. See `docs/core/settings.md`.
 """
 
 from sincpro_framework.settings.adapters.yaml_file import load_yaml_file
@@ -28,7 +27,10 @@ from sincpro_framework.settings.domain.config import (
     TypeSincproConfigModel,
 )
 from sincpro_framework.settings.domain.description import SettingDescription
-from sincpro_framework.settings.entrypoint.building import build_config_obj
+from sincpro_framework.settings.entrypoint.building import (
+    build_config_obj,
+    framework_settings,
+)
 from sincpro_framework.settings.services.description import describe_settings
 
 __all__ = [
@@ -40,5 +42,6 @@ __all__ = [
     "TypeSincproConfigModel",
     "build_config_obj",
     "describe_settings",
+    "framework_settings",
     "load_yaml_file",
 ]

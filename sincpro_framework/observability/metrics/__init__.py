@@ -12,7 +12,7 @@ bring one, and `OTEL_METRICS_EXPORTER` (or `metrics.use(...)`) picks it. This is
 of `field_path`, the field reference the span attributes (`traces`) take too.
 """
 
-from sincpro_framework.observability.field_paths import FieldPath, field_path
+from sincpro_framework.observability.field_paths import field_path
 from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 from sincpro_framework.observability.metrics.domain.instruments import (
     Instrument,
@@ -22,12 +22,10 @@ from sincpro_framework.observability.metrics.domain.recorder import Recorder
 from sincpro_framework.observability.metrics.entrypoint.facade import Metrics, metrics
 
 __all__ = [
-    "FieldPath",
     "InMemoryRecorder",
     "Instrument",
     "InstrumentKind",
     "Metrics",
     "Recorder",
     "metrics",
-    "field_path",
 ]

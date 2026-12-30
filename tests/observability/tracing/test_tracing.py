@@ -789,7 +789,7 @@ def test_logger_getter_is_registered_when_riding_the_host_provider(monkeypatch):
     from sincpro_framework.observability import ObservabilityIdentity
     from sincpro_framework.observability.tracing import setup
 
-    monkeypatch.setattr(setup.settings, "otlp_endpoint", None)
+    monkeypatch.setattr(setup.framework_settings, "otlp_endpoint", None)
     monkeypatch.setattr(setup, "host_provider_is_real", lambda: True)
     logger = create_logger("host-provider-test")
 
@@ -810,7 +810,7 @@ def test_setup_otlp_passes_conf_endpoint_to_the_exporter(monkeypatch):
     from unittest.mock import MagicMock
 
     from sincpro_framework.observability.tracing import setup
-    from sincpro_framework.sincpro_conf import settings
+    from sincpro_framework.settings import framework_settings
 
     seen: dict = {}
 
@@ -822,7 +822,7 @@ def test_setup_otlp_passes_conf_endpoint_to_the_exporter(monkeypatch):
         seen["exporter"] = exporter
         return MagicMock(name="processor")
 
-    monkeypatch.setattr(settings, "otlp_endpoint", "http://collector:4317")
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", "http://collector:4317")
     monkeypatch.setattr(
         "opentelemetry.exporter.otlp.proto.grpc.trace_exporter.OTLPSpanExporter",
         fake_exporter,

@@ -15,11 +15,10 @@ of another pipeline's run — it acts only where `SINCPRO_PIPELINE_CONTEXT` name
 """
 
 import hashlib
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from sincpro_framework.bus_pipeline.interceptors.interceptor import InterceptorRegistration
 from sincpro_framework.common.failures import refined_failure_kind, retry_after
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.common.naming import registered_name
@@ -312,33 +311,3 @@ class PipelineRecorder:
         if holder is not None and said.get("pipeline") == name:
             return self._step(dto, call_next, holder, bus)
         return call_next(dto)
-
-
-def recorders(
-    pipelines: Mapping[type, type], answered: Collection[type], bus: str
-) -> list[InterceptorRegistration]:
-    """The recorders the pipelines among `pipelines` bring — one interceptor per pipeline.
-
-        recorders({CommandRunNightly: RunNightly, CommandRefund: Refund}, answered, "billing")
-        ->  [InterceptorRegistration(PipelineRecorder(RunNightly, CommandRunNightly),
-                                     (CommandRunNightly, CommandCollect, CommandBill))]
-
-    1. Each handler that is a pipeline and records.
-    2. What its recipes ask that the bus would miss is said in the logs, never refused.
-    Final: one recorder per pipeline, wrapping its Command and the steps the bus answers."""
-    found: list[InterceptorRegistration] = []
-    for command, handler in pipelines.items():
-        if not (
-            isinstance(handler, type)
-            and issubclass(handler, PipelineDeclaration)
-            and handler.records
-        ):
-            continue
-        for problem in handler.problems(command, answered, bus):
-            logger.warning(problem)
-        found.append(
-            InterceptorRegistration(
-                PipelineRecorder(handler, command), handler.recorded(command, answered)
-            )
-        )
-    return found

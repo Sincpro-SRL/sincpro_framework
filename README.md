@@ -1404,7 +1404,7 @@ registry.execute("sincpro_runtime.billing.quote.CommandQuote", {"amount": 100})
 | Generations | `billing.fresh()` plus what is stored, built beside the one answering, swapped with one assignment |
 | Refused | syntax, imports, module body, a Command the code already answers — named with its version |
 | Code | a stored use case imports the code's Commands, calls its Features, `replaces=` one of them |
-| Store | `UseCaseStore` (`active`, `save`) — `InMemoryUseCases` in the core, `SqlUseCases` in `orm` (`[sqlalchemy]`), or yours |
+| Store | `UseCaseStore` (`active`, `save`) — `InMemoryUseCases` in the core, `DatabaseUseCases` in `orm` (`[sqlalchemy]`), or yours |
 
 The whole of it, runnable: [Load use cases at runtime](docs/application_components/runtime-use-cases.md).
 

@@ -9,7 +9,7 @@ its own environment variable, and gRPC stays the default with HTTP as its fallba
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 HTTP = "http/protobuf"
 METRICS_PATH = "/v1/metrics"
@@ -39,7 +39,7 @@ def configured_headers() -> dict[str, str]:
 
     otlp_headers="Authorization=Bearer%20abc"   ->  {"Authorization": "Bearer abc"}
     """
-    secret = settings.otlp_headers
+    secret = framework_settings.otlp_headers
     return parse_headers(secret.get_secret_value() if secret else None)
 
 
@@ -73,7 +73,7 @@ def span_exporter(endpoint: str) -> Any:
         endpoint as given. A protocol configured explicitly raises instead.
     Final: the exporter, with the configured headers.
     """
-    protocol = settings.otlp_protocol
+    protocol = framework_settings.otlp_protocol
     if protocol == HTTP:
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
@@ -98,7 +98,7 @@ def metric_exporter(endpoint: str) -> Any:
     gRPC missing with no protocol configured: the HTTP exporter on the endpoint as given;
     with one configured, the `ImportError` is raised. The configured headers go with it.
     """
-    protocol = settings.otlp_protocol
+    protocol = framework_settings.otlp_protocol
     if protocol == HTTP:
         from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 

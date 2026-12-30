@@ -31,7 +31,6 @@ from sincpro_framework.event_driven.domain.broker import Broker  # noqa: E402
 
 __all__ = [
     "FASTSTREAM_MISSING",
-    "Broker",
     "FastStreamQueue",
     "as_json",
     "by_event_name",

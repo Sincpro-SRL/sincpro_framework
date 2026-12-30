@@ -53,9 +53,9 @@ assert all(one.thread.startswith("sincpro-async") for one in issued)
 ### How many at once
 
 ```python
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
-assert settings.async_threads >= 1      # 40 unless SINCPRO_FRAMEWORK_ASYNC_THREADS says otherwise
+assert framework_settings.async_threads >= 1      # 40 unless SINCPRO_FRAMEWORK_ASYNC_THREADS says otherwise
 ```
 
 ```python

@@ -8,7 +8,7 @@ the ones below it (`tests/data_layer/orm/test_layers.py`):
                       orchestrating the atomic services: the data mapper, the SQL translator, the
                       relation resolver, the cascade, the upsert, `ModelIntrospection`
     adapters/         what other components ask of a database: `DatabaseNumbering`,
-                      `SqlUseCases`, `AlembicEngine`
+                      `DatabaseUseCases`, `AlembicEngine`
     domain/           the adapter's vocabulary, no I/O: `Held`, `HeldRelations`, `Orphans`,
                       `Isolation`, `Transaction`, the column types
     infrastructure/   `Database` and what every read and write goes through: the mapping

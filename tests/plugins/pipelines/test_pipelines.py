@@ -34,7 +34,7 @@ from sincpro_framework.plugins.pipelines import (
     StepStatus,
 )
 from sincpro_framework.plugins.pipelines.entrypoint import pipeline as pipeline_module
-from sincpro_framework.plugins.pipelines.services import recorder as recorder_module
+from sincpro_framework.plugins.pipelines.entrypoint import pipeline as recorder_module
 
 
 class CommandRunNightly(DataTransferObject):

@@ -22,8 +22,8 @@ from sincpro_framework.ddd import (
     Specification,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.entity import EntityRef
 from sincpro_framework.ddd.references import (
-    EntityRef,
     EntityRefResolution,
     EntityRefs,
     Resolve,

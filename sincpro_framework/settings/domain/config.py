@@ -262,7 +262,7 @@ TypeSincproConfigModel = TypeVar("TypeSincproConfigModel", bound=SincproConfig)
 
 
 class FrameworkSettings(SincproConfig):
-    """The framework's own settings — the shape of `sincpro_framework.sincpro_conf.settings`,
+    """The framework's own settings — the shape of `sincpro_framework.framework_settings`,
     built at import from the framework's file and the environment.
 
     A project's shared shape may inherit it: the framework then reads what the project set (log

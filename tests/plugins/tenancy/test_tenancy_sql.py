@@ -11,18 +11,11 @@ from sqlalchemy import Column, MetaData, Text, func, select
 from sqlalchemy.orm import registry
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.orm import (
-    DatabaseTenantCatalog,
-    map_aggregates,
-)
+from sincpro_framework.data_layer.orm import map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
     entity_table,
     external_key_table,
-    membership_table,
-    tenant_columns,
-    tenant_table,
-    unique_per_tenant,
 )
 from sincpro_framework.ddd import Entity, ExternalKey
 from sincpro_framework.ddd.criteria import Condition, Criteria, Operator
@@ -34,6 +27,13 @@ from sincpro_framework.plugins.tenancy import (
     TenantRequired,
     TenantStatus,
     WhenMissing,
+)
+from sincpro_framework.plugins.tenancy.adapters.database_stores import DatabaseTenantCatalog
+from sincpro_framework.plugins.tenancy.adapters.tables import (
+    membership_table,
+    tenant_columns,
+    tenant_table,
+    unique_per_tenant,
 )
 from tests.data_layer.orm.engines import ENGINES, fresh
 
