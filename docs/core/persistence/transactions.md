@@ -19,6 +19,7 @@ A callback after commit is downstream of the durable decision. Failure there can
 | Raise from the outer unit | Roll back the transaction |
 | Catch a refused write and go on in the block | Refused: the write undid the unit whole. Give what may be refused a `savepoint()` of its own |
 | Finish the outer unit successfully | Commit under the selected write mode; eligible commit callbacks run afterwards |
+| Keep the repository handed to a block and use it after the block | It goes on as the outer one: each call commits on its own, and its `context()` opens a new unit |
 
 The default saved-write policy persists changes passed to repository operations. The
 `Writes.CHANGED` mode delegates a larger set of changes to SQLAlchemy's tracking. Review

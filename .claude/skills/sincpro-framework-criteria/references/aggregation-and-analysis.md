@@ -59,6 +59,9 @@ for bucket in repository.group_by_levels(Invoice, criteria):
   descending, on every engine. A group `fill` added is in its place when the level's own field
   orders it, and after the others when a number does. `Criteria.order`
   orders rows.
+- A field with choices places its groups in the order the enum declares them — `open`, `paid`,
+  `cancelled` —, never by the letters of what is stored, on every store: in `group_by_levels`,
+  `group_by`, `distinct` and the axes of a `pivot`. `Criteria.order` places rows by the stored value.
 - `grouping.pagination` pages the **first** level's groups (an `Offset`, no cursor); the levels
   below come whole for the groups on the page. To page a level below, open a group: its
   `bucket.criteria` with that level as a grouping of its own — the same rule on every store.

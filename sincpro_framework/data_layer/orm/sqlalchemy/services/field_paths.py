@@ -300,9 +300,12 @@ class GroupingColumn:
     key: ColumnElement[Any]
     display: ColumnElement[Any] | None
     timezone: tzinfo
+    by_value: tuple[ColumnElement[Any], ...]
+    """What places the key among the others of its level: where its choice is declared, when the
+    field has choices, then the key (`sql_translator.value_order`)."""
     placed_by: tuple[ColumnElement[Any], ...]
     """What the level's groups are placed by when it orders them by their own value: the display
-    of the record they name, when the display can be ordered, then the key."""
+    of the record they name, when the display can be ordered, then the key — or `by_value`."""
 
     @classmethod
     def of(
@@ -315,7 +318,8 @@ class GroupingColumn:
         instants = described.type is FieldType.DATETIME
         key = sql_translator.cut(joins.column(path), level, dialect, timezone, instants)
         display = joins.display(path)
-        placed_by: tuple[ColumnElement[Any], ...] = (key,)
+        by_value = sql_translator.value_order(key, described.choices)
+        placed_by = by_value
         if display is not None and path.reference is not None:
             # A translated display has no order to place by: the key places its groups.
             named = ModelIntrospection.describe(path.reference.related)
@@ -327,6 +331,7 @@ class GroupingColumn:
             key=key,
             display=display,
             timezone=timezone,
+            by_value=by_value,
             placed_by=placed_by,
         )
 
@@ -336,7 +341,8 @@ class GroupingColumn:
         told, PostgreSQL and the memory store do not.
 
             customer, ascending    ->  [customer.name ASC NULLS LAST, customer_id ASC NULLS LAST]
-            state, descending      ->  [state DESC NULLS FIRST]
+            due, descending        ->  [due DESC NULLS FIRST]
+            state, ascending       ->  [CASE WHEN state = 'open' THEN 0 … END ASC, state ASC …]
         """
         return [
             one.desc().nulls_first() if descending else one.asc().nulls_last()

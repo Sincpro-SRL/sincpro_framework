@@ -164,7 +164,9 @@ identity always finds one: `get`, `browse`, `Get`/`GetMany`, a to-one relation
 
 Outside a block each call opens its own session and commits. `repository.context()` gives one
 session and one transaction for a block: everything commits together, or nothing if the block
-raises. Nesting reuses the session in play; a narrowed repository stays narrowed inside.
+raises. Nesting reuses the session in play; a narrowed repository stays narrowed inside. The
+repository handed to the block, used after it, goes on as the outer one: each call commits on its
+own.
 
 ```python
 with repository.context() as unit:

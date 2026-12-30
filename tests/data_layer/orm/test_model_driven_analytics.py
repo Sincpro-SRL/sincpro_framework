@@ -527,9 +527,9 @@ def test_a_filled_level_is_listed_under_every_parent(bills: Any):
     )
 
     assert {one.value: [(g.value, g.count) for g in one.groups] for one in buckets} == {
-        "ana": [("open", 1), ("overdue", 0), ("paid", 1)],
-        "beto": [("open", 1), ("overdue", 0), ("paid", 1)],
-        "caro": [("open", 1), ("overdue", 0), ("paid", 0)],
+        "ana": [("open", 1), ("paid", 1), ("overdue", 0)],
+        "beto": [("open", 1), ("paid", 1), ("overdue", 0)],
+        "caro": [("open", 1), ("paid", 0), ("overdue", 0)],
     }
 
 

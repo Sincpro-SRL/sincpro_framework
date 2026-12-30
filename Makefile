@@ -185,6 +185,11 @@ criteria-contract:
 		echo "   $(CRITERIA_TS) not found: copy criteria.schema.json, criteria-parity.json, criteria-answers.json, criteria-resolution.json and contract-parity.json by hand"; \
 	fi
 
+# Every name a project may import, one to a line. It writes the new ones and leaves the ones that are
+# gone: taking a public name away is a line somebody takes out by hand.
+public-names:
+	@poetry run python -m tests.core.test_public_names
+
 # The suite, each file on one of WORKERS processes. In CI it runs on real servers, so what only
 # PostgreSQL or Memcached does is tested and not skipped.
 WORKERS ?= 4
@@ -292,5 +297,5 @@ test_one:
 clean-coverage:
 	rm -rf htmlcov coverage.xml .coverage .coverage.*
 
-.PHONY: install start clean criteria-parity criteria-contract test test-suite test-on-services test-latest-pydantic prepare-desktop-environment lint-desktop test-desktop test-realworld test-stress test-all test-coverage test-coverage-open clean-coverage build format format-yaml format-all \
+.PHONY: install start clean criteria-parity criteria-contract public-names test test-suite test-on-services test-latest-pydantic prepare-desktop-environment lint-desktop test-desktop test-realworld test-stress test-all test-coverage test-coverage-open clean-coverage build format format-yaml format-all \
 	docs docs-init docs-view check-openwiki skills-install skills-update skills-validate

@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session
 
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.transaction import Transaction
-from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
+from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import (
+    ENDED,
+    Database,
+)
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.unit_in_play import in_play
 from sincpro_framework.data_layer.orm.sqlalchemy.services import (
     data_filtering,
@@ -78,13 +81,27 @@ class RepositoryState(IRepository):
         """
         super().__init__(hooks, guard, publish_on_commit)
         self.database = database
-        self._held = session
+        self._handed = session
         self._scope = scope
         self._opened_with = transaction or Transaction()
 
     def _keeps(self, kind: type) -> bool:
         """An event is held only when its class has an event table; every other kind is."""
         return not issubclass(kind, DomainEvent) or is_mapped_event(kind)
+
+    @property
+    def _held(self) -> Session | None:
+        """The session `context()` handed this repository, for as long as its unit of work runs.
+        Once it ended nobody commits that session, and a write in it would be lost without a
+        word: the repository goes on as the one the unit came from.
+
+            with repository.context() as unit: …
+            unit.save(invoice)              ->  committed on its own, as `repository.save` does
+            with unit.context() as another  ->  a unit of work of its own
+        """
+        if self._handed is None or ENDED in self._handed.info:
+            return None
+        return self._handed
 
     @property
     def _bound(self) -> Session | None:
@@ -99,12 +116,11 @@ class RepositoryState(IRepository):
     @property
     def _transaction(self) -> Transaction:
         """What the transaction it runs in was opened with — read-only, writes saved — the
-        joined one's when it joined."""
-        if self._held is None:
-            joined = in_play(self.database)
-            if joined is not None:
-                return joined.transaction
-        return self._opened_with
+        joined one's when it joined, and what the database does on its own outside of any."""
+        if self._held is not None:
+            return self._opened_with
+        joined = in_play(self.database)
+        return joined.transaction if joined is not None else Transaction()
 
     def _dialect(self) -> str:
         """The engine underneath, by name. Read for the one decision that depends on it:

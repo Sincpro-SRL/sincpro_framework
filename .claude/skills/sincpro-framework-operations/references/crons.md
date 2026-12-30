@@ -80,6 +80,11 @@ The child is spawned (or `context="forkserver"`), never forked — a forked chil
 parent's database connections — and builds its own gateway, buses and pools: a bus cannot cross a
 process. The service's requests and its crons share no thread, pool or crash.
 
+The crons end with their service, however it ends — stopped, killed, or interrupted with Ctrl+C,
+which only the service obeys — and finish the runs in progress first. Write no signal handler and
+no watchdog for them in `build_crons`. If the crons die alone, `is_alive()` answers `False`,
+`stop()` returns at once and `start()` spawns new ones.
+
 **As a deployment of its own:**
 
 ```python

@@ -409,6 +409,19 @@ def test_an_edit_never_reaches_a_record_out_of_reach_nor_overwrites_it(bus):
     assert (found.order.number, found.order.seller_id) == ("O-2", "user:bea")
 
 
+@pytest.mark.parametrize("action", [EditAction.SAVE_DRAFT, EditAction.DISCARD])
+def test_a_form_that_stores_nothing_tells_nothing_of_a_record_out_of_reach(bus, action):
+    """A draft and a discard answer the record as it is stored. Of one the caller may not read
+    they answer what they answer of an id nobody has: a blank one."""
+    second = id_of(bus, "O-2")
+
+    with ana():
+        answer = bus(CommandEditOrder(id=second, action=action), ResponseEditOrder)
+
+    assert answer is not None
+    assert (answer.order.number, answer.order.seller_id, answer.order.version) == ("", "", 0)
+
+
 def test_a_record_written_outside_the_rules_is_refused(bus):
     with ana():
         assert bus(CommandOpenOrder(number="O-4", seller_id="user:ana")) is not None

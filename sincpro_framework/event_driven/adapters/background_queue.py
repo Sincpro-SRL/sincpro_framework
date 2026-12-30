@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from sincpro_framework import exceptions
+from sincpro_framework.common.child_process import ends_with_its_service
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.ddd.events.domain_event import NAME
 from sincpro_framework.event_driven.domain.subscribes import Subscribes
@@ -28,7 +29,15 @@ JSON and the trace — so the consumer unpacks one shape and nothing else."""
 
 
 def _consume(inbox: Any, build_subscriber: Callable[[], Subscribes]) -> None:
-    """The worker: its own subscriber, one message at a time, until told to stop."""
+    """The worker: its own subscriber, one message at a time, until told to stop — by `stop()`,
+    or because its service is gone. Either way what was already in the inbox is delivered first.
+    """
+
+    def finish() -> None:
+        """What `stop()` puts in, once nobody is left to call it."""
+        inbox.put(STOP)
+
+    ends_with_its_service(finish)
     subscriber = build_subscriber()
     while True:
         raw, carrier = inbox.get()
@@ -113,7 +122,8 @@ class BackgroundQueue:
                 ->  raises ProgrammingError("this BackgroundQueue was already started: …")
             queue.stop(); queue.start()                         ->  a new worker, same inbox
 
-        The worker is a daemon: it never outlives the process that spawned it.
+        The worker never outlives the process that spawned it, killed or not, and leaves Ctrl+C
+        to it (`ends_with_its_service`).
         """
         if self.process is not None:
             raise exceptions.ProgrammingError(

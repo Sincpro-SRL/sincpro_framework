@@ -982,7 +982,8 @@ class Reading(RepositoryState):
         2. Each field checked on the model's definition; the criteria prepared into its
            clause.
         3. One statement: the fields' columns and `count(*)`, over the rows the clause selects,
-           grouped and ordered by those columns, the empty value last on every engine.
+           grouped by those columns and ordered by their values — a choice where it is declared —,
+           the empty value last on every engine.
         Final: one dict per bucket — each field's value and its `count`.
         """
         if not by:
@@ -994,8 +995,7 @@ class Reading(RepositoryState):
         criteria = criteria or Criteria()
         model, _ = model_and_collection(target)
         meta = ModelIntrospection.describe(model)
-        for field in by:
-            meta.field(field)
+        choices = [meta.field(field).choices for field in by]
 
         clause = self.prepare(model, criteria).clause
         columns = [sql_translator.column_attribute(model, field) for field in by]
@@ -1003,7 +1003,11 @@ class Reading(RepositoryState):
         if clause is not None:
             statement = statement.where(clause)
         statement = statement.group_by(*columns).order_by(
-            *(column.asc().nulls_last() for column in columns)
+            *(
+                one.asc().nulls_last()
+                for column, declared in zip(columns, choices)
+                for one in sql_translator.value_order(column, declared)
+            )
         )
 
         with self._session() as session:
@@ -1156,7 +1160,8 @@ class Reading(RepositoryState):
     def distinct(
         self, target: type, field: str, criteria: Criteria | None = None
     ) -> list[Any]:
-        """The values one column actually holds, each once, in order and the empty one last.
+        """The values one column actually holds, each once, in the order the groups of that field
+        come in — a choice where it is declared — and the empty one last.
 
             in      Line, "entry_state"     →  out  ['draft', 'posted', None]
 
@@ -1166,10 +1171,13 @@ class Reading(RepositoryState):
         criteria = criteria or Criteria()
         model, _ = model_and_collection(target)
         prepared = self.prepare(model, criteria)
-        prepared.meta.field(field)
         column = sql_translator.column_attribute(model, field)
+        order = sql_translator.value_order(column, prepared.meta.field(field).choices)
         statement = (
-            select(column).select_from(model).distinct().order_by(column.asc().nulls_last())
+            select(column)
+            .select_from(model)
+            .group_by(column)
+            .order_by(*(one.asc().nulls_last() for one in order))
         )
         if prepared.clause is not None:
             statement = statement.where(prepared.clause)
@@ -1252,19 +1260,15 @@ class Reading(RepositoryState):
         column_levels = [
             GroupingColumn.of(joins, level_of(one), dialect, timezone) for one in columns
         ]
-        row_columns = [one.key for one in row_levels]
-        column_columns = [one.key for one in column_levels]
 
         with self._session() as session:
             refuse_texts_with_no_date(session, joins, [*row_levels, *column_levels], clause)
             cells = pivot_cells(
-                session, joins, clause, row_columns, column_columns, folded, measures
+                session, joins, clause, row_levels, column_levels, folded, measures
             )
-            row_margin = pivot_cells(
-                session, joins, clause, row_columns, [], folded, measures
-            )
+            row_margin = pivot_cells(session, joins, clause, row_levels, [], folded, measures)
             column_margin = pivot_cells(
-                session, joins, clause, [], column_columns, folded, measures
+                session, joins, clause, [], column_levels, folded, measures
             )
             whole = pivot_cells(session, joins, clause, [], [], folded, measures)
 
