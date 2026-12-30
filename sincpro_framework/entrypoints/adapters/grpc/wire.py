@@ -31,14 +31,13 @@ from sincpro_framework.infrastructure.transport.grpc import (
     DEADLINE_KEY,
     GRPC_MISSING,
     context_from_metadata,
-    credentials_of,
     deadline_of,
     grpc,
     health_handler,
     is_past,
 )
 from sincpro_framework.observability import process
-from sincpro_framework.plugins.auth import security
+from sincpro_framework.plugins.auth import Credentials, security
 from sincpro_framework.sincpro_logger import logger
 from sincpro_framework.use_bus import UseFramework
 
@@ -297,7 +296,7 @@ def through_the_bus(
     5. Final: what `call` answered.
     """
     call_context = context_from_metadata(context.invocation_metadata())
-    credentials = credentials_of(context)
+    credentials = Credentials.from_grpc(context)
     deadline = deadline_of(context)
     if deadline is not None:
         call_context[DEADLINE_KEY] = deadline

@@ -33,7 +33,6 @@ from sincpro_framework.data_layer.store import KeyValueStore, NoticeChannel
 
 if TYPE_CHECKING:
     from sincpro_framework.bus import FrameworkBus
-    from sincpro_framework.observability import Observability
 
 
 class BusContextMixin:
@@ -41,7 +40,6 @@ class BusContextMixin:
     providers."""
 
     bus: "FrameworkBus | None"
-    observability: "Observability"
     hidden_in_logs: frozenset[str]
     """The context keys this bus hides from every signal — `UseFramework(hide_in_logs=...)`."""
     _registrations: list[Callable[[Any], Any]]
@@ -254,11 +252,11 @@ class BusContextMixin:
             lambda bus: bus.store_context_in(store, ttl, every, notice_channel, **sections)
         )
 
-    def _process_joined(self) -> None:
+    def _process_joined(self, service: str) -> None:
         """The process level and the global shared through the process's store, once one is set
-        (`store_context_in(...)`) — named after this bus's service, resolved by now: a
-        generation is built at the first execution, after the project handed its release over.
-        Every build asks; what is joined already stays."""
+        (`store_context_in(...)`) — named after `service`, resolved by now: a generation is
+        built at the first execution, after the project handed its release over. Every build
+        asks; what is joined already stays."""
         store = ROOT.values.current.get(ContextStore)
         if isinstance(store, ContextStore):
-            joined(ROOT, store, PROCESS_EVERY, self.observability.identity.service_name)
+            joined(ROOT, store, PROCESS_EVERY, service)

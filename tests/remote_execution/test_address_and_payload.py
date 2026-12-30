@@ -16,15 +16,19 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from sincpro_framework import DataTransferObject
+from sincpro_framework import DataTransferObject, UseFramework
 from sincpro_framework.common.serialization import pack, unpack
-from sincpro_framework.remote_execution import HostedAt, HostedContext, Scheme
+from sincpro_framework.remote_execution import HostedAt, Scheme
 from sincpro_framework.remote_execution.domain import exceptions
 from sincpro_framework.remote_execution.infrastructure.configuration import (
     _configured,
     configured_host,
 )
-from sincpro_framework.settings import FrameworkSettings, framework_settings
+from sincpro_framework.settings import (
+    ContextAddress,
+    FrameworkSettings,
+    framework_settings,
+)
 
 
 class Currency(StrEnum):
@@ -88,36 +92,46 @@ def test_an_address_is_read_into_its_wire_its_host_and_its_deadline():
 
 
 def test_the_environment_names_each_context_and_its_address():
-    entries = HostedContext.parse_all(
+    assert HostedAt.parse_all(
         "billing=grpc://10.0.0.5:50051?timeout=5, catalog=http://catalog:8000"
-    )
-
-    assert [(one.context, one.at) for one in entries] == [
-        ("billing", HostedAt(Scheme.GRPC, "10.0.0.5:50051", 5.0)),
-        ("catalog", HostedAt(Scheme.HTTP, "catalog:8000", 30.0)),
-    ]
-    assert HostedContext.parse_all(None) == [] and HostedContext.parse_all("  ") == []
+    ) == {
+        "billing": HostedAt(Scheme.GRPC, "10.0.0.5:50051", 5.0),
+        "catalog": HostedAt(Scheme.HTTP, "catalog:8000", 30.0),
+    }
+    assert HostedAt.parse_all("") == {} and HostedAt.parse_all("  ,") == {}
 
 
-def test_the_conf_file_is_validated_when_it_is_loaded_each_error_by_its_path():
-    loaded = FrameworkSettings.model_validate(
-        {"context_map": [{"context": "billing", "at": "grpc://billing-service:50051"}]}
-    )
-    assert loaded.context_map[0].at.scheme is Scheme.GRPC
-
+def test_a_misspelt_entry_of_the_conf_file_is_refused_when_it_is_loaded():
     with pytest.raises(ValidationError) as refused:
         FrameworkSettings.model_validate(
-            {
-                "context_map": [
-                    {"context": "billing", "at": "grcp://b:1"},
-                    {"contxt": "catalog", "at": "grpc://c:2"},
-                ]
-            }
+            {"context_map": [{"contxt": "catalog", "at": "grpc://c:2"}]}
         )
 
     where = {".".join(str(one) for one in error["loc"]) for error in refused.value.errors()}
-    assert where == {"context_map.0.at", "context_map.1.context", "context_map.1.contxt"}
-    assert "'grcp' is not a scheme" in str(refused.value)
+    assert where == {"context_map.0.context", "context_map.0.contxt"}
+
+
+def test_a_wrong_address_of_the_conf_file_is_refused_by_the_first_bus_naming_its_path(
+    monkeypatch,
+):
+    monkeypatch.delenv("SINCPRO_CONTEXT_MAP", raising=False)
+    monkeypatch.setattr(
+        framework_settings,
+        "context_map",
+        [
+            ContextAddress(context="catalog", at="grpc://c:2"),
+            ContextAddress(context="billing", at="grcp://b:1"),
+        ],
+    )
+    _configured.cache_clear()
+    try:
+        with pytest.raises(
+            exceptions.InvalidAddress,
+            match="context_map.1.at: 'grcp://b:1': 'grcp' is not a scheme",
+        ):
+            UseFramework("planning")
+    finally:
+        _configured.cache_clear()
 
 
 def test_the_environment_wins_per_context_over_the_conf_file(monkeypatch):
@@ -126,8 +140,8 @@ def test_the_environment_wins_per_context_over_the_conf_file(monkeypatch):
         framework_settings,
         "context_map",
         [
-            HostedContext(context="billing", at=HostedAt.parse("grpc://from-the-file:1")),
-            HostedContext(context="catalog", at=HostedAt.parse("grpc://from-the-file:2")),
+            ContextAddress(context="billing", at="grpc://from-the-file:1"),
+            ContextAddress(context="catalog", at="grpc://from-the-file:2"),
         ],
     )
     monkeypatch.setattr(
@@ -184,9 +198,9 @@ def test_an_address_no_wire_reaches_is_refused_saying_what_to_write(written, sai
 
 def test_an_environment_entry_that_names_no_context_is_refused():
     with pytest.raises(exceptions.InvalidAddress, match="is not <context>=<address>"):
-        HostedContext.parse_all("billing")
+        HostedAt.parse_all("billing")
     with pytest.raises(exceptions.InvalidAddress, match="is not <context>=<address>"):
-        HostedContext.parse_all("=grpc://b:1")
+        HostedAt.parse_all("=grpc://b:1")
 
 
 def test_an_address_built_in_code_is_checked_as_one_read():

@@ -44,6 +44,7 @@ from sincpro_framework.plugins.auth import (
     AccessControl,
     AuthProvider,
     Credentials,
+    CredentialTransport,
     Identity,
     IdentityKind,
     IdentityMiddleware,
@@ -523,6 +524,28 @@ def test_credentials_are_read_whole_from_an_asgi_scope() -> None:
     assert credentials.cookies == {"session_id": "s-1"}
     assert credentials.query["access_token"] == "q-1"
     assert (credentials.method, credentials.uri) == ("POST", "/rpc?access_token=q-1&x=2")
+
+
+class GrpcCall:
+    """What a gRPC server hands a method, with the metadata and the channel of its caller."""
+
+    def __init__(self, certificates: list[bytes]) -> None:
+        self.certificates = certificates
+
+    def invocation_metadata(self) -> tuple[tuple[str, str | bytes], ...]:
+        return (("authorization", "Bearer b-1"), ("trace-bin", b"\x01"))
+
+    def auth_context(self) -> dict[str, list[bytes]]:
+        return {"x509_pem_cert": self.certificates} if self.certificates else {}
+
+
+def test_credentials_are_read_from_a_grpc_call_with_the_certificate_of_its_channel() -> None:
+    verified = Credentials.from_grpc(GrpcCall([b"of the client", b"of its authority"]))
+    assert (verified.transport, verified.bearer) == (CredentialTransport.GRPC, "b-1")
+    assert verified.peer_certificate == b"of the client"
+    assert "trace-bin" not in verified.headers
+
+    assert Credentials.from_grpc(GrpcCall([])).peer_certificate is None
 
 
 class TestApiKeyProvider(AuthProviderContract):

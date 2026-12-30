@@ -1706,7 +1706,6 @@ each component says how its names are used: [every page](README.md#every-page).
 | `DTODoesNotFit` | A DTO or an answer does not fit the class that rebuilds it — a required field missing, a value of another type. |
 | `HostTls` | The certificate a gRPC host serves with: PEM files by path, so a host started in a subprocess reads them too. |
 | `HostedAt` | Where a bounded context is hosted: the scheme, `host:port`, each call's deadline, and — when asked for — the circuit breaker that stops calling it while it does not answer. |
-| `HostedContext` | One entry of the context map: a bounded context, by its bus's name, and where it is hosted. |
 | `InvalidAddress` | An address no wire can reach — it names what was written and what to write instead. |
 | `OpenHost` | A host serving contexts for calling services. |
 | `Scheme` | How a context is reached — the scheme of its address: grpc, grpcs, http or https. `GRPC`, `GRPCS`, `HTTP`, `HTTPS` |
@@ -1718,6 +1717,7 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
+| `ContextAddress` | One entry of `context_map`, as it is written: a bounded context and where it is hosted. |
 | `FrameworkSettings` | The framework's own settings — the shape of `settings.framework_settings`, built at import from the framework's file and the environment. |
 | `Secret` | `pydantic.Secret`, as it is. |
 | `SettingDescription` | One leaf of a settings object: its dotted path, its annotation as written, its value (masked when it is a secret) and where that value came from. |

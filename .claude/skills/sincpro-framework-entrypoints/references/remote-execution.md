@@ -45,9 +45,9 @@ production wiring — leave the address to its configuration. `billing.hosted_at
 
 Typed: the URL is read into `HostedAt(scheme: Scheme, address: "host:port", timeout, circuit,
 circuit_breaker_failures, circuit_breaker_open_for)` — `Scheme` is a `StrEnum` (`GRPC`, `HTTP`, `HTTPS`).
-`context_map:` entries are `HostedContext`, validated when the conf file loads (errors at
-`context_map.N.at`); `SINCPRO_CONTEXT_MAP` errors name the variable. A wrong address raises
-`InvalidAddress` saying what to write.
+`context_map:` entries are `ContextAddress(context, at)`: a misspelt key is refused when the conf
+file loads. A wrong address raises `InvalidAddress` when the first bus is created, saying what to
+write and where it is written: `context_map.N.at`, or `SINCPRO_CONTEXT_MAP`.
 
 **A circuit, when asked for** — none by default, every call made as always. In the address
 (`grpc://b:50051?circuit_breaker=on`, tuned with `&circuit_breaker_failures=3&circuit_breaker_open_for=10` — tuning one

@@ -500,7 +500,7 @@ class UseFramework(
 
         if self.bus is None:
             self.observability.start(self.logger)
-        self._process_joined()
+        self._process_joined(self.observability.identity.service_name)
         self.bus = bus
         self._built_revision = self._revision
         # Last, so a thread that reads the flag without the lock never sees a bus half wired.

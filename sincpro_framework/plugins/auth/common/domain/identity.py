@@ -176,6 +176,19 @@ class Credentials(ImmutableDataTransferObject):
             }
         )
 
+    @classmethod
+    def from_grpc(cls, call: Any) -> "Credentials":
+        """Credentials out of a gRPC call (its `ServicerContext`): its metadata as headers, and the
+        client certificate of an mTLS channel — the first of the chain the server verified.
+
+            Credentials.from_grpc(<call with authorization "Bearer eyJ…" in its metadata>)
+                ->  Credentials(transport="grpc", headers={"authorization": "Bearer eyJ…"})
+        """
+        chain = call.auth_context().get("x509_pem_cert") or ()
+        return cls.from_headers(
+            CredentialTransport.GRPC, call.invocation_metadata(), chain[0] if chain else None
+        )
+
     @property
     def bearer(self) -> str | None:
         """The token of `Authorization: Bearer <token>`, when that is the header."""

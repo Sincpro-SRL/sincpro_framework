@@ -47,8 +47,6 @@ from pydantic import (
     model_validator,
 )
 
-from sincpro_framework.remote_execution import HostedContext
-
 logger: logging.Logger = logging.getLogger("sincpro_framework")
 
 SENTINEL = re.compile(r"^\$([A-Z][A-Z0-9_]*):(.+)$")
@@ -261,6 +259,16 @@ class SincproConfig(BaseModel, arbitrary_types_allowed=True, use_enum_values=Tru
 TypeSincproConfigModel = TypeVar("TypeSincproConfigModel", bound=SincproConfig)
 
 
+class ContextAddress(BaseModel, frozen=True, extra="forbid"):
+    """One entry of `context_map`, as it is written: a bounded context and where it is hosted."""
+
+    context: Annotated[str, Field(min_length=1)]
+    """The name of its bus — the one given to `UseFramework("billing")`."""
+    at: str
+    """Its address, `grpc://billing-service:50051?timeout=5`: `remote_execution` reads it, and
+    refuses one it cannot reach when the first bus is created."""
+
+
 class FrameworkSettings(SincproConfig):
     """The framework's own settings — the shape of `settings.framework_settings`,
     built at import from the framework's file and the environment.
@@ -320,8 +328,7 @@ class FrameworkSettings(SincproConfig):
     REST, JSON-RPC, MCP, a queue, a hosted context and `get_async_bus()` share them, as many calls
     at once as there are threads; the next ones wait their turn (`docs/core/async.md`)."""
 
-    context_map: list[HostedContext] = []
-    """Where bounded contexts are hosted by another service — `[{context: billing, at: grpc://…}]`,
-    each address validated when the file is loaded."""
+    context_map: list[ContextAddress] = []
+    """Where bounded contexts are hosted by another service — `[{context: billing, at: grpc://…}]`."""
     context_map_override: str | None = None
     """`$ENV:SINCPRO_CONTEXT_MAP` — `billing=grpc://host:port?timeout=5,…`, winning per context."""

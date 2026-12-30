@@ -1,7 +1,7 @@
 """Where a bounded context is hosted: an address, typed, and the context map that names one per
 context.
 
-    # the conf file — validated when it is loaded       # or the environment, which wins per context
+    # the conf file                                     # or the environment, which wins per context
     context_map:                                        SINCPRO_CONTEXT_MAP="billing=grpc://b:50051?timeout=5"
       - context: billing
         at: grpc://billing-service:50051?timeout=5
@@ -16,19 +16,14 @@ context.
 Context: an address is written as a URL — the one string an environment variable holds, the
 same in the conf file — and read into a typed, immutable `HostedAt` as SQLAlchemy reads a database
 URL into its `URL`: the scheme names the wire, the query the options. What cannot be reached is
-refused when it is read, saying what was written and what to write instead. The settings declare
-the context map with `HostedContext`, so this module imports nothing of the framework beyond its
-own errors — the standard library and pydantic, and the logger the settings use.
+refused when it is read, saying what was written and what to write instead.
 """
 
 import logging
 import math
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Annotated
 from urllib.parse import parse_qs, urlsplit
-
-from pydantic import BaseModel, Field, PlainSerializer, PlainValidator
 
 from sincpro_framework.remote_execution.domain import exceptions
 
@@ -232,6 +227,30 @@ class HostedAt:
             return cls.parse(value)
         raise exceptions.InvalidAddress(f"{value!r} is not an address — {WRITE}")
 
+    @classmethod
+    def parse_all(cls, written: str) -> dict[str, "HostedAt"]:
+        """The address of each context an environment string names.
+
+            HostedAt.parse_all("billing=grpc://b:1?timeout=5, catalog=http://c:2")
+            →  {"billing": HostedAt(Scheme.GRPC, "b:1", 5.0),
+                "catalog": HostedAt(Scheme.HTTP, "c:2", 30.0)}
+
+        1. Each `<context>=<address>`, split by commas; blanks skipped.
+        2. Final: refused — naming the entry — what names no context or no valid address.
+        """
+        hosted: dict[str, HostedAt] = {}
+        for entry in filter(None, (one.strip() for one in written.split(","))):
+            context, separator, address = entry.partition("=")
+            if not separator or not context.strip():
+                raise exceptions.InvalidAddress(
+                    f"{entry!r} is not <context>=<address> — write billing=grpc://<host>:<port>"
+                )
+            try:
+                hosted[context.strip()] = cls.parse(address)
+            except exceptions.InvalidAddress as error:
+                raise exceptions.InvalidAddress(f"{context.strip()}: {error}") from None
+        return hosted
+
     def __str__(self) -> str:
         """The URL it parses back from, equal — the circuit breaker only when it is on, its tuning only
         when it is not the default, every number of seconds to its last digit."""
@@ -270,42 +289,3 @@ def _number(
         raise exceptions.InvalidAddress(
             f"{written!r}: {name}={raw} is not a number{unit} — write ?{name}={default:g}"
         ) from None
-
-
-Address = Annotated[HostedAt, PlainValidator(HostedAt.of), PlainSerializer(str)]
-"""An address in a settings shape: written as a URL, validated when the shape is loaded."""
-
-
-class HostedContext(BaseModel, frozen=True, extra="forbid"):
-    """One entry of the context map: a bounded context, by its bus's name, and where it is hosted."""
-
-    context: Annotated[str, Field(min_length=1)]
-    """The bus's name — the one given to `UseFramework("billing")`."""
-    at: Address
-
-    @classmethod
-    def parse_all(cls, raw: str | None) -> list["HostedContext"]:
-        """The entries an environment string names, in order.
-
-            HostedContext.parse_all("billing=grpc://b:1?timeout=5, catalog=http://c:2")
-            →  [HostedContext(context="billing", at=…), HostedContext(context="catalog", at=…)]
-
-        1. Each `<context>=<address>`, split by commas; blanks skipped.
-        2. Final: refused — naming the entry — what names no context or no valid address.
-        """
-        entries: list[HostedContext] = []
-        for entry in (raw or "").split(","):
-            written = entry.strip()
-            if not written:
-                continue
-            context, separator, address = written.partition("=")
-            if not separator or not context.strip():
-                raise exceptions.InvalidAddress(
-                    f"{written!r} is not <context>=<address> — write billing=grpc://<host>:<port>"
-                )
-            try:
-                at = HostedAt.parse(address)
-            except exceptions.InvalidAddress as error:
-                raise exceptions.InvalidAddress(f"{context.strip()}: {error}") from None
-            entries.append(cls(context=context.strip(), at=at))
-        return entries

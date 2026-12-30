@@ -5,33 +5,37 @@ with the environment's `SINCPRO_CONTEXT_MAP` winning per context.
 
 Context: a context runs here unless this process's configuration says otherwise. Each deployment
 names only what *it* reaches elsewhere — the service hosting `billing` does not name it, so its
-server, its workers and its crons all run it. The conf file's entries are validated when it is
-loaded; the environment is read whether or not the project's own conf file declares
-`$ENV:SINCPRO_CONTEXT_MAP` — a deployment that sets it is never ignored — and an address it gets
-wrong is refused naming the variable.
+server, its workers and its crons all run it. The environment is read whether or not the project's
+own conf file declares `$ENV:SINCPRO_CONTEXT_MAP`: a deployment that sets it is never ignored. An
+address no wire reaches is refused naming where it is written, `context_map.0.at` or the variable.
 """
 
 import os
 from functools import lru_cache
 
 from sincpro_framework.remote_execution.domain import exceptions
-from sincpro_framework.remote_execution.domain.address import HostedAt, HostedContext
-from sincpro_framework.settings import framework_settings
+from sincpro_framework.remote_execution.domain.address import HostedAt
+from sincpro_framework.settings import ContextAddress, framework_settings
 
 CONTEXT_MAP_ENV = "SINCPRO_CONTEXT_MAP"
 
 
 @lru_cache(maxsize=1)
 def _configured(
-    from_file: tuple[HostedContext, ...], from_environment: str | None
+    from_file: tuple[ContextAddress, ...], from_environment: str | None
 ) -> dict[str, HostedAt]:
     """Each context's address — the conf file's entries, then the environment's, the later
     winning."""
+    hosted: dict[str, HostedAt] = {}
+    where = CONTEXT_MAP_ENV
     try:
-        overriding = HostedContext.parse_all(from_environment)
+        overriding = HostedAt.parse_all(from_environment or "")
+        for number, entry in enumerate(from_file):
+            where = f"context_map.{number}.at"
+            hosted[entry.context] = HostedAt.parse(entry.at)
     except exceptions.InvalidAddress as error:
-        raise exceptions.InvalidAddress(f"{CONTEXT_MAP_ENV}: {error}") from None
-    return {entry.context: entry.at for entry in (*from_file, *overriding)}
+        raise exceptions.InvalidAddress(f"{where}: {error}") from None
+    return hosted | overriding
 
 
 def configured_host(context: str) -> HostedAt | None:
