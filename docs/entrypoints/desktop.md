@@ -477,7 +477,7 @@ self.scale.get("/weight", headers={"authorization": f"Bearer {scale.key}"})
 If it fails, the product goes on without it.
 
 **A machine with no window** — a small server, a Raspberry Pi — runs the same backend from a console:
-`example-shop-backend run`, with the options of `run`.
+`example-shop-backend run`, with the options of `run` but `--screens`.
 
 **Another server.** `application.app()` answers the ASGI application, with its API at `/api` and the screens
 it is given, for a project that serves it in its own way.

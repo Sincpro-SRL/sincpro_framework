@@ -10,6 +10,9 @@ from sincpro_framework.desktop.domain.contract import BackendState, Failed, Prep
 from sincpro_framework.desktop.domain.folders import DesktopFolders
 from sincpro_framework.desktop.domain.installation import Installation
 from sincpro_framework.desktop.entrypoint.starting import end_in_time, open_backend
+from sincpro_framework.desktop.infrastructure.installation_variables import (
+    written_data_folder,
+)
 
 
 def add_run_options(parser: argparse.ArgumentParser) -> None:
@@ -17,6 +20,7 @@ def add_run_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--data-folder",
         type=Path,
+        default=written_data_folder(),
         help="where the data is, instead of its own folder on this machine",
     )
     parser.add_argument("--port", type=int, help="the port; the one of last time by default")

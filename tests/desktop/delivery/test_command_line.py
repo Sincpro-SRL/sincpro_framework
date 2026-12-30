@@ -58,6 +58,20 @@ def test_run_opens_the_project_with_its_screens_from_where_they_are_developed(
     assert sys.path[0] == str(shop / "backend")
 
 
+def test_run_works_on_the_folder_the_machine_says(shop, monkeypatch):
+    """A machine with no window and its data on another disk; the command has the last word."""
+    opened = []
+    monkeypatch.setattr(command_line, "run", lambda *given: opened.append(given[0]) or 0)
+    monkeypatch.setattr(sys, "path", [*sys.path])
+    monkeypatch.setenv("SINCPRO_DESKTOP_DATA_FOLDER", str(shop / "of_the_machine"))
+
+    main(["--project", str(shop), "run"])
+    main(["--project", str(shop), "run", "--data-folder", str(shop / "of_the_command")])
+
+    folders = [installation.data_folder for installation in opened]
+    assert folders == [shop / "of_the_machine", shop / "of_the_command"]
+
+
 def test_run_in_a_console_touches_nothing_of_the_installed_program(
     shop, monkeypatch, tmp_path
 ):
