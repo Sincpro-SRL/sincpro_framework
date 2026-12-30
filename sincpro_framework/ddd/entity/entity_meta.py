@@ -925,7 +925,7 @@ class FieldMeta(DataTransferObject):
            (`Resolution.whole_days`); a value that says a time is that moment.
         Final: any other condition has its value read as the field's type (`_value`).
         """
-        if self.type is FieldType.DATETIME:
+        if self.type is FieldType.DATETIME and condition.operator is not Operator.IS_NULL:
             days = condition.model_copy(update={"value": _days_read(condition.value)})
             whole = Resolution.whole_days(days, timezone)
             if whole is not days:

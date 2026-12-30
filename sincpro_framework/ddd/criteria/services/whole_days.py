@@ -67,7 +67,7 @@ def whole_days(condition: Condition, timezone: tzinfo) -> Expression:
 
     1. No day among its values: the condition as it is.
     2. `between`: each bound on its own, a moment closing the range at itself.
-    3. A list: one question per member.
+    3. A list: one question per member. Nothing is no member of a list.
     Final: any other operator, by the table.
     """
     operator, value = condition.operator, condition.value
@@ -92,10 +92,13 @@ def whole_days(condition: Condition, timezone: tzinfo) -> Expression:
             ]
         )
 
-    if operator is Operator.IN:
-        return Any_(any=[whole_days(asked(Operator.EQ, one), timezone) for one in listed])
-    if operator is Operator.NOT_IN:
-        return All(all=[whole_days(asked(Operator.NE, one), timezone) for one in listed])
+    if operator in (Operator.IN, Operator.NOT_IN):
+        members = [one for one in listed if one is not None]
+        if operator is Operator.IN:
+            return Any_(
+                any=[whole_days(asked(Operator.EQ, one), timezone) for one in members]
+            )
+        return All(all=[whole_days(asked(Operator.NE, one), timezone) for one in members])
     if not _is_day(value):
         return condition
 

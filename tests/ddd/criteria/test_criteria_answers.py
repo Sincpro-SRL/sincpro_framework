@@ -222,6 +222,8 @@ FILTERS: dict[str, dict[str, Any]] = {
         "issued_at", "between", ["2026-01-09", "2026-01-10T00:00:00Z"]
     ),
     "until the last day there is": when("issued_at", "<=", "9999-12-31"),
+    "without a moment, asked with a word": when("issued_at", "is null", "true"),
+    "with a moment, asked with a word": when("issued_at", "is null", "false"),
     "a moment over days is the day it falls on, in UTC": when(
         "due", "=", "2026-01-31T00:00:00Z"
     ),
@@ -461,6 +463,20 @@ GROUPS: dict[str, dict[str, Any]] = {
         },
         **grouped({"field": "issued_at", "grain": "day", "fill": True}),
     },
+    "every day of a range inside a wider one": {
+        "selection": {
+            "all": [
+                when("issued_at", "between", ["2026-01-09", "2026-01-11"]),
+                when("issued_at", "between", ["2026-01-07", "2026-01-14"]),
+            ]
+        },
+        **grouped({"field": "issued_at", "grain": "day", "fill": True}),
+    },
+    "the ones whose last was issued one of some days, and nothing is no day": grouped(
+        "customer",
+        measures={"last": folded("max", "issued_at")},
+        where_measures=when("last", "in", [None, "2026-02-01", "2026-01-31"]),
+    ),
     "the ones whose last was issued until a day": grouped(
         "customer",
         measures={"last": folded("max", "issued_at")},

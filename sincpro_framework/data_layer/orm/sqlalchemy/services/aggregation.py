@@ -279,20 +279,18 @@ def refuse_texts_with_no_date(
 
     Context: whether a text holds dates is known only by reading it. Cut without asking, PostgreSQL
     fails and SQLite answers one group with no value for every row that holds none. One statement
-    per level that cuts a text, and none otherwise: one text per day written, read as the memory
-    store reads it (`Grain.of`).
+    per level that cuts a text, and none otherwise: each text once, read as the memory store reads
+    it (`Grain.of`).
     """
     for column in columns:
         field = ModelIntrospection.describe(column.path.end).field(column.path.field)
         if field.type is not FieldType.TEXT or not (column.level.grain or column.level.part):
             continue
         text = joins.column(column.path)
-        written = joins.joined(select(func.min(text)).select_from(joins.model))
+        written = joins.joined(select(text).select_from(joins.model))
         if clause is not None:
             written = written.where(clause)
-        for one in session.scalars(
-            written.where(text.is_not(None)).group_by(func.substr(text, 1, 10))
-        ):
+        for one in session.scalars(written.where(text.is_not(None)).distinct()):
             Grain.DAY.of(one)
 
 

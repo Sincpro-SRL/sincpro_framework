@@ -27,6 +27,7 @@ from tests.ddd.criteria.test_criteria_answers import (
     answers_of,
     comparable,
     criteria_of,
+    grouped,
     in_context,
     invoices,
     refusal_of,
@@ -111,3 +112,12 @@ def test_an_instant_saved_in_another_zone_is_the_same_instant(store):
     midnight = {"selection": when("issued_at", "=", "2026-01-10T00:00:00Z")}
 
     assert store.search(Invoice, criteria_of(midnight)).ids == ["i001", "i008"]
+
+
+def test_a_text_that_only_starts_with_a_date_is_refused_beside_one_that_is(store):
+    store.save(Invoice(id="i008", number="008", received="2026-01-31 or so"))
+
+    with pytest.raises(exceptions.InvalidCriteria, match="'2026-01-31 or so' is not a date"):
+        store.group_by_levels(
+            Invoice, criteria_of(grouped({"field": "received", "grain": "month"}))
+        )

@@ -75,29 +75,28 @@ def bounds_of(
     leaves either end open does not bound the field.
 
     1. The parts that every row must meet (`_met_by_every_row`).
-    2. Each condition on `field`, in order — a later one overwriting an earlier bound:
-       2.1 `>=` or `>` sets the low end (a `>` is taken as `>=`);
-       2.2 `<` sets the high end; `<=` sets it to the instant after its value;
-       2.3 `between` sets both, the high end the instant after its second value.
-    Final: the pair when both ends were set — `None` otherwise.
+    2. Each condition on `field`, whose every bound counts:
+       2.1 `>=` or `>` says a low end (a `>` is taken as `>=`);
+       2.2 `<` says a high end; `<=` the instant after its value;
+       2.3 `between` says both, the high end the instant after its second value.
+    Final: the last of the low ends and the first of the high ones, the range that meets them all —
+    `None` when either end was not said.
     """
-    low: datetime | None = None
-    high: datetime | None = None
+    lows: list[datetime] = []
+    highs: list[datetime] = []
     for part in _met_by_every_row(expression):
         if not isinstance(part, Condition) or part.field != field:
             continue
         if part.operator in (Operator.GTE, Operator.GT):
-            low = _as_datetime(part.value, timezone)
+            lows.append(_as_datetime(part.value, timezone))
         elif part.operator is Operator.LT:
-            high = _as_datetime(part.value, timezone)
+            highs.append(_as_datetime(part.value, timezone))
         elif part.operator is Operator.LTE:
-            high = _as_datetime(part.value, timezone) + timedelta(microseconds=1)
+            highs.append(_as_datetime(part.value, timezone) + timedelta(microseconds=1))
         elif part.operator is Operator.BETWEEN and isinstance(part.value, list):
-            low, high = (
-                _as_datetime(part.value[0], timezone),
-                _as_datetime(part.value[1], timezone) + timedelta(microseconds=1),
-            )
-    return (low, high) if low is not None and high is not None else None
+            lows.append(_as_datetime(part.value[0], timezone))
+            highs.append(_as_datetime(part.value[1], timezone) + timedelta(microseconds=1))
+    return (max(lows), min(highs)) if lows and highs else None
 
 
 def _units(grain: Grain, first: date, after: date) -> list[str]:
