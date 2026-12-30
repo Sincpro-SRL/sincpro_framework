@@ -129,6 +129,8 @@ missing, for at night the machine is off.
 **9. Another window.** The one the customer sees: the first screen opens `window.open("/customer")` when it
 starts, and it is where the person left it. A receipt is a page of its own that prints itself and closes:
 `onload = () => print()`, `onafterprint = () => close()`. What fails in a screen is in `logs/window.log`.
+No screen has an `await` outside of a function: on Linux and macOS, a window that closes meanwhile stops the
+one that opened it.
 
 **10. Deliver**, on a machine of each system, from the `Makefile`:
 

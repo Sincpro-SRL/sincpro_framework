@@ -474,13 +474,18 @@ the last attempt: `no_answer`, `not_verified`, `nothing_to_install` or `failed`.
 
 **The rest is a browser with no bars.** Dragging a row or a file, copying and pasting, `Ctrl +` and `Ctrl -`
 work as on the web. An outside address opens in the person's browser, and a file the screens export goes to
-their *Downloads*. The first time a screen asks for the microphone or the camera, macOS asks the person.
+their *Downloads*. macOS asks the person the first time a screen wants the microphone or the camera, and the
+first time the program looks for a printer or another device on the network.
 
 **`window.open()` opens another window**: the one the customer sees, on the second screen of the till, where
 what is charged arrives by the [live changes](changes.md), at `/api/changes`. Every window opens where the
 person left it, and it is known by the path of its page: the first screen opens `/customer` each morning, with
 nobody asking, and it is on its place. `window.close()` closes the window that asks for it; in the first one,
 the program.
+
+No page has an `await` outside of a function: `begin()`, and not `await begin()`. On Linux and on macOS, when
+a window closes before that wait ends, the engine goes round it for ever, and the window that opened it stops
+too.
 
 Four things are not as in a browser:
 

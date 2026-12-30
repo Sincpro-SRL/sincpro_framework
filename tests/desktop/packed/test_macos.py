@@ -34,14 +34,19 @@ def test_the_new_version_opens_before_the_windows_of_other_programs(shop, instal
     until(lambda: "com.example.shop" in told_of_the_front(), "the new window is in front")
 
 
-def test_the_system_says_why_a_screen_wants_the_microphone_as_the_person_speaks(install):
+def test_the_system_says_why_it_asks_as_the_person_speaks(install):
     resources = install("3.5.0").program_folder
     texts = [resources.parent / "Info.plist", resources / "es.lproj/InfoPlist.strings"]
-    asked = ["plutil", "-extract", "NSMicrophoneUsageDescription", "raw"]
 
-    said = [subprocess.check_output([*asked, file], text=True).strip() for file in texts]
+    def said(about: str) -> list[str]:
+        asked = ["plutil", "-extract", about, "raw"]
+        return [subprocess.check_output([*asked, file], text=True).strip() for file in texts]
 
-    assert said == [
+    assert said("NSMicrophoneUsageDescription") == [
         "The screens of this program use the microphone.",
         "Las pantallas de este programa usan el micrófono.",
+    ]
+    assert said("NSLocalNetworkUsageDescription") == [
+        "This program uses the printers and the other devices of your network.",
+        "Este programa usa las impresoras y los otros aparatos de tu red.",
     ]

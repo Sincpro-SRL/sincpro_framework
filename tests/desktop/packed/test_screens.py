@@ -46,6 +46,22 @@ RECEIPTS = {
         window.receipt.close();
     """,
 }
+FORTY_RECEIPTS = """
+const answered = arguments[0];
+const until = (isDone) => new Promise((resolve) => {
+  const look = () => (isDone() ? resolve() : setTimeout(look, 2));
+  look();
+});
+(async () => {
+  for (let sale = 1; sale <= 40; sale++) {
+    const receipt = window.open(`/receipt?sale=${sale}`, `receipt ${sale}`);
+    await until(() => receipt.location.pathname === "/receipt" && receipt.document.readyState === "complete");
+    receipt.close();
+    await until(() => receipt.closed);
+  }
+  answered("all of them");
+})();
+"""
 OPENS_OTHER_WINDOWS = pytest.mark.skipif(
     sys.platform == "darwin",
     reason="on macOS the driver answers the page in place of the window, and opens no other",
@@ -89,6 +105,10 @@ def test_a_receipt_closes_its_window(shop, install):
             and len(driver.window_handles) == 1,
             f"the window of {way} is closed",
         )
+
+    driver.set_script_timeout(60)
+    assert driver.execute_async_script(FORTY_RECEIPTS) == "all of them", "one after the other"
+    installed.sell()
 
 
 @OPENS_OTHER_WINDOWS

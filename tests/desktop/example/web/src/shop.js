@@ -85,4 +85,5 @@ if (desktop) {
   element("program").hidden = false;
 }
 
-await Promise.all([readSales(), desktop && showProgram(), desktop && showBackups()]);
+// With no `await`: WebKit stops the window that opened this one when it closes before that ends.
+Promise.all([readSales(), desktop && showProgram(), desktop && showBackups()]);

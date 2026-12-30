@@ -139,8 +139,14 @@ async function look() {
   else showProgress(state);
 }
 
-document.documentElement.lang = language;
-for (;;) {
-  await look().catch(() => {});
-  await new Promise((resolve) => setTimeout(resolve, BETWEEN_LOOKS));
+// Inside of a function: WebKit never ends a module that waits outside of any when its page is left, and
+// it takes a whole processor for as long as the program is open.
+async function follow() {
+  for (;;) {
+    await look().catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, BETWEEN_LOOKS));
+  }
 }
+
+document.documentElement.lang = language;
+follow();

@@ -10,9 +10,12 @@
     <string>en</string>
     <string>es</string>
   </array>
-  <!-- What the system says the first time a screen asks. With no text it ends the program. -->
+  <!-- What the system says the first time a screen asks for the camera or the microphone — with no text it
+       ends the program —, and the first time a printer or another device of the network is looked for. -->
   <key>NSCameraUsageDescription</key>
   <string>The screens of this program use the camera.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>This program uses the printers and the other devices of your network.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>The screens of this program use the microphone.</string>
 </dict>
