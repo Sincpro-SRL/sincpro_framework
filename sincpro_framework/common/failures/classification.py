@@ -45,6 +45,7 @@ PERMANENT = frozenset(
 forwarding sets them aside at the first failure — trying again only blocks what comes after."""
 
 DEFAULT_RETRY_AFTER = timedelta(seconds=1)
+"""How long a caller waits to send again what may succeed, when the error does not say."""
 DURATION = TypeAdapter(timedelta)
 """Reads a `retry_after` written as text — the ISO-8601 duration a `timedelta` travels as."""
 

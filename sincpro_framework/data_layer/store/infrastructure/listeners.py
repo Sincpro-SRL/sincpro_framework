@@ -17,6 +17,7 @@ from collections.abc import Callable
 from sincpro_framework.sincpro_logger import logger
 
 Heard = Callable[[str], None]
+"""What a store calls with each message it hears of its channel."""
 Hearing = Callable[[Heard, threading.Event], None]
 
 

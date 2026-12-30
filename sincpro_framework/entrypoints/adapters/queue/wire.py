@@ -84,8 +84,11 @@ QUEUE_DELIVERIES = Instrument(
 )
 """Dead letters rising is the alert; retries rising the warning before it."""
 DEAD_LETTER_REASON = "sincpro-dead-letter-reason"
+"""The header of a dead letter that says why it is one."""
 DEAD_LETTER_KIND = "sincpro-dead-letter-kind"
+"""The header of a dead letter that says which kind of failure sent it there."""
 DEAD_LETTER_FROM = "sincpro-dead-letter-from"
+"""The header of a dead letter that says which channel it comes from."""
 
 type Identify = Callable[[Delivery, Envelope], str | None]
 """Who produced a message — the service's identity `producers=` is checked against."""

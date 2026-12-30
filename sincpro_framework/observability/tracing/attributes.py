@@ -399,3 +399,4 @@ class Traces:
 
 
 traces: Traces = Traces()
+"""What a use case says about itself, on its own span."""

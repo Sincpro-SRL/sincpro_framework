@@ -566,3 +566,5 @@ class ProcessObservability:
 
 
 process: ProcessObservability = ProcessObservability()
+"""What a transport asks of the process, whatever bus runs in it: who it is, a tracer, the span that is
+running."""

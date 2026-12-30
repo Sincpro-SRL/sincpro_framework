@@ -67,6 +67,7 @@ it.
 | [Service Layer](https://martinfowler.com/eaaCatalog/serviceLayer.html) | `Feature` and `ApplicationService` as the application boundary ([use cases](features.md)). |
 | [Unit of Work](https://martinfowler.com/eaaCatalog/unitOfWork.html) | The transaction a use case opens and the writes that commit together ([transactions](persistence/transactions.md)). |
 | [Repository](https://martinfowler.com/eaaCatalog/repository.html), [Data Mapper](https://martinfowler.com/eaaCatalog/dataMapper.html) | Repository contracts over entities mapped by the SQLAlchemy adapter ([persistence](persistence/README.md)). |
+| [Metadata Mapping](https://martinfowler.com/eaaCatalog/metadataMapping.html) | A context described from what is registered, read by every gateway and client ([introspection](introspection.md)). |
 | [Query Object](https://martinfowler.com/eaaCatalog/queryObject.html) | `Criteria` as the typed question a repository answers ([criteria](persistence/criteria.md)). |
 | [Optimistic Offline Lock](https://martinfowler.com/eaaCatalog/optimisticOfflineLock.html) | Aggregate versions and draft versions that detect a stale write ([transactions](persistence/transactions.md), [drafts](../application_components/drafts.md)). |
 | [Money](https://martinfowler.com/eaaCatalog/money.html) | Amount and currency as one value with explicit rounding ([money](money.md)). |

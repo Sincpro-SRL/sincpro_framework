@@ -22,6 +22,7 @@ adapters, contexts and databases.
 | Run a policy around many handlers | [Interceptors](interceptors.md) |
 | Answer a failure correctly on every wire | [Failures and error handlers](failures.md) |
 | Configure a service per environment | [Settings](settings.md) |
+| Say which entity a use case is about, so a screen offers it | [Introspection](introspection.md) |
 | Persist and query aggregates | [Persistence](persistence/README.md) and the [billing repository guide](persistence/guide.md) |
 | Decide what commits together | [Transactions, concurrency and recovery](persistence/transactions.md) |
 
@@ -77,6 +78,7 @@ flowchart LR
 | Extension points | Dependency injection, interceptors, replacement and execution observations | [Composition](composition.md), [interceptors](interceptors.md), [execution signals](signals.md), [start](incomes.md) and [outcome](outcomes.md) observations |
 | Failure | Failure taxonomy, translation and handler scope | [Failures](failures.md) |
 | Settings | Typed configuration, sources, cascade and secret values | [Settings](settings.md) |
+| Description | The entities a use case concerns, the operations of a context and its metamodel | [Introspection](introspection.md) |
 | Persistence | Repository contracts, unit of work, model mapping, Criteria, hooks, rules, migrations and extensions | [Persistence](persistence/README.md) |
 | Documentation | Page ownership, the component template and the bibliography | [Maintain the documentation](documentation.md), [industry sources](references.md#bibliography) |
 
@@ -102,6 +104,7 @@ flowchart LR
 | [Execution outcome observations](outcomes.md) | A listener reacts to completion or failure. |
 | [Failures and error handlers](failures.md) | You classify a failure or turn it into an answer. |
 | [Settings](settings.md) | You add configuration, a secret or an environment variable. |
+| [Introspection](introspection.md) | A screen, a client or an agent has to know which operations a context runs and what they are about. |
 | [Persistence](persistence/README.md) | You store aggregates and query them; its README lists the persistence pages. |
 | [Maintain the documentation](documentation.md) | You change the framework or a page. |
 

@@ -39,6 +39,7 @@ def writes_debug(log: object) -> bool:
 
 
 logger: LoggerProxy = create_logger("sincpro_framework")
+"""The framework's own logger; a use case has its bus's, `self.logger`."""
 
 __all__ = [
     "create_logger",

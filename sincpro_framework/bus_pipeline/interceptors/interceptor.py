@@ -21,6 +21,7 @@ from sincpro_framework.common.ordering import DEFAULT_SEQUENCE, Placement, name_
 from sincpro_framework.sincpro_abstractions import ContextConsumer
 
 type CallNext[TResponse] = Callable[[Any], TResponse]
+"""What an interceptor calls with the Command to go on: the next one, or the handler."""
 type InterceptorCall = Callable[[Any, CallNext[Any]], Any]
 """An interceptor as the chain runs it: `(dto, call_next)`."""
 

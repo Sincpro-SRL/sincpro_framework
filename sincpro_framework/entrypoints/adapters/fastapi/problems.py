@@ -43,6 +43,7 @@ from sincpro_framework.plugins.auth import Unauthenticated, security
 from sincpro_framework.sincpro_logger import logger
 
 PROBLEM_JSON = "application/problem+json"
+"""The media type of a problem (RFC 9457)."""
 PROBLEM_REF = "#/components/schemas/Problem"
 SCHEMES_EXTENSION = "x-sincpro-security-schemes"
 """Where an operation carries the security schemes it names until the document lifts them into

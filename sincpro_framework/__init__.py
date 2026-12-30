@@ -41,8 +41,6 @@ from .sincpro_abstractions import (
     ImmutableDataTransferObject,
     Preview,
     ReadOnly,
-    TypeDTO,
-    TypeDTOResponse,
 )
 from .sincpro_logger import logger
 from .use_bus import UseFramework
@@ -71,6 +69,4 @@ __all__ = [
     "idempotency",
     "logger",
     "problem_of",
-    "TypeDTO",
-    "TypeDTOResponse",
 ]

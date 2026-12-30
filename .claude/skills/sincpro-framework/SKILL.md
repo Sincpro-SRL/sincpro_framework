@@ -14,9 +14,9 @@ This skill stands alone: it explains what the framework is, its vocabulary and t
 service, then routes to the layer skill. The framework repo also carries deep docs (`docs/…` in the
 framework repo); they are not shipped with the package, and nothing here depends on them.
 
-> Verified against **v3.15.0** (main at 07fc0ce). Check [framework documentation](../../../docs/README.md) at the matching revision.
-> A version string alone does not establish these APIs: verify the installed artifact and
-> lockfile before upgrading a consumer. Skills from main can be newer than its dependency.
+> These skills are of the revision of the framework they are in, and its tests check every import
+> they give. The version a project installed may be older: when a name is missing, read the installed
+> package and its lockfile before you upgrade.
 
 ## Read first: layers, components, decorators
 

@@ -222,3 +222,4 @@ class Metrics:
 
 
 metrics: Metrics = Metrics()
+"""What a use case measures, declared on it, and which recorder takes it."""

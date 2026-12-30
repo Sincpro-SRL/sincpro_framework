@@ -39,6 +39,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Deploy, probe and verify a service | [Deploy a service](entrypoints/deployment.md), [readiness](entrypoints/readiness.md), [verify a composed service](application_components/operate.md) |
 | Generate a typed client from the deployed surface | [Public catalogs and generated clients](entrypoints/contracts.md) |
 | Change the framework or its documentation | [Maintain the documentation](core/documentation.md) |
+| Find where a name is imported from and what it is | [Public names](public-names.md) |
 | Find the book, pattern or specification behind a component | [Industry sources](core/references.md#bibliography) |
 
 <a id="what-the-framework-is"></a>
@@ -203,6 +204,7 @@ implementations selected at composition time.
 | [Execution outcome observations](core/outcomes.md) | What does a listener see when an execution ends? |
 | [Failures and error handlers](core/failures.md) | How is a failure classified, handled and answered on every wire? |
 | [Settings](core/settings.md) | How is configuration declared, sourced and resolved into typed shapes? |
+| [Introspection](core/introspection.md) | What does a bounded context say of itself, and how is a use case tied to an entity? |
 | [Maintain the documentation](core/documentation.md) | Where does a specification live and what must a component page contain? |
 | [Persistence](core/persistence/README.md) | How does domain state map to storage and typed queries? |
 | [Build a billing repository](core/persistence/guide.md) | What does a complete repository look like, end to end? |

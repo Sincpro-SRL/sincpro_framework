@@ -189,10 +189,10 @@ criteria-contract:
 		echo "   $(CRITERIA_TS) not found: copy criteria.schema.json, criteria-parity.json, criteria-answers.json, criteria-resolution.json and contract-parity.json by hand"; \
 	fi
 
-# Every name a project may import, one to a line. It writes the new ones and leaves the ones that are
-# gone: taking a public name away is a line somebody takes out by hand.
+# Every name a project may import and what it is: docs/public-names.md, read from the code. It writes the
+# new ones and leaves the ones that are gone: taking a public name away is a line somebody takes out by hand.
 public-names:
-	@poetry run python -m tests.core.test_public_names
+	@poetry run python -m tests.core.public_names
 
 test: test-$(CHECKS)
 

@@ -461,6 +461,68 @@ A message class sets its own limits (`class SalesMessage(Message): body_max = 50
 contract publishes them on what a post and an edit take (`maxLength`, `maxItems`), so a client
 checks before it sends; past them, the post is refused with the field named.
 
+<a id="cards"></a>
+
+### Cards: what a message shows besides its text
+
+A message holds text, files and cards (`blocks`). A card is data, stored as it was sent, and a
+screen draws it by its `kind`; nothing in the framework runs one. A button that a person presses is
+an operation of the project, which is given the button's `id`.
+
+```python
+from sincpro_framework.ddd import EntityRef
+from sincpro_framework.plugins.conversations.messages import (
+    ApprovalBlock,
+    ApprovalState,
+    BlockAction,
+    BlockField,
+    BlockStatus,
+    CustomBlock,
+    RecordBlock,
+)
+
+with sales.context(ANA):
+    shown = sales(
+        CommandPostOrderMessage(
+            id=order.id,
+            body="May we give the discount?",
+            blocks=[
+                RecordBlock(
+                    title="Order P-12",
+                    record=EntityRef.of(order),
+                    status=BlockStatus(label="Waiting", tone="warning"),
+                    fields=[BlockField(label="Total", value="1,200.00")],
+                ),
+                ApprovalBlock(
+                    title="20 % off",
+                    actions=[
+                        BlockAction(id="approve", label="Approve"),
+                        BlockAction(id="reject", label="Reject", danger=True),
+                    ],
+                ),
+                CustomBlock(type="floor_plan", data={"floor": 3}, fallback="The plan of floor 3"),
+            ],
+        )
+    ).message
+
+assert [one.kind for one in shown.blocks] == ["record", "approval", "custom"]
+assert shown.blocks[1].state is ApprovalState.PENDING
+```
+
+| Card | What it shows |
+|---|---|
+| `RecordBlock` | A record: its title, a status, some fields and its buttons. `record` is the `EntityRef` a screen opens it by |
+| `FieldsBlock`, `ActionsBlock` | Labels with their values, or buttons, alone |
+| `ApprovalBlock` | A decision that is asked for and, once it is taken, by whom and when (`ApprovalState`) |
+| `AudioBlock`, `VideoBlock` | A sound or a video that plays in place, from a stored file or an outside `url`. A voice note says its `duration`, its `peaks` and its transcript, written by a person or by the assistant (`TranscriptSource`) |
+| `EventBlock` | A meeting: when, where, who, its `EventState` and what the reader answered (`EventResponse`) |
+| `LinkBlock` | The preview of a link |
+| `TemplateBlock` | A message made from a template of a channel, as WhatsApp's: a `TemplateMedia` it opens with, a body with `{{values}}`, its `TemplateButton`s (`ButtonKind`) or a `TemplateList` of `TemplateSection`s and `TemplateRow`s, and the `answer` the reader chose |
+| `CustomBlock` | A card of the project's: `type` names its renderer, and `fallback` is the text wherever nobody draws that type |
+
+A `BlockAction` may be a link instead (`href`) or a toggle (`pressed`), and says how loud it is drawn
+(`ActionEmphasis`). They are all in `sincpro_framework.plugins.conversations.messages`.
+
 ### The timeline
 
 A page costs four reads, the first page or the thousandth: the record within the caller's reach;
@@ -614,7 +676,7 @@ operation above works on it; `ChatDirectory[Chat]` adds who takes part and
 | `Subscription`, `Notification`, `ReadMarker`, `ConversationSummary`, `Delivery` | entities | Who follows, who was told, how far each person read, each conversation in one row, each send |
 | `Channel`, `OutboundMessage`, `Receipt` | port and values | A way out and what it answered |
 | `InMemoryChannel` | adapter | `conversations.adapters.in_memory_channel`: keeps what it sends in `sent` |
-| `MessageContent`, `Block`, `BodyFormat` | values | What a message says, from `sincpro_framework.plugins.conversations.messages`: text in a format, files, cards, mentions |
+| `MessageContent`, `Block`, `BodyFormat` | values | What a message says, from `sincpro_framework.plugins.conversations.messages`: text in a format, files, [cards](#cards), mentions |
 
 ### Closed sets
 

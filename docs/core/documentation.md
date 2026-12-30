@@ -35,7 +35,7 @@ A change to a promise updates the page that owns that promise in the same pull r
 | A facility changes its store or failure policy | The owning facility page, its provider conditions and a failure or recovery example |
 | A Feature changes its public DTO or wire binding | The owning operation page, the published contract snapshot and an invocation through the affected gateway |
 | A persistence schema changes what a store holds | The [migrations](persistence/migrations.md) page and the page of the component that owns the store, with a test that verifies the schema |
-| A new public name appears | The Reference table of its owning page |
+| A new public name appears | [Public names](../public-names.md), with `make public-names`: its line is the first sentence of its docstring. The Reference table of its owning page, when a reader of that page writes it |
 
 For example, when a draft's storage choice changes, **which store is selected** is explained under
 [context store selection](context.md#store-selection), and **what happens to the working values
@@ -160,5 +160,6 @@ decide.
 | Runnable page list | [`tests/docs/test_persistence_guide.py`](../../tests/docs/test_persistence_guide.py) |
 | Link and anchor check | [`tests/docs/test_doc_links.py`](../../tests/docs/test_doc_links.py) |
 | Import path check | [`tests/docs/test_doc_imports.py`](../../tests/docs/test_doc_imports.py) |
+| Every public name | [Public names](../public-names.md), checked by [`tests/core/test_public_names.py`](../../tests/core/test_public_names.py) |
 | Bibliography | [Industry sources](references.md#bibliography) |
 | Page index | [Every page and its question](../README.md#every-page) |

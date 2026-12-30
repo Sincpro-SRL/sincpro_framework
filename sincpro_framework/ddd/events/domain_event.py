@@ -60,6 +60,7 @@ from sincpro_framework.ddd.entity.entity import json_serializer
 from sincpro_framework.ddd.entity.utils.annotations import own_annotations
 
 NAME = "name"
+"""The attribute of an event that is its identity on every wire."""
 
 
 @dataclass(kw_only=True)

@@ -75,6 +75,132 @@ Apply the same effective scope to reads, counts, grouped summaries, lookups, ref
 writes. A per-tenant settings value does not filter data by itself. A consumer cannot be
 authorized simply by transmitting a tenant ID.
 
+## Executable example
+
+Two companies share the invoices of one service. Ana works in both, Bob in one.
+
+```python
+from dataclasses import dataclass
+
+import pytest
+
+from sincpro_framework import DataTransferObject, Feature, UseFramework
+from sincpro_framework.context import EntrypointKind
+from sincpro_framework.data_layer.repositories import MemoryRepository
+from sincpro_framework.ddd import Entity
+from sincpro_framework.plugins.tenancy import (
+    GetTenantContext,
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
+    JoinTenant,
+    ResponseMembership,
+    ResponseTenantContext,
+    Tenancy,
+    TenantNotAllowed,
+    TenantOwnedMixin,
+    TenantUseCases,
+)
+
+
+@dataclass
+class Invoice(TenantOwnedMixin, Entity):
+    total: int = 0
+
+
+class CommandIssueInvoice(DataTransferObject):
+    total: int
+
+
+class ResponseInvoice(DataTransferObject):
+    id: str
+    tenant: str
+
+
+class QueryInvoiceTotal(DataTransferObject):
+    pass
+
+
+class ResponseInvoiceTotal(DataTransferObject):
+    total: int
+
+
+tenancy = Tenancy(
+    memberships=InMemoryMemberships({"ana": ["acme", "globex"], "bob": ["acme"]}),
+    catalog=InMemoryTenantCatalog.of("acme", "globex"),
+)
+billing = UseFramework("billing", log_after_execution=False)
+billing.add_dependency("repository", MemoryRepository())
+tenancy.on(billing)
+
+
+@billing.feature(CommandIssueInvoice)
+class IssueInvoice(Feature):
+    repository: MemoryRepository
+
+    def execute(self, dto: CommandIssueInvoice) -> ResponseInvoice:
+        invoice = Invoice(total=dto.total)
+        self.repository.save(invoice)
+        return ResponseInvoice(id=invoice.id, tenant=invoice.tenant_id)
+
+
+@billing.feature(QueryInvoiceTotal)
+class InvoiceTotal(Feature):
+    repository: MemoryRepository
+
+    def execute(self, dto: QueryInvoiceTotal) -> ResponseInvoiceTotal:
+        return ResponseInvoiceTotal(
+            total=sum(one.total for one in self.repository.fetch_all(Invoice))
+        )
+
+
+@billing.feature([GetTenantContext, JoinTenant])
+@tenancy.without_tenant(reason="who belongs to each company")
+class Companies(TenantUseCases):
+    pass
+```
+
+No use case names a tenant: the record is stamped with the one of the call, and the total is its
+own.
+
+```python
+def called_by(user: str, tenant: str):
+    """A call that came through an entrance: what it names is judged."""
+    return billing.context({"user_id": user, "tenant_id": tenant}, kind=EntrypointKind.REST)
+
+
+with called_by("ana", "acme"):
+    assert billing(CommandIssueInvoice(total=100), ResponseInvoice).tenant == "acme"
+with called_by("ana", "globex"):
+    billing(CommandIssueInvoice(total=7), ResponseInvoice)
+    assert billing(QueryInvoiceTotal(), ResponseInvoiceTotal).total == 7
+with called_by("bob", "acme"):
+    assert billing(QueryInvoiceTotal(), ResponseInvoiceTotal).total == 100
+```
+
+A company the caller does not belong to is refused before the use case runs, until somebody lets
+them in.
+
+```python
+with called_by("bob", "globex"), pytest.raises(TenantNotAllowed):
+    billing(QueryInvoiceTotal(), ResponseInvoiceTotal)
+
+billing(JoinTenant(subject="bob", tenant="globex", role="seller"), ResponseMembership)
+with called_by("bob", "globex"):
+    assert billing(QueryInvoiceTotal(), ResponseInvoiceTotal).total == 7
+    assert billing(GetTenantContext(), ResponseTenantContext).allowed == ["acme", "globex"]
+```
+
+Code that decides by itself enters the tenant it names, and `describe` says what each use case gets.
+
+```python
+with tenancy.with_tenant("acme"):
+    assert billing(QueryInvoiceTotal(), ResponseInvoiceTotal).total == 100
+
+described = tenancy.describe()
+assert described.use_cases["billing.QueryInvoiceTotal"] == "undeclared: isolated by the bus"
+assert tenancy.find_problems() == []
+```
+
 ## Verify isolation
 
 Test two tenants and an identity with access to both. Exercise selection, cross-tenant denial,
@@ -92,7 +218,7 @@ the caller chose before, then the credential's own tenant. [Which one fits your 
 why](choosing.md#which-tenant-a-call-works-in). What a call can name a tenant with:
 
 | Who | How |
-|||
+|---|---|
 | a frontend | its tenant selector writes `tenant_id` (or `tenant_ids`) in the `sincpro-context` header it sends back — what `to_client()` gave it |
 | a service | `baggage: tenant_id=acme`, or the whole context through `remote_execution` |
 | a token | the identity's tenant (`ClaimMapping(tenant="org_id")`): the only one its calls work in, or where they start with `identity_tenant=IdentityTenant.DEFAULT`; `Tenancy(memberships=IdentityMemberships())` makes the token the only word — a token of no tenant names none |
@@ -127,7 +253,7 @@ asked to send it. `Tenancy(sessions=issuer)` moves the sessions of a `TokenIssue
 `Tenancy(active_tenants=KeyValueActiveTenants())` stores the choice for sessions somebody else
 issues, Keycloak or Entra. The use case is the same:
 
-```python
+```text
 tenancy = Tenancy(memberships=memberships, catalog=catalog, sessions=issuer)
 
 @accounts.feature([GetTenantContext, SwitchTenant])
@@ -147,7 +273,7 @@ company, each with its own address and key, each system is a tenant: its address
 its options in `settings`, its company as `parent`. `per_tenant` then answers the client of the
 active one, and a credential rotated in the catalog is used from the next call:
 
-```python
+```text
 accounts.add_dependency("odoo", tenancy.per_tenant(odoo_of).routed())    # self.odoo
 ```
 
@@ -155,7 +281,7 @@ accounts.add_dependency("odoo", tenancy.per_tenant(odoo_of).routed())    # self.
 
 ## Testing
 
-```python
+```text
 with billing.context({"user_id": "ana", "tenant_id": "acme"}, kind=EntrypointKind.REST):
     billing(QueryListInvoices())                  # validated as a request would be
 
@@ -171,7 +297,7 @@ keeps the wiring honest as the service grows: `assert tenancy.find_problems() ==
 A bus proves it never answers one tenant what another holds by inheriting
 `TenantIsolationContract`:
 
-```python
+```text
 class TestBillingIsolation(TenantIsolationContract):
     def make_bus(self) -> UseFramework:
         return build_billing(MemoryRepository())          # new for each test
@@ -197,3 +323,65 @@ With the repository's test dependencies installed, run
 invoice from the first tenant into a list, export and ID lookup by the second tenant.
 The contract also exercises a deliberately unfiltered read to prove it detects the leak.
 [Complete Billing fixture and assertions](../../../tests/plugins/tenancy/test_tenancy_isolation_contract.py)
+
+## Reference
+
+Everything is in `sincpro_framework.plugins.tenancy`; each class of it is in
+[public names](../../public-names.md).
+
+### What `Tenancy(...)` takes
+
+| Option | Default | What it decides |
+|---|---|---|
+| `memberships` | none | The tenants a subject may name. With none, a caller's tenant is taken as it came |
+| `catalog` | none | The tenants that exist and are served: status, company, placement, settings |
+| `identifiers` | `()` | Where the tenant comes from when the context names none, in order |
+| `cross_tenant` | none | Who may work in any tenant: a function, usually `lambda: auth.allows(...)` |
+| `hierarchy` | `False` | Whether the branches of a company are selected with it |
+| `shared` | `Shared.NEVER` | Whether a record with no tenant is everybody's: `WHEN_EMPTY`, `READ_ONLY_WHEN_EMPTY` |
+| `support` | none | `SupportAccesses(store)`: somebody of the platform let in for a reason, for a while |
+| `sessions`, `active_tenants` | none | Where the tenant a person chose is remembered: the session of a `TokenIssuer`, or a store |
+| `identity_tenant` | `IdentityTenant.FIXED` | Whether the tenant of a credential is the only one its calls work in, or where they start (`DEFAULT`) |
+| `publisher` | none | Where `TenantAdded`, `TenantStatusChanged`, `TenantEnteredAcross`, `SupportAccessOpened` and `SupportAccessClosed` are told |
+
+### What a use case or a block says
+
+A decorator is for the whole use case; the same name with `with self.tenancy.…:` is for a block.
+
+| Door | What it does |
+|---|---|
+| `isolated`, `isolated(when_missing=…)` | Reads narrowed, new records stamped, writes outside not found. With no tenant: `WhenMissing.RAISE`, `SKIP` or `SHARED` |
+| `required` | Runs only with a tenant in play; filters nothing |
+| `without_tenant(reason)` | Across tenants, by name and in the log |
+| `with_tenant(tenant)`, `with_tenants(tenants)` | A block in the tenants the code names; `validated=True` judges them as the caller's word |
+| `each_tenant`, `each(run)` | Once for each tenant of the catalog, `concurrency` at a time |
+| `criteria(Invoice, criteria)`, `repository(repository)` | The same isolation for one read, or for one repository |
+| `per_tenant(build)`, `settings(Shape)`, `migrations(migrations_of)` | A resource, the settings and the migrations of each tenant |
+
+### The use cases that are ready
+
+`TenantUseCases` answers them; a project registers the ones it wants and guards them as any other.
+
+| DTO | What it does | Answers |
+|---|---|---|
+| `GetTenantContext` | Where the caller works and what they may choose | `ResponseTenantContext` |
+| `SwitchTenant` | Moves the session of the caller to another tenant | `ResponseTenantSwitched` |
+| `ListTenants`, `PutTenant` | The tenants in one status; one added, or changed in what is named | `ResponseTenants`, `ResponseTenant` |
+| `ListTenantMembers`, `JoinTenant`, `LeaveTenant` | Who belongs to a tenant, and with which role | `ResponseTenantMembers`, `ResponseMembership` |
+| `OpenSupportAccess`, `CloseSupportAccess` | The caller let into a tenant for a reason, until it ends | `ResponseSupportAccess` |
+
+### Errors
+
+| Error | HTTP | When |
+|---|---|---|
+| `TenantRequired` | 422 | The call names no tenant and what it does needs one |
+| `TenantNotAllowed` | 403 | The caller names a tenant that is not theirs, or that is not served |
+
+## What it does not do
+
+- It authenticates nobody: who the caller is, and whether they may run an operation, is
+  [the access control's](README.md).
+- It creates no database, schema or service for a tenant: `per_tenant` gives the project the tenant and
+  the project answers its resource.
+- SQL that a project writes by hand is filtered only by what it adds: `tenancy.criteria(...)`, or its
+  own condition.
