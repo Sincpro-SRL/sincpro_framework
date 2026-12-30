@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -109,21 +110,20 @@ class InstalledShop(OpenWindow):
         """What is in a file of the logs."""
         return (self.data_folder / "logs" / f"{name}.log").read_text(encoding="utf-8")
 
-    def until_installed(self, version: str) -> None:
-        """Wait for the installer of Windows, which goes on once the program ended. On the other
-        systems the program replaced itself before it ended."""
+    def until_its_window_is(self, version: str) -> None:
+        """Wait for the installer of Windows, which goes on once the program ended: the window is
+        the first file it copies. On the other systems the program replaced itself before it ended.
+        """
         if sys.platform != "win32":
             return
         asked = f"(Get-Item '{self.tested.window}').VersionInfo.ProductVersion"
 
-        def installed() -> bool:
+        def is_there() -> bool:
             command = ["powershell", "-NoProfile", "-Command", asked]
-            return (
-                subprocess.run(command, capture_output=True, text=True).stdout.strip()
-                == version
-            )
+            answered = subprocess.run(command, capture_output=True, text=True).stdout
+            return answered.strip() == version
 
-        until(installed, f"{version} was installed", 120)
+        until(is_there, f"the window of {version} was copied", 120)
 
     def opened_again(self, version: str, allows_failure: bool = False) -> WebDriver:
         """The program replaced itself and opened again, in a process nobody here started: wait
@@ -165,7 +165,8 @@ class InstalledShop(OpenWindow):
     def end_everything(self) -> None:
         """End all of it at once, whoever opened it, as a cut of the power would."""
         for number, _ in self._running():
-            os.kill(number, AT_ONCE)
+            with suppress(OSError):  # it was ending already, after the one it belongs to
+                os.kill(number, AT_ONCE)
         until(lambda: not self.is_running, "nothing of the program runs")
         self._process = self._driver = None
 

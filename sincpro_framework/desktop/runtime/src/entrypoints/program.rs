@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
+#[cfg(windows)]
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{
     App, AppHandle, Context, Manager, RunEvent, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -108,7 +110,8 @@ fn download_to(folder: &Path, log: &Log, event: DownloadEvent<'_>) -> bool {
 fn open_window(handle: &AppHandle, installation: &Installation) -> tauri::Result<()> {
     let (guarded, opener) = (handle.clone(), handle.clone());
     let downloads = handle.path().download_dir().unwrap_or(installation.data_folder.clone());
-    WebviewWindowBuilder::new(handle, WINDOW, WebviewUrl::App("index.html".into()))
+    let own_page = WebviewUrl::App("index.html".into());
+    let window = WebviewWindowBuilder::new(handle, WINDOW, own_page)
         .title(&handle.package_info().name)
         .inner_size(1280.0, 800.0)
         .min_inner_size(640.0, 480.0)
@@ -127,8 +130,15 @@ fn open_window(handle: &AppHandle, installation: &Installation) -> tauri::Result
             if page.event() == PageLoadEvent::Finished {
                 screens::loaded(window.app_handle(), page.url());
             }
-        })
-        .build()?;
+        });
+    // The web view of Windows asks the person before a page saves a second file by itself. These
+    // screens are the program's own: they export as many as they need.
+    #[cfg(windows)]
+    let window = window.on_permission_request(|_, asked| match asked {
+        PermissionKind::AutomaticDownloads => PermissionResponse::Allow,
+        _ => PermissionResponse::Default,
+    });
+    window.build()?;
     Ok(())
 }
 
@@ -159,8 +169,11 @@ fn open(application: &mut App) -> Result<(), Box<dyn Error>> {
 
     updates::remember(&handle);
     open_window(&handle, &installation)?;
-    backend::start(&handle, false);
-    thread::spawn(move || updates::look_for_newer_ones(&handle));
+    thread::spawn(move || {
+        updates::wait_for_the_installer(&handle);
+        backend::start(&handle, false);
+        updates::look_for_newer_ones(&handle);
+    });
     Ok(())
 }
 
@@ -195,6 +208,7 @@ pub fn run(context: Context) {
             own_page::desktop_page_state,
             own_page::desktop_try_again,
             own_page::desktop_open_copy,
+            own_page::desktop_install_again,
             own_page::desktop_go_back,
         ])
         .setup(open)

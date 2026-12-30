@@ -54,7 +54,7 @@ def copy_of_the_shop(folder: Path, address: str, key: Path) -> Path:
     replace(manifest, "https://downloads.example.com/shop", address)
     if sys.platform == "darwin" and "CI" not in os.environ:
         # the libraries a developer installs with Homebrew are made for this very system
-        replace(manifest, 'macos: "13.0"', f'macos: "{platform.mac_ver()[0]}"')
+        replace(manifest, 'macos: "14.0"', f'macos: "{platform.mac_ver()[0]}"')
     ending = ".exe" if sys.platform == "win32" else ""
     program = f"tools/scale{ending}"
     subprocess.run(

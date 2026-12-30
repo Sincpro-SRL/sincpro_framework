@@ -58,6 +58,7 @@ pub enum FailureCode {
     DataIsNewer,
     DataIsDamaged,
     DiskIsFull,
+    InstallationUnfinished,
     CouldNotStart,
 }
 

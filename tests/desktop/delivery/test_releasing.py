@@ -64,7 +64,7 @@ def test_the_packages_of_every_system_are_offered_and_the_channel_goes_last(proj
     assert published == {
         "version": "3.5.0",
         "notes": "Faster receipts",
-        "minimum_system": {"windows": "10.0.17763", "macos": "13.0"},
+        "minimum_system": {"windows": "10.0.17763", "macos": "14.0"},
         "platforms": {
             "darwin-aarch64": {
                 "url": "https://downloads.example.com/shop/3.5.0/"

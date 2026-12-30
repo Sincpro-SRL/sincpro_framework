@@ -21,14 +21,27 @@
   RMDir /r "$INSTDIR\programs"
 !macroend
 
-; Only where this program is installed. A person may choose any folder for it, and one with those names
-; may be theirs.
+; Nothing stops a person from opening the program while it is copied, and what is there is half of it.
+; This file is held meanwhile, and the window waits until it is let go. It says then that the program
+; is whole; after a cut it says nothing, and the window offers to install it again.
+
+Var BeingInstalled
+
+; What was there is deleted only where this program is installed. A person may choose any folder for it,
+; and one with those names may be theirs.
 
 !macro NSIS_HOOK_PREINSTALL
+  FileOpen $BeingInstalled "$INSTDIR\being_installed" w
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
   ${OrIf} ${FileExists} "$INSTDIR\uninstall.exe"
     !insertmacro DeleteTheProgram
   ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  FileWrite $BeingInstalled "whole"
+  FileClose $BeingInstalled
+  Delete "$INSTDIR\being_installed"
 !macroend
 
 ; The uninstaller has a box that deletes what the person saved, one click away from years of work, and
@@ -46,4 +59,5 @@
     deletes_the_data:
   ${EndIf}
   !insertmacro DeleteTheProgram
+  Delete "$INSTDIR\being_installed"
 !macroend

@@ -9,6 +9,7 @@ const COMMANDS: &[&str] = &[
     "desktop_save_report",
     "desktop_page_state",
     "desktop_try_again",
+    "desktop_install_again",
     "desktop_go_back",
     "desktop_open_copy",
 ];

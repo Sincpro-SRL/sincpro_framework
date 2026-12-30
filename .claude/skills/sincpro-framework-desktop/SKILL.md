@@ -75,7 +75,7 @@ backend_folder: backend
 frontend_folder: web
 frontend_output: web/dist
 settings: settings.yml
-minimum_system: { windows: "10.0.17763", macos: "13.0" }
+minimum_system: { windows: "10.0.17763", macos: "14.0" }
 updates: { address: https://downloads.example.com/shop, public_key: update.key.pub }
 tests: tests/desktop
 ```

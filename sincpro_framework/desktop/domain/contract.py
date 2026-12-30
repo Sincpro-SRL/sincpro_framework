@@ -35,6 +35,8 @@ class FailureCode(StrEnum):
     """The database cannot be read, or a step left it half-way and there is no copy to put back."""
     DISK_IS_FULL = "disk_is_full"
     """There is no room for the copy an update needs; nothing was touched."""
+    INSTALLATION_UNFINISHED = "installation_unfinished"
+    """The installer was cut and the program is not whole. The runtime says it, and starts nothing."""
     COULD_NOT_START = "could_not_start"
     """Anything else: its error is in the log, under its number."""
 

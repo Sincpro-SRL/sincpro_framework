@@ -99,7 +99,7 @@ def system_problems(project: Project) -> list[str]:
     return [
         f"{len(newer)} packed files ask for a newer system than `minimum_system.macos`, "
         f"{minimum}. They come from the Python and the libraries of this machine: build with "
-        "one made for older systems, as the installer of python.org or the CI's",
+        "ones made for older systems, as the installer of python.org, or raise the minimum",
         *[f"  {file}" for file in newer[:10]],
     ]
 

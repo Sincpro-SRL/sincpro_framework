@@ -8,6 +8,7 @@ use std::time::Instant;
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
+use crate::adapters::installer::{Copied, copied};
 use crate::domain::contract::{BackendState, CONTRACT, Failure, FailureCode, Launch};
 use crate::domain::installation::Installation;
 use crate::domain::product::Product;
@@ -61,9 +62,9 @@ fn each_line(from: impl Read, mut heard: impl FnMut(&[u8])) {
     }
 }
 
-fn did_not_start(message: String) -> BackendState {
+fn did_not_start(code: FailureCode, message: String) -> BackendState {
     BackendState::Failed(Failure {
-        code: FailureCode::CouldNotStart,
+        code,
         message,
         trace_id: None,
         restored: None,
@@ -124,7 +125,7 @@ fn ended(handle: &AppHandle, start: u64) {
     if starts_again {
         self::start(handle, false);
     } else {
-        said(handle, start, &did_not_start(message));
+        said(handle, start, &did_not_start(FailureCode::CouldNotStart, message));
     }
 }
 
@@ -157,6 +158,25 @@ pub fn stop(handle: &AppHandle) {
     handle.state::<Log>().say(&format!("the backend was closed in {time} ms: {how}"));
 }
 
+/// The backend running, or why there is none. Half of a program is not started: without all of its
+/// migrations it would open the data as it is.
+fn process_of(
+    installation: &Installation,
+    program: &str,
+    launch: &Launch,
+) -> Result<BackendProcess, (FailureCode, String)> {
+    let being_installed = installation.being_installed();
+    if copied(&being_installed) == Copied::Half {
+        let message = format!("its installer did not end: {}", being_installed.display());
+        return Err((FailureCode::InstallationUnfinished, message));
+    }
+    let program = installation.backend(program);
+    let line = serde_json::to_string(launch).unwrap_or_default();
+    BackendProcess::start(&program, &line).map_err(|error| {
+        (FailureCode::CouldNotStart, format!("{}: {error}", program.display()))
+    })
+}
+
 /// Start the backend; with `use_copy`, on the data as it was before a later version changed it.
 ///
 /// It returns at once: what the backend says decides what the window shows.
@@ -171,18 +191,16 @@ pub fn start(handle: &AppHandle, use_copy: bool) {
         data_folder: installation.data_folder.clone(),
         use_copy,
     };
-    let program = installation.backend(&handle.state::<Product>().backend);
-    let line = serde_json::to_string(&launch).unwrap_or_default();
 
     let mut in_play = backend.lock();
     in_play.start += 1;
     in_play.state = BackendState::starting();
     let start = in_play.start;
-    match BackendProcess::start(&program, &line) {
+    match process_of(&installation, &handle.state::<Product>().backend, &launch) {
         Ok(process) => in_play.process = Some(follow(handle, start, process)),
-        Err(error) => {
+        Err((code, message)) => {
             drop(in_play);
-            said(handle, start, &did_not_start(format!("{}: {error}", program.display())));
+            said(handle, start, &did_not_start(code, message));
         }
     }
 }

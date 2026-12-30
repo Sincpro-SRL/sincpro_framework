@@ -18,6 +18,11 @@ impl Installation {
         self.program_folder.join("backend").join(format!("{name}{EXE_SUFFIX}"))
     }
 
+    /// What the installer of Windows holds while it copies the program.
+    pub fn being_installed(&self) -> PathBuf {
+        self.program_folder.join("being_installed")
+    }
+
     /// Where the runtime and the backend write what happens.
     pub fn logs(&self) -> PathBuf {
         self.data_folder.join("logs")

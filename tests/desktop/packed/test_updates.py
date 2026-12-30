@@ -89,9 +89,9 @@ def test_it_is_installed_when_the_person_closes_with_no_internet_by_then(shop, i
     assert installed.text("update") == "4.0.0 waits_for_close"
     installed.sell()
     installed.close()
-    installed.until_installed("4.0.0")
+    installed.until_its_window_is("4.0.0")
 
-    installed.open()
+    installed.open()  # on Windows its installer is still at work, and it is waited for
     assert installed.text("version") == "4.0.0"
     until(lambda: installed.text("count") == "2", "the sales are there")
 

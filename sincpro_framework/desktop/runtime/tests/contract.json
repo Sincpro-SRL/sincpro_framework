@@ -16,6 +16,7 @@
     { "state": "failed", "code": "migration_failed", "message": "no such column", "trace_id": "4bf9", "restored": "main_of_3.5.0_before_4.0.0.sqlite3" },
     { "state": "failed", "code": "data_is_newer", "message": "", "trace_id": "4bf9", "needs": "4.0.0", "copy_of": "3.5.0" },
     { "state": "failed", "code": "data_is_damaged", "message": "", "trace_id": "4bf9" },
-    { "state": "failed", "code": "disk_is_full", "message": "", "trace_id": "4bf9" }
+    { "state": "failed", "code": "disk_is_full", "message": "", "trace_id": "4bf9" },
+    { "state": "failed", "code": "installation_unfinished", "message": "" }
   ]
 }

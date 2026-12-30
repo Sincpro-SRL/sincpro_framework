@@ -6,6 +6,7 @@
   "permissions": [
     "allow-desktop-page-state",
     "allow-desktop-try-again",
+    "allow-desktop-install-again",
     "allow-desktop-go-back",
     "allow-desktop-open-copy",
     "allow-desktop-save-report",

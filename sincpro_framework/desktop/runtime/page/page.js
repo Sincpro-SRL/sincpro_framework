@@ -42,7 +42,8 @@ async function lookForUpdates() {
 const saveReport = async () => texts.saved(await ask("desktop_save_report"));
 
 // What can be done, the best thing first: `[what it is, its text, what it does]`.
-function actionsFor({ backend, previous, update, looks_for_updates: looksForUpdates }) {
+function actionsFor(state) {
+  const { backend, previous, update } = state;
   const actions = [];
   if (update) {
     const text =
@@ -50,6 +51,11 @@ function actionsFor({ backend, previous, update, looks_for_updates: looksForUpda
         ? texts.downloading(update.received)
         : texts.update(update.version);
     actions.push(["update", text, installOffered]);
+  }
+  const isMissingSomething = ["installation_unfinished", "could_not_start"].includes(backend.code);
+  if (state.can_install_again && isMissingSomething) {
+    const text = texts.installAgain(state.version);
+    actions.push(["install_again", text, () => ask("desktop_install_again")]);
   }
   const canGoBack = previous && !["configuration_invalid", "disk_is_full"].includes(backend.code);
   if (canGoBack && backend.code !== "data_is_newer") {
@@ -59,7 +65,7 @@ function actionsFor({ backend, previous, update, looks_for_updates: looksForUpda
     actions.push(["copy", texts.openCopy(backend.copy_of), () => ask("desktop_open_copy")]);
   }
   actions.push(["again", texts.tryAgain, () => ask("desktop_try_again")]);
-  if (looksForUpdates && !update) actions.push(["look", texts.look, lookForUpdates]);
+  if (state.looks_for_updates && !update) actions.push(["look", texts.look, lookForUpdates]);
   actions.push(["report", texts.saveReport, saveReport]);
   return actions;
 }

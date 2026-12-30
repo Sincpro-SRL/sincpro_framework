@@ -47,3 +47,10 @@ def test_there_is_an_example_of_every_failure_so_none_is_unknown_to_the_window()
     codes = {one["code"] for one in EXAMPLES["states"] if one["state"] == "failed"}
 
     assert codes == set(FailureCode)
+
+
+@pytest.mark.parametrize("code", FailureCode)
+def test_a_person_reads_why_it_did_not_start_in_each_language(code):
+    texts = (RUNTIME / "page/texts.js").read_text(encoding="utf-8")
+
+    assert texts.count(f"    {code}: ") == len(("english", "spanish"))

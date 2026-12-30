@@ -2,6 +2,7 @@
 `docs/entrypoints/desktop.md`, provoked on an installed program."""
 
 import json
+import shutil
 import subprocess
 import zipfile
 from pathlib import Path
@@ -51,6 +52,38 @@ def test_a_program_that_does_not_open_says_so_and_can_be_repaired(shop, install)
     aside.rename(backend)
     installed.choose("again")
     until(lambda: installed.text("count") == "1", "it works again, and the sale is there")
+
+
+def test_an_installation_that_was_cut_is_told_and_done_again_with_no_internet(shop, install):
+    """The installer of Windows copies file by file. The power that goes meanwhile leaves half of a
+    program, and the file the installer was holding. An antivirus leaves the half and no file.
+    """
+    shop.offer("4.0.0")
+    installed = install("3.5.0")
+    installed.open()
+    installed.sell(times=2)
+    installed.ask("look")
+    installed.ask("download")
+    installed.click("install_now")
+    installed.opened_again("4.0.0")
+    installed.end_everything()
+    shop.go_offline()
+    being_installed = installed.program_folder / "being_installed"
+    being_installed.touch()
+    shutil.rmtree(installed.program_folder / "backend")
+
+    installed.open(allows_failure=True)
+    assert installed.title == "The installation of this version did not finish"
+    assert installed.actions == ["install_again", "go_back", "again", "look", "report"]
+    being_installed.unlink()
+    installed.choose("again")
+    until(lambda: installed.title == "The program could not start", "a file is missing")
+    assert installed.actions == ["install_again", "go_back", "again", "look", "report"]
+    installed.choose("install_again")
+
+    installed.opened_again("4.0.0")
+    assert installed.text("version") == "4.0.0"
+    until(lambda: installed.text("count") == "2", "the sales are there")
 
 
 def test_a_backend_that_ends_is_started_again_and_the_screens_go_on(shop, install):

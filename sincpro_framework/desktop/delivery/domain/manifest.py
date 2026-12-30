@@ -7,7 +7,7 @@
     backend_folder: backend
     frontend_folder: web
     frontend_output: web/dist
-    minimum_system: { windows: "10.0.17763", macos: "13.0" }
+    minimum_system: { windows: "10.0.17763", macos: "14.0" }
     updates:
       address: https://downloads.example.com/pos
       public_key: update.key.pub
@@ -24,7 +24,7 @@ from pydantic import ConfigDict, Field, StringConstraints
 from sincpro_framework.settings import SincproConfig
 
 type SystemVersion = Annotated[str, StringConstraints(pattern=r"^\d+(\.\d+)*$")]
-"""A version of an operating system: `13.0`, `10.0.17763`."""
+"""A version of an operating system: `14.0`, `10.0.17763`."""
 
 
 class ManifestSection(SincproConfig):
@@ -39,7 +39,7 @@ class MinimumSystem(ManifestSection):
     refuses one that asks for more; an older machine is not offered this version."""
 
     windows: SystemVersion = "10.0.17763"
-    macos: SystemVersion = "13.0"
+    macos: SystemVersion = "14.0"
 
 
 class Updates(ManifestSection):

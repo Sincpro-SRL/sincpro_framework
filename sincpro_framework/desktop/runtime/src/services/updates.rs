@@ -13,10 +13,12 @@ use tauri::async_runtime::{Mutex as OneAtATime, block_on};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::Update;
 
+use crate::adapters::installer::{Copied, copied};
 use crate::adapters::packages::Packages;
 use crate::adapters::published;
 use crate::domain::contract::{BackendState, Channel, DownloadMode};
 use crate::domain::error::RuntimeError;
+use crate::domain::installation::Installation;
 use crate::domain::product::Product;
 use crate::domain::releases::{Release, next_of, previous_of};
 use crate::infrastructure::log::Log;
@@ -24,6 +26,7 @@ use crate::services::{backend, screens};
 
 const BETWEEN_LOOKS: Duration = Duration::from_hours(6);
 const UNTIL_READY: Duration = Duration::from_secs(2);
+const UNTIL_COPIED: Duration = Duration::from_millis(250);
 
 /// How far an offered version is.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -102,6 +105,11 @@ pub fn previous(handle: &AppHandle) -> Option<Version> {
     previous_of(&handle.package_info().version, &handle.state::<Packages>().versions())
 }
 
+/// Whether the version that runs can be installed again with no network.
+pub fn can_install_again(handle: &AppHandle) -> bool {
+    handle.state::<Packages>().versions().contains(&handle.package_info().version)
+}
+
 /// The version that is being installed.
 pub fn installing(handle: &AppHandle) -> Option<String> {
     handle.state::<Updates>().lock().installing.clone()
@@ -126,6 +134,22 @@ pub fn remember(handle: &AppHandle) {
         let updates = handle.state::<Updates>();
         updates.lock().offer = Some(Offer::new(&published, Stage::Downloaded));
     }
+}
+
+/// Wait for the installer of this version, when a person opened the program before it ended.
+pub fn wait_for_the_installer(handle: &AppHandle) {
+    let being_installed = handle.state::<Installation>().being_installed();
+    let is_at_work = || copied(&being_installed) == Copied::Going;
+    if !is_at_work() {
+        return;
+    }
+    let updates = handle.state::<Updates>();
+    handle.state::<Log>().say("its installer is still at work: it is waited for");
+    updates.lock().installing = Some(handle.package_info().version.to_string());
+    while is_at_work() {
+        thread::sleep(UNTIL_COPIED);
+    }
+    updates.lock().installing = None;
 }
 
 /// Ask for a newer version.
@@ -173,10 +197,10 @@ async fn store(
 /// Store the package of the version that runs, so a person can go back to it with no network. One
 /// that was installed by hand has none here.
 async fn store_this_version(handle: &AppHandle) -> Result<(), RuntimeError> {
-    let running = &handle.package_info().version;
-    if handle.state::<Packages>().versions().contains(running) {
+    if can_install_again(handle) {
         return Ok(());
     }
+    let running = &handle.package_info().version;
     let address = handle.state::<Product>().updates.clone().unwrap_or_default();
     match published::of_this_version(handle, &address).await? {
         Some(own) => store(handle, &own, |_| {}).await,
@@ -296,6 +320,14 @@ pub fn install_when_closing(handle: &AppHandle) {
     if let Err(error) = downloaded(handle).and_then(|next| install(handle, &next, false)) {
         handle.state::<Log>().say(&format!("the update was not installed: {error}"));
     }
+}
+
+/// Install once more the version that runs, and open it: something of it is missing.
+///
+/// # Errors
+/// When its package is not here, or it could not be installed.
+pub fn install_again(handle: &AppHandle) -> Result<(), RuntimeError> {
+    replace(handle, &handle.package_info().version)
 }
 
 /// Install the previous version, and open it. The one that runs is not offered again.

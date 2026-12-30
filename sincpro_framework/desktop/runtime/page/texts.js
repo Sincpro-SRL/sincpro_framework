@@ -8,6 +8,7 @@ const english = {
   number: (trace) => `Number of this error: ${trace}`,
   details: "Details for support",
   tryAgain: "Try again",
+  installAgain: (version) => `Install version ${version} again`,
   goBack: (version) => `Back to version ${version}`,
   openCopy: (version) => `Open the copy of version ${version}`,
   look: "Look for a new version",
@@ -43,6 +44,10 @@ const english = {
       "There is no room on the disk",
       "Before preparing your data a copy of it is made. Free some room and try again.",
     ],
+    installation_unfinished: () => [
+      "The installation of this version did not finish",
+      "Install it again. Your data was not touched.",
+    ],
     could_not_start: () => ["The program could not start", "Your data was not touched."],
   },
 };
@@ -55,6 +60,7 @@ const spanish = {
   number: (trace) => `Número de este error: ${trace}`,
   details: "Detalles para soporte",
   tryAgain: "Intentar de nuevo",
+  installAgain: (version) => `Instalar de nuevo la versión ${version}`,
   goBack: (version) => `Volver a la versión ${version}`,
   openCopy: (version) => `Abrir la copia de la versión ${version}`,
   look: "Buscar una versión nueva",
@@ -91,6 +97,10 @@ const spanish = {
     disk_is_full: () => [
       "No hay espacio en el disco",
       "Antes de preparar tus datos se hace una copia. Libera espacio e intenta de nuevo.",
+    ],
+    installation_unfinished: () => [
+      "La instalación de esta versión no terminó",
+      "Instálala de nuevo. Tus datos no se tocaron.",
     ],
     could_not_start: () => ["El programa no pudo abrir", "Tus datos no se tocaron."],
   },

@@ -72,7 +72,7 @@ def test_a_project_without_a_version_or_a_manifest_says_where_it_looked(shop):
     [
         ("icon: icon.png", "icono: icon.png", ["line 3", "icono"]),
         ("identifier: com.example.shop", "identifier: My Shop", ["line 2", "identifier"]),
-        ('macos: "13.0"', "macos: Ventura", ["minimum_system.macos"]),
+        ('macos: "14.0"', "macos: Ventura", ["minimum_system.macos"]),
         ("address: https://", "address: http://", ["updates.address"]),
         ("backend: shop_desktop:application", "backend: shop_desktop.py", ["backend"]),
         ("  - name: scale", "  - name: The Scale", ["programs"]),

@@ -18,6 +18,7 @@ pub struct PageState {
     version: String,
     backend: BackendState,
     installing: Option<String>,
+    can_install_again: bool,
     previous: Option<Version>,
     update: Option<Offer>,
     looks_for_updates: bool,
@@ -32,6 +33,7 @@ pub fn desktop_page_state(handle: AppHandle) -> PageState {
         version: package.version.to_string(),
         backend: backend::state(&handle),
         installing: updates::installing(&handle),
+        can_install_again: updates::can_install_again(&handle),
         previous: updates::previous(&handle),
         update: updates::offer(&handle),
         looks_for_updates: handle.state::<Product>().updates.is_some(),
@@ -48,6 +50,15 @@ pub fn desktop_try_again(handle: AppHandle) {
 #[tauri::command(async)]
 pub fn desktop_open_copy(handle: AppHandle) {
     backend::start(&handle, true);
+}
+
+/// Install this version once more, and open it.
+///
+/// # Errors
+/// When its package is not here, or it could not be installed.
+#[tauri::command(async)]
+pub fn desktop_install_again(handle: AppHandle) -> Result<(), RuntimeError> {
+    updates::install_again(&handle)
 }
 
 /// Install the previous version, and open it.

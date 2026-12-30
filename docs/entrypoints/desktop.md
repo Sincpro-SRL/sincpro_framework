@@ -123,6 +123,8 @@ travel to a customer.
 | A migration fails | The error with its number, and *Back to version 3.5.0* | The copy is already back. The runtime installs the previous package, with no internet |
 | The power goes half-way | It opens a little later | The copy is put back, and the update runs again |
 | The new program does not start | The same page, which is the runtime's own | The previous package is installed. The data was not touched |
+| The power goes while it is installed, or an antivirus deletes a file | That the program is not whole, and *Install version 4.0.0 again* | Half of a program is not started. Its package is installed again, with no internet |
+| They open it while Windows installs it | *Installing version 4.0.0…* | The window waits for the installer, and then opens the screens |
 | The backend ends while they work | The screens stay; for some seconds they do not answer | It is started again, on the same address. The fourth time in a minute, the runtime's page asks |
 | Somebody broke `desktop.yml` | The file, the line, and what cannot be used | Nothing is overwritten; *Try again* reads it again |
 | An older program finds newer data | Which version it needs, and *Open the copy of version 3.5.0* | The newer database is set aside, never deleted |
@@ -271,7 +273,7 @@ backend_folder: backend                # what its modules are imported from
 frontend_folder: web
 frontend_output: web/dist              # static files, with an index.html
 settings: settings.yml                 # the project's sections of desktop.yml, with their comments
-minimum_system: { windows: "10.0.17763", macos: "13.0" }
+minimum_system: { windows: "10.0.17763", macos: "14.0" }
 updates:
   address: https://downloads.example.com/shop
   public_key: update.key.pub
@@ -537,8 +539,9 @@ sentence for each reason.
 
 One machine, one database: several tills over the same data need a server. The copies protect from an
 update, not from a broken disk. The oldest system a program opens on is also the one its Python and its
-libraries were built for: `check` reads every packed file, and a build for old machines runs on a Python made
-for them, as the installer of python.org or the one of a CI.
+libraries were made for: `build` reads every packed file and refuses one that asks for more than
+`minimum_system`. A build for older machines runs on a Python and on libraries made for them, as the installer
+of python.org.
 
 [Live changes](changes.md) · [Workers](workers.md) · [Migrations](../core/persistence/migrations.md) ·
 [Entrypoints](README.md)
