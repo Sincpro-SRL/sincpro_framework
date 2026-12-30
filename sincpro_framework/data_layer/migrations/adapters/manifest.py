@@ -16,14 +16,17 @@ rewrites it:
 - `v1`: the body's bytes, line endings normalised.
 - `v2`: what a Python body does, not how it is laid out — `make format` rewrites generated
   bodies, and a checksum that changed with them would refuse every formatted step. Any other
-  body is hashed as `v1` hashes it.
+  body is hashed as `v1` hashes it. A body has one `v2` on every Python, and the ones hashed with
+  the `ast.dump` of 3.12 or 3.15 verify too: a service moves to another Python, or back, with the
+  steps it has.
 """
 
 import ast
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any, NamedTuple
 
 from sincpro_framework.data_layer.migrations.domain import exceptions
 from sincpro_framework.data_layer.migrations.domain.step import Step
@@ -95,23 +98,70 @@ def _collapse_docstrings(tree: ast.Module) -> None:
             first.value.value = " ".join(first.value.value.split())
 
 
-def _v1_digest(path: Path) -> str:
+class _TreeText(NamedTuple):
+    """What the `ast.dump` of a Python writes of a tree though the code does not say it."""
+
+    empty_lists: bool
+    """`args=[], keywords=[]`, until 3.12."""
+    loads: bool
+    """`ctx=Load()`, until 3.14."""
+    laziness: bool
+    """`is_lazy=0`, since 3.15."""
+
+
+TREE_TEXTS = (
+    _TreeText(empty_lists=False, loads=True, laziness=False),
+    _TreeText(empty_lists=True, loads=True, laziness=False),
+    _TreeText(empty_lists=False, loads=False, laziness=True),
+)
+"""How 3.13 and 3.14 write a tree, then 3.12, then 3.15. Every Python hashes a body with the first;
+the other two only verify what those Pythons hashed."""
+
+
+def _written(value: Any, text: _TreeText) -> str:
+    """A tree as the `ast.dump` of that Python writes it, whichever Python runs this.
+
+    f()  ->  "Call(func=Name(id='f', ctx=Load()))"                          3.13 and 3.14
+         ->  "Call(func=Name(id='f', ctx=Load()), args=[], keywords=[])"    3.12
+         ->  "Call(func=Name(id='f'))"                                      3.15
+    """
+    if isinstance(value, list):
+        return f"[{', '.join(_written(one, text) for one in value)}]"
+    if not isinstance(value, ast.AST):
+        return repr(value)
+    kind = type(value)
+    fields = {name: getattr(value, name) for name in value._fields if name != "is_lazy"}
+    if text.laziness and isinstance(value, (ast.Import, ast.ImportFrom)):
+        fields["is_lazy"] = 0
+    said = [
+        f"{name}={_written(held, text)}"
+        for name, held in fields.items()
+        if not (held is None and getattr(kind, name, ...) is None)
+        and (text.empty_lists or held != [])
+        and (text.loads or not isinstance(held, ast.Load))
+    ]
+    return f"{kind.__name__}({', '.join(said)})"
+
+
+def _v1_digests(path: Path) -> Iterator[str]:
     """The sha256 of a body's text, line endings normalised — `v1`, for any body that is not
     Python and for the manifest's `sum`.
     """
-    return hashlib.sha256(_text(path)).hexdigest()
+    yield hashlib.sha256(_text(path)).hexdigest()
 
 
-def _v2_digest(path: Path) -> str:
+def _v2_digests(path: Path) -> Iterator[str]:
     """Context: the syntax tree drops comments, quotes, parentheses, trailing commas and line
     wrapping; imports and docstrings are normalised on top of it.
 
     1. A body that is not Python is hashed as its text.
     2. Parse it; a body that does not parse is refused, naming it.
-    3. Final: hash its imports, then every other statement of the tree, docstrings collapsed.
+    3. Its text: its imports, then every other statement of the tree, docstrings collapsed.
+    Final: the hash of that text written each way of `TREE_TEXTS`; the first is its checksum.
     """
     if path.suffix != ".py":
-        return _v1_digest(path)
+        yield from _v1_digests(path)
+        return
     try:
         tree = ast.parse(_text(path))
     except SyntaxError as error:
@@ -119,17 +169,18 @@ def _v2_digest(path: Path) -> str:
             f"{path} is not Python that parses: {error}"
         ) from error
     _collapse_docstrings(tree)
+    imports = _imports(tree)
     statements = [
-        ast.dump(statement)
-        for statement in tree.body
-        if not isinstance(statement, (ast.Import, ast.ImportFrom))
+        one for one in tree.body if not isinstance(one, (ast.Import, ast.ImportFrom))
     ]
-    normalised = "\n".join([*_imports(tree), *statements])
-    return hashlib.sha256(normalised.encode()).hexdigest()
+    for text in TREE_TEXTS:
+        normalised = "\n".join([*imports, *(_written(one, text) for one in statements)])
+        yield hashlib.sha256(normalised.encode()).hexdigest()
 
 
-DIGESTS: dict[str, Callable[[Path], str]] = {"v1": _v1_digest, "v2": _v2_digest}
-"""Every checksum algorithm, by the prefix it writes."""
+DIGESTS: dict[str, Callable[[Path], Iterator[str]]] = {"v1": _v1_digests, "v2": _v2_digests}
+"""Every checksum algorithm, by the prefix it writes: the digest it gives a body, then any other
+it gave the same body before."""
 
 
 class Manifest(DataTransferObject):
@@ -152,14 +203,14 @@ class Manifest(DataTransferObject):
 
             Manifest.checksum(Path("chat/main/0192…_add_read_at.py"))  ->  "v2:5e1f…"
         """
-        return f"{ALGORITHM}:{DIGESTS[ALGORITHM](body)}"
+        return f"{ALGORITHM}:{next(DIGESTS[ALGORITHM](body))}"
 
     @classmethod
     def matches(cls, body: Path, recorded: str) -> bool:
-        """Whether the body still is what `recorded` hashed, by the algorithm that hashed it —
-        never, for an algorithm this framework does not know."""
+        """Whether the body still is what `recorded` hashed, by the algorithm that hashed it and
+        whichever Python ran it — never, for an algorithm this framework does not know."""
         algorithm, _, digest = recorded.partition(":")
-        return algorithm in DIGESTS and DIGESTS[algorithm](body) == digest
+        return algorithm in DIGESTS and digest in DIGESTS[algorithm](body)
 
     @classmethod
     def read(cls, folder: Path, context: str) -> "Manifest":
