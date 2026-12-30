@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, TypeAdapter
 
-from sincpro_framework.common.naming import snake
+from sincpro_framework.common.naming import snake, type_name
 from sincpro_framework.test_environment.adapters.recorded_dependency import RecordedDependency
 from sincpro_framework.test_environment.domain import exceptions
 from sincpro_framework.test_environment.domain.configuration import (
@@ -119,17 +119,21 @@ def _is_of_the_project(function: Callable[..., Any]) -> bool:
 
 
 def _why_not_transferable(parameters: dict[str, inspect.Parameter], response: Any) -> str:
-    for name, one in parameters.items():
+    """Context: a client is written with this text and compared with it later, so it is the same
+    on every Python and in every process."""
+    for one in parameters.values():
+        named = one.replace(annotation=one.empty, default=one.empty)
+        written = f"{named}: {type_name(one.annotation)}"
         if one.kind in (one.VAR_POSITIONAL, one.VAR_KEYWORD, one.POSITIONAL_ONLY):
-            return f"it takes {one}, which has no name of its own"
+            return f"it takes {written}, which has no name of its own"
         try:
             TypeAdapter(carried_as_json(one.annotation)).json_schema()
         except Exception:
-            return f"no JSON describes its argument {name}: {one.annotation}"
+            return f"no JSON describes its argument {written}"
     try:
         TypeAdapter(carried_as_json(response)).json_schema(mode="serialization")
     except Exception:
-        return f"no JSON describes what it answers: {response}"
+        return f"no JSON describes what it answers: {type_name(response)}"
     return ""
 
 

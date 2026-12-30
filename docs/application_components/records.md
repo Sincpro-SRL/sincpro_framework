@@ -87,7 +87,9 @@ project's cron, deletes what stayed archived long enough. `Delete`, `Archive`, `
 
 **Imports resolve keys in bulk.** An import reads the file a batch at a time inside one unit of
 work, resolves every key with one search per entity and kind of key per batch, saves each record
-as a save does, and refuses the whole file, naming each cell, unless `skip_invalid=True`.
+as a save does, and refuses the whole file, naming each cell, unless `skip_invalid=True`. A record
+several modules extend is one for every file that names it: the file of a module
+[adds to what the core imported](../core/persistence/extensions.md#a-file-of-a-module-adds-to-what-the-core-imported).
 
 ## The flow of an edit
 

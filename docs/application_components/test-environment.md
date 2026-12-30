@@ -405,7 +405,8 @@ python -m sincpro_framework.test_environment generate-client payments.entrypoint
 
 Generation stops, naming them, when methods of the project do not say their types. A method whose
 arguments no JSON carries stays in the client as a name to patch and count; `describe` says why.
-`--check` writes nothing and fails when a file is not what the application publishes today.
+`--check` writes nothing and fails when a file is not what the application publishes today. Every
+version of Python writes the same client.
 
 ```typescript
 const environment = new PaymentsTestEnvironment({ address: "http://127.0.0.1:9900" });

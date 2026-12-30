@@ -75,6 +75,43 @@ def downgrade() -> None:
 '''
 
 
+WITH_DATA = '''"""keep the notes of a partner as a list
+
+Never import domain or ORM models here.
+"""
+
+import sqlalchemy as sa
+from alembic import op
+
+revision = "01a1"
+down_revision = "01a0"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    from json import dumps
+
+    connection = op.get_bind()
+    for partner in connection.execute(sa.text("SELECT id, note FROM partner")):
+        connection.execute(
+            sa.text("UPDATE partner SET note = :note WHERE id = :id"),
+            {"id": partner.id, "note": dumps([partner.note, None])},
+        )
+
+
+def downgrade() -> None:
+    raise NotImplementedError()
+'''
+
+SEALED_BY = {
+    "3.12": "v2:e47919b84cc739fb4451424e38aca270fa73261b04066717bc3745e326676dba",
+    "3.13 and 3.14": "v2:1a3cc3f2a37783f3e96fb3065a04742e63c723b4f124a0a1cc4f30989bf4049e",
+    "3.15": "v2:631698f41b04488e0433e88a78113136c5015c398afc488fb69e46a6192f0b91",
+}
+"""What the `ast.dump` of each Python made of `WITH_DATA`: the checksums services have stored."""
+
+
 def _body(tmp_path: Path, source: str, name: str = "step.py") -> Path:
     path = tmp_path / name
     path.write_text(source)
@@ -126,6 +163,18 @@ def test_a_body_that_is_not_python_is_hashed_as_text(tmp_path):
     )
 
 
+def test_a_body_has_one_checksum_on_every_python(tmp_path):
+    assert Manifest.checksum(_body(tmp_path, WITH_DATA)) == SEALED_BY["3.13 and 3.14"]
+
+
+@pytest.mark.parametrize("python", SEALED_BY)
+def test_a_checksum_verifies_its_body_whichever_python_wrote_it(tmp_path, python):
+    edited = WITH_DATA.replace("partner.note, None", "partner.note")
+
+    assert Manifest.matches(_body(tmp_path, WITH_DATA), SEALED_BY[python])
+    assert not Manifest.matches(_body(tmp_path, edited, "edited.py"), SEALED_BY[python])
+
+
 def _v1(path: Path) -> str:
     content = path.read_bytes().replace(b"\r\n", b"\n")
     return f"v1:{hashlib.sha256(content).hexdigest()}"
@@ -135,6 +184,28 @@ def _project(tmp_path: Path) -> Migrations:
     common = ContextMigrations("common", tmp_path / "common")
     common.store("main", InMemoryEngine())
     return Migrations([common])
+
+
+@pytest.mark.parametrize("python", SEALED_BY)
+def test_a_service_upgrades_on_another_python_than_the_one_that_sealed_its_steps(
+    tmp_path, python
+):
+    migrations = _project(tmp_path)
+    context, chain = migrations.contexts["common"], migrations.chain("common", "main")
+    step = migrations.revision("common", "main", "keep the notes")
+    body = _body(chain.folder, WITH_DATA, "keep_the_notes.py")
+    manifest = Manifest.read(context.folder, "common")
+    manifest.stores["main"].steps = [
+        step.model_copy(update={"file": body.name, "checksum": SEALED_BY[python]})
+    ]
+    manifest.write(context.folder)
+
+    assert [one.id for one in migrations.upgrade()] == [step.id]
+    assert context.engines["main"].checksums(chain) == {step.id: SEALED_BY[python]}
+
+    assert migrations.hash() == []  # the manifest sealed on this Python, the store as it was
+    assert migrations.check() == []
+    assert migrations.upgrade() == []
 
 
 def _hashed_with_v1(migrations: Migrations) -> None:

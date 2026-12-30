@@ -516,7 +516,8 @@ class Writing(RepositoryState, Extends):
         1. Refused in a preview, inside another write's hook, in a read-only unit, outside the
            scope, for a record never stored and for a class that does not extend it.
         2. In the call's session, the record let go of and its row read as the extension, given
-           the rows it lacks — `StaleAggregate` when somebody saved it since it was read.
+           the rows it lacks — `StaleAggregate` when somebody saved it since it was read, the
+           refusal of a filter when it is one already that this caller does not read.
         3. In a unit of work, let go of if a savepoint takes the rows back: the record is then
            read as it is.
         Final: what the record held and was never stored, on the one answered.

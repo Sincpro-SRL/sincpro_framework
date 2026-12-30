@@ -23,7 +23,8 @@ class ExternalKey(Entity):
     origin: str
     """Who gave the name: `"odoo"`, `"legacy_excel"` — the import's own, `"import"` by default."""
     entity_type: str
-    """Whose record it names, by class name: `"Partner"`."""
+    """Whose record it names, by class name: `"Partner"`. A record of a module's class is named as
+    the one it extends: a delivery is a `"Move"`, whichever of the two imported it."""
     entity_id: str
     """The identity of the record it names."""
     key: str

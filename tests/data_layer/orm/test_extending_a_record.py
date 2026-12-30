@@ -38,6 +38,7 @@ from sincpro_framework.ddd import (
     Specification,
 )
 from sincpro_framework.ddd.criteria import Grouping, GroupingLevel
+from sincpro_framework.ddd.repositories.data_filters import DataFilter, DataFilters
 
 from .engines import ENGINES, fresh
 
@@ -344,6 +345,58 @@ def test_a_field_the_other_module_does_not_have_is_saved_first(in_tables):
 
         with pytest.raises(data_exceptions.ProgrammingError, match="route.*save it first"):
             unit.extend(delivery, in_tables.OrderFiscal)
+
+
+# ── a filter over what is extended ──────────────────────────────────────────────────────────
+
+
+class OnlyWhere(DataFilter):
+    """Of the records of one class, those that hold a value."""
+
+    def __init__(self, entity: type, field: str, value: str) -> None:
+        self.entity = entity
+        self.condition = Condition(field=field, value=value)
+
+    def criteria(self, aggregate: type) -> Criteria | None:
+        return Criteria(selection=self.condition) if aggregate is self.entity else None
+
+
+def test_an_order_is_extended_under_a_filter_it_answers_once_it_is_saved(order_of):
+    store, OrderDelivery = order_of.store, order_of.OrderDelivery
+
+    in_the_north = OnlyWhere(OrderDelivery, "route", "north")
+    with DataFilters.applied(in_the_north), store.context() as unit:
+        delivery = unit.extend(unit.get(order_of.Order, "1"), OrderDelivery)
+        delivery.route = "north"
+        unit.save(delivery)
+
+    stored = store.get(OrderDelivery, "1")
+    assert (stored.number, stored.route) == ("N1", "north")
+
+
+def test_a_delivery_a_filter_leaves_out_is_not_taken_as_one_from_another_class(order_of):
+    of_both_modules(order_of)
+    store, OrderDelivery = order_of.store, order_of.OrderDelivery
+    fiscal = store.get(order_of.OrderFiscal, "1")
+
+    with DataFilters.applied(OnlyWhere(OrderDelivery, "route", "south")):
+        with pytest.raises(data_exceptions.ProgrammingError, match="outside the data filter"):
+            store.extend(fiscal, OrderDelivery)
+
+    with DataFilters.applied(OnlyWhere(OrderDelivery, "route", "north")):
+        assert store.extend(fiscal, OrderDelivery).route == "north"
+
+
+def test_an_order_is_not_extended_by_a_change_that_makes_it_answer_the_filter(order_of):
+    store, Order = order_of.store, order_of.Order
+    order = store.get(Order, "1")
+    order.number = "N2"
+
+    with DataFilters.applied(OnlyWhere(Order, "number", "N2")):
+        with pytest.raises(data_exceptions.StaleAggregate):
+            store.extend(order, order_of.OrderDelivery)
+
+    assert type(store.get(Order, "1")) is Order
 
 
 # ── what is refused, or undone, leaves nothing ──────────────────────────────────────────────

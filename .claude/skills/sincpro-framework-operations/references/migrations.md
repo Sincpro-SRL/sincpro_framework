@@ -83,7 +83,8 @@ it approved) → `upgrade`. `requires` names steps of other chains that must run
 - Give every CHECK a name: one without a name is not compared.
 - Autogenerate needs the store on the chain's last step (`upgrade` first). A table removed from the
   `MetaData` is not dropped for you — write the drop in the step.
-- The checksum is of what a Python body does, not its layout: `make format` does not invalidate it.
+- The checksum is of what a Python body does, not its layout: `make format` does not invalidate it,
+  nor does running the service on another version of Python.
 - Large backfills are **Commands on the bus**, run as a job — not steps. After the formula of a
   `@compute` field changes, `for page in repository.stream(Invoice): repository.save(page)` computes
   every stored row again and writes only the ones that changed.

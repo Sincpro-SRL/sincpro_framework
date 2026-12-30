@@ -185,10 +185,13 @@ They are warnings: nothing is refused for them. Edit the body, then `hash` recor
 
 ### An applied step is never edited
 
-The manifest holds the checksum of every body, and `hash` renews it after an edit. Each store
-remembers the checksum a step had when it ran there. When a body was edited afterwards — hashed again
-on a machine whose store had not applied it — that store refuses the next `upgrade`, and `check`
-reports it:
+The manifest holds the checksum of every body, and `hash` renews it after an edit. It is of what the
+body does: neither `make format` nor the version of Python changes it, so a service moves to another
+Python with the steps it has.
+
+Each store remembers the checksum a step had when it ran there. When a body was edited afterwards —
+hashed again on a machine whose store had not applied it — that store refuses the next `upgrade`, and
+`check` reports it:
 
 ```python
 import pytest

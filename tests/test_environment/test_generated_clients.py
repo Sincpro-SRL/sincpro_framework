@@ -9,6 +9,7 @@ import sys
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Optional
 
 import httpx
 import pytest
@@ -414,3 +415,33 @@ def test_a_method_without_types_stops_the_generation_and_is_named(tmp_path):
     server = TestEnvironmentServer(declare_environment(application), "payments")
     with pytest.raises(InvalidConfiguration, match="untyped.pay: argument amount, response"):
         generate_client(server, ClientLanguage.PYTHON, tmp_path)
+
+
+class Rate:
+    """What no JSON describes."""
+
+
+type RateOrPercentage = Rate | int
+
+
+def test_a_client_says_why_a_method_is_not_called_the_same_on_every_python(tmp_path):
+    class Rates:
+        def change(self, rate: RateOrPercentage | None) -> None: ...
+
+        def find(self, day: str) -> Optional[Rate]: ...
+
+        def restore(self, rate: Rate = Rate(), /) -> None: ...
+
+    application = build_application("sqlite://")
+    application.payments.add_dependency("rates", Rates())
+    server = TestEnvironmentServer(declare_environment(application), "payments")
+
+    generate_client(server, ClientLanguage.PYTHON, tmp_path)
+
+    client = (tmp_path / "payments_test_environment.py").read_text()
+    for why in (
+        "change is not called from here: no JSON describes its argument rate: RateOrPercentage | None",
+        "find is not called from here: no JSON describes what it answers: Rate | None",
+        "restore is not called from here: it takes rate: Rate, which has no name of its own",
+    ):
+        assert f"raise NotImplementedError('Rates.{why}')" in client
