@@ -628,7 +628,9 @@ class EntityImports[T](EntityReads[T]):
                 )
                 others = [one for one in others if held[(kind, identity, one.entity_id)]]
             for named in (*its_own, *others):
-                found[(kind, by, named.key)].append(named.entity_id)
+                holders = found[(kind, by, named.key)]
+                if named.entity_id not in holders:
+                    holders.append(named.entity_id)
             return found
         reader = adapter_of(model_of(kind).annotations[by])
         by_identity = by == identity_name(kind)
@@ -908,6 +910,9 @@ class EntityImports[T](EntityReads[T]):
         A record that is not of the class the values need — a move of the core, given a route — is
         judged on a copy that is (`promoted`), and changes for it: `write` takes the stored one up.
         A field of a module that is blank says nothing of a record that is not of that module.
+
+        One that repeats a record above it is built on a copy where the store has no savepoint to
+        undo it with: refused, it leaves the one above as it was.
         """
         missing = next(
             (
@@ -937,8 +942,9 @@ class EntityImports[T](EntityReads[T]):
             setattr(record, identity_name(entity), one.identity)
         elif extended:
             record = promoted(copied(record), needed)
-        for same in one.same_record:
-            same.record = record
+        elif one.repeats is not None and not hasattr(self.reads_from(), "savepoint"):
+            record = copied(record)
+        one.record = record
         fields = model_of(type(record)).annotations
         values = applied(
             {
@@ -963,7 +969,7 @@ class EntityImports[T](EntityReads[T]):
            2.2 What their keys name now read for all of them at once (`refresh_references`): the
                amount of a line is computed with the product the file names.
            2.3 The computed fields of each brought up to date and every `@check` judged
-               (`recompute_whole`).
+               (`recompute_whole`); one that passes is the record of those it repeats too.
         Final: a stored record the file changes nothing of is `UNCHANGED`; one refused, by its
         values or by a rule, has its failure (`failing`).
         """
@@ -991,6 +997,8 @@ class EntityImports[T](EntityReads[T]):
             for one in built:
                 with failing(one):
                     recompute_whole(one.record)
+                    for same in one.same_record:
+                        same.record = one.record
             for one in unchanged:
                 if one.failure is None and one.outcome == ImportOutcome.UPDATED:
                     one.outcome = ImportOutcome.UNCHANGED

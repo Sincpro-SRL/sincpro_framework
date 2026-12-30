@@ -218,9 +218,11 @@ def fields_by_spelling(
         fields_by_spelling(Partner)   ->  {"name": "name", "razonsocial": "name", "ci": "ci", …}
     """
     own = _spellings(entity, slots_of(entity))
+    slots = slots_of(entity, modules)
     added: dict[str, set[str]] = {}
     for module in modules:
-        for spelling, names in _spellings(module.entity, module.fields).items():
+        read = [name for name in module.fields if name in slots]
+        for spelling, names in _spellings(module.entity, read).items():
             added.setdefault(spelling, set()).update(names)
     return {
         spelling: next(iter(names))
