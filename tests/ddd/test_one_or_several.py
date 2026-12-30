@@ -14,17 +14,13 @@ from sincpro_framework import UseFramework
 from sincpro_framework.data_layer.caching.domain.failure import FailSafe
 from sincpro_framework.data_layer.caching.domain.policies import QueryCachePolicy
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import (
-    Condition,
-    Entity,
-    Presentation,
-    When,
-    check,
-    compute,
+from sincpro_framework.ddd import Condition, Entity, Presentation, When, check, compute
+from sincpro_framework.ddd.criteria import Operator, Sort
+from sincpro_framework.ddd.entity.declarations import (
+    checks_of,
+    computations_of,
     presentation_of,
 )
-from sincpro_framework.ddd.criteria import Operator, Sort
-from sincpro_framework.ddd.entity.declarations import checks_of, computations_of
 from sincpro_framework.ddd.repositories import Hook, Hooks
 
 

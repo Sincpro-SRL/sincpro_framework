@@ -61,8 +61,7 @@ def register_dependencies(framework: UseFramework[DependencyContextType]) -> Non
 """
 
 FRAMEWORK = """
-from sincpro_framework import Feature as _Feature
-from sincpro_framework import UseFramework
+from sincpro_framework import Feature as _Feature, UseFramework
 from sincpro_framework.ddd import Hook as _Hook
 
 from .dependencies import BillingContext, DependencyContextType, register_dependencies

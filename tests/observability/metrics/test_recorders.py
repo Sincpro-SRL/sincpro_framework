@@ -1,4 +1,4 @@
-"""The backends (PRD_03 §4.5): every recorder keeps the one contract, Prometheus is scraped with
+"""The backends: every recorder keeps the one contract, Prometheus is scraped with
 its own names, OpenTelemetry exports what the bus measured, and the configuration picks one.
 
 The incidents: a scrape that shows `sincpro.use_case.duration` Prometheus cannot parse, two
@@ -127,7 +127,7 @@ def test_a_scrape_carries_prometheus_names_for_what_the_bus_measured(prometheus)
 
     scrape = prometheus.exposition().decode()
 
-    # Every series carries the correlation labels (PRD_03 §4.10); one unknown is empty, which
+    # Every series carries the correlation labels; one unknown is empty, which
     # Prometheus reads as absent.
     correlated = 'release="",service_name="billing",service_version="",tenant=""'
     assert f'billing_issue_invoice_runs_total{{currency="BOB",{correlated}}} 2.0' in scrape

@@ -5,7 +5,7 @@ from threading import Event, Thread
 
 import pytest
 
-from sincpro_framework.entrypoints.entrypoint.workers import Poll, Process
+from sincpro_framework.entrypoints import Poll, Process
 
 
 class _Hold:

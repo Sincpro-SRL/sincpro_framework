@@ -18,7 +18,7 @@ from sincpro_framework.data_layer.object_storage import (
 )
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, Get, ResponseRecord, StoredFile
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import rest
 
 JPEG = b"\xff\xd8\xff\xe0 a picture"
 

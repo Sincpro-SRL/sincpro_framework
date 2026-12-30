@@ -354,7 +354,7 @@ except ImportError as error:
 else:
     raise AssertionError("a grpc address answered without grpc installed")
 
-# --- PRD_13/14/15: caching, idempotency, declared exposure, the shared failures — all core ---
+# --- caching, idempotency, declared exposure, the shared failures — with no extra installed ---
 
 from sincpro_framework.data_layer.caching import (
     IDEMPOTENCY_KEY,
@@ -365,9 +365,16 @@ from sincpro_framework.data_layer.caching import (
     Lru,
     Sliding,
 )
-from sincpro_framework.entrypoints import Exposure, Gateway
-from sincpro_framework.entrypoints.entrypoint.decorators import grpc, mcp, queue, rest, rpc
-from sincpro_framework.entrypoints import internal
+from sincpro_framework.entrypoints import (
+    Exposure,
+    Gateway,
+    grpc,
+    internal,
+    mcp,
+    queue,
+    rest,
+    rpc,
+)
 from sincpro_framework import FailureKind
 from sincpro_framework.common.failures import refined_failure_kind
 
@@ -467,9 +474,7 @@ for build in (
     else:
         raise AssertionError("an AWS adapter was built without boto3")
 
-from sincpro_framework.entrypoints import GrpcGateway
-from sincpro_framework.entrypoints import McpGateway
-from sincpro_framework.entrypoints import RpcGateway
+from sincpro_framework.entrypoints import GrpcGateway, McpGateway, RpcGateway
 
 for gateway, serve, extra in (
     (GrpcGateway([exposed]), "server", "grpc"),

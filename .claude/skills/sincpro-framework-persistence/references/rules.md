@@ -26,8 +26,7 @@ transaction; ordered with `after=`/`sequence=`; gated). Save order: computations
 ## Declare
 
 ```python
-from sincpro_framework.ddd import Entity, check, compute
-from sincpro_framework.ddd import exceptions
+from sincpro_framework.ddd import Entity, check, compute, exceptions
 
 @dataclass
 class SaleLine:

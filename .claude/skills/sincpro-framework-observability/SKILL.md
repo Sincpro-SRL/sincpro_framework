@@ -147,7 +147,7 @@ case, layer, outcome (`ok` or the failure's kind) and fault (`true` / `false`). 
 
 ```python
 from sincpro_framework.observability.metrics import metrics
-from sincpro_framework.observability.field_paths import field_path
+from sincpro_framework.observability import field_path
 
 @billing.feature(CommandIssueInvoice)
 @metrics.counts(by=field_path(CommandIssueInvoice).currency)                 # billing.issue_invoice.runs
@@ -173,8 +173,7 @@ an `info` line and nothing more. `bus.ignore_sentry_exceptions(...)` and
 ## Spans and correlation
 
 ```python
-from sincpro_framework.observability import traces
-from sincpro_framework.observability import field_path
+from sincpro_framework.observability import field_path, traces
 
 @billing.feature(CommandIssueInvoice)
 @traces.attributes(field_path(CommandIssueInvoice).customer_nit, namespace="billing",

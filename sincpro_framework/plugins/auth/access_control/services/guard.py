@@ -16,12 +16,7 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
 
-from sincpro_framework.context import (
-    ContextKey,
-    context_scopes,
-    said_by_caller,
-    use_context,
-)
+from sincpro_framework.context import ContextKey, context_scopes, said_by_caller, use_context
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.repositories.data_filters import DataFilters
 from sincpro_framework.plugins.auth.access_control.domain.access import Access

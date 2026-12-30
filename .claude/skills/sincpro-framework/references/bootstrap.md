@@ -48,10 +48,12 @@ see `unregistered_dependencies` in `sincpro_framework.test_environment.unit`.
 ## `framework.py` — the typed bases
 
 ```python
-from sincpro_framework import ApplicationService as _ApplicationService
-from sincpro_framework import DataTransferObject
-from sincpro_framework import Feature as _Feature
-from sincpro_framework import UseFramework
+from sincpro_framework import (
+    ApplicationService as _ApplicationService,
+    DataTransferObject,
+    Feature as _Feature,
+    UseFramework,
+)
 from sincpro_framework.ddd import Hook as _Hook
 
 from .dependencies import DependencyContextType, register_dependencies

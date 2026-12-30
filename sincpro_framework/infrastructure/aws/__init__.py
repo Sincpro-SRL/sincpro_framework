@@ -16,6 +16,6 @@ project's — another region, an endpoint such as LocalStack, retries of its own
 | `SettingSource` | `ParameterStore`, `SecretsManager` | `sincpro_framework.settings.adapters.aws` |
 """
 
-from sincpro_framework.infrastructure.aws.clients import AWS_MISSING, aws_client
+from sincpro_framework.infrastructure.aws.clients import aws_client
 
-__all__ = ["AWS_MISSING", "aws_client"]
+__all__ = ["aws_client"]

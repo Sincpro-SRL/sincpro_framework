@@ -1,5 +1,5 @@
 """The labels of a measurement — which field references a declaration may label by, and the
-values they read off a run (PRD_03 §4.2, §4.10).
+values they read off a run.
 
     field_path(CommandIssueInvoice).currency
         ->  {"currency": "BOB"}  read off the Command
@@ -22,8 +22,8 @@ def bounded_label(path: FieldPath) -> FieldPath:
     `bool` is accepted with one warning.
 
     Context: every distinct value is one more series in the backend for as long as it lives —
-    worth saying where the label is declared. What a service measures by is its decision
-    (PRD_03 §4.10), so it is never refused.
+    worth saying where the label is declared. What a service measures by is its decision, so it is
+    never refused.
 
         bounded_label(field_path(CommandIssueInvoice).currency)
             ->  the path  # a Currency(Enum)

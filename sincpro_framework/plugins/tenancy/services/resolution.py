@@ -35,13 +35,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from sincpro_framework.context import (
-    ContextKey,
-    EntrypointKind,
-    said_by_caller,
-    use_context,
-)
-from sincpro_framework.context.domain.level import OWNED_LEVELS
+from sincpro_framework.context import ContextKey, EntrypointKind, use_context
+from sincpro_framework.context.domain.level import OWNED_LEVELS, said_by_caller
 from sincpro_framework.plugins.auth import Identity, PermissionDenied
 from sincpro_framework.plugins.tenancy.adapters.support import SupportAccesses
 from sincpro_framework.plugins.tenancy.domain import exceptions

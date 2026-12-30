@@ -1,4 +1,4 @@
-"""Which recorder the process measures into: chosen from the configuration, once (PRD_03 §4.5).
+"""Which recorder the process measures into: chosen from the configuration, once.
 
     OTEL_METRICS_EXPORTER=otlp           # the OTel meter: the host's provider, or OTLP
     OTEL_METRICS_EXPORTER=prometheus     # prometheus_client, /metrics

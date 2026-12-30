@@ -95,7 +95,6 @@ KNOWN_CYCLIC = {
     ("ddd", "common"),
     ("ddd", "context"),
     ("ddd", "data_layer"),
-    ("ddd", "infrastructure"),
     ("ddd", "plugins"),
     ("infrastructure", "common"),
     ("infrastructure", "context"),

@@ -24,7 +24,6 @@ from sincpro_framework.settings.domain.config import (
     Secret,
     SettingSource,
     SincproConfig,
-    TypeSincproConfigModel,
 )
 from sincpro_framework.settings.domain.description import SettingDescription
 from sincpro_framework.settings.entrypoint.building import (
@@ -39,7 +38,6 @@ __all__ = [
     "SettingDescription",
     "SettingSource",
     "SincproConfig",
-    "TypeSincproConfigModel",
     "build_config_obj",
     "describe_settings",
     "framework_settings",

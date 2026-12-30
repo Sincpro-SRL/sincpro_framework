@@ -4,7 +4,7 @@
     infrastructure.circuit_breaker    stop calling a dependency that fails, and try it again later
     infrastructure.retry              how many times what failed is run again, and after how long
     infrastructure.http_client        a client for each service this one depends on
-    infrastructure.transport          the mechanics of gRPC and HTTP
+    infrastructure.transport          the mechanics of gRPC
     infrastructure.aws                the one way every AWS adapter gets its client
     infrastructure.child_process      a process that ends with the service that started it
 

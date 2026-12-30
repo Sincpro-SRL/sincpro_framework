@@ -19,7 +19,7 @@ entrypoint's, and `ObjectStorage` is injected as any adapter.
     self.storage.public_url("public/logo.png")         a URL for good — a CDN's, the gateway's
 
     domain/      ObjectStore (the port), ObjectRef, StoredObject, ObjectStream, Access, Publication, Grant, Refusal;
-                 ImageProcessor (the port), ImageSize, SIZES, ImagePut, Processed, Rendered, ImageRefusal;
+                 ImageProcessor (the port), ImageSize, ImagePut, Processed, Rendered, ImageRefusal;
                  FileType, sniff, FileRefusal;
                  ObjectNotFound, ObjectAlreadyExists, PublicationRefused, ImageRefused, FetchRefused,
                  FetchFailed, FetchRefusal, FileRefused
@@ -49,14 +49,12 @@ from sincpro_framework.data_layer.object_storage.domain.file_types import (
     sniff,
 )
 from sincpro_framework.data_layer.object_storage.domain.images import (
-    SIZES,
     ImageProcessor,
     ImagePut,
     ImageRefusal,
     ImageSize,
     Processed,
     Rendered,
-    rendition_key,
 )
 from sincpro_framework.data_layer.object_storage.domain.object_store import (
     Access,
@@ -76,7 +74,6 @@ from sincpro_framework.data_layer.object_storage.entrypoint.object_storage impor
 from sincpro_framework.data_layer.object_storage.services.links import Linked
 
 __all__ = [
-    "SIZES",
     "Access",
     "FetchFailed",
     "FetchRefusal",
@@ -107,6 +104,5 @@ __all__ = [
     "Rendered",
     "S3CompatibleObjectStore",
     "StoredObject",
-    "rendition_key",
     "sniff",
 ]

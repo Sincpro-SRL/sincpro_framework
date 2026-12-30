@@ -1,4 +1,4 @@
-"""The MCP wire on declared exposure (PRD_14 §2, §3, §6; PRD_15 §1.2): what reaches `tools/list`
+"""The MCP wire on declared exposure: what reaches `tools/list`
 is only what a use case bound for MCP — or every use case, when the gateway asks for the
 catalog — named by its DTO, prefixed only on a clash, with hints derived from facts.
 
@@ -24,11 +24,10 @@ from sincpro_framework import (
 from sincpro_framework.data_layer.caching import Idempotency
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.ddd import Query
-from sincpro_framework.entrypoints import Entrypoint, McpGateway
+from sincpro_framework.entrypoints import Entrypoint, McpGateway, mcp
 from sincpro_framework.entrypoints.adapters.mcp import McpWire, tool_name_of
 from sincpro_framework.entrypoints.domain.bindings import Deprecation, McpBinding
 from sincpro_framework.entrypoints.domain.surface import Exposure
-from sincpro_framework.entrypoints.entrypoint.decorators import mcp
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission
 from sincpro_framework.plugins.auth.server import StaticProvider
 

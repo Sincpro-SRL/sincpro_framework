@@ -8,7 +8,8 @@ common.ordering    the one order of whatever hangs on one point: hooks, intercep
 common.naming      what a registered class is known by: an event its `name`, any DTO
                    `context.Class`
 common.failures    how every wire tells its caller what kind of failure an error is (`FailureKind`)
-common.serialization  any value as JSON values and back — every message the framework sends
+common.serialization  how a value is written: as JSON values and back — every message the
+                   framework sends — and as the text of an HTTP header
 common.changes     whether a value changed since a copy of it was taken, inside or by assignment
 common.scoping     what a `ContextVar` holds for the length of one block (`ScopedValue`)
 common.units       the units of work in play on this thread, whatever store opened them

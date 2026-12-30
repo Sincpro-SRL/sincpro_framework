@@ -14,7 +14,7 @@
 Context: a `Cache` trusts its strategies blindly — a codec that does not round-trip serves a
 different value than it cached, an eviction that does not hold its bound leaks memory, a
 freshness that answers a `stale_until` before `fresh_until` serves nothing it computed. Each
-suite is the contract of its port (PRD_13 §7, §8) written as tests: inherit one, answer its
+suite is the contract of its port written as tests: inherit one, answer its
 factory, and run it with pytest. Pytest-free, like `KeyValueStoreContract`: a failure is an
 `AssertionError`.
 """

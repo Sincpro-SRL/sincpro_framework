@@ -19,8 +19,7 @@ from typing import Any
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.entrypoints import McpGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import mcp
+from sincpro_framework.entrypoints import McpGateway, mcp
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, security
 from sincpro_framework.plugins.auth.server import StaticProvider
 

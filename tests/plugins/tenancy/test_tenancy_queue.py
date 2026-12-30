@@ -20,9 +20,8 @@ from faststream import Context, StreamMessage
 from faststream.kafka import KafkaBroker, TestKafkaBroker
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.entrypoints import QueueGateway
+from sincpro_framework.entrypoints import QueueGateway, queue
 from sincpro_framework.entrypoints.adapters.queue import DEAD_LETTER_KIND, QueueOptions
-from sincpro_framework.entrypoints.entrypoint.decorators import queue
 from sincpro_framework.event_driven import Envelope
 from sincpro_framework.plugins.auth import AccessControl, HexDigest, Permission
 from sincpro_framework.plugins.auth.client import OutgoingRequest, RequestSigner

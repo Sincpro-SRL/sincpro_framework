@@ -140,7 +140,7 @@ def test_json_rpc_answers_each_kind_with_its_code(
     assert isinstance(answered, dict)
     assert answered["error"]["code"] == code
     data = answered["error"]["data"]
-    # `data` is an object on every error (PRD_15 §4): the kind a client switches on, and the
+    # `data` is an object on every error: the kind a client switches on, and the
     # message only when the caller may read it — an internal error discloses nothing.
     assert data.get("message") == disclosed
     assert data["kind"] == ("internal" if disclosed is None else data["kind"])

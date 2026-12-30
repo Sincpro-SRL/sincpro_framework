@@ -1,4 +1,4 @@
-"""The context is a tree of nodes, read from anywhere, the nearest winning (PRD_22 §3-§4).
+"""The context is a tree of nodes, read from anywhere, the nearest winning.
 
 ROOT → BUS → ENTRYPOINT → APPLICATION → FEATURE → HOOK, and SCOPE wherever a block opens one
 """

@@ -56,7 +56,7 @@ def _tag_correlation(
 
 
 def _tag_execution(scope: Any) -> None:
-    """The execution's context on the event (PRD_03 §4.10): its tenant, and every key it carries
+    """The execution's context on the event: its tenant, and every key it carries
     as a tag; `user_id` also as the event's user, so an issue says how many users it hit."""
     keys = correlation.execution_keys()
     for key, value in keys.items():

@@ -1,5 +1,5 @@
 """`RpcGateway`: the declared surface of one or more buses as JSON-RPC 2.0 methods named
-`{namespace}.{operation}` (PRD_15 §4) — the naming and `dispatch` are the wire's (`adapters.rpc`),
+`{namespace}.{operation}` — the naming and `dispatch` are the wire's (`adapters.rpc`),
 the Starlette routes, app and uvicorn its serving.
 
     rpc = RpcGateway([billing]).group(billing, version="v2")    # billing.v2.issue_invoice
@@ -36,7 +36,7 @@ ALIAS_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
 
 class RpcGateway(Gateway):
-    """JSON-RPC 2.0 over the declared surface of one or more buses (PRD_14, PRD_15 §4).
+    """JSON-RPC 2.0 over the declared surface of one or more buses.
 
     Context: in `Exposure.DECLARED` (the default) a method is a use case bound with `@rpc()`
     or `bind`; `Exposure.CATALOG` publishes every one under the same names. The wire (`port`,

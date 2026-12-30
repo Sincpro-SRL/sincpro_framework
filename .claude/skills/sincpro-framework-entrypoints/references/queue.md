@@ -25,7 +25,7 @@ app = FastStream(broker)                 # `faststream run app:app`
 | a Command | `@queue.consumes(channel, producers=, max_attempts=, concurrency=)` | point-to-point: exactly one handler per channel; no answer — its outcome is a verdict |
 
 ```python
-from sincpro_framework.entrypoints.entrypoint.decorators import queue
+from sincpro_framework.entrypoints import queue
 
 @accounting.feature(InvoiceIssued)              # heard — nothing to declare
 class Book(Feature): ...

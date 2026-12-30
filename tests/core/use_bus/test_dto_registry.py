@@ -28,7 +28,7 @@ def _make_command_from_a_different_place() -> type[DataTransferObject]:
 
 def test_two_classes_sharing_a_name_are_refused_naming_both():
     """Dispatch is by class, but every wire and workflow publishes a use case by its name:
-    the second class would vanish from all of them, so it is refused (PRD_29, G3)."""
+    the second class would vanish from all of them, so it is refused."""
     CommandA = _make_command()
     CommandB = _make_command_from_a_different_place()
     bus = UseFramework("collision-dispatch", log_after_execution=False)

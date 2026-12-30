@@ -1,5 +1,5 @@
 """Metrics: every use case measured by itself, more declared with a decorator, a backend chosen
-by configuration (PRD_03 §4).
+by configuration.
 
     from sincpro_framework.observability.metrics import field_path, metrics
 

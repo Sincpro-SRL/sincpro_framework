@@ -371,8 +371,7 @@ assert [invoice.number for invoice in customer.invoices] == ["F-001", "F-002"]
 The hook participates in the repository path. Exercise all operations that should run the policy and keep record invariants on the model when they apply outside that path.
 
 ```python
-from sincpro_framework.ddd import exceptions
-from sincpro_framework.ddd import Hook, Hooks
+from sincpro_framework.ddd import Hook, Hooks, exceptions
 
 
 class Numbering:

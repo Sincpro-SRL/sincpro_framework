@@ -23,12 +23,7 @@ from sincpro_framework.observability.domain import (
 )
 from sincpro_framework.observability.field_paths import field_path
 from sincpro_framework.observability.tracing.attributes import SpanValue, Traces, traces
-from sincpro_framework.observability.tracing.propagation import (
-    TRACE_HEADERS,
-    trace_carrier,
-    trace_id_of,
-    within_trace,
-)
+from sincpro_framework.observability.tracing.propagation import trace_carrier, within_trace
 
 __all__ = [
     "ComponentStatus",
@@ -37,12 +32,10 @@ __all__ = [
     "ObservabilityStatus",
     "ProcessObservability",
     "SpanValue",
-    "TRACE_HEADERS",
     "Traces",
     "field_path",
     "process",
     "trace_carrier",
-    "trace_id_of",
     "traces",
     "within_trace",
 ]

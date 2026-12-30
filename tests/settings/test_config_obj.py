@@ -8,7 +8,7 @@ from sincpro_framework.settings import SincproConfig, build_config_obj
 
 
 def test_create_config_obj(test_conf_yaml_path: str):
-    """Model the configuration object with (/tests/config/resources/test_conf.yml)"""
+    """Model the configuration object with (tests/settings/resources/test_conf.yml)"""
 
     class DatabaseFirstConf(SincproConfig):
         user: str = "user"

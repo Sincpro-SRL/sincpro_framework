@@ -175,7 +175,7 @@ from sincpro_framework.plugins.conversations.adapters.in_memory_channel import I
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import DomainEvent, Entity
 from sincpro_framework.ddd.events import DeliverableEventMixin
-from sincpro_framework.ddd.repositories.publication import PublishOnCommit
+from sincpro_framework.ddd.repositories import PublishOnCommit
 from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
 
 

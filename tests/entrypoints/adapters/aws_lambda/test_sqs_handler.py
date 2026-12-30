@@ -12,7 +12,7 @@ moto = pytest.importorskip("moto")
 
 from sincpro_framework.entrypoints import sqs_handler  # noqa: E402
 from sincpro_framework.entrypoints.adapters.queue import queue_name  # noqa: E402
-from sincpro_framework.event_driven import HEADERS_ATTRIBUTE, Envelope  # noqa: E402
+from sincpro_framework.event_driven import HEADERS_ATTRIBUTE, Envelope
 
 from ..queue.test_queue_gateway import (  # noqa: E402
     ISSUE_CHANNEL,

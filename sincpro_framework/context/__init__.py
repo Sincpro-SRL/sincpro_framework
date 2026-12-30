@@ -1,5 +1,4 @@
-"""The context — one component, read from anywhere, scoped, typed, carried, and saved when asked
-(PRD_22).
+"""The context — one component, read from anywhere, scoped, typed, carried, and saved when asked.
 
     from sincpro_framework.context import use_context, ContextLevel
 
@@ -49,7 +48,6 @@ from sincpro_framework.context.domain.exceptions import DraftConflict, EntryConf
 from sincpro_framework.context.domain.execution import Chain, Execution
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.context.domain.level import (
-    CALLER_ENTRYPOINTS,
     ContextLevel,
     EntrypointKind,
     Origin,
@@ -92,7 +90,6 @@ __all__ = [
     "Entry",
     "EntryConflict",
     "EntrypointKind",
-    "CALLER_ENTRYPOINTS",
     "said_by_caller",
     "FrameworkContext",
     "Execution",

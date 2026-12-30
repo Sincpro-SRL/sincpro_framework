@@ -104,9 +104,13 @@ One Feature published over REST and JSON-RPC; the contract names it once and lis
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.entrypoints import FastApiGateway, RpcGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import rest, rpc
-from sincpro_framework.entrypoints.services.client_contract import client_contracts
+from sincpro_framework.entrypoints import (
+    FastApiGateway,
+    RpcGateway,
+    client_contracts,
+    rest,
+    rpc,
+)
 
 
 class CommandIssueInvoice(DataTransferObject):

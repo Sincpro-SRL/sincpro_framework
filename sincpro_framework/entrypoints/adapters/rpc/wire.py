@@ -1,4 +1,4 @@
-"""The JSON-RPC wire on declared exposure (PRD_14 §9, PRD_15 §4): how a method is named, what
+"""The JSON-RPC wire on declared exposure: how a method is named, what
 the build refuses, what is served — and `dispatch`, the one call path every mode runs.
 
     billing.issue_invoice          # {namespace}.{operation}
@@ -269,7 +269,7 @@ def dispatch(
 def http_status(
     surface: RpcSurface | Sequence[Resolved[RpcBinding]], reply: Reply
 ) -> tuple[int, dict[str, str]]:
-    """The HTTP status and headers a reply is sent with (PRD_15 §4): 204 for nothing, 413 /
+    """The HTTP status and headers a reply is sent with: 204 for nothing, 413 /
     415 for a limit, 401 + `WWW-Authenticate` for a lone unauthenticated request, else 200 —
     a JSON-RPC error is still a 200.
 

@@ -14,8 +14,7 @@ event published by the Feature, not a hook.
 ## A hook is a class registered for its aggregate
 
 ```python
-from sincpro_framework.ddd import exceptions
-from sincpro_framework.ddd import Hook, Hooks
+from sincpro_framework.ddd import Hook, Hooks, exceptions
 
 
 class Numbering:

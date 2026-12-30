@@ -1,4 +1,4 @@
-"""`BusObservability`: what the metrics ask of the bus that runs a use case (PRD_03 §4.9)."""
+"""`BusObservability`: what the metrics ask of the bus that runs a use case."""
 
 from typing import Protocol
 

@@ -16,17 +16,13 @@ moto = pytest.importorskip("moto")
 
 from sincpro_framework import Feature, UseFramework  # noqa: E402
 from sincpro_framework.entrypoints import QueueGateway  # noqa: E402
+from sincpro_framework.entrypoints import queue  # noqa: E402
 from sincpro_framework.entrypoints.adapters.queue import (  # noqa: E402
     QueueOptions,
     SqsBroker,
     queue_name,
 )
-from sincpro_framework.entrypoints.entrypoint.decorators import queue  # noqa: E402
-from sincpro_framework.event_driven import (  # noqa: E402
-    HEADERS_ATTRIBUTE,
-    Envelope,
-    Publisher,
-)
+from sincpro_framework.event_driven import HEADERS_ATTRIBUTE, Envelope, Publisher
 from sincpro_framework.event_driven.adapters.aws import (  # noqa: E402
     EventBridgeQueue,
     SnsQueue,

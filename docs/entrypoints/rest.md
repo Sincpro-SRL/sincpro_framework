@@ -14,7 +14,7 @@ Run these blocks in order in one Python module. The documentation tests execute 
 from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.ddd.query import Query
+from sincpro_framework.ddd import Query
 from sincpro_framework.entrypoints import RestGateway, internal
 
 

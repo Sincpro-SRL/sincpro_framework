@@ -1,4 +1,4 @@
-"""The execution context on every signal — PRD_03 §4.10.
+"""The execution context on every signal.
 
     release          APP_RELEASE verbatim            log · resource · metric · GlitchTip
     service.name     the artifact                    log · resource · metric · GlitchTip
@@ -167,7 +167,7 @@ def user_id(context: Mapping[str, Any] | None = None) -> str:
 def log_fields(identity: ObservabilityIdentity) -> dict[str, str]:
     """Who a log line comes from and for whom, on the line itself: the same release, service,
     version and tenant the spans, the metrics and GlitchTip carry — readable without the
-    collector's labels. The tenant and the user are the execution's (PRD_03 §4.10).
+    collector's labels. The tenant and the user are the execution's.
 
         log_fields(ObservabilityIdentity(artifact="sincpro-odoo:18.5.0"))
             ->  {"service_name": "sincpro-odoo", "service_version": "18.5.0",

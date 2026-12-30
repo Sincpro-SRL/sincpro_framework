@@ -92,10 +92,10 @@ CronGateway([cron_payments, cron_billing], runs=shared_runs).run()   # blocks on
 ```
 
 The same gateway is a loop. A deployment that also polls a table hosts it in
-`Process` (`sincpro_framework.entrypoints.entrypoint.workers`, `docs/entrypoints/workers.md`):
+`Process` (`sincpro_framework.entrypoints`, `docs/entrypoints/workers.md`):
 
 ```python
-from sincpro_framework.entrypoints.entrypoint.workers import Poll, Process
+from sincpro_framework.entrypoints import Poll, Process
 
 Process(gateway, Poll(timedelta(seconds=5), tick)).run()
 ```

@@ -1,4 +1,4 @@
-"""The client contract served live (PRD_33 phase 3): every HTTP gateway answers each bounded
+"""The client contract served live: every HTTP gateway answers each bounded
 context's contract at `/client-contract/<context>.json` — the bytes the export writes —, tagged by
 its version and `304` to a client that holds it; a use case registered while it runs changes the
 document and its tag with no restart.
@@ -11,8 +11,7 @@ from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.ddd import Entity, EntityID
-from sincpro_framework.entrypoints import RpcGateway, export_client_contract
-from sincpro_framework.entrypoints.entrypoint.decorators import rpc
+from sincpro_framework.entrypoints import RpcGateway, export_client_contract, rpc
 
 
 @dataclass(kw_only=True)
@@ -112,8 +111,7 @@ def test_a_context_it_does_not_serve_is_a_404_problem_and_a_none_path_serves_not
 
 def test_the_fastapi_gateway_serves_it_too_out_of_its_openapi_document(tmp_path):
     pytest.importorskip("fastapi")
-    from sincpro_framework.entrypoints import FastApiGateway
-    from sincpro_framework.entrypoints.entrypoint.decorators import rest
+    from sincpro_framework.entrypoints import FastApiGateway, rest
 
     bus = UseFramework("desk", log_after_execution=False)
 

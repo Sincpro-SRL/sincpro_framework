@@ -1,5 +1,5 @@
 """Contexts kept by name outside the process — N of them, in memory or over any `KeyValueStore` — and
-the context written on a transport's headers and read back (PRD_22 §4.5-§4.7)."""
+the context written on a transport's headers and read back."""
 
 import sys
 import threading

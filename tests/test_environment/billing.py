@@ -12,7 +12,7 @@ from sincpro_framework.data_layer.caching import (
     JsonCodec,
 )
 from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import rest
 from sincpro_framework.plugins.auth import AccessControl, Permission
 
 

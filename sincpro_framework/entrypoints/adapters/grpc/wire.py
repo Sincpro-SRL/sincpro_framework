@@ -88,7 +88,7 @@ CODE_OF = {
     exceptions.FailureKind.UNKNOWN_OUTCOME: grpc.StatusCode.DEADLINE_EXCEEDED,
     exceptions.FailureKind.INTERNAL: grpc.StatusCode.INTERNAL,
 }
-"""Each kind's code (PRD_15 §1.3). A duplicate is `ALREADY_EXISTS`, the one conflict it refines."""
+"""Each kind's code. A duplicate is `ALREADY_EXISTS`, the one conflict it refines."""
 
 BROKE_A_RULE = frozenset({exceptions.FailureKind.DOMAIN, exceptions.FailureKind.KEY_REUSED})
 """The kinds whose answer names the rule broken — `PreconditionFailure`, per AIP-193."""

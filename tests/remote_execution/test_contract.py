@@ -1,4 +1,4 @@
-"""The remote bus contract (PRD_23): one set of cases, run on a context executed here, over gRPC
+"""The remote bus contract: one set of cases, run on a context executed here, over gRPC
 and over HTTP — what passes on one passes on the three.
 
 Service B hosts `shop`; service A is a `shop` bus built from the same code and pointed at B by

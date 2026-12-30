@@ -1,4 +1,4 @@
-"""A hand-written gRPC servicer runs the path the generated one runs (PRD_15 §1.2, §3.4).
+"""A hand-written gRPC servicer runs the path the generated one runs.
 
 The incident this prevents: a project that wrote one servicer of its own re-implemented auth and
 errors in it — or skipped them. `bus_call` is the one path both take: metadata into the context,

@@ -23,8 +23,7 @@ from pathlib import Path
 from sqlalchemy import Column, ForeignKey, Integer, MetaData, String, Table
 
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
-from sincpro_framework.data_layer.orm import Database
-from sincpro_framework.data_layer.orm import AlembicEngine
+from sincpro_framework.data_layer.orm import AlembicEngine, Database
 
 database = Database("sqlite:///erp.sqlite3")
 

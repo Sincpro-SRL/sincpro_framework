@@ -12,8 +12,7 @@ from fastapi.testclient import TestClient
 from sincpro_framework import UseFramework
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, Export, Streamed
-from sincpro_framework.entrypoints import FastApiGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import FastApiGateway, rest
 
 
 @dataclass(kw_only=True)

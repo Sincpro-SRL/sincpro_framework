@@ -253,7 +253,8 @@ taken = repository.update_all(Show, in_stock, {"available": Increment(-1)})   # 
   (`available > 0`) and read the count back: 1 sold, 0 sold out. No read sits between two buyers,
   so it never loses a race the way read-change-`save` does on one hot row; the double applies it
   the same way. Seats as rows: `first(Seat, free, for_update=True, skip_locked=True)`. Holds that
-  expire: one `update_all` from a cron or `Poll`. Recipe: `docs/core/persistence/transactions.md` §10.
+  expire: one `update_all` from a cron or `Poll`. Recipe: `docs/core/persistence/transactions.md`,
+  "Stock under contention".
 - A child a root owns is written by `save(root)` — never reach for these to rebuild children.
 
 ## Reading

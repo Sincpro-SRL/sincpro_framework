@@ -1,6 +1,6 @@
 """A JSON-RPC endpoint is bounded before it runs anything.
 
-The incident (PRD_15 §7, issue 6): a batch had no size limit, so one request of a hundred
+The incident: a batch had no size limit, so one request of a hundred
 thousand calls ran a hundred thousand use cases on the worker pool, and a body of any size was
 read whole into memory before a byte of it was looked at.
 """
@@ -12,9 +12,8 @@ import pytest
 from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.entrypoints import RpcGateway
+from sincpro_framework.entrypoints import RpcGateway, rpc
 from sincpro_framework.entrypoints.adapters.rpc.errors import INVALID_REQUEST
-from sincpro_framework.entrypoints.entrypoint.decorators import rpc
 
 
 class CommandCount(DataTransferObject):

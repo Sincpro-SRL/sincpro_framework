@@ -52,8 +52,13 @@ class IssueInvoice(Feature):
 ### A registry per bounded context, a class per cron
 
 ```python
-from sincpro_framework.entrypoints.adapters.cron import Cron as _Cron
-from sincpro_framework.entrypoints.adapters.cron import Crons, Missed, Overlap, Tick
+from sincpro_framework.entrypoints.adapters.cron import (
+    Cron as _Cron,
+    Crons,
+    Missed,
+    Overlap,
+    Tick,
+)
 
 
 class CronDependencyContextType:                             # dependencies.py

@@ -13,13 +13,13 @@ case's run. A use case marked `entrypoints.internal` is on no wire, whatever is 
 gateway builds — an ASGI app, its routes, a gRPC server, a FastMCP server — is returned, never
 started, so a project adds its middleware, interceptors and plugins to it.
 
-Declared exposure (PRD_14): a gateway that names its `wire` — a class attribute its wire sets, or
+Declared exposure: a gateway that names its `wire` — a class attribute its wire sets, or
 a `Wire` port of the project's — resolves a **surface**: in `Exposure.DECLARED` (the default)
 only the use cases bound for that wire, in `Exposure.CATALOG` every one. Each binding is resolved
 by one precedence, highest first: `@internal` · `exclude` / `include` · `override` / `bind` (a
 field-level merge, the last call wins) · the decorator · the group · what is derived. The surface
 is validated before anything is served, and every reason it is refused is said at once — fail
-closed. A gateway that names no wire still behaves as the catalog of PRD_12, unchanged.
+closed. A gateway that names no wire publishes its catalog: every use case of its layers.
 """
 
 import dataclasses
@@ -227,8 +227,8 @@ def _rest_problems(
 def _binding_problems(
     command: type, response: Any, binding: Binding, today: date
 ) -> list[str]:
-    """What a binding claims that the facts of its use case contradict (PRD_14 §7, PRD_15
-    §2.2) — the same whatever wire builds it.
+    """What a binding claims that the facts of its use case contradict — the same whatever wire
+    builds it.
 
     1. A deprecation whose sunset is past: the binding must be removed.
     2. By wire — REST its HTTP rules; MCP a `read_only` that contradicts the Command's kind;
@@ -271,7 +271,7 @@ def _binding_problems(
 
 
 def _stage_problems(command: type, handler: type) -> list[str]:
-    """The combinations of stages PRD_14 §10 refuses: `@idempotency.once` on a read — a
+    """The combinations of stages that are refused: `@idempotency.once` on a read — a
     `Query`, or a framework read (`only_reads`) — runs nothing twice, since a read changes
     nothing. A caching stage on a write joins here once it exists — today it does not."""
     if Idempotency.declared_by(handler) and only_reads(command):
@@ -301,15 +301,15 @@ class Gateway:
 
     Context: each wire extends it — `FastApiGateway`, `RpcGateway`, gRPC, MCP, the queue — and
     so does a project for a transport of its own, through a `Wire` port. A gateway that names
-    no wire publishes its catalog (PRD_12); one that names a wire resolves a declared surface
+    no wire publishes its catalog; one that names a wire resolves a declared surface
     by precedence and refuses, every reason listed, a surface that does not hold. What it
     builds is returned, never started.
     """
 
     wire: ClassVar[str | None] = None
     """The wire whose bindings this gateway publishes — `"rest"`, `"rpc"`, `"grpc"`, `"mcp"`,
-    `"queue"` — set by each wire's gateway once it resolves a declared surface. `None` leaves the
-    catalog of PRD_12 unchanged."""
+    `"queue"` — set by each wire's gateway once it resolves a declared surface. `None`
+    publishes the catalog."""
 
     def __init__(
         self,
@@ -454,7 +454,7 @@ class Gateway:
             )
         return BUILT_IN_BINDINGS[wire]
 
-    # Declared exposure — the composition's word (PRD_14 §5, §7)
+    # Declared exposure — the composition's word
 
     def _composed_for(
         self, command: type, handler: type
@@ -511,7 +511,7 @@ class Gateway:
 
     def _published_by_default(self, published: Published) -> bool:
         """A use case this wire publishes with no binding in DECLARED mode. None on a wire an
-        outsider calls; the queue wire hears every registered DomainEvent (PRD_15 §5.1)."""
+        outsider calls; the queue wire hears every registered DomainEvent."""
         return False
 
     def _resolve_one(
@@ -658,7 +658,7 @@ class Gateway:
         wire = self.wire_name
         if wire is None:
             raise exceptions.ProgrammingError(
-                f"{type(self).__name__} names no wire: it publishes its catalog as PRD_12 did, "
+                f"{type(self).__name__} names no wire: it publishes its catalog, "
                 "and has no declared surface to resolve"
             )
         today = date.today()

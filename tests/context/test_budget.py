@@ -1,4 +1,4 @@
-"""The context stays cheap where it is used most (PRD_22 §7): reading it, opening a scope, opening an
+"""The context stays cheap where it is used most: reading it, opening a scope, opening an
 execution. The budgets are wide on purpose — they catch a regression of an order of magnitude, never
 a slow machine: CI measures under coverage, on a shared runner, several times what a laptop does —
 a scope is ~30 µs on a laptop and ~200 µs there — so each is the best of a few rounds, against a

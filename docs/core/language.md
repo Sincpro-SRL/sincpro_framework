@@ -87,8 +87,7 @@ from fastapi.testclient import TestClient
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import ContextKey, use_context
 from sincpro_framework.ddd.exceptions import DomainError
-from sincpro_framework.entrypoints import FastApiGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import FastApiGateway, rest
 
 
 class CommandGreet(DataTransferObject):

@@ -413,7 +413,7 @@ from dataclasses import dataclass
 from sincpro_framework.ddd import Entity
 
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd.repositories.hooks import Hook, Hooks
+from sincpro_framework.ddd import Hook, Hooks
 
 
 @dataclass
@@ -566,8 +566,7 @@ from sincpro_framework.plugins.auth.server import (
     InMemoryApiKeys,
     ServiceTokenProvider,
 )
-from sincpro_framework.entrypoints.domain.surface import Exposure
-from sincpro_framework.entrypoints import RpcGateway
+from sincpro_framework.entrypoints import Exposure, RpcGateway
 
 api_keys = InMemoryApiKeys()
 bot_key = api_keys.issue(

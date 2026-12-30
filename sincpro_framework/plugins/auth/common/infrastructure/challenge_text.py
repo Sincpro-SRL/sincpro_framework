@@ -11,7 +11,7 @@ httpx, curl and a browser all take the 401 instead of refusing the response; ins
 parameter RFC 6750 also excludes `"` (written `'`) and `\\` (left out).
 """
 
-from sincpro_framework.infrastructure.transport.http import header_text
+from sincpro_framework.common.serialization import header_text
 
 
 def challenge_quoted(text: str) -> str:

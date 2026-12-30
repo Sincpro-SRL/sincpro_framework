@@ -50,8 +50,15 @@ from sincpro_framework.ddd.metamodel.services.contract import (
 )
 from sincpro_framework.ddd.metamodel.services.description import held_relations
 from sincpro_framework.ddd.query import Query, ResponsePaginatedQuery
-from sincpro_framework.entrypoints import FastApiGateway, McpGateway, RestGateway, RpcGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import mcp, rest, rpc
+from sincpro_framework.entrypoints import (
+    FastApiGateway,
+    McpGateway,
+    RestGateway,
+    RpcGateway,
+    mcp,
+    rest,
+    rpc,
+)
 from sincpro_framework.introspection import entity_tags
 from sincpro_framework.introspection.schemas import json_schema_for, schema_of
 

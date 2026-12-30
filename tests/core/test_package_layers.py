@@ -1,4 +1,4 @@
-"""The framework's own packages keep their places (PRD_15 §0.1): the entrypoints expose, remote
+"""The framework's own packages keep their places: the entrypoints expose, remote
 execution keeps a codebase whole across machines, and both stand on a transport core that exposes
 nothing. Neither door imports the other — lazily inside a function included, which is where the
 coupling hid before.

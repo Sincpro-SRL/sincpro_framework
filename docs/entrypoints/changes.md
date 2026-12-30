@@ -31,7 +31,7 @@ from fastapi.testclient import TestClient
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.context import InMemoryContexts, use_context
 from sincpro_framework.entrypoints import FastApiGateway, Profile
-from sincpro_framework.sincpro_abstractions import ReadOnly
+from sincpro_framework import ReadOnly
 
 billing = UseFramework("billing", log_after_execution=False)
 billing.store_context_in(InMemoryContexts())

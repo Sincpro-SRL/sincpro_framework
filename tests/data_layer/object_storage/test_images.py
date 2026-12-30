@@ -15,8 +15,8 @@ from sincpro_framework.data_layer.object_storage import (
     InMemoryObjectStore,
     ObjectStorage,
     PillowImages,
-    rendition_key,
 )
+from sincpro_framework.data_layer.object_storage.domain.images import rendition_key
 from sincpro_framework.exceptions import ProgrammingError
 
 ORIENTATION = 0x0112

@@ -1,4 +1,4 @@
-"""JSON-RPC on declared exposure, with names that carry no layer (PRD_15 §4, PRD_14).
+"""JSON-RPC on declared exposure, with names that carry no layer.
 
 The incidents these protect: promoting a Feature to an ApplicationService renamed a public
 method (`billing.features.X` became `billing.app_services.X`) and broke every client; every use
@@ -29,7 +29,7 @@ from sincpro_framework import (
 from sincpro_framework.data_layer.caching import Idempotency
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.ddd import Query
-from sincpro_framework.entrypoints import Exposure, RpcGateway
+from sincpro_framework.entrypoints import Exposure, RpcGateway, rpc
 from sincpro_framework.entrypoints.adapters.rpc import (
     JsonRpcWire,
     RpcSurface,
@@ -41,7 +41,6 @@ from sincpro_framework.entrypoints.adapters.rpc import (
 from sincpro_framework.entrypoints.adapters.rpc.errors import METHOD_NOT_FOUND
 from sincpro_framework.entrypoints.domain.bindings import RpcBinding
 from sincpro_framework.entrypoints.domain.surface import Wire
-from sincpro_framework.entrypoints.entrypoint.decorators import rpc
 from sincpro_framework.plugins.auth import AccessControl, Credentials, Identity, Permission
 from sincpro_framework.plugins.auth.server import StaticProvider
 
@@ -394,7 +393,7 @@ def test_rpc_discover_answers_the_same_document_as_the_route() -> None:
 
 
 def _own_app(gateway: RpcGateway) -> Starlette:
-    """A route of the project's own — what PRD_15 §4 calls full control."""
+    """A route of the project's own — full control of it."""
     surface = gateway.build()
 
     async def endpoint(request: Request) -> Response:

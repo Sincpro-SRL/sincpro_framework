@@ -23,7 +23,7 @@ the failure into the protocol's shape. It holds no business logic and no use cas
 It is not where a use case is defined, composed or adapted. That happens in `services/`.
 The wires of this package are the transports above. A program that stays up and runs loops
 (`CronGateway`, a poll of a table the project owns) lives in this package
-(`sincpro_framework.entrypoints.entrypoint.workers`) but is not a wire: see `sincpro-framework-operations`.
+(`sincpro_framework.entrypoints`) but is not a wire: see `sincpro-framework-operations`.
 The same gateway installed on a customer's own machine, with its window: `sincpro-framework-desktop`.
 
 ## Abstractions
@@ -48,15 +48,16 @@ The same gateway installed on a customer's own machine, with its window: `sincpr
 | `bus_call(bus)` | FastAPI dependency: run a DTO on the bus from a hand-written route, the generated routes' way | function | `sincpro_framework.entrypoints.adapters.fastapi` |
 | `failure_kind` | The class attribute that classifies an error for every wire | attribute + `FailureKind` enum | `from sincpro_framework.exceptions import FailureKind` |
 
-"Exposure" is both the package of the decorators (`entrypoints.exposure`) and the mode enum
-(`Exposure`). When this skill says *mode*, it means the enum.
+"Exposure" is what a use case declares, and the mode enum (`Exposure`). When this skill says *mode*, it
+means the enum.
 
 ## Architecture
 
-**Inside the framework.** `entrypoints/exposure/` holds the decorators, bindings and the registry,
-importing only the application layer. `entrypoints/gateway.py` is the one base every wire extends.
+**Inside the framework.** `entrypoints/entrypoint/decorators.py` holds the decorators and
+`entrypoints/domain/bindings.py` what they declare, importing only the application layer.
+`entrypoints/services/gateway.py` is the one base every wire extends.
 It reads catalogs, applies precedence, validates (fails closed) and hands the surface to the
-wire's port. Each wire (`fastapi/`, `rpc/`, `grpc/`, `mcp/`, `queue/`) is an optional extra
+wire's port. Each wire (`entrypoints/adapters/{fastapi,rpc,grpc,mcp,queue}/`) is an optional extra
 that translates the surface into its library's objects. The core never imports a web library.
 The queue wire runs on any `Broker`: a FastStream one (`[faststream]`) or `SqsBroker` (`[aws]`);
 `sincpro_framework.entrypoints.sqs_handler([bus])` is a Lambda fed by SQS on
@@ -102,7 +103,7 @@ Two edits, nothing else:
 
 ```python
 # 1. domains/billing/services/issue_invoice.py — on the handler that already exists
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import rest
 
 @billing.feature(CommandIssueInvoice)
 @rest.post("/invoices", status=201)
@@ -326,7 +327,7 @@ ignored by this one.
 The decorators import no transport library, so `services/` stays clean:
 
 ```python
-from sincpro_framework.entrypoints.entrypoint.decorators import grpc, mcp, queue, rest, rpc
+from sincpro_framework.entrypoints import grpc, mcp, queue, rest, rpc
 
 @billing.feature(CommandIssueInvoice)
 @auth.requires(BillingPermission.ISSUE)

@@ -1,6 +1,6 @@
 """An event's `name` is its identity in its context's table: two classes never share one, and a
 row whose name no class of this process carries is left out of every read and said out loud —
-it never breaks the rows that can be read (PRD_29, G2 and G4)."""
+it never breaks the rows that can be read."""
 
 import gc
 from dataclasses import dataclass
@@ -110,7 +110,7 @@ def an_item_received(repository: IRepository) -> Item:
     return item
 
 
-# ── G2: one name, one class ─────────────────────────────────────────────────────────────
+# ── one name, one class ─────────────────────────────────────────────────────────────
 
 
 def test_two_classes_named_alike_are_refused_when_the_base_is_mapped():
@@ -170,7 +170,7 @@ def test_a_class_declared_later_under_a_taken_name_is_refused_before_it_is_mappe
     assert "tests.fleet.v1.departed" in message
 
 
-# ── G4: a row nobody can read never breaks a read ───────────────────────────────────────
+# ── a row nobody can read never breaks a read ───────────────────────────────────────
 
 
 def test_a_read_of_the_base_leaves_an_unknown_name_out_and_reports_it(
@@ -240,7 +240,7 @@ def test_an_event_sourced_entity_with_an_unknown_event_is_refused_not_rebuilt_wr
     assert "B-1" in str(refused.value)
 
 
-# ── G12: the name is a column, never part of the payload ───────────────────────────────
+# ── the name is a column, never part of the payload ───────────────────────────────
 
 
 def test_the_name_is_kept_in_its_column_and_left_out_of_the_payload(repository):
@@ -257,7 +257,7 @@ def test_the_name_is_kept_in_its_column_and_left_out_of_the_payload(repository):
     assert payload == {"units": 5}
 
 
-# ── G17: a filter on what an event adds is answered alike in memory and in SQL ────────────
+# ── a filter on what an event adds is answered alike in memory and in SQL ────────────
 
 
 def test_a_filter_on_an_events_own_field_is_dropped_alike_in_memory_and_in_sql(repository):

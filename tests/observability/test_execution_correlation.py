@@ -1,4 +1,4 @@
-"""The execution context on every signal — PRD_03 §4.10.
+"""The execution context on every signal.
 
     release · service · version · tenant     on the log line, the span, every series, GlitchTip
     every context key                        on the log line, the span and GlitchTip

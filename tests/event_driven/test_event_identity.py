@@ -1,6 +1,6 @@
 """An event's `name` travels with it and is never blank, and a worker rebuilds what it receives by
 the one tolerant rule every receiver follows: what it does not know is ignored, what it needs and
-did not get is said out loud, naming the event (PRD_29, G5, G12 and G20)."""
+did not get is said out loud, naming the event."""
 
 import json
 from dataclasses import dataclass
@@ -34,7 +34,7 @@ def sent(event: DomainEvent, *removed: str, **changed: object) -> tuple:
     return (json.dumps(data), {})
 
 
-# ── G12: the name travels with the event ────────────────────────────────────────────────
+# ── the name travels with the event ────────────────────────────────────────────────
 
 
 def test_an_event_s_json_says_which_event_it_is():
@@ -47,7 +47,7 @@ def test_an_event_s_json_says_which_event_it_is():
     assert TicketClosed.from_json(written) == event
 
 
-# ── G20: a name is never blank ──────────────────────────────────────────────────────────
+# ── a name is never blank ──────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize("blank", ["", "   "])
@@ -61,7 +61,7 @@ def test_a_blank_name_is_refused_when_the_class_is_declared(blank):
     assert "Nameless" in str(refused.value)
 
 
-# ── G5: the background worker rebuilds tolerantly ───────────────────────────────────────
+# ── the background worker rebuilds tolerantly ───────────────────────────────────────
 
 
 def test_the_worker_ignores_a_field_a_newer_sender_added():

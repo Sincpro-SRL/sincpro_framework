@@ -1,5 +1,5 @@
 """A message is known by its identity on the remote bus: two contexts that each answer a
-`CommandCreate` are hosted by one service, and each caller reaches its own (PRD_29, G8, G9).
+`CommandCreate` are hosted by one service, and each caller reaches its own.
 """
 
 from collections.abc import Iterator

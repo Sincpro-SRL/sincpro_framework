@@ -14,7 +14,11 @@ import pytest
 from sincpro_framework import exceptions
 from sincpro_framework.context.entrypoint.facade import carrying
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import AggregateRepository, Criteria, FieldType
+from sincpro_framework.ddd import (
+    AggregateRepository,
+    Criteria,
+    FieldType,
+)
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import (
     All,

@@ -66,7 +66,7 @@ def _deprecation(deprecated: Deprecated) -> Deprecation | None:
 
 def _declared_only[B: Binding](binding_type: type[B], **fields: Any) -> B:
     """The binding with only what was said: a field left at its default stays unset, so the
-    composition's merge (PRD_14 §7) sees what the decorator declared, not its defaults."""
+    composition's merge sees what the decorator declared, not its defaults."""
     defaults = binding_type.model_fields
     return binding_type(
         **{
@@ -422,7 +422,7 @@ def mcp[T: type](
 
 class _Queue:
     """`queue.consumes(channel, ...)` runs a Command from one channel, point to point;
-    `queue.hears(group=...)` runs a DomainEvent in a consumer group (PRD_15 §5.1)."""
+    `queue.hears(group=...)` runs a DomainEvent in a consumer group."""
 
     def consumes[T: type](
         self,

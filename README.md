@@ -771,8 +771,7 @@ one inherits the typed attributes. Each also takes the request's context type as
 ```python
 from sincpro_framework import ApplicationService as _ApplicationService
 from sincpro_framework import DataTransferObject  # re-exported for the services
-from sincpro_framework import Feature as _Feature
-from sincpro_framework import UseFramework
+from sincpro_framework import Feature as _Feature, UseFramework
 from sincpro_framework.ddd import Hook as _Hook
 
 from .dependencies import PaymentsDependencyContextType, register_dependencies
@@ -1287,8 +1286,13 @@ A cron is one more caller of the buses, like an RPC method: a class registered o
 its bounded context, the buses it orchestrates injected by name.
 
 ```python
-from sincpro_framework.entrypoints.adapters.cron import Cron as _Cron
-from sincpro_framework.entrypoints.adapters.cron import CronGateway, CronProcess, Crons, Tick
+from sincpro_framework.entrypoints.adapters.cron import (
+    Cron as _Cron,
+    CronGateway,
+    CronProcess,
+    Crons,
+    Tick,
+)
 
 
 class CronDependencyContextType:

@@ -52,7 +52,7 @@ def _bus(name: str) -> UseFramework:
 
 
 def _rpc_catalog(bus: UseFramework) -> RpcGateway:
-    """Every use case of `bus` published, under `{namespace}.{operation}` (PRD_15 §4)."""
+    """Every use case of `bus` published, under `{namespace}.{operation}`."""
     return RpcGateway({"pay": bus}, exposure=Exposure.CATALOG)
 
 
@@ -183,7 +183,7 @@ def test_handlers_returns_generic_rpc_handlers_with_no_server():
     handlers = gateway.handlers()
 
     # pay.v1.PayService + sincpro.Introspection + grpc.health.v1.Health (on by default) — and
-    # never remote execution's internal door, which a deployment mounts on purpose (PRD_15 §0)
+    # never remote execution's internal door, which a deployment mounts on purpose
     assert len(handlers) == 3
     assert all(hasattr(handler, "service_name") for handler in handlers)
 

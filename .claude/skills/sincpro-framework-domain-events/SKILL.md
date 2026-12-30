@@ -48,7 +48,7 @@ broker is down.
 | `PublishOnCommit` | `publish_on_commit=` on a repository: what a write recorded, to a publisher once it committed; `entities`, `when`, or override `publishes` / `publisher_of`; `redeliver(repository, EventClass, older_than=, limit=, max_attempts=)` from a cron hands on again the stored rows with no `delivered_at` (a crash between commit and hand-off): rows claimed `FOR UPDATE SKIP LOCKED` (replicas never hand the same event twice), paged by cursor, each hand-off noted in `delivery["handed_at"]`, rows past `max_attempts` parked; one transaction per call | class | `sincpro_framework.ddd.repositories` |
 | `Queue` | Protocol: `put(event)` / `aput(event)` | port (abstract) | `sincpro_framework.event_driven` |
 | `SyncQueue` | Runs the subscriber inside the `publish` call, same process | adapter | `sincpro_framework.event_driven` |
-| `BackgroundQueue` | A spawned child consumes from a `multiprocessing.Queue`; `start()`/`stop()`. That child is this queue's, not `sincpro_framework.entrypoints.entrypoint.workers.Process` | adapter | `sincpro_framework.event_driven` |
+| `BackgroundQueue` | A spawned child consumes from a `multiprocessing.Queue`; `start()`/`stop()`. That child is this queue's, not `sincpro_framework.entrypoints.Process` | adapter | `sincpro_framework.event_driven` |
 | `Subscriber` / `AsyncSubscriber` | The buses that hear events; executes every bus whose registry knows `event.name`; `receipts=store` makes a redelivery run only the bus that failed | registry | `sincpro_framework.event_driven` |
 | `@bus.feature(SomeEvent)` | The subscription itself: an ordinary Feature registered for the event class | decorator | (`UseFramework`) |
 | `RecordingQueue` | Test queue that records what was published (`.of(Event)`), optionally forwarding | adapter | `sincpro_framework.test_environment.unit` |
@@ -73,9 +73,9 @@ contract and stores its delivery*). Event log (state + history) ≠ event sourci
 (`services/forwarding.py`, reporting `Forwarded` from `domain/forwarding.py`), the `Queue`
 protocol and its standard-library adapters (`SyncQueue`, `BackgroundQueue`), and the `Envelope`
 that travels with a message on a broker (`Envelope.headers_for`, `Envelope.of`). Optional extras, never core dependencies:
-`event_driven/adapters/faststream/` sends; `entrypoints/faststream/` subscribes (`[faststream]`
+`event_driven/adapters/faststream/` sends; `entrypoints/adapters/queue/` subscribes (`[faststream]`
 plus the broker driver, e.g. `faststream[kafka]`), the event
-tables in `orm/` (`[sqlalchemy]`), and a Redis inbox through `data_layer.store.RedisKeyValue` (`[redis]`).
+tables in `data_layer/orm/` (`[sqlalchemy]`), and a Redis inbox through `data_layer.store.RedisKeyValue` (`[redis]`).
 
 **Inside a consumer service** (one `UseFramework` per bounded context, created in
 `infrastructure/framework.py` before `services/` is imported):

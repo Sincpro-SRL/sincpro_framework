@@ -243,7 +243,7 @@ assert pyarrow.parquet.read_table(io.BytesIO(b"".join(answer))).num_rows == writ
 
 ```python
 from sincpro_framework.ddd import EntityReads, Export, Streamed
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import rest
 
 
 class QueryExportLines(Export[InvoiceLine, Streamed]):

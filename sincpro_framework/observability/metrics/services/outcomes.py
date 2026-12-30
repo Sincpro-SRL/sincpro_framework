@@ -1,5 +1,5 @@
 """How a run ended, as every metric of it says — its kind, whether it is a fault, the error's
-class (PRD_03 §4.2). The use case's duration, a declared timer and the span read the same
+class. The use case's duration, a declared timer and the span read the same
 judgement from here, so the three signals never disagree.
 """
 

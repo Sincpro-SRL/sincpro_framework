@@ -1,4 +1,4 @@
-"""The one call path of the REST wire (PRD_15 §1.2): what a generated route runs, and what a route
+"""The one call path of the REST wire: what a generated route runs, and what a route
 of the project's runs through `Depends(bus_call(bus))` — so neither skips a component.
 
     @router.post("/invoices", status_code=201)

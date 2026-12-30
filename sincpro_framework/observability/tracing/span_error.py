@@ -65,7 +65,7 @@ def span_attributes(span: Any, attributes: Mapping[str, str]) -> None:
 
 
 def span_correlation(span: Any, keys: Mapping[str, Any]) -> None:
-    """The execution's context on its span (PRD_03 §4.10): each value as OpenTelemetry takes
+    """The execution's context on its span: each value as OpenTelemetry takes
     it, and as its text when a span cannot hold it. Never raises.
 
         span_correlation(span, {"tenant": "acme", "company": 3, "region": Region.EU,

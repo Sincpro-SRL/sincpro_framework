@@ -30,7 +30,6 @@ from sincpro_framework.ddd import (
     computed,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.ddd import presentation_of
 from sincpro_framework.ddd.criteria import (
     Evaluation,
     FromContext,
@@ -43,6 +42,7 @@ from sincpro_framework.ddd.criteria.domain.expression import (
     Any_,
 )
 from sincpro_framework.ddd.entity import Entity
+from sincpro_framework.ddd.entity.declarations import presentation_of
 from sincpro_framework.ddd.entity.entity_meta import Meta
 from sincpro_framework.ddd.metamodel import StoreFacts, contract_of, description_of
 from sincpro_framework.ddd.reads.reads import states_of

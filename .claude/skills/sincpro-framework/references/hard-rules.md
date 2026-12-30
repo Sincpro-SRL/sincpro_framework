@@ -197,8 +197,7 @@ those bases, never the framework's directly:
 
 ```python
 # framework.py
-from sincpro_framework import ApplicationService as _ApplicationService
-from sincpro_framework import Feature as _Feature
+from sincpro_framework import ApplicationService as _ApplicationService, Feature as _Feature
 
 from .dependencies import DependencyContextType
 

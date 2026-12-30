@@ -262,7 +262,7 @@ TypeSincproConfigModel = TypeVar("TypeSincproConfigModel", bound=SincproConfig)
 
 
 class FrameworkSettings(SincproConfig):
-    """The framework's own settings — the shape of `sincpro_framework.framework_settings`,
+    """The framework's own settings — the shape of `settings.framework_settings`,
     built at import from the framework's file and the environment.
 
     A project's shared shape may inherit it: the framework then reads what the project set (log
@@ -313,7 +313,7 @@ class FrameworkSettings(SincproConfig):
     """`$ENV:OTEL_SDK_DISABLED` — `true` turns every OpenTelemetry signal of the framework off."""
     metric_labels: list[str] = []
     """Context keys on every metric series of the process, beside release, service, version and
-    tenant — `[company, channel]` (PRD_03 §4.10)."""
+    tenant — `[company, channel]`."""
 
     async_threads: Annotated[int, Field(ge=1)] = 40
     """`$ENV:SINCPRO_FRAMEWORK_ASYNC_THREADS` — the threads every async door runs the buses on:

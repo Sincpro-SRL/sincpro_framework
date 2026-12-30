@@ -1,4 +1,4 @@
-"""The gRPC names of a declared surface, AIP's way (PRD_15 §3.2) — and the `Wire` that derives,
+"""The gRPC names of a declared surface, AIP's way — and the `Wire` that derives,
 validates and builds them.
 
     package   {alias}.v{major}          billing.v1          (the group's `package` / `version`)

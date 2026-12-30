@@ -1,5 +1,5 @@
 """Every failure of a FastAPI app as RFC 9457 problem details — `application/problem+json`, the
-same kinds on every wire (PRD_15 §1.3), each with its HTTP status.
+same kinds on every wire, each with its HTTP status.
 
     app = FastAPI(separate_input_output_schemas=False)
     install_problem_handlers(app)

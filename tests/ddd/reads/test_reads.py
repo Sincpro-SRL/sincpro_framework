@@ -31,8 +31,8 @@ from sincpro_framework.ddd import (
     Specification,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.ddd import presentation_of
 from sincpro_framework.ddd.entity import Entity
+from sincpro_framework.ddd.entity.declarations import presentation_of
 from sincpro_framework.ddd.metamodel import StoreFacts, description_of, model_of
 from sincpro_framework.ddd.reads.reads import declared_by
 

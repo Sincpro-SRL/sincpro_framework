@@ -41,7 +41,7 @@ from sincpro_framework.ddd import (
     Search,
 )
 from sincpro_framework.ddd.criteria import Specification
-from sincpro_framework.ddd.editing.edits import Edit, EditAction, EntityEdits, ResponseEdit
+from sincpro_framework.ddd import Edit, EditAction, EntityEdits, ResponseEdit
 
 tables = MetaData()
 mapper_registry = registry(metadata=tables)

@@ -34,7 +34,7 @@ so read it only when the framework repo is at hand.
 | Hooks + archive/audit/change-tracking mixins | `ddd/repositories/hooks.py`, `ddd/entity/mixins/` | `sincpro-framework-persistence` | `docs/core/persistence/hooks.md`, `lifecycle.md` |
 | Domain events (record/publish/subscribe) | `ddd/events/`, `event_driven/` | `sincpro-framework-domain-events` | `docs/application_components/events.md` |
 | Change tracking | `ddd/entity/mixins/` | `sincpro-framework-domain-events` | `docs/application_components/events.md` |
-| Event sourcing + event store | `ddd/entity/mixins/event_sourced.py`, `data_layer/orm/` (`template_table.event_table`, `map_events`) | `sincpro-framework-domain-events` | `docs/core/persistence/README.md` §3 |
+| Event sourcing + event store | `ddd/entity/mixins/event_sourced.py`, `data_layer/orm/` (`template_table.event_table`, `map_events`) | `sincpro-framework-domain-events` | `docs/application_components/events.md` |
 | Publisher, forwarding, publish on commit | `ddd/events/mixins/`, `ddd/repositories/publication.py`, `event_driven/entrypoint/publisher.py` (facade), `event_driven/services/forwarding.py`, `event_driven/domain/forwarding.py` | `sincpro-framework-domain-events` | `docs/application_components/events.md` |
 | Brokers (Kafka/RabbitMQ/Redis/NATS) | `event_driven/adapters/faststream/`, `entrypoints/adapters/queue/` | `sincpro-framework-domain-events` | `docs/application_components/brokers.md` |
 | Cache + idempotency | `data_layer/caching/` | `sincpro-framework-caching` | `docs/application_components/reliability/cache-idempotency.md` |

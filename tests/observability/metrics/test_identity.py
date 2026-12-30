@@ -1,4 +1,4 @@
-"""Who a metric comes from (PRD_03 §4.9): the service, stable across releases; the bounded
+"""Who a metric comes from: the service, stable across releases; the bounded
 context, on every series; the library, version and tenant behind each context, on one info
 series joined when asked.
 

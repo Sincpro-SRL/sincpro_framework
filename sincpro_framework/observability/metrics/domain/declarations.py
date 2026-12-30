@@ -1,4 +1,4 @@
-"""What a use case declares it measures — pure data, read by the bus on every run (PRD_03 §4.2).
+"""What a use case declares it measures — pure data, read by the bus on every run.
 
 Context: a declaration names its value and its labels by field reference
 (`field_path(Command).field`), so what it reads is checked when it is written; the bus reads

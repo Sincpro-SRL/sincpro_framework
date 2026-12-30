@@ -263,8 +263,7 @@ def test_a_run_read_bound_as_get_answers_the_run_read_from_the_url():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
-    from sincpro_framework.entrypoints.entrypoint.decorators import rest
+    from sincpro_framework.entrypoints import FastApiGateway, rest
 
     bus = UseFramework("notes-pipelines", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())

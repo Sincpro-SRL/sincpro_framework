@@ -1,4 +1,4 @@
-"""How the queue wire settles each delivery (PRD_15 §5.2, §5.3, §6 queue row), on FastStream's
+"""How the queue wire settles each delivery, on FastStream's
 test brokers: Kafka, RabbitMQ and Redis.
 
 Every invariant here is an incident: a failed message acked and lost (the at-most-once
@@ -31,7 +31,7 @@ from sincpro_framework.data_layer.caching import (
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.ddd import DomainEvent
 from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.entrypoints import QueueGateway
+from sincpro_framework.entrypoints import QueueGateway, queue
 from sincpro_framework.entrypoints.adapters.queue import (
     DEAD_LETTER_FROM,
     DEAD_LETTER_KIND,
@@ -44,7 +44,6 @@ from sincpro_framework.entrypoints.adapters.queue import (
     inbox_key,
 )
 from sincpro_framework.entrypoints.adapters.queue.flavours import FLAVOURS
-from sincpro_framework.entrypoints.entrypoint.decorators import queue
 from sincpro_framework.event_driven import ATTEMPTS_HEADER, Envelope
 from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue
 from sincpro_framework.plugins.auth import AccessControl, HexDigest, Permission, security
@@ -647,7 +646,7 @@ def _full_control(
     "amount", [pytest.param(100, id="handled"), pytest.param(-1, id="domain")]
 )
 def test_consume_runs_the_path_the_generated_subscriber_runs(amount):
-    """§1.2 parity: one input through the generated subscriber and through `consume` — the
+    """One input through the generated subscriber and through `consume` — the
     same effects, the same settlement."""
     generated = Delivery(RabbitBroker, TestRabbitBroker).run(issue(amount))
     ran: list[str] = []

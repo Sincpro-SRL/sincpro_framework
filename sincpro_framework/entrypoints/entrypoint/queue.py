@@ -1,4 +1,4 @@
-"""`QueueGateway`: what outsiders may make this process do through a broker (PRD_15 §5).
+"""`QueueGateway`: what outsiders may make this process do through a broker.
 
     gateway = QueueGateway(broker, [billing, accounting])      # declared Commands, every event
     gateway.build()                                             # the subscriptions, registered

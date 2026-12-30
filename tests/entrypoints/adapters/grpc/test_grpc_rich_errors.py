@@ -1,4 +1,4 @@
-"""Every gRPC refusal carries a `google.rpc.Status` a client switches on (PRD_15 §1.3, §3.3).
+"""Every gRPC refusal carries a `google.rpc.Status` a client switches on.
 
 The incident: errors travelled as a text `details` only, so a client had to parse English to tell
 "retry later" from "never retry", a validation error from a broken rule — and every generated

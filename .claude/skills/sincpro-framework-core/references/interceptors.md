@@ -1,7 +1,7 @@
 # Interceptors and replacements
 
-Source of truth: `sincpro_framework/bus_pipeline/interceptors.py`, `UseFramework.interceptor` in `use_bus.py`
-and `sincpro_framework/ordering.py`. The framework repository has the long-form guide
+Source of truth: `sincpro_framework/bus_pipeline/interceptors/`, whose mixin is `UseFramework.interceptor`,
+and `sincpro_framework/common/ordering/`. The framework repository has the long-form guide
 (`docs/core/interceptors.md`, every block runs as a test) and the design. See `docs/core/execution.md` for the execution contract.
 
 ## Which tool, for which rule

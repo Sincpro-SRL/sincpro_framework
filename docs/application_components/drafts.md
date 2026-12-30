@@ -85,8 +85,7 @@ from sincpro_framework.plugins.auth import AccessControl, Identity
 from sincpro_framework.plugins.auth.server import StaticProvider
 from sincpro_framework.context import StoreSection
 from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.entrypoints import FastApiGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import FastApiGateway, rest
 
 
 class SaveInvoiceDraft(DataTransferObject):

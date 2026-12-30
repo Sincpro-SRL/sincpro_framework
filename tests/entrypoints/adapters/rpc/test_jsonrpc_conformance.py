@@ -10,7 +10,7 @@ Every example of https://www.jsonrpc.org/specification §7 is here verbatim. Two
 translated, both documented in docs/entrypoints/rpc.md:
 
 - method names: the specification's `subtract` is this gateway's `spec.subtract` — the
-  namespace (the bus's alias) and the DTO's name in snake_case (PRD_15 §4);
+  namespace (the bus's alias) and the DTO's name in snake_case;
 - by-position params: this wire is by-name only, so each positional example is sent twice —
   verbatim (answered `-32602 Invalid params`), and with the same values by name (answered as
   the specification answers).
@@ -27,13 +27,12 @@ import pytest
 from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.entrypoints import RpcGateway
+from sincpro_framework.entrypoints import RpcGateway, rpc
 from sincpro_framework.entrypoints.adapters.rpc.errors import (
     INVALID_PARAMS,
     INVALID_REQUEST,
     METHOD_NOT_FOUND,
 )
-from sincpro_framework.entrypoints.entrypoint.decorators import rpc
 
 EXAMPLES: list[tuple[str, str, str | None]] = [
     (

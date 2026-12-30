@@ -1,8 +1,8 @@
 """JSON-RPC 2.0 protocol: requests, batches and notifications over a resolved surface, and the
 OpenRPC 1.4 document.
 
-Context: a method is one `Resolved[RpcBinding]` of the gateway's surface (PRD_14), named by its
-binding — `billing.issue_invoice`, never the layer (PRD_15 §4). What is published, and under
+Context: a method is one `Resolved[RpcBinding]` of the gateway's surface, named by its
+binding — `billing.issue_invoice`, never the layer. What is published, and under
 which name, is the gateway's and the wire's (`rpc.wire`); this module only speaks the protocol.
 """
 

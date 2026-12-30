@@ -19,7 +19,7 @@ deep docs it names live in the framework repository, not in the package.
   Command run once. `CronProcess` is the clock in a child beside a server. `workers=` on
   `CronGateway` is how many ticks run at once.
 - **Process** answers "this program stays up and runs one or more loops". It lives in
-  `sincpro_framework.entrypoints.entrypoint.workers`: an entrypoint, not a wire. A loop is `run` and `stop`.
+  `sincpro_framework.entrypoints`: an entrypoint, not a wire. A loop is `run` and `stop`.
   `CronGateway` is one. `Poll` calls a function every interval; the function is the
   project's (the Commands that claim a row, say). There is no job-queue table. A
   broker stays `faststream run`. A server stays its gateway. `docs/entrypoints/workers.md`.
@@ -41,9 +41,9 @@ deep docs it names live in the framework repository, not in the package.
 | `tick.once(key)` | `True` the first time `key` is asked for this tick, on any replica — an item-level, at-most-once guard | function | method of `Tick` |
 | `CronGateway` | The orchestrator: looks every 5 s, claims each due tick, runs each in its own thread; `run`, `stop`, `wait`, `plan`, `status`, `run_now` | adapter (entrypoint) | `from sincpro_framework.entrypoints.adapters.cron import CronGateway` |
 | `CronProcess` | Runs a gateway in a spawned child process beside the service; `start`, `stop`, `is_alive` | adapter (entrypoint) | `from sincpro_framework.entrypoints.adapters.cron import CronProcess` |
-| `Process` | This OS process stays up and runs each loop on its own thread until SIGINT, SIGTERM or `stop` | adapter | `from sincpro_framework.entrypoints.entrypoint.workers import Process` |
-| `Poll` | A loop: call `tick` every `every`, at once and then on the interval; a failing tick is logged and the loop continues | adapter | `from sincpro_framework.entrypoints.entrypoint.workers import Poll` |
-| `Loop` | `run` blocks, `stop` makes it return. `CronGateway` and `Poll` are loops | port | `sincpro_framework.entrypoints.entrypoint.workers` |
+| `Process` | This OS process stays up and runs each loop on its own thread until SIGINT, SIGTERM or `stop` | adapter | `from sincpro_framework.entrypoints import Process` |
+| `Poll` | A loop: call `tick` every `every`, at once and then on the interval; a failing tick is logged and the loop continues | adapter | `from sincpro_framework.entrypoints import Poll` |
+| `Loop` | `run` blocks, `stop` makes it return. `CronGateway` and `Poll` are loops | port | `sincpro_framework.entrypoints` |
 | `CronRuns` | The record of runs and the once-per-tick claim: `claim`, `finish`, `running`, `last`, `last_success` | port (abstract) | `from sincpro_framework.entrypoints.adapters.cron import CronRuns` |
 | `InMemoryRuns` | Default `CronRuns`, in the process — one replica only | adapter | `from sincpro_framework.entrypoints.adapters.cron import InMemoryRuns` |
 | `KeyValueRuns` | `CronRuns` over any `KeyValueStore` (Redis/Valkey/Memcached) — shared by replicas | adapter | `from sincpro_framework.entrypoints.adapters.cron import KeyValueRuns` |

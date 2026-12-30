@@ -1,4 +1,4 @@
-"""What the framework's own pieces count, declaring nothing (PRD_03 §4.2): each cache answer,
+"""What the framework's own pieces count, declaring nothing: each cache answer,
 each idempotent run, each queue delivery and how it was settled.
 
 The incidents: a fail-safe serving stale answers through an outage nobody sees, duplicates

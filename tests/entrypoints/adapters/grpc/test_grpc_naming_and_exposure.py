@@ -1,4 +1,4 @@
-"""The gRPC surface is declared, and named the way the gRPC ecosystem expects (PRD_15 §3.2).
+"""The gRPC surface is declared, and named the way the gRPC ecosystem expects.
 
 The incidents: every Feature of a bus became a public gRPC method by being registered — nothing
 had to be said to publish it — and the public name carried the layer
@@ -23,11 +23,10 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
-from sincpro_framework.entrypoints import GrpcGateway, internal
+from sincpro_framework.entrypoints import GrpcGateway, grpc, internal
 from sincpro_framework.entrypoints.adapters.grpc.client import GrpcClient
 from sincpro_framework.entrypoints.domain.bindings import GrpcBinding
 from sincpro_framework.entrypoints.domain.surface import Exposure
-from sincpro_framework.entrypoints.entrypoint.decorators import grpc
 
 
 class CommandIssueInvoice(DataTransferObject):

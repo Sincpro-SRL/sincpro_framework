@@ -46,7 +46,6 @@ from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.by_tenant import by_tenant_value
 from sincpro_framework.ddd.criteria import (
     MULTI_VALUED,
-    RESOLVERS,
     Condition,
     Criteria,
     Expression,
@@ -57,12 +56,12 @@ from sincpro_framework.ddd.criteria import (
     Operator,
     Resolution,
     ResolutionContext,
-    ResolverMeta,
     Sort,
     Specification,
     Through,
 )
 from sincpro_framework.ddd.criteria.domain.local_time import day_of
+from sincpro_framework.ddd.criteria.domain.values import RESOLVERS, ResolverMeta
 from sincpro_framework.ddd.entity.entity_collection import Dropped
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.field_access import FieldAccess

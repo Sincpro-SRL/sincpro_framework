@@ -159,7 +159,7 @@ assert sum(lines).rate("BOB") == usd_to_bob                   # a rate every lin
 ```python
 from sqlalchemy import Column, Integer, MetaData, Numeric, Table, cast, create_engine, func, insert, select
 
-from sincpro_framework.data_layer.orm.sqlalchemy.domain.custom_fields import TypedJson
+from sincpro_framework.data_layer.orm import TypedJson
 
 metadata = MetaData()
 invoices = Table(

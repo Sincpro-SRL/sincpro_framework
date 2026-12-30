@@ -12,7 +12,7 @@ import pytest
 from sincpro_framework import UseFramework
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import ArchivableMixin, Archive, Delete, Entity, EntityEdits
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import rest
 from sincpro_framework.introspection import metamodel_of
 
 

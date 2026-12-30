@@ -15,8 +15,7 @@ from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
 from sincpro_framework.ddd.criteria import Criteria, Pagination
 from sincpro_framework.ddd.entity.entity_collection import Count
-from sincpro_framework.entrypoints import FastApiGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import FastApiGateway, rest
 
 PARQUET = "application/vnd.apache.parquet"
 

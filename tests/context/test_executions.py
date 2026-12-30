@@ -1,4 +1,4 @@
-"""Every execution knows who it is, what caused it and which flow it belongs to (PRD_21 §2-§4).
+"""Every execution knows who it is, what caused it and which flow it belongs to.
 
 The tree these tests build, and what each node must say:
 

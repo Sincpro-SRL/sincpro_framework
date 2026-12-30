@@ -1,5 +1,5 @@
 """`QueueWire`: the queue wire on a broker — what it derives, what it refuses, the subscriptions
-it registers, and the one path every delivery takes (PRD_15 §1.2, §5).
+it registers, and the one path every delivery takes.
 
     envelope → producer allowed? → expired? → decode → inbox claim → bus(dto) → verdict → settle
                                                          └ identity, access guard, idempotency,
@@ -112,8 +112,7 @@ def _default_records() -> IdempotencyRecords:
 
 
 def queue_context(envelope: Envelope, headers: Mapping[str, str]) -> dict[str, Any]:
-    """What a message hands the execution's context — so every signal of the run says it
-    (PRD_03 §4.10, PRD_21).
+    """What a message hands the execution's context — so every signal of the run says it.
 
         queue_context(Envelope(correlationid="c-1", causationid="e-7"),
                       {"sincpro-context": '{"tenant_id": "acme"}'})

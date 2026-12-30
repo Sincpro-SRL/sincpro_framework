@@ -14,7 +14,9 @@ from sincpro_framework import (
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.observability import ObservabilityIdentity
-from sincpro_framework.observability.domain import framework_identity
+from sincpro_framework.observability.domain import (
+    framework_identity,
+)
 from sincpro_framework.observability.domain import installed_version as dist_version
 from sincpro_framework.observability.domain import resolve_identity
 from sincpro_framework.observability.errors.record_error import record_error

@@ -1,4 +1,4 @@
-"""The MCP wire of declared exposure (PRD_14 §3, §6): how a resolved surface becomes tools — each
+"""The MCP wire of declared exposure: how a resolved surface becomes tools — each
 one's name, title, description and hints — without FastMCP, which only `McpGateway.server()`
 imports.
 
@@ -37,7 +37,7 @@ KIND_PREFIX = re.compile(r"^(Command|Query)(?=[A-Z0-9])")
 def tool_name_of(command: type) -> str:
     """The tool name a DTO derives — its name without a leading `Command` / `Query`, snake_case
     (`CommandIssueInvoice` → `issue_invoice`), the same rule JSON-RPC names its operations by
-    (`rpc.wire.operation_name`, PRD_15 §4) — derived here, since no entrypoint imports another.
+    (`rpc.wire.operation_name`) — derived here, since no entrypoint imports another.
     """
     return snake(KIND_PREFIX.sub("", command.__name__))
 
@@ -97,7 +97,7 @@ def catalog_hints(operation: PackedFeatureOrAppService) -> dict[str, Any]:
 
 def deprecated_description(description: str, deprecation: Deprecation | None) -> str:
     """MCP has no `deprecated` field: a deprecated tool says so first in its description — the
-    one thing a model reads before choosing it (PRD_14 §3).
+    one thing a model reads before choosing it.
 
         deprecated_description("Issue an invoice.", None)    ->  "Issue an invoice."
         deprecated_description("Issue an invoice.", Deprecation(since=date(2026, 1, 1),

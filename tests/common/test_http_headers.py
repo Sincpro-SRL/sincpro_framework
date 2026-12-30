@@ -1,7 +1,7 @@
 """What an HTTP header carries is printable ASCII: a name or a sentence in Spanish keeps what a
 header can say, and `Content-Disposition` keeps the whole name in its UTF-8 form."""
 
-from sincpro_framework.infrastructure.transport.http import disposition, header_text
+from sincpro_framework.common.serialization import disposition, header_text
 
 
 def test_header_text_drops_accents_and_leaves_out_what_would_split_a_header() -> None:

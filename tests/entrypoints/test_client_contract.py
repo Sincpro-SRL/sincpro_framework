@@ -1,4 +1,4 @@
-"""The client contract (PRD_33 §3): per bounded context, one file — the metamodel of what the
+"""The client contract: per bounded context, one file — the metamodel of what the
 gateways expose beside how each wire reaches every operation, joined by the Command's identity —,
 the same bytes every time the same code writes it.
 
@@ -32,10 +32,14 @@ from sincpro_framework.entrypoints import (
     RpcGateway,
     client_contracts,
     export_client_contract,
+    grpc,
+    internal,
+    mcp,
+    rest,
+    rpc,
 )
 from sincpro_framework.entrypoints.__main__ import main
 from sincpro_framework.entrypoints.domain.bindings import Deprecation
-from sincpro_framework.entrypoints.entrypoint.decorators import grpc, internal, mcp, rest, rpc
 
 
 @dataclass(kw_only=True)

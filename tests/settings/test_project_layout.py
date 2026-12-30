@@ -1,4 +1,4 @@
-"""The project layout PRD_10 recommends, written to disk and imported: one `settings/` package
+"""The recommended layout of a project, written to disk and imported: one `settings/` package
 outside the contexts, a shape per context in it, the singleton built there — and a context whose
 `__init__` builds its bus and imports the settings, with no circular import either way round.
 """

@@ -1,4 +1,4 @@
-"""`FastApiGateway`: the REST wire on FastAPI (PRD_15 §2) — one `APIRouter` per bounded context,
+"""`FastApiGateway`: the REST wire on FastAPI — one `APIRouter` per bounded context,
 one OpenAPI document for generated and hand-written routes together. The `[fastapi]` extra.
 
     api = FastApiGateway([billing, sales])                   # resource: only what is declared

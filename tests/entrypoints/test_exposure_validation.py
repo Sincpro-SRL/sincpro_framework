@@ -1,4 +1,4 @@
-"""The build refuses a surface that cannot hold (PRD_14 §7, §10; PRD_15 §2.2) — before anything
+"""The build refuses a surface that cannot hold — before anything
 is served, every reason at once. Each rule here is an incident it prevents: a path that 404s
 after a rename, a public use case nobody said who may call, a GET that writes, a replayed read.
 """
@@ -12,9 +12,8 @@ from sincpro_framework import DataTransferObject, Feature, UseFramework, excepti
 from sincpro_framework.data_layer.caching import Idempotency
 from sincpro_framework.data_layer.store import InMemoryKeyValue
 from sincpro_framework.ddd import DomainEvent, Query
-from sincpro_framework.entrypoints import Gateway, internal
+from sincpro_framework.entrypoints import Gateway, internal, mcp, queue, rest, rpc
 from sincpro_framework.entrypoints.domain.bindings import Deprecation, RestBinding
-from sincpro_framework.entrypoints.entrypoint.decorators import mcp, queue, rest, rpc
 from sincpro_framework.plugins.auth import AccessControl, Permission
 
 
@@ -245,7 +244,7 @@ def test_a_queue_binding_that_contradicts_the_message_kind_is_refused():
     assert "hears a Command" in "\n".join(RestSurface([hears_command]).verify())
 
 
-# --- stages (§10) ---------------------------------------------------------------------------
+# --- stages ---------------------------------------------------------------------------------
 
 
 def test_idempotency_once_on_a_read_is_refused():

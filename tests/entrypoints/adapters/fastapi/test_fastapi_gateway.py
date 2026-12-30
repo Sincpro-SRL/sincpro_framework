@@ -1,4 +1,4 @@
-"""REST on FastAPI — the surface and its document (PRD_15 §2, §6).
+"""REST on FastAPI — the surface and its document.
 
 The incidents: a use case public by forgetting (the resource profile publishes only what is
 declared); two operations on one path, one silently shadowing the other; a hand-written route
@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.ddd.query import Query
-from sincpro_framework.entrypoints import FastApiGateway, Profile
+from sincpro_framework.entrypoints import FastApiGateway, Profile, rest
 from sincpro_framework.entrypoints.adapters.fastapi import (
     BusCall,
     FastApiWire,
@@ -25,7 +25,6 @@ from sincpro_framework.entrypoints.adapters.fastapi import (
     operation_extra,
     problem_responses,
 )
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission
 from sincpro_framework.plugins.auth.server import StaticProvider
 

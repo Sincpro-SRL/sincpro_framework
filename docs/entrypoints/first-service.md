@@ -23,8 +23,7 @@ context, so a test or deployment can replace it at composition time.
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
-from sincpro_framework.entrypoints import FastApiGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import FastApiGateway, rest
 
 
 class QueryProduct(ReadOnly):

@@ -21,8 +21,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import Entity, check, compute, read_only, recompute
-from sincpro_framework.ddd import exceptions
+from sincpro_framework.ddd import Entity, check, compute, exceptions, read_only, recompute
 
 PRICES = {"desk": Decimal("100"), "chair": Decimal("40")}
 TERMS = {"acme": "30 days", "walk-in": "cash"}

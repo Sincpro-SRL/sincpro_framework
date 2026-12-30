@@ -1,6 +1,6 @@
 """The client contract of what gateways publish: per bounded context, one document — what each
 operation is and what it takes and answers (the metamodel), beside how each wire reaches it —,
-joined by the Command's identity (PRD_33 §3). A client generates its domain and its client from
+joined by the Command's identity. A client generates its domain and its client from
 it; the framework writes JSON, never a client.
 
     client_contracts([rest, rpc])
@@ -26,7 +26,7 @@ with; each model keeps the version of its own (`model_version`), what a read ans
 
 An operation may carry its place in a generated client — `group` and `member`, `seeds` and
 `a_payment_waiting` for `payments.seeds.a_payment_waiting(…)` —, said by who publishes the
-contract (`sincpro_framework.testing`); without it, each generator names the method itself.
+contract (`sincpro_framework.test_environment`); without it, each generator names the method itself.
 
 The context's domain events are in it only when asked (`events=True`): an `events` section, by
 wire name, of every event of the whole bus — not only of what a gateway exposes, since an event

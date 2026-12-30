@@ -386,8 +386,7 @@ def test_resolve_is_a_read_every_wire_publishes():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
-    from sincpro_framework.entrypoints.entrypoint.decorators import rest
+    from sincpro_framework.entrypoints import FastApiGateway, rest
 
     members = UseFramework("people", log_after_execution=False)
     people = MemoryRepository()

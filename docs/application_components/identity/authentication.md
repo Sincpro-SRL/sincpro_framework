@@ -19,8 +19,12 @@ import time
 
 from sincpro_framework.plugins.auth import Credentials
 from sincpro_framework.plugins.auth.server import JwtProvider
-from sincpro_framework.plugins.auth import ClaimMapping, SharedSecrets, TrustedIssuer
-from sincpro_framework.plugins.auth import Unauthenticated
+from sincpro_framework.plugins.auth import (
+    ClaimMapping,
+    SharedSecrets,
+    TrustedIssuer,
+    Unauthenticated,
+)
 from sincpro_framework.test_environment.unit import signed_token
 
 KEYCLOAK = "https://auth.sincpro.com.bo/realms/sincpro"

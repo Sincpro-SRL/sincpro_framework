@@ -1,5 +1,5 @@
 """The context crosses every boundary on the transport's side channel, never in the DTO — and the
-keys the framework reads are the members of `ContextKey` (PRD_21 §5-§6, phases 3 and 4)."""
+keys the framework reads are the members of `ContextKey`."""
 
 import asyncio
 import json

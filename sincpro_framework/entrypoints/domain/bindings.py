@@ -1,8 +1,8 @@
 """The bindings: what one use case declares for one wire — frozen data, written by a decorator on
 the handler or by the composition, read by the wire that publishes it.
 
-Context: a field left `None` means *derive it* — the wire fills it from the facts (PRD_14 §6) and
-the group's conventions (§5), so a binding says only the intent the framework cannot infer. The
+Context: a field left `None` means *derive it* — the wire fills it from the facts and
+the group's conventions, so a binding says only the intent the framework cannot infer. The
 fields are the protocol's concepts (a path, a status, a tool title), never a technology's type:
 no Starlette, grpc or FastMCP object reaches a `services/` module through here.
 """
@@ -28,7 +28,7 @@ class Deprecation(ImmutableDataTransferObject, extra="forbid"):
 
 class Binding(ImmutableDataTransferObject, extra="forbid"):
     """What one use case declares for one wire. A project's own transport subclasses it with a
-    `wire` of its own and records it with `declare(handler, binding)` (PRD_14 §9).
+    `wire` of its own and records it with `declare(handler, binding)`.
 
     Context: frozen, and a field it does not have is refused — `override(Command, stauts=201)`
     fails where it is written instead of publishing the default."""
@@ -72,7 +72,7 @@ class RpcBinding(Binding):
 
 
 class GrpcBinding(Binding):
-    """A method of a gRPC service — `service` splits a context's one service (PRD_15 §3.2)."""
+    """A method of a gRPC service — `service` splits a context's one service."""
 
     wire: ClassVar[str] = "grpc"
 
@@ -95,7 +95,7 @@ class McpBinding(Binding):
 
 
 class QueueBinding(Binding):
-    """A use case run from a broker (PRD_15 §5.1): a Command it `consumes` from one channel,
+    """A use case run from a broker: a Command it `consumes` from one channel,
     point to point, from the `producers` allowed; or a DomainEvent it `hears` in a consumer
     `group`."""
 

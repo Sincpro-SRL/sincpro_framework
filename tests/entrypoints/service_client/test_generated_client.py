@@ -29,8 +29,9 @@ from sincpro_framework.entrypoints import (
     RpcGateway,
     client_contracts,
     export_client_contract,
+    rest,
+    rpc,
 )
-from sincpro_framework.entrypoints.entrypoint.decorators import rest, rpc
 from sincpro_framework.entrypoints.service_client import OperationFailed
 from sincpro_framework.entrypoints.service_client.__main__ import main
 from sincpro_framework.entrypoints.service_client.generation import client_source
