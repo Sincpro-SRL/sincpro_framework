@@ -30,6 +30,8 @@ SCREENS_ARE_OPEN = "the screens are open"
 """What the window writes in its log once a person can work."""
 DRIVEN_ON = re.compile(r'a test drives it on (\d+)"')
 """What a window with a WebDriver server writes in its log: each one that opens has its own port."""
+FIRST = "main"
+"""The window of the program: with it, the ones its screens opened are closed."""
 DATA_FOLDER, PROGRAM_FOLDER, CHOSEN = (
     "SINCPRO_DESKTOP_DATA_FOLDER",
     "SINCPRO_DESKTOP_PROGRAM_FOLDER",
@@ -250,7 +252,8 @@ class OpenWindow:
             return False
 
     def close(self) -> None:
-        """Close the window, and wait until nothing of the program runs."""
+        """Close the window of the program, whichever the driver is on, and wait until nothing of
+        it runs."""
         process, driver = self._process, self._driver
         self._process = self._driver = None
         if process is None:
@@ -259,6 +262,7 @@ class OpenWindow:
             _end(process, self.data_folder)
             return
         try:
+            driver.switch_to.window(FIRST)
             driver.close()
         except Exception:  # it ended while it was answering
             pass

@@ -33,6 +33,11 @@ impl Installation {
         self.data_folder.join("packages")
     }
 
+    /// Where each window was the last time.
+    pub fn windows(&self) -> PathBuf {
+        self.data_folder.join("windows.json")
+    }
+
     /// What the screens save in their browser, where the system lets it be chosen.
     pub fn browser(&self) -> PathBuf {
         self.data_folder.join("browser")

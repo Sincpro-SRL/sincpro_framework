@@ -162,7 +162,6 @@ from sincpro_framework import DataTransferObject, Feature, UseFramework, entrypo
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
 from sincpro_framework.data_layer.orm import (
     AlembicEngine,
-    Database,
     Repository,
     map_aggregates,
     template_table,
@@ -171,6 +170,7 @@ from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, S
 from sincpro_framework.desktop import (
     DesktopApplication,
     DesktopBackup,
+    DesktopDatabase,
     desktop_backups,
     desktop_folders,
 )
@@ -204,9 +204,8 @@ sale_table = template_table.entity_table(
 )
 map_aggregates(tables, {Sale: sale_table})
 
-folders = desktop_folders()
-database = Database(folders.database("main.sqlite3"))
-settings = build_config_obj(ShopSettings, str(folders.settings), "shop")
+database = DesktopDatabase("main.sqlite3")
+settings = build_config_obj(ShopSettings, str(desktop_folders().settings), "shop")
 
 sales = UseFramework("shop", log_after_execution=False)
 sales.add_dependency("repository", Repository(database))
@@ -368,6 +367,9 @@ updates:
   public_key: update.key.pub
 ```
 
+A machine that never has internet is updated by hand, with the installer of the new version on a memory stick,
+over the program that is there. Its next start is the one of any update: the copy, and then the migrations.
+
 ### From CI
 
 The commands are called from the project's `Makefile`. CI calls `publish` on a machine of each system, and
@@ -438,7 +440,8 @@ that is delivered has no way to be driven, because any program of the machine co
 also installs and opens the delivered one, as a person does, until its screens are there.
 
 What a person chooses in a window of the system, no driver reaches: `desktop.chosen = tmp_path`, before
-`open()`, is what `chooseFolder()` answers.
+`open()`, is what `chooseFolder()` answers. On macOS the driver takes the place of the program when a page
+opens another window or asks for a file, and nothing opens: those are tested on Windows and on Linux.
 
 Test here what only the window has: that it opens, that the data stays, that a file is exported. And the
 update your customers will go through: copy the data an older version left into `desktop.data_folder` before
@@ -470,10 +473,16 @@ the last attempt: `no_answer`, `not_verified`, `nothing_to_install` or `failed`.
 `{ code, message }`.
 
 **The rest is a browser with no bars.** Dragging a row or a file, copying and pasting, `Ctrl +` and `Ctrl -`
-work as on the web. `window.open()` opens another window: the one the customer sees, on the second screen of
-the till, where what is charged arrives by the [live changes](changes.md), at `/api/changes`. An outside
-address opens in the person's browser, and a file the screens export goes to their *Downloads*. The first time
-a screen asks for the microphone or the camera, macOS asks the person. Four things are not as there:
+work as on the web. An outside address opens in the person's browser, and a file the screens export goes to
+their *Downloads*. The first time a screen asks for the microphone or the camera, macOS asks the person.
+
+**`window.open()` opens another window**: the one the customer sees, on the second screen of the till, where
+what is charged arrives by the [live changes](changes.md), at `/api/changes`. Every window opens where the
+person left it, and it is known by the path of its page: the first screen opens `/customer` each morning, with
+nobody asking, and it is on its place. `window.close()` closes the window that asks for it; in the first one,
+the program.
+
+Four things are not as in a browser:
 
 - A page of outside is not shown inside, in an `iframe` either.
 - `alert()`, `confirm()` and `prompt()` show nothing on macOS, and answer as who says no. A screen asks with a
@@ -483,8 +492,9 @@ a screen asks for the microphone or the camera, macOS asks the person. Four thin
   `build` says what it is.
 
 `window.print()` prints the page. What is only for the paper — a receipt, a report — is on the page with a
-style for it, `@media print`, or in a window of its own that the page opens and prints. A hidden `iframe`,
-which some libraries use, prints nothing on macOS.
+style for it, `@media print`, or in a window of its own, that prints itself and closes: `onload = () =>
+print()` and `onafterprint = () => close()`. A hidden `iframe`, which some libraries use, prints nothing on
+macOS.
 
 ## The customer's machine
 
@@ -498,6 +508,7 @@ desktop.yml            the customer's settings
 main.sqlite3           a database of the project
 files/                 its photos and its documents
 installation.json      what the program remembers: its port, and the version that opened the data
+windows.json           where the person left each window
 updating.json          only while an update has not finished
 copies/                main_of_3.5.0_before_4.0.0.sqlite3, and the ones of the two updates before
 packages/              the next program and the previous one, to install with no internet
@@ -527,9 +538,10 @@ the project with a screen, as any other.
 
 To open with the machine, the program goes among the startup items of the system, as any other.
 
-Every error has a number, the `trace_id`: it is on the screen and in every line of the log about it.
-*Save a report* puts the logs, the version and the system in one file the person can send. It carries
-neither the data nor the settings.
+Every error has a number, the `trace_id`: it is on the screen and in every line of the log about it. Nobody
+sees the console of a customer, so what fails in the screens is in the log too: an error nobody caught, a
+file that did not load. *Save a report* puts the logs, the version and the system in one file the person can
+send. It carries neither the data nor the settings.
 
 **The API answers only to the window.** It listens on `127.0.0.1` and asks for the key of this start, which
 the runtime gives the backend on its standard input and the page has in a cookie no script reads. The
@@ -685,7 +697,8 @@ it is given, for a project that serves it in its own way.
 |---|---|
 | `DesktopApplication(gateway, migrations=None, loops=(), programs=(), retained_copies=3, files=None)` | What a product declares. `gateway` is a gateway with an `app()`, or an ASGI application. |
 | `.app(screens=None, key=None)` | The ASGI application: the API at `/api`, and the screens. With no key it asks nothing of who calls. |
-| `desktop_folders()` | `DesktopFolders` of this installation: `.data`, `.settings`, `.files`, `.copies`, `.logs`, `.database(name)`. |
+| `DesktopDatabase(name, **options)` | The [`Database`](../core/persistence/README.md) of a file of this machine, with its options: what is saved is on the disk, and a moment is read with its zone. |
+| `desktop_folders()` | `DesktopFolders` of this installation: `.data`, `.settings`, `.files`, `.copies`, `.logs`. |
 | `desktop_backups()` | `DesktopBackups` of this installation: `.folder`, `.last`, `.use_folder(folder)`, `.make()`, `.made()`, `.restore(file)`. |
 | `DesktopBackup`, `BackupFacts` | A backup and its file; what it is: `identifier`, `version`, `machine`, `moment`. |
 | `desktop_program(name)` | `DesktopProgram` of the manifest: `.path`, `.address`, `.key`, `.run(arguments)`. |

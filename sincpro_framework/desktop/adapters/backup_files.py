@@ -30,7 +30,9 @@ from sincpro_framework.desktop.infrastructure.whole_files import (
 
 FACTS, DATA, PART = "backup.json", "data", ".part"
 WAITS, TAKES_ITS_PLACE = "restoring_", "restored_"
-OF_THE_MACHINE = frozenset({"installation.json", "copies", "packages", "browser", "logs"})
+OF_THE_MACHINE = frozenset(
+    {"installation.json", "windows.json", "copies", "packages", "browser", "logs"}
+)
 """What another machine has of its own, or makes again."""
 OF_AN_OPEN_PROGRAM = (f"{DATABASE}-wal", f"{DATABASE}-shm", "updating.json")
 """How what is there only while a database is open, or an update has not finished, ends."""

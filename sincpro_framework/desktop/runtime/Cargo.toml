@@ -41,6 +41,9 @@ zip = { version = "4", default-features = false, features = ["deflate"] }
 [dev-dependencies]
 rustls = { version = "0.23", default-features = false } # the one of the updater
 
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "3" # the one of the window
+
 [target.'cfg(target_os = "macos")'.dependencies]
 sys-locale = "0.3"
 

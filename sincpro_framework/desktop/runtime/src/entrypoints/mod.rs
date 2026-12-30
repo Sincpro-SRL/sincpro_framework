@@ -5,3 +5,4 @@ mod menu;
 pub mod own_page;
 pub mod program;
 pub mod screens;
+pub mod windows;

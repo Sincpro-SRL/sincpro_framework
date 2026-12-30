@@ -140,7 +140,11 @@ mod tests {
         };
         connection.write_all(&rest[..size.min(rest.len())]).unwrap();
         if matches!(line, Line::MuteAfter(_)) {
-            thread::sleep(WITH_NOTHING_NEW * 2);
+            // It hangs up much later. The next one that calls is answered meanwhile.
+            thread::spawn(move || {
+                thread::sleep(WITH_NOTHING_NEW * 10);
+                drop(connection);
+            });
         }
         asked
     }

@@ -195,14 +195,18 @@ def test_the_page_goes_nowhere_a_file_of_the_disk_is(shop, install):
 
 def test_a_report_has_the_logs_and_never_the_data(shop, install):
     installed = install("3.5.0")
-    installed.open()
+    driver = installed.open()
     installed.sell()
+    failure = "the total is not a number"
+    driver.execute_script(f"setTimeout(() => {{ throw new TypeError('{failure}') }})")
+    until(lambda: failure in installed.log(), "what fails in the screens is written")
 
     report = Path(json.loads(installed.ask("report")))
 
     with zipfile.ZipFile(report) as saved:
         names = set(saved.namelist())
         facts = json.loads(saved.read("report.json"))
+        assert failure in saved.read("window.log").decode()
     report.unlink()  # on Windows it is in the folder of who runs the tests
     assert {"report.json", "program.log", "window.log"} <= names
     assert not {name for name in names if "sqlite" in name or name.endswith(".yml")}

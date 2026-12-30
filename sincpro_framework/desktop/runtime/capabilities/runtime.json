@@ -16,6 +16,8 @@
     "allow-desktop-check",
     "allow-desktop-download",
     "allow-desktop-install-now",
+    "allow-desktop-log-failure",
+    "core:window:allow-close",
     "core:webview:allow-set-webview-zoom"
   ]
 }

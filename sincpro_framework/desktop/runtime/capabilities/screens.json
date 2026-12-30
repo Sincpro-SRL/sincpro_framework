@@ -1,7 +1,7 @@
 {
   "identifier": "screens",
-  "description": "What the screens of the product may ask, served by its backend.",
-  "windows": ["main"],
+  "description": "What the screens of the product may ask from any window, served by its backend.",
+  "windows": ["main", "page:*"],
   "local": false,
   "remote": { "urls": ["http://127.0.0.1:*"] },
   "permissions": [
@@ -14,6 +14,8 @@
     "allow-desktop-choose-folder",
     "allow-desktop-open-data-folder",
     "allow-desktop-restart",
+    "allow-desktop-log-failure",
+    "core:window:allow-close",
     "core:webview:allow-print",
     "core:webview:allow-set-webview-zoom"
   ]

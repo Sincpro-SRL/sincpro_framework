@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "desktop_choose_folder",
     "desktop_open_data_folder",
     "desktop_restart",
+    "desktop_log_failure",
     "desktop_page_state",
     "desktop_try_again",
     "desktop_install_again",

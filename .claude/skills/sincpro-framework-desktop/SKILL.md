@@ -27,7 +27,8 @@ lives in the framework repository, not in the package: `docs/entrypoints/desktop
 | Term | What it is | Import |
 |---|---|---|
 | `DesktopApplication` | What a product declares: its gateway, migrations, loops, always-on programs and how many copies stay | `sincpro_framework.desktop` |
-| `desktop_folders` | The folders of this installation: `.data`, `.settings`, `.logs`, `.copies`, `.database(name)` | `sincpro_framework.desktop` |
+| `DesktopDatabase` | The `Database` of a file of this machine: what is saved is on the disk, and a moment is read with its zone | `sincpro_framework.desktop` |
+| `desktop_folders` | The folders of this installation: `.data`, `.settings`, `.files`, `.logs`, `.copies` | `sincpro_framework.desktop` |
 | `desktop_backups` | Everything of the customer in one file on another disk: `.use_folder(folder)`, `.last`, `.make()`, `.made()`, `.restore(file)` | `sincpro_framework.desktop` |
 | `desktop_program` | A program in another language of the manifest: `.address`, `.key`, `.run(arguments)` | `sincpro_framework.desktop` |
 | `desktop.build.yml` | The manifest: what is packed, its name, its identifier, the oldest system, where updates are | — |
@@ -55,7 +56,7 @@ tests/desktop/                    the few that open the window
 imported, in `infrastructure/`:
 
 ```python
-database = Database(desktop_folders().database("main.sqlite3"))     # has to end in .sqlite3
+database = DesktopDatabase("main.sqlite3")     # has to end in .sqlite3; it takes the options of Database
 settings = build_config_obj(ShopSettings, str(desktop_folders().settings), "shop")
 ```
 
@@ -125,7 +126,11 @@ desktop_folders().files), secrets.token_hex())` in the `DesktopApplication`. Dra
 `store_context_in(DatabaseKeyValue(database, table))`. The closing of each day: a `Poll` that asks which ones are
 missing, for at night the machine is off.
 
-**9. Deliver**, on a machine of each system, from the `Makefile`:
+**9. Another window.** The one the customer sees: the first screen opens `window.open("/customer")` when it
+starts, and it is where the person left it. A receipt is a page of its own that prints itself and closes:
+`onload = () => print()`, `onafterprint = () => close()`. What fails in a screen is in `logs/window.log`.
+
+**10. Deliver**, on a machine of each system, from the `Makefile`:
 
 ```bash
 python -m sincpro_framework.desktop build       # the installer and the signed package
@@ -138,8 +143,8 @@ releases of GitHub: a tag for each version, and one called `channels`.
 
 ## Mistakes an agent makes
 
-- **Opening the database by a relative path, or beside the program.** Updating replaces the program whole.
-  Ask `desktop_folders()`.
+- **Opening the database with `Database`, or beside the program.** Updating replaces the program whole, and
+  SQLite answers a moment with no zone: the screens show another hour. Use `DesktopDatabase`.
 - **Changing `identifier`.** It is another program, with no data.
 - **Creating the tables with `metadata.create_all`.** The start runs `migrations.upgrade()`; without
   migrations the customer has no tables.
