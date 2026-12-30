@@ -86,3 +86,33 @@ def test_a_service_of_the_bus_alone_runs_without_sqlalchemy_and_without_a_warnin
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "the bus alone ok" in result.stdout
+
+
+DOOR = r"""
+import sys
+
+from sincpro_framework.entrypoints import RestGateway, rest
+
+for_nobody = ("sincpro_framework.plugins.conversations", "sincpro_framework.plugins.pipelines")
+loaded = sorted(name for name in sys.modules if name.startswith(for_nobody))
+assert loaded == [], f"a door imported components the service does not use: {loaded}"
+
+from sincpro_framework.entrypoints import architecture_of  # noqa: E402  there when asked for
+
+assert callable(architecture_of)
+print("the door alone ok")
+"""
+
+
+def test_a_service_that_opens_a_door_loads_no_component_it_does_not_use():
+    """The map of an architecture reads every component of the framework: only who draws it loads
+    them."""
+    result = subprocess.run(
+        [sys.executable, "-W", "error", "-c", DOOR],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=Path(__file__).resolve().parents[2],
+    )
+    assert result.returncode == 0, result.stderr
+    assert "the door alone ok" in result.stdout
