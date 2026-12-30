@@ -115,7 +115,7 @@ def test_a_customer_gets_nothing_that_tests_or_builds(project_folder, built):
     ]
     # A library may bring a folder of its own with that name, as pyarrow does.
     ours = re.compile(
-        r"(^|/)(conftest\.py|test_[^/]*\.py|check_shop\.py|.*\.key(\.pub)?)$"
+        r"(^|/)(conftest\.py|test_[^/]*\.py|check_shop\.py|.*\.key(\.pub)?|__pycache__)$"
         r"|/_internal/((shop|sincpro_framework)/(.*/)?)?tests?$"
     )
     assert [file for file in files if ours.search(file)] == []

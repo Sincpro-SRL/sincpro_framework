@@ -105,7 +105,8 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
     2. What the inspection saw, in a hook of PyInstaller: they are hundreds of modules, and a
        command of Windows has a limit of 32,767 characters.
     3. PyInstaller, with nothing that builds or tests.
-    4. The names of what was packed, read back: one that tests is refused.
+    4. What this machine had compiled, left out: it says the folders of who built it.
+    5. The names of what was packed, read back: one that tests is refused.
     Final: the folder of before is replaced whole.
     """
     modules = project.path(project.manifest.backend_folder)
@@ -141,6 +142,8 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
     shutil.rmtree(backend, ignore_errors=True)
     backend.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(work / "packed" / project.backend_name, backend)
+    for compiled in list(backend.rglob("__pycache__")):
+        shutil.rmtree(compiled)
     ending = ".exe" if sys.platform == "win32" else ""
     executable = backend / f"{project.backend_name}{ending}"
     packed = packed_modules(executable)
