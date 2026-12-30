@@ -99,6 +99,15 @@ def build_crons() -> CronGateway:        # a module-level function: it runs in t
 # crons.stop()                                   at shutdown: finishes the runs in progress
 ```
 
+The crons end with their service, however it ends, and the runs in progress finish first:
+
+| The service | Its crons |
+|---|---|
+| calls `stop()` | Look no more, finish and exit; terminated after `timeout` |
+| gets a Ctrl+C in a terminal, which signals both | Ignore it: the service is who stops them |
+| is killed: out of memory, `kill -9` | Notice it is gone, finish and exit. The service started again finds none running |
+| outlives them: the crons were killed | `is_alive()` answers `False`, `stop()` returns at once and `start()` spawns new ones |
+
 ```python
 from sincpro_framework.entrypoints.adapters.cron import InMemoryRuns, RunOutcome
 from sincpro_framework.runtime.testing import ManualClock
