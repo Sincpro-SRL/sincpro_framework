@@ -9,6 +9,7 @@ import pytest
 
 from sincpro_framework.desktop.delivery.entrypoint import command_line
 from sincpro_framework.desktop.delivery.entrypoint.command_line import main
+from sincpro_framework.desktop.infrastructure.installation_variables import DATA_FOLDER
 from sincpro_framework.desktop.infrastructure.system_folders import (
     development_data_folder,
     system_data_folder,
@@ -63,7 +64,7 @@ def test_run_works_on_the_folder_the_machine_says(shop, monkeypatch):
     opened = []
     monkeypatch.setattr(command_line, "run", lambda *given: opened.append(given[0]) or 0)
     monkeypatch.setattr(sys, "path", [*sys.path])
-    monkeypatch.setenv("SINCPRO_DESKTOP_DATA_FOLDER", str(shop / "of_the_machine"))
+    monkeypatch.setenv(DATA_FOLDER, str(shop / "of_the_machine"))
 
     main(["--project", str(shop), "run"])
     main(["--project", str(shop), "run", "--data-folder", str(shop / "of_the_command")])
@@ -75,6 +76,7 @@ def test_run_works_on_the_folder_the_machine_says(shop, monkeypatch):
 def test_run_in_a_console_touches_nothing_of_the_installed_program(
     shop, monkeypatch, tmp_path
 ):
+    monkeypatch.delenv(DATA_FOLDER, raising=False)
     for variable in ("HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME"):
         monkeypatch.setenv(variable, str(tmp_path / "home"))
     command = [sys.executable, "-m", "sincpro_framework.desktop", "run", "--no-browser"]

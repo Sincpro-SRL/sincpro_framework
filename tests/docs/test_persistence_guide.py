@@ -7,10 +7,12 @@ its field docstrings from the source, so code with no file behind it would not e
 """
 
 import importlib.util
+import os
 import re
 import sys
 import traceback
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -76,7 +78,8 @@ def _import_as_module(name: str, source: str, folder: Path) -> None:
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     try:
-        spec.loader.exec_module(module)
+        with patch.dict(os.environ):  # a page writes in it, as a project would
+            spec.loader.exec_module(module)
     finally:
         del sys.modules[name]
 
