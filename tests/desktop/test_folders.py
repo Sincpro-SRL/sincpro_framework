@@ -13,7 +13,7 @@ from sincpro_framework.desktop import (
 )
 from sincpro_framework.desktop.infrastructure.installation_variables import DATA_FOLDER
 from sincpro_framework.desktop.infrastructure.program_log import LogLine
-from sincpro_framework.desktop.infrastructure.system_folders import system_data_folder
+from sincpro_framework.desktop.infrastructure.system_folders import development_data_folder
 from sincpro_framework.exceptions import ProgrammingError
 
 MANIFEST = """\
@@ -49,10 +49,10 @@ def test_a_start_says_where_the_data_is(outside_of_a_start, monkeypatch, tmp_pat
     assert "channel: stable" in folders.settings.read_text(encoding="utf-8")
 
 
-def test_a_script_of_the_project_works_on_the_same_data(outside_of_a_start):
+def test_a_script_of_the_project_works_on_the_data_it_is_developed_with(outside_of_a_start):
     (outside_of_a_start / "desktop.build.yml").write_text(MANIFEST)
 
-    assert desktop_folders().data == system_data_folder("com.example.shop")
+    assert desktop_folders().data == development_data_folder("com.example.shop")
     assert desktop_program("scale").path == outside_of_a_start / "tools/scale"
     with pytest.raises(UnknownProgram, match="declare it under `programs`"):
         desktop_program("printer")

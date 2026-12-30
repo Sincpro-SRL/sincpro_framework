@@ -37,6 +37,10 @@ sys.stdin.read()
 one line, and ends when its input closes."""
 
 
+PATIENCE = 30
+"""Seconds a test waits for what takes a moment here and several in a busy machine of a CI."""
+
+
 def install_example(
     folder: Path, version: str = "3.5.0", backend: Path | None = None
 ) -> Path:
@@ -100,7 +104,9 @@ class OpenedBackend:
 
     def browser(self) -> httpx.Client:
         """A browser that went through the first address, with its cookie."""
-        browser = httpx.Client(base_url=f"http://127.0.0.1:{self.until('ready')['port']}")
+        browser = httpx.Client(
+            base_url=f"http://127.0.0.1:{self.until('ready')['port']}", timeout=PATIENCE
+        )
         answered = browser.get(f"/start/{self.key}")
         assert (answered.status_code, answered.headers["location"]) == (303, "/")
         return browser

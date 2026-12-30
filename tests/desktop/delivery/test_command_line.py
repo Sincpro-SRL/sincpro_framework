@@ -1,12 +1,18 @@
 """`python -m sincpro_framework.desktop`: what a developer, a Makefile and a CI read of it."""
 
 import runpy
+import subprocess
 import sys
 
+import httpx
 import pytest
 
 from sincpro_framework.desktop.delivery.entrypoint import command_line
 from sincpro_framework.desktop.delivery.entrypoint.command_line import main
+from sincpro_framework.desktop.infrastructure.system_folders import (
+    development_data_folder,
+    system_data_folder,
+)
 
 from .conftest import replace
 
@@ -50,6 +56,29 @@ def test_run_opens_the_project_with_its_screens_from_where_they_are_developed(
     assert (installation.data_folder, opens_browser) == (shop / "data", False)
     assert installation.programs[0].name == "scale"
     assert sys.path[0] == str(shop / "backend")
+
+
+def test_run_in_a_console_touches_nothing_of_the_installed_program(
+    shop, monkeypatch, tmp_path
+):
+    for variable in ("HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME"):
+        monkeypatch.setenv(variable, str(tmp_path / "home"))
+    command = [sys.executable, "-m", "sincpro_framework.desktop", "run", "--no-browser"]
+
+    with subprocess.Popen(command, cwd=shop, stdout=subprocess.PIPE, text=True) as console:
+        try:
+            assert console.stdout is not None
+            first = next(line.strip() for line in console.stdout if line.startswith("http"))
+            with httpx.Client(follow_redirects=True, timeout=30) as person:
+                person.get(first)
+                sales = person.get(f"{first.partition('/start/')[0]}/api/shop/sales")
+        finally:
+            console.terminate()
+
+    assert sales.json()["sales"] == []
+    assert console.returncode == 0 or sys.platform == "win32"  # there it is ended at once
+    assert (development_data_folder("com.example.shop") / "main.sqlite3").exists()
+    assert not system_data_folder("com.example.shop").exists()
 
 
 @pytest.mark.parametrize("command", ["run", "check", "build", "test", "release"])

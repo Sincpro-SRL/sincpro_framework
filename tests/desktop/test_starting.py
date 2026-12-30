@@ -1,5 +1,6 @@
 """The backend opened as the window opens it: another process, one line in, one JSON per line out."""
 
+import contextlib
 import json
 import os
 import shutil
@@ -11,7 +12,12 @@ import time
 import httpx
 import pytest
 
-from tests.desktop.runtime_stand_in import EXAMPLE, OpenedBackend, install_example
+from tests.desktop.runtime_stand_in import (
+    EXAMPLE,
+    PATIENCE,
+    OpenedBackend,
+    install_example,
+)
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the example's program is a script with a shebang"
@@ -47,7 +53,7 @@ def log_of(data) -> list[dict]:
     return [json.loads(line) for line in (data / "logs" / "program.log").open()]
 
 
-def until(happens, seconds: float = 8) -> bool:
+def until(happens, seconds: float = PATIENCE) -> bool:
     """Whether it happens in time."""
     limit = time.monotonic() + seconds
     while time.monotonic() < limit:
@@ -83,7 +89,8 @@ def test_a_day_of_work_and_the_next_one(opened, program, data):
         "download": "ask",
     }
 
-    with httpx.Client(base_url=f"http://127.0.0.1:{ready['port']}") as stranger:
+    address = f"http://127.0.0.1:{ready['port']}"
+    with httpx.Client(base_url=address, timeout=PATIENCE) as stranger:
         assert stranger.get("/api/shop/sales").status_code == 403
         assert stranger.get("/start/another").status_code == 403
         assert stranger.get("/").status_code == 200, "the screens hold no data"
@@ -96,10 +103,7 @@ def test_a_day_of_work_and_the_next_one(opened, program, data):
     assert code == 0
 
     second = opened(program, data)
-    with httpx.Client(
-        base_url=f"http://127.0.0.1:{second.until('ready')['port']}"
-    ) as browser:
-        browser.get("/start/k3y")
+    with contextlib.closing(second.browser()) as browser:
         assert [one["total"] for one in browser.get("/api/shop/sales").json()["sales"]] == [
             1500
         ]
@@ -110,9 +114,7 @@ def test_a_day_of_work_and_the_next_one(opened, program, data):
 
 def test_every_error_has_the_number_the_screen_shows(opened, program, data):
     backend = opened(program, data)
-    port = backend.until("ready")["port"]
-    with httpx.Client(base_url=f"http://127.0.0.1:{port}") as browser:
-        browser.get("/start/k3y")
+    with contextlib.closing(backend.browser()) as browser:
         refused = browser.post("/api/shop/sales", json={"number": 1, "total": 9_000_000})
     backend.end()
 
@@ -202,9 +204,7 @@ def test_a_program_always_on_is_started_again_and_ends_with_the_product(
     opened, program, data
 ):
     backend = opened(program, data)
-    port = backend.until("ready")["port"]
-    with httpx.Client(base_url=f"http://127.0.0.1:{port}") as browser:
-        browser.get("/start/k3y")
+    with contextlib.closing(backend.browser()) as browser:
         grams = {"grams": 250}
         assert until(lambda: browser.post("/api/shop/weights", json={}).json() == grams)
         children = children_of(backend.process.pid)

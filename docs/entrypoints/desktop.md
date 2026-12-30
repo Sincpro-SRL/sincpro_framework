@@ -133,7 +133,7 @@ travel to a customer.
 
 Install the `desktop` extra. The blocks run top to bottom as one module, and a project splits them in
 its files. A test gives the program a data folder of its own with one variable; without it, the
-folder is the one of the program that `desktop.build.yml` names.
+folder is the one `run` uses for the program that `desktop.build.yml` names.
 
 ### The context, over a database of this machine
 
@@ -298,9 +298,11 @@ python -m sincpro_framework.desktop test                     # that program, ins
 python -m sincpro_framework.desktop release --channel beta   # the files the installed ones read
 ```
 
-**Develop** with `run`. It is the same start a customer has — the folder, the copy, the migrations, the
-log, the programs — and needs no Rust. `--screens http://127.0.0.1:5173` shows the screens of their
-development server, which sends `/api` to the port of `--port`.
+**Develop** with `run`. It is the same start a customer has — the copy, the migrations, the log, the
+programs — and needs no Rust. Its data is in a folder of its own, `com.example.shop.development`: the
+same product installed on that machine finds what it saved as it left it. `--screens
+http://127.0.0.1:5173` shows the screens of their development server, which sends `/api` to the port of
+`--port`.
 
 **Build** once on each system: an installer is made where it is used. `build --draft` makes one to try on
 this same machine, with no key; it is never released.

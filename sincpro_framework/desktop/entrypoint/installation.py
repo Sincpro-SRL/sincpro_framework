@@ -5,7 +5,7 @@
 
 Context: both are asked while the project is imported, so they answer from what the start wrote in
 the environment. Outside of a start — a test, a migration being written — they answer from the
-manifest of the repository, which names the same folder.
+manifest of the repository, with the folder it is developed on.
 """
 
 from pathlib import Path
@@ -21,7 +21,7 @@ from sincpro_framework.desktop.infrastructure.installation_variables import (
     written_data_folder,
     written_program,
 )
-from sincpro_framework.desktop.infrastructure.system_folders import system_data_folder
+from sincpro_framework.desktop.infrastructure.system_folders import development_data_folder
 from sincpro_framework.settings import load_yaml_file
 
 
@@ -41,9 +41,9 @@ def desktop_folders() -> DesktopFolders:
         desktop_folders().database("main.sqlite3")   ->  "sqlite:////home/ana/…/main.sqlite3"
 
     1. The folder this start was given, which is ready.
-    2. Outside of a start, the one somebody wrote in the environment, or else the one of the
-       program `desktop.build.yml` names, on this machine; refused when nobody says which program
-       this is.
+    2. Outside of a start, the one somebody wrote in the environment, or else the one `run` uses
+       with the sources of the program `desktop.build.yml` names; refused when nobody says which
+       program this is.
     Final: the folder is there, and `desktop.yml` in it, as the project may read it now.
     """
     given = written_data_folder()
@@ -57,7 +57,7 @@ def desktop_folders() -> DesktopFolders:
             "`python -m sincpro_framework.desktop run`"
         )
     project, manifest = found or (Path(), {})
-    folders = DesktopFolders(data=given or system_data_folder(manifest["identifier"]))
+    folders = DesktopFolders(data=given or development_data_folder(manifest["identifier"]))
     if not folders.settings.exists():
         folders.data.mkdir(parents=True, exist_ok=True)
         template = manifest.get("settings")

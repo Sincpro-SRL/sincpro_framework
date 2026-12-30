@@ -12,8 +12,8 @@ def system_data_folder(identifier: str) -> Path:
         macOS     ~/Library/Application Support/com.example.pos
         Linux     $XDG_DATA_HOME/com.example.pos, or ~/.local/share/com.example.pos
 
-    Context: the runtime asks Tauri for its `app_local_data_dir`, which is this same folder, so a
-    product opened by its window and one opened by `run` find the same data.
+    Context: the runtime asks Tauri for its `app_local_data_dir`, which is this same folder, so an
+    installed program finds the same data opened by its window or by its own `run`.
     """
     if sys.platform == "win32":
         return Path(os.environ["LOCALAPPDATA"]) / identifier
@@ -21,3 +21,12 @@ def system_data_folder(identifier: str) -> Path:
         return Path.home() / "Library" / "Application Support" / identifier
     given = Path(os.environ.get("XDG_DATA_HOME", ""))
     return (given if given.is_absolute() else Path.home() / ".local" / "share") / identifier
+
+
+def development_data_folder(identifier: str) -> Path:
+    """The folder of a program opened from its sources: `com.example.pos.development`.
+
+    Context: who develops a product may have it installed on the same machine. A model that is being
+    written would move the data the installed one still reads.
+    """
+    return system_data_folder(f"{identifier}.development")

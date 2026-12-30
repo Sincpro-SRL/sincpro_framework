@@ -17,7 +17,7 @@ def add_run_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--data-folder",
         type=Path,
-        help="where the data is; the program's own folder of this machine unless it is said",
+        help="where the data is, instead of its own folder on this machine",
     )
     parser.add_argument("--port", type=int, help="the port; the one of last time by default")
     parser.add_argument(

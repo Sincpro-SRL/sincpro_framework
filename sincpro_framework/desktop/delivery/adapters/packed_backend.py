@@ -27,6 +27,8 @@ from sincpro_framework.desktop.entrypoint.packed import main
 
 sys.exit(main(Path(sys._MEIPASS) / "application.json", sys.argv[1:]))
 """
+START_IMPORTS = "sincpro_framework.desktop.entrypoint.packed"
+"""What the start imports: PyInstaller reads its hook, whatever the project is."""
 
 FRAMEWORK_FILES = (
     Path("conf"),
@@ -99,8 +101,10 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
     """Pack the backend in `program/backend`; answers its executable.
 
     1. What it is, beside it: its facts, and the template of `desktop.yml`.
-    2. PyInstaller, with what the inspection saw and nothing that builds or tests.
-    3. The names of what was packed, read back: one that tests is refused.
+    2. What the inspection saw, in a hook of PyInstaller: they are hundreds of modules, and a
+       command of Windows has a limit of 32,767 characters.
+    3. PyInstaller, with nothing that builds or tests.
+    4. The names of what was packed, read back: one that tests is refused.
     Final: the folder of before is replaced whole.
     """
     modules = project.path(project.manifest.backend_folder)
@@ -111,6 +115,10 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
     facts.write_text(project.facts.model_dump_json(indent=2), encoding="utf-8")
 
     seen = [module for module in inspection.modules if not is_left_out(module, modules)]
+    hooks = work / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / f"hook-{START_IMPORTS}.py").write_text(f"hiddenimports = {seen}\n", "utf-8")
+
     uses_auth = any(module.startswith("sincpro_framework.auth") for module in seen)
     by_name = (
         ["sincpro_framework.auth"] if uses_auth else []
@@ -120,7 +128,7 @@ def pack_backend(project: Project, inspection: Inspection, icon: Path) -> Path:
         *("--log-level", "WARN", "--icon", str(icon), "--python-option", "X utf8"),
         *("--distpath", str(work / "packed"), "--workpath", str(work / "analysis")),
         *("--specpath", str(work), "--paths", str(modules)),
-        *_repeated("--hidden-import", seen),
+        *("--additional-hooks-dir", str(hooks)),
         *_repeated("--collect-submodules", by_name),
         *_repeated("--collect-all", project.manifest.collected_packages),
         *_repeated("--exclude-module", LEFT_OUT),

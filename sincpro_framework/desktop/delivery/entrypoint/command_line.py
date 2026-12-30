@@ -24,7 +24,7 @@ from sincpro_framework.desktop.delivery.services.development import installation
 from sincpro_framework.desktop.delivery.services.releasing import release
 from sincpro_framework.desktop.domain.settings import Channel
 from sincpro_framework.desktop.entrypoint.running import add_run_options, run
-from sincpro_framework.desktop.infrastructure.system_folders import system_data_folder
+from sincpro_framework.desktop.infrastructure.system_folders import development_data_folder
 from sincpro_framework.exceptions import FrameworkError
 
 
@@ -35,7 +35,7 @@ def _say(text: str) -> None:
 
 def _run(project: Project, given: argparse.Namespace) -> int:
     """The product from its sources, with everything a packed one does but the window."""
-    data_folder = given.data_folder or system_data_folder(project.manifest.identifier)
+    data_folder = given.data_folder or development_data_folder(project.manifest.identifier)
     installation = installation_of(project, data_folder, given.screens)
     if installation.screens is None:
         print(
