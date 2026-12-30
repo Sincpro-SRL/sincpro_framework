@@ -171,7 +171,7 @@ def test_what_went_wrong_is_told_before_a_long_log(tmp_path):
 def test_any_command_runs_on_a_system_and_its_exit_code_is_the_runs(tmp_path, monkeypatch):
     """What a Playwright suite, in another language, is run with."""
     (tmp_path / "processes_of_the_web.py").write_text(
-        "from sincpro_framework.test_environment import ServiceProcess\n"
+        "from sincpro_framework.test_environment.adapters.service_process import ServiceProcess\n"
         f"processes = {{'web': ServiceProcess({python(SERVES, '{port}')!r})}}\n"
     )
     monkeypatch.syspath_prepend(str(tmp_path))
@@ -187,7 +187,7 @@ def test_a_run_that_is_cancelled_leaves_no_service_running(tmp_path):
     pid, ready = tmp_path / "pid", tmp_path / "ready"
     web = python(f"import os; open({str(pid)!r}, 'w').write(str(os.getpid())); " + SERVES)
     (tmp_path / "cancelled_system.py").write_text(
-        "from sincpro_framework.test_environment import ServiceProcess\n"
+        "from sincpro_framework.test_environment.adapters.service_process import ServiceProcess\n"
         f"processes = {{'web': ServiceProcess({[*web, '{port}']!r})}}\n"
     )
     worker = tmp_path / "worker"
@@ -235,7 +235,7 @@ def test_no_two_processes_of_a_system_are_given_one_port(tmp_path):
 def test_a_run_hands_on_only_the_services_it_started(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(tmp_path)
     (tmp_path / "one_web.py").write_text(
-        "from sincpro_framework.test_environment import ServiceProcess\n"
+        "from sincpro_framework.test_environment.adapters.service_process import ServiceProcess\n"
         f"processes = {{'web': ServiceProcess({[*python(SERVES), '{port}']!r})}}\n"
     )
     monkeypatch.setenv("SINCPRO_TEST_SERVICE__SOMEBODY_ELSES", "http://127.0.0.1:1")

@@ -97,7 +97,7 @@ def test_a_run_cancelled_while_its_systems_start_leaves_none_running(tmp_path, s
         "time.sleep(60)"
     )
     (tmp_path / "slow_system.py").write_text(
-        "from sincpro_framework.test_environment import ServiceProcess\n"
+        "from sincpro_framework.test_environment.adapters.service_process import ServiceProcess\n"
         f"processes = {{'web': ServiceProcess({[sys.executable, '-c', never_listens, '{port}']!r})}}\n"
     )
     run = subprocess.Popen(
