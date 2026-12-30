@@ -278,8 +278,13 @@ from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table impor
 )
 from sincpro_framework.ddd import EntityImports, ExternalKey, Import, ImportFormat, ResponseImport
 
+
+class StockExternalKey(ExternalKey):
+    """What another system calls a record of stock."""
+
+
 keys_table = external_key_table("stock_external_key", tables)
-map_aggregates(mapper_registry, {ExternalKey: keys_table})
+map_aggregates(mapper_registry, {StockExternalKey: keys_table})
 keys_table.create(database.engine)
 
 
@@ -297,7 +302,7 @@ stock.add_dependency("repository", store)
 
 @stock.feature([CommandImportMoves, CommandImportDeliveries])
 class StockImports(EntityImports[Move]):
-    pass
+    external_keys = StockExternalKey
 
 
 stock(CommandImportMoves(content=b"@key,number\nmove_1,F-101\nmove_2,F-102\n"), ResponseImport)
