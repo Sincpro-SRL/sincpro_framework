@@ -28,6 +28,7 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.aggregation import (
     measure_columns,
     one_of,
     pivot_cells,
+    refuse_texts_with_no_date,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.services.cascade import read_again
 from sincpro_framework.data_layer.orm.sqlalchemy.services.event_mapping import (
@@ -675,6 +676,7 @@ class Reading(RepositoryState):
         columns = [
             GroupingColumn.of(joins, level, dialect, timezone) for level in grouping.group_by
         ]
+        refuse_texts_with_no_date(session, joins, columns, clause)
         keys = [
             column.key.label(f"{sql_translator.GROUP_KEY}{index}")
             for index, column in enumerate(columns)
@@ -1244,14 +1246,17 @@ class Reading(RepositoryState):
         timezone = ambient_resolution().timezone
         joins = Joins(model, self._readable)
         folded = measure_columns(model, prepared.meta, measures, self._dialect())
-        row_columns = [
-            GroupingColumn.of(joins, level_of(one), dialect, timezone).key for one in rows
+        row_levels = [
+            GroupingColumn.of(joins, level_of(one), dialect, timezone) for one in rows
         ]
-        column_columns = [
-            GroupingColumn.of(joins, level_of(one), dialect, timezone).key for one in columns
+        column_levels = [
+            GroupingColumn.of(joins, level_of(one), dialect, timezone) for one in columns
         ]
+        row_columns = [one.key for one in row_levels]
+        column_columns = [one.key for one in column_levels]
 
         with self._session() as session:
+            refuse_texts_with_no_date(session, joins, [*row_levels, *column_levels], clause)
             cells = pivot_cells(
                 session, joins, clause, row_columns, column_columns, folded, measures
             )

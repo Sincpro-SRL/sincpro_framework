@@ -73,6 +73,26 @@ TEN_AT_NIGHT_ON_THE_NINTH = ResolutionContext(
             datetime(2026, 1, 9, 3, tzinfo=UTC),
             False,
         ),
+        (
+            {"operator": "<=", "value": {"$": "today"}},
+            datetime(2026, 1, 10, 3, 59, tzinfo=UTC),  # 23:59 of the ninth there
+            True,
+        ),
+        (
+            {"operator": "=", "value": {"$": "today"}},
+            datetime(2026, 1, 10, 4, tzinfo=UTC),
+            False,
+        ),
+        (
+            {"operator": "in", "value": [{"$": "today"}]},
+            datetime(2026, 1, 9, 15, tzinfo=UTC),
+            True,
+        ),
+        (
+            {"operator": "not in", "value": [{"$": "today"}]},
+            datetime(2026, 1, 9, 15, tzinfo=UTC),
+            False,
+        ),
         ({"operator": "=", "value": {"$": "today"}}, date(2026, 1, 9), True),
         ({"operator": "=", "value": {"$": "now"}}, date(2026, 1, 9), True),
         (
@@ -89,7 +109,7 @@ TEN_AT_NIGHT_ON_THE_NINTH = ResolutionContext(
     ],
 )
 def test_a_day_of_the_clock_is_compared_as_the_field_holds_it(condition, held, holds):
-    """A day against a date-time is its midnight in the zone of whoever asks, and a moment against
+    """A day against a date-time is the whole of it in the zone of whoever asks, and a moment against
     a day is the day it is there."""
     asked = _where({"field": "at", **condition}).expression
 
