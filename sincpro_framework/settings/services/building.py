@@ -13,9 +13,10 @@ import os
 from collections.abc import Mapping
 
 import sincpro_log
+from pydantic import ValidationError
 
 from sincpro_framework.settings.adapters.environment import with_environment_by_path
-from sincpro_framework.settings.adapters.yaml_file import load_yaml_file
+from sincpro_framework.settings.adapters.yaml_file import line_of, load_yaml_file
 from sincpro_framework.settings.domain.config import (
     FrameworkSettings,
     SettingSource,
@@ -45,6 +46,23 @@ def _store_sources(built: SincproConfig, sources: dict[str, str], prefix: str) -
             _store_sources(value, sources, f"{prefix}{name}.")
 
 
+def _say_where(error: ValidationError, config_path: str, section: str | None) -> None:
+    """Add to `error` where the file writes each value that was refused, for whoever has to
+    correct it.
+
+        _say_where(error, "conf/payments.yml", "sincpro_payments_sdk")
+            ->  note "conf/payments.yml, line 12: sincpro_payments_sdk.qr.timeout: Input should
+                be a valid integer"
+
+    A value nobody wrote there — it is missing, or came from the environment — has no line.
+    """
+    for refused in error.errors(include_url=False, include_input=False):
+        path = ".".join([*([section] if section else []), *map(str, refused["loc"])])
+        line = line_of(config_path, path)
+        at = f"{config_path}, line {line}" if line else config_path
+        error.add_note(f"{at}: {path}: {refused['msg']}")
+
+
 def build_settings(
     shape: type[TypeSincproConfigModel],
     config_path: str,
@@ -59,8 +77,9 @@ def build_settings(
     1. The document: the file, and — for a shape declaring `env_prefix` — the environment by path.
     2. The section `sub_key` names, and the sections above it inside the project's own.
     3. The shape's values: its section, its nested shapes, the cascade (`resolve_values`).
-    4. Validated whole in one call — every problem one error, by path. A value written
-       `$<SOURCE>:name` is read from `sources[SOURCE]` — `$ENV:` needs none.
+    4. Validated whole in one call — every problem one error, by path, with the line that
+       writes it. A value written `$<SOURCE>:name` is read from `sources[SOURCE]` — `$ENV:` needs
+       none.
     Final: the built object, with where each value came from stored for `describe_settings`.
     """
     document = load_yaml_file(config_path)
@@ -73,7 +92,11 @@ def build_settings(
     logger.info(f"read yaml file {config_path} for config {shape.__name__}")
     came_from: dict[str, str] = {}
     values = resolve_values(shape, section, sub_key or "", config_path, above, came_from)
-    built = shape.model_validate(values, context={"sources": dict(sources or {})})
+    try:
+        built = shape.model_validate(values, context={"sources": dict(sources or {})})
+    except ValidationError as error:
+        _say_where(error, config_path, sub_key)
+        raise
     _store_sources(built, came_from, "")
     return built
 

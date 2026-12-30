@@ -6,6 +6,8 @@ contexts, and any other shape — a subset, one inheriting everything — resolv
 """
 
 import logging
+import subprocess
+import sys
 from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar
@@ -475,3 +477,49 @@ def test_where_a_value_came_from_names_its_source(tmp_path):
 
     described = {one.path: one.source for one in describe_settings(built)}
     assert described["timeout"] == "ssm /billing/prod/timeout"
+
+
+class PrinterSettings(SincproConfig):
+    timeout: int = 5
+
+
+class ShopSettings(SincproConfig):
+    title: str
+    owner: str
+    printer: PrinterSettings = PrinterSettings()
+
+
+def test_a_refused_value_says_the_file_the_line_and_what_it_expected(tmp_path: Path):
+    document = tmp_path / "conf.yml"
+    document.write_text(
+        "shop:\n  title: Café Ñandú\n  # how long it waits\n  printer:\n    timeout: soon\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValidationError) as refused:
+        build_config_obj(ShopSettings, str(document), "shop")
+
+    assert sorted(refused.value.__notes__) == [
+        f"{document}, line 5: shop.printer.timeout: Input should be a valid integer, unable to "
+        "parse string as an integer",
+        f"{document}: shop.owner: Field required",
+    ]
+
+
+def test_a_file_is_read_as_utf_8_whatever_the_system_uses(tmp_path: Path):
+    """Windows' own encoding is another one: the interpreter is asked to complain of any file
+    opened without saying its encoding."""
+    document = tmp_path / "conf.yml"
+    document.write_text("shop: {title: Café}\n", encoding="utf-8")
+    read = (
+        "from sincpro_framework.settings import SincproConfig, build_config_obj\n"
+        "class Shop(SincproConfig):\n    title: str\n"
+        f"assert build_config_obj(Shop, {str(document)!r}, 'shop').title == 'Caf\\xe9'"
+    )
+
+    options = ["-X", "warn_default_encoding", "-W", "error::EncodingWarning"]
+    ended = subprocess.run(
+        [sys.executable, *options, "-c", read], capture_output=True, text=True
+    )
+
+    assert ended.returncode == 0, ended.stderr

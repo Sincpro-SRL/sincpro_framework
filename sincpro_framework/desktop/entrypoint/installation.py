@@ -1,0 +1,106 @@
+"""Where a project asks what is on this machine, from any of its modules.
+
+    database = Database(desktop_folders().database("main.sqlite3"))
+    printer = HttpClient("printer", desktop_program("printer_agent").address)
+
+Context: both are asked while the project is imported, so they answer from what the start wrote in
+the environment. Outside of a start — a test, a migration being written — they answer from the
+manifest of the repository, which names the same folder.
+"""
+
+from pathlib import Path
+from typing import Any
+
+from sincpro_framework.desktop.adapters.settings_file import SettingsFile
+from sincpro_framework.desktop.domain import exceptions
+from sincpro_framework.desktop.domain.folders import DesktopFolders
+from sincpro_framework.desktop.domain.installation import MANIFEST
+from sincpro_framework.desktop.infrastructure.child_programs import run_program
+from sincpro_framework.desktop.infrastructure.installation_variables import (
+    DATA_FOLDER,
+    written_data_folder,
+    written_program,
+)
+from sincpro_framework.desktop.infrastructure.system_folders import system_data_folder
+from sincpro_framework.settings import load_yaml_file
+
+
+def _manifest() -> tuple[Path, dict[str, Any]] | None:
+    """The folder of the project this process runs in, and what its manifest says: the one of the
+    current folder, or of one above."""
+    here = Path.cwd()
+    for folder in (here, *here.parents):
+        if (folder / MANIFEST).exists():
+            return folder, load_yaml_file(str(folder / MANIFEST))
+    return None
+
+
+def desktop_folders() -> DesktopFolders:
+    """The folders of this installation.
+
+        desktop_folders().database("main.sqlite3")   ->  "sqlite:////home/ana/…/main.sqlite3"
+
+    1. The folder this start was given, or somebody wrote in the environment.
+    2. Else the one of the program `desktop.build.yml` names, on this machine; refused when
+       nobody says which program this is.
+    Final: the folder is there, and `desktop.yml` in it, as the project may read it now.
+    """
+    folder, found = written_data_folder(), _manifest()
+    if folder is None:
+        if found is None:
+            raise exceptions.UnknownInstallation(
+                f"nobody said which program this is: set {DATA_FOLDER} to a folder, work inside a "
+                f"project with a {MANIFEST}, or open it with "
+                "`python -m sincpro_framework.desktop run`"
+            )
+        folder = system_data_folder(found[1]["identifier"])
+    folders = DesktopFolders(data=folder)
+    if not folders.settings.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        template = found[1].get("settings") if found else None
+        SettingsFile(
+            folders.settings, found[0] / template if found and template else None
+        ).complete()
+    return folders
+
+
+class DesktopProgram:
+    """A program in another language, which the manifest declares and the package brings."""
+
+    def __init__(self, name: str, path: Path, address: str, key: str) -> None:
+        self.name = name
+        self.path = path
+        self.address = address
+        """Where it answers, when it is one of those always on."""
+        self.key = key
+        """What it asks for: it was given it when it was started."""
+
+    def run(self, arguments: list[str]) -> str:
+        """Run it until it ends: what it wrote, or `CalledProcessError` with what it said.
+
+        desktop_program("converter").run(["in.tiff", "out.png"])
+        """
+        return run_program(self.path, arguments)
+
+
+def desktop_program(name: str) -> DesktopProgram:
+    """The program the manifest calls `name`.
+
+        desktop_program("printer_agent").address   ->  "http://127.0.0.1:51234"
+
+    Outside of a start nothing has opened it, so its address answers nothing.
+    """
+    written = written_program(name)
+    if written is not None:
+        return DesktopProgram(written.name, written.path, written.address, written.key)
+    found = _manifest()
+    if found is not None:
+        folder, manifest = found
+        for program in manifest.get("programs", []):
+            if program["name"] == name:
+                return DesktopProgram(
+                    name, folder / program["path"], "http://127.0.0.1:0", ""
+                )
+    raise exceptions.UnknownProgram(
+        f"no program is called {name!r}: declare it under `programs` in {MANIFEST}"
+    )

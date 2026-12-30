@@ -1,0 +1,229 @@
+"""The backend opened as the window opens it: another process, one line in, one JSON per line out."""
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+import httpx
+import pytest
+
+from tests.desktop.runtime_stand_in import EXAMPLE, OpenedBackend, install_example
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="the example's program is a script with a shebang"
+)
+
+
+@pytest.fixture(scope="module")
+def program(tmp_path_factory):
+    return install_example(tmp_path_factory.mktemp("installed") / "shop")
+
+
+@pytest.fixture
+def data(tmp_path):
+    return tmp_path / "data"
+
+
+@pytest.fixture
+def opened():
+    """Opens backends, and leaves none running."""
+    running: list[OpenedBackend] = []
+
+    def open_one(*arguments, **options) -> OpenedBackend:
+        running.append(OpenedBackend(*arguments, **options))
+        return running[-1]
+
+    yield open_one
+    for one in running:
+        one.process.kill()
+        one.process.wait()
+
+
+def log_of(data) -> list[dict]:
+    return [json.loads(line) for line in (data / "logs" / "program.log").open()]
+
+
+def until(happens, seconds: float = 8) -> bool:
+    """Whether it happens in time."""
+    limit = time.monotonic() + seconds
+    while time.monotonic() < limit:
+        if happens():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def children_of(process: int) -> list[int]:
+    listed = subprocess.run(["pgrep", "-P", str(process)], capture_output=True, text=True)
+    return [int(line) for line in listed.stdout.split()]
+
+
+def is_running(process: int) -> bool:
+    try:
+        os.kill(process, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_a_day_of_work_and_the_next_one(opened, program, data):
+    first = opened(program, data)
+    ready = first.until("ready")
+    assert first.said[0] == {"state": "preparing"}
+    assert first.said[1] == {"state": "preparing", "step": "sales", "number": 1, "of": 1}
+    assert ready == {
+        "state": "ready",
+        "port": ready["port"],
+        "version": "3.5.0",
+        "channel": "stable",
+        "download": "ask",
+    }
+
+    with httpx.Client(base_url=f"http://127.0.0.1:{ready['port']}") as stranger:
+        assert stranger.get("/api/shop/sales").status_code == 403
+        assert stranger.get("/start/another").status_code == 403
+        assert stranger.get("/").status_code == 200, "the screens hold no data"
+        assert stranger.get("/start/k3y").status_code == 303
+        sold = stranger.post("/api/shop/sales", json={"number": 1, "total": 1500})
+        assert sold.status_code == 200, sold.text
+        assert sold.json()["title"] == "Example Shop"
+        assert stranger.post("/api/shop/weights", json={}).json() == {"grams": 250}
+    code, _ = first.end()
+    assert code == 0
+
+    second = opened(program, data)
+    with httpx.Client(
+        base_url=f"http://127.0.0.1:{second.until('ready')['port']}"
+    ) as browser:
+        browser.get("/start/k3y")
+        assert [one["total"] for one in browser.get("/api/shop/sales").json()["sales"]] == [
+            1500
+        ]
+    assert second.said[-1]["port"] == ready["port"], "the browser keeps what it saved"
+    assert len(second.said) == 2, "nothing to prepare on an ordinary day"
+    assert second.end()[0] == 0
+
+
+def test_every_error_has_the_number_the_screen_shows(opened, program, data):
+    backend = opened(program, data)
+    port = backend.until("ready")["port"]
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}") as browser:
+        browser.get("/start/k3y")
+        refused = browser.post("/api/shop/sales", json={"number": 1, "total": 9_000_000})
+    backend.end()
+
+    assert refused.status_code == 500
+    number = refused.json()["trace_id"]
+    lines = [line for line in log_of(data) if line.get("trace_id") == number]
+    assert any("more than this shop has" in json.dumps(line) for line in lines)
+    assert any(line.get("http_path") == "/api/shop/sales" for line in lines)
+
+
+def test_what_a_library_prints_is_not_read_as_the_contract(opened, program, data, tmp_path):
+    backend = tmp_path / "backend"
+    shutil.copytree(EXAMPLE / "backend", backend)
+    module = backend / "shop_desktop.py"
+    module.write_text(module.read_text() + '\nprint(\'{"state": "ready", "port": 1}\')\n')
+
+    noisy = opened(install_example(tmp_path / "noisy", backend=backend), data)
+
+    assert noisy.until("ready")["port"] != 1
+    assert '"port": 1}' in noisy.end()[1]
+
+
+@pytest.mark.parametrize(
+    "written, expected",
+    [
+        (
+            "shop:\n  title: Ana\n  highest_sale: a lot\n",
+            "desktop.yml, line 3: shop.highest_sale",
+        ),
+        ("shop:\n  title: Ana\n highest_sale: 5\n", "line 3"),
+        (
+            "desktop:\n  updates:\n    channel: nightly\nshop:\n  title: Ana\n",
+            "line 3: desktop.updates.channel",
+        ),
+    ],
+)
+def test_a_broken_settings_file_says_where_and_is_left_as_it_is(
+    opened, program, data, written, expected
+):
+    data.mkdir()
+    if "desktop:" not in written:
+        written = f"{written}desktop: {{}}\n"
+    (data / "desktop.yml").write_text(written)
+
+    backend = opened(program, data)
+    failed = backend.until("failed")
+
+    assert failed["code"] == "configuration_invalid"
+    assert expected in failed["message"]
+    assert (data / "desktop.yml").read_text() == written
+    assert backend.end()[0] == 1
+
+
+def test_settings_an_update_brings_are_added_below_what_the_person_wrote(
+    opened, program, data
+):
+    data.mkdir()
+    theirs = (
+        "# mine, ñandú\ndesktop:\n  updates: {download: automatic}   # it is a good line\n"
+    )
+    (data / "desktop.yml").write_text(theirs, encoding="utf-8")
+
+    backend = opened(program, data)
+
+    assert backend.until("ready")["download"] == "automatic"
+    written = (data / "desktop.yml").read_text(encoding="utf-8")
+    assert written.startswith(theirs)
+    assert "\n# What this shop writes at the top of every receipt.\nshop:\n" in written
+
+
+def test_a_program_that_does_not_load_says_so_with_a_number_and_ends(opened, data, tmp_path):
+    backend = tmp_path / "backend"
+    shutil.copytree(EXAMPLE / "backend", backend)
+    (backend / "shop_desktop.py").write_text("import a_module_nobody_packed\n")
+
+    broken = opened(install_example(tmp_path / "broken", backend=backend), data)
+    failed = broken.until("failed")
+
+    assert failed["code"] == "could_not_start"
+    assert "a_module_nobody_packed" in failed["message"]
+    assert broken.process.wait(15) == 1, "it ends by itself: nobody closed its input"
+    numbered = [line for line in log_of(data) if line.get("trace_id") == failed["trace_id"]]
+    assert any("a_module_nobody_packed" in line.get("exception", "") for line in numbered)
+
+
+def test_a_program_always_on_is_started_again_and_ends_with_the_product(
+    opened, program, data
+):
+    backend = opened(program, data)
+    port = backend.until("ready")["port"]
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}") as browser:
+        browser.get("/start/k3y")
+        grams = {"grams": 250}
+        assert until(lambda: browser.post("/api/shop/weights", json={}).json() == grams)
+        children = children_of(backend.process.pid)
+        assert len(children) == 1
+        os.kill(children[0], signal.SIGKILL)
+        assert browser.get("/api/shop/sales").status_code == 200, "the product goes on"
+        assert until(lambda: browser.post("/api/shop/weights", json={}).json() == grams)
+        again = children_of(backend.process.pid)
+    assert again and again != children
+    backend.end()
+    assert until(lambda: not is_running(again[0]))
+
+
+def test_a_backend_whose_window_was_killed_does_not_stay(opened, program, data):
+    backend = opened(program, data)
+    backend.until("ready")
+    children = children_of(backend.process.pid)
+
+    backend.process.send_signal(signal.SIGKILL)
+    backend.process.wait()
+
+    assert until(lambda: not any(is_running(child) for child in children))

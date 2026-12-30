@@ -1,0 +1,60 @@
+//! What the runtime's own page may ask, for the day the screens do not open.
+#![allow(clippy::needless_pass_by_value)] // Tauri gives each function a handle of its own
+
+use semver::Version;
+use serde::Serialize;
+use tauri::{AppHandle, Manager};
+
+use crate::domain::contract::BackendState;
+use crate::domain::error::RuntimeError;
+use crate::domain::product::Product;
+use crate::services::updates::Offer;
+use crate::services::{backend, updates};
+
+/// Everything the page shows.
+#[derive(Serialize)]
+pub struct PageState {
+    product: String,
+    version: String,
+    backend: BackendState,
+    installing: Option<String>,
+    previous: Option<Version>,
+    update: Option<Offer>,
+    looks_for_updates: bool,
+}
+
+/// How the start goes, and what a person can do about it.
+#[tauri::command]
+pub fn desktop_page_state(handle: AppHandle) -> PageState {
+    let package = handle.package_info();
+    PageState {
+        product: package.name.clone(),
+        version: package.version.to_string(),
+        backend: backend::state(&handle),
+        installing: updates::installing(&handle),
+        previous: updates::previous(&handle),
+        update: updates::offer(&handle),
+        looks_for_updates: handle.state::<Product>().updates.is_some(),
+    }
+}
+
+/// Start the backend again.
+#[tauri::command(async)]
+pub fn desktop_try_again(handle: AppHandle) {
+    backend::start(&handle, false);
+}
+
+/// Start the backend on the data as it was before a later version changed it.
+#[tauri::command(async)]
+pub fn desktop_open_copy(handle: AppHandle) {
+    backend::start(&handle, true);
+}
+
+/// Install the previous version, and open it.
+///
+/// # Errors
+/// When there is none, or it could not be installed.
+#[tauri::command(async)]
+pub fn desktop_go_back(handle: AppHandle) -> Result<(), RuntimeError> {
+    updates::go_back(&handle)
+}

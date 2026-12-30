@@ -168,14 +168,17 @@ def declared_elsewhere(mine: MetaData, others: Sequence[MetaData]) -> IncludeObj
 def compare_default(
     context: Any, stored: Any, declared: Any, stored_default: Any, default: Any, written: Any
 ) -> bool | None:
-    """Whether a default the store fills differs: `False` for one nobody declares, and Alembic's
-    own comparison — `None` — for the rest.
+    """Whether a default the store fills differs: `False` for one nobody declares, `False` for an
+    empty text that is an empty text in the store, and Alembic's own comparison — `None` — for the
+    rest.
 
     Context: a step that adds a NOT NULL column to a table with rows gives them a default, and
     it stays in the store. It fills only what a writer leaves out, so it is no difference; one that
-    is declared and missing makes an insert fail.
+    is declared and missing makes an insert fail. An empty text of SQLite is read as `('')`, and
+    Alembic takes the quotes away only from a text that has something inside.
     """
-    return False if default is None else None
+    is_the_same_empty_text = written == "" and stored_default in ("''", "('')")
+    return False if default is None or is_the_same_empty_text else None
 
 
 def _written_as(

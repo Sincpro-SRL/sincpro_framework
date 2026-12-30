@@ -1,0 +1,18 @@
+"""The shop on the customer's machine."""
+
+from pathlib import Path
+
+from shop.sales import database, sales, tables
+
+from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.orm import AlembicEngine
+from sincpro_framework.desktop import DesktopApplication
+from sincpro_framework.entrypoints import FastApiGateway
+
+shop_migrations = ContextMigrations("shop", Path(__file__).parent / "shop" / "migrations")
+shop_migrations.store("main", AlembicEngine(tables.metadata, database))
+
+gateway = FastApiGateway([sales])
+migrations = Migrations([shop_migrations])
+
+application = DesktopApplication(gateway=gateway, migrations=migrations, programs=["scale"])

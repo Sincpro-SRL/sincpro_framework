@@ -1,0 +1,21 @@
+{
+  "launch": {
+    "contract": 1,
+    "key": "3f0c2a4e",
+    "program_folder": "/opt/example",
+    "data_folder": "/home/ana/.local/share/com.example.pos",
+    "use_copy": true
+  },
+  "states": [
+    { "state": "preparing" },
+    { "state": "preparing", "step": "add currency", "number": 2, "of": 3 },
+    { "state": "ready", "port": 57195, "version": "4.0.0", "channel": "stable", "download": "ask" },
+    { "state": "ready", "port": 57195, "version": "4.0.0-rc.1", "channel": "beta", "download": "automatic" },
+    { "state": "failed", "code": "could_not_start", "message": "" },
+    { "state": "failed", "code": "configuration_invalid", "message": "desktop.yml, line 4: shop.title", "trace_id": "4bf9" },
+    { "state": "failed", "code": "migration_failed", "message": "no such column", "trace_id": "4bf9", "restored": "main_of_3.5.0_before_4.0.0.sqlite3" },
+    { "state": "failed", "code": "data_is_newer", "message": "", "trace_id": "4bf9", "needs": "4.0.0", "copy_of": "3.5.0" },
+    { "state": "failed", "code": "data_is_damaged", "message": "", "trace_id": "4bf9" },
+    { "state": "failed", "code": "disk_is_full", "message": "", "trace_id": "4bf9" }
+  ]
+}

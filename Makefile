@@ -38,7 +38,15 @@ prepare-environment:
 install: add-gemfury-repo
 	poetry install
 
+# What a machine of the CI checks: the framework on one Python, or `desktop`, its desktop entrypoint on
+# one of the systems it is made for.
+CHECKS ?= framework
+
+ifeq ($(CHECKS),desktop)
+init: prepare-desktop-environment install
+else
 init: prepare-environment install
+endif
 
 ipython:
 	poetry run ipython
@@ -106,6 +114,9 @@ format-python:
 
 format: format-python format-yaml
 
+ifeq ($(CHECKS),desktop)
+verify-format: lint-desktop
+else
 verify-format: format lint
 	@if ! git diff --quiet; then \
 	  echo >&2 "✘ El formateo ha modificado archivos. Por favor agrégalos al commit."; \
@@ -113,6 +124,7 @@ verify-format: format lint
 	  exit 1; \
 	fi
 	@echo "✔ Format and lint checks passed."
+endif
 
 
 lint:
@@ -181,7 +193,9 @@ WORKERS ?= 4
 # the suite, and every Python runs the same tests.
 MEASURES_COVERAGE = True
 
-ifdef CI
+ifeq ($(CHECKS),desktop)
+test: test-desktop
+else ifdef CI
 MEASURES_COVERAGE = $(shell poetry run python -c 'import sys; print(sys.version_info >= (3, 14))')
 test: test-on-services test-latest-pydantic
 else
@@ -189,7 +203,7 @@ test: test-suite
 endif
 
 test-suite:
-	poetry run pytest tests -m "not realworld" --numprocesses=$(WORKERS) --dist=loadfile $(if $(filter True,$(MEASURES_COVERAGE)),$(COVERAGE_ARGS)) --durations=20 -rs
+	poetry run pytest tests -m "not realworld and not packed" --numprocesses=$(WORKERS) --dist=loadfile $(if $(filter True,$(MEASURES_COVERAGE)),$(COVERAGE_ARGS)) --durations=20 -rs
 
 # The suite on what a service is deployed with: PostgreSQL, Redis, Memcached and the TypeScript
 # compiler. Docker chooses the ports and the names: two checkouts of one machine run it at once.
@@ -222,8 +236,32 @@ test-latest-pydantic:
 		echo "🧪 The lock is on the newest pydantic, $$latest"; \
 	else \
 		echo "🧪 Suite on pydantic $$latest"; \
-		PYTHONPATH=.latest-pydantic poetry run pytest tests -m "not realworld" --numprocesses=$(WORKERS) --dist=loadfile -q -p no:cacheprovider; \
+		PYTHONPATH=.latest-pydantic poetry run pytest tests -m "not realworld and not packed" --numprocesses=$(WORKERS) --dist=loadfile -q -p no:cacheprovider; \
 	fi
+
+# The desktop entrypoint on the system this runs on: its Python, its runtime in Rust, and three versions
+# of an example shop built, installed, sold in, updated and broken for real. It opens windows, one at a
+# time; a Linux with no screen is given one, and the bus of a session. The versions are left in
+# SINCPRO_DESKTOP_BUILT_SHOP when it names a folder, and are not built again while they are there.
+DESKTOP_RUNTIME := sincpro_framework/desktop/runtime/Cargo.toml
+DESKTOP_SCREEN ?= $(if $(filter Linux,$(shell uname -s)),xvfb-run --auto-servernum dbus-run-session --)
+
+prepare-desktop-environment:
+	pipx install poetry
+ifeq ($(shell uname -s),Linux)
+	sudo apt-get update --quiet
+	sudo apt-get install --yes --no-install-recommends \
+	  libwebkit2gtk-4.1-dev librsvg2-dev patchelf file xdg-utils xvfb dbus
+endif
+
+lint-desktop:
+	cargo fmt --check --manifest-path $(DESKTOP_RUNTIME)
+	cargo clippy --locked --all-targets --all-features --manifest-path $(DESKTOP_RUNTIME) -- --deny warnings
+
+test-desktop:
+	cargo test --locked --lib --manifest-path $(DESKTOP_RUNTIME)
+	poetry run pytest tests/desktop -m "not packed" --numprocesses=$(WORKERS) --dist=loadfile -rs
+	$(DESKTOP_SCREEN) poetry run pytest tests/desktop -m packed --override-ini=faulthandler_timeout=1200 --durations=10 -rs
 
 test-realworld:
 	poetry run pytest tests/realworld -m "realworld and not stress" -p no:cacheprovider
@@ -253,5 +291,5 @@ test_one:
 clean-coverage:
 	rm -rf htmlcov coverage.xml .coverage .coverage.*
 
-.PHONY: install start clean criteria-parity criteria-contract test test-suite test-on-services test-latest-pydantic test-realworld test-stress test-all test-coverage test-coverage-open clean-coverage build format format-yaml format-all \
+.PHONY: install start clean criteria-parity criteria-contract test test-suite test-on-services test-latest-pydantic prepare-desktop-environment lint-desktop test-desktop test-realworld test-stress test-all test-coverage test-coverage-open clean-coverage build format format-yaml format-all \
 	docs docs-init docs-view check-openwiki skills-install skills-update skills-validate

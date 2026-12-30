@@ -1,0 +1,144 @@
+---
+name: sincpro-framework-desktop
+description: Take a sincpro_framework application to the customer's own machine as a program — DesktopApplication, desktop.build.yml, `python -m sincpro_framework.desktop run|check|build|test|release`, the data folder with its copies and migrations, updates and going back, window.sincproDesktop, programs in other languages, and tests that drive the real window. Use whenever a task makes, packs, installs, updates, tests or releases a desktop or offline program (a point of sale, a till, a kiosk, a Raspberry Pi), or asks where such a program stores its SQLite database, settings or logs.
+---
+
+# sincpro-framework-desktop
+
+The product is the one of the web — buses, a `FastApiGateway`, migrations and a single-page frontend —
+installed on one machine, with SQLite and with or without internet. This skill stands alone; the deep doc
+lives in the framework repository, not in the package: `docs/entrypoints/desktop.md`.
+
+## Context
+
+- **Two processes run on the customer's machine.** The *runtime*, a window made with Tauri that comes
+  inside the framework, opens, closes and updates the program. The *backend* is the project's Python,
+  packed. What has to work while Python is off, broken or being replaced belongs to the runtime;
+  everything else to Python.
+- **There is one start, and no update mode**: folders, log and settings; a copy of the data and its
+  migrations when there are any; programs, loops, API and screens. The first opening, an ordinary day and
+  the opening after an update are the same.
+- **A project writes no Rust and no installer.** It writes a manifest and a `DesktopApplication`.
+- **What it is not**: several machines over one database, or a way to synchronise with a server. A till that
+  shares data needs a service.
+
+## Abstractions
+
+| Term | What it is | Import |
+|---|---|---|
+| `DesktopApplication` | What a product declares: its gateway, migrations, loops, always-on programs and how many copies stay | `sincpro_framework.desktop` |
+| `desktop_folders` | The folders of this installation: `.data`, `.settings`, `.logs`, `.copies`, `.database(name)` | `sincpro_framework.desktop` |
+| `desktop_program` | A program in another language of the manifest: `.address`, `.key`, `.run(arguments)` | `sincpro_framework.desktop` |
+| `desktop.build.yml` | The manifest: what is packed, its name, its identifier, the oldest system, where updates are | — |
+| `window.sincproDesktop` | What a screen may ask the program: `state()`, `updates.check/download/installOnClose/installNow()`, `saveReport()` | — |
+| `desktop` | The pytest fixture that opens the packed program: `.open()` answers Selenium's driver, `.close()` closes as a person does | — |
+
+## Where each file goes
+
+```text
+desktop.build.yml                 the manifest
+icon.png                          a square PNG of 1024 pixels
+update.key.pub                    the public half of the signing key; the other one is a secret of the CI
+settings.yml                      the project's sections of the customer's desktop.yml, with comments
+backend/shop_desktop.py           application = DesktopApplication(gateway=…, migrations=…)
+backend/shop/                     the bounded contexts, as in any service
+web/                              the frontend; its build writes static files
+tools/                            programs in other languages, already compiled
+tests/                            use cases and API: fast, no window
+tests/desktop/                    the few that open the window
+```
+
+## Recipe
+
+**1. The database and the settings live where the installation says.** Asked while the modules are
+imported, in `infrastructure/`:
+
+```python
+database = Database(desktop_folders().database("main.sqlite3"))     # has to end in .sqlite3
+settings = build_config_obj(ShopSettings, str(desktop_folders().settings), "shop")
+```
+
+**2. Declare the application** in a module of its own, `backend/shop_desktop.py`:
+
+```python
+application = DesktopApplication(gateway=FastApiGateway([sales]), migrations=Migrations([shop_migrations]))
+```
+
+**3. Write the manifest.**
+
+```yaml
+name: Example Shop
+identifier: com.example.shop          # names the data folder: it never changes
+icon: icon.png
+backend: shop_desktop:application
+backend_folder: backend
+frontend_folder: web
+frontend_output: web/dist
+settings: settings.yml
+minimum_system: { windows: "10.0.17763", macos: "13.0" }
+updates: { address: https://downloads.example.com/shop, public_key: update.key.pub }
+tests: tests/desktop
+```
+
+**4. Develop in the browser**: `python -m sincpro_framework.desktop run --port 8000 --no-browser` beside the
+frontend's development server with `/api` sent to it; open what `run --screens http://127.0.0.1:5173`
+prints. It needs no Rust.
+
+**5. Test first, at the right level.** A rule: a use case test. An answer: `TestClient(application.app())`,
+with `SINCPRO_DESKTOP_DATA_FOLDER` pointing at a folder of the test. Only what the window alone has — the
+data stays after closing, it prints, it updates — opens it:
+
+```python
+# tests/desktop/conftest.py
+pytest_plugins = ["sincpro_framework.desktop.delivery.plugin"]
+
+# tests/desktop/test_sales.py
+def test_a_sale_is_there_the_next_day(desktop):
+    desktop.open().find_element(By.ID, "sell").click()
+    desktop.close()
+
+    assert desktop.open().find_element(By.ID, "count").text == "1"
+```
+
+**6. A model changed?** Write its migration — `migrations.revision("shop", "main", "add currency")` — and never
+edit or delete one that was released: a customer may jump from any version. `check` names what is missing.
+
+**7. Deliver**, on a machine of each system, from the `Makefile`:
+
+```bash
+python -m sincpro_framework.desktop build       # the installer and the signed package
+python -m sincpro_framework.desktop test        # installs it, opens it, runs tests/desktop on it
+python -m sincpro_framework.desktop release --channel beta    # once every system is there; prints what to upload
+```
+
+`build --draft` makes one to try here, with no key; it is never released.
+
+## Mistakes an agent makes
+
+- **Opening the database by a relative path, or beside the program.** Updating replaces the program whole.
+  Ask `desktop_folders()`.
+- **Changing `identifier`.** It is another program, with no data.
+- **Creating the tables with `metadata.create_all`.** The start runs `migrations.upgrade()`; without
+  migrations the customer has no tables.
+- **A frontend that needs Node to run.** Its build must write static files with an `index.html`; it speaks to
+  `/api` on its own address, with no host and no key written.
+- **Calling an update from Python, or writing one.** The screens ask the runtime with `window.sincproDesktop`; in
+  a browser it is `undefined`, so hide that section.
+- **Installing in the middle of the work.** Offer `installOnClose()`; `installNow()` is the person's word.
+- **Driving the delivered window in a test.** It has no way to be driven, on purpose. `test` compiles another
+  window over the same packed program.
+- **Shipping a printer or a scale inside the window in Rust.** It is a program of the manifest: `programs`, with
+  `desktop_program(name)`.
+- **Losing or committing `update.key`.** Without it no installed program accepts another version; with it public,
+  anybody can sign one.
+
+## References
+
+- `docs/entrypoints/desktop.md` in the framework repository: why it is so, what happens on the day something goes
+  wrong, every key of the manifest.
+
+## Related
+
+- Migrations and loops: `sincpro-framework-operations`
+- The API of the screens: `sincpro-framework-entrypoints`
+- Tests of the whole application with no window: `sincpro-framework-testing`

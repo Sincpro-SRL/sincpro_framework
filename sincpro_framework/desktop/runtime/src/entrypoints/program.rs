@@ -1,0 +1,193 @@
+//! The program: one window, the backend behind it, and what happens when a person closes it.
+
+use std::env;
+use std::error::Error;
+use std::fs;
+use std::panic;
+use std::path::{Path, PathBuf};
+use std::thread;
+
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
+use tauri::{
+    App, AppHandle, Context, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder,
+};
+use uuid::Uuid;
+
+use crate::adapters::packages::Packages;
+use crate::domain::installation::Installation;
+use crate::domain::product::Product;
+use crate::entrypoints::{own_page, screens as screens_api};
+use crate::infrastructure::log::Log;
+use crate::infrastructure::whole_files::free_path;
+use crate::services::backend::{self, Backend, Output};
+use crate::services::screens::{self, Screens, WINDOW};
+use crate::services::updates::{self, Updates};
+
+/// The variable that says another folder for the data, the same one the backend reads.
+const DATA_FOLDER: &str = "SINCPRO_DESKTOP_DATA_FOLDER";
+
+fn program_folder(application: &App) -> tauri::Result<PathBuf> {
+    // The window a test drives is beside the program that was packed, and not around it.
+    #[cfg(feature = "webdriver")]
+    if let Some(folder) = env::var_os("SINCPRO_DESKTOP_PROGRAM_FOLDER") {
+        return Ok(PathBuf::from(folder));
+    }
+    application.path().resource_dir()
+}
+
+fn this_installation(application: &App) -> tauri::Result<Installation> {
+    let data_folder = match env::var_os(DATA_FOLDER) {
+        Some(folder) => PathBuf::from(folder),
+        None => application.path().app_local_data_dir()?,
+    };
+    Ok(Installation { program_folder: program_folder(application)?, data_folder })
+}
+
+/// A page opens another window — a receipt, a report. Ours is a window of the program; one of
+/// outside goes to the person's browser.
+fn open_another_window(
+    handle: &AppHandle,
+    address: &Url,
+    features: tauri::webview::NewWindowFeatures,
+) -> NewWindowResponse<tauri::Wry> {
+    if !screens::may_go_to(handle, address) {
+        return NewWindowResponse::Deny;
+    }
+    let guarded = handle.clone();
+    let blank = WebviewUrl::External(Url::parse("about:blank").expect("it is an address"));
+    let window = WebviewWindowBuilder::new(handle, format!("page-{}", Uuid::new_v4()), blank)
+        .title(&handle.package_info().name)
+        .window_features(features)
+        .on_navigation(move |address| screens::may_go_to(&guarded, address))
+        .build();
+    match window {
+        Ok(window) => NewWindowResponse::Create { window },
+        Err(_) => NewWindowResponse::Deny,
+    }
+}
+
+/// A file the screens give goes to the person's downloads, beside the ones there are.
+fn download_to(folder: &Path, log: &Log, event: DownloadEvent<'_>) -> bool {
+    match event {
+        DownloadEvent::Requested { destination, .. } => {
+            let name = destination.file_name().unwrap_or_default().to_string_lossy();
+            *destination = free_path(folder, &name);
+            log.say(&format!("downloads {}", destination.display()));
+        }
+        DownloadEvent::Finished { success: false, .. } => {
+            log.say("a download did not finish");
+        }
+        _ => {}
+    }
+    true
+}
+
+fn open_window(handle: &AppHandle, installation: &Installation) -> tauri::Result<()> {
+    let (guarded, opener) = (handle.clone(), handle.clone());
+    let downloads = handle.path().download_dir().unwrap_or(installation.data_folder.clone());
+    WebviewWindowBuilder::new(handle, WINDOW, WebviewUrl::App("index.html".into()))
+        .title(&handle.package_info().name)
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(640.0, 480.0)
+        .prevent_overflow()
+        .maximized(true)
+        .data_directory(installation.browser())
+        .initialization_script(screens_api::SCREENS_API)
+        .on_navigation(move |address| screens::may_go_to(&guarded, address))
+        .on_new_window(move |address, features| {
+            open_another_window(&opener, &address, features)
+        })
+        .on_download(move |webview, event| {
+            download_to(&downloads, &webview.app_handle().state::<Log>(), event)
+        })
+        .on_page_load(|window, page| {
+            if page.event() == PageLoadEvent::Finished {
+                screens::loaded(window.app_handle(), page.url());
+            }
+        })
+        .build()?;
+    Ok(())
+}
+
+/// What stops a part of the runtime is a mistake of ours: a report has to have it.
+fn log_every_panic(handle: AppHandle) {
+    let written_before = panic::take_hook();
+    panic::set_hook(Box::new(move |panicked| {
+        handle.state::<Log>().say(&panicked.to_string());
+        written_before(panicked);
+    }));
+}
+
+fn open(application: &mut App) -> Result<(), Box<dyn Error>> {
+    let handle = application.handle().clone();
+    let installation = this_installation(application)?;
+    fs::create_dir_all(&installation.data_folder)?;
+    let log = Log::new(installation.logs().join("window.log"));
+    log.say(&format!(
+        "{} {} opens",
+        handle.package_info().name,
+        handle.package_info().version
+    ));
+    handle.manage(log);
+    log_every_panic(handle.clone());
+    handle.manage(Output(Log::new(installation.logs().join("output.log"))));
+    handle.manage(Packages::new(installation.packages()));
+    handle.manage(installation.clone());
+
+    updates::remember(&handle);
+    open_window(&handle, &installation)?;
+    backend::start(&handle, false);
+    thread::spawn(move || updates::keep_looking(&handle));
+    Ok(())
+}
+
+/// The program was opened again: show the window there is.
+fn show(handle: &AppHandle) {
+    if let Some(window) = handle.get_webview_window(WINDOW) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Run the program until the person closes it.
+///
+/// # Panics
+/// When the system has no web view, or its configuration is not the one `build` writes.
+pub fn run(context: Context) {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|handle, _, _| show(handle)))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(Product::of_this_window())
+        .manage(Screens::default())
+        .manage(Backend::default())
+        .manage(Updates::default())
+        .invoke_handler(tauri::generate_handler![
+            screens_api::desktop_state,
+            screens_api::desktop_check,
+            screens_api::desktop_download,
+            screens_api::desktop_install_on_close,
+            screens_api::desktop_install_now,
+            screens_api::desktop_save_report,
+            own_page::desktop_page_state,
+            own_page::desktop_try_again,
+            own_page::desktop_open_copy,
+            own_page::desktop_go_back,
+        ])
+        .setup(open)
+        .on_window_event(|window, event| {
+            if window.label() == WINDOW && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        });
+    #[cfg(feature = "webdriver")]
+    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+
+    let application = builder.build(context).expect("the window could not be opened");
+    application.run(|handle, event| {
+        if matches!(event, RunEvent::Exit) {
+            updates::install_when_closing(handle);
+            backend::stop(handle);
+        }
+    });
+}

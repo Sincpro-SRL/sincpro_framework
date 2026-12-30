@@ -1,0 +1,16 @@
+{
+  "identifier": "runtime",
+  "description": "What the runtime's own page may ask, for the day the screens do not open.",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "allow-desktop-page-state",
+    "allow-desktop-try-again",
+    "allow-desktop-go-back",
+    "allow-desktop-open-copy",
+    "allow-desktop-save-report",
+    "allow-desktop-check",
+    "allow-desktop-download",
+    "allow-desktop-install-now"
+  ]
+}

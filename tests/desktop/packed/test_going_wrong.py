@@ -1,0 +1,171 @@
+"""What a person sees, and can do, the day something goes wrong: each row of the table of
+`docs/entrypoints/desktop.md`, provoked on an installed program."""
+
+import json
+import subprocess
+import zipfile
+from pathlib import Path
+
+from .installed_shop import until
+
+
+def test_a_migration_that_fails_goes_back_to_the_version_that_worked(shop, install):
+    """The data is as it was, the previous program is installed with no internet, and the one that
+    failed is not offered again."""
+    shop.offer("4.1.0")
+    installed = install("4.0.0")
+    installed.open()
+    installed.sell(times=3)
+    installed.ask("look")
+    installed.ask("download")
+    installed.click("install_now")
+
+    installed.opened_again("4.1.0", allows_failure=True)
+    assert installed.title == "The update could not prepare your data"
+    assert "3 sales have no discount" in installed.text("message")
+    assert installed.actions == ["go_back", "again", "look", "report"]
+    shop.go_offline()
+    installed.choose("go_back")
+
+    installed.opened_again("4.0.0")
+    until(lambda: installed.text("count") == "3", "the sales are there")
+    shop.go_online()
+    assert installed.ask("look") == '"done"'
+    assert installed.text("update") == ""
+
+
+def test_a_program_that_does_not_open_says_so_and_can_be_repaired(shop, install):
+    installed = install("4.0.0")
+    shop.offer("4.0.0")
+    installed.open()
+    installed.sell()
+    installed.close()
+    [backend] = installed.program_folder.rglob("example-shop-backend*")
+    aside = backend.rename(backend.with_name("moved_by_an_antivirus"))
+
+    installed.open(allows_failure=True)
+    assert installed.title == "The program could not start"
+    assert backend.name in installed.text("message")
+    assert installed.actions == ["again", "look", "report"]
+
+    aside.rename(backend)
+    installed.choose("again")
+    until(lambda: installed.text("count") == "1", "it works again, and the sale is there")
+
+
+def test_a_backend_that_ends_is_started_again_and_the_screens_go_on(shop, install):
+    """A person who is writing a sale does not lose it; the fourth time in a minute, they decide."""
+    installed = install("3.5.0")
+    installed.open()
+    installed.driver.execute_script("window.is_the_same_page = true")
+    for number in range(1, 4):
+        installed.end_at_once("example-shop-backend")
+        ready = "the backend 3.5.0 is ready"
+        until(lambda: installed.log().count(ready) == number + 1, "it was started again")
+        installed.sell()
+    assert installed.driver.execute_script("return window.is_the_same_page")
+
+    installed.end_at_once("example-shop-backend")
+    until(lambda: installed.title == "The program could not start", "the person decides")
+    installed.choose("again")
+    until(lambda: installed.text("count") == "3", "the sales are there")
+
+
+def test_a_setting_that_cannot_be_used_is_told_with_its_line(shop, install):
+    installed = install("3.5.0")
+    installed.data_folder.mkdir(parents=True)
+    settings = installed.data_folder / "desktop.yml"
+    settings.write_text("shop:\n  title: Corner\n  highest_sale: a lot\n")
+
+    installed.open(allows_failure=True)
+    assert installed.title == "A setting cannot be used"
+    assert "desktop.yml" in installed.text("message") and "line 3" in installed.text(
+        "message"
+    )
+
+    settings.write_text("shop:\n  title: Corner\n  highest_sale: 5000\n")
+    installed.choose("again")
+    until(lambda: installed.text("count") == "0", "it opened")
+
+
+def test_an_older_program_opens_the_copy_of_that_day_and_deletes_nothing(shop, install):
+    older, newer = install("3.5.0"), install("4.0.0")
+    older.open()
+    older.sell()
+    older.close()
+    newer.open()
+    newer.sell(times=2)
+    newer.close()
+
+    older.open(allows_failure=True)
+    assert older.title == "Your data was saved by version 4.0.0"
+    assert older.actions == ["copy", "again", "look", "report"]
+    older.choose("copy")
+    until(lambda: older.text("count") == "1", "the data of that day is open")
+    older.close()
+
+    [aside] = (older.data_folder / "copies").glob("main_of_4.0.0_set_aside_*.sqlite3")
+    assert aside.stat().st_size > 0
+
+
+def test_nothing_is_left_running_when_the_window_is_killed(shop, install):
+    installed = install("3.5.0")
+    installed.open()
+    installed.sell()
+    installed.end_at_once("example-shop")
+
+    until(lambda: not installed.is_running, "the backend and its programs ended", 20)
+    installed.open()
+    until(lambda: installed.text("count") == "1", "the sale is there")
+
+
+def test_opening_it_twice_shows_the_window_there_is(shop, install):
+    installed = install("3.5.0")
+    installed.open()
+
+    again = subprocess.run([installed.tested.window], timeout=30)
+
+    assert again.returncode == 0
+    installed.sell()
+
+
+def test_the_page_goes_nowhere_a_file_of_the_disk_is(shop, install):
+    installed = install("3.5.0")
+    driver = installed.open()
+    before = driver.current_url
+
+    driver.execute_script("location.href = 'file:///etc/hosts'")
+
+    installed.sell()
+    assert driver.current_url == before
+
+
+def test_a_report_has_the_logs_and_never_the_data(shop, install):
+    installed = install("3.5.0")
+    installed.open()
+    installed.sell()
+
+    report = Path(json.loads(installed.ask("report")))
+
+    with zipfile.ZipFile(report) as saved:
+        names = set(saved.namelist())
+        facts = json.loads(saved.read("report.json"))
+    report.unlink()  # on Windows it is in the folder of who runs the tests
+    assert {"report.json", "program.log", "window.log"} <= names
+    assert not {name for name in names if "sqlite" in name or name.endswith(".yml")}
+    assert (facts["version"], facts["backend"]["state"]) == ("3.5.0", "ready")
+
+
+def test_what_the_screens_export_is_in_the_downloads_of_the_person(shop, install):
+    installed = install("3.5.0")
+    installed.open()
+    installed.sell()
+    downloads = installed.downloads
+
+    names = ("example-sales.csv", "example-sales (1).csv")
+    for name in names:
+        installed.click("export")
+        until(lambda: (downloads / name).exists(), f"{name} was saved")
+        assert (downloads / name).read_text() == "sales,1\n"
+    for name in names:  # on Windows it is the folder of who runs the tests
+        (downloads / name).unlink()

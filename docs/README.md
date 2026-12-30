@@ -34,6 +34,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Survive retries, duplicates and failing dependencies | [Cache and idempotency](application_components/reliability/cache-idempotency.md), [circuit breakers](application_components/reliability/circuit-breaker.md), [rate limits](application_components/reliability/rate-limits.md), [leases](application_components/reliability/leases.md) |
 | See what a service does in production | [Observability](application_components/observability.md), [metrics](application_components/metrics.md), [execution signals](core/signals.md) |
 | Move a bounded context to its own service | [Remote bounded contexts](entrypoints/remote-contexts.md), [deploy a service](entrypoints/deployment.md) |
+| Install the application on the customer's own machine, with or without internet | [Desktop](entrypoints/desktop.md) |
 | Test the real application: prepare data, patch a dependency for one test, read what ran — from pytest, a browser suite or on staging | [Test environment](application_components/test-environment.md) |
 | Deploy, probe and verify a service | [Deploy a service](entrypoints/deployment.md), [readiness](entrypoints/readiness.md), [verify a composed service](application_components/operate.md) |
 | Generate a typed client from the deployed surface | [Public catalogs and generated clients](entrypoints/contracts.md) |
@@ -255,6 +256,7 @@ implementations selected at composition time.
 | [Remote bounded contexts](entrypoints/remote-contexts.md) | How does a context run on another host with the same call? |
 | [Liveness and readiness](entrypoints/readiness.md) | Should the orchestrator restart the process or withdraw traffic? |
 | [Deploy a service](entrypoints/deployment.md) | Where does each context run, how is the release named, and how is the surface laid out? |
+| [Desktop](entrypoints/desktop.md) | How is the application installed, opened, updated and repaired on the customer's machine? |
 
 ## Conventions
 

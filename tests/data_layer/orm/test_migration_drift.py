@@ -245,6 +245,18 @@ def test_a_default_a_step_left_for_the_rows_there_were_is_no_drift(tmp_path, dat
     assert billing(tmp_path, database, invoice_tables()).check() == []
 
 
+def test_an_empty_text_the_store_fills_is_no_drift_and_another_text_is(tmp_path, database):
+    def with_customer(default: str) -> MetaData:
+        return invoice_tables(
+            Column("customer", String(80), nullable=False, server_default=default)
+        )
+
+    released(tmp_path, database, with_customer(""))
+
+    [problem] = billing(tmp_path, database, with_customer("nobody")).check()
+    assert problem.startswith("billing/main: the default of invoice.customer is ")
+
+
 def test_a_declared_default_the_store_lacks_is_drift(tmp_path, database):
     released(tmp_path, database, invoice_tables())
 

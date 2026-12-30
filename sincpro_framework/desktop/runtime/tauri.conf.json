@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Desktop Runtime",
+  "identifier": "com.example.desktop-runtime",
+  "build": { "frontendDist": "page" },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/icon.png"],
+    "macOS": { "signingIdentity": "-" },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "installer/hooks.nsh",
+        "languages": ["English", "Spanish"]
+      }
+    }
+  },
+  "plugins": { "updater": { "pubkey": "", "requireSignedVersion": true } }
+}

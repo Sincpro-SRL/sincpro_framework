@@ -137,6 +137,7 @@ def _failing_line(error: Exception, path: Path) -> int:
         ROOT / "docs" / "entrypoints" / "queue.md",
         ROOT / "docs" / "entrypoints" / "workers.md",
         ROOT / "docs" / "entrypoints" / "deployment.md",
+        ROOT / "docs" / "entrypoints" / "desktop.md",
         ROOT / "docs" / "application_components" / "events.md",
         ROOT / "docs" / "application_components" / "operate.md",
         ROOT / "docs" / "application_components" / "conversations.md",
