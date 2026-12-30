@@ -48,7 +48,7 @@ const english = {
       "The installation of this version did not finish",
       "Install it again. Your data was not touched.",
     ],
-    could_not_start: () => ["The program could not start", "Your data was not touched."],
+    could_not_start: () => ["The program could not start", "Nothing you saved was lost."],
   },
 };
 
@@ -102,7 +102,7 @@ const spanish = {
       "La instalación de esta versión no terminó",
       "Instálala de nuevo. Tus datos no se tocaron.",
     ],
-    could_not_start: () => ["El programa no pudo abrir", "Tus datos no se tocaron."],
+    could_not_start: () => ["El programa no pudo abrir", "No se perdió nada de lo que guardaste."],
   },
 };
 
