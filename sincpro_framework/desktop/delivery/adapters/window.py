@@ -59,7 +59,10 @@ class Window:
         """The icon as Windows has it, for the program that has no window."""
         return self.folder / "icons" / "icon.ico"
 
-    def _tauri(self, arguments: list[str], log: str, environment: dict[str, str]) -> None:
+    def _tauri(self, arguments: list[str], log: str) -> None:
+        # It runs in another folder, where `update.key` is no file: it would say so at the very end.
+        key = os.environ.get(SIGNING_KEY, "")
+        whole_path = {SIGNING_KEY: os.path.abspath(key)} if os.path.isfile(key) else {}
         run_tool(
             [tool("npx"), "--yes", TAURI, *arguments],
             self.folder,
@@ -67,8 +70,8 @@ class Window:
             {
                 "CARGO_TARGET_DIR": str(self.compiled),
                 "CI": "true",  # on macOS, without it the installer is drawn with Finder's windows
+                **whole_path,
                 SIGNING_PASSWORD: os.environ.get(SIGNING_PASSWORD, ""),
-                **environment,
             },
         )
 
@@ -130,7 +133,7 @@ class Window:
         icon = self.project.path(self.project.manifest.icon)
         drawn = self.folder / "icons" / "drawn_from.txt"
         if not drawn.exists() or drawn.read_text() != checksum(icon):
-            self._tauri(["icon", str(icon), "--output", "icons"], "icon.log", {})
+            self._tauri(["icon", str(icon), "--output", "icons"], "icon.log")
             drawn.write_text(checksum(icon))
 
         updates = self.project.manifest.updates
@@ -147,7 +150,7 @@ class Window:
         given = ["--config", str(configuration), "--config", json.dumps(more)]
         features = ["--features", "webdriver"] if self.has_webdriver else []
         log = "window_with_webdriver.log" if self.has_webdriver else "window.log"
-        self._tauri(["build", *options, *features, *given], log, {})
+        self._tauri(["build", *options, *features, *given], log)
 
     def build_installers(self, is_signed: bool) -> list[Path]:
         """Make what a person opens the first time and what the installed programs download, for
