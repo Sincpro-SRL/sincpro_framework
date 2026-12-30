@@ -12,7 +12,7 @@ from dependency_injector.providers import Dict, Factory, Object, Singleton
 from sincpro_log.logger import LoggerProxy
 
 from sincpro_framework import exceptions
-from sincpro_framework.common.naming import registered_name
+from sincpro_framework.common.naming import qualified_name, registered_name
 
 from .bus import ApplicationServiceBus, FeatureBus, FrameworkBus
 from .bus_pipeline.incomes.incomes import Incomes
@@ -167,8 +167,7 @@ def _register_service(
         if homonym is not None and homonym is not data_transfer_object:
             raise exceptions.DTOAlreadyRegistered(
                 f"Two use cases of this bus are named {dto_name}: "
-                f"{homonym.__module__}.{homonym.__qualname__} and "
-                f"{data_transfer_object.__module__}.{data_transfer_object.__qualname__}. A bus "
+                f"{qualified_name(homonym)} and {qualified_name(data_transfer_object)}. A bus "
                 "publishes a use case by its name on every wire and in every workflow, so only "
                 "one of them would reach a client: rename one of the classes"
             )
@@ -177,8 +176,7 @@ def _register_service(
         if existing is not None and existing is not data_transfer_object:
             raise exceptions.DTOAlreadyRegistered(
                 f"The message identity [{identity}] is already used by "
-                f"{existing.__module__}.{existing.__qualname__}; "
-                f"{data_transfer_object.__module__}.{data_transfer_object.__qualname__} needs a "
+                f"{qualified_name(existing)}; {qualified_name(data_transfer_object)} needs a "
                 "different name to be routed by identity (remote bus, queues, Subscriber)"
             )
 
@@ -241,7 +239,7 @@ def _replace_service(
         else framework_container.app_service_registry
     )
     data_transfer_objects = dto if isinstance(dto, list) else [dto]
-    replaced_as = f"{replaced.__module__}.{replaced.__qualname__}"
+    replaced_as = qualified_name(replaced)
 
     for data_transfer_object in data_transfer_objects:
         current = registry.kwargs.get(data_transfer_object)

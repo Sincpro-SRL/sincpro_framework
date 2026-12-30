@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping
 from weakref import WeakKeyDictionary, WeakSet, WeakValueDictionary
 
 from sincpro_framework import exceptions
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.entrypoints.domain.bindings import Binding
 
 
@@ -58,7 +59,7 @@ class Bindings:
                 f"and {binding!r}: declare one"
             )
         held[binding.wire] = binding
-        self._by_name[f"{cls.__module__}.{cls.__qualname__}"] = cls
+        self._by_name[qualified_name(cls)] = cls
         return cls
 
     def of(self, cls: type, replaced: Iterable[str] = ()) -> Mapping[str, Binding]:

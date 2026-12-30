@@ -34,8 +34,8 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ValidationError
 from starlette.convertors import CONVERTOR_TYPES
 
-from sincpro_framework.common import failures
-from sincpro_framework.common.naming import kebab
+from sincpro_framework.common.failures import HTTP_STATUS_OF
+from sincpro_framework.common.naming import kebab, qualified_name
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.ddd.query import MEDIA_TYPES, PARQUET, Streamed
 from sincpro_framework.ddd.reads.reads import Search, named_in_type, parquet_written
@@ -308,7 +308,7 @@ def problem_responses(
     if handler is not None and Idempotency.declared_by(handler):
         described[409] = problem_response("The same request is still running")
     for error in errors:
-        status = failures.HTTP_STATUS_OF[_kind_of_error(error)]
+        status = HTTP_STATUS_OF[_kind_of_error(error)]
         held = described.get(status) or problem_response("")
         reason = error.__name__
         held["description"] = "; ".join(one for one in (held["description"], reason) if one)
@@ -568,9 +568,9 @@ class FastApiWire(Wire[RestBinding]):
             if operation_id in ids:
                 problems.append(
                     f"rest: operationId {operation_id} names both {ids[operation_id]} and "
-                    f"{one.operation.command.__module__}.{command}"
+                    f"{qualified_name(one.operation.command)}"
                 )
-            ids[operation_id] = f"{one.operation.command.__module__}.{command}"
+            ids[operation_id] = qualified_name(one.operation.command)
             if one.binding.body == "merge-patch":
                 problems.append(
                     f"{command} (rest): body='merge-patch' is served in phase 2 — declare its "

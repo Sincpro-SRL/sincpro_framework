@@ -84,24 +84,17 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
-| `DEFAULT_RETRY_AFTER` | How long a caller waits to send again what may succeed, when the error does not say. |
-| `FieldError` | One field the request got wrong — `pointer` addresses it in the DTO (`#/total`); `rule` names the rule that refused it (`Sale.delivery_when_confirmed`) when one did, so a client and an agent react to the rule and not to its words. |
 | `GUIDANCE_OF` | Why, in words, by language — read in the call's (`ContextKey.LANG`, else the first language the caller prefers), else the default; an error's own `guidance` replaces it. |
 | `HTTP_STATUS_OF` | The HTTP status of each kind — the one REST answers, and any route of a project's own. |
 | `NEXT_STEP_OF` | What a caller does after each kind of failure — the default an error may change. |
 | `NextStep` | What a caller — a person, a client, an agent — does after a failure. `FIX_REQUEST`, `AUTHENTICATE`, `ASK_FOR_ACCESS`, `DO_NOT_RETRY`, `REFRESH_AND_RETRY`, `RETRY_LATER`, `VERIFY_THEN_RETRY` |
 | `PERMANENT` | The kinds that fail the same way on every attempt: a queue consumer dead-letters them, the forwarding sets them aside at the first failure — trying again only blocks what comes after. |
-| `Problem` | One failure, as every wire tells it — as JSON, `retry_after` is a number of seconds, as the `Retry-After` header says it. |
 | `RETRYABLE` | The kinds a caller retries as they are, after a delay (`retry_after`). |
 | `TITLE_OF` | The title of each kind of failure, by language — read in the call's (`ContextKey.LANG`), else the default. |
 | `TRACE_ID` | Where the bus that reported a failure leaves, on its error, the trace it failed in. |
-| `backoff` | How long to wait before running again a call that failed on attempt `attempt`: what the failure declared, as it is — nothing when it declared nothing — and on top a wait of its own, a second `factor` times longer each attempt; never longer than `longest`. |
 | `declared_retry_after` | What the error itself asks a caller to wait — `None` when it asks nothing that reads as a wait. |
 | `failure_reason` | The stable, UPPER_SNAKE reason a client switches on: the error's class when the caller may read the error (`InvoiceNotFound` → `INVOICE_NOT_FOUND`), the kind otherwise — the class of an inside failure (`OperationalError`) says what runs inside, which is not the caller's. |
 | `is_fault` | Whether a failure is a problem of the service — a bug, a service down, an outcome nobody knows — or an answer the caller was meant to get: what something not found, refused or invalid is. |
-| `json_safe_validation_errors` | Pydantic puts the raw exception in ctx.error for value_error types (any ValueObject validate_fn that rejects input). json.dumps on that raises, so the error envelope would crash the host instead of returning an invalid-params status. |
-| `pointer` | A validation error's location as a JSON pointer into the DTO (RFC 6901) — where the value came from (`body`, `query`, …) dropped, `~` and `/` escaped. |
-| `problem_of` | The problem every wire answers `error` with. |
 | `refined_failure_kind` | The kind every wire answers a failure with: what the error declares (`failure_kind` on its class — every base of `sincpro_framework.exceptions` declares one), a request that did not validate as its DTO, and a crash for anything else. |
 | `retry_after` | How long a caller waits before retrying — `None` when retrying as it is will not help: what the error declares (`declared_retry_after`), a second when it declares nothing. |
 | `said_to_the_caller` | What of a failure a client is allowed to read. |
@@ -114,6 +107,13 @@ each component says how its names are used: [every page](README.md#every-page).
 | `new_entity_id` | A fresh UUID v7 as 32 hex characters — what an entity, an event or an execution gets when nobody passes one. |
 | `uuid7` | A time-ordered UUID (RFC 9562 version 7), by hand — what `uuid7` is before Python 3.14. |
 
+## `sincpro_framework.common.languages`
+
+| Name | What it is |
+|---|---|
+| `language_tag` | `tag` as BCP 47 writes it: the language in lower case, a region in upper case, a script in title case — `es_bo` and `ES-bo` are `es-BO`, `zh-hant-tw` is `zh-Hant-TW`; `default` stays. |
+| `text_in` | The text of `texts`, one by language, for `tag`: its own, else that of the nearest language it falls back to, else the default, else `""`. |
+
 ## `sincpro_framework.common.naming`
 
 | Name | What it is |
@@ -123,6 +123,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `kebab` | A CamelCase name in kebab-case — acronyms whole; what a REST path segment is. |
 | `local_name` | `name` as the context `context` knows it alone: its identity without the context. |
 | `pascal` | A snake_case name in PascalCase — an inner capital is preserved. |
+| `qualified_name` | The module and the name in it of a class or a function; those of its class for an instance. |
 | `registered_name` | What a registered class is known by on every wire, in every registry and every signal. |
 | `snake` | A CamelCase, kebab-case or spaced name in snake_case — acronyms whole. |
 | `type_name` | A type as an annotation writes it, each class by its name alone. |
@@ -135,9 +136,7 @@ each component says how its names are used: [every page](README.md#every-page).
 | `DEFAULT_SEQUENCE` | The place of what is hung on a point with none of its own. |
 | `Ordered` | What `ordered` answers: the items in the order they run, and what an extension point reports about how it got there — the replacements in force, what was switched off, and the notes on what was asked and could not be done as said. |
 | `Placement` | One registration on an extension point: the item, and what it says about its place. |
-| `name_of` | `module.qualname` of a function or class — of its class for a callable instance. |
 | `ordered` | The order `placements` run in, with `off` switched off. |
-| `refused` | The error an order that cannot exist raises — a wiring mistake: `ProgrammingError`. |
 
 ## `sincpro_framework.common.scoping`
 
@@ -153,10 +152,8 @@ each component says how its names are used: [every page](README.md#every-page).
 | `document_text` | A document as JSON, for a file or an answer. |
 | `document_version` | The fingerprint of everything a document says besides its own `version` — the order of the fields too, so whoever holds it reads it again when they are moved. |
 | `header_text` | `text` in printable ASCII: accents dropped by their decomposition, the rest left out. |
-| `pack` | `value` as JSON — see `values_of`. |
 | `read_values` | What `values_of` wrote, from JSON text or already parsed — each tagged `bytes` back as bytes. |
 | `rebuilt` | `values` rebuilt as `of` — as they are when `of` is `None`. |
-| `unpack` | What `pack` wrote, rebuilt as `of` — see `rebuilt`. |
 | `values_of` | `value` as JSON values: a DTO or dataclass as its class dumps it, `bytes` tagged, a secret as what it holds, a `Decimal`, a date, a `UUID` or an enum member as JSON writes it. |
 
 ## `sincpro_framework.common.units`
@@ -417,7 +414,6 @@ each component says how its names are used: [every page](README.md#every-page).
 
 | Name | What it is |
 |---|---|
-| `aggregate_tag` | The name an aggregate is noted and invalidated by: its module and class. |
 | `note_read` | Notes that `model` was read, in every unit of reading open now — the innermost and each one around it. |
 | `noting_reads` | Opens a unit of reading and hands out the set the reads inside it fill. |
 | `reading` | Whether some unit of reading is open — so a store skips the work when nobody listens. |
@@ -918,9 +914,9 @@ each component says how its names are used: [every page](README.md#every-page).
 | `RequestContext` | What of a request reaches the bus besides the DTO and the credentials. |
 | `acting_credentials` | Who the request says is calling — read, never checked: the bus's `AccessControl` authenticates them, in the thread that runs the use case. |
 | `bus_call` | A FastAPI dependency answering `call`: `await call(dto)` runs `dto` on `bus` the way every generated route does — on the bus's async threads: its own (`async_threads=`), or the process's (`SINCPRO_FRAMEWORK_ASYNC_THREADS`). |
+| `failure_answer` | The answer to `error` (`_answered`), told inside the context the request carried — in its language: the `lang` it carried, else the first of its `Accept-Language`. |
 | `install_problem_handlers` | Every failure of `app` answered as a problem, and its document saying so. |
 | `operation_extra` | `openapi_extra` of the operation answering `command` on `bus` — its `security`, what it requires (`x-sincpro-requires`), what tenancy does with it (`x-sincpro-tenancy`), the schemes it names, whether it runs once. |
-| `problem_of` | The answer to `error` (`_answered`), told inside the context the request carried — in its language: the `lang` it carried, else the first of its `Accept-Language`. |
 | `problem_responses` | `responses=` of the operation answering `command` on `bus`: every problem it can answer, as `application/problem+json` — `errors` adds the domain errors it declares. |
 | `request_context` | The `Idempotency-Key`, the W3C trace headers, the identity of the request and the context the caller carried (`baggage`, `sincpro-context`). |
 

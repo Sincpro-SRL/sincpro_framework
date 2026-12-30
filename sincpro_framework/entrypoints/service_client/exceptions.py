@@ -1,6 +1,5 @@
 """What calling another service through its generated client raises."""
 
-from sincpro_framework.common.failures import Problem
 from sincpro_framework.exceptions import (
     ExternalServiceError,
     FailureKind,
@@ -8,6 +7,7 @@ from sincpro_framework.exceptions import (
     ProgrammingError,
     ServiceUnavailableError,
 )
+from sincpro_framework.problem import Problem
 
 
 class OperationFailed(ExternalServiceError):

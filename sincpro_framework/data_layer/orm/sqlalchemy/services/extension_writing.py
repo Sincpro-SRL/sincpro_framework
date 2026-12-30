@@ -21,6 +21,7 @@ import sqlalchemy
 from sqlalchemy import Table, delete, insert, or_, select, update
 from sqlalchemy.orm import Session, attributes, make_transient_to_detached
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.relations import HeldRelations
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.in_place_changes import (
@@ -43,7 +44,6 @@ from sincpro_framework.ddd.editing.form_record import blank
 from sincpro_framework.ddd.entity import extensions
 from sincpro_framework.ddd.entity.entity import RECORDED
 from sincpro_framework.ddd.entity.entity_collection import identity_name
-from sincpro_framework.ddd.entity.extensions import identity_of
 from sincpro_framework.ddd.repositories.data_filters import DataFilters
 
 
@@ -108,14 +108,17 @@ def type_as(session: Session, extension: type, identity: Any) -> None:
     )
     if stored is None:
         return
-    says_it = [identity_of(extension), *(one.identity for one in extensions.under(extension))]
+    says_it = [
+        qualified_name(extension),
+        *(one.identity for one in extensions.under(extension)),
+    ]
     session.execute(
         update(stored.table)
         .where(
             list(stored.table.primary_key.columns)[0] == identity,
             or_(stored.is_(None), stored.not_in(says_it)),
         )
-        .values({stored.name: identity_of(extension)})
+        .values({stored.name: qualified_name(extension)})
     )
 
 

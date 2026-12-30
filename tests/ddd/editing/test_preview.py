@@ -12,8 +12,7 @@ from enum import StrEnum
 
 import pytest
 
-from sincpro_framework import UseFramework, exceptions
-from sincpro_framework.common.failures import problem_of
+from sincpro_framework import UseFramework, exceptions, problem_of
 from sincpro_framework.data_layer.repositories import MemoryNumbering, MemoryRepository
 from sincpro_framework.ddd import (
     ArchivableMixin,

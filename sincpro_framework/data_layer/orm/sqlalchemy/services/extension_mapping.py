@@ -18,6 +18,7 @@ import sqlalchemy
 from sqlalchemy import Column, Join, Table, event, or_
 from sqlalchemy.orm import Mapper, column_property, registry
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.data_layer import exceptions
 from sincpro_framework.data_layer.orm.sqlalchemy.domain.consolidation import Consolidated
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.mapping_registry import (
@@ -35,7 +36,6 @@ from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection im
     ModelIntrospection,
 )
 from sincpro_framework.ddd.entity import extensions
-from sincpro_framework.ddd.entity.extensions import identity_of
 from sincpro_framework.ddd.entity.relations import Relation
 from sincpro_framework.ddd.metamodel import model_of
 
@@ -46,7 +46,7 @@ SHARED_COLUMNS = frozenset({"id", "created_at", "updated_at", "version"})
 def stored_type_of_the_row(_mapper: Any, _connection: Any, record: Any) -> None:
     """A core whose table stores the type of its rows writes it when a row is inserted: the class
     the record is, and nothing to work out when it is read."""
-    setattr(record, extension_typing.STORED_ATTRIBUTE, identity_of(type(record)))
+    setattr(record, extension_typing.STORED_ATTRIBUTE, qualified_name(type(record)))
 
 
 def fields_added(entity: type, parent: type, table: Table) -> tuple[str, ...]:
@@ -291,7 +291,7 @@ def root_options(entity: type, table: Table, strict: Collection[type]) -> dict[s
     root_key = list(table.primary_key.columns)[0]
     options: dict[str, Any] = {
         "polymorphic_on": extension_typing.TYPE_ATTRIBUTE,
-        "polymorphic_identity": identity_of(entity),
+        "polymorphic_identity": qualified_name(entity),
         "properties": {
             extension_typing.TYPE_ATTRIBUTE: column_property(
                 extension_typing.ExtensionType(root_key, entity), expire_on_flush=False
@@ -346,7 +346,7 @@ def extension_options(
     shared = table is above
     options: dict[str, Any] = {
         "inherits": parent,
-        "polymorphic_identity": identity_of(entity),
+        "polymorphic_identity": qualified_name(entity),
         "polymorphic_load": "selectin",
     }
     if shared:
@@ -366,7 +366,7 @@ def extension_options(
         # A kind with no column of its own — a message of one context on a table every context
         # shares — is the type its row stores; one with columns has them filled.
         proof = (
-            stored == identity_of(entity)
+            stored == qualified_name(entity)
             if not own and stored is not None
             else or_(*[table.c[name].isnot(None) for name in own])
         )

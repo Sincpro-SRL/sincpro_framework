@@ -64,7 +64,7 @@ from datetime import timedelta
 from typing import Any, ClassVar, get_type_hints
 from weakref import WeakKeyDictionary
 
-from sincpro_framework.common.naming import registered_name
+from sincpro_framework.common.naming import qualified_name, registered_name
 from sincpro_framework.common.scoping import ScopedValue
 from sincpro_framework.context import Owner, StoreSection, context_executions, use_context
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
@@ -537,7 +537,4 @@ class Idempotency:
 
     def policies(self) -> dict[str, IdempotencyPolicy]:
         """Each class that declared `once()`, by its full name, with its policy."""
-        return {
-            f"{cls.__module__}.{cls.__qualname__}": policy
-            for cls, policy in self._declared.items()
-        }
+        return {qualified_name(cls): policy for cls, policy in self._declared.items()}

@@ -34,7 +34,6 @@ from typing import Any, ClassVar
 
 from pydantic import Field
 
-from sincpro_framework.common.failures.problem import FieldError, pointer
 from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.data_layer.object_storage import Access
 from sincpro_framework.ddd import exceptions
@@ -84,6 +83,7 @@ from sincpro_framework.ddd.importing.shaping import (
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.reads.reads import EntityReads, declared_by, key_of
 from sincpro_framework.ddd.repositories.capabilities import Extends, Transacts
+from sincpro_framework.problem import FieldError, pointer
 from sincpro_framework.sincpro_abstractions import DataTransferObject, DryRunnable, Preview
 from sincpro_framework.sincpro_logger import logger
 

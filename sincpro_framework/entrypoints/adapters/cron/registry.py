@@ -22,7 +22,7 @@ from typing import Any, cast
 from sincpro_log.logger import LoggerProxy, create_logger
 
 from sincpro_framework import exceptions
-from sincpro_framework.common.ordering import name_of
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.context import EntrypointKind, carrying
 from sincpro_framework.dependencies import DependencyLocator
 from sincpro_framework.entrypoints.adapters.cron.domain.cron import (
@@ -119,13 +119,13 @@ class Crons[TDeps]:
         latest = self._latest(replaces)
         if latest is not replaces:
             self.logger.warning(
-                f"{name_of(cron_class)} replaces {name_of(replaces)}, which {name_of(latest)} "
-                f"already replaced — it replaces {name_of(latest)}"
+                f"{qualified_name(cron_class)} replaces {qualified_name(replaces)}, which {qualified_name(latest)} "
+                f"already replaced — it replaces {qualified_name(latest)}"
             )
         replaced = self._registered(latest)
         if replaced is None:
             self.logger.warning(
-                f"{name_of(cron_class)} replaces {name_of(latest)}, which is not registered on "
+                f"{qualified_name(cron_class)} replaces {qualified_name(latest)}, which is not registered on "
                 f"'{self.name}' — it runs as a cron of its own"
             )
             return own_name
@@ -235,7 +235,7 @@ class Crons[TDeps]:
         registered = self._registered(self._latest(cron_class))
         if registered is None:
             self.logger.warning(
-                f"{name_of(cron_class)} is switched off, but it is not registered on "
+                f"{qualified_name(cron_class)} is switched off, but it is not registered on "
                 f"'{self.name}'"
             )
             return

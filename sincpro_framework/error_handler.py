@@ -15,7 +15,8 @@ A handler that only watches errors must end with `raise`: what it returns is the
 
 from typing import TYPE_CHECKING, Any, Callable, Sequence, TypeAlias
 
-from sincpro_framework.common.ordering import DEFAULT_SEQUENCE, Placement, name_of, ordered
+from sincpro_framework.common.naming import qualified_name
+from sincpro_framework.common.ordering import DEFAULT_SEQUENCE, Placement, ordered
 
 if TYPE_CHECKING:
     from sincpro_framework.ioc import FrameworkContainer
@@ -132,7 +133,7 @@ class BusErrorHandlersMixin:
             ).notes
         ]
         return notes + [
-            f"{name_of(handler)} is switched off, but it is not registered here"
+            f"{qualified_name(handler)} is switched off, but it is not registered here"
             for handler in self._error_handlers_off
             if handler not in registered
         ]
@@ -170,7 +171,7 @@ class BusErrorHandlersMixin:
             raise TypeError("The handler must be a callable")
         placements.append(Placement(handler, sequence, tuple(before), tuple(after), replaces))
         self._apply_error_chains()
-        self._registered(replay, f"error handler {name_of(handler)}")
+        self._registered(replay, f"error handler {qualified_name(handler)}")
 
     def without_error_handler(self, handler: ErrorHandler) -> None:
         """Switch off an error handler of any of the three kinds — one registered later too;
@@ -180,7 +181,7 @@ class BusErrorHandlersMixin:
         self._apply_error_chains()
         self._registered(
             lambda bus: bus.without_error_handler(handler),
-            f"switching off error handler {name_of(handler)}",
+            f"switching off error handler {qualified_name(handler)}",
         )
 
     def add_global_error_handler(

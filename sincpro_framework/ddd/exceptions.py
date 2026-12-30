@@ -20,7 +20,7 @@ declares another kind with `failure_kind = FailureKind...` on its class.
 
 from collections.abc import Callable
 
-from sincpro_framework.common.failures.problem import FieldError, NextStep, Problem, pointer
+from sincpro_framework.common.failures import NextStep
 from sincpro_framework.context import DraftConflict
 from sincpro_framework.exceptions import (
     ClientError,
@@ -30,6 +30,7 @@ from sincpro_framework.exceptions import (
     ProgrammingError,
     ServiceUnavailableError,
 )
+from sincpro_framework.problem import FieldError, Problem, pointer
 
 
 class DomainError(FrameworkError):

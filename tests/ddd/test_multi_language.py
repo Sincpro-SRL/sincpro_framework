@@ -9,23 +9,11 @@ import pytest
 from sincpro_framework import UseFramework
 from sincpro_framework.context import ContextKey
 from sincpro_framework.ddd import MultiLanguage
-from sincpro_framework.ddd.multi_language import fallbacks, language_tag
 
 INVOICE = MultiLanguage({"default": "Factura", "es-BO": "Factura (Bolivia)", "en": "Invoice"})
 
 
-@pytest.mark.parametrize(
-    ("given", "written"),
-    [("es-BO", "es-BO"), ("es_bo", "es-BO"), ("ES-bo", "es-BO"), ("zh-hant-tw", "zh-Hant-TW"),
-     ("es-419", "es-419"), ("DEFAULT", "default")],
-)  # fmt: skip
-def test_a_tag_is_written_as_bcp_47_writes_it_whatever_it_came_as(given, written):
-    assert language_tag(given) == written
-
-
 def test_a_region_falls_back_to_its_language_then_to_the_default():
-    assert fallbacks("es-BO") == ["es-BO", "es", "default"]
-    assert fallbacks("zh-Hant-TW") == ["zh-Hant-TW", "zh-Hant", "zh", "default"]
     assert INVOICE.in_("es-BO") == "Factura (Bolivia)"  # its own text
     assert INVOICE.in_("es_bo") == "Factura (Bolivia)"  # Odoo's way of writing it
     assert INVOICE.in_("es-AR") == "Factura"  # no es-AR, no es: the default

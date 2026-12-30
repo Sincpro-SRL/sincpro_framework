@@ -15,8 +15,7 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework import UseFramework
-from sincpro_framework.common.failures import problem_of
+from sincpro_framework import UseFramework, problem_of
 from sincpro_framework.context import ContextKey
 from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository

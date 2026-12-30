@@ -15,17 +15,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.ddd import exceptions
-
-
-def identity_of(entity: type) -> str:
-    """How a class is named wherever a row says what it is: its module and its qualified name.
-
-    The mapper's `polymorphic_identity`, the literal a statement compares and the value a core
-    stores in its `extension_type` column must be the same text, so the rule is written once. Two
-    modules that both define a `MoveDelivery` are two identities.
-    """
-    return f"{entity.__module__}.{entity.__qualname__}"
 
 
 @dataclass(frozen=True)
@@ -47,7 +38,8 @@ class EntityExtension:
     key: str
     """Where a delegated answer nests it: `MoveDelivery` under `Move` is `delivery`."""
     identity: str
-    """What a row of this class is called (`identity_of`)."""
+    """What a row says it is, its `qualified_name`: the same text in the mapper
+    (`polymorphic_identity`), in what a statement compares and in the `extension_type` of its row."""
     depth: int
     """How far down its chain it stands; the deepest is asked first."""
 
@@ -104,16 +96,20 @@ def register(root: type, entity: type, fields: tuple[str, ...]) -> EntityExtensi
     (`BELOW`), and handed back.
     """
     found = EntityExtension(
-        entity, root, fields, key_of(root, entity), identity_of(entity), len(entity.__mro__)
+        entity,
+        root,
+        fields,
+        key_of(root, entity),
+        qualified_name(entity),
+        len(entity.__mro__),
     )
     registered = EXTENSIONS.setdefault(root, [])
     registered[:] = [one for one in registered if one.entity is not entity]
     clash = next((one for one in registered if one.key == found.key), None)
     if clash is not None:
         raise exceptions.ProgrammingError(
-            f"{entity.__module__}.{entity.__name__} and {clash.entity.__module__}."
-            f"{clash.entity.__name__} would both be `{found.key}` in a delegated answer of "
-            f"{root.__name__}: rename one of them"
+            f"{found.identity} and {clash.identity} would both be `{found.key}` in a delegated "
+            f"answer of {root.__name__}: rename one of them"
         )
     registered.append(found)
     for extended in entity.__mro__[1:]:

@@ -7,10 +7,10 @@ client contract — what every HTTP gateway shares, FastAPI's and JSON-RPC's, ea
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from sincpro_framework.common.failures import Problem
 from sincpro_framework.common.serialization import document_version
 from sincpro_framework.context import context_propagation
 from sincpro_framework.exceptions import FailureKind
+from sincpro_framework.problem import Problem
 
 
 def merge_http_context(headers: Mapping[str, str]) -> dict[str, Any]:

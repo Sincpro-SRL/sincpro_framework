@@ -145,11 +145,6 @@ class AssuranceRequirement:
         return f"assurance({', '.join(said)})"
 
 
-def command_name(command: type) -> str:
-    """The dotted name a Command is listed under — `describe()`'s key, `AccessCall.command`."""
-    return f"{command.__module__}.{command.__qualname__}"
-
-
 @dataclass(frozen=True)
 class AccessCall:
     """What a rule is asked about: who calls, which use case, with what, on what — and the

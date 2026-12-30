@@ -16,8 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from sincpro_framework import Preview, UseFramework
-from sincpro_framework.common.failures.problem import problem_of
+from sincpro_framework import Preview, UseFramework, problem_of
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Entity,

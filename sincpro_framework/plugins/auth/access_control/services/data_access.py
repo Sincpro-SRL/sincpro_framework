@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.context import ContextLevel, context_scopes, use_context
 from sincpro_framework.ddd.criteria import (
     Any_,
@@ -188,7 +189,7 @@ class RecordRules(DataFilter):
         inside = self._inside()
         if not inside:
             return key
-        named = sorted(f"{one.__module__}.{one.__qualname__}" for one in inside)
+        named = sorted(qualified_name(one) for one in inside)
         return hashlib.sha256(json.dumps([key, named]).encode()).hexdigest()
 
     def criteria(self, aggregate: type) -> Criteria | None:

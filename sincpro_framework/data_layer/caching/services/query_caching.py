@@ -50,7 +50,7 @@ from weakref import WeakKeyDictionary
 
 from pydantic import TypeAdapter
 
-from sincpro_framework.common.naming import registered_name
+from sincpro_framework.common.naming import qualified_name, registered_name
 from sincpro_framework.context import Owner, StoreSection
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
 from sincpro_framework.data_layer.caching.adapters.keys import KeyEncoder
@@ -61,7 +61,7 @@ from sincpro_framework.data_layer.caching.infrastructure.flight import (
     StoreSingleFlight,
     awaited,
 )
-from sincpro_framework.data_layer.reads import aggregate_tag, noting_reads
+from sincpro_framework.data_layer.reads import noting_reads
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.sincpro_abstractions import Feature
 
@@ -326,7 +326,9 @@ class QueryCaching:
            write landed during the read, and the answer is not cached.
         4. Final: cached for its jittered ttl plus the stale window, here and near.
         """
-        declared = {aggregate_tag(model) for model in cached.policy.depends_on} | {EVERYTHING}
+        declared = {qualified_name(model) for model in cached.policy.depends_on} | {
+            EVERYTHING
+        }
         before = self._versions(declared)
         started = time.perf_counter()
         with noting_reads() as reads:
@@ -474,7 +476,7 @@ class QueryCaching:
             self.store.increment(self._tag_key(EVERYTHING))
             return
         for model in target.__mro__[:-1]:
-            self.store.increment(self._tag_key(aggregate_tag(model)))
+            self.store.increment(self._tag_key(qualified_name(model)))
 
     def _listener(self, name: str) -> "UseFramework":
         """A new bus named `name`, of the kind of the bus this caching caches for — logging no

@@ -31,7 +31,7 @@ from typing import Any, ClassVar, Self
 from pydantic import BaseModel, ValidationError
 
 from sincpro_framework import exceptions
-from sincpro_framework.common.naming import registered_name
+from sincpro_framework.common.naming import qualified_name, registered_name
 from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.domain.bindings import (
@@ -106,7 +106,7 @@ def _json_safe(value: Any) -> Any:
     Final: anything else as it is.
     """
     if isinstance(value, type):
-        return f"{value.__module__}.{value.__qualname__}"
+        return qualified_name(value)
     if isinstance(value, tuple | list):
         return [_json_safe(one) for one in value]
     if isinstance(value, BaseModel):

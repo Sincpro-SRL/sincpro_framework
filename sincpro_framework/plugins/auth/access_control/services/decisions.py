@@ -10,6 +10,7 @@ A permission is a `Permission` member or its value as text — a screen, a polic
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.context import context_scopes
 from sincpro_framework.plugins.auth.access_control.domain.access import Access
 from sincpro_framework.plugins.auth.access_control.services.authentication import (
@@ -26,7 +27,6 @@ from sincpro_framework.plugins.auth.common.domain.permissions import (
     ByField,
     RoleRequirement,
     Rule,
-    command_name,
 )
 from sincpro_framework.plugins.auth.common.infrastructure.event_publishing import (
     publish_event,
@@ -185,7 +185,7 @@ class Decisions:
                 dto,
                 resource,
                 dict(context or {}),
-                "" if dto is None else command_name(type(dto)),
+                "" if dto is None else qualified_name(type(dto)),
             )
             return self._evaluate_rule(requirement, call)
         if isinstance(requirement, ByField):

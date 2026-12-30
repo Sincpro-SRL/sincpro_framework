@@ -19,7 +19,7 @@ from enum import StrEnum
 from typing import Any
 
 from sincpro_framework import exceptions
-from sincpro_framework.common.naming import registered_name, type_name
+from sincpro_framework.common.naming import qualified_name, registered_name, type_name
 from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.events.domain_event import DomainEvent
 from sincpro_framework.ddd.events.mixins.deliverable import DeliverableEventMixin
@@ -127,11 +127,6 @@ def _shape(model: Any) -> dict[str, Any] | None:
     }
 
 
-def _dotted(cls: type) -> str:
-    """`module.Qualname` — what names a class in the map, stable between runs."""
-    return f"{cls.__module__}.{cls.__qualname__}"
-
-
 def _every_subclass(base: type) -> list[type]:
     """Every subclass of `base`, at any depth, each once, ordered by its dotted name."""
     found: dict[type, None] = {}
@@ -141,7 +136,7 @@ def _every_subclass(base: type) -> list[type]:
         if one not in found:
             found[one] = None
             waiting += one.__subclasses__()
-    return sorted(found, key=_dotted)
+    return sorted(found, key=qualified_name)
 
 
 def _kind(handler: type, dto: type, app_service: bool) -> UseCaseKind:
@@ -161,7 +156,7 @@ def _repository(repository: IRepository) -> dict[str, Any]:
     hooks = repository.hooks
     return {
         "kind": DependencyKind.REPOSITORY,
-        "type": _dotted(type(repository)),
+        "type": qualified_name(type(repository)),
         "transacts": isinstance(repository, Transacts),
         "analyzes": isinstance(repository, Analyzes),
         "writes_in_bulk": isinstance(repository, WritesInBulk),
@@ -188,7 +183,7 @@ def _dependencies(bus: UseFramework) -> dict[str, dict[str, Any]]:
         else:
             described[name] = {
                 "kind": DependencyKind.COMPONENT,
-                "type": _dotted(type(dependency)),
+                "type": qualified_name(type(dependency)),
             }
     return described
 
@@ -420,7 +415,7 @@ class _Composition:
                 isinstance(defined, classmethod) and self.classmethod_reads(model, method)
             ):
                 found.add(model)
-        return sorted(found, key=_dotted)
+        return sorted(found, key=qualified_name)
 
     def entities_named(
         self, module: Mapping[str, Any], names: Iterable[str | type]
@@ -430,7 +425,7 @@ class _Composition:
         found = [name if isinstance(name, type) else module.get(name) for name in names]
         return sorted(
             {one for one in found if isinstance(one, type) and issubclass(one, Entity)},
-            key=_dotted,
+            key=qualified_name,
         )
 
     def models_named(
@@ -440,7 +435,7 @@ class _Composition:
         found = [name if isinstance(name, type) else module.get(name) for name in names]
         return sorted(
             {one for one in found if isinstance(one, type) and one in self.models},
-            key=_dotted,
+            key=qualified_name,
         )
 
 
@@ -469,7 +464,7 @@ def _generated_entry(
     call it — the interaction's own facts are told on the operations its class wrote."""
     return {
         "kind": UseCaseKind.INTERACTION,
-        "handler": _dotted(handler),
+        "handler": qualified_name(handler),
         "interaction": handler.__name__,
         "operation": {"member": step.member, "kind": str(step.kind), "generated": True},
         "command": _shape(dto),
@@ -664,7 +659,7 @@ def _effects(
             *composition.entities_named(source, facts.saved_through),
             *by_framework,
         },
-        key=_dotted,
+        key=qualified_name,
     )
     emitted = [*facts.records, *facts.emits_through]
     for model in written:
@@ -681,7 +676,7 @@ def _effects(
         reads.add("active_record")
     return _Effects(
         reads=sorted(reads),
-        models=sorted(models, key=_dotted),
+        models=sorted(models, key=qualified_name),
         written=written,
         writes=sum(facts.writes_through[one] for one in repositories)
         + sum(facts.writes_on[one] + facts.writes_on[one.__name__] for one in on_records)
@@ -738,7 +733,7 @@ def _use_cases(
         composition.emitted[identity] = effects.emitted
         entry: dict[str, Any] = {
             "kind": kind,
-            "handler": _dotted(handler),
+            "handler": qualified_name(handler),
             "role": str(role_of(dto)),
             "entities": [one.__name__ for one in entities_of(handler, dto)],
             "uses": sorted(facts.attributes & dependencies),
@@ -845,7 +840,7 @@ def _hooked(
             ]
     targets = {target for _, target, _ in placed}
     known = list(found.values())
-    for target in sorted(targets, key=_dotted):
+    for target in sorted(targets, key=qualified_name):
         if target is object:
             continue
         if not issubclass(target, Entity):
@@ -906,7 +901,7 @@ def _rules(
                     {
                         identity
                         for one in rule.within
-                        for identity in composition.identities.get(one, [_dotted(one)])
+                        for identity in composition.identities.get(one, [qualified_name(one)])
                     }
                 ),
                 "declared_at": declared_at(rule.declared_at),
@@ -962,7 +957,7 @@ def _entities(
         for entity in {*record_rules, *field_rules}
         if _rule_home(entity, access, composition) == bus.name
     }
-    for entity in sorted(ruled_here, key=_dotted):
+    for entity in sorted(ruled_here, key=qualified_name):
         found.setdefault(entity.__name__, entity)
     hooked = _hooked(bus, found, composition)
     entities: dict[str, dict[str, Any]] = {}
@@ -1023,7 +1018,7 @@ def _events(
         return events.setdefault(
             event.name,
             {
-                "class": _dotted(event),
+                "class": qualified_name(event),
                 "purpose": composition.facts_of(event).purpose,
                 "location": composition.facts_of(event).location,
                 "deliverable": issubclass(event, DeliverableEventMixin),
@@ -1174,7 +1169,11 @@ def _read_composition(buses: tuple[UseFramework, ...]) -> _Composition:
             identities.setdefault(handler, []).append(identity)
             if isinstance(dto, type) and issubclass(dto, DomainEvent):
                 handled.setdefault(dto.name, []).append(
-                    {"context": bus.name, "use_case": identity, "handler": _dotted(handler)}
+                    {
+                        "context": bus.name,
+                        "use_case": identity,
+                        "handler": qualified_name(handler),
+                    }
                 )
     return _Composition(buses, _models_by_context(buses), handled, identities, tagged)
 

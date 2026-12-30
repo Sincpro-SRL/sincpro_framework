@@ -8,8 +8,7 @@ import json
 import pytest
 from sqlalchemy import event
 
-from sincpro_framework import UseFramework
-from sincpro_framework.common.failures import problem_of
+from sincpro_framework import UseFramework, problem_of
 from sincpro_framework.context import use_context
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.data_layer.repositories import MemoryRepository

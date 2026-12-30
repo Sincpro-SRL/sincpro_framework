@@ -17,7 +17,8 @@ from datetime import datetime, timedelta
 from threading import BoundedSemaphore, Lock, Thread, current_thread
 from typing import Any
 
-from sincpro_framework.common.ordering import name_of, refused
+from sincpro_framework import exceptions
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.entrypoints.adapters.cron.adapters.clocks import InProcessClock
 from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import InMemoryRuns
 from sincpro_framework.entrypoints.adapters.cron.domain.clock import Clock
@@ -287,8 +288,8 @@ class CronGateway:
         for entry in self._entries:
             if entry.definition.cron_class is cron_class:
                 return entry
-        raise refused(
-            f"{name_of(cron_class)} is not a cron this gateway runs — its registry switched it "
+        raise exceptions.ProgrammingError(
+            f"{qualified_name(cron_class)} is not a cron this gateway runs — its registry switched it "
             "off, replaced it, or is not one of the gateway's"
         )
 

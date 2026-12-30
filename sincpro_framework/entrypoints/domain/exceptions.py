@@ -1,9 +1,9 @@
 """What exposing a bus refuses on its own: a service that is not ready to take a call, and a
 stream of changes on a topic the caller may not hear."""
 
-from sincpro_framework.common.failures.problem import Problem
 from sincpro_framework.entrypoints.domain.readiness import ReadinessReport
 from sincpro_framework.exceptions import ClientError, FailureKind, ServiceUnavailableError
+from sincpro_framework.problem import Problem
 
 
 class NotReady(ServiceUnavailableError):

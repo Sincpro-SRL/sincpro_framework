@@ -153,7 +153,7 @@ assert storage.take(claimed.key).data == b"%PDF-1.7"
 from collections.abc import Iterator
 from typing import BinaryIO
 
-from sincpro_framework.common.failures import problem_of
+from sincpro_framework import problem_of
 
 
 def download_route(id: str) -> tuple[int, dict[str, str], Iterator[bytes]]:

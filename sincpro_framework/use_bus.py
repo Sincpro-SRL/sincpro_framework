@@ -43,6 +43,7 @@ from .bus import FrameworkBus
 from .bus_pipeline.incomes.mixins.bus_incomes import BusIncomesMixin
 from .bus_pipeline.interceptors.mixins.bus_interceptors import BusInterceptorsMixin
 from .bus_pipeline.outcomes.mixins.bus_outcomes import BusOutcomesMixin
+from .common.naming import qualified_name
 from .common.serialization import read_values, rebuilt
 from .context import context_executions
 from .context.entrypoint.bus_context import BusContextMixin
@@ -541,9 +542,8 @@ class UseFramework(
             if name in self.dynamic_dep_registry and replaces is REPLACES_NOTHING:
                 error = exceptions.DependencyAlreadyRegistered(
                     f"The dependency {name} is already injected "
-                    f"({type(registered).__module__}.{type(registered).__qualname__}): to put "
-                    f"another in its place, add_dependency({name!r}, ..., replaces=<the one "
-                    "registered>)"
+                    f"({qualified_name(type(registered))}): to put another in its place, "
+                    f"add_dependency({name!r}, ..., replaces=<the one registered>)"
                 )
                 self.observability.record_error(error, "", "framework", kind="framework")
                 raise error

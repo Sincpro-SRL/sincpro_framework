@@ -24,11 +24,11 @@ from dataclasses import dataclass
 from threading import Lock
 from typing import TYPE_CHECKING, Any, Generic, cast
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.common.ordering import (
     DEFAULT_SEQUENCE,
     Ordered,
     Placement,
-    name_of,
     ordered,
 )
 from sincpro_framework.context import ContextLevel, context_scopes
@@ -427,7 +427,7 @@ class Hooks:
             )
             if covered != replaced:
                 notes.append(
-                    f"{name_of(replacement)} replaces {name_of(chain[-1])}, but it covers "
+                    f"{qualified_name(replacement)} replaces {qualified_name(chain[-1])}, but it covers "
                     f"{', '.join(sorted(one.__name__ for one in covered))} and what it replaces "
                     f"covers {', '.join(sorted(one.__name__ for one in replaced))}"
                 )
@@ -451,14 +451,14 @@ class Hooks:
         {"billing.ChecksStrictly": ("billing.Checks",)}
         """
         return {
-            name_of(item): tuple(name_of(one) for one in chain)
+            qualified_name(item): tuple(qualified_name(one) for one in chain)
             for item, chain in self._ordered().replaced.items()
         }
 
     @property
     def switched_off(self) -> tuple[str, ...]:
         """The names of the hooks `without` took out — for a report of what does not run."""
-        return tuple(name_of(item) for item in self._off)
+        return tuple(qualified_name(item) for item in self._off)
 
     def _copy(self) -> "Hooks":
         """A new, unread collection with the same registrations, bus and switches.

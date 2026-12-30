@@ -10,9 +10,10 @@ same kinds on every wire, each with its HTTP status.
      "guidance": "What the request names does not exist: …", "retryable": false,
      "trace_id": "4bf9…"}
 
-Context: the body is the `Problem` every wire tells (`common.failures.problem_of`) with the RFC 9457
-members around it. A client switches on `kind`, `reason` and `next_step`, never on the text. A 500 says nothing of the
-inside of the process — the log has it, once: what a bus already reported is not logged again.
+Context: the body is the `Problem` every wire tells (`sincpro_framework.problem_of`) with the RFC
+9457 members around it. A client switches on `kind`, `reason` and `next_step`, never on the text. A
+500 says nothing of the inside of the process — the log has it, once: what a bus already reported is
+not logged again.
 FastAPI's own 422 (`RequestValidationError`) and Starlette's `HTTPException` (404, 405) answer
 the same shape, and the OpenAPI document says so: FastAPI's `HTTPValidationError` is replaced by
 `Problem`.
@@ -30,7 +31,7 @@ from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from sincpro_framework.common import failures
+from sincpro_framework import problem
 from sincpro_framework.context import context_propagation, use_context
 from sincpro_framework.entrypoints.adapters.fastapi import exceptions
 from sincpro_framework.entrypoints.adapters.fastapi.contracts import (
@@ -113,7 +114,7 @@ def _challenges(request: Request, refusal: Exception | None = None) -> list[str]
     return security.challenges(buses, said) or ["Bearer"]
 
 
-def _body(request: Request, problem: failures.Problem) -> dict[str, Any]:
+def _body(request: Request, told: problem.Problem) -> dict[str, Any]:
     """A problem's body: the RFC 9457 members, the problem as every wire tells it, the trace, and
     what its error disclosed — a member with nothing to say is left out.
 
@@ -125,10 +126,10 @@ def _body(request: Request, problem: failures.Problem) -> dict[str, Any]:
              "trace_id": "4bf9…"}
     """
     body = {
-        "type": f"urn:sincpro:problem:{problem.kind.value}",
+        "type": f"urn:sincpro:problem:{told.kind.value}",
         "instance": request.url.path,
         "trace_id": _trace_id(request),
-        **problem.body(),
+        **told.body(),
     }
     return {name: value for name, value in body.items() if value is not None}
 
@@ -143,12 +144,12 @@ def _answer(body: dict[str, Any], headers: Mapping[str, str] | None = None) -> J
 def _answered(request: Request, error: Exception) -> JSONResponse:
     """The answer to `error`, raised anywhere a request is served.
 
-        problem_of(request, InvoiceNotFound("F-9 does not exist"))
+        _answered(request, InvoiceNotFound("F-9 does not exist"))
         ->  404 {"kind": "not_found", "reason": "INVOICE_NOT_FOUND",
                  "detail": "F-9 does not exist", ...}
-        problem_of(request, HTTPException(405, headers={"Allow": "GET"}))
+        _answered(request, HTTPException(405, headers={"Allow": "GET"}))
         ->  405 {"title": "Method Not Allowed", "reason": "METHOD_NOT_ALLOWED", ...}, Allow
-        problem_of(request, RuntimeError("postgres://admin:pw@db"))
+        _answered(request, RuntimeError("postgres://admin:pw@db"))
         ->  500 {"kind": "internal", ...} — no detail; logged here
 
     1. What could not be read — FastAPI's JSON error, a query string that is not JSON, a
@@ -160,20 +161,20 @@ def _answered(request: Request, error: Exception) -> JSONResponse:
     """
     if isinstance(error, RequestValidationError):
         unreadable = any(one.get("type") == "json_invalid" for one in error.errors())
-        problem = failures.Problem.for_kind(
+        told = problem.Problem.for_kind(
             exceptions.FailureKind.INVALID,
             "UNREADABLE" if unreadable else "INVALID",
             None,
             [
-                failures.FieldError(
-                    pointer=failures.pointer(one.get("loc", ())),
+                problem.FieldError(
+                    pointer=problem.pointer(one.get("loc", ())),
                     detail=str(one.get("msg", "")),
                 )
                 for one in error.errors()
             ],
         )
         return _answer(
-            _body(request, problem.model_copy(update={"status": 400 if unreadable else 422}))
+            _body(request, told.model_copy(update={"status": 400 if unreadable else 422}))
         )
     if isinstance(error, exceptions.InvalidRequest | exceptions.IdempotencyKeyMissing):
         reason = (
@@ -181,10 +182,10 @@ def _answered(request: Request, error: Exception) -> JSONResponse:
             if isinstance(error, exceptions.IdempotencyKeyMissing)
             else "UNREADABLE"
         )
-        problem = failures.Problem.for_kind(
+        told = problem.Problem.for_kind(
             exceptions.FailureKind.INVALID, reason, str(error) or None
         )
-        return _answer(_body(request, problem.model_copy(update={"status": 400})))
+        return _answer(_body(request, told.model_copy(update={"status": 400})))
     if isinstance(error, starlette.exceptions.HTTPException):
         status = error.status_code
         kind = KIND_OF_STATUS.get(
@@ -197,34 +198,32 @@ def _answered(request: Request, error: Exception) -> JSONResponse:
         )
         phrase = HTTPStatus(status).phrase if status in HTTPStatus._value2member_map_ else ""
         detail = error.detail if isinstance(error.detail, str) else None
-        problem = failures.Problem.for_kind(
+        told = problem.Problem.for_kind(
             kind,
             phrase.upper().replace(" ", "_").replace("-", "_") or kind.value.upper(),
             None if detail == phrase else detail,
         )
-        problem = problem.model_copy(
-            update={"status": status, "title": phrase or problem.title}
-        )
+        told = told.model_copy(update={"status": status, "title": phrase or told.title})
         headers = dict(error.headers or {})
         if status == 401 and "www-authenticate" not in {one.lower() for one in headers}:
             headers["WWW-Authenticate"] = ", ".join(_challenges(request))
-        return _answer(_body(request, problem), headers)
-    problem = failures.problem_of(error)
+        return _answer(_body(request, told), headers)
+    told = problem.problem_of(error)
     headers: dict[str, str] = {}
-    if problem.retry_after is not None:
-        headers["Retry-After"] = str(math.ceil(problem.retry_after.total_seconds()))
-    if problem.status == 401:
+    if told.retry_after is not None:
+        headers["Retry-After"] = str(math.ceil(told.retry_after.total_seconds()))
+    if told.status == 401:
         headers["WWW-Authenticate"] = ", ".join(_challenges(request, error))
-    if problem.kind == exceptions.FailureKind.INTERNAL and not process.was_reported(error):
+    if told.kind == exceptions.FailureKind.INTERNAL and not process.was_reported(error):
         logger.exception("REST %s %s failed", request.method, request.url.path)
-    return _answer(_body(request, problem), headers)
+    return _answer(_body(request, told), headers)
 
 
-def problem_of(request: Request, error: Exception) -> JSONResponse:
+def failure_answer(request: Request, error: Exception) -> JSONResponse:
     """The answer to `error` (`_answered`), told inside the context the request carried — in
     its language: the `lang` it carried, else the first of its `Accept-Language`.
 
-        problem_of(request, InvoiceNotFound("F-9"))    Accept-Language: es
+        failure_answer(request, InvoiceNotFound("F-9"))    Accept-Language: es
         ->  404 {"title": "No encontrado", "guidance": "Lo que la solicitud nombra no existe…"}
 
     Context: a failure is answered here, after the call's context closed, so the request's is
@@ -258,7 +257,7 @@ class ProblemMiddleware:
         1. Anything but HTTP (lifespan, websocket) passes through untouched.
         2. `send` is watched: once the response has started, a failure is re-raised — a
            second start would break the protocol.
-        Final: a failure before that answers `problem_of(request, error)`.
+        Final: a failure before that answers `failure_answer(request, error)`.
         """
         if scope["type"] != "http":
             await self.app(scope, receive, send)
@@ -277,7 +276,7 @@ class ProblemMiddleware:
         except Exception as error:
             if started:
                 raise
-            await problem_of(Request(scope), error)(scope, receive, send)
+            await failure_answer(Request(scope), error)(scope, receive, send)
 
 
 def _referenced(node: Any) -> set[str]:
@@ -354,8 +353,8 @@ def problem_document(document: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _handled(request: Request, error: Exception) -> JSONResponse:
-    """`problem_of` as a FastAPI exception handler — which must be async."""
-    return problem_of(request, error)
+    """`failure_answer` as a FastAPI exception handler — which must be async."""
+    return failure_answer(request, error)
 
 
 def install_problem_handlers(app: FastAPI) -> FastAPI:

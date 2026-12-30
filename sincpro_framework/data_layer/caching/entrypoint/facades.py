@@ -63,6 +63,7 @@ from functools import partial
 from typing import Any, TypeVar, cast, get_type_hints
 from weakref import WeakKeyDictionary
 
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.context import ContextStore, Owner, StoreSection, use_context
 from sincpro_framework.context.entrypoint.resolution import key_value_store_of, process_store
 from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
@@ -353,7 +354,7 @@ class ConfiguredCache:
            coroutine runs on the loop, which is never blocked.
         Final: the function, its answer cached, with `invalidate(*args, **kwargs)`.
         """
-        name = f"{function.__module__}.{function.__qualname__}"
+        name = qualified_name(function)
         if inspect.isgeneratorfunction(function) or inspect.isasyncgenfunction(function):
             raise exceptions.ProgrammingError(
                 f"cannot cache the answer of {name}: a generator's values are "

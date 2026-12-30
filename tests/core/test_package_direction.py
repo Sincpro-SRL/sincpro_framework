@@ -76,25 +76,18 @@ KNOW_A_PLUGIN = {
 """The files outside of `plugins` that import one. What tests an application knows all of it."""
 
 KNOWN_CYCLIC = {
-    ("common", "ddd"),
-    ("context", "common"),
     ("context", "data_layer"),
-    ("data_layer", "common"),
     ("data_layer", "context"),
     ("data_layer", "ddd"),
     ("data_layer", "infrastructure"),
     ("data_layer", "observability"),
-    ("ddd", "common"),
     ("ddd", "context"),
     ("ddd", "data_layer"),
-    ("infrastructure", "common"),
     ("infrastructure", "context"),
     ("infrastructure", "data_layer"),
     ("infrastructure", "observability"),
-    ("observability", "common"),
     ("observability", "context"),
     ("observability", "settings"),
-    ("settings", "common"),
     ("settings", "infrastructure"),
 }
 """`(importer, imported)` — the imports between packages that close a cycle today."""
@@ -156,6 +149,13 @@ def test_no_new_import_closes_a_cycle_between_packages():
 
     assert sorted(cyclic - KNOWN_CYCLIC) == [], "import the other way, or move the piece"
     assert sorted(KNOWN_CYCLIC - cyclic) == [], "no longer a cycle: drop it from KNOWN_CYCLIC"
+
+
+def test_common_knows_no_other_package():
+    """Every package builds on it: what it knew, each of them would know too."""
+    assert {
+        imported for package, imported in _package_imports() if package == "common"
+    } == set()
 
 
 def test_the_root_holds_the_core_and_what_is_around_it():

@@ -15,7 +15,7 @@ from typing import Any, get_args, get_origin, get_type_hints
 
 from sincpro_framework.bus import FrameworkBus
 from sincpro_framework.bus_pipeline.interceptors.interceptor import InterceptorCall
-from sincpro_framework.common.ordering import name_of
+from sincpro_framework.common.naming import qualified_name
 from sincpro_framework.ddd.reads.reads import named_in_type
 from sincpro_framework.interactions import Interaction
 from sincpro_framework.introspection.entity_tags import entities_of
@@ -212,7 +212,7 @@ def _describe_all(
             dto=dto_type,
             description=_resolve_description(feature_or_app_type, dto_type, name),
             response=_resolve_response(feature_or_app_type, dto_type),
-            interceptors=tuple(name_of(one) for one in interceptors.get(dto_type, ())),
+            interceptors=tuple(qualified_name(one) for one in interceptors.get(dto_type, ())),
             replaces=replacements.get(dto_type, ()),
             entities=entities_of(feature_or_app_type, dto_type),
         )

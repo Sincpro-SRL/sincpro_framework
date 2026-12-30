@@ -62,7 +62,7 @@ from typing import Any, Literal
 from pydantic import TypeAdapter
 
 from sincpro_framework import exceptions
-from sincpro_framework.common.naming import registered_name, snake
+from sincpro_framework.common.naming import qualified_name, registered_name, snake
 from sincpro_framework.common.serialization import document_text, document_version
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.events.domain_event import DomainEvent
@@ -438,8 +438,8 @@ def _event_classes(
         held = events.setdefault(one.name, one)
         if held is not one:
             raise exceptions.ProgrammingError(
-                f"{held.__module__}.{held.__name__} and {one.__module__}.{one.__name__} are both "
-                f"named {one.name!r} on the wire: an event's name means one event"
+                f"{qualified_name(held)} and {qualified_name(one)} are both named {one.name!r} "
+                "on the wire: an event's name means one event"
             )
     return dict(sorted(events.items())), tuple(bases), handled
 

@@ -26,7 +26,6 @@ from pydantic import BaseModel, Field
 from sincpro_framework import exceptions
 from sincpro_framework.aio.async_threads import on_async_thread
 from sincpro_framework.common.failures import (
-    backoff,
     declared_retry_after,
     failure_reason,
     refined_failure_kind,
@@ -64,6 +63,7 @@ from sincpro_framework.entrypoints.adapters.queue.verdicts import (
 from sincpro_framework.entrypoints.domain.bindings import QueueBinding
 from sincpro_framework.entrypoints.domain.surface import Group, Operation, Resolved, Wire
 from sincpro_framework.event_driven import ATTEMPTS_HEADER, Broker, Delivery, Envelope
+from sincpro_framework.infrastructure.retry import backoff
 from sincpro_framework.introspection.schemas import adapter
 from sincpro_framework.observability.metrics import Instrument, InstrumentKind, metrics
 from sincpro_framework.observability.tracing.propagation import within_trace
@@ -165,7 +165,7 @@ class QueueOptions(ImmutableDataTransferObject):
     """A message whose envelope `time` is older is dead-lettered — `EXPIRED`."""
     retry_backoff: float = 2.0
     """A retry waits what its failure declared and, on top, a wait of its own — a second, this
-    many times longer each attempt (`common.failures.backoff`)."""
+    many times longer each attempt (`infrastructure.retry.backoff`)."""
     retry_jitter: bool = True
     """A retry's own wait falls at random up to what it grew to: deliveries that failed
     together — told the same `retry_after` — never come back together."""

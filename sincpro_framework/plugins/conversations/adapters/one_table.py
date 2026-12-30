@@ -19,7 +19,7 @@ from typing import Any
 
 from sqlalchemy import inspect, text
 
-from sincpro_framework.ddd.entity.extensions import identity_of
+from sincpro_framework.common.naming import qualified_name
 
 TYPE_COLUMN = "extension_type"
 """Where a shared message table stores each row's class."""
@@ -68,7 +68,7 @@ def fold_messages(
                       "sales_message_events", "message_events")
         ->  1240    # messages copied
     """
-    copied = _copied(connection, source, target, identity_of(message_class))
+    copied = _copied(connection, source, target, qualified_name(message_class))
     if source_events is not None and target_events is not None:
         _copied(connection, source_events, target_events, None)
     return copied
@@ -92,6 +92,6 @@ def type_messages(connection: Any, table: str, classes: Mapping[str, type]) -> i
         )
         typed += connection.execute(
             statement,
-            {"identity": identity_of(message_class), "prefix": f"{bounded_context}.%"},
+            {"identity": qualified_name(message_class), "prefix": f"{bounded_context}.%"},
         ).rowcount
     return typed

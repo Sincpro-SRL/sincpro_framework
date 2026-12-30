@@ -11,13 +11,10 @@ import dataclasses
 import json
 from collections.abc import Mapping
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import Any
 
 from pydantic import BaseModel, Secret, SecretBytes, SecretStr, TypeAdapter
 from pydantic_core import to_jsonable_python
-
-if TYPE_CHECKING:
-    from sincpro_framework.ddd.entity.entity_collection import EntityCollection
 
 BYTES = "$bytes"
 
@@ -33,12 +30,11 @@ def _adapter(of: Any) -> TypeAdapter[Any]:
     return TypeAdapter(of)
 
 
-def _is_collection(value: Any) -> "TypeGuard[EntityCollection[Any]]":
-    """An `EntityCollection` — written as its page and rebuilt by its constructor, as when it
-    was a dataclass. Imported here: `ddd` already builds on this module."""
-    from sincpro_framework.ddd.entity.entity_collection import EntityCollection
-
-    return isinstance(value, EntityCollection)
+def _constructor_arguments(value: Any) -> tuple[Any, ...] | None:
+    """What builds `value` again, when its class is neither a model nor a dataclass and says it
+    (`constructor_arguments`, which `EntityCollection` defines); `None` for any other."""
+    arguments = getattr(type(value), "constructor_arguments", None)
+    return None if arguments is None else arguments(value)
 
 
 def values_of(value: Any) -> Any:
@@ -69,7 +65,7 @@ def values_of(value: Any) -> Any:
         return values_of(value.get_secret_value())
     if (
         isinstance(value, BaseModel)
-        or _is_collection(value)
+        or _constructor_arguments(value) is not None
         or (dataclasses.is_dataclass(value) and not isinstance(value, type))
     ):
         return values_of(_adapter(type(value)).dump_python(value, mode="python"))
@@ -140,8 +136,9 @@ def _constructed(value: Any) -> Any:
             if not one.init and one.name in held:
                 object.__setattr__(built, one.name, _constructed(held[one.name]))
         return built
-    if _is_collection(value):
-        return type(value)(*(_constructed(one) for one in value._fields()))
+    arguments = _constructor_arguments(value)
+    if arguments is not None:
+        return type(value)(*(_constructed(one) for one in arguments))
     if isinstance(value, BaseModel):
         for name in type(value).model_fields:
             if name in value.__dict__:
@@ -161,13 +158,3 @@ def rebuilt(values: Any, of: Any) -> Any:
     if of is None:
         return values
     return _constructed(_adapter(of).validate_python(values))
-
-
-def pack(value: Any) -> bytes:
-    """`value` as JSON — see `values_of`."""
-    return json.dumps(values_of(value), separators=(",", ":")).encode()
-
-
-def unpack(data: bytes | str, of: Any) -> Any:
-    """What `pack` wrote, rebuilt as `of` — see `rebuilt`."""
-    return rebuilt(read_values(data), of)
