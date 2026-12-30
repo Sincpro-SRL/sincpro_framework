@@ -114,6 +114,28 @@ def test_what_was_downloaded_is_offered_the_next_day_with_no_internet(shop, inst
     assert installed.text("version") == "4.0.0"
 
 
+def test_a_download_the_internet_cut_goes_on_by_itself_the_next_day(shop, install):
+    """A shop with a bad line would never have the new version if each time began from nothing."""
+    shop.offer("4.0.0")
+    installed = install("3.5.0")
+    installed.open()
+    installed.ask("look")
+    shop.cuts_after = 5_000_000
+    installed.click("download")
+    until(lambda: shop.asked_from, "it began")
+    shop.go_offline()
+    until(lambda: installed.state()["update"]["problem"] == "no_answer", "the line was cut")
+    assert installed.state()["update"]["stage"] == "offered"
+    assert 0 < installed.state()["update"]["received"] < 100
+    installed.sell()
+    installed.close()
+
+    shop.go_online()
+    installed.open()
+    until(lambda: "4.0.0.json" in packages_of(installed), "it went on by itself")
+    assert shop.asked_from[0] >= 5_000_000
+
+
 def test_with_no_internet_the_shop_works_and_says_nobody_answered(shop, install):
     shop.go_offline()
     installed = install("3.5.0")
@@ -171,7 +193,7 @@ def test_a_version_that_is_withdrawn_is_not_installed(shop, install):
     assert packages_of(installed) == {"3.5.0.json", "3.5.0.package"}
 
 
-def test_a_package_somebody_changed_is_refused_and_the_shop_goes_on(shop, install):
+def test_a_package_somebody_changed_is_refused_and_can_be_downloaded_again(shop, install):
     shop.offer("4.0.0")
     installed = install("3.5.0")
     installed.open()
@@ -190,3 +212,7 @@ def test_a_package_somebody_changed_is_refused_and_the_shop_goes_on(shop, instal
     assert installed.state()["update"]["problem"] == "not_verified"
     assert installed.text("version") == "3.5.0"
     installed.sell()
+    assert packages_of(installed) == {"3.5.0.json", "3.5.0.package"}
+    installed.ask("look")
+    assert installed.ask("download") == '"done"'
+    assert installed.state()["update"]["stage"] == "downloaded"

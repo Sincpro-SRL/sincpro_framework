@@ -186,13 +186,13 @@ pub async fn check(handle: &AppHandle) -> Result<Option<Release>, RuntimeError> 
 async fn store(
     handle: &AppHandle,
     update: &Update,
-    received: impl Fn(u8) + Send,
+    received: impl Fn(u8) + Sync,
 ) -> Result<(), RuntimeError> {
-    let package = published::download(update, received).await?;
     let version = Version::parse(&update.version)
         .map_err(|error| RuntimeError::Failed(error.to_string()))?;
-    handle.state::<Packages>().store(&version, &package, &update.raw_json)?;
-    Ok(())
+    let packages = handle.state::<Packages>();
+    published::download(update, &packages.part(&version)?, received).await?;
+    Ok(packages.store(&version, &update.raw_json)?)
 }
 
 /// Store the package of the version that runs, so a person can go back to it with no network. One
@@ -209,8 +209,8 @@ async fn store_this_version(handle: &AppHandle) -> Result<(), RuntimeError> {
     }
 }
 
-/// Download the version that was found, verify it and store it. Asked twice, the second one waits
-/// for the first.
+/// Download the version that was found, verify it and store it, with the one that runs beside it.
+/// What was cut goes on from where it was. Asked twice, the second one waits for the first.
 ///
 /// # Errors
 /// When nothing was found, the network goes, or the package is not the one that was signed.
@@ -220,14 +220,13 @@ pub async fn download(handle: &AppHandle) -> Result<(), RuntimeError> {
     let update = {
         let mut in_play = updates.lock();
         let found = in_play.found.clone();
-        let Some(offer) = in_play.offer.as_mut() else {
-            return Err(RuntimeError::NothingToInstall);
-        };
+        let offer = in_play.offer.as_mut().ok_or(RuntimeError::NothingToInstall)?;
         if matches!(offer.stage, Stage::Downloaded | Stage::WaitsForClose) {
             return Ok(());
         }
-        (offer.stage, offer.received, offer.problem) = (Stage::Downloading, 0, None);
-        found.ok_or(RuntimeError::NothingToInstall)?
+        let update = found.ok_or(RuntimeError::NothingToInstall)?;
+        (offer.stage, offer.problem) = (Stage::Downloading, None);
+        update
     };
 
     let log = handle.state::<Log>();
@@ -271,17 +270,24 @@ pub fn install_on_close(handle: &AppHandle) -> Result<(), RuntimeError> {
     Ok(())
 }
 
-/// Replace the program by a stored one, with nothing of it running.
+/// Replace the program by a stored one, with nothing of it running. A package that is not the one
+/// that was signed will never be installed: it is deleted, and can be downloaded again.
 fn install(
     handle: &AppHandle,
     version: &Version,
     opens_after: bool,
 ) -> Result<(), RuntimeError> {
     let address = handle.state::<Product>().updates.clone().unwrap_or_default();
-    let (package, published) = handle.state::<Packages>().read(version)?;
+    let packages = handle.state::<Packages>();
+    let (package, published) = packages.read(version)?;
     backend::stop(handle);
     handle.state::<Log>().say(&format!("{version} is installed"));
-    published::install(handle, &address, &package, published, opens_after)
+    let ended = published::install(handle, &address, &package, published, opens_after);
+    if matches!(ended, Err(RuntimeError::NotVerified(_))) {
+        packages.remove(version);
+        change_offer(handle, &version.to_string(), |offer| offer.stage = Stage::Offered);
+    }
+    ended
 }
 
 /// Close, replace the program by `version`, and open it again; on any problem, open the one there
@@ -344,6 +350,21 @@ pub fn go_back(handle: &AppHandle) -> Result<(), RuntimeError> {
     replace(handle, &version)
 }
 
+/// Ask for a newer version, and download it when nobody has to be asked, or a person already said
+/// yes and it was cut.
+async fn look(handle: &AppHandle, mode: DownloadMode) -> Result<(), RuntimeError> {
+    let found = check(handle).await.inspect_err(|error| {
+        handle.state::<Log>().say(&format!("no news of other versions: {error}"));
+    })?;
+    let was_asked_for = found
+        .and_then(|release| Version::parse(&release.version).ok())
+        .is_some_and(|version| handle.state::<Packages>().begun().contains(&version));
+    if was_asked_for || (mode == DownloadMode::Automatic && offer(handle).is_some()) {
+        download(handle).await?;
+    }
+    Ok(())
+}
+
 /// Look for a newer version once the program is open, and some hours later: a till is not closed
 /// for days. With no answer it looks again soon: a shop turns on its router with everything else, and
 /// it takes longer. It ends with the program.
@@ -355,16 +376,8 @@ pub fn look_for_newer_ones(handle: &AppHandle) {
         };
         let is_waiting =
             offer(handle).is_some_and(|offer| offer.stage == Stage::WaitsForClose);
-        if !is_waiting {
-            if let Err(error) = block_on(check(handle)) {
-                handle.state::<Log>().say(&format!("no news of other versions: {error}"));
-                thread::sleep(WITH_NO_ANSWER);
-                continue;
-            }
-            if mode == DownloadMode::Automatic && offer(handle).is_some() {
-                let _ = block_on(download(handle));
-            }
-        }
-        thread::sleep(BETWEEN_LOOKS);
+        let looked = if is_waiting { Ok(()) } else { block_on(look(handle, mode)) };
+        let was_cut = matches!(looked, Err(RuntimeError::NoAnswer(_)));
+        thread::sleep(if was_cut { WITH_NO_ANSWER } else { BETWEEN_LOOKS });
     }
 }

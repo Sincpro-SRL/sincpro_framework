@@ -1,19 +1,29 @@
 //! Files that are whole or are not there, wherever the power goes.
 
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::fs::{self, OpenOptions};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const TIME_TO_LET_GO: Duration = Duration::from_secs(5);
 
-/// Give `part` the name of `path` as soon as nobody else has one of them open. Windows refuses it
-/// meanwhile, and an antivirus reads each file as soon as it is written.
-fn take_the_name(part: &Path, path: &Path) -> io::Result<()> {
+fn put_in_place(part: &Path, path: &Path) -> io::Result<()> {
+    OpenOptions::new().append(true).open(part)?.sync_all()?;
+    fs::rename(part, path)
+}
+
+/// Give `part`, which is complete, the name of `path` in one step, once it is on the disk for real.
+///
+/// Windows refuses it while somebody else has one of them open, and an antivirus reads each file as
+/// soon as it is written: it is waited for.
+///
+/// # Errors
+/// When there is no such `part`, or the folder is not of this person.
+pub fn take_the_name(part: &Path, path: &Path) -> io::Result<()> {
     let began = Instant::now();
     loop {
-        match fs::rename(part, path) {
+        match put_in_place(part, path) {
             Err(_) if cfg!(windows) && began.elapsed() < TIME_TO_LET_GO => {
                 thread::sleep(Duration::from_millis(50));
             }
@@ -22,15 +32,13 @@ fn take_the_name(part: &Path, path: &Path) -> io::Result<()> {
     }
 }
 
-/// Write `content` apart, on the disk for real, and give it its name in one step.
+/// Write `content` apart, and give it its name once it is whole.
 ///
 /// # Errors
 /// When the disk is full, or the folder is not of this person.
 pub fn write_whole(path: &Path, content: &[u8]) -> io::Result<()> {
     let part = path.with_added_extension("part");
-    let mut writing = File::create(&part)?;
-    writing.write_all(content)?;
-    writing.sync_all()?;
+    fs::write(&part, content)?;
     take_the_name(&part, path)
 }
 

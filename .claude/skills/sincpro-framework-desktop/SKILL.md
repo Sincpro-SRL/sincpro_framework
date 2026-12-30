@@ -120,7 +120,12 @@ desktop_backups().restore(dto.file)          # nothing changes until the next st
 Show `desktop_backups().last` where everybody looks. In a test of the window, `desktop.chosen = tmp_path`
 before `open()` is what the person chooses. Restoring is also how the data goes to another computer.
 
-**8. Deliver**, on a machine of each system, from the `Makefile`:
+**8. What a server has beside it.** Photos and documents: `files=ObjectStorage(LocalObjectStore(
+desktop_folders().files), secrets.token_hex())` in the `DesktopApplication`. Drafts that are there the next day:
+`store_context_in(DatabaseKeyValue(database, table))`. The closing of each day: a `Poll` that asks which ones are
+missing, for at night the machine is off.
+
+**9. Deliver**, on a machine of each system, from the `Makefile`:
 
 ```bash
 python -m sincpro_framework.desktop build       # the installer and the signed package

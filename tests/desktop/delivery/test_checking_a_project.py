@@ -127,3 +127,14 @@ def test_the_contract_is_written_for_the_generator_of_the_client(shop):
     assert inspected(read_project(shop)).problems == ()
 
     assert [file.name for file in (shop / "web/contract").iterdir()] == ["shop.contract.json"]
+
+
+def test_a_contract_nobody_can_write_is_said(shop):
+    replace(
+        shop / "desktop.build.yml", "web/dist\n", "web/dist\ncontract_folder: web/contract\n"
+    )
+    replace(shop / "backend/shop_desktop.py", "gateway=gateway,", "gateway=gateway.app(),")
+
+    problems = inspected(read_project(shop)).problems
+
+    assert problems[0].startswith("`contract_folder` is written from a gateway")

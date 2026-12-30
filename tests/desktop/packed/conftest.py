@@ -9,17 +9,17 @@ Every version has a WebDriver server, so a test drives the real window while the
 updates and repairs itself. What a customer gets has none: `test_delivery.py` looks at that one.
 """
 
-import functools
 import os
 import shutil
 import sys
 import tempfile
 from collections.abc import Callable, Generator, Iterator
-from http.server import SimpleHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from socketserver import ThreadingTCPServer
 from threading import Thread
 from typing import Any
+from urllib.parse import unquote
 
 import pytest
 
@@ -80,6 +80,10 @@ class Shop:
     def __init__(self, project: Project) -> None:
         self.project = project
         self.packages: PackageFiles = PackageFiles(project.packages)
+        self.cuts_after: int | None = None
+        """How many bytes of a file arrive before the line is cut, when it is."""
+        self.asked_from: list[int] = []
+        """From which byte each package was asked, one after the other."""
         self._server: PackagesServer | None = None
 
     def offer(self, version: str, channel: Channel = Channel.STABLE) -> None:
@@ -100,23 +104,38 @@ class Shop:
         """Answer at the address the installed programs know."""
         assert self.project.manifest.updates is not None
         port = int(self.project.manifest.updates.address.rpartition(":")[2])
+        self.cuts_after, self.asked_from = None, []
+        shop = self
 
-        class Files(SimpleHTTPRequestHandler):
-            """Every file is sent from another address, as the releases of GitHub do."""
+        class Files(BaseHTTPRequestHandler):
+            """As the releases of GitHub: every file is sent from another address, and in pieces."""
 
             def do_GET(self) -> None:
-                if self.path.startswith(STORED):
-                    self.path = self.path.removeprefix(STORED)
-                    super().do_GET()
+                if not self.path.startswith(STORED):
+                    self.send_response(302)
+                    self.send_header("location", f"{STORED}{self.path}")
+                    self.end_headers()
                     return
-                self.send_response(302)
-                self.send_header("location", f"{STORED}{self.path}")
+                file = shop.project.packages / unquote(self.path.removeprefix(f"{STORED}/"))
+                if not file.is_file():
+                    self.send_error(404)
+                    return
+                content = file.read_bytes()
+                piece = self.headers["range"]
+                start = int(piece.removeprefix("bytes=").removesuffix("-")) if piece else 0
+                if file.suffix != ".json":
+                    shop.asked_from.append(start)
+                self.send_response(206 if piece else 200)
+                self.send_header("content-length", str(len(content) - start))
                 self.end_headers()
+                whole = file.suffix == ".json" or shop.cuts_after is None
+                self.wfile.write(
+                    content[start:] if whole else content[start:][: shop.cuts_after]
+                )
 
             def log_message(self, format: str, *arguments: object) -> None: ...
 
-        served = functools.partial(Files, directory=str(self.project.packages))
-        self._server = PackagesServer(("127.0.0.1", port), served)
+        self._server = PackagesServer(("127.0.0.1", port), Files)
         Thread(target=self._server.serve_forever, daemon=True).start()
 
     def go_offline(self) -> None:

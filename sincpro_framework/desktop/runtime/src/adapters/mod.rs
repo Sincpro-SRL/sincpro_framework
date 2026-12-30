@@ -2,6 +2,7 @@
 //! updates, the report, the windows of the system.
 
 pub mod dialogs;
+pub mod download;
 pub mod installer;
 pub mod next_program;
 pub mod packages;

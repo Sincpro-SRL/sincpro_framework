@@ -1,5 +1,7 @@
 //! The published versions: asked, downloaded, verified and installed with Tauri's updater.
 
+use std::fs;
+use std::path::Path;
 use std::time::Duration;
 
 use semver::Version;
@@ -7,6 +9,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Url};
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
+use crate::adapters::download;
 use crate::domain::contract::Channel;
 use crate::domain::error::RuntimeError;
 use crate::domain::releases::{MinimumSystem, is_enough};
@@ -84,25 +87,31 @@ pub async fn of_this_version(
     asked(handle, &file, move |version| *version == running).await
 }
 
-/// Its bytes, with the signature verified; `received` hears how much there is, in hundredths.
+async fn received_and_verified(
+    update: &Update,
+    part: &Path,
+    received: impl Fn(u8) + Sync,
+) -> Result<(), RuntimeError> {
+    download::from_where_it_was(&update.download_url, part, received).await?;
+    Ok(update.verify(&fs::read(part)?)?)
+}
+
+/// Its package in `part`, whole and with its signature verified; `received` hears how much there
+/// is, in hundredths.
 ///
 /// # Errors
-/// When the network goes, or the package is not the one that was signed.
+/// When the network goes: what there is stays in `part`, for the next time. When the disk is full,
+/// or the package is not the one that was signed, nothing stays.
 pub async fn download(
     update: &Update,
-    received: impl Fn(u8) + Send,
-) -> Result<Vec<u8>, RuntimeError> {
-    let mut size = 0_u64;
-    let heard = |chunk: usize, whole: Option<u64>| {
-        size += chunk as u64;
-        if let Some(hundredths) = whole.and_then(|whole| (size * 100).checked_div(whole)) {
-            received(u8::try_from(hundredths.min(100)).unwrap_or(100));
-        }
-    };
-    // The time to answer is of the question: a package takes what the network needs.
-    let mut update = update.clone();
-    update.timeout = None;
-    Ok(update.download(heard, || {}).await?)
+    part: &Path,
+    received: impl Fn(u8) + Sync,
+) -> Result<(), RuntimeError> {
+    let ended = received_and_verified(update, part, received).await;
+    if !matches!(ended, Ok(()) | Err(RuntimeError::NoAnswer(_))) {
+        let _ = fs::remove_file(part);
+    }
+    ended
 }
 
 /// Install a stored package, with its signature verified again and no network.

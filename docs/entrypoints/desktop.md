@@ -111,9 +111,10 @@ back with SQLite's own backup, so they hold what was still in its write-ahead lo
 
 **An update is an offer.** The program looks for one when it opens and every six hours. No answer from the
 server of the updates is an ordinary day: it looks again in some minutes, for the internet comes and goes.
-A version is downloaded when the person asks, or alone if they prefer so in `desktop.yml`; it is installed
-when they close the program, or now. Never in the middle of a sale. Only the last version is downloaded: it
-is the whole program, with every migration since the first.
+A version is downloaded when the person asks, or alone if they prefer so in `desktop.yml`; what is cut goes on
+from where it was, that day or the next one. It is installed when they close the program, or now. Never in the
+middle of a sale. Only the last version is downloaded: it is the whole program, with every migration since
+the first.
 
 **It is tested as it is delivered.** `test` installs what `build` made, opens it with an empty data
 folder, and drives the real window over that same packed program with the project's own tests. `release`
@@ -127,6 +128,7 @@ travel to a customer.
 | The power goes while they sell | It opens as always, with every sale it had confirmed | Each one is on the disk before the screen says so |
 | A migration fails | The error with its number, and *Back to version 3.5.0* | The copy is already back. The runtime installs the previous package, with no internet |
 | The power goes while it is updated | It opens a little later | The copy is put back, and the update runs again |
+| The internet goes while it is downloaded | How much of it there is, and that nobody answers | It goes on from there by itself, when there is internet again |
 | The new program does not start | The same page, which is the runtime's own | The previous package is installed. The data was not touched |
 | The power goes while it is installed, or an antivirus deletes a file | That the program is not whole, and *Install version 4.0.0 again* | Half of a program is not started. Its package is installed again, with no internet |
 | They open it while Windows installs it | *Installing version 4.0.0…* | The window waits for the installer, and then opens the screens |
@@ -355,9 +357,10 @@ the later one.
 
 ### Where the versions are
 
-`updates.address` is any server of static files over HTTPS: a bucket, a folder of a web server. An open source
-product needs none, for the releases of GitHub are one: a tag for each version, with its files, and another
-called `channels`.
+`updates.address` is any server of static files over HTTPS: a bucket, a folder of a web server. One that knows
+nothing of HTTP ranges, which is rare, gives a download that was cut from the beginning again. An open source
+product needs no server, for the releases of GitHub are one: a tag for each version, with its files, and
+another called `channels`.
 
 ```yaml
 updates:
@@ -468,9 +471,9 @@ the last attempt: `no_answer`, `not_verified`, `nothing_to_install` or `failed`.
 
 **The rest is a browser with no bars.** Dragging a row or a file, copying and pasting, `Ctrl +` and `Ctrl -`
 work as on the web. `window.open()` opens another window: the one the customer sees, on the second screen of
-the till. An outside address opens in the person's browser, and a file the screens export goes to their
-*Downloads*. The first time a screen asks for the microphone or the camera, macOS asks the person. Four things
-are not as there:
+the till, where what is charged arrives by the [live changes](changes.md), at `/api/changes`. An outside
+address opens in the person's browser, and a file the screens export goes to their *Downloads*. The first time
+a screen asks for the microphone or the camera, macOS asks the person. Four things are not as there:
 
 - A page of outside is not shown inside, in an `iframe` either.
 - `alert()`, `confirm()` and `prompt()` show nothing on macOS, and answer as who says no. A screen asks with a
@@ -493,6 +496,7 @@ deletes it only when the person ticks its box, and says yes again when it is ask
 ```text
 desktop.yml            the customer's settings
 main.sqlite3           a database of the project
+files/                 its photos and its documents
 installation.json      what the program remembers: its port, and the version that opened the data
 updating.json          only while an update has not finished
 copies/                main_of_3.5.0_before_4.0.0.sqlite3, and the ones of the two updates before
@@ -565,6 +569,28 @@ A backup is not encrypted: who has the file has the data. Several tills may writ
 removes what is of another.
 
 ## Extend it
+
+### What a server has beside it
+
+A product that is also on the web finds each of those things on this machine:
+
+| On a server | Here |
+|---|---|
+| A bucket, for the photos and the documents | [`files`](../application_components/object-storage.md): a folder of the data. A record answers the address of each one of its own, and the backups take them |
+| Redis, for the drafts, the sessions and what is done once | The memory of the program, until it is closed. In a table of the project they are there the next day |
+| A schedule at night | At night the machine is off: the closing of each day is a `Poll` that asks the database which ones are missing |
+| Its users, and what each one may do | The same. The key says that the window is the one that asks; [`auth`](../application_components/identity/README.md) says who is at it |
+
+```text
+remembered = template_table.key_value_table("remembered", tables.metadata)
+store_context_in(DatabaseKeyValue(database, remembered))
+
+application = DesktopApplication(
+    gateway=gateway,
+    migrations=migrations,
+    files=ObjectStorage(LocalObjectStore(desktop_folders().files), secrets.token_hex()),
+)
+```
 
 ### The machines of a shop
 
@@ -657,9 +683,9 @@ it is given, for a project that serves it in its own way.
 
 | Symbol | Role |
 |---|---|
-| `DesktopApplication(gateway, migrations=None, loops=(), programs=(), retained_copies=3)` | What a product declares. `gateway` is a gateway with an `app()`, or an ASGI application. |
+| `DesktopApplication(gateway, migrations=None, loops=(), programs=(), retained_copies=3, files=None)` | What a product declares. `gateway` is a gateway with an `app()`, or an ASGI application. |
 | `.app(screens=None, key=None)` | The ASGI application: the API at `/api`, and the screens. With no key it asks nothing of who calls. |
-| `desktop_folders()` | `DesktopFolders` of this installation: `.data`, `.settings`, `.copies`, `.logs`, `.database(name)`. |
+| `desktop_folders()` | `DesktopFolders` of this installation: `.data`, `.settings`, `.files`, `.copies`, `.logs`, `.database(name)`. |
 | `desktop_backups()` | `DesktopBackups` of this installation: `.folder`, `.last`, `.use_folder(folder)`, `.make()`, `.made()`, `.restore(file)`. |
 | `DesktopBackup`, `BackupFacts` | A backup and its file; what it is: `identifier`, `version`, `machine`, `moment`. |
 | `desktop_program(name)` | `DesktopProgram` of the manifest: `.path`, `.address`, `.key`, `.run(arguments)`. |

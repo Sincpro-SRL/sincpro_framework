@@ -2,13 +2,17 @@
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sincpro_framework.data_layer.migrations import Migrations
 from sincpro_framework.desktop.adapters.local_application import LocalApplication
+from sincpro_framework.desktop.domain import exceptions
 from sincpro_framework.desktop.domain.installation import Installation
 from sincpro_framework.desktop.services.backend import Backend
 from sincpro_framework.entrypoints import Gateway, Loop
+
+if TYPE_CHECKING:
+    from sincpro_framework.data_layer.object_storage import ObjectStorage
 
 
 class DesktopApplication:
@@ -31,6 +35,7 @@ class DesktopApplication:
         loops: Sequence[Loop] = (),
         programs: Sequence[str] = (),
         retained_copies: int = 3,
+        files: "ObjectStorage | None" = None,
     ) -> None:
         """Declare it; nothing starts here.
 
@@ -38,19 +43,27 @@ class DesktopApplication:
         `migrations` the product has no database of its own. `loops` run while it is open, a `Poll`
         that sends what waited for the internet. `programs` are the ones of the manifest that are
         always on. The databases as they were before the last `retained_copies` updates stay.
+        `files` stores the photos and the documents of its records, that the gateway serves:
+        `ObjectStorage(LocalObjectStore(desktop_folders().files), secrets.token_hex())`.
         """
+        if files is not None and not isinstance(gateway, Gateway):
+            raise exceptions.ProgrammingError(
+                "`files` are served by a gateway, and this is an application of the project: it "
+                "serves its own"
+            )
         self.gateway = gateway
         self.migrations = migrations
         self.loops = loops
         self.programs = programs
         self.retained_copies = retained_copies
+        self.files = files
 
     def _api(self) -> Any:
         """The project's ASGI application; a gateway builds it, with its buses, when asked."""
         if not isinstance(self.gateway, Gateway):
             return self.gateway
         serving: Any = self.gateway  # each wire that serves HTTP has an `app()` of its own
-        return serving.app()
+        return serving.app() if self.files is None else serving.app(files=self.files)
 
     def app(self, screens: Path | str | None = None, key: str | None = None) -> Any:
         """The ASGI application, for a project that serves it its own way: its API at `/api` and

@@ -15,6 +15,7 @@ class DesktopFolders(ImmutableDataTransferObject):
 
         desktop.yml            the customer's settings
         main.sqlite3           a database of the project
+        files/                 its photos and its documents
         installation.json      what the program remembers: its port, the version that opened the data
         updating.json          only while an update has not finished
         restoring_…/           only while a backup waits for the next start, which puts it here
@@ -33,6 +34,12 @@ class DesktopFolders(ImmutableDataTransferObject):
     def settings(self) -> Path:
         """`desktop.yml`: the person's settings, the project's and the framework's."""
         return self.data / "desktop.yml"
+
+    @property
+    def files(self) -> Path:
+        """The photos and the documents of the project: an update never touches them, and a backup
+        takes them."""
+        return self.data / "files"
 
     @property
     def copies(self) -> Path:

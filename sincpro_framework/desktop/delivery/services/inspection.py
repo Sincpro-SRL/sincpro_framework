@@ -98,8 +98,14 @@ def inspect_project(project: Project, data_folder: Path) -> Inspection:
             if folder is None
         ]
     contracts = project.manifest.contract_folder
-    if contracts is not None and isinstance(application.gateway, Gateway):
-        export_client_contract(application.gateway, project.path(contracts))
+    if contracts is not None:
+        if isinstance(application.gateway, Gateway):
+            export_client_contract(application.gateway, project.path(contracts))
+        else:
+            problems.append(
+                "`contract_folder` is written from a gateway, and the application has an ASGI "
+                "application of the project: give it the gateway"
+            )
     return Inspection(
         problems=tuple(problems),
         migrations=tuple(folder for folder in folders.values() if folder is not None),

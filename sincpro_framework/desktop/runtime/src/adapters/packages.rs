@@ -1,9 +1,10 @@
 //! The programs this machine can install with no network: `packages/` of the data folder.
 //!
 //! ```text
-//! 3.5.0.package    the signed package, as it was downloaded
-//! 3.5.0.json       what was published of it, with its signature
-//! went_back.json   the versions a person went back from
+//! 3.5.0.package        the signed package, as it was downloaded
+//! 3.5.0.json           what was published of it, with its signature
+//! 4.0.0.package.part   what there is of one on its way
+//! went_back.json       the versions a person went back from
 //! ```
 //!
 //! A package is called by its version, and what it is for is told by the version that runs. An
@@ -18,7 +19,7 @@ use serde_json::Value;
 
 use crate::domain::error::RuntimeError;
 use crate::domain::releases::no_longer_needed;
-use crate::infrastructure::whole_files::write_whole;
+use crate::infrastructure::whole_files::{take_the_name, write_whole};
 
 /// The folder of the packages.
 pub struct Packages(PathBuf);
@@ -33,28 +34,40 @@ impl Packages {
         self.0.join(format!("{version}.{ending}"))
     }
 
-    /// The versions there are, whole.
-    pub fn versions(&self) -> Vec<Version> {
+    fn with_ending(&self, ending: &str) -> Vec<Version> {
         let files = fs::read_dir(&self.0).into_iter().flatten().flatten();
         let names = files.filter_map(|file| file.file_name().into_string().ok());
-        names
-            .filter_map(|name| Version::parse(name.strip_suffix(".package")?).ok())
-            .filter(|version| self.file(version, "json").exists())
-            .collect()
+        names.filter_map(|name| Version::parse(name.strip_suffix(ending)?).ok()).collect()
     }
 
-    /// Store a package that was verified. What was published goes last: with it, it is whole.
+    /// The versions there are, whole.
+    pub fn versions(&self) -> Vec<Version> {
+        let mut versions = self.with_ending(".package");
+        versions.retain(|version| self.file(version, "json").exists());
+        versions
+    }
+
+    /// The versions that are on their way: somebody asked for them, and the internet went.
+    pub fn begun(&self) -> Vec<Version> {
+        self.with_ending(".package.part")
+    }
+
+    /// Where a package is written while it is downloaded.
+    ///
+    /// # Errors
+    /// When the folder cannot be made.
+    pub fn part(&self, version: &Version) -> io::Result<PathBuf> {
+        fs::create_dir_all(&self.0)?;
+        Ok(self.file(version, "package.part"))
+    }
+
+    /// Store a package that was downloaded and verified. What was published goes last: with it, it
+    /// is whole.
     ///
     /// # Errors
     /// When there is no room for it.
-    pub fn store(
-        &self,
-        version: &Version,
-        package: &[u8],
-        published: &Value,
-    ) -> io::Result<()> {
-        fs::create_dir_all(&self.0)?;
-        write_whole(&self.file(version, "package"), package)?;
+    pub fn store(&self, version: &Version, published: &Value) -> io::Result<()> {
+        take_the_name(&self.part(version)?, &self.file(version, "package"))?;
         write_whole(&self.file(version, "json"), published.to_string().as_bytes())
     }
 
@@ -68,23 +81,31 @@ impl Packages {
         Ok((package, serde_json::from_slice(&published)?))
     }
 
-    fn remove(&self, versions: &[Version]) {
-        for version in versions {
-            let _ = fs::remove_file(self.file(version, "json"));
-            let _ = fs::remove_file(self.file(version, "package"));
+    /// Delete what there is of a version.
+    pub fn remove(&self, version: &Version) {
+        for ending in ["json", "package", "package.part"] {
+            let _ = fs::remove_file(self.file(version, ending));
         }
     }
 
-    /// Delete the packages older than the one to go back to.
+    /// Delete the packages older than the one to go back to, and what was on its way below
+    /// `running`: nobody will ask for it.
     pub fn remove_old(&self, running: &Version) {
-        self.remove(&no_longer_needed(running, &self.versions()));
+        let mut versions = no_longer_needed(running, &self.versions());
+        versions.extend(self.begun().into_iter().filter(|version| version < running));
+        for version in &versions {
+            self.remove(version);
+        }
     }
 
-    /// Delete the packages above `running` that are not `offered`: they are no longer published.
+    /// Delete what there is above `running` that is not `offered`: it is no longer published.
     pub fn withdraw(&self, running: &Version, offered: Option<&Version>) {
-        let mut versions = self.versions();
+        let mut versions = self.with_ending(".package");
+        versions.extend(self.begun());
         versions.retain(|version| version > running && Some(version) != offered);
-        self.remove(&versions);
+        for version in &versions {
+            self.remove(version);
+        }
     }
 
     /// The versions a person went back from: they are not offered again.
@@ -115,6 +136,11 @@ mod tests {
 
     use super::Packages;
 
+    fn download(packages: &Packages, version: &Version) {
+        fs::write(packages.part(version).unwrap(), "signed").unwrap();
+        packages.store(version, &json!({ "version": version })).unwrap();
+    }
+
     #[test]
     fn a_package_is_there_when_it_is_whole_and_old_ones_are_deleted() {
         let folder = std::env::temp_dir().join(format!("packages{}", uuid::Uuid::new_v4()));
@@ -122,8 +148,7 @@ mod tests {
         assert_eq!(packages.versions(), [] as [Version; 0]);
 
         for minor in [5, 6, 8] {
-            let version = Version::new(3, minor, 0);
-            packages.store(&version, b"signed", &json!({ "version": "x" })).unwrap();
+            download(&packages, &Version::new(3, minor, 0));
         }
         fs::write(folder.join("4.0.0.package"), "half of it").unwrap();
         fs::write(folder.join("4.0.1.package.part"), "half of it").unwrap();
@@ -132,8 +157,32 @@ mod tests {
         let mut versions = packages.versions();
         versions.sort();
         assert_eq!(versions, [Version::new(3, 6, 0), Version::new(3, 8, 0)]);
-        assert_eq!(packages.read(&versions[0]).unwrap().0, b"signed");
+        let (package, published) = packages.read(&versions[0]).unwrap();
+        assert_eq!(
+            (package.as_slice(), &published["version"]),
+            (&b"signed"[..], &json!("3.6.0"))
+        );
         assert!(packages.read(&Version::new(3, 5, 0)).is_err());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn what_is_on_its_way_stays_while_somebody_may_ask_for_it() {
+        let folder = std::env::temp_dir().join(format!("packages{}", uuid::Uuid::new_v4()));
+        let packages = Packages::new(folder.clone());
+        let [previous, running, bad, good] =
+            [5, 6, 7, 8].map(|minor| Version::new(3, minor, 0));
+        for version in [&previous, &running, &bad, &good] {
+            fs::write(packages.part(version).unwrap(), "half of it").unwrap();
+        }
+        assert_eq!(packages.versions(), [] as [Version; 0]);
+
+        packages.remove_old(&running);
+        packages.withdraw(&running, Some(&good));
+
+        let mut begun = packages.begun();
+        begun.sort();
+        assert_eq!(begun, [running, good]);
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -144,7 +193,7 @@ mod tests {
         let [previous, running, bad, good] =
             [5, 6, 7, 8].map(|minor| Version::new(3, minor, 0));
         for version in [&previous, &running, &bad, &good] {
-            packages.store(version, b"signed", &json!({})).unwrap();
+            download(&packages, version);
         }
         packages.withdraw(&running, Some(&good));
         let mut versions = packages.versions();

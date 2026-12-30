@@ -3277,7 +3277,9 @@ version = "0.0.0"
 dependencies = [
  "open",
  "os_info",
+ "reqwest",
  "rfd",
+ "rustls",
  "semver",
  "serde",
  "serde_json",
