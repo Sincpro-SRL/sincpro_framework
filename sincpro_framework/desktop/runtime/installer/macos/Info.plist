@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- The languages the windows of the system may use in this program: the one of a file, of printing. -->
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>es</string>
+  </array>
+  <!-- What the system says the first time a screen asks. With no text it ends the program. -->
+  <key>NSCameraUsageDescription</key>
+  <string>The screens of this program use the camera.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>The screens of this program use the microphone.</string>
+</dict>
+</plist>

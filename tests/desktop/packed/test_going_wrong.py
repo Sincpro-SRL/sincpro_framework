@@ -90,6 +90,7 @@ def test_a_backend_that_ends_is_started_again_and_the_screens_go_on(shop, instal
     """A person who is writing a sale does not lose it; the fourth time in a minute, they decide."""
     installed = install("3.5.0")
     installed.open()
+    installed.sell()
     installed.driver.execute_script("window.is_the_same_page = true")
     for number in range(1, 4):
         installed.end_at_once("example-shop-backend")
@@ -101,7 +102,7 @@ def test_a_backend_that_ends_is_started_again_and_the_screens_go_on(shop, instal
     installed.end_at_once("example-shop-backend")
     until(lambda: installed.title == "The program could not start", "the person decides")
     installed.choose("again")
-    until(lambda: installed.text("count") == "3", "the sales are there")
+    until(lambda: installed.text("count") == "4", "the sales are there")
 
 
 def test_the_shop_sells_without_the_scale_while_it_is_started_again(shop, install):
@@ -130,6 +131,7 @@ def test_a_setting_that_cannot_be_used_is_told_with_its_line(shop, install):
 
     installed.open(allows_failure=True)
     assert installed.title == "A setting cannot be used"
+    assert installed.actions == ["folder", "again", "look", "report"]
     assert "desktop.yml" in installed.text("message") and "line 3" in installed.text(
         "message"
     )

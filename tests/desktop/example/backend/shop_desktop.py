@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from shop import backups  # noqa: F401  what the screens ask of them
 from shop.sales import database, sales, tables
 
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations

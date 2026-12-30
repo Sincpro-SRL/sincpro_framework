@@ -9,7 +9,9 @@ use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 use crate::adapters::installer::{Copied, copied};
-use crate::domain::contract::{BackendState, CONTRACT, Failure, FailureCode, Launch};
+use crate::domain::contract::{
+    BackendState, CONTRACT, Failure, FailureCode, Launch, OpenedData,
+};
 use crate::domain::installation::Installation;
 use crate::domain::product::Product;
 use crate::domain::restarts::Restarts;
@@ -70,6 +72,7 @@ fn did_not_start(code: FailureCode, message: String) -> BackendState {
         restored: None,
         needs: None,
         copy_of: None,
+        backup: None,
     })
 }
 
@@ -123,7 +126,7 @@ fn ended(handle: &AppHandle, start: u64) {
         was_working && in_play.restarts.allow(Instant::now())
     };
     if starts_again {
-        self::start(handle, false);
+        self::start(handle, OpenedData::AsItIs);
     } else {
         said(handle, start, &did_not_start(FailureCode::CouldNotStart, message));
     }
@@ -177,10 +180,10 @@ fn process_of(
     })
 }
 
-/// Start the backend; with `use_copy`, on the data as it was before a later version changed it.
+/// Start the backend on `data`.
 ///
 /// It returns at once: what the backend says decides what the window shows.
-pub fn start(handle: &AppHandle, use_copy: bool) {
+pub fn start(handle: &AppHandle, data: OpenedData) {
     stop(handle);
     let backend = handle.state::<Backend>();
     let installation = handle.state::<Installation>();
@@ -189,7 +192,11 @@ pub fn start(handle: &AppHandle, use_copy: bool) {
         key: backend.key.clone(),
         program_folder: installation.program_folder.clone(),
         data_folder: installation.data_folder.clone(),
-        use_copy,
+        use_copy: data == OpenedData::Copy,
+        restore: match data {
+            OpenedData::Backup(file) => Some(file),
+            _ => None,
+        },
     };
 
     let mut in_play = backend.lock();
@@ -203,6 +210,23 @@ pub fn start(handle: &AppHandle, use_copy: bool) {
             said(handle, start, &did_not_start(code, message));
         }
     }
+}
+
+/// Close the backend and open the program again, from its first screen.
+///
+/// Asked twice it is done once: the page that asked is left before it is answered, and Tauri asks
+/// again by another way.
+pub fn restart(handle: &AppHandle) {
+    {
+        let backend = handle.state::<Backend>();
+        let mut in_play = backend.lock();
+        if !matches!(in_play.state, BackendState::Ready { .. }) {
+            return;
+        }
+        in_play.state = BackendState::starting();
+    }
+    screens::show_own_page(handle);
+    start(handle, OpenedData::AsItIs);
 }
 
 /// The last thing the backend said.

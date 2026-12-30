@@ -45,6 +45,16 @@ const saveReport = async () => texts.saved(await ask("desktop_save_report"));
 function actionsFor(state) {
   const { backend, previous, update } = state;
   const actions = [];
+  if (backend.backup) {
+    const text = texts.openBackup(new Date(backend.backup.moment));
+    actions.push(["backup", text, () => ask("desktop_open_backup")]);
+  }
+  if (["data_is_damaged", "backup_refused"].includes(backend.code)) {
+    actions.push(["choose_backup", texts.chooseBackup, () => ask("desktop_choose_backup")]);
+  }
+  if (backend.code === "configuration_invalid") {
+    actions.push(["folder", texts.openFolder, () => ask("desktop_open_data_folder")]);
+  }
   if (update) {
     const text =
       update.stage === "downloading"
@@ -57,8 +67,9 @@ function actionsFor(state) {
     const text = texts.installAgain(state.version);
     actions.push(["install_again", text, () => ask("desktop_install_again")]);
   }
-  const canGoBack = previous && !["configuration_invalid", "disk_is_full"].includes(backend.code);
-  if (canGoBack && backend.code !== "data_is_newer") {
+  const isOfTheProgram = ["migration_failed", "could_not_start", "installation_unfinished"];
+  const canGoBack = previous && isOfTheProgram.includes(backend.code);
+  if (canGoBack) {
     actions.push(["go_back", texts.goBack(previous), () => ask("desktop_go_back")]);
   }
   if (backend.copy_of) {

@@ -12,7 +12,14 @@
   "bundle": {
     "active": true,
     "icon": ["icons/icon.png"],
-    "macOS": { "signingIdentity": "-" },
+    "macOS": {
+      "signingIdentity": "-",
+      "infoPlist": "installer/macos/Info.plist",
+      "files": {
+        "Resources/en.lproj/InfoPlist.strings": "installer/macos/english.strings",
+        "Resources/es.lproj/InfoPlist.strings": "installer/macos/spanish.strings"
+      }
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

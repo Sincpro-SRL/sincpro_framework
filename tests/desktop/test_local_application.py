@@ -111,6 +111,15 @@ def test_every_address_that_is_a_screen_opens_the_first_page_never_from_a_cache(
     assert browser.get("/../desktop.build.yml").status_code != 200
 
 
+def test_a_page_of_outside_is_not_embedded(browser):
+    """macOS and Linux ask the window about every frame of a page as if the whole page went there: it
+    would open in the browser of the person by itself, and on Windows inside. No system shows it.
+    """
+    answered = browser.get("/")
+
+    assert answered.headers["content-security-policy"] == "frame-src 'self' blob: data:"
+
+
 def test_the_screens_of_a_development_server_get_the_key_too():
     app = DesktopApplication(product()).app("http://127.0.0.1:5173", key="k3y")
     browser = browser_of(app)

@@ -63,11 +63,14 @@ def test_nobody_said_which_program_this_is(outside_of_a_start):
         desktop_folders()
 
 
-def test_a_database_that_would_not_be_copied_is_refused(outside_of_a_start, monkeypatch):
+@pytest.mark.parametrize("name", ["main.db", "shops/main.sqlite3", "../main.sqlite3"])
+def test_a_database_that_would_not_be_copied_is_refused(
+    name, outside_of_a_start, monkeypatch
+):
     monkeypatch.setenv(DATA_FOLDER, str(outside_of_a_start))
 
-    with pytest.raises(ProgrammingError, match="has to end in .sqlite3"):
-        desktop_folders().database("main.db")
+    with pytest.raises(ProgrammingError, match="end in .sqlite3, and its place is the data"):
+        desktop_folders().database(name)
 
 
 def test_every_line_of_the_log_is_json_whatever_a_library_writes():

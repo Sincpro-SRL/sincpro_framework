@@ -30,9 +30,10 @@ SCREENS_ARE_OPEN = "the screens are open"
 """What the window writes in its log once a person can work."""
 DRIVEN_ON = re.compile(r'a test drives it on (\d+)"')
 """What a window with a WebDriver server writes in its log: each one that opens has its own port."""
-DATA_FOLDER, PROGRAM_FOLDER = (
+DATA_FOLDER, PROGRAM_FOLDER, CHOSEN = (
     "SINCPRO_DESKTOP_DATA_FOLDER",
     "SINCPRO_DESKTOP_PROGRAM_FOLDER",
+    "SINCPRO_DESKTOP_CHOSEN",
 )
 SECONDS_TO_OPEN, SECONDS_TO_CLOSE = 90.0, 30.0
 SECONDS_TO_ANSWER = 5
@@ -195,6 +196,9 @@ class OpenWindow:
     def __init__(self, tested: TestedProgram, data_folder: Path) -> None:
         self.tested = tested
         self.data_folder = data_folder
+        self.chosen: Path | None = None
+        """The folder or the file the person chooses when a screen asks for one, said before `open`.
+        That window is of the system, and no driver reaches it."""
         self._process: subprocess.Popen[bytes] | None = None
         self._driver: WebDriver | None = None
 
@@ -269,6 +273,8 @@ class OpenWindow:
         variables = {}
         if self.tested.program_folder is not None:
             variables[PROGRAM_FOLDER] = str(self.tested.program_folder)
+        if self.chosen is not None:
+            variables[CHOSEN] = str(self.chosen)
         process = started(self.tested.window, self.data_folder, variables)
         self._process = process
         _wait(process, self.data_folder, self._is_connected, "a test could drive it")

@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[2]
-SCENARIOS = ("first", "update", "back")
+SCENARIOS = ("first", "update", "back", "restore")
 
 
 @pytest.fixture(scope="module")
 def cuts(releases, tmp_path_factory):
-    """What each scenario answered, the three run at once."""
+    """What each scenario answered, all of them run at once."""
     folder = tmp_path_factory.mktemp("cuts")
     program = [sys.executable, "-m", "tests.desktop.cut_at_every_point", releases]
     running = {
@@ -40,3 +40,11 @@ def test_a_start_cut_at_any_point_loses_nothing(cuts, scenario):
     assert cuts[scenario]["points"] > 25, "it touches the disk in every place it had to"
     assert cuts[scenario]["cut"] >= 20
     assert cuts[scenario]["wrong"] == []
+
+
+def test_a_restored_backup_takes_the_place_of_the_data_that_is_set_aside(cuts):
+    restored = cuts["restore"]["whole"]
+
+    assert (restored["ended"], restored["sales"], restored["whole"]) == ("opened", 300, True)
+    assert restored["aside"] == [600]
+    assert restored["unfinished"] == []

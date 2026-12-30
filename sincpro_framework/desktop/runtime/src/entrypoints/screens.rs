@@ -4,11 +4,14 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager, WebviewWindow};
 
+use crate::adapters::dialogs;
 use crate::domain::contract::{BackendState, Channel};
 use crate::domain::error::RuntimeError;
+use crate::domain::installation::Installation;
 use crate::domain::releases::Release;
+use crate::infrastructure::log::Log;
 use crate::services::updates::Offer;
 use crate::services::{backend, report, updates};
 
@@ -80,4 +83,29 @@ pub fn desktop_install_now(handle: AppHandle) -> Result<(), RuntimeError> {
 #[tauri::command(async)]
 pub fn desktop_save_report(handle: AppHandle) -> Result<PathBuf, RuntimeError> {
     report::save(&handle)
+}
+
+/// The folder a person chooses in the window of the system: a page of the web only learns the name of
+/// one. `null` when they close it.
+#[tauri::command]
+pub async fn desktop_choose_folder(window: WebviewWindow) -> Option<PathBuf> {
+    dialogs::choose_folder(&window).await
+}
+
+/// Show the folder of the data, with `desktop.yml` in it, in the Finder or the Explorer.
+///
+/// # Errors
+/// When the system has nothing that shows folders.
+#[tauri::command(async)]
+pub fn desktop_open_data_folder(handle: AppHandle) -> Result<(), RuntimeError> {
+    let folder = &handle.state::<Installation>().data_folder;
+    handle.state::<Log>().say(&format!("shows {}", folder.display()));
+    Ok(open::that_detached(folder)?)
+}
+
+/// Close the backend and open the program again, from its first screen: what a person restored is its
+/// data then.
+#[tauri::command(async)]
+pub fn desktop_restart(handle: AppHandle) {
+    backend::restart(&handle);
 }

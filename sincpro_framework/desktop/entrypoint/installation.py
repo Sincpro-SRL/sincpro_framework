@@ -2,8 +2,9 @@
 
     database = Database(desktop_folders().database("main.sqlite3"))
     printer = HttpClient("printer", desktop_program("printer_agent").address)
+    desktop_backups().make()
 
-Context: both are asked while the project is imported, so they answer from what the start wrote in
+Context: they are asked while the project is imported, so they answer from what the start wrote in
 the environment. Outside of a start — a test, a migration being written — they answer from the
 manifest of the repository, with the folder it is developed on.
 """
@@ -11,6 +12,7 @@ manifest of the repository, with the folder it is developed on.
 from pathlib import Path
 from typing import Any
 
+from sincpro_framework.desktop.adapters.installation_records import InstallationRecords
 from sincpro_framework.desktop.adapters.settings_file import SettingsFile
 from sincpro_framework.desktop.domain import exceptions
 from sincpro_framework.desktop.domain.folders import DesktopFolders
@@ -19,9 +21,11 @@ from sincpro_framework.desktop.infrastructure.child_programs import run_program
 from sincpro_framework.desktop.infrastructure.installation_variables import (
     DATA_FOLDER,
     written_data_folder,
+    written_facts,
     written_program,
 )
 from sincpro_framework.desktop.infrastructure.system_folders import development_data_folder
+from sincpro_framework.desktop.services.backups import DesktopBackups
 from sincpro_framework.settings import load_yaml_file
 
 
@@ -63,6 +67,26 @@ def desktop_folders() -> DesktopFolders:
         template = manifest.get("settings")
         SettingsFile(folders.settings, project / template if template else None).complete()
     return folders
+
+
+def desktop_backups() -> DesktopBackups:
+    """The backups of this installation: everything the customer saved, on another disk.
+
+        desktop_backups().use_folder(Path("E:/"))
+        desktop_backups().make()
+
+    Outside of a start, the program is the one its folder is named after, in the version that opened
+    it last.
+    """
+    folders = desktop_folders()
+    facts = written_facts()
+    opened_by = InstallationRecords(folders).memory().version or "0.0.0"
+    return DesktopBackups(
+        folders,
+        facts.identifier if facts else folders.data.name,
+        facts.version if facts else opened_by,
+        SettingsFile(folders.settings).read().backups.retained,
+    )
 
 
 class DesktopProgram:

@@ -1,5 +1,6 @@
 """SQLite with the defaults the other databases already have: a foreign key is enforced, so a
-test on SQLite refuses the orphan Postgres would refuse in production — as Django and Rails do.
+test on SQLite refuses the orphan Postgres would refuse in production — as Django and Rails do —,
+and what was committed is on the disk.
 """
 
 from pathlib import Path
@@ -42,3 +43,15 @@ def test_by_default_sqlite_keeps_its_own_default(tmp_path: Path):
 
     with database.engine.connect() as connection:
         assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 0
+
+
+def test_what_was_committed_is_on_the_disk_in_write_ahead_mode_too(tmp_path: Path):
+    """Apple's SQLite, which many Pythons of macOS use, leaves it for later in that mode: a cut of
+    the power would lose the last ones."""
+    address = f"sqlite:///{tmp_path / 'sales.sqlite3'}"
+    with Database(address).engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA journal_mode=WAL")
+
+    with Database(address).engine.connect() as connection:
+        full = 2
+        assert connection.exec_driver_sql("PRAGMA synchronous").scalar() == full

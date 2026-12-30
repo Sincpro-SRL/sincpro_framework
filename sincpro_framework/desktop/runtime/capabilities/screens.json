@@ -11,6 +11,10 @@
     "allow-desktop-install-on-close",
     "allow-desktop-install-now",
     "allow-desktop-save-report",
-    "core:webview:allow-print"
+    "allow-desktop-choose-folder",
+    "allow-desktop-open-data-folder",
+    "allow-desktop-restart",
+    "core:webview:allow-print",
+    "core:webview:allow-set-webview-zoom"
   ]
 }

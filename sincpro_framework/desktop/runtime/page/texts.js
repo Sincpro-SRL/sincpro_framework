@@ -1,5 +1,9 @@
 // What a person reads, in the language of their system. A function takes what is not the same twice.
 
+export const language = navigator.language.toLowerCase().startsWith("es") ? "es" : "en";
+const written = (moment) =>
+  moment.toLocaleString(language, { dateStyle: "long", timeStyle: "short" });
+
 const english = {
   preparing: "Preparing…",
   step: (name, number, of) => `Preparing your data: ${name} (${number} of ${of})`,
@@ -11,6 +15,9 @@ const english = {
   installAgain: (version) => `Install version ${version} again`,
   goBack: (version) => `Back to version ${version}`,
   openCopy: (version) => `Open the copy of version ${version}`,
+  openBackup: (moment) => `Open the backup of ${written(moment)}`,
+  chooseBackup: "Choose a backup…",
+  openFolder: "Open the folder of the settings",
   look: "Look for a new version",
   update: (version) => `Install version ${version}`,
   downloading: (received) => `Downloading… ${received} %`,
@@ -38,7 +45,11 @@ const english = {
     ],
     data_is_damaged: () => [
       "Your data cannot be read",
-      "Nothing was changed. Save a report and ask for help before doing anything else.",
+      "Nothing was changed. You can open a backup, without what was saved after it; what there is now is not deleted. If you have none, save a report and ask for help before doing anything else.",
+    ],
+    backup_refused: () => [
+      "That backup was not opened",
+      "It may be of another program, of a later version, or not be whole. Your data is as it was: with “Try again” it opens.",
     ],
     disk_is_full: () => [
       "There is no room on the disk",
@@ -63,6 +74,9 @@ const spanish = {
   installAgain: (version) => `Instalar de nuevo la versión ${version}`,
   goBack: (version) => `Volver a la versión ${version}`,
   openCopy: (version) => `Abrir la copia de la versión ${version}`,
+  openBackup: (moment) => `Abrir la copia de seguridad del ${written(moment)}`,
+  chooseBackup: "Elegir una copia de seguridad…",
+  openFolder: "Abrir la carpeta de los ajustes",
   look: "Buscar una versión nueva",
   update: (version) => `Instalar la versión ${version}`,
   downloading: (received) => `Descargando… ${received} %`,
@@ -92,7 +106,11 @@ const spanish = {
     ],
     data_is_damaged: () => [
       "No se pueden leer tus datos",
-      "No se cambió nada. Guarda un reporte y pide ayuda antes de hacer otra cosa.",
+      "No se cambió nada. Puedes abrir una copia de seguridad, sin lo que guardaste después; lo que hay ahora no se borra. Si no tienes ninguna, guarda un reporte y pide ayuda antes de hacer otra cosa.",
+    ],
+    backup_refused: () => [
+      "Esa copia de seguridad no se abrió",
+      "Puede ser de otro programa, de una versión posterior, o no estar completa. Tus datos están como estaban: con «Intentar de nuevo» se abren.",
     ],
     disk_is_full: () => [
       "No hay espacio en el disco",
@@ -106,5 +124,4 @@ const spanish = {
   },
 };
 
-export const language = navigator.language.toLowerCase().startsWith("es") ? "es" : "en";
 export const texts = language === "es" ? spanish : english;

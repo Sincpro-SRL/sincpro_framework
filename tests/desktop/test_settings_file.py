@@ -8,7 +8,10 @@ from sincpro_framework.desktop.adapters.settings_file import SettingsFile
 from sincpro_framework.settings import load_yaml_file
 
 THEIRS = "# mía\nshop:\n  title: Doña Ana\n"
-UPDATES = {"updates": {"channel": "stable", "download": "ask"}}
+OWN = {
+    "updates": {"channel": "stable", "download": "ask"},
+    "backups": {"every_hours": 4, "retained": 30},
+}
 
 
 @pytest.fixture
@@ -28,7 +31,7 @@ def test_what_an_editor_of_windows_saved_is_read(path, monkeypatch, encoding, li
 
         assert load_yaml_file(str(path)) == {
             "shop": {"title": "Doña Ana"},
-            "desktop": UPDATES,
+            "desktop": OWN,
         }
         assert path.read_text(encoding="utf-8").lstrip("\ufeff").startswith(THEIRS)
         assert b"\r\r" not in path.read_bytes()

@@ -63,6 +63,10 @@ def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, Any, Any]:
     return report
 
 
+STORED = "/stored"
+"""Where the files really are, for who asked at the address of the updates."""
+
+
 class PackagesServer(ThreadingTCPServer):
     """What answers at the address of the updates. An `HTTPServer` asks the network for the name of the
     machine before it listens, and on the macOS of a CI nobody answers for a while."""
@@ -89,7 +93,7 @@ class Shop:
 
     def withdraw(self) -> None:
         """No channel offers anything; the packages of each version stay where they are."""
-        for file in self.project.packages.glob("*.json"):
+        for file in self.project.packages.glob("channels/*.json"):
             file.unlink()
 
     def go_online(self) -> None:
@@ -98,6 +102,17 @@ class Shop:
         port = int(self.project.manifest.updates.address.rpartition(":")[2])
 
         class Files(SimpleHTTPRequestHandler):
+            """Every file is sent from another address, as the releases of GitHub do."""
+
+            def do_GET(self) -> None:
+                if self.path.startswith(STORED):
+                    self.path = self.path.removeprefix(STORED)
+                    super().do_GET()
+                    return
+                self.send_response(302)
+                self.send_header("location", f"{STORED}{self.path}")
+                self.end_headers()
+
             def log_message(self, format: str, *arguments: object) -> None: ...
 
         served = functools.partial(Files, directory=str(self.project.packages))

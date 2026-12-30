@@ -17,7 +17,9 @@ class DesktopFolders(ImmutableDataTransferObject):
         main.sqlite3           a database of the project
         installation.json      what the program remembers: its port, the version that opened the data
         updating.json          only while an update has not finished
-        copies/                the databases as they were before the last updates
+        restoring_…/           only while a backup waits for the next start, which puts it here
+        copies/                the databases as they were before the last updates, and what a backup
+                               took the place of
         packages/              the programs the runtime can install with no network
         browser/               what the screens store by themselves
         logs/                  what happened, to read or to send in a report
@@ -47,11 +49,12 @@ class DesktopFolders(ImmutableDataTransferObject):
 
             Database(desktop_folders().database("main.sqlite3"))
 
-        A name that ends any other way is refused: it would not be copied before an update.
+        A name that ends any other way, or with a folder, is refused: it would not be copied before an
+        update.
         """
-        if not name.endswith(DATABASE):
+        if not name.endswith(DATABASE) or Path(name).name != name:
             raise exceptions.ProgrammingError(
                 f"the database {name!r} would not be copied before an update: its name has to "
-                f"end in {DATABASE}"
+                f"end in {DATABASE}, and its place is the data folder itself"
             )
         return f"sqlite:///{(self.data / name).as_posix()}"

@@ -4,7 +4,8 @@
     "key": "3f0c2a4e",
     "program_folder": "/opt/example",
     "data_folder": "/home/ana/.local/share/com.example.pos",
-    "use_copy": true
+    "use_copy": true,
+    "restore": "/media/usb/com.example.pos 4.0.0 TILL-1-7f3a 2026-12-30 081502.zip"
   },
   "states": [
     { "state": "preparing" },
@@ -16,6 +17,16 @@
     { "state": "failed", "code": "migration_failed", "message": "no such column", "trace_id": "4bf9", "restored": "main_of_3.5.0_before_4.0.0.sqlite3" },
     { "state": "failed", "code": "data_is_newer", "message": "", "trace_id": "4bf9", "needs": "4.0.0", "copy_of": "3.5.0" },
     { "state": "failed", "code": "data_is_damaged", "message": "", "trace_id": "4bf9" },
+    {
+      "state": "failed",
+      "code": "data_is_damaged",
+      "message": "database disk image is malformed",
+      "backup": {
+        "file": "/media/usb/com.example.pos 4.0.0 TILL-1-7f3a 2026-12-30 081502.zip",
+        "moment": "2026-12-30T08:15:02-04:00"
+      }
+    },
+    { "state": "failed", "code": "backup_refused", "message": "a letter.zip is not a backup", "trace_id": "4bf9" },
     { "state": "failed", "code": "disk_is_full", "message": "", "trace_id": "4bf9" },
     { "state": "failed", "code": "installation_unfinished", "message": "" }
   ]

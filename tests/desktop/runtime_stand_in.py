@@ -69,7 +69,14 @@ def install_example(
 class OpenedBackend:
     """One start, from the first line to the last."""
 
-    def __init__(self, program: Path, data: Path, key: str = "k3y", use_copy: bool = False):
+    def __init__(
+        self,
+        program: Path,
+        data: Path,
+        key: str = "k3y",
+        use_copy: bool = False,
+        restore: Path | None = None,
+    ):
         self.key = key
         environment = {**os.environ, "PYTHONPATH": f"{program / 'backend'}:{ROOT}"}
         self.process = subprocess.Popen(
@@ -79,15 +86,14 @@ class OpenedBackend:
             stderr=subprocess.PIPE,
             env=environment,
         )
-        self.write(
-            {
-                "contract": 1,
-                "key": key,
-                "program_folder": str(program),
-                "data_folder": str(data),
-                "use_copy": use_copy,
-            }
-        )
+        launch = {
+            "contract": 1,
+            "key": key,
+            "program_folder": str(program),
+            "data_folder": str(data),
+            "use_copy": use_copy,
+        }
+        self.write(launch | ({"restore": str(restore)} if restore else {}))
         self.said: list[dict[str, Any]] = []
 
     def write(self, line: dict[str, Any]) -> None:

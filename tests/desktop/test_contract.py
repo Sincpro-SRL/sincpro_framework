@@ -39,6 +39,7 @@ def test_the_first_line_is_the_one_the_runtime_writes():
         program_folder=Path("/opt/example"),
         data_folder=Path("/home/ana/.local/share/com.example.pos"),
         use_copy=True,
+        restore=Path("/media/usb/com.example.pos 4.0.0 TILL-1-7f3a 2026-12-30 081502.zip"),
     )
 
 

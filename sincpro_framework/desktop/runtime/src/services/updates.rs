@@ -16,7 +16,7 @@ use tauri_plugin_updater::Update;
 use crate::adapters::installer::{Copied, copied};
 use crate::adapters::packages::Packages;
 use crate::adapters::{next_program, published};
-use crate::domain::contract::{BackendState, Channel, DownloadMode};
+use crate::domain::contract::{BackendState, Channel, DownloadMode, OpenedData};
 use crate::domain::error::RuntimeError;
 use crate::domain::installation::Installation;
 use crate::domain::product::Product;
@@ -303,7 +303,7 @@ fn replace(handle: &AppHandle, version: &Version) -> Result<(), RuntimeError> {
     handle.state::<Log>().say(&format!("{version} was not installed: {error}"));
     updates.lock().installing = None;
     change_offer(handle, &version.to_string(), |offer| offer.problem = Some(error.code()));
-    backend::start(handle, false);
+    backend::start(handle, OpenedData::AsItIs);
     Err(error)
 }
 

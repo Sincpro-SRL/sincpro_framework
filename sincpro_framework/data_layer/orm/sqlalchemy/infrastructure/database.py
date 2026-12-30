@@ -123,6 +123,16 @@ def _enforcing_foreign_keys(connection: Any, _record: Any) -> None:
     cursor.close()
 
 
+def _durable_commits(connection: Any, _record: Any) -> None:
+    """What was committed is on the disk, whatever the power does next. It is SQLite's own default,
+    except in write-ahead mode on the one Apple builds, which many Pythons of macOS use: there a cut
+    loses the last transactions. Asked on every new connection, because the setting lives on it.
+    """
+    cursor = connection.cursor()
+    cursor.execute("PRAGMA synchronous=FULL")
+    cursor.close()
+
+
 def _folding_text(connection: Any, _record: Any) -> None:
     """SQLite has no `translate`, so the text read without case or accents is a function this
     connection is given: `fold`, the same one the in-memory evaluator uses — `NULL` for a `NULL`,
@@ -232,9 +242,9 @@ class Database:
 
         1. The URL, the database's name from it, and the engine — registered among `ENGINES`
            and observed (statements logged, traced) under that name.
-        2. On SQLite, every new connection given the text and time functions it lacks — and its
-           foreign keys turned on with `enforce_foreign_keys` —, and an instant written as UTC
-           reads it, and read with its zone.
+        2. On SQLite, every new connection given the text and time functions it lacks and commits
+           that are on the disk — and its foreign keys turned on with `enforce_foreign_keys` —,
+           and an instant written as UTC reads it, and read with its zone.
         3. The session factory: nothing expires on commit, autoflush on, in-place changes
            watched — first, so the next hooks see them as changes.
         4. Before each flush, in this order: the stamping, the change tracking, the preview
@@ -253,6 +263,7 @@ class Database:
         if enforce_foreign_keys and self.engine.dialect.name == "sqlite":
             event.listen(self.engine, "connect", _enforcing_foreign_keys)
         if self.engine.dialect.name == "sqlite":
+            event.listen(self.engine, "connect", _durable_commits)
             event.listen(self.engine, "connect", _folding_text)
             event.listen(self.engine, "connect", _local_time)
             dialect = self.engine.dialect

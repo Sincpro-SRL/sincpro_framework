@@ -1,0 +1,2 @@
+NSCameraUsageDescription = "The screens of this program use the camera.";
+NSMicrophoneUsageDescription = "The screens of this program use the microphone.";

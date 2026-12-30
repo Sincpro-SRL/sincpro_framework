@@ -9,9 +9,7 @@ use std::panic;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
-#[cfg(windows)]
-use tauri::webview::{PermissionKind, PermissionResponse};
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, PermissionResponse};
 use tauri::{
     App, AppHandle, Context, Manager, RunEvent, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -19,8 +17,11 @@ use tauri::{
 use uuid::Uuid;
 
 use crate::adapters::packages::Packages;
+use crate::domain::contract::OpenedData;
 use crate::domain::installation::Installation;
 use crate::domain::product::Product;
+#[cfg(target_os = "macos")]
+use crate::entrypoints::menu;
 use crate::entrypoints::{own_page, screens as screens_api};
 use crate::infrastructure::log::Log;
 use crate::infrastructure::whole_files::free_path;
@@ -48,6 +49,18 @@ fn this_installation(application: &App) -> tauri::Result<Installation> {
     Ok(Installation { program_folder: program_folder(application)?, data_folder })
 }
 
+type Window<'a> = WebviewWindowBuilder<'a, tauri::Wry, AppHandle>;
+
+/// What every window has, for its pages to work as they do in a browser.
+///
+/// 1. What is dragged is of the page: Tauri would take it, and no row nor file would ever be dropped.
+/// 2. What a page asks for is allowed. They are the screens of the program and no others, and no
+///    program asks to paste or to save two files. What the system guards, as the microphone, it asks
+///    for itself.
+fn as_in_a_browser(window: Window<'_>) -> Window<'_> {
+    window.disable_drag_drop_handler().on_permission_request(|_, _| PermissionResponse::Allow)
+}
+
 /// On macOS a window that a page opened speaks to the runtime as the one that opened it, and
 /// `window.print()` would print that one: it says which one it is.
 fn print_itself(window: &WebviewWindow) {
@@ -73,7 +86,8 @@ fn open_another_window(
     }
     let guarded = handle.clone();
     let blank = WebviewUrl::External(Url::parse("about:blank").expect("it is an address"));
-    let window = WebviewWindowBuilder::new(handle, format!("page-{}", Uuid::new_v4()), blank)
+    let label = format!("page-{}", Uuid::new_v4());
+    let window = as_in_a_browser(WebviewWindowBuilder::new(handle, label, blank))
         .title(&handle.package_info().name)
         .window_features(features)
         .on_navigation(move |address| screens::may_go_to(&guarded, address))
@@ -113,8 +127,9 @@ fn open_window(handle: &AppHandle, installation: &Installation) -> tauri::Result
     let (guarded, opener) = (handle.clone(), handle.clone());
     let downloads = handle.path().download_dir().unwrap_or(installation.data_folder.clone());
     let own_page = WebviewUrl::App("index.html".into());
-    let window = WebviewWindowBuilder::new(handle, WINDOW, own_page)
+    as_in_a_browser(WebviewWindowBuilder::new(handle, WINDOW, own_page))
         .title(&handle.package_info().name)
+        .zoom_hotkeys_enabled(true)
         .inner_size(1280.0, 800.0)
         .min_inner_size(640.0, 480.0)
         .prevent_overflow()
@@ -132,15 +147,8 @@ fn open_window(handle: &AppHandle, installation: &Installation) -> tauri::Result
             if page.event() == PageLoadEvent::Finished {
                 screens::loaded(window.app_handle(), page.url());
             }
-        });
-    // The web view of Windows asks the person before a page saves a second file by itself. These
-    // screens are the program's own: they export as many as they need.
-    #[cfg(windows)]
-    let window = window.on_permission_request(|_, asked| match asked {
-        PermissionKind::AutomaticDownloads => PermissionResponse::Allow,
-        _ => PermissionResponse::Default,
-    });
-    window.build()?;
+        })
+        .build()?;
     Ok(())
 }
 
@@ -185,7 +193,7 @@ fn open(application: &mut App) -> Result<(), Box<dyn Error>> {
     open_window(&handle, &installation)?;
     thread::spawn(move || {
         updates::wait_for_the_installer(&handle);
-        backend::start(&handle, false);
+        backend::start(&handle, OpenedData::AsItIs);
         updates::look_for_newer_ones(&handle);
     });
     Ok(())
@@ -219,9 +227,14 @@ pub fn run(context: Context) {
             screens_api::desktop_install_on_close,
             screens_api::desktop_install_now,
             screens_api::desktop_save_report,
+            screens_api::desktop_choose_folder,
+            screens_api::desktop_open_data_folder,
+            screens_api::desktop_restart,
             own_page::desktop_page_state,
             own_page::desktop_try_again,
             own_page::desktop_open_copy,
+            own_page::desktop_open_backup,
+            own_page::desktop_choose_backup,
             own_page::desktop_install_again,
             own_page::desktop_go_back,
         ])
@@ -231,6 +244,9 @@ pub fn run(context: Context) {
                 window.app_handle().exit(0);
             }
         });
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::of_the_program);
 
     let application = builder.build(context).expect("the window could not be opened");
     application.run(|handle, event| {

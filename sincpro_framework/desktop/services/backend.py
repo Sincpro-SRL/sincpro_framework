@@ -1,6 +1,8 @@
 """The backend of a product while it is open: its data, its loops, its programs and its server."""
 
+import sqlite3
 from collections.abc import Callable, Sequence
+from datetime import timedelta
 from threading import Thread
 from typing import Any
 
@@ -14,8 +16,10 @@ from sincpro_framework.desktop.domain.contract import Preparing, Ready
 from sincpro_framework.desktop.domain.folders import DesktopFolders
 from sincpro_framework.desktop.domain.installation import Installation
 from sincpro_framework.desktop.infrastructure.child_programs import AlwaysOnProgram
+from sincpro_framework.desktop.services.backups import DesktopBackups, RegularBackups
 from sincpro_framework.desktop.services.data_preparation import DataPreparation
 from sincpro_framework.entrypoints import Loop, Process
+from sincpro_framework.sincpro_logger import logger
 
 
 class Backend:
@@ -52,7 +56,7 @@ class Backend:
                 f"declares {', '.join(brought) or 'none'}"
             )
         always_on = [AlwaysOnProgram(brought[name], self.folders.data) for name in programs]
-        self._running = [*loops, *always_on]
+        self._running: list[Loop] = [*loops, *always_on]
         self._process: Process | None = None
         self._server: LocalServer | None = None
 
@@ -60,15 +64,19 @@ class Backend:
         """Prepare the data and answer.
 
         1. The data, taken to this version. Nothing of the project runs before.
-        2. The loops and the programs, each on a thread.
+        2. The loops, the programs and the backups, each on a thread.
         3. The API built and served, on the port of last time while nobody else has it.
         Final: what the runtime needs to open the screens.
         """
         self.preparation.prepare(say, self.installation.use_copy)
         settings = SettingsFile(self.folders.settings).read()
-        if self._running:
-            self._process = Process(*self._running)
-            Thread(target=self._process.run, args=(False,), name="loops", daemon=True).start()
+        facts, wanted = self.installation.facts, settings.backups
+        backups = DesktopBackups(
+            self.folders, facts.identifier, facts.version, wanted.retained
+        )
+        regular = RegularBackups(backups, timedelta(hours=wanted.every_hours))
+        self._process = Process(*self._running, regular)
+        Thread(target=self._process.run, args=(False,), name="loops", daemon=True).start()
         application = LocalApplication(
             self.api(), self.installation.screens, self.installation.key
         )
@@ -91,9 +99,19 @@ class Backend:
         return f"http://127.0.0.1:{self._server.port}/{f'start/{key}' if key else ''}"
 
     def close(self) -> None:
-        """Let what is in course finish: first what is being answered, then the loops and the
-        programs, which may still be used by it."""
+        """Let what is in course finish.
+
+        1. What is being answered.
+        2. The loops and the programs, which may still be used by it.
+        Final: each database is one file with everything in it. When that cannot be, nothing is lost:
+        what is missing in it is beside it, and the next start reads both.
+        """
         if self._server is not None:
             self._server.close()
-        if self._process is not None:
-            self._process.stop()
+        if self._process is None:  # it did not get to open its data
+            return
+        self._process.stop()
+        try:
+            self.preparation.copies.gather()
+        except (sqlite3.Error, OSError) as error:
+            logger.warning(f"the last that was saved is still beside its database: {error}")

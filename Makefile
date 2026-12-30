@@ -251,7 +251,7 @@ prepare-desktop-environment:
 ifeq ($(shell uname -s),Linux)
 	sudo apt-get update --quiet
 	sudo apt-get install --yes --no-install-recommends \
-	  libwebkit2gtk-4.1-dev librsvg2-dev patchelf file xdg-utils xvfb dbus
+	  libwebkit2gtk-4.1-dev librsvg2-dev patchelf file xdg-utils xvfb dbus libxtst6
 endif
 
 lint-desktop:

@@ -23,6 +23,7 @@ from sincpro_framework.desktop.infrastructure.error_numbers import (
 )
 from sincpro_framework.desktop.infrastructure.program_log import write_log_to
 from sincpro_framework.desktop.services.backend import Backend
+from sincpro_framework.desktop.services.backups import DesktopBackups
 from sincpro_framework.desktop.services.installation import prepare_installation
 from sincpro_framework.sincpro_logger import logger
 
@@ -44,18 +45,30 @@ def _is_of_the_settings(error: BaseException) -> bool:
     )
 
 
-def _failure(error: Exception, trace_id: str | None) -> Failed:
-    """What the runtime is told about an error of the start."""
+def _reason(error: Exception) -> Failed:
+    """Why a start failed, by the error that ended it."""
     if isinstance(error, exceptions.StartRefused):
-        return error.failed.model_copy(update={"trace_id": trace_id})
+        return error.failed
+    if isinstance(error, exceptions.BackupRefused):
+        return Failed(code=FailureCode.BACKUP_REFUSED, message=str(error))
     if _is_of_the_settings(error):
         said = "\n".join(getattr(error, "__notes__", [])) or str(error)
-        return Failed(code=FailureCode.CONFIGURATION_INVALID, message=said, trace_id=trace_id)
+        return Failed(code=FailureCode.CONFIGURATION_INVALID, message=said)
     return Failed(
         code=failure_code_of(error, FailureCode.COULD_NOT_START),
         message=f"{type(error).__name__}: {error}",
-        trace_id=trace_id,
     )
+
+
+def _failure(error: Exception, trace_id: str | None, installation: Installation) -> Failed:
+    """What the runtime is told about an error of the start: the reason, its number and, when the
+    data cannot be read, the backup there is."""
+    failed = _reason(error)
+    backup = None
+    if failed.code == FailureCode.DATA_IS_DAMAGED:
+        folders, facts = DesktopFolders(data=installation.data_folder), installation.facts
+        backup = DesktopBackups(folders, facts.identifier, facts.version).at_hand()
+    return failed.model_copy(update={"trace_id": trace_id, "backup": backup})
 
 
 def open_backend(
@@ -87,7 +100,7 @@ def open_backend(
             logger.exception("the program did not start")
             if backend is not None:
                 backend.close()
-            say(_failure(error, trace_id))
+            say(_failure(error, trace_id, installation))
             return None
     say(ready)
     return backend

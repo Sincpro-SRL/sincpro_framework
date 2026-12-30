@@ -12,6 +12,7 @@ Context: both travel in one package, so they always have the same version and no
 Rust read that file: a side that changes alone fails.
 """
 
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
@@ -35,6 +36,9 @@ class FailureCode(StrEnum):
     """The database cannot be read, or a step left it half-way and there is no copy to put back."""
     DISK_IS_FULL = "disk_is_full"
     """There is no room for the copy an update needs; nothing was touched."""
+    BACKUP_REFUSED = "backup_refused"
+    """The backup a person asked to restore is not one, or a later version made it. The data is as it
+    was."""
     INSTALLATION_UNFINISHED = "installation_unfinished"
     """The installer was cut and the program is not whole. The runtime says it, and starts nothing."""
     COULD_NOT_START = "could_not_start"
@@ -53,6 +57,8 @@ class Launch(ImmutableDataTransferObject):
     use_copy: bool = False
     """Open the data as it was before a later version changed it: what a person asks for after
     `data_is_newer`."""
+    restore: Path | None = None
+    """The backup to open instead of the data: what a person asks for after `data_is_damaged`."""
 
 
 class ProgramLaunch(ImmutableDataTransferObject):
@@ -93,6 +99,13 @@ class Ready(ImmutableDataTransferObject):
     download: DownloadMode = DownloadMode.ASK
 
 
+class BackupAtHand(ImmutableDataTransferObject):
+    """The last backup of this installation, when its disk is connected."""
+
+    file: Path
+    moment: datetime
+
+
 class Failed(ImmutableDataTransferObject):
     """It did not start, and ends after saying it."""
 
@@ -108,6 +121,8 @@ class Failed(ImmutableDataTransferObject):
     """The version of the program that opens this data."""
     copy_of: str | None = None
     """The version whose data is in a copy this program can open."""
+    backup: BackupAtHand | None = None
+    """The one to open when the data cannot be read."""
 
 
 type BackendState = Preparing | Ready | Failed

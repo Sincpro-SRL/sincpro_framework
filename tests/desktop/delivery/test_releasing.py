@@ -56,7 +56,7 @@ def test_the_packages_of_every_system_are_offered_and_the_channel_goes_last(proj
         "3.5.0/example-shop-3.5.0-darwin-aarch64.app.tar.gz",
         "3.5.0/example-shop-3.5.0-windows-x86_64-setup.exe",
         "3.5.0/release.json",
-        "beta.json",
+        "channels/beta.json",
     ]
     published = json.loads(files[-1].read_text())
     assert json.loads(files[-2].read_text()) == published
@@ -87,7 +87,8 @@ def test_an_older_version_offered_again_withdraws_the_later_one(project):
 
     release(project, Channel.STABLE, version="3.4.0")
 
-    assert json.loads((project.packages / "stable.json").read_text())["version"] == "3.4.0"
+    offered = json.loads((project.packages / "channels/stable.json").read_text())
+    assert offered["version"] == "3.4.0"
 
 
 @pytest.mark.parametrize(
@@ -108,7 +109,7 @@ def test_what_is_not_ready_is_refused_and_nothing_is_offered(project, facts, sai
         release(project, Channel.STABLE)
 
     assert "darwin" not in str(refused.value)
-    assert not (project.packages / "stable.json").exists()
+    assert not (project.packages / "channels").exists()
 
 
 def test_a_file_that_changed_after_it_was_tested_is_refused(project):

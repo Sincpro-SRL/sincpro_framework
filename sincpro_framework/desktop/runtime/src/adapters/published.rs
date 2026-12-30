@@ -68,7 +68,7 @@ pub async fn newer(
     };
     let running = handle.package_info().version.clone();
     let is_wanted = move |version: &Version| *version > running && !refused.contains(version);
-    asked(handle, &format!("{address}/{name}.json"), is_wanted).await
+    asked(handle, &format!("{address}/channels/{name}.json"), is_wanted).await
 }
 
 /// The package of the version that runs, for the day a person goes back to it.

@@ -1,6 +1,6 @@
 ---
 name: sincpro-framework-desktop
-description: Take a sincpro_framework application to the customer's own machine as a program — DesktopApplication, desktop.build.yml, `python -m sincpro_framework.desktop run|check|build|test|release`, the data folder with its copies and migrations, updates and going back, window.sincproDesktop, programs in other languages, and tests that drive the real window. Use whenever a task makes, packs, installs, updates, tests or releases a desktop or offline program (a point of sale, a till, a kiosk, a Raspberry Pi), or asks where such a program stores its SQLite database, settings or logs.
+description: Take a sincpro_framework application to the customer's own machine as a program — DesktopApplication, desktop.build.yml, `python -m sincpro_framework.desktop run|check|build|test|release`, the data folder with its copies and migrations, backups on another disk, updates and going back, window.sincproDesktop, ticket printers and scales, programs in other languages, and tests that drive the real window. Use whenever a task makes, packs, installs, updates, tests or releases a desktop or offline program (a point of sale, a till, a kiosk, a Raspberry Pi), or asks where such a program stores its SQLite database, settings or logs.
 ---
 
 # sincpro-framework-desktop
@@ -28,9 +28,10 @@ lives in the framework repository, not in the package: `docs/entrypoints/desktop
 |---|---|---|
 | `DesktopApplication` | What a product declares: its gateway, migrations, loops, always-on programs and how many copies stay | `sincpro_framework.desktop` |
 | `desktop_folders` | The folders of this installation: `.data`, `.settings`, `.logs`, `.copies`, `.database(name)` | `sincpro_framework.desktop` |
+| `desktop_backups` | Everything of the customer in one file on another disk: `.use_folder(folder)`, `.last`, `.make()`, `.made()`, `.restore(file)` | `sincpro_framework.desktop` |
 | `desktop_program` | A program in another language of the manifest: `.address`, `.key`, `.run(arguments)` | `sincpro_framework.desktop` |
 | `desktop.build.yml` | The manifest: what is packed, its name, its identifier, the oldest system, where updates are | — |
-| `window.sincproDesktop` | What a screen may ask the program: `state()`, `updates.check/download/installOnClose/installNow()`, `saveReport()` | — |
+| `window.sincproDesktop` | What a screen may ask the program: `state()`, `updates.check/download/installOnClose/installNow()`, `saveReport()`, `chooseFolder()`, `openDataFolder()`, `restart()` | — |
 | `desktop` | The pytest fixture that opens the packed program: `.open()` answers Selenium's driver, `.close()` closes as a person does | — |
 
 ## Where each file goes
@@ -84,8 +85,10 @@ tests: tests/desktop
 frontend's development server with `/api` sent to it; open what `run --screens http://127.0.0.1:5173`
 prints. It needs no Rust.
 
-**To print**, `window.print()` with a style for paper, `@media print`. Never from a hidden `iframe`: on macOS it
-prints nothing.
+**To print** on the printer of the system, `window.print()` with a style for paper, `@media print`. Never from
+a hidden `iframe`: on macOS it prints nothing. A ticket printer, its drawer and a scale are adapters in Python:
+`python-escpos`, with `collected_packages: [escpos]` in the manifest, and `pyserial`. A barcode scanner is a
+keyboard.
 
 **5. Test first, at the right level.** A rule: a use case test. An answer: `TestClient(application.app())`,
 with `SINCPRO_DESKTOP_DATA_FOLDER` pointing at a folder of the test. Only what the window alone has — the
@@ -106,7 +109,18 @@ def test_a_sale_is_there_the_next_day(desktop):
 **6. A model changed?** Write its migration — `migrations.revision("shop", "main", "add currency")` — and never
 edit or delete one that was released: a customer may jump from any version. `check` names what is missing.
 
-**7. Deliver**, on a machine of each system, from the `Makefile`:
+**7. Give the person their backups.** The framework makes them; the product exposes them, with its own
+permissions, and calls `make()` when the cash is closed:
+
+```python
+desktop_backups().use_folder(dto.folder)     # from chooseFolder(); from here on there is one every four hours
+desktop_backups().restore(dto.file)          # nothing changes until the next start: the screen calls restart()
+```
+
+Show `desktop_backups().last` where everybody looks. In a test of the window, `desktop.chosen = tmp_path`
+before `open()` is what the person chooses. Restoring is also how the data goes to another computer.
+
+**8. Deliver**, on a machine of each system, from the `Makefile`:
 
 ```bash
 python -m sincpro_framework.desktop build       # the installer and the signed package
@@ -114,7 +128,8 @@ python -m sincpro_framework.desktop test        # installs it, opens it, runs te
 python -m sincpro_framework.desktop release --channel beta    # once every system is there; prints what to upload
 ```
 
-`build --draft` makes one to try here, with no key; it is never released.
+`build --draft` makes one to try here, with no key; it is never released. The address of the updates may be the
+releases of GitHub: a tag for each version, and one called `channels`.
 
 ## Mistakes an agent makes
 
@@ -130,8 +145,15 @@ python -m sincpro_framework.desktop release --channel beta    # once every syste
 - **Installing in the middle of the work.** Offer `installOnClose()`; `installNow()` is the person's word.
 - **Driving the delivered window in a test.** It has no way to be driven, on purpose. `test` compiles another
   window over the same packed program.
-- **Shipping a printer or a scale inside the window in Rust.** It is a program of the manifest: `programs`, with
+- **Shipping a printer or a scale inside the window in Rust.** It is an adapter in Python. When its maker only
+  gives a program or a library in another language, it is one of the manifest: `programs`, with
   `desktop_program(name)`.
+- **`confirm()`, `alert()` or `prompt()` in a screen.** On macOS they show nothing and answer no. Use a dialog of
+  the design system.
+- **A font, a script or a style brought from the internet**, or a page of outside in an `iframe`. The first is
+  missing on the day there is none, and `build` says which; the second is never shown.
+- **Copying `main.sqlite3` while the program is open, and calling it a backup.** Its last sales are in another
+  file. `desktop_backups().make()` has them.
 - **Losing or committing `update.key`.** Without it no installed program accepts another version; with it public,
   anybody can sign one.
 

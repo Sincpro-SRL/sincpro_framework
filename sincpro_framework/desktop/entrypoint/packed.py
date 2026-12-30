@@ -48,6 +48,7 @@ def _installed(facts_file: Path, launch: Launch) -> Installation:
         ),
         key=launch.key,
         use_copy=launch.use_copy,
+        restore=launch.restore,
     )
 
 
@@ -77,6 +78,7 @@ def _run_in_the_console(facts_file: Path, arguments: list[str]) -> int:
         program_folder=Path(sys.executable).parent.parent,
         data_folder=given.data_folder or system_data_folder(facts.identifier),
         use_copy=given.use_copy,
+        restore=given.restore,
     )
     installation = _installed(facts_file, launch).model_copy(update={"port": given.port})
     return run(installation, not given.no_browser)

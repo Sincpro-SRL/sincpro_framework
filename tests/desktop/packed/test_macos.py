@@ -1,4 +1,5 @@
-"""What only macOS does: a program that opens by itself stays behind the windows of the others."""
+"""What only macOS does: a program that opens by itself stays behind the windows of the others, and
+one that does not say why it wants the microphone is ended."""
 
 import subprocess
 import sys
@@ -31,3 +32,16 @@ def test_the_new_version_opens_before_the_windows_of_other_programs(shop, instal
     installed.opened_again("4.0.0")
 
     until(lambda: "com.example.shop" in told_of_the_front(), "the new window is in front")
+
+
+def test_the_system_says_why_a_screen_wants_the_microphone_as_the_person_speaks(install):
+    resources = install("3.5.0").program_folder
+    texts = [resources.parent / "Info.plist", resources / "es.lproj/InfoPlist.strings"]
+    asked = ["plutil", "-extract", "NSMicrophoneUsageDescription", "raw"]
+
+    said = [subprocess.check_output([*asked, file], text=True).strip() for file in texts]
+
+    assert said == [
+        "The screens of this program use the microphone.",
+        "Las pantallas de este programa usan el micrófono.",
+    ]

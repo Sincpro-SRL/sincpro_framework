@@ -12,11 +12,14 @@ from sincpro_framework.desktop.infrastructure.whole_files import write_whole
 from sincpro_framework.settings import build_config_obj, load_yaml_file
 
 OWN_SECTION = """\
-# How this program gets its new versions.
+# How this program gets its new versions, and how often it makes a backup.
 desktop:
   updates:
     channel: stable     # stable, or beta: what is about to be released
     download: ask       # ask before downloading one, or automatic
+  backups:
+    every_hours: 4      # while the program is open, in the folder that was chosen in it
+    retained: 30        # the last ones stay: these are the ones of some ten days
 """
 
 
@@ -86,5 +89,7 @@ class SettingsFile:
             write_whole(self.path, "\n".join([f"{written}\n", *missing]).lstrip("\n"))
 
     def read(self) -> DesktopSettings:
-        """What the person set of the program itself."""
+        """What the person set of the program itself; what is not there is as it comes."""
+        if "desktop" not in (load_yaml_file(str(self.path)) or {}):
+            return DesktopSettings()
         return build_config_obj(DesktopSettings, str(self.path), "desktop")

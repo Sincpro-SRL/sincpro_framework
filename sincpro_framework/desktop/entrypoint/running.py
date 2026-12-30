@@ -29,6 +29,12 @@ def add_run_options(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="open the data as it was before a later version changed it",
     )
+    parser.add_argument(
+        "--restore",
+        type=Path,
+        metavar="BACKUP",
+        help="open this backup instead of the data, which stays in the folder of the copies",
+    )
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
 
 
@@ -42,6 +48,7 @@ def _said(state: BackendState, installation: Installation) -> str:
             "The data is back as it was, from": state.restored,
             "The version that opens it is": state.needs,
             "With --use-copy it opens the data of": state.copy_of,
+            "With --restore it opens the last backup:": state.backup and state.backup.file,
             "The log has more, under the number": state.trace_id,
         }
         logs = DesktopFolders(data=installation.data_folder).logs

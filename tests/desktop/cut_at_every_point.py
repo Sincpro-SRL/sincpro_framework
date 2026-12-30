@@ -24,11 +24,16 @@ from sqlite3 import dbapi2
 from typing import Any
 
 from sincpro_framework.desktop.domain import exceptions
+from sincpro_framework.desktop.domain.folders import DesktopFolders
+from sincpro_framework.desktop.domain.installation import Installation, ProgramFacts
+from sincpro_framework.desktop.services.backups import DesktopBackups
 from sincpro_framework.desktop.services.data_preparation import DataPreparation
-from tests.desktop.shop import ShopRelease, sales_of, sell
+from sincpro_framework.desktop.services.installation import prepare_installation
+from tests.desktop.shop import SALES, ShopRelease, sales_of, sell
 
 ON_THE_DISK = {"os.rename", "os.remove", "os.mkdir", "sqlite3.connect"}
 READS = ("SELECT", "PRAGMA", "BEGIN")
+SHOP = "com.example.shop"
 KILLED = 9
 """How a process ends with no time to do anything: the signal, and the code Windows gives to it."""
 HAS_FORK = hasattr(os, "fork")
@@ -96,8 +101,10 @@ def start(
     ended."""
     points = Points(end_at)
     shop = ShopRelease(version, releases, data)
+    facts = ProgramFacts(name="Shop", identifier=SHOP, version=version, backend="shop:shop")
     points.listen()
     try:
+        prepare_installation(Installation(facts=facts, data_folder=data))
         DataPreparation(shop.folders, shop.migrations, version).prepare(
             lambda state: None, use_copy
         )
@@ -129,8 +136,29 @@ def what_is_there(releases: Path, data: Path, version: str) -> dict:
         "columns": columns,
         "filled": filled,
         "whole": whole,
-        "unfinished": (data / "updating.json").exists(),
+        "unfinished": [
+            file.name
+            for file in data.iterdir()
+            if file.name.startswith(("updating", "rest", "note")) and file.suffix != ".part"
+        ],
+        "aside": [
+            sales_of(folder)[0]
+            for folder in data.glob("copies/replaced_*")
+            if (folder / "note.txt").exists()
+        ],
     }
+
+
+def ask_for_a_backup(base: Path) -> None:
+    """A backup with the sales of a day, another day of sales, and the first one asked again."""
+    disk = base.with_name("disk")
+    disk.mkdir()
+    backups = DesktopBackups(DesktopFolders(data=base), SHOP, "4.0.0")
+    backups.use_folder(disk)
+    made = backups.make()
+    sell(base, first=SALES)
+    (base / "note.txt").write_text("written after the backup")
+    backups.restore(made.file)
 
 
 def prepare_base(releases: Path, base: Path, scenario: str) -> None:
@@ -141,6 +169,8 @@ def prepare_base(releases: Path, base: Path, scenario: str) -> None:
     in_a_process(sell, base)
     if scenario == "back":
         in_a_process(start, releases, base, "4.0.0", False)
+    if scenario == "restore":
+        in_a_process(ask_for_a_backup, base)
 
 
 def main(releases: Path, folder: Path, scenario: str) -> dict:
@@ -149,6 +179,7 @@ def main(releases: Path, folder: Path, scenario: str) -> dict:
     first     nothing yet, opened by 4.0.0
     update    sales of 3.5.0, opened by 4.0.0
     back      sales of 4.0.0, and 3.5.0 opening the copy of that day
+    restore   sales of two days, and 4.0.0 opening the backup of the first
 
     This process opens no database: on macOS, SQLite does not survive the fork of one that did.
     """

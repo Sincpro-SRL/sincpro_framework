@@ -5,9 +5,11 @@ import json
 import os
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -130,6 +132,101 @@ def test_the_data_opens_on_another_machine(opened, program, data, tmp_path):
     assert len(second.said) == 2, "nothing to prepare: it is an ordinary day there"
     assert second.end()[0] == 0
     assert not data.exists(), "nothing in it said where it was"
+
+
+def sell_through(browser: httpx.Client, *numbers: int) -> None:
+    for number in numbers:
+        sold = browser.post("/api/shop/sales", json={"number": number, "total": 1500})
+        assert sold.status_code == 200, sold.text
+
+
+def numbers_sold(browser: httpx.Client) -> list[int]:
+    return sorted(sale["number"] for sale in browser.get("/api/shop/sales").json()["sales"])
+
+
+@pytest.fixture
+def with_a_backup(opened, program, data, tmp_path):
+    """The shop closed, with a sale that is in its backup and another one that is not: where the
+    backup is."""
+    disk = tmp_path / "another disk"
+    disk.mkdir()
+    first = opened(program, data)
+    with contextlib.closing(first.browser()) as browser:
+        sell_through(browser, 1)
+        nowhere = browser.put("/api/shop/backups/folder", json={"folder": "/not/there"})
+        assert (nowhere.status_code, nowhere.json()["reason"]) == (
+            422,
+            "BACKUP_FOLDER_MISSING",
+        )
+        browser.put("/api/shop/backups/folder", json={"folder": str(disk)})
+        made = browser.post("/api/shop/backups", json={}).json()
+        sell_through(browser, 2)
+    assert first.end()[0] == 0
+    (backup,) = made["backups"]
+    assert (made["folder"], made["last"]["moment"]) == (str(disk), backup["moment"])
+    return Path(backup["file"])
+
+
+def test_once_it_is_closed_the_database_alone_has_everything(opened, program, data, tmp_path):
+    """A person copies the one file they recognise to a memory stick."""
+    backend = opened(program, data)
+    with contextlib.closing(backend.browser()) as browser:
+        sell_through(browser, 1)
+    assert backend.end()[0] == 0
+
+    copied = shutil.copy(data / "main.sqlite3", tmp_path / "on_a_memory_stick.sqlite3")
+    with contextlib.closing(sqlite3.connect(copied)) as opened_alone:
+        assert opened_alone.execute("select number from sale").fetchall() == [(1,)]
+
+
+def test_the_screens_restore_a_backup_and_the_next_start_opens_it(
+    opened, program, data, with_a_backup
+):
+    second = opened(program, data)
+    with contextlib.closing(second.browser()) as browser:
+        asked = browser.post("/api/shop/backups/restore", json={"file": str(with_a_backup)})
+        assert asked.status_code == 200, asked.text
+        assert numbers_sold(browser) == [1, 2], "nothing changes while it is open"
+    assert second.end()[0] == 0
+
+    third = opened(program, data)
+    with contextlib.closing(third.browser()) as browser:
+        assert numbers_sold(browser) == [1]
+        sell_through(browser, 3)
+    assert third.end()[0] == 0
+
+
+def test_data_that_cannot_be_read_is_told_with_the_backup_there_is(
+    opened, program, data, with_a_backup
+):
+    database = data / "main.sqlite3"
+    damaged = database.read_bytes()[:1024] + b"\xff" * (database.stat().st_size - 1024)
+    database.write_bytes(damaged)
+
+    failed = opened(program, data).until("failed")
+    assert failed["code"] == "data_is_damaged"
+    assert Path(failed["backup"]["file"]) == with_a_backup
+
+    restored = opened(program, data, restore=Path(failed["backup"]["file"]))
+    with contextlib.closing(restored.browser()) as browser:
+        assert numbers_sold(browser) == [1]
+    (replaced,) = data.glob("copies/replaced_*/main.sqlite3")
+    assert replaced.read_bytes() == damaged, "somebody may still save something of it"
+
+
+def test_a_file_that_is_no_backup_is_refused_and_the_data_is_as_it_was(
+    opened, program, data, with_a_backup, tmp_path
+):
+    letter = tmp_path / "letter.zip"
+    letter.write_text("a letter")
+
+    refused = opened(program, data, restore=letter).until("failed")
+    assert refused["code"] == "backup_refused"
+    assert "letter.zip is not a backup" in refused["message"]
+
+    again = opened(program, data)
+    with contextlib.closing(again.browser()) as browser:
+        assert numbers_sold(browser) == [1, 2]
 
 
 def test_every_error_has_the_number_the_screen_shows(opened, program, data):

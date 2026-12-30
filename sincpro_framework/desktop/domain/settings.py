@@ -4,16 +4,21 @@ desktop:
   updates:
     channel: stable
     download: ask
+  backups:
+    every_hours: 4
+    retained: 30
 """
 
 from enum import StrEnum
+
+from pydantic import Field
 
 from sincpro_framework.settings import SincproConfig
 
 
 class Channel(StrEnum):
     """Which published versions an installation is offered: the name of the file it reads,
-    `stable.json` or `beta.json`."""
+    `channels/stable.json` or `channels/beta.json`."""
 
     STABLE = "stable"
     BETA = "beta"
@@ -36,7 +41,17 @@ class UpdateSettings(SincproConfig):
     download: DownloadMode = DownloadMode.ASK
 
 
+class BackupSettings(SincproConfig):
+    """How many backups there are, once a person chose their folder in the program."""
+
+    every_hours: float = Field(default=4, gt=0)
+    """One is made this often while the program is open."""
+    retained: int = Field(default=30, gt=0)
+    """The last ones stay: these are the ones of some ten days."""
+
+
 class DesktopSettings(SincproConfig):
     """The section `desktop`: what the framework reads of the file a project's settings are in."""
 
     updates: UpdateSettings = UpdateSettings()
+    backups: BackupSettings = BackupSettings()

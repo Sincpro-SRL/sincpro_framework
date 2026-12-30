@@ -29,6 +29,20 @@ def once_nobody_has_it(change: Callable[[], object]) -> None:
         time.sleep(0.05)
 
 
+def on_the_disk(path: Path) -> None:
+    """Return once the content of a file, or the names of a folder, are there whatever the power does.
+
+    Context: Windows opens no folder, and writes its names in order by itself.
+    """
+    if path.is_dir() and sys.platform == "win32":
+        return
+    opened = os.open(path, os.O_RDONLY if path.is_dir() else os.O_RDWR)
+    try:
+        os.fsync(opened)
+    finally:
+        os.close(opened)
+
+
 def write_whole(path: Path, text: str) -> None:
     """The file with all of `text`: a cut while it is written leaves the one there was.
 
@@ -37,15 +51,7 @@ def write_whole(path: Path, text: str) -> None:
     Final: that step is on the disk too, so what is done after it never finds the file of before.
     """
     part = path.with_name(f"{path.name}.part")
-    with part.open("w", encoding="utf-8") as writing:
-        writing.write(text)
-        writing.flush()
-        os.fsync(writing.fileno())
+    part.write_text(text, encoding="utf-8")
+    on_the_disk(part)
     once_nobody_has_it(lambda: part.replace(path))
-    # Windows opens no folder, and writes its names in order by itself.
-    if sys.platform != "win32":
-        folder = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(folder)
-        finally:
-            os.close(folder)
+    on_the_disk(path.parent)

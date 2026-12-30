@@ -33,6 +33,11 @@ except ImportError as error:
     ) from error
 
 API, START = "/api", "/start/"
+EMBEDDED = "frame-src 'self' blob: data:"
+"""What a screen may show inside of itself: its own pages, and a document it made.
+
+Context: macOS and Linux ask the window about every frame as if the whole page went there, and what is
+of outside opens in the person's browser: a map inside of a screen would open it by itself."""
 
 
 def _cookie_of(key: str | None) -> str:
@@ -61,6 +66,7 @@ class Screens(StaticFiles):
                 return PlainTextResponse(error.detail, error.status_code)
             answer = await super().get_response("index.html", scope)
         answer.headers["Cache-Control"] = "no-cache"
+        answer.headers["Content-Security-Policy"] = EMBEDDED
         return answer
 
 

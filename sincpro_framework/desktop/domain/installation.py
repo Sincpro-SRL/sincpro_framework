@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from sincpro_framework.desktop.domain.backup import BackupFacts
 from sincpro_framework.sincpro_abstractions import ImmutableDataTransferObject
 
 MANIFEST = "desktop.build.yml"
@@ -52,6 +53,8 @@ class Installation(ImmutableDataTransferObject):
     key: str | None = None
     """What the API asks for; nobody asks for anything without it."""
     use_copy: bool = False
+    restore: Path | None = None
+    """The backup to open instead of the data there is."""
     port: int | None = None
     """The port the API has to answer on; the one it remembers, when nobody says."""
 
@@ -64,3 +67,9 @@ class InstallationMemory(ImmutableDataTransferObject):
     another port each day they would be lost."""
     version: str | None = None
     """The last version of the program that opened this data."""
+    machine: str | None = None
+    """How its backups are told from the ones of another installation."""
+    backup_folder: Path | None = None
+    """Where a person said their backups go."""
+    last_backup: BackupFacts | None = None
+    """The last one made there."""

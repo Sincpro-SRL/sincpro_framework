@@ -7,11 +7,16 @@ const COMMANDS: &[&str] = &[
     "desktop_install_on_close",
     "desktop_install_now",
     "desktop_save_report",
+    "desktop_choose_folder",
+    "desktop_open_data_folder",
+    "desktop_restart",
     "desktop_page_state",
     "desktop_try_again",
     "desktop_install_again",
     "desktop_go_back",
     "desktop_open_copy",
+    "desktop_open_backup",
+    "desktop_choose_backup",
 ];
 
 fn main() {

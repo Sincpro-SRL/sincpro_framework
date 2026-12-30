@@ -44,10 +44,8 @@ def _run(project: Project, given: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     sys.path.insert(0, str(project.path(project.manifest.backend_folder)))
-    return run(
-        installation.model_copy(update={"port": given.port, "use_copy": given.use_copy}),
-        not given.no_browser,
-    )
+    asked = {"port": given.port, "use_copy": given.use_copy, "restore": given.restore}
+    return run(installation.model_copy(update=asked), not given.no_browser)
 
 
 def _check(project: Project, given: argparse.Namespace) -> int:

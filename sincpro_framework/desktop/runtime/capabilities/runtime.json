@@ -9,9 +9,13 @@
     "allow-desktop-install-again",
     "allow-desktop-go-back",
     "allow-desktop-open-copy",
+    "allow-desktop-open-backup",
+    "allow-desktop-choose-backup",
+    "allow-desktop-open-data-folder",
     "allow-desktop-save-report",
     "allow-desktop-check",
     "allow-desktop-download",
-    "allow-desktop-install-now"
+    "allow-desktop-install-now",
+    "core:webview:allow-set-webview-zoom"
   ]
 }

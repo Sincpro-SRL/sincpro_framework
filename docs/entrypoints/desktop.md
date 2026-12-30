@@ -21,6 +21,7 @@ starts a script and opens `localhost` in the browser. It sells on the first day.
 - The power goes during that migration. The next start finds a database that is neither the old
   one nor the new one.
 - It fails, and what the person can say on the phone is "it does not open".
+- The disk breaks one day, and with it go the sales of two years.
 - Any other program of the machine can call the API, because it listens on a port and asks nothing.
 - Every test passed. They ran on the sources, and the customer received something else: a packed
   program, with another Python, that nobody had opened.
@@ -70,8 +71,10 @@ It never touches the database. Python never replaces the program.
 | Starting and closing the backend, and starting it again when it ends by itself | ✔ | |
 | Looking for a version, downloading it, verifying it, replacing the program, going back | ✔ | |
 | Telling what went wrong when the screens cannot open; saving the report | ✔ | |
+| The windows of the system: choosing a folder or a file, showing one | ✔ | |
 | The settings, the log, the API and the screens | | ✔ |
 | Copying the database, migrating it, putting the copy back | | ✔ |
+| Making the backups and restoring one | | ✔ |
 | The loops, and the programs in other languages | | ✔ |
 
 **There is one start.** The first opening, an ordinary morning and the opening after an update are the
@@ -87,7 +90,7 @@ sequenceDiagram
     P->>R: opens the program
     R->>R: shows its own page: "Preparing…"
     R->>B: starts it, with the key of this start
-    B->>D: folders, log, desktop.yml
+    B->>D: the backup somebody asked for, folders, log, desktop.yml
     opt an update did not finish
         B->>D: puts its copy back
     end
@@ -130,6 +133,8 @@ travel to a customer.
 | Somebody broke `desktop.yml` | The file, the line, and what cannot be used | Nothing is overwritten; *Try again* reads it again |
 | An older program finds newer data | Which version it needs, and *Open the copy of version 3.5.0* | The newer database is set aside, never deleted |
 | The disk is full | That there is no room to update | Nothing was touched |
+| The database cannot be read | That it cannot, and *Open the backup of 30 December* | The backup opens. What was there is set aside, for somebody may still save something of it |
+| The computer breaks | In another one, the shop with nothing in it | The person chooses the disk of their [backups](#the-backups), and everything is there |
 | It was noticed days later | | A corrected version is released: going back would lose the work |
 
 ## Executable example
@@ -160,7 +165,12 @@ from sincpro_framework.data_layer.orm import (
     template_table,
 )
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
-from sincpro_framework.desktop import DesktopApplication, desktop_folders
+from sincpro_framework.desktop import (
+    DesktopApplication,
+    DesktopBackup,
+    desktop_backups,
+    desktop_folders,
+)
 from sincpro_framework.settings import SincproConfig, build_config_obj
 
 data = Path(tempfile.mkdtemp())
@@ -230,6 +240,29 @@ class QuerySales(Search[Sale, ResponseSales]): ...
 class SaleReads(EntityReads[Sale]): ...
 ```
 
+### The backups, for its screens
+
+Who may make one, and who may restore it, is of the product: it exposes them as anything else.
+
+```python
+class CommandBackUp(DataTransferObject):
+    folder: Path
+
+
+class ResponseBackUp(DataTransferObject):
+    backups: list[DesktopBackup]
+
+
+@sales.feature(CommandBackUp)
+@entrypoints.rest.post("/backups")
+class BackUp(Feature):
+    def execute(self, dto: CommandBackUp) -> ResponseBackUp:
+        backups = desktop_backups()
+        backups.use_folder(dto.folder)       # it is remembered: from here on they are made alone
+        backups.make()                       # and this one, now
+        return ResponseBackUp(backups=backups.made())
+```
+
 ### The application
 
 This is the whole of what a product writes to be a program.
@@ -258,6 +291,10 @@ with TestClient(application.app()) as screens:
     sold = screens.post("/api/shop/sales", json={"number": 1, "total": 1500})
     assert sold.json() == {"title": "Corner Shop"}
     assert [sale["total"] for sale in screens.get("/api/shop/sales").json()["sales"]] == [1500]
+
+    another_disk = tempfile.mkdtemp()
+    made = screens.post("/api/shop/backups", json={"folder": another_disk}).json()["backups"]
+    assert Path(made[0]["file"]).parent == Path(another_disk)
 ```
 
 ## The manifest
@@ -311,17 +348,46 @@ http://127.0.0.1:5173` shows the screens of their development server, which send
 this same machine, with no key; it is never released.
 
 **Release** once every system is built and tested. It writes `<version>/release.json` and the file of the
-channel, `stable.json` or `beta.json`, beside the packages, and prints what to upload, in order. The
-address is any server of static files over HTTPS. Passing a version from `beta` to `stable` builds nothing,
-and offering an older one again withdraws the later one.
+channel, `channels/stable.json` or `channels/beta.json`, beside the packages, and prints what to upload, in
+order. Passing a version from `beta` to `stable` builds nothing, and offering an older one again withdraws
+the later one.
 
-The commands are called from the project's `Makefile`, and CI calls that, on a machine of each system:
+### Where the versions are
+
+`updates.address` is any server of static files over HTTPS: a bucket, a folder of a web server. An open source
+product needs none, for the releases of GitHub are one: a tag for each version, with its files, and another
+called `channels`.
+
+```yaml
+updates:
+  address: https://github.com/example/shop/releases/download
+  public_key: update.key.pub
+```
+
+### From CI
+
+The commands are called from the project's `Makefile`. CI calls `publish` on a machine of each system, and
+`offer` once, when the packages of all of them are up:
 
 ```make
-desktop:
+VERSION := $(shell poetry version --short)
+PACKAGES := dist/desktop/packages
+
+publish:
 	poetry run python -m sincpro_framework.desktop build
 	poetry run python -m sincpro_framework.desktop test
+	gh release upload $(VERSION) $(PACKAGES)/$(VERSION)/*
+
+offer:
+	gh release download $(VERSION) --dir $(PACKAGES)/$(VERSION)
+	poetry run python -m sincpro_framework.desktop release --channel stable --notes notes.md
+	gh release upload $(VERSION) $(PACKAGES)/$(VERSION)/release.json --clobber
+	gh release upload channels $(PACKAGES)/channels/stable.json --clobber
 ```
+
+`build` leaves a `<system>.json` beside each package, and it travels with them: it is how `release` knows that
+they were tested, and that nobody changed them since. The tag of a candidate is the name of its folder,
+`4.0.0-rc.1`.
 
 ### The signing key
 
@@ -367,6 +433,9 @@ They open the same `backend/` and the same `web/` the customer gets. The window 
 that is delivered has no way to be driven, because any program of the machine could use it. So `test`
 also installs and opens the delivered one, as a person does, until its screens are there.
 
+What a person chooses in a window of the system, no driver reaches: `desktop.chosen = tmp_path`, before
+`open()`, is what `chooseFolder()` answers.
+
 Test here what only the window has: that it opens, that the data stays, that a file is exported. And the
 update your customers will go through: copy the data an older version left into `desktop.data_folder` before
 `open()`, and look for it on the screens. The rest of the product is faster to test through its API, as above.
@@ -386,6 +455,9 @@ await program.updates.download();           // verified and stored: installing i
 await program.updates.installOnClose();
 await program.updates.installNow();         // closes, replaces the program and opens it again
 await program.saveReport();                 // the path of a zip in the person's Downloads
+await program.chooseFolder();               // the path a person chooses in a window of the system, or null
+await program.openDataFolder();             // the Finder or the Explorer, on the customer's files
+await program.restart();                    // closes the backend, and opens the program again
 ```
 
 While there is a version to install, `state().update` says which, its notes, its `stage` — `offered`,
@@ -393,7 +465,18 @@ While there is a version to install, `state().update` says which, its notes, its
 the last attempt: `no_answer`, `not_verified`, `nothing_to_install` or `failed`. A refused call rejects with
 `{ code, message }`.
 
-An outside address opens in the person's browser, and a file the screens export goes to their *Downloads*.
+**The rest is a browser with no bars.** Dragging a row or a file, copying and pasting, `Ctrl +` and `Ctrl -`
+work as on the web. `window.open()` opens another window: the one the customer sees, on the second screen of
+the till. An outside address opens in the person's browser, and a file the screens export goes to their
+*Downloads*. The first time a screen asks for the microphone or the camera, macOS asks the person. Four things
+are not as there:
+
+- A page of outside is not shown inside, in an `iframe` either.
+- `alert()`, `confirm()` and `prompt()` show nothing on macOS, and answer as who says no. A screen asks with a
+  dialog of its own.
+- `requestFullscreen()` is not on macOS: the green button of the window does it.
+- What the screens bring from the internet to open — a font, a script — is missing the day there is none.
+  `build` says what it is.
 
 `window.print()` prints the page. What is only for the paper — a receipt, a report — is on the page with a
 style for it, `@media print`, or in a window of its own that the page opens and prints. A hidden `iframe`,
@@ -417,9 +500,8 @@ browser/               what the screens store by themselves
 logs/                  what happened, to read or to send in a report
 ```
 
-**To take the data to another machine**, close the program, copy that folder whole to its place there, and
-install the program: the version that wrote it or a later one, which migrates it as an update does. The same
-copy, on another disk, is the backup for the day this one breaks.
+Once the program is closed, each database is one file with everything in it: who copies `main.sqlite3` by
+hand has the sales of that day.
 
 `desktop.yml` is written the first time, from the manifest's `settings`. A version that brings new sections
 adds them below what the person wrote. An older Notepad saves it in the encoding of the machine: it is
@@ -430,7 +512,15 @@ desktop:
   updates:
     channel: stable      # or beta
     download: ask        # or automatic: downloaded at once, installed when the person says
+  backups:
+    every_hours: 4       # one is made while the program is open, once its folder is chosen
+    retained: 30         # the last ones of this machine that stay there
 ```
+
+It is for who installs the program. What the shop changes by itself — its name, its printer — is a table of
+the project with a screen, as any other.
+
+To open with the machine, the program goes among the startup items of the system, as any other.
 
 Every error has a number, the `trace_id`: it is on the screen and in every line of the log about it.
 *Save a report* puts the logs, the version and the system in one file the person can send. It carries
@@ -441,7 +531,74 @@ the runtime gives the backend on its standard input and the page has in a cookie
 page can call the functions above and nothing else of the runtime. A package is verified when it is
 downloaded and again when it is installed.
 
+### The backups
+
+A **copy** is beside the data, for the day an update fails. A **backup** is for the day the computer does: one
+file, `com.example.shop 4.0.0 TILL-1-7f3a 2026-12-30 081502.zip`, on another disk — a memory stick, a folder
+of the network, or one that a program of the person takes to the internet. It has the databases, the settings
+and the files of the project.
+
+The person chooses the folder once, with `chooseFolder()`. From then on the program makes one every four hours
+while it is open, and a product makes one more when it matters: when the cash is closed. The screens show
+`last`, which is known also while the disk is not connected. That is how a person notices that the memory
+stick was taken out in March.
+
+**Restoring one is also how the data goes to another computer**: install the program there, choose the folder,
+and restore. `restore(file)` takes everything out of it and changes nothing; the next start puts it in the
+place of the data, which goes to `copies/`, and migrates it as an update does. So the screens end with
+`restart()`:
+
+```js
+const folder = await program.chooseFolder();
+if (folder) await shop.useBackupFolder({ folder });
+...
+await shop.restoreBackup({ file });
+await program.restart();
+```
+
+A file that is no backup, one of another program and one that a later version made are refused, each with its
+reason, and nothing changes. When the data cannot be read there are no screens to ask from, so the runtime's
+own page offers the last backup, or any other one the person chooses.
+
+A backup is not encrypted: who has the file has the data. Several tills may write in one folder, and none
+removes what is of another.
+
 ## Extend it
+
+### The machines of a shop
+
+A device is an adapter in Python, called by a feature as any other:
+
+| Device | How it is reached | With |
+|---|---|---|
+| A barcode scanner, a card reader that types | It is a keyboard: the field that has the focus reads it | Nothing |
+| A ticket printer | Its own commands, over the network, USB, a serial port or the queue of the system | [python-escpos](https://python-escpos.readthedocs.io) |
+| A cash drawer | It hangs from the ticket printer, which opens it | The same: `printer.cashdraw(2)` |
+| Any other printer | The one of the system, with its own window | `window.print()` in the screens |
+| A scale, a customer display, a sensor with a cable | A serial port | [pyserial](https://pyserial.readthedocs.io) |
+| One whose maker gives a program or a library in another language | A program of the manifest | `programs`, below |
+| A sensor of another machine, a Raspberry Pi | The API of a [service](README.md) on that one, with its own users | An [HTTP client](../application_components/reliability/http-client.md) |
+
+```text
+class NetworkTickets:
+    """The ticket printer of the shop, by its address."""
+
+    def print(self, receipt: Receipt) -> None:
+        printer = Network(settings.printer, timeout=5, profile="TM-T20II")
+        try:
+            printer.textln(receipt.title)
+            printer.qr(receipt.address)
+            printer.cut()
+        finally:
+            printer.close()
+```
+
+A device that has to be read all day is a loop: `Poll(timedelta(seconds=1), read_the_scale)`. A library that
+looks for its own files by name says, in the packed program, that one is missing: `python-escpos` is one of
+them, and the manifest names it — `collected_packages: [escpos]`. So the test of the window prints a
+receipt too.
+
+### Work that waits, and programs in other languages
 
 **Work that waits for the internet** is a [loop](workers.md), which runs while the program is open:
 
@@ -476,8 +633,19 @@ self.scale.get("/weight", headers={"authorization": f"Bearer {scale.key}"})
 
 If it fails, the product goes on without it.
 
-**A machine with no window** — a small server, a Raspberry Pi — runs the same backend from a console:
-`example-shop-backend run`, with the options of `run` but `--screens`.
+**A machine with no window** — a small server, a Raspberry Pi that reads sensors — runs the same backend from
+a console: `example-shop-backend run`, with the options of `run` but `--screens`. Its loops work, and its API
+answers on that machine. As a service that opens with it, on Linux:
+
+```ini
+[Service]
+User=shop
+ExecStart=/opt/example-shop/backend/example-shop-backend run --no-browser
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
 
 **Another server.** `application.app()` answers the ASGI application, with its API at `/api` and the screens
 it is given, for a project that serves it in its own way.
@@ -491,10 +659,14 @@ it is given, for a project that serves it in its own way.
 | `DesktopApplication(gateway, migrations=None, loops=(), programs=(), retained_copies=3)` | What a product declares. `gateway` is a gateway with an `app()`, or an ASGI application. |
 | `.app(screens=None, key=None)` | The ASGI application: the API at `/api`, and the screens. With no key it asks nothing of who calls. |
 | `desktop_folders()` | `DesktopFolders` of this installation: `.data`, `.settings`, `.copies`, `.logs`, `.database(name)`. |
+| `desktop_backups()` | `DesktopBackups` of this installation: `.folder`, `.last`, `.use_folder(folder)`, `.make()`, `.made()`, `.restore(file)`. |
+| `DesktopBackup`, `BackupFacts` | A backup and its file; what it is: `identifier`, `version`, `machine`, `moment`. |
 | `desktop_program(name)` | `DesktopProgram` of the manifest: `.path`, `.address`, `.key`, `.run(arguments)`. |
 | `UnknownInstallation`, `UnknownProgram` | Nobody said which program this is; no program of the manifest has that name. |
+| `BackupRefused` | A backup was not made or not restored, with the reason: `BackupFolderMissing`, `BackupWithoutRoom`, `NotABackup`, `BackupIsNewer`. |
 
-A database has to end in `.sqlite3`: every file of the data folder that ends so is copied before an update.
+The name of a database ends in `.sqlite3` and has no folder: every file of the data folder that ends so is
+copied before an update. One that would not be is refused.
 
 ### The command line
 
@@ -503,7 +675,7 @@ sentence for each reason.
 
 | Command | Options | Answers |
 |---|---|---|
-| `run` | `--data-folder`, `--port`, `--use-copy`, `--no-browser`, `--screens <address>` | The address, with the key of this start |
+| `run` | `--data-folder`, `--port`, `--use-copy`, `--restore <backup>`, `--no-browser`, `--screens <address>` | The address, with the key of this start |
 | `check` | | A sentence for each problem: a model without its migration, one edited after it was sealed, a missing tool, a path with nothing in it, a packed file that asks for a newer system |
 | `build` | `--draft` | The files of `dist/desktop/packages/<version>/` |
 | `test` | `-- <pytest arguments>` | What pytest says |
@@ -543,11 +715,14 @@ sentence for each reason.
 
 ## Limits
 
-One machine, one database: several tills over the same data need a server. The copies protect from an
-update, not from a broken disk. The oldest system a program opens on is also the one its Python and its
-libraries were made for: `build` reads every packed file and refuses one that asks for more than
-`minimum_system`. A build for older machines runs on a Python and on libraries made for them, as the installer
-of python.org.
+One machine, one database: several tills over the same data need a server. Two accounts of a machine are two
+installations, each with its data.
+
+`build` signs with no certificate of Microsoft or Apple.
+
+The oldest system a program opens on is also the one its Python and its libraries were made for: `build` reads
+every packed file and refuses one that asks for more than `minimum_system`. A build for older machines runs on
+a Python and on libraries made for them, as the installer of python.org.
 
 [Live changes](changes.md) · [Workers](workers.md) · [Migrations](../core/persistence/migrations.md) ·
 [Entrypoints](README.md)

@@ -24,6 +24,21 @@ pub struct Launch {
     pub data_folder: PathBuf,
     /// Open the data as it was before a later version changed it.
     pub use_copy: bool,
+    /// The backup to open instead of the data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore: Option<PathBuf>,
+}
+
+/// Which data a start opens.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum OpenedData {
+    /// The one there is.
+    #[default]
+    AsItIs,
+    /// As it was before a later version changed it.
+    Copy,
+    /// The one of this backup.
+    Backup(PathBuf),
 }
 
 /// Which published versions an installation is offered: the file it reads.
@@ -58,8 +73,18 @@ pub enum FailureCode {
     DataIsNewer,
     DataIsDamaged,
     DiskIsFull,
+    BackupRefused,
     InstallationUnfinished,
     CouldNotStart,
+}
+
+/// The last backup of this installation, when its disk is connected.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct BackupAtHand {
+    /// Where it is.
+    pub file: PathBuf,
+    /// How the data was then: the page writes it as the person does.
+    pub moment: String,
 }
 
 /// What the backend says of a start that failed.
@@ -81,6 +106,9 @@ pub struct Failure {
     /// The version whose data is in a copy this one can open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<String>,
+    /// The one to open when the data cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<BackupAtHand>,
 }
 
 /// Any line the backend writes.

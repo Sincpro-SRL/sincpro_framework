@@ -12,6 +12,9 @@
       installNow: ask("desktop_install_now"),
     }),
     saveReport: ask("desktop_save_report"),
+    chooseFolder: ask("desktop_choose_folder"),
+    openDataFolder: ask("desktop_open_data_folder"),
+    restart: ask("desktop_restart"),
   });
   Object.defineProperty(window, "sincproDesktop", { value: desktop, enumerable: true });
 })();

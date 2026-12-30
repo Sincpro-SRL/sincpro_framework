@@ -19,8 +19,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-from sincpro_framework.desktop.domain import exceptions
-from sincpro_framework.desktop.domain.contract import Failed, FailureCode
+from sincpro_framework.desktop.domain.contract import FailureCode
 from sincpro_framework.desktop.domain.database_copy import UNKNOWN, DatabaseCopy
 from sincpro_framework.desktop.domain.folders import DATABASE, DesktopFolders
 from sincpro_framework.desktop.domain.version import ProgramVersion
@@ -69,6 +68,36 @@ def _is_empty(database: Path) -> bool:
             return False
 
 
+def copy_database(database: Path, copy: Path) -> None:
+    """One database copied whole, while it is used.
+
+    1. Into a file with another name, by SQLite's backup.
+    2. As one file alone, with no write-ahead log beside it, and read from end to end.
+    Final: it takes its name, so a copy that has it is good.
+    """
+    part = copy.with_name(f"{copy.name}.part")
+    # A database that was in write-ahead mode may leave its log beside it: macOS's SQLite does.
+    parts = [part, *(part.with_name(f"{part.name}{end}") for end in ("-wal", "-shm"))]
+    for file in parts:
+        file.unlink(missing_ok=True)
+    try:
+        with (
+            closing(sqlite3.connect(database)) as origin,
+            closing(sqlite3.connect(part)) as destination,
+        ):
+            origin.backup(destination)
+            destination.execute("pragma journal_mode = delete")
+            (verdict,) = destination.execute("pragma quick_check(1)").fetchone()
+        if verdict != "ok":
+            damaged = sqlite3.DatabaseError(f"{database.name}: {verdict}")
+            damaged.sqlite_errorcode = sqlite3.SQLITE_CORRUPT
+            raise damaged
+        once_nobody_has_it(lambda: part.replace(copy))
+    finally:
+        for file in parts:
+            file.unlink(missing_ok=True)
+
+
 class DatabaseCopies:
     """Every database of the data folder, and the folder of their copies."""
 
@@ -80,44 +109,14 @@ class DatabaseCopies:
         found = self.folders.data.glob(f"*{DATABASE}")
         return sorted(database.name for database in found if not _is_empty(database))
 
-    def _copy(self, database: str, copy: str) -> None:
-        """One database copied whole into the folder of the copies.
-
-        1. Into a file with another name, by SQLite's backup.
-        2. As one file alone, with no write-ahead log beside it, and read from end to end.
-        Final: it takes its name, so a copy that has it is good.
-        """
-        self.folders.copies.mkdir(exist_ok=True)
-        part = self.folders.copies / f"{copy}.part"
-        # A database that was in write-ahead mode may leave its log beside it: macOS's SQLite does.
-        parts = [part, *(part.with_name(f"{part.name}{end}") for end in ("-wal", "-shm"))]
-        for file in parts:
-            file.unlink(missing_ok=True)
-        try:
-            with (
-                closing(sqlite3.connect(self.folders.data / database)) as origin,
-                closing(sqlite3.connect(part)) as destination,
-            ):
-                origin.backup(destination)
-                destination.execute("pragma journal_mode = delete")
-                (verdict,) = destination.execute("pragma quick_check(1)").fetchone()
-            if verdict != "ok":
-                message = f"{database}: {verdict}"
-                raise exceptions.StartRefused(
-                    Failed(code=FailureCode.DATA_IS_DAMAGED, message=message)
-                )
-            once_nobody_has_it(lambda: part.replace(self.folders.copies / copy))
-        finally:
-            for file in parts:
-                file.unlink(missing_ok=True)
-
     def _copy_all(self, names: Callable[[str], str]) -> dict[str, str]:
         """Every database copied under the name `names` gives to it: each one's file, and its copy."""
         copies = {
             database: names(database.removesuffix(DATABASE)) for database in self.databases()
         }
         for database, copy in copies.items():
-            self._copy(database, copy)
+            self.folders.copies.mkdir(exist_ok=True)
+            copy_database(self.folders.data / database, self.folders.copies / copy)
         return copies
 
     def make(self, of: str, before: str) -> dict[str, str]:
@@ -163,7 +162,7 @@ class DatabaseCopies:
         """
         try:
             self._copy_all(lambda database: f"{database}_of_{of}_unfinished{DATABASE}")
-        except (sqlite3.Error, OSError, exceptions.StartRefused) as error:
+        except (sqlite3.Error, OSError) as error:
             logger.warning(f"the unfinished data of {of} was not copied: {error}")
         for database in self.databases():
             if database not in copies:
@@ -222,3 +221,10 @@ class DatabaseCopies:
         for database in self.databases():
             with closing(sqlite3.connect(self.folders.data / database)) as opened:
                 opened.execute("pragma journal_mode = wal")
+
+    def gather(self) -> None:
+        """Everything that was saved in the file of its database, and nothing only in the log beside
+        it: a person who copies that one file by hand has the sales of today."""
+        for database in self.databases():
+            with closing(sqlite3.connect(self.folders.data / database, timeout=1)) as opened:
+                opened.execute("pragma wal_checkpoint(truncate)")

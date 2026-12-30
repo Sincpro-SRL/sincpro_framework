@@ -2,9 +2,14 @@
 
 import shutil
 from collections.abc import Callable
+from itertools import groupby
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from sincpro_framework.desktop.delivery.adapters.frontend import build_screens
+from sincpro_framework.desktop.delivery.adapters.frontend import (
+    asked_of_the_internet,
+    build_screens,
+)
 from sincpro_framework.desktop.delivery.adapters.package_files import PackageFiles
 from sincpro_framework.desktop.delivery.adapters.packed_backend import pack_backend
 from sincpro_framework.desktop.delivery.adapters.signatures import key_number
@@ -35,6 +40,15 @@ none for the one that only a person opens."""
 def _refuse(problems: list[str]) -> None:
     if problems:
         raise exceptions.DeliveryRefused("\n".join(problems))
+
+
+def _warn_of_the_internet(project: Project, say: Callable[[str], None]) -> None:
+    """Say what the screens would miss on a machine with no internet, a line for each server."""
+    asked = asked_of_the_internet(project.program / "web")
+    for server, addresses in groupby(asked, key=lambda address: urlsplit(address).netloc):
+        first, *others = addresses
+        more = f" and {len(others)} files more" if others else ""
+        say(f"  WARNING: with no internet the screens miss {first}{more}, of {server}")
 
 
 def _bring_programs(project: Project) -> None:
@@ -104,7 +118,7 @@ def build(
     """Make the program for the system this runs on.
 
     1. What the machine and the project say; anything that is wrong stops it here.
-    2. The screens, by their own build.
+    2. The screens, by their own build, with a warning of what they would bring from the internet.
     3. The Rust project, with the icon: Windows shows it for the backend too.
     4. The backend packed, with the programs in other languages beside it.
     5. The oldest system every packed file opens on, against the manifest's.
@@ -122,6 +136,7 @@ def build(
 
     say("Building the screens")
     build_screens(project)
+    _warn_of_the_internet(project, say)
 
     window = Window(project, has_webdriver)
     window.prepare()
