@@ -1,5 +1,5 @@
 """The power goes at any point of a start, and the next one opens with every sale. `make test-desktop`
-cuts each point where a start touches the disk, one by one; the suite of the framework, some.
+cuts each point where a start touches the disk, one by one; the suite of the framework, a few.
 """
 
 import json
@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from tests.desktop.cut_at_every_point import SOME
 
 ROOT = Path(__file__).parents[2]
 SCENARIOS = ("first", "update", "back", "restore")
@@ -39,7 +41,7 @@ def cuts(releases, tmp_path_factory):
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_a_start_cut_at_any_point_loses_nothing(cuts, scenario):
     assert cuts[scenario]["points"] > 25, "it touches the disk in every place it had to"
-    assert cuts[scenario]["cut"] >= 20
+    assert cuts[scenario]["cut"] >= SOME
     assert cuts[scenario]["wrong"] == []
 
 

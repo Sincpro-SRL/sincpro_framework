@@ -41,7 +41,7 @@ fn as_in_a_browser(window: Window<'_>) -> Window<'_> {
 
 /// Tell the page which window it is in: to close it, or to print it, it has to say so.
 fn tell_its_name(window: &WebviewWindow) {
-    let name = format!("window.sincproWindowIs?.('{}')", window.label());
+    let name = format!("window.sincproWindow?.is('{}')", window.label());
     if let Err(error) = window.eval(name) {
         window.state::<Log>().say(&format!("a window will neither print nor close: {error}"));
     }

@@ -116,24 +116,6 @@ def test_a_day_of_work_and_the_next_one(opened, program, data):
     assert second.end()[0] == 0
 
 
-def test_the_data_opens_on_another_machine(opened, program, data, tmp_path):
-    first = opened(program, data)
-    with contextlib.closing(first.browser()) as browser:
-        sold = browser.post("/api/shop/sales", json={"number": 1, "total": 1500})
-        assert sold.status_code == 200, sold.text
-    assert first.end()[0] == 0
-
-    another = data.rename(tmp_path / "another machine")
-
-    second = opened(program, another)
-    with contextlib.closing(second.browser()) as browser:
-        sales = browser.get("/api/shop/sales").json()["sales"]
-    assert [one["total"] for one in sales] == [1500]
-    assert len(second.said) == 2, "nothing to prepare: it is an ordinary day there"
-    assert second.end()[0] == 0
-    assert not data.exists(), "nothing in it said where it was"
-
-
 def sell_through(browser: httpx.Client, *numbers: int) -> None:
     for number in numbers:
         sold = browser.post("/api/shop/sales", json={"number": number, "total": 1500})
@@ -144,39 +126,64 @@ def numbers_sold(browser: httpx.Client) -> list[int]:
     return sorted(sale["number"] for sale in browser.get("/api/shop/sales").json()["sales"])
 
 
-@pytest.fixture
-def with_a_backup(opened, program, data, tmp_path):
-    """The shop closed, with a sale that is in its backup and another one that is not: where the
-    backup is."""
-    disk = tmp_path / "another disk"
+@pytest.fixture(scope="module")
+def a_day(program, tmp_path_factory):
+    """A shop at the end of its day, closed: a sale that is in its backup, and another one that is
+    not. Where its data is, and where the backup."""
+    folder = tmp_path_factory.mktemp("a day")
+    disk = folder / "another disk"
     disk.mkdir()
-    first = opened(program, data)
-    with contextlib.closing(first.browser()) as browser:
-        sell_through(browser, 1)
-        nowhere = browser.put("/api/shop/backups/folder", json={"folder": "/not/there"})
-        assert (nowhere.status_code, nowhere.json()["reason"]) == (
-            422,
-            "BACKUP_FOLDER_MISSING",
-        )
-        browser.put("/api/shop/backups/folder", json={"folder": str(disk)})
-        made = browser.post("/api/shop/backups", json={}).json()
-        sell_through(browser, 2)
-    assert first.end()[0] == 0
+    backend = OpenedBackend(program, folder / "data")
+    try:
+        with contextlib.closing(backend.browser()) as browser:
+            sell_through(browser, 1)
+            nowhere = browser.put("/api/shop/backups/folder", json={"folder": "/not/there"})
+            assert (nowhere.status_code, nowhere.json()["reason"]) == (
+                422,
+                "BACKUP_FOLDER_MISSING",
+            )
+            browser.put("/api/shop/backups/folder", json={"folder": str(disk)})
+            made = browser.post("/api/shop/backups", json={}).json()
+            sell_through(browser, 2)
+        assert backend.end()[0] == 0
+    finally:
+        backend.process.kill()
     (backup,) = made["backups"]
     assert (made["folder"], made["last"]["moment"]) == (str(disk), backup["moment"])
-    return Path(backup["file"])
+    return folder / "data", Path(backup["file"])
 
 
-def test_once_it_is_closed_the_database_alone_has_everything(opened, program, data, tmp_path):
+@pytest.fixture
+def with_a_backup(a_day, data):
+    """That day, in the data of the test: where its backup is."""
+    closed, backup = a_day
+    shutil.copytree(closed, data)
+    return backup
+
+
+def sales_in(database: Path) -> list[int]:
+    """The ones in a file nothing else is beside of."""
+    with contextlib.closing(sqlite3.connect(database)) as alone:
+        return [number for (number,) in alone.execute("select number from sale order by 1")]
+
+
+def test_once_it_is_closed_the_database_alone_has_everything(a_day, tmp_path):
     """A person copies the one file they recognise to a memory stick."""
-    backend = opened(program, data)
-    with contextlib.closing(backend.browser()) as browser:
-        sell_through(browser, 1)
-    assert backend.end()[0] == 0
+    copied = shutil.copy(a_day[0] / "main.sqlite3", tmp_path / "on_a_memory_stick.sqlite3")
 
-    copied = shutil.copy(data / "main.sqlite3", tmp_path / "on_a_memory_stick.sqlite3")
-    with contextlib.closing(sqlite3.connect(copied)) as opened_alone:
-        assert opened_alone.execute("select number from sale").fetchall() == [(1,)]
+    assert sales_in(copied) == [1, 2]
+
+
+def test_the_data_opens_on_another_machine(opened, program, data, a_day, with_a_backup):
+    there = opened(program, data)
+    with contextlib.closing(there.browser()) as browser:
+        assert numbers_sold(browser) == [1, 2]
+        sell_through(browser, 3)
+    assert there.end()[0] == 0
+
+    assert len(there.said) == 2, "nothing to prepare: it is an ordinary day there"
+    assert sales_in(data / "main.sqlite3") == [1, 2, 3]
+    assert sales_in(a_day[0] / "main.sqlite3") == [1, 2], "nothing in it said where it was"
 
 
 def test_the_screens_restore_a_backup_and_the_next_start_opens_it(

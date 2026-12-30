@@ -5,16 +5,21 @@
 // 2. What fails in its page is written in the log: nobody sees the console of a customer. Each failure
 //    once an hour, and twenty of them at most.
 (() => {
-  if (window.sincproWindowIs) return; // a page that is written by its opener begins twice
+  // A page that its opener writes begins twice, and there Tauri gives it its own `print` again: the
+  // one of the first window.
+  if (window.sincproWindow) return window.sincproWindow.begins();
   const { invoke } = window.__TAURI_INTERNALS__;
-  const name = new Promise((resolve) => {
-    Object.defineProperty(window, "sincproWindowIs", { value: resolve });
-  });
+  let is;
+  const name = new Promise((resolve) => (is = resolve));
   const ask = (command) => () => {
     name.then((label) => invoke(command, { label }));
   };
-  window.close = ask("plugin:window|close");
-  if (navigator.userAgent.includes("Macintosh")) window.print = ask("plugin:webview|print");
+  const begins = () => {
+    window.close = ask("plugin:window|close");
+    if (navigator.userAgent.includes("Macintosh")) window.print = ask("plugin:webview|print");
+  };
+  Object.defineProperty(window, "sincproWindow", { value: { is, begins } });
+  begins();
 
   const told = new Set(); // in this hour: a till is one page all day, and may fail each minute
   setInterval(() => told.clear(), 60 * 60 * 1000);

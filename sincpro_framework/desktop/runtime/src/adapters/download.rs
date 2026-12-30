@@ -1,7 +1,7 @@
 //! A file of the internet, received in as many pieces as the connection needs.
 
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
@@ -43,6 +43,7 @@ async fn receive(
     answer = answer.error_for_status()?;
     if answer.status() != StatusCode::PARTIAL_CONTENT {
         file.set_len(0)?;
+        file.rewind()?;
         there_is = 0;
     }
     let size = answer.content_length().map(|rest| there_is + rest);
@@ -75,7 +76,9 @@ pub async fn from_where_it_was(
         .connect_timeout(WITH_NOTHING_NEW)
         .read_timeout(WITH_NOTHING_NEW)
         .build()?;
-    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    // Not to append: Windows never empties a file that was opened for that.
+    let mut file = OpenOptions::new().create(true).write(true).truncate(false).open(path)?;
+    file.seek(SeekFrom::End(0))?;
     loop {
         let there_was = file.metadata()?.len();
         match receive(&client, address, &mut file, &received).await {

@@ -6,10 +6,10 @@
 A point is a file opened to write, renamed or removed, a database opened, and a statement that
 writes. The process is killed there, as when the power goes: nothing of it runs afterwards.
 
-The suite of the framework cuts some of them, spread over the whole start. `make test-desktop` cuts
+The suite of the framework cuts a few of them, spread over the whole start. `make test-desktop` cuts
 each one, for what it says is of every point: it sets SINCPRO_DESKTOP_EVERY_CUT. A start is a fork of
 this process, which has already imported everything, and hundreds take seconds; on Windows, which has
-no fork, each one is a new Python, and there are always some.
+no fork, each one is a new Python, and there are some twenty.
 """
 
 import json
@@ -38,8 +38,9 @@ SHOP = "com.example.shop"
 KILLED = 9
 """How a process ends with no time to do anything: the signal, and the code Windows gives to it."""
 HAS_FORK = hasattr(os, "fork")
-CUTS_EACH_POINT = HAS_FORK and "SINCPRO_DESKTOP_EVERY_CUT" in os.environ
-SOME = 20
+IS_THE_CHECK_OF_THE_DESKTOP = "SINCPRO_DESKTOP_EVERY_CUT" in os.environ
+CUTS_EACH_POINT = HAS_FORK and IS_THE_CHECK_OF_THE_DESKTOP
+SOME = 20 if IS_THE_CHECK_OF_THE_DESKTOP else 5
 
 
 class Points:
