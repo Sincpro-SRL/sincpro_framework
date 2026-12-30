@@ -22,21 +22,19 @@ from sqlalchemy import Column, Integer, MetaData, String, Table, inspect
 from sincpro_framework.data_layer.migrations import (
     ChainState,
     ContextMigrations,
-    InMemoryEngine,
     MigrationFailed,
     MigrationRefused,
     Migrations,
     command_line,
 )
-from sincpro_framework.data_layer.orm import AlembicEngine, Database
-from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.plugins.tenancy import (
-    InMemoryTenantCatalog,
-    Tenancy,
-    Tenant,
-    TenantNotAllowed,
-    TenantStatus,
+from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine
+from sincpro_framework.data_layer.orm import Database
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
+    AlembicEngine,
 )
+from sincpro_framework.exceptions import ProgrammingError
+from sincpro_framework.plugins.tenancy import Tenancy, Tenant, TenantNotAllowed, TenantStatus
+from sincpro_framework.plugins.tenancy.adapters.memory import InMemoryTenantCatalog
 
 
 class Stores:

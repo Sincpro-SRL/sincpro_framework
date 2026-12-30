@@ -22,25 +22,24 @@ import pytest
 from sqlalchemy import Column, MetaData, Text
 from sqlalchemy.orm import registry
 
+from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.data_layer.orm import map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
-from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
-    entity_table,
-    tenant_columns,
-)
+from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import Entity, EntityID, new_entity_id
+from sincpro_framework.ddd import Entity, EntityID
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.exceptions import InvalidValue
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.plugins.tenancy import (
-    InMemoryTenantCatalog,
     Shared,
     Tenancy,
     Tenant,
     TenantNotAllowed,
     TenantStatus,
 )
+from sincpro_framework.plugins.tenancy.adapters.memory import InMemoryTenantCatalog
+from sincpro_framework.plugins.tenancy.adapters.tables import tenant_columns
 from tests.data_layer.orm.engines import ENGINES, fresh
 
 

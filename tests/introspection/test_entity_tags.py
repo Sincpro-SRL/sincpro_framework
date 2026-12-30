@@ -34,8 +34,9 @@ from sincpro_framework.entrypoints import (
     Profile,
     RestGateway,
     RpcGateway,
+    grpc,
+    rpc,
 )
-from sincpro_framework.entrypoints.entrypoint.decorators import grpc, rpc
 from sincpro_framework.introspection import entity_tags, operations_of
 from sincpro_framework.introspection.entity_tags import Role, entities_of, role_of
 

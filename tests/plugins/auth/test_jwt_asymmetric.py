@@ -14,19 +14,19 @@ from sincpro_framework.plugins.auth import (
     EndpointUnavailable,
     Identity,
     IdentityResolver,
-    PrivateKey,
-    PublicKey,
-    PublicKeys,
-    SharedSecrets,
     TrustedIssuer,
 )
+from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey, PublicKey
 from sincpro_framework.plugins.auth.common.adapters.key_sources import KeySources
+from sincpro_framework.plugins.auth.common.adapters.public_keys import PublicKeys
+from sincpro_framework.plugins.auth.common.adapters.shared_secrets import SharedSecrets
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.infrastructure import jws
-from sincpro_framework.plugins.auth.server import DpopProofs, JwtProvider
-from sincpro_framework.plugins.auth.server.adapters.resource_server.bearer_tokens.jwks import (
+from sincpro_framework.plugins.auth.server.adapters.dpop_proofs import DpopProofs
+from sincpro_framework.plugins.auth.server.adapters.jwks import (
     Jwks,
 )
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.test_environment.unit import ScriptedHttp
 from tests.plugins.auth.test_session_tenants_and_logout import Recorder
 

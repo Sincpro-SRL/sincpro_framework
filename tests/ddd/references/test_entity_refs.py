@@ -22,8 +22,8 @@ from sincpro_framework.ddd import (
     Specification,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
+from sincpro_framework.ddd.entity import EntityRef
 from sincpro_framework.ddd.references import (
-    EntityRef,
     EntityRefResolution,
     EntityRefs,
     Resolve,
@@ -386,8 +386,7 @@ def test_resolve_is_a_read_every_wire_publishes():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
-    from sincpro_framework.entrypoints.entrypoint.decorators import rest
+    from sincpro_framework.entrypoints import FastApiGateway, rest
 
     members = UseFramework("people", log_after_execution=False)
     people = MemoryRepository()

@@ -539,7 +539,7 @@ See [docs/application_components/brokers.md](docs/application_components/brokers
 See [Cache and idempotency](docs/application_components/reliability/cache-idempotency.md).
 
 - Infrastructure the use case never sees: the composition says which Queries cache their answers —
-  `bus.cache.queries(Query)`, or `QueryCaching(store).on(bus, Query, QueryCachePolicy(ttl=…))`.
+  `bus.cache.queries(Query, QueryCachePolicy(ttl=…))`.
 - An answer is partitioned by tenant unless its policy says `owned_by=()` (reference data), and by
   caller under auth's record or field rules: no caller is served an answer computed for another.
 - An answer is tagged by the aggregates the repository noted it read, and invalidated when a commit
@@ -771,8 +771,7 @@ one inherits the typed attributes. Each also takes the request's context type as
 ```python
 from sincpro_framework import ApplicationService as _ApplicationService
 from sincpro_framework import DataTransferObject  # re-exported for the services
-from sincpro_framework import Feature as _Feature
-from sincpro_framework import UseFramework
+from sincpro_framework import Feature as _Feature, UseFramework
 from sincpro_framework.ddd import Hook as _Hook
 
 from .dependencies import PaymentsDependencyContextType, register_dependencies
@@ -1024,7 +1023,8 @@ takes, and it keeps every event in order — handing each one on to the queue it
 given one, so the subscribers still hear it.
 
 ```python
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from sincpro_framework.test_environment.unit import RecordingQueue
 
 
@@ -1287,8 +1287,13 @@ A cron is one more caller of the buses, like an RPC method: a class registered o
 its bounded context, the buses it orchestrates injected by name.
 
 ```python
-from sincpro_framework.entrypoints.adapters.cron import Cron as _Cron
-from sincpro_framework.entrypoints.adapters.cron import CronGateway, CronProcess, Crons, Tick
+from sincpro_framework.entrypoints.adapters.cron import (
+    Cron as _Cron,
+    CronGateway,
+    CronProcess,
+    Crons,
+    Tick,
+)
 
 
 class CronDependencyContextType:
@@ -1336,7 +1341,9 @@ store into one timeline and moves the whole system along it.
 from pathlib import Path
 
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations, command_line
-from sincpro_framework.data_layer.orm import AlembicEngine            # the [migrations] extra
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
+    AlembicEngine,
+)
 
 billing_migrations = ContextMigrations("billing", Path("domains/billing/entrypoints/migrations"))
 billing_migrations.store("main", AlembicEngine(billing_tables, database))
@@ -1404,7 +1411,7 @@ registry.execute("sincpro_runtime.billing.quote.CommandQuote", {"amount": 100})
 | Generations | `billing.fresh()` plus what is stored, built beside the one answering, swapped with one assignment |
 | Refused | syntax, imports, module body, a Command the code already answers — named with its version |
 | Code | a stored use case imports the code's Commands, calls its Features, `replaces=` one of them |
-| Store | `UseCaseStore` (`active`, `save`) — `InMemoryUseCases` in the core, `SqlUseCases` in `orm` (`[sqlalchemy]`), or yours |
+| Store | `UseCaseStore` (`active`, `save`) — `InMemoryUseCases` in the core, `DatabaseUseCases` in `orm` (`[sqlalchemy]`), or yours |
 
 The whole of it, runnable: [Load use cases at runtime](docs/application_components/runtime-use-cases.md).
 

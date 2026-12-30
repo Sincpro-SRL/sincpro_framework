@@ -1,4 +1,4 @@
-"""Declared exposure, on the use case (PRD_14 §4, §10): a decorator records a frozen binding by
+"""Declared exposure, on the use case: a decorator records a frozen binding by
 class and hands the class back untouched, so the order the lines are written in never changes
 what is published — and a `services/` module that declares its exposure imports no transport.
 """
@@ -12,7 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.entrypoints import declare, internal
+from sincpro_framework.entrypoints import declare, grpc, internal, mcp, queue, rest, rpc
 from sincpro_framework.entrypoints.domain.bindings import (
     Binding,
     Deprecation,
@@ -20,7 +20,6 @@ from sincpro_framework.entrypoints.domain.bindings import (
     QueueBinding,
     RestBinding,
 )
-from sincpro_framework.entrypoints.entrypoint.decorators import grpc, mcp, queue, rest, rpc
 from sincpro_framework.entrypoints.infrastructure.registry import entrypoint_bindings
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -197,7 +196,7 @@ for name in ("starlette", "fastapi", "uvicorn", "grpc", "google.protobuf", "fast
     sys.modules[name] = None
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.entrypoints.entrypoint.decorators import grpc, mcp, queue, rest, rpc
+from sincpro_framework.entrypoints import grpc, mcp, queue, rest, rpc
 from sincpro_framework.entrypoints.infrastructure.registry import entrypoint_bindings
 
 class CommandPing(DataTransferObject):
@@ -217,7 +216,7 @@ class Ping(Feature):
 
 assert set(entrypoint_bindings.of(Ping)) == {"rest", "rpc", "grpc", "mcp", "queue"}
 
-from sincpro_framework.entrypoints import Gateway
+from sincpro_framework.entrypoints.services.gateway import Gateway
 
 class RestSurface(Gateway):
     wire = "rest"

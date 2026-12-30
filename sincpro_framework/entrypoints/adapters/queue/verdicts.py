@@ -1,5 +1,5 @@
 """The verdict on one delivery — what the gateway tells the broker, decided from what happened and
-never from FastStream's per-broker default (PRD_15 §1.3, §5.2).
+never from FastStream's per-broker default.
 
 | What happened | Verdict | Settled |
 |---|---|---|
@@ -54,8 +54,7 @@ class Verdict(ImmutableDataTransferObject):
 
 
 def settlement_of(kind: exceptions.FailureKind) -> Settlement:
-    """The queue column of PRD_15 §1.3: dead-letter what fails the same way again, retry the
-    rest."""
+    """Dead-letter what fails the same way again, retry the rest."""
     return Settlement.DEAD_LETTER if kind in PERMANENT else Settlement.RETRY
 
 

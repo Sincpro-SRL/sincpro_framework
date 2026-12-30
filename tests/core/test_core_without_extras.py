@@ -48,8 +48,10 @@ for name in BLOCKED:
     sys.modules[name] = None
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.entrypoints.adapters.cron import Cron, CronGateway, Crons, InMemoryRuns, Tick
-from sincpro_framework.data_layer.migrations import ContextMigrations, InMemoryEngine, Migrations
+from sincpro_framework.entrypoints.adapters.cron import Cron, CronGateway, Crons, Tick
+from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import InMemoryRuns
+from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine
 from sincpro_framework.data_layer.data_analysis import DataFrame
 from sincpro_framework.plugins.runtime_use_cases import BusRegistry, InMemoryUseCases, RuntimeUseCase
 from sincpro_framework.test_environment.unit import ManualClock
@@ -73,7 +75,7 @@ class Ping(Feature):
 
 
 from sincpro_framework.observability import traces
-from sincpro_framework.observability.metrics import field_path
+from sincpro_framework.observability.field_paths import field_path
 
 
 class CommandStamp(DataTransferObject):
@@ -143,9 +145,10 @@ registry = BusRegistry(bus, store)
 assert registry.execute("core-only.CommandEcho", {"said": "hi"}).said == "hi"
 
 from dataclasses import dataclass as _dataclass
-from sincpro_framework.data_layer.caching import QueryCachePolicy, QueryCaching
-from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.entrypoints.adapters.cron import KeyValueRuns
+from sincpro_framework.data_layer.caching import QueryCachePolicy
+from sincpro_framework.data_layer.caching.services.query_caching import QueryCaching
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.entrypoints.adapters.cron.adapters.key_value_runs import KeyValueRuns
 from sincpro_framework.ddd import Entity
 from sincpro_framework.data_layer.repositories import MemoryRepository
 
@@ -197,12 +200,12 @@ from sincpro_framework.plugins.auth import (
     PermissionDenied,
     security,
 )
-from sincpro_framework.plugins.auth.server import (
-    ApiKey,
+from sincpro_framework.plugins.auth.server import ApiKey
+from sincpro_framework.plugins.auth.server.adapters.api_keys import (
     ApiKeyProvider,
     InMemoryApiKeys,
-    ServiceTokenProvider,
 )
+from sincpro_framework.plugins.auth.server.adapters.service_tokens import ServiceTokenProvider
 from sincpro_framework.test_environment.unit import AuthProviderContract, granting
 
 
@@ -238,26 +241,26 @@ with granting():
         raise AssertionError("a guarded use case ran for an identity that lacks its permission")
 
 try:
-    from sincpro_framework.plugins.auth.server import Jwks
+    from sincpro_framework.plugins.auth.server.adapters.jwks import Jwks
 except ImportError as error:
     assert "sincpro-framework[jwt]" in str(error), error
 else:
     raise AssertionError("Jwks imported without PyJWT")
 
-from sincpro_framework.plugins.auth import SharedSecrets, TrustedIssuer
-from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.auth import TrustedIssuer
+from sincpro_framework.plugins.auth.common.adapters.shared_secrets import SharedSecrets
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 import sincpro_framework.plugins.auth.accounts  # no extra loaded by a door
 import sincpro_framework.plugins.auth.grants
 
 JwtProvider(TrustedIssuer("core", audience="core", keys=SharedSecrets({"k": "a secret of 32 bytes or more!!"})))
 
-from sincpro_framework.plugins.auth.client import (
+from sincpro_framework.plugins.auth.client import OutgoingRequest, call_with_credentials
+from sincpro_framework.plugins.auth.client.adapters.client_credentials import (
     ClientCredentials,
-    OutgoingRequest,
-    TokenCache,
-    call_with_credentials,
 )
-from sincpro_framework.data_layer.store import InMemoryKeyValue as _Memory
+from sincpro_framework.plugins.auth.client.adapters.token_cache import TokenCache
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue as _Memory
 from sincpro_framework.test_environment.unit import FakeTokenEndpoint
 
 token_server = FakeTokenEndpoint(clients={"core": "s"})
@@ -354,20 +357,19 @@ except ImportError as error:
 else:
     raise AssertionError("a grpc address answered without grpc installed")
 
-# --- PRD_13/14/15: caching, idempotency, declared exposure, the shared failures — all core ---
+# --- caching, idempotency, declared exposure, the shared failures — with no extra installed ---
 
 from sincpro_framework.data_layer.caching import (
     IDEMPOTENCY_KEY,
-    Cache,
     FailSafe,
-    Idempotency,
     CachePolicy,
-    Lru,
     Sliding,
 )
-from sincpro_framework.entrypoints import Exposure, Gateway
-from sincpro_framework.entrypoints.entrypoint.decorators import grpc, mcp, queue, rest, rpc
-from sincpro_framework.entrypoints import internal
+from sincpro_framework.data_layer.caching.adapters.eviction import Lru
+from sincpro_framework.data_layer.caching.services.cache import Cache
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
+from sincpro_framework.entrypoints import Exposure, grpc, internal, mcp, queue, rest, rpc
+from sincpro_framework.entrypoints.services.gateway import Gateway
 from sincpro_framework import FailureKind
 from sincpro_framework.common.failures import refined_failure_kind
 
@@ -446,7 +448,7 @@ for module, extra in (
 
 import sincpro_framework.entrypoints.adapters.queue  # any broker: FastStream is one of them
 
-from sincpro_framework.data_layer.store import DynamoKeyValue
+from sincpro_framework.data_layer.store.adapters.dynamodb import DynamoKeyValue
 from sincpro_framework.entrypoints.adapters.queue import SqsBroker
 from sincpro_framework.event_driven.adapters.aws import EventBridgeQueue, SnsQueue, SqsQueue
 from sincpro_framework.settings.adapters.aws import ParameterStore, SecretsManager
@@ -467,9 +469,7 @@ for build in (
     else:
         raise AssertionError("an AWS adapter was built without boto3")
 
-from sincpro_framework.entrypoints import GrpcGateway
-from sincpro_framework.entrypoints import McpGateway
-from sincpro_framework.entrypoints import RpcGateway
+from sincpro_framework.entrypoints import GrpcGateway, McpGateway, RpcGateway
 
 for gateway, serve, extra in (
     (GrpcGateway([exposed]), "server", "grpc"),
@@ -487,7 +487,9 @@ for gateway, serve, extra in (
 
 from enum import StrEnum as _StrEnum
 
-from sincpro_framework.observability.metrics import InMemoryRecorder, field_path, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
+from sincpro_framework.observability.field_paths import field_path
 
 
 class Channel(_StrEnum):

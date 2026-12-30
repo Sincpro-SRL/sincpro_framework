@@ -5,14 +5,12 @@ holds."""
 from datetime import timedelta
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.caching import (
-    Cache,
-    Idempotency,
-    IdempotencyPolicy,
-    JsonCodec,
-)
-from sincpro_framework.data_layer.store import InMemoryKeyValue
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.data_layer.caching import IdempotencyPolicy
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
+from sincpro_framework.data_layer.caching.services.cache import Cache
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.entrypoints import rest
 from sincpro_framework.plugins.auth import AccessControl, Permission
 
 

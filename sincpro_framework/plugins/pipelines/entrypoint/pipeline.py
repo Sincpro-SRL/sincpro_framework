@@ -49,9 +49,14 @@ or one that needs a field the input lacks, is said in the logs when the bus is b
 """
 
 import time
+from collections.abc import Collection
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from sincpro_framework.bus_pipeline.interceptors.interceptor import (
+    BringsInterceptors,
+    InterceptorRegistration,
+)
 from sincpro_framework.common.failures import declared_retry_after, refined_failure_kind
 from sincpro_framework.common.naming import registered_name
 from sincpro_framework.context import context_executions, use_context
@@ -63,9 +68,11 @@ from sincpro_framework.plugins.pipelines.domain.run import (
     RunInProgress,
     StepStatus,
 )
+from sincpro_framework.plugins.pipelines.services.recorder import PipelineRecorder
+from sincpro_framework.sincpro_logger import logger
 
 
-class Pipeline(PipelineDeclaration):
+class Pipeline(PipelineDeclaration, BringsInterceptors):
     """The order of the steps of an ApplicationService, declared as data — and the `execute`
     that runs them.
 
@@ -77,6 +84,20 @@ class Pipeline(PipelineDeclaration):
 
     if TYPE_CHECKING:
         feature_bus: Any
+
+    @classmethod
+    def interceptors_of(
+        cls, command: type, answered: Collection[type], bus: str
+    ) -> list[InterceptorRegistration]:
+        """What saves how far each run got, around its Command and the steps the bus answers — none when
+        `records` is off. What its recipes ask and the bus would miss is said in the logs, never
+        refused."""
+        if not cls.records:
+            return []
+        for problem in cls.problems(command, answered, bus):
+            logger.warning(problem)
+        wraps = cls.recorded(command, answered)
+        return [InterceptorRegistration(PipelineRecorder(cls, command), wraps)]
 
     def command_of(self, step: type, dto: Any, **extras: Any) -> Any:
         """`step` filled with the fields of `dto` — and of `extras` — that carry its names."""

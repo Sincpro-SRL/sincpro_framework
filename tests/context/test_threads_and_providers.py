@@ -1,5 +1,5 @@
 """Threads see the context they were started in; providers give what a use case needs; a schema types
-what enters; a declared requirement refuses; a secret never travels (PRD_22 §4.1-§4.4)."""
+what enters; a declared requirement refuses; a secret never travels."""
 
 import threading
 from concurrent.futures import ThreadPoolExecutor

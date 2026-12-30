@@ -9,7 +9,10 @@ proves it by inheriting this class.
 import threading
 from datetime import UTC, datetime, timedelta
 
-from sincpro_framework.plugins.auth import Revocations, cached_permission_versions
+from sincpro_framework.plugins.auth import Revocations
+from sincpro_framework.plugins.auth.common.infrastructure.permission_versions import (
+    cached_permission_versions,
+)
 
 HOUR = timedelta(hours=1)
 

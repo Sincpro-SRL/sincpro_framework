@@ -183,7 +183,7 @@ def test_a_library_logger_that_was_turned_off_stays_off(root_logging, monkeypatc
 
 
 def test_with_the_host_logging_the_root_is_left_to_the_host(root_logging, monkeypatch):
-    monkeypatch.setattr(http.settings, "sincpro_framework_log_backend", "stdlib")
+    monkeypatch.setattr(http.framework_settings, "sincpro_framework_log_backend", "stdlib")
     hosts = logging.Handler()
     root_logging.handlers = [hosts]
 
@@ -195,8 +195,10 @@ def test_with_the_host_logging_the_root_is_left_to_the_host(root_logging, monkey
 
 def test_with_a_log_file_the_libraries_write_to_it(root_logging, monkeypatch, tmp_path):
     written = tmp_path / "service.log"
-    monkeypatch.setattr(http.settings, "sincpro_framework_log_backend", "file")
-    monkeypatch.setattr(http.settings, "sincpro_framework_log_file_path", str(written))
+    monkeypatch.setattr(http.framework_settings, "sincpro_framework_log_backend", "file")
+    monkeypatch.setattr(
+        http.framework_settings, "sincpro_framework_log_file_path", str(written)
+    )
 
     http.configure_process_logging("INFO")
     logging.getLogger("uvicorn.error").warning("port in use")

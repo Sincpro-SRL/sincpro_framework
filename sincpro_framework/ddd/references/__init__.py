@@ -16,7 +16,6 @@ from sincpro_framework.ddd.references.resolve import (
 )
 
 __all__ = [
-    "EntityRef",
     "EntityRefResolution",
     "EntityRefs",
     "ResolvedRecord",

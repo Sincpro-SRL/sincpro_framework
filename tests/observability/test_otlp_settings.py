@@ -5,7 +5,7 @@ import pytest
 from pydantic import Secret
 
 from sincpro_framework.observability import otlp
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 
 def fake_module(monkeypatch, path: str, name: str) -> dict:
@@ -21,8 +21,8 @@ def fake_module(monkeypatch, path: str, name: str) -> dict:
 
 @pytest.fixture
 def conf(monkeypatch):
-    monkeypatch.setattr(settings, "otlp_headers", None)
-    monkeypatch.setattr(settings, "otlp_protocol", None)
+    monkeypatch.setattr(framework_settings, "otlp_headers", None)
+    monkeypatch.setattr(framework_settings, "otlp_protocol", None)
 
 
 @pytest.mark.parametrize(
@@ -42,7 +42,7 @@ def test_headers_are_read_as_opentelemetry_writes_them(raw, expected):
 
 
 def test_headers_are_a_secret_so_describe_does_not_show_the_token():
-    field = type(settings).model_fields["otlp_headers"]
+    field = type(framework_settings).model_fields["otlp_headers"]
     assert "Secret" in str(field.annotation)
     assert Secret("x").get_secret_value() == "x"
 
@@ -50,7 +50,9 @@ def test_headers_are_a_secret_so_describe_does_not_show_the_token():
 def test_headers_reach_the_span_exporter(monkeypatch, conf):
     pytest.importorskip("opentelemetry.exporter.otlp.proto.grpc.trace_exporter")
     seen = fake_module(monkeypatch, "grpc.trace_exporter", "OTLPSpanExporter")
-    monkeypatch.setattr(settings, "otlp_headers", Secret("Authorization=Bearer abc"))
+    monkeypatch.setattr(
+        framework_settings, "otlp_headers", Secret("Authorization=Bearer abc")
+    )
 
     otlp.span_exporter("http://alloy:4317")
 
@@ -63,7 +65,9 @@ def test_headers_reach_the_span_exporter(monkeypatch, conf):
 def test_headers_reach_the_metric_exporter(monkeypatch, conf):
     pytest.importorskip("opentelemetry.exporter.otlp.proto.grpc.metric_exporter")
     seen = fake_module(monkeypatch, "grpc.metric_exporter", "OTLPMetricExporter")
-    monkeypatch.setattr(settings, "otlp_headers", Secret("Authorization=Bearer abc"))
+    monkeypatch.setattr(
+        framework_settings, "otlp_headers", Secret("Authorization=Bearer abc")
+    )
 
     otlp.metric_exporter("http://alloy:4317")
 
@@ -83,7 +87,7 @@ def test_http_protocol_builds_the_http_exporter_with_the_signal_path(monkeypatch
     pytest.importorskip("opentelemetry.exporter.otlp.proto.http.metric_exporter")
     metrics = fake_module(monkeypatch, "http.metric_exporter", "OTLPMetricExporter")
     traces = fake_module(monkeypatch, "http.trace_exporter", "OTLPSpanExporter")
-    monkeypatch.setattr(settings, "otlp_protocol", "http/protobuf")
+    monkeypatch.setattr(framework_settings, "otlp_protocol", "http/protobuf")
 
     otlp.metric_exporter("http://alloy:4318")
     otlp.span_exporter("http://alloy:4318/")
@@ -95,7 +99,7 @@ def test_http_protocol_builds_the_http_exporter_with_the_signal_path(monkeypatch
 def test_http_protocol_keeps_an_endpoint_that_already_has_a_path(monkeypatch, conf):
     pytest.importorskip("opentelemetry.exporter.otlp.proto.http.metric_exporter")
     seen = fake_module(monkeypatch, "http.metric_exporter", "OTLPMetricExporter")
-    monkeypatch.setattr(settings, "otlp_protocol", "http/protobuf")
+    monkeypatch.setattr(framework_settings, "otlp_protocol", "http/protobuf")
 
     otlp.metric_exporter("https://gateway.example/otlp/v1/metrics")
 
@@ -128,12 +132,14 @@ def test_headers_and_protocol_set_in_the_projects_file_reach_the_framework(tmp_p
     file.write_text(
         "otlp_headers: Authorization=Bearer abc\n" "otlp_protocol: http/protobuf\n"
     )
-    before = (settings.otlp_headers, settings.otlp_protocol)
+    before = (framework_settings.otlp_headers, framework_settings.otlp_protocol)
     try:
         build_config_obj(ProjectSettings, str(file))
-        assert settings.otlp_headers is not None
-        assert settings.otlp_headers.get_secret_value() == "Authorization=Bearer abc"
-        assert settings.otlp_protocol == "http/protobuf"
-        assert "abc" not in repr(settings.otlp_headers)
+        assert framework_settings.otlp_headers is not None
+        assert (
+            framework_settings.otlp_headers.get_secret_value() == "Authorization=Bearer abc"
+        )
+        assert framework_settings.otlp_protocol == "http/protobuf"
+        assert "abc" not in repr(framework_settings.otlp_headers)
     finally:
-        settings.otlp_headers, settings.otlp_protocol = before
+        framework_settings.otlp_headers, framework_settings.otlp_protocol = before

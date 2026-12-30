@@ -60,13 +60,11 @@ from sincpro_framework.ddd.entity import (
     EntityRef,
     EventSourcedMixin,
     Reference,
-    new_entity_id,
     utc_now,
 )
 from sincpro_framework.ddd.entity.checks import check
 from sincpro_framework.ddd.entity.computations import compute
 from sincpro_framework.ddd.entity.computed import computed
-from sincpro_framework.ddd.entity.declarations import presentation_of
 from sincpro_framework.ddd.entity.entity_collection import (
     Changes,
     Count,
@@ -130,7 +128,7 @@ from sincpro_framework.ddd.query import (
     ResponseRecords,
     Streamed,
 )
-from sincpro_framework.ddd.reads.defaults import NAME_SEARCH_LIMIT, detail_of, matching
+from sincpro_framework.ddd.reads.defaults import detail_of, matching
 from sincpro_framework.ddd.reads.reads import (
     DomainEvents,
     EntityReads,
@@ -243,7 +241,6 @@ __all__ = [
     "Money",
     "MultiCurrency",
     "MultiLanguage",
-    "NAME_SEARCH_LIMIT",
     "Not",
     "Now",
     "Offset",
@@ -305,8 +302,6 @@ __all__ = [
     "history_of",
     "linking",
     "matching",
-    "new_entity_id",
-    "presentation_of",
     "read_only",
     "violations_of",
     "recompute",

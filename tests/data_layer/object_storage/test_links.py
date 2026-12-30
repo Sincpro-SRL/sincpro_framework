@@ -7,11 +7,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sincpro_framework.data_layer.object_storage import (
-    InMemoryObjectStore,
     ObjectStorage,
     PublicationRefused,
     Refusal,
 )
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 from sincpro_framework.exceptions import ProgrammingError
 
 

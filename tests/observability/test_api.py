@@ -10,7 +10,7 @@ from opentelemetry import trace
 
 from sincpro_framework.observability import Observability
 from sincpro_framework.observability.registry import observability_registry
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 
 @pytest.fixture(autouse=True)
@@ -22,9 +22,9 @@ def clean_registry():
 
 @pytest.fixture(autouse=True)
 def no_backends_configured(monkeypatch):
-    monkeypatch.setattr(settings, "otlp_endpoint", None)
-    monkeypatch.setattr(settings, "sentry_dsn", None)
-    monkeypatch.setattr(settings, "app_release", "sincpro_mcp_odoo:0.8.0")
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", None)
+    monkeypatch.setattr(framework_settings, "sentry_dsn", None)
+    monkeypatch.setattr(framework_settings, "app_release", "sincpro_mcp_odoo:0.8.0")
     # The provider is one per process and another package's tests may have set it: "nothing
     # configured" includes no host provider, whatever ran before.
     monkeypatch.setattr(

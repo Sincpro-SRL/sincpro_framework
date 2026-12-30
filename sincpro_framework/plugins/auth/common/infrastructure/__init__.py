@@ -1,4 +1,2 @@
-"""The low-level mechanism every door builds on: compact JWS, digests, HMAC signatures, who the
-execution acts as, event publishing, the permission versions one authentication read, and the
-refresh of documents per scope.
-"""
+"""The low-level mechanism the four modules build on: compact JWS, digests, who the execution acts as, event
+publishing, and the permission versions one authentication read."""

@@ -20,19 +20,13 @@ import pytest
 from structlog.testing import capture_logs
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import (
-    ContextThread,
-    EntrypointKind,
-    InMemoryContexts,
-    use_context,
-)
+from sincpro_framework.context import ContextThread, EntrypointKind, use_context
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity
 from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.ddd.exceptions import AggregateNotFound
 from sincpro_framework.plugins.tenancy import (
-    InMemoryMemberships,
-    InMemoryTenantCatalog,
     Tenancy,
     Tenant,
     TenantNotAllowed,
@@ -40,6 +34,10 @@ from sincpro_framework.plugins.tenancy import (
     TenantRequired,
     TenantStatus,
     WhenUndeclared,
+)
+from sincpro_framework.plugins.tenancy.adapters.memory import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
 )
 
 CALLER = EntrypointKind.REST

@@ -1,6 +1,6 @@
 """What a wire reads once the gateway resolved its surface: the mode, a context's group, one
 operation's facts, the resolved binding — and the `Wire` port a project's own transport
-implements to get decorators, groups, precedence and validation for free (PRD_14 §9).
+implements to get decorators, groups, precedence and validation for free.
 
 Context: all of it is data of the application layer — the bus, the Command, the handler, their
 schemas — so a wire translates it into its own concepts without the core knowing any of them.

@@ -20,7 +20,7 @@ from sqlalchemy import Column, ForeignKey, MetaData, Numeric, Table, Text
 from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import (
     Consolidated,
     Database,
@@ -30,7 +30,6 @@ from sincpro_framework.data_layer.orm import (
     template_table,
 )
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
-from sincpro_framework.data_layer.orm.sqlalchemy.services.model_introspection import ModelIntrospection
 from sincpro_framework.ddd import (
     Condition,
     Criteria,
@@ -41,7 +40,7 @@ from sincpro_framework.ddd import (
     Search,
 )
 from sincpro_framework.ddd.criteria import Specification
-from sincpro_framework.ddd.editing.edits import Edit, EditAction, EntityEdits, ResponseEdit
+from sincpro_framework.ddd import Edit, EditAction, EntityEdits, ResponseEdit
 
 tables = MetaData()
 mapper_registry = registry(metadata=tables)
@@ -246,7 +245,11 @@ assert ids("priority", 3) == ["A"]           # a key of the JSON slot
 ```
 
 ```python
-owners = {name: one.owner for name, one in ModelIntrospection.describe(Move).fields.items()}
+from sincpro_framework.ddd.metamodel import contract_of
+
+owners = {
+    name: one["x-sincpro"].get("owner") for name, one in contract_of(Move)["properties"].items()
+}
 
 assert owners["number"] is None
 assert (owners["route"], owners["carrier"], owners["zone"]) == (

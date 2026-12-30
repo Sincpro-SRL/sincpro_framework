@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 from typing import Any, Self
 
 from sincpro_framework.common.naming import registered_name
-from sincpro_framework.context import ContextNode, Execution, context_scopes, travelling
+from sincpro_framework.context import ContextNode, Execution, context_scopes
+from sincpro_framework.context.infrastructure.travel import travelling
 from sincpro_framework.ddd.events import DomainEvent
 
 DESCRIBED_KEYS = ("execution_id", "causation_id")

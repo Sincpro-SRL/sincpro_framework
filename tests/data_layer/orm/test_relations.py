@@ -29,7 +29,7 @@ from sincpro_framework.ddd.criteria import (
 )
 from sincpro_framework.ddd.entity.entity_collection import Count, EntityCollection
 from sincpro_framework.ddd.query import ResponsePaginatedQuery
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 from .related_models import (
     CALLS,
@@ -370,7 +370,7 @@ def test_describing_a_record_never_reads_a_relation(shelf, library, statements):
 def test_the_built_in_search_answers_at_every_log_level(shelf, level, monkeypatch):
     """#275: the bus wrote its debug line before checking the level, and that line described
     every record of the answer — reading relations nobody asked for, which refused."""
-    monkeypatch.setattr(settings, "sincpro_framework_log_level", level)
+    monkeypatch.setattr(framework_settings, "sincpro_framework_log_level", level)
 
     class SearchBooks(Search[Book, ResponseBooks]):
         pass

@@ -19,12 +19,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
-from sincpro_framework.data_layer.store import (
-    InMemoryKeyValue,
-    KeyValueStore,
-    StoreBypass,
-    StoreUnavailable,
-)
+from sincpro_framework.data_layer.store import KeyValueStore, StoreBypass, StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth.common.adapters.key_value import KeyValueStoreMixin
 from sincpro_framework.plugins.auth.common.domain.revocations import (
     RevocationState,

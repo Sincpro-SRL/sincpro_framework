@@ -1,7 +1,6 @@
-"""The queue wire — Commands consumed and events heard from a broker, settled from a verdict
-(PRD_15 §5): a FastStream broker (`[faststream]`) or any other `Broker`, such as Amazon SQS
-(`SqsBroker`, `[aws]`). `QueueGateway` and `subscribe` (`sincpro_framework.entrypoints`) build on
-it.
+"""The queue wire — Commands consumed and events heard from a broker, settled from a verdict: a
+FastStream broker (`[faststream]`) or any other `Broker`, such as Amazon SQS (`SqsBroker`, `[aws]`).
+`QueueGateway` and `subscribe` (`sincpro_framework.entrypoints`) build on it.
 
     gateway = QueueGateway(KafkaBroker("kafka:9092"), [billing, accounting])
     gateway.build()
@@ -13,7 +12,7 @@ producer's identity, the inbox, settling, dead letters, CloudEvents and AsyncAPI
 process listens. The envelope itself is the event-driven module's (`event_driven.Envelope`).
 """
 
-from sincpro_framework.entrypoints.adapters.queue.channels import by_name, event_names
+from sincpro_framework.entrypoints.adapters.queue.channels import by_name
 from sincpro_framework.entrypoints.adapters.queue.flavours import DeadLetterBy, RetryBy
 from sincpro_framework.entrypoints.adapters.queue.inbox import InboxCompletion, inbox_key
 from sincpro_framework.entrypoints.adapters.queue.sqs import SqsBroker, queue_name
@@ -44,7 +43,6 @@ __all__ = [
     "Verdict",
     "by_envelope_source",
     "by_name",
-    "event_names",
     "inbox_key",
     "queue_name",
     "rabbit_user_id",

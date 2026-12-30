@@ -1,4 +1,4 @@
-"""The client contract (PRD_33 §3): per bounded context, one file — the metamodel of what the
+"""The client contract: per bounded context, one file — the metamodel of what the
 gateways expose beside how each wire reaches every operation, joined by the Command's identity —,
 the same bytes every time the same code writes it.
 
@@ -32,10 +32,14 @@ from sincpro_framework.entrypoints import (
     RpcGateway,
     client_contracts,
     export_client_contract,
+    grpc,
+    internal,
+    mcp,
+    rest,
+    rpc,
 )
 from sincpro_framework.entrypoints.__main__ import main
 from sincpro_framework.entrypoints.domain.bindings import Deprecation
-from sincpro_framework.entrypoints.entrypoint.decorators import grpc, internal, mcp, rest, rpc
 
 
 @dataclass(kw_only=True)
@@ -237,6 +241,38 @@ def test_the_same_gateways_write_the_same_bytes(tmp_path):
     assert first.read_bytes() == second.read_bytes()
     assert first.read_text().endswith("}\n")
     assert json.loads(first.read_text()) == client_contracts(wires(tracker()))["tracker"]
+
+
+def test_the_fields_of_a_record_are_written_in_the_order_they_were_declared(tmp_path):
+    """A screen that is told no other order shows them so: the name, then the tax id, then where it
+    is — and not the address first because of its letter."""
+
+    @dataclass(kw_only=True)
+    class Contact(Entity):
+        name: str = ""
+        tax_id: str = ""
+        address: str = ""
+
+    class CommandCallContact(DataTransferObject):
+        contact: EntityID[Contact]
+        reason: str
+        at: str
+
+    contacts = UseFramework("contacts", log_after_execution=False)
+
+    @contacts.feature(CommandCallContact)
+    @rpc()
+    class CallContact(Feature):
+        def execute(self, dto: CommandCallContact) -> None:
+            return None
+
+    written = export_client_contract(wires(contacts), tmp_path)["contacts"]
+
+    contract = json.loads(written.read_text())
+    declared = [one for one in contract["models"]["Contact"]["properties"] if one != "id"]
+    assert declared[-3:] == ["name", "tax_id", "address"]
+    [command] = contract["operations"].values()
+    assert list(command["input"]["properties"]) == ["contact", "reason", "at"]
 
 
 def test_a_document_asked_before_changes_nothing_of_a_contract():

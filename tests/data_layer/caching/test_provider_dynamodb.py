@@ -120,7 +120,8 @@ def test_an_expired_counter_starts_again():
 
 def test_the_whole_context_store_runs_on_it():
     """Drafts, pipeline runs and shared contexts are entries of a `KeyValueContexts`."""
-    from sincpro_framework.context import KeyValueContexts, use_context
+    from sincpro_framework.context import use_context
+    from sincpro_framework.context.adapters.stores import KeyValueContexts
 
     a_table()
     contexts = KeyValueContexts(DynamoKeyValue(TABLE))

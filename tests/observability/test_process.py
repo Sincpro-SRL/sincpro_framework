@@ -10,7 +10,7 @@ import pytest
 
 from sincpro_framework.observability import process
 from sincpro_framework.observability.registry import PROCESS, observability_registry
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 pytest.importorskip("opentelemetry.sdk.trace")
 
@@ -60,8 +60,8 @@ def stub_proxy_global(monkeypatch):
 
 
 def test_the_process_identity_has_no_bus_segment(monkeypatch):
-    monkeypatch.setattr(settings, "app_release", "sincpro-odoo-mcp:0.8.0")
-    monkeypatch.setattr(settings, "otel_service_name", None)
+    monkeypatch.setattr(framework_settings, "app_release", "sincpro-odoo-mcp:0.8.0")
+    monkeypatch.setattr(framework_settings, "otel_service_name", None)
 
     assert process.identity.bus == ""
     assert process.identity.service_name == "sincpro-odoo-mcp"
@@ -74,13 +74,13 @@ def test_the_process_reuses_the_identity_a_bus_announced(monkeypatch):
 
     announced = ObservabilityIdentity(artifact="sincpro-odoo-mcp", version="0.8.0", bus="")
     observability_registry.register_process_identity(announced)
-    monkeypatch.setattr(settings, "app_release", "otra-cosa:9.9.9")
+    monkeypatch.setattr(framework_settings, "app_release", "otra-cosa:9.9.9")
 
     assert process.identity is announced
 
 
 def test_the_process_release_is_what_glitchtip_gets(monkeypatch):
-    monkeypatch.setattr(settings, "app_release", "sincpro-odoo-mcp:0.8.0")
+    monkeypatch.setattr(framework_settings, "app_release", "sincpro-odoo-mcp:0.8.0")
 
     assert process.identity.release == "sincpro-odoo-mcp:0.8.0"
 
@@ -155,8 +155,8 @@ def test_a_request_and_its_dto_are_one_service_and_the_dto_names_its_context(mon
     """
     from sincpro_framework import DataTransferObject, Feature, UseFramework
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(settings, "app_release", "sincpro-odoo-mcp:0.8.0")
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "app_release", "sincpro-odoo-mcp:0.8.0")
     exporter = in_memory_pipeline(monkeypatch)
     stub_proxy_global(monkeypatch)  # nobody owns OTel yet, as in our own services
 
@@ -200,7 +200,7 @@ def test_a_request_and_its_dto_are_one_service_and_the_dto_names_its_context(mon
 
 
 def test_status_says_installed_when_the_framework_owns_the_global(monkeypatch):
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
     in_memory_pipeline(monkeypatch)
     stub_proxy_global(monkeypatch)
     from sincpro_framework.observability.domain import ObservabilityIdentity
@@ -278,14 +278,14 @@ def install_fake_sentry(monkeypatch) -> dict:
             captured["errors"].append(error)
 
     monkeypatch.setattr(setup, "SDK_AVAILABLE", True)
-    monkeypatch.setattr(setup.settings, "sentry_dsn", "https://key@glitchtip/1")
+    monkeypatch.setattr(setup.framework_settings, "sentry_dsn", "https://key@glitchtip/1")
     monkeypatch.setitem(sys.modules, "sentry_sdk", FakeSentry)
     return captured
 
 
 def test_a_transport_error_is_reported_under_the_process_release(monkeypatch):
     """A 500 in Starlette belongs to the deployment, not to any bounded context."""
-    monkeypatch.setattr(settings, "app_release", "sincpro-odoo-mcp:0.8.0")
+    monkeypatch.setattr(framework_settings, "app_release", "sincpro-odoo-mcp:0.8.0")
     captured = install_fake_sentry(monkeypatch)
 
     error = RuntimeError("500 en el middleware")
@@ -312,8 +312,8 @@ def test_the_whole_service_boot(monkeypatch, capsys):
 
     from sincpro_framework import DataTransferObject, Feature, UseFramework
 
-    monkeypatch.setattr(settings, "otlp_endpoint", ENDPOINT)
-    monkeypatch.setattr(settings, "app_release", "sincpro-odoo-mcp:0.8.0")
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", ENDPOINT)
+    monkeypatch.setattr(framework_settings, "app_release", "sincpro-odoo-mcp:0.8.0")
     exporter = in_memory_pipeline(monkeypatch)
     stub_proxy_global(monkeypatch)
 

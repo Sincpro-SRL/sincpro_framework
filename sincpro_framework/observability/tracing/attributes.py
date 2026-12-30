@@ -1,4 +1,4 @@
-"""`traces`: what a use case says about itself, on its own span (PRD_03 §3.1).
+"""`traces`: what a use case says about itself, on its own span.
 
     @siat.app_service(CommandSendDocument)
     @traces.attributes(
@@ -21,11 +21,11 @@ run carries it too, and the Response after a successful one. A reference into th
 (`field_path(BillingContext).channel`) reads the execution context, at the start and again at
 the end.
 
-Nothing here can fail a use case, and nothing is refused for its name or its content (PRD_03
-§4.10): what a service shows is its decision. A declaration is checked where it is written for
-what could never work — a field that does not exist, a value a span cannot hold, a key declared
-twice. By hand, a value a span cannot hold is dropped and logged once; without OpenTelemetry, or
-outside a use case, both doors do nothing.
+Nothing here can fail a use case, and nothing is refused for its name or its content: what a
+service shows is its decision. A declaration is checked where it is written for what could never
+work — a field that does not exist, a value a span cannot hold, a key declared twice. By hand, a
+value a span cannot hold is dropped and logged once; without OpenTelemetry, or outside a use case,
+both doors do nothing.
 """
 
 import types
@@ -66,7 +66,7 @@ type AttributeValue = (
 
 def key_problem(key: str) -> str | None:
     """Why `key` cannot be a span attribute, or `None` when it can: any text that is not empty.
-    What a service puts on its spans is its decision (PRD_03 §4.10); a key the framework also
+    What a service puts on its spans is its decision; a key the framework also
     writes takes the project's value."""
     if not isinstance(key, str) or not key.strip():
         return f"{key!r} is not a key — a span attribute is named by some text"
@@ -399,3 +399,4 @@ class Traces:
 
 
 traces: Traces = Traces()
+"""What a use case says about itself, on its own span."""

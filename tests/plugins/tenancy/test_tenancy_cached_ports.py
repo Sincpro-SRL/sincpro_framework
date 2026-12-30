@@ -18,14 +18,10 @@ import pytest
 
 from sincpro_framework import UseFramework
 from sincpro_framework.context import EntrypointKind
-from sincpro_framework.data_layer.caching import Cache
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.caching.services.cache import Cache
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.tenancy import (
-    CachedMemberships,
-    CachedTenantCatalog,
     GetTenantContext,
-    InMemoryMemberships,
-    InMemoryTenantCatalog,
     LeaveTenant,
     PutTenant,
     ResponseTenantContext,
@@ -34,6 +30,14 @@ from sincpro_framework.plugins.tenancy import (
     TenantNotAllowed,
     TenantStatus,
     TenantUseCases,
+)
+from sincpro_framework.plugins.tenancy.adapters.cached import (
+    CachedMemberships,
+    CachedTenantCatalog,
+)
+from sincpro_framework.plugins.tenancy.adapters.memory import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
 )
 from sincpro_framework.test_environment.unit import (
     ManualClock,

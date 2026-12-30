@@ -39,8 +39,7 @@ its child.
 ## Business fields on the span
 
 ```python
-from sincpro_framework.observability import traces
-from sincpro_framework.observability import field_path
+from sincpro_framework.observability import field_path, traces
 
 @billing.feature(CommandIssueInvoice)
 @traces.attributes(

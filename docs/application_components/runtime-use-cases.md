@@ -168,15 +168,18 @@ assert registry.execute("billing.CommandCheckout", {"amount": 50}).total == Deci
 from sqlalchemy import MetaData
 
 from sincpro_framework.data_layer.orm import Database
-from sincpro_framework.data_layer.orm import SqlUseCases, template_table
+from sincpro_framework.plugins.runtime_use_cases.database_store import (
+    DatabaseUseCases,
+    use_case_table,
+)
 
 metadata = MetaData()                                   # the context's tables
-use_cases = template_table.use_case_table(metadata)                    # "runtime_use_case"; name it per context
+use_cases = use_case_table(metadata)                    # "runtime_use_case"; name it per context
 database = Database("sqlite:///billing.sqlite3")
 metadata.create_all(database.engine)                    # a migration, in a service
 
-one_replica = BusRegistry(billing, SqlUseCases(database, use_cases))
-other_replica = BusRegistry(billing, SqlUseCases(database, use_cases))
+one_replica = BusRegistry(billing, DatabaseUseCases(database, use_cases))
+other_replica = BusRegistry(billing, DatabaseUseCases(database, use_cases))
 
 one_replica.store.save(RuntimeUseCase(name="quote", source=QUOTE))
 other_replica.reload()

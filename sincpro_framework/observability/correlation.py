@@ -1,4 +1,4 @@
-"""The execution context on every signal — PRD_03 §4.10.
+"""The execution context on every signal.
 
     release          APP_RELEASE verbatim            log · resource · metric · GlitchTip
     service.name     the artifact                    log · resource · metric · GlitchTip
@@ -41,7 +41,7 @@ from sincpro_framework.observability.domain import (
     deployment_tenant,
 )
 from sincpro_framework.observability.registry import observability_registry
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 RELEASE = "release"
 SERVICE_NAME = "service.name"
@@ -167,7 +167,7 @@ def user_id(context: Mapping[str, Any] | None = None) -> str:
 def log_fields(identity: ObservabilityIdentity) -> dict[str, str]:
     """Who a log line comes from and for whom, on the line itself: the same release, service,
     version and tenant the spans, the metrics and GlitchTip carry — readable without the
-    collector's labels. The tenant and the user are the execution's (PRD_03 §4.10).
+    collector's labels. The tenant and the user are the execution's.
 
         log_fields(ObservabilityIdentity(artifact="sincpro-odoo:18.5.0"))
             ->  {"service_name": "sincpro-odoo", "service_version": "18.5.0",
@@ -305,7 +305,7 @@ def metric_label_keys() -> tuple[str, ...]:
     In that order, each key once — a declared key that is already there is not repeated.
     """
     try:
-        configured = tuple(getattr(settings, "metric_labels", None) or ())
+        configured = tuple(getattr(framework_settings, "metric_labels", None) or ())
     except Exception:
         configured = ()
     keys: list[str] = list(ALWAYS_ON_METRICS)

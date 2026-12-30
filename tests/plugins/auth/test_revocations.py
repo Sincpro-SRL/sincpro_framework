@@ -9,7 +9,8 @@ import fakeredis
 import pytest
 from structlog.testing import capture_logs
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue, StoreUnavailable
+from sincpro_framework.data_layer.store import StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.plugins.auth.common.adapters.revocations import (
     InMemoryRevocations,

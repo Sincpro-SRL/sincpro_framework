@@ -2,12 +2,13 @@
 interceptor, switching one off, and wrapping each handler when the bus is built."""
 
 from threading import RLock
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Sequence, get_origin
 
 from sincpro_log.logger import LoggerProxy
 
 from sincpro_framework import exceptions
 from sincpro_framework.bus_pipeline.interceptors.interceptor import (
+    BringsInterceptors,
     Intercepting,
     Interceptor,
     InterceptorCall,
@@ -36,6 +37,10 @@ class BusInterceptorsMixin:
         def _registered(self, replay: Callable[[Any], Any], what: str) -> None: ...
 
         dynamic_dep_registry: dict[str, Any]
+
+        def feature_handlers(self) -> dict[type, type]: ...
+
+        def app_service_handlers(self) -> dict[type, type]: ...
 
     def _init_interceptors(self) -> None:
         """No interceptors registered, none switched off."""
@@ -157,11 +162,24 @@ class BusInterceptorsMixin:
         made.bind_to_framework(self)
         return made.intercept
 
+    def _brought_interceptors(self) -> list[InterceptorRegistration]:
+        """The interceptors its handlers come with (`BringsInterceptors`) — read at every build and
+        never registered, so each generation of the bus wraps its handlers with some of its own. One
+        registered with what it works on (`EntityReads[Order]`) is asked as the class it is.
+        """
+        handlers = {**self.feature_handlers(), **self.app_service_handlers()}
+        return [
+            brought
+            for command, handler in handlers.items()
+            if issubclass(get_origin(handler) or handler, BringsInterceptors)
+            for brought in handler.interceptors_of(command, handlers, self.name)
+        ]
+
     def _wrap_handlers(
         self, bus: "FrameworkBus", attached: Sequence[InterceptorRegistration]
     ) -> None:
         """Each handler's interceptors, outermost first — the ones registered and those
-        `attached` at build, as the recorders of the pipelines are — refused when one wraps a
+        `attached` at build, which the handlers bring — refused when one wraps a
         Command no Feature or ApplicationService of this bus answers."""
         feature_bus, app_service_bus = bus.feature_bus, bus.app_service_bus
         answered = {*feature_bus.feature_registry, *app_service_bus.app_service_registry}

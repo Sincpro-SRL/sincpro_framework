@@ -7,11 +7,8 @@ import asyncio
 
 from sincpro_framework import UseFramework
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
-from sincpro_framework.event_driven import (
-    Publisher,
-    Subscriber,
-    SyncQueue,
-)
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 from .contexts import (
     CommandPostEntry,

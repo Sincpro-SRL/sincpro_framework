@@ -17,7 +17,8 @@ from functools import partial
 
 from sincpro_framework.context import StoreSection
 from sincpro_framework.context.entrypoint.resolution import current_store, key_value_store_of
-from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore
+from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.tenancy.domain import exceptions
 from sincpro_framework.plugins.tenancy.domain.active_tenants import ActiveTenants
 

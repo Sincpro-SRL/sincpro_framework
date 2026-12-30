@@ -1,4 +1,4 @@
-"""Metrics of the use cases (PRD_03 §4): the ones every bus records by itself, the ones a use
+"""Metrics of the use cases: the ones every bus records by itself, the ones a use
 case declares with a decorator, and the ones it records by hand inside `execute`.
 
 Each rule is an incident it prevents: a dashboard that counts a failure as a success, a label
@@ -23,18 +23,15 @@ from sincpro_framework import (
 )
 from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
 from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.observability.metrics import (
-    InMemoryRecorder,
-    Recorder,
-    field_path,
-    metrics,
-)
+from sincpro_framework.observability.field_paths import field_path
+from sincpro_framework.observability.metrics import Recorder, metrics
+from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 
 USE_CASE_DURATION = "sincpro.use_case.duration"
 
 
 SERVICE = ("service.name", "billing")
-"""The correlation label every series carries (PRD_03 §4.10): with no artifact resolved, the
+"""The correlation label every series carries: with no artifact resolved, the
 service is the bus; no release, version or tenant is known, so none is labelled."""
 
 
@@ -232,7 +229,7 @@ def test_an_attribute_the_dto_does_not_have_is_refused_where_it_is_written():
 
 
 def test_an_unbounded_label_is_accepted_with_a_warning():
-    """What a service measures by is its decision (PRD_03 §4.10); one series per distinct value
+    """What a service measures by is its decision; one series per distinct value
     is worth saying where the label is declared, never refused."""
 
     class CommandVisit(DataTransferObject):

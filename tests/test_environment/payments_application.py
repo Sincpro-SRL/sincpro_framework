@@ -14,7 +14,7 @@ from sincpro_framework.data_layer.orm import Database, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.ddd.entity import Entity
-from sincpro_framework.entrypoints.entrypoint.decorators import queue, rest
+from sincpro_framework.entrypoints import queue, rest
 
 
 class PaymentStatus(StrEnum):

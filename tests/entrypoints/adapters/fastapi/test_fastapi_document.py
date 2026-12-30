@@ -22,8 +22,7 @@ from sincpro_framework.ddd import (
     ResponsePaginatedQuery,
     Search,
 )
-from sincpro_framework.entrypoints import FastApiGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import FastApiGateway, rest
 
 
 @dataclass(kw_only=True)

@@ -1,5 +1,5 @@
 """Contexts kept by name outside the process — N of them, in memory or over any `KeyValueStore` — and
-the context written on a transport's headers and read back (PRD_22 §4.5-§4.7)."""
+the context written on a transport's headers and read back."""
 
 import sys
 import threading
@@ -14,26 +14,18 @@ from pydantic import Secret
 from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import (
-    Context,
-    ContextKey,
-    ContextStore,
-    InMemoryContexts,
-    KeyValueContexts,
-    PickleCodec,
-    PlainCodec,
-    TypedCodec,
-    use_context,
-)
+from sincpro_framework.context import Context, ContextKey, ContextStore, use_context
+from sincpro_framework.context.adapters.codecs import PickleCodec, PlainCodec, TypedCodec
 from sincpro_framework.context.adapters.propagation import (
     BAGGAGE_HEADER,
     CONTEXT_HEADER,
     extract,
     unbaggaged,
 )
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.context.infrastructure.shared import SharedValues
 from sincpro_framework.context.services.propagation import inject
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 
 class Environment(IntEnum):

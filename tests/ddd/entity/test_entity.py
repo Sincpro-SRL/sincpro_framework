@@ -10,8 +10,9 @@ import uuid
 from dataclasses import dataclass, field, fields
 from decimal import Decimal
 
+from sincpro_framework.common.ids import new_entity_id
 from sincpro_framework.ddd import MultiLanguage
-from sincpro_framework.ddd.entity import Entity, new_entity_id
+from sincpro_framework.ddd.entity import Entity
 from sincpro_framework.ddd.entity.entity_collection import identity_of
 
 

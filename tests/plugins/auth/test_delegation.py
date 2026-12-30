@@ -8,7 +8,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.store import InMemoryKeyValue, Leases
+from sincpro_framework.data_layer.store import Leases
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.auth import (
     AccessControl,
     Credentials,
@@ -16,26 +17,33 @@ from sincpro_framework.plugins.auth import (
     Identity,
     security,
 )
-from sincpro_framework.plugins.auth.client import (
+from sincpro_framework.plugins.auth.client import OAuthGrant, OutgoingRequest
+from sincpro_framework.plugins.auth.client.adapters.client_authentication import (
     ClientSecretBasic,
+    PublicClient,
+)
+from sincpro_framework.plugins.auth.client.adapters.device_authorization import (
     DeviceAuthorization,
     DeviceAuthorizationPrompt,
+)
+from sincpro_framework.plugins.auth.client.adapters.oauth_grant_store import (
     InMemoryOAuthGrants,
     KeyValueOAuthGrants,
-    OAuthGrant,
-    OutboundCredentialsProvider,
-    OutgoingRequest,
-    PublicClient,
-    RefreshTokenSource,
-    TokenCache,
-    TokenEndpoint,
-    TokenExchange,
 )
+from sincpro_framework.plugins.auth.client.adapters.outbound_provider import (
+    OutboundCredentialsProvider,
+)
+from sincpro_framework.plugins.auth.client.adapters.refresh_token_source import (
+    RefreshTokenSource,
+)
+from sincpro_framework.plugins.auth.client.adapters.token_cache import TokenCache
+from sincpro_framework.plugins.auth.client.adapters.token_endpoint import TokenEndpoint
+from sincpro_framework.plugins.auth.client.adapters.token_exchange import TokenExchange
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.infrastructure.security_context import (
     as_presented_token,
 )
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 from sincpro_framework.test_environment.unit import FakeTokenEndpoint, ManualClock
 
 API = OutgoingRequest(url="https://odoo.acme.bo/json/2/res.partner")

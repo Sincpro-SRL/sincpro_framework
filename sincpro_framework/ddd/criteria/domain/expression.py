@@ -44,6 +44,7 @@ class Operator(StrEnum):
 MULTI_VALUED: frozenset[Operator] = frozenset(
     {Operator.IN, Operator.NOT_IN, Operator.BETWEEN}
 )
+"""The operators whose value is a list."""
 
 
 Literal = JsonValue | datetime | date | Decimal
@@ -409,6 +410,7 @@ class Through(Node):
 
 
 Expression = Union[Condition, All, Any_, Not, Through]
+"""A filter: one condition, or a group of them."""
 
 All.model_rebuild()
 Any_.model_rebuild()

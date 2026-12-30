@@ -2,7 +2,7 @@
 
 The core migrates `move(number, total)`. A module migrates `move_delivery` and the column
 `move.zone`. Without a rule, the module's autogenerate would drop the core's columns (it declares
-only its own) and the core's next step would drop `zone`. `docs/core/persistence/extensions.md` §8.
+only its own) and the core's next step would drop `zone`. `docs/core/persistence/migrations.md`.
 """
 
 from pathlib import Path
@@ -11,7 +11,10 @@ import pytest
 from sqlalchemy import Column, ForeignKey, MetaData, Table, Text, inspect
 
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
-from sincpro_framework.data_layer.orm import AlembicEngine, Database
+from sincpro_framework.data_layer.orm import Database
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
+    AlembicEngine,
+)
 
 from .engines import fresh
 

@@ -26,7 +26,7 @@ from collections.abc import Callable
 from typing import Any
 
 from sincpro_framework.context.entrypoint.threads import ContextExecutor, call_cancelled
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 _shared: ContextExecutor | None = None
 """The process's pool, started by the first call that needs it — sized then by
@@ -65,7 +65,8 @@ async def on_async_thread[R](
         else:
             if _shared is None:
                 _shared = ContextExecutor(
-                    max_workers=settings.async_threads, thread_name_prefix="sincpro-async"
+                    max_workers=framework_settings.async_threads,
+                    thread_name_prefix="sincpro-async",
                 )
             pool = _shared
     flag = threading.Event()

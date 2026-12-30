@@ -4,8 +4,7 @@ Context: a number alone is not a contract — the codes above -32000 mean other 
 APIs — so every error's `data` carries the `Problem` every wire tells (`common.failures.problem_of`):
 the `kind`, a stable `reason` a client switches on, whether the same request may succeed if sent
 again (`retryable`), and what to do next (`next_step`, `guidance`, `retry_after` in seconds). The
-codes are PRD_15 §1.3's JSON-RPC column, published once in the OpenRPC document's
-`components.errors`.
+codes are published once, in the OpenRPC document's `components.errors`.
 """
 
 from collections.abc import Mapping
@@ -84,7 +83,7 @@ METHOD_ERRORS = (
     ),
     ErrorCode("InternalError", INTERNAL_ERROR, "Internal error", ("internal",), True),
 )
-"""What a method may answer — PRD_15 §1.3, the JSON-RPC column."""
+"""What a method may answer: one code for each kind of failure."""
 
 BY_KIND = {kind: one for one in METHOD_ERRORS for kind in one.kinds}
 """Looked up by the kind's value, so a kind `common.failures` learns later (`not_found`,

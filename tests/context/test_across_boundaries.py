@@ -1,5 +1,5 @@
 """The context crosses every boundary on the transport's side channel, never in the DTO — and the
-keys the framework reads are the members of `ContextKey` (PRD_21 §5-§6, phases 3 and 4)."""
+keys the framework reads are the members of `ContextKey`."""
 
 import asyncio
 import json
@@ -9,10 +9,11 @@ from typing import Any
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import Execution, travelling
+from sincpro_framework.context import Execution
 from sincpro_framework.context.adapters.propagation import CONTEXT_HEADER, read, written
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.context.infrastructure import travel
+from sincpro_framework.context.infrastructure.travel import travelling
 from sincpro_framework.context.services.executions import current_execution
 from sincpro_framework.ddd import DomainEvent
 

@@ -4,7 +4,8 @@ the cache and its engines (`caching`), how a schema changes (`migrations`) and D
 
     from sincpro_framework.data_layer.repositories import MemoryRepository   # tests
     from sincpro_framework.data_layer.orm import Database, Repository        # [sqlalchemy]
-    from sincpro_framework.data_layer.caching import Cache, QueryCaching      # cached answers
+    from sincpro_framework.data_layer.caching.services.cache import Cache
+    from sincpro_framework.data_layer.caching.services.query_caching import QueryCaching
     from sincpro_framework.data_layer.migrations import Migrations, command_line
     from sincpro_framework.data_layer.data_analysis import QueryCache        # as frames
 

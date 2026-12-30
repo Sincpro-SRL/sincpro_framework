@@ -12,13 +12,13 @@ from sincpro_framework.plugins.auth import (
     Assurance,
     Identity,
     Permission,
-    SharedSecrets,
     TrustedIssuer,
     Unauthenticated,
     WhenDenied,
     security,
 )
-from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.auth.common.adapters.shared_secrets import SharedSecrets
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 
 NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 

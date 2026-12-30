@@ -29,9 +29,10 @@ Run these blocks in order in one Python module. The documentation tests execute 
 from fastapi.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import InMemoryContexts, use_context
+from sincpro_framework.context import use_context
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.entrypoints import FastApiGateway, Profile
-from sincpro_framework.sincpro_abstractions import ReadOnly
+from sincpro_framework import ReadOnly
 
 billing = UseFramework("billing", log_after_execution=False)
 billing.store_context_in(InMemoryContexts())
@@ -96,8 +97,9 @@ assert http.get("/changes", params={"topic": "balance:nowhere:1"}).status_code =
 ### Real time on your deployment
 
 ```python
-from sincpro_framework.context import KeyValueContexts
-from sincpro_framework.data_layer.store import InMemoryNoticeChannel, InMemoryKeyValue
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.notice_channels import InMemoryNoticeChannel
 
 # store_context_in(KeyValueContexts(RedisKeyValue(redis)), notice_channel=RedisNoticeChannel(redis))
 # billing.store_context_in(own_store, notice_channel=PostgresNoticeChannel(database))

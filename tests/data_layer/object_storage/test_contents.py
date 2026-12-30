@@ -7,7 +7,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework.data_layer.object_storage import InMemoryObjectStore, ObjectNotFound
+from sincpro_framework.data_layer.object_storage import ObjectNotFound
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 from sincpro_framework.data_layer.object_storage.services.contents import Contents
 from sincpro_framework.data_layer.object_storage.services.objects import Objects
 from sincpro_framework.test_environment.unit import ManualClock, fresh_context

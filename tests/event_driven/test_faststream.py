@@ -158,7 +158,7 @@ def test_several_events_can_share_one_channel_and_still_reach_their_buses(heard)
 def test_a_command_is_never_consumed_by_subscribe_whatever_it_declares(heard):
     """`subscribe` hears events. A Command on a queue is what an outsider makes this process do:
     it is `QueueGateway`'s, where who may send it is checked."""
-    from sincpro_framework.entrypoints.entrypoint.decorators import queue
+    from sincpro_framework.entrypoints import queue
 
     bus = notifying_bus(heard["support"])
 

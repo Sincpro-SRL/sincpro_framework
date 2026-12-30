@@ -18,8 +18,7 @@ from sincpro_framework.common.naming import upper_snake
 from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
 from sincpro_framework.ddd import Query
 from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.entrypoints import RpcGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import rpc
+from sincpro_framework.entrypoints import RpcGateway, rpc
 from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
 
 META_SCHEMA = Path(__file__).parent / "fixtures_openrpc_schema.json"
@@ -234,7 +233,7 @@ CATALOGUE = {
     -32024,
     -32603,
 }
-"""PRD_15 §1.3, the JSON-RPC column."""
+"""The code of each kind of failure."""
 
 
 def _resolve(document: dict[str, Any], pointer: str) -> Any:
@@ -319,8 +318,7 @@ def test_a_failure_the_caller_may_not_read_is_told_by_its_kind_as_on_every_wire(
     gateway: RpcGateway,
 ) -> None:
     """`failure_reason` decides, as on REST, gRPC and a queue: an `HsmDown` that is
-    `unavailable` says `UNAVAILABLE`, never its class, and nothing of its message (PRD_29,
-    G14)."""
+    `unavailable` says `UNAVAILABLE`, never its class, and nothing of its message."""
     error = _error(gateway, "billing.fail", {"how": "unavailable"})
 
     assert (error["data"]["kind"], error["data"]["reason"]) == ("unavailable", "UNAVAILABLE")

@@ -1,5 +1,5 @@
 """What a use case says about itself lands on its own span — the one the bus opened, named
-`context/Command` — and nothing it says can fail it (PRD_03 §3.1).
+`context/Command` — and nothing it says can fail it.
 
 The incidents these guard: a NIT that lands on an adapter's HTTP span, so "the rejected invoices of
 NIT X" finds nothing; a failed send without the NIT, precisely the one being audited; an
@@ -168,7 +168,7 @@ def test_each_attribute_stays_on_the_span_of_the_use_case_that_said_it(otel_setu
 def test_any_key_goes_on_the_span_by_hand_and_a_value_it_cannot_hold_is_dropped(
     otel_setup,
 ):
-    """What a service shows is its decision (PRD_03 §4.10): no key is refused for its name.
+    """What a service shows is its decision: no key is refused for its name.
     Only a value a span cannot hold is dropped, and the use case runs."""
     shop = UseFramework("shop-attrs", log_after_execution=False)
 
@@ -252,7 +252,7 @@ def test_a_declaration_that_could_never_work_is_refused_at_import(declare, refus
     ],
 )
 def test_no_key_is_refused_for_its_name(declare):
-    """Nothing is refused for its content (PRD_03 §4.10): the declaration stands."""
+    """Nothing is refused for its content: the declaration stands."""
     assert callable(declare())
 
 

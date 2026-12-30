@@ -12,8 +12,8 @@ is for a Feature that handles drafts itself.
 ## 1. Store the context somewhere — once
 
 ```python
-from sincpro_framework.context import KeyValueContexts, InMemoryContexts
-from sincpro_framework.data_layer.store import RedisKeyValue
+from sincpro_framework.context.adapters.stores import KeyValueContexts, InMemoryContexts
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 
 billing.store_context_in(KeyValueContexts(RedisKeyValue(redis)))   # production: every replica
 billing.store_context_in(InMemoryContexts())                        # one process, tests

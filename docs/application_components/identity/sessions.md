@@ -69,8 +69,9 @@ Run these blocks in order in one Python module. The documentation tests execute 
 from datetime import timedelta
 
 from sincpro_framework import UseFramework
-from sincpro_framework.context import KeyValueContexts, use_context
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.context import use_context
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 mcp = UseFramework("sessions-mcp", log_after_execution=False)
 mcp.store_context_in(KeyValueContexts(InMemoryKeyValue()))   # RedisKeyValue.from_url(url) on replicas

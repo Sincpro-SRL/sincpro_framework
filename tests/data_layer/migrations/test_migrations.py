@@ -13,10 +13,10 @@ import pytest
 from sincpro_framework.data_layer.migrations import (
     ChainState,
     ContextMigrations,
-    InMemoryEngine,
     Migrations,
     Position,
 )
+from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine
 from sincpro_framework.data_layer.migrations.domain import exceptions
 
 

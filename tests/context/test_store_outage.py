@@ -10,20 +10,13 @@ import pytest
 from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import (
-    KeyValueContexts,
-    context_propagation,
-    store_context_in,
-    use_context,
-)
+from sincpro_framework.context import context_propagation, store_context_in, use_context
+from sincpro_framework.context.adapters.stores import KeyValueContexts
 from sincpro_framework.context.domain.level import EntrypointKind
 from sincpro_framework.context.infrastructure import outage
 from sincpro_framework.context.infrastructure.shared import SharedValues
-from sincpro_framework.data_layer.store import (
-    InMemoryKeyValue,
-    KeyValueStore,
-    StoreUnavailable,
-)
+from sincpro_framework.data_layer.store import KeyValueStore, StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 
 class FlakyKeyValue(KeyValueStore):

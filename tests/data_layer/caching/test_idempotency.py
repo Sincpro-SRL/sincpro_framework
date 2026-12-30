@@ -16,14 +16,16 @@ from structlog.testing import capture_logs
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.data_layer.caching import (
     IDEMPOTENCY_KEY,
-    Idempotency,
     IdempotencyPolicy,
     IdempotencyRecords,
-    JsonCodec,
-    KeyValueRecords,
 )
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
+from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
 from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
-from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore, RedisKeyValue
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
+from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
 from sincpro_framework.test_environment.unit import IdempotencyRecordsContract, ManualClock
 
@@ -575,7 +577,8 @@ class TestKeyValueRecordsOnRedis(IdempotencyRecordsContract):
 
 def test_every_outcome_is_reported_to_the_observer():
     """Without these counted, a duplicate refused or replayed is invisible in production."""
-    from sincpro_framework.data_layer.caching import CountingObserver, IdempotencyOutcome
+    from sincpro_framework.data_layer.caching import IdempotencyOutcome
+    from sincpro_framework.data_layer.caching.adapters.observers import CountingObserver
 
     observer = CountingObserver()
     store = InMemoryKeyValue()

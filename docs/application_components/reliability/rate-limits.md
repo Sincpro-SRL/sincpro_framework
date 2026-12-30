@@ -18,7 +18,7 @@ Run these blocks in order in one Python module. The documentation tests execute 
 from datetime import UTC, datetime, timedelta
 
 from sincpro_framework import CallNext, DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.infrastructure.rate_limiter import RateLimited, RateLimiter
 
 at = [datetime(2026, 11, 19, 12, 0, tzinfo=UTC)]        # one clock, moved by hand
@@ -126,7 +126,8 @@ assert len(asyncio.run(send_all())) == 11
 ### Watched before it refuses
 
 ```python
-from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 
 watching = RateLimiter("checkout", 1, per=timedelta(minutes=1), enforce=False, store=store)
 

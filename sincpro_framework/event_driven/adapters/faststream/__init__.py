@@ -15,6 +15,7 @@ FASTSTREAM_MISSING = (
     "FastStream is not installed. Install with: pip install sincpro-framework[faststream] "
     "and the broker's driver, e.g. faststream[kafka]"
 )
+"""What is said when the extra is not installed."""
 
 try:
     import faststream  # noqa: F401
@@ -31,7 +32,6 @@ from sincpro_framework.event_driven.domain.broker import Broker  # noqa: E402
 
 __all__ = [
     "FASTSTREAM_MISSING",
-    "Broker",
     "FastStreamQueue",
     "as_json",
     "by_event_name",

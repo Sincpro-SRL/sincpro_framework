@@ -1,4 +1,4 @@
-"""`Recorder`: the one port a metrics backend implements (PRD_03 §4.5).
+"""`Recorder`: the one port a metrics backend implements.
 
     class StatsdRecorder(Recorder):          # a backend of the project's
         def add(self, instrument, value, labels): ...

@@ -18,10 +18,23 @@ from typing import Any, Literal, TypeVar, overload
 
 from sincpro_framework.event_driven.domain.forwarding import Forwarded
 from sincpro_framework.event_driven.domain.queue import Queue
-from sincpro_framework.event_driven.services.forwarding import Forwarding
+from sincpro_framework.event_driven.entrypoint.forwarding import Forwarding
 from sincpro_framework.event_driven.services.publication import EventPublication
 
 Response = TypeVar("Response")
+
+
+def _bound(queue: Queue, forwarding: bool | Forwarding) -> Forwarding | None:
+    """The forwarding a publisher was asked for, on its queue: one with the defaults for `True`, the
+    one that was given, or none."""
+    if isinstance(forwarding, Forwarding):
+        return forwarding.bound_to(queue)
+    return Forwarding().bound_to(queue) if forwarding else None
+
+
+def _publication(queue: Queue, forwarding: Forwarding | None) -> EventPublication:
+    """What puts the messages into `queue`, in the call or through `forwarding`."""
+    return EventPublication(queue, None if forwarding is None else forwarding.forward)
 
 
 class AsyncPublisher[Answer]:
@@ -42,7 +55,7 @@ class AsyncPublisher[Answer]:
     def __init__(self, queue: Queue, forwarding: bool | Forwarding = False) -> None:
         """Publish into `queue`, through `forwarding` when asked — as `Publisher`."""
         self.queue = queue
-        self._publication = EventPublication(queue, forwarding)
+        self._publication = _publication(queue, _bound(queue, forwarding))
 
     @overload
     async def publish(self, event: Any) -> Answer: ...
@@ -81,12 +94,9 @@ class Publisher[Answer]:
             Publisher(queue, forwarding=Forwarding("rabbit", hooks=[Audited()]))
         """
         self.queue = queue
-        self._publication = EventPublication(queue, forwarding)
-
-    @property
-    def forwarding(self) -> Forwarding | None:
+        self.forwarding: Forwarding | None = _bound(queue, forwarding)
         """The forwarding its messages go through, or `None` when it sends in the call."""
-        return self._publication.forwarding
+        self._publication = _publication(queue, self.forwarding)
 
     @overload
     def publish(self, event: Any) -> Answer: ...

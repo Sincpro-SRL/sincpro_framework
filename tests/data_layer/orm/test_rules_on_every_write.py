@@ -24,7 +24,12 @@ from sincpro_framework.data_layer.orm import Orphans, TableRelation, map_aggrega
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import Condition, Criteria, check, compute
+from sincpro_framework.ddd import (
+    Condition,
+    Criteria,
+    check,
+    compute,
+)
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.entity import Entity
 

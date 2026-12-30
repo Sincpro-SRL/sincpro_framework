@@ -3,8 +3,11 @@ than what it was narrowed to."""
 
 from dataclasses import dataclass, field
 
-from sincpro_framework.plugins.auth import Identity, Permission, acting_tenant
+from sincpro_framework.plugins.auth import Identity, Permission
 from sincpro_framework.plugins.auth.common.domain.resolver import resolved, resolved_in
+from sincpro_framework.plugins.auth.common.infrastructure.security_context import (
+    acting_tenant,
+)
 
 
 class P(Permission):

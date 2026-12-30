@@ -1,5 +1,5 @@
 """`RpcGateway`: the declared surface of one or more buses as JSON-RPC 2.0 methods named
-`{namespace}.{operation}` (PRD_15 §4) — the naming and `dispatch` are the wire's (`adapters.rpc`),
+`{namespace}.{operation}` — the naming and `dispatch` are the wire's (`adapters.rpc`),
 the Starlette routes, app and uvicorn its serving.
 
     rpc = RpcGateway([billing]).group(billing, version="v2")    # billing.v2.issue_invoice
@@ -26,8 +26,8 @@ from sincpro_framework.entrypoints.adapters.rpc.wire import (
 )
 from sincpro_framework.entrypoints.domain.bindings import RpcBinding
 from sincpro_framework.entrypoints.domain.surface import Exposure, Resolved, Wire
+from sincpro_framework.entrypoints.entrypoint.client_contract import contract_of
 from sincpro_framework.entrypoints.infrastructure.http import contract_route
-from sincpro_framework.entrypoints.services.client_contract import contract_of
 from sincpro_framework.entrypoints.services.gateway import DEFAULT_LAYERS, Buses, Gateway
 from sincpro_framework.plugins.auth import Credentials, security
 from sincpro_framework.use_bus import UseFramework
@@ -36,7 +36,7 @@ ALIAS_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
 
 class RpcGateway(Gateway):
-    """JSON-RPC 2.0 over the declared surface of one or more buses (PRD_14, PRD_15 §4).
+    """JSON-RPC 2.0 over the declared surface of one or more buses.
 
     Context: in `Exposure.DECLARED` (the default) a method is a use case bound with `@rpc()`
     or `bind`; `Exposure.CATALOG` publishes every one under the same names. The wire (`port`,

@@ -202,10 +202,10 @@ print("ok")
 
 def test_nothing_configured_reports_off_and_still_executes(monkeypatch):
     from sincpro_framework import DataTransferObject, Feature, UseFramework
-    from sincpro_framework.sincpro_conf import settings
+    from sincpro_framework.settings import framework_settings
 
-    monkeypatch.setattr(settings, "otlp_endpoint", None)
-    monkeypatch.setattr(settings, "sentry_dsn", None)
+    monkeypatch.setattr(framework_settings, "otlp_endpoint", None)
+    monkeypatch.setattr(framework_settings, "sentry_dsn", None)
 
     class Ping(DataTransferObject):
         pass

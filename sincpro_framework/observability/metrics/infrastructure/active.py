@@ -1,5 +1,5 @@
 """The process's recorder: chosen once, lazily, by what it is handed, replaceable by code, and the
-shield every measurement passes through (PRD_03 §4.5).
+shield every measurement passes through.
 
     active = ActiveRecorder(from_settings)     which recorder: `services.recording` decides
     active_recorder.emit(issued, 1, {"currency": "BOB"})
@@ -133,7 +133,7 @@ def correlated(
 
     Context: added here, where every instrument passes, so the use case's duration, the
     declared metrics, the instruments by hand, the cache, the idempotency and the queue carry
-    them alike, on every backend, with no collector (PRD_03 §4.10).
+    them alike, on every backend, with no collector.
 
         correlated(issued, {"currency": "BOB", "tenant": "beta"})
             ->  (issued with label_keys ("currency", "service.name", "service.version",

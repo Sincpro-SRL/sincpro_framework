@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from sincpro_framework.data_layer.migrations import Migrations
-from sincpro_framework.entrypoints import Gateway, export_client_contract
+from sincpro_framework.entrypoints import export_client_contract
 from sincpro_framework.entrypoints.desktop.core.entrypoint.application import (
     DesktopApplication,
 )
@@ -27,6 +27,7 @@ from sincpro_framework.entrypoints.desktop.delivery.domain.project import Projec
 from sincpro_framework.entrypoints.desktop.delivery.services.development import (
     installation_of,
 )
+from sincpro_framework.entrypoints.services.gateway import Gateway
 
 
 def _place(folder: Path) -> Path | None:

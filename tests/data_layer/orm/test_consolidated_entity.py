@@ -1,7 +1,7 @@
 """One flat record of several entities: `Consolidated(Move, MoveDelivery, MoveFiscal)`.
 
 Two extensions of the same entity are siblings: they cannot be one class by inheritance, and a
-module that knows both can still read and write them as one. `docs/core/persistence/extensions.md` §5.
+module that knows both can still read and write them as one. `docs/core/persistence/extensions.md`.
 """
 
 from dataclasses import dataclass
@@ -27,7 +27,8 @@ from sincpro_framework.ddd import (
     history_of,
 )
 from sincpro_framework.ddd.criteria import Condition, Criteria, MeasureFunction, Sort
-from sincpro_framework.ddd.references import EntityRef, EntityRefs
+from sincpro_framework.ddd.entity import EntityRef
+from sincpro_framework.ddd.references import EntityRefs
 
 from .engines import fresh
 

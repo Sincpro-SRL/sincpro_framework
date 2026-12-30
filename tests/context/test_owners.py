@@ -12,14 +12,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from sincpro_framework.context import (
-    ContextStore,
-    InMemoryContexts,
-    KeyValueContexts,
-    use_context,
-)
+from sincpro_framework.context import ContextStore, use_context
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.context.domain.owner import Owner
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.plugins.pipelines import PipelineRun, PipelineRuns
 
 SHAPES = [

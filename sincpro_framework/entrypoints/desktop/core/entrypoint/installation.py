@@ -32,7 +32,7 @@ from sincpro_framework.entrypoints.desktop.core.infrastructure.system_folders im
     development_data_folder,
 )
 from sincpro_framework.entrypoints.desktop.core.services.backups import DesktopBackups
-from sincpro_framework.settings import load_yaml_file
+from sincpro_framework.settings.adapters.yaml_file import load_yaml_file
 
 
 def _manifest() -> tuple[Path, dict[str, Any]] | None:

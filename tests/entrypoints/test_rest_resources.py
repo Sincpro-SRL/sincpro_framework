@@ -7,10 +7,10 @@ import pytest
 from pydantic import Field
 
 from sincpro_framework import DataTransferObject, UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import Repository
 from sincpro_framework.entrypoints import rest
-from sincpro_framework.entrypoints.services.route_table import routes, table
+from sincpro_framework.entrypoints.entrypoint.route_table import routes, table
 from sincpro_framework.interactions import Interaction, InteractionCommand, InteractionQuery
 from sincpro_framework.plugins.conversations import EntityConversation
 from sincpro_framework.sincpro_abstractions import Feature, ReadOnly

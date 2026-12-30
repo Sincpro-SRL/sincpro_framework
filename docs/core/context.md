@@ -343,8 +343,9 @@ class ServiceSettings(SharedSettings):
 
 ```python
 from sincpro_framework import UseFramework
-from sincpro_framework.context import KeyValueContexts, store_context_in
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.context import store_context_in
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 # the service's wiring: the process level, the global, every context without a store of its own
 store_context_in(InMemoryKeyValue())   # RedisKeyValue(redis.Redis.from_url(settings.redis_url))
@@ -364,8 +365,9 @@ The process store supplies the default. Set the bus-level store when the applica
 ```python
 from datetime import timedelta
 
-from sincpro_framework.context import ContextStore, KeyValueContexts, store_context_in
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.context import ContextStore, store_context_in
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 contexts = store_context_in(KeyValueContexts(InMemoryKeyValue()))   # RedisKeyValue(redis) in production
 assert use_context().root.get(ContextStore) is contexts             # the process's
@@ -377,8 +379,10 @@ sales.store_context_in(contexts)                                    # or one bus
 This is the finer-grained option. Keep an independent cache or draft backing without moving the context store. Verify the selected section inside the operation, as the [draft example](../application_components/drafts.md) does.
 
 ```python
-from sincpro_framework.context import InMemoryContexts, StoreSection, store_context_in
-from sincpro_framework.data_layer.store import InMemoryKeyValue, InMemoryNoticeChannel
+from sincpro_framework.context import StoreSection, store_context_in
+from sincpro_framework.context.adapters.stores import InMemoryContexts
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.notice_channels import InMemoryNoticeChannel
 
 one = InMemoryKeyValue()                                  # RedisKeyValue(redis)
 cache = InMemoryKeyValue()                                # MemcachedKeyValue(memcached)

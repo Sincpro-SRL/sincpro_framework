@@ -141,8 +141,8 @@ from dataclasses import dataclass
 import pytest
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.bus_pipeline.incomes.events import ExecutionStarted
-from sincpro_framework.bus_pipeline.outcomes.events import ExecutionCompleted, ExecutionFailed
+from sincpro_framework.bus_pipeline.incomes import ExecutionStarted
+from sincpro_framework.bus_pipeline.outcomes import ExecutionCompleted, ExecutionFailed
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import DeliverableEventMixin, DomainEvent, Entity
 from sincpro_framework.ddd.criteria import Condition

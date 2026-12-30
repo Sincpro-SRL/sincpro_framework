@@ -33,6 +33,7 @@ from typing import Any
 from sincpro_framework import exceptions
 
 DEFAULT_SEQUENCE = 10
+"""The place of what is hung on a point with none of its own."""
 
 
 def refused(message: str) -> exceptions.ProgrammingError:

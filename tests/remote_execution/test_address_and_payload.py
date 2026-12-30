@@ -16,7 +16,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from sincpro_framework import DataTransferObject, sincpro_conf
+from sincpro_framework import DataTransferObject
 from sincpro_framework.common.serialization import pack, unpack
 from sincpro_framework.remote_execution import HostedAt, HostedContext, Scheme
 from sincpro_framework.remote_execution.domain import exceptions
@@ -24,7 +24,7 @@ from sincpro_framework.remote_execution.infrastructure.configuration import (
     _configured,
     configured_host,
 )
-from sincpro_framework.settings import FrameworkSettings
+from sincpro_framework.settings import FrameworkSettings, framework_settings
 
 
 class Currency(StrEnum):
@@ -123,7 +123,7 @@ def test_the_conf_file_is_validated_when_it_is_loaded_each_error_by_its_path():
 def test_the_environment_wins_per_context_over_the_conf_file(monkeypatch):
     monkeypatch.delenv("SINCPRO_CONTEXT_MAP", raising=False)
     monkeypatch.setattr(
-        sincpro_conf.settings,
+        framework_settings,
         "context_map",
         [
             HostedContext(context="billing", at=HostedAt.parse("grpc://from-the-file:1")),
@@ -131,7 +131,7 @@ def test_the_environment_wins_per_context_over_the_conf_file(monkeypatch):
         ],
     )
     monkeypatch.setattr(
-        sincpro_conf.settings, "context_map_override", "billing=http://from-env:3"
+        framework_settings, "context_map_override", "billing=http://from-env:3"
     )
     _configured.cache_clear()
     try:

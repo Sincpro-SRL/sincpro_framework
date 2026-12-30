@@ -8,19 +8,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sincpro_framework import DataTransferObject, exceptions
-from sincpro_framework.data_layer.caching import (
-    Cache,
-    CachePolicy,
-    JsonCodec,
-    Lru,
-    Sliding,
-    TimeToLive,
-    Unbounded,
-)
+from sincpro_framework.data_layer.caching import CachePolicy, Sliding, TimeToLive
+from sincpro_framework.data_layer.caching.adapters.eviction import Lru, Unbounded
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
 from sincpro_framework.data_layer.caching.domain.codec import Codec
 from sincpro_framework.data_layer.caching.domain.eviction import Eviction
 from sincpro_framework.data_layer.caching.domain.freshness import Freshness
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.caching.services.cache import Cache
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.test_environment.unit import (
     CodecContract,
     EvictionContract,

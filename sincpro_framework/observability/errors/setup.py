@@ -19,7 +19,7 @@ from sincpro_framework.observability.domain import (
     on,
 )
 from sincpro_framework.observability.registry import observability_registry
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 SDK_AVAILABLE = find_spec("sentry_sdk") is not None
 """Whether the SDK is installed — found, not imported: importing it costs a service's start tens
@@ -36,7 +36,7 @@ def dsn() -> str:
     It must start with `http://` or `https://` and carry a key (`@`); spaces stripped.
     """
     try:
-        raw = (settings.sentry_dsn or "").strip()
+        raw = (framework_settings.sentry_dsn or "").strip()
     except Exception:
         return ""
     if raw.startswith(("http://", "https://")) and "@" in raw:

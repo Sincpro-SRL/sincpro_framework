@@ -6,10 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from sincpro_framework.data_layer.object_storage import (
-    InMemoryObjectStore,
-    ObjectAlreadyExists,
-)
+from sincpro_framework.data_layer.object_storage import ObjectAlreadyExists
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 from sincpro_framework.data_layer.object_storage.services.objects import Objects
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.test_environment.unit import ManualClock

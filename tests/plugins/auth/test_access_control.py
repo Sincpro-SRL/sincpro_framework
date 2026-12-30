@@ -39,7 +39,7 @@ from sincpro_framework.plugins.auth import (
 from sincpro_framework.plugins.auth.access_control.services.guard import BusGuard
 from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
 from sincpro_framework.plugins.auth.grants import RolePermissions
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 from sincpro_framework.test_environment.unit import (
     AuthProviderContract,
     RecordingProvider,

@@ -1,4 +1,4 @@
-"""The remote bus contract (PRD_23): one set of cases, run on a context executed here, over gRPC
+"""The remote bus contract: one set of cases, run on a context executed here, over gRPC
 and over HTTP — what passes on one passes on the three.
 
 Service B hosts `shop`; service A is a `shop` bus built from the same code and pointed at B by
@@ -33,7 +33,7 @@ from sincpro_framework.entrypoints.services.catalog import Catalog
 from sincpro_framework.event_driven import Subscriber
 from sincpro_framework.introspection.operations import operations_of
 from sincpro_framework.remote_execution.domain import exceptions as remote_exceptions
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 from tests.remote_execution.hosting import TRANSPORTS, host_over
 
 WHERE = ("local", *TRANSPORTS)
@@ -530,7 +530,7 @@ def test_a_context_served_here_runs_here_whatever_the_map_says(remote):
 
 def test_nothing_configured_runs_here_as_it_always_did(monkeypatch):
     monkeypatch.delenv("SINCPRO_CONTEXT_MAP", raising=False)
-    monkeypatch.setattr(settings, "context_map_override", None)
+    monkeypatch.setattr(framework_settings, "context_map_override", None)
     on_here = Heard()
 
     shop = _shop("here", on_here)
@@ -545,7 +545,7 @@ def test_the_environment_is_read_even_when_the_projects_conf_file_does_not_decla
 ):
     """A project's own conf file replaces the framework's, `$ENV:` sentinels and all — the map a
     deployment sets in its environment still reaches every bus."""
-    monkeypatch.setattr(settings, "context_map_override", None)
+    monkeypatch.setattr(framework_settings, "context_map_override", None)
     monkeypatch.setenv("SINCPRO_CONTEXT_MAP", "contract-shop=grpc://elsewhere:1?timeout=2")
 
     shop = _shop("A", Heard(), engine=providers.Singleton(Exploding))

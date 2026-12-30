@@ -14,6 +14,7 @@ Nothing lives at the root but `__init__.py`: an optional extra is an adapter lik
 """
 
 import ast
+import sys
 from pathlib import Path
 
 import pytest
@@ -82,16 +83,6 @@ def test_the_domain_holds_no_third_party_import():
         for node in ast.walk(ast.parse(module.read_text())):
             if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
                 root = node.module.split(".")[0]
-                if root not in {
-                    "sincpro_framework",
-                    "abc",
-                    "collections",
-                    "dataclasses",
-                    "datetime",
-                    "enum",
-                    "typing",
-                    "threading",
-                    "uuid",
-                }:
+                if root != "sincpro_framework" and root not in sys.stdlib_module_names:
                     third_party.add((module.name, node.module))
     assert third_party == set()

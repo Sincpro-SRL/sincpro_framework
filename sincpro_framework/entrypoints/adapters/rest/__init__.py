@@ -6,8 +6,3 @@ extra); the route table and the document are built without it.
     openapi_document(title, version, routes)             # the document
     serving.routes(...)                                  # served on Starlette
 """
-
-from sincpro_framework.entrypoints.adapters.rest.routing import RestRoute
-from sincpro_framework.entrypoints.adapters.rest.serving import REST_MISSING
-
-__all__ = ["REST_MISSING", "RestRoute"]

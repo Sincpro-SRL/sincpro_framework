@@ -7,10 +7,10 @@ from sincpro_framework.test_environment import (
     ErrorKind,
     MonkeyPatch,
     RaiseError,
-    ServiceProcess,
     TestRunFailed,
     TestSystem,
 )
+from sincpro_framework.test_environment.adapters.service_process import ServiceProcess
 
 from .test_generated_clients import ENTRYPOINT, client, clients, redis_url  # noqa: F401
 

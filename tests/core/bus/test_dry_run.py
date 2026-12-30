@@ -12,7 +12,7 @@ from sincpro_framework import (
     Preview,
     UseFramework,
 )
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.caching import IdempotencyOutcome
 from sincpro_framework.entrypoints.services.scalar_execution import ScalarExecution
 from sincpro_framework.sincpro_abstractions import DataTransferObject

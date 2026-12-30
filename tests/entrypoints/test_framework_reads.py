@@ -1,4 +1,4 @@
-"""The framework's reads served as reads (PRD_33 D7): a `Get`, a `GetMany` and a `LiteralSearch`
+"""The framework's reads served as reads: a `Get`, a `GetMany` and a `LiteralSearch`
 may be bound as `GET` without being a `Query`; a `PreviewEntity` stays `POST` and is still a read.
 Every wire publishes the four as reads — MCP read-only, JSON-RPC idempotent, the manifest's
 `query`, OpenAPI's `x-sincpro-query`, no `Idempotency-Key` asked —, in line with the metamodel.
@@ -12,9 +12,9 @@ from datetime import timedelta
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework, exceptions
-from sincpro_framework.data_layer.caching import Idempotency
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import (
     Entity,
     EntityReads,
@@ -23,9 +23,8 @@ from sincpro_framework.ddd import (
     ResponsePreviewEntity,
     ResponseRecord,
 )
-from sincpro_framework.entrypoints import McpGateway, RpcGateway
+from sincpro_framework.entrypoints import McpGateway, RpcGateway, mcp, rest, rpc
 from sincpro_framework.entrypoints.adapters.fastapi.calling import requires_idempotency_key
-from sincpro_framework.entrypoints.entrypoint.decorators import mcp, rest, rpc
 
 
 @dataclass(kw_only=True)

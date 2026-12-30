@@ -1,4 +1,4 @@
-"""Every execution knows who it is, what caused it and which flow it belongs to (PRD_21 §2-§4).
+"""Every execution knows who it is, what caused it and which flow it belongs to.
 
 The tree these tests build, and what each node must say:
 
@@ -24,7 +24,8 @@ from sincpro_framework import (
 from sincpro_framework.context import ContextKey, ContextLevel, Execution, carrying
 from sincpro_framework.context.services.executions import current_execution
 from sincpro_framework.ddd import DomainEvent
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from sincpro_framework.observability.correlation import execution_context
 
 

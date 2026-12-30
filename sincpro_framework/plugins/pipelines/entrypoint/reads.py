@@ -26,7 +26,7 @@ from sincpro_framework.context import Owner, context_executions
 from sincpro_framework.plugins.pipelines.domain import exceptions
 from sincpro_framework.plugins.pipelines.domain.reads import FindRuns, GetRun, ResponseRuns
 from sincpro_framework.plugins.pipelines.domain.run import PipelineRun
-from sincpro_framework.plugins.pipelines.services.runs import PipelineRuns
+from sincpro_framework.plugins.pipelines.domain.runs import PipelineRuns
 from sincpro_framework.sincpro_abstractions import Feature
 
 

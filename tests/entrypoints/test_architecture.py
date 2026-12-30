@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     ActiveRecordMixin,
@@ -41,9 +41,9 @@ from sincpro_framework.entrypoints import (
     effective_patterns,
     export_architecture,
     focused,
+    rest,
 )
 from sincpro_framework.entrypoints.__main__ import main
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
 from sincpro_framework.entrypoints.services.architecture_measures import _cycles
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.interactions import Interaction, InteractionCommand

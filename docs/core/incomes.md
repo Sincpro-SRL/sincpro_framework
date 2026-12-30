@@ -16,9 +16,9 @@ Run these blocks in order in one Python module. The documentation tests execute 
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.bus_pipeline.incomes.events import ExecutionStarted
+from sincpro_framework.bus_pipeline.incomes import ExecutionStarted
 from sincpro_framework.bus_pipeline.incomes.listeners import start_listeners
-from sincpro_framework.bus_pipeline.outcomes.events import ExecutionCompleted
+from sincpro_framework.bus_pipeline.outcomes import ExecutionCompleted
 
 
 class CommandReserveStock(DataTransferObject):
@@ -88,7 +88,8 @@ assert handled == ["ADJUSTED"]                          # as the handler receive
 ### Who hears it
 
 ```python
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 ops = UseFramework("ops-incomes", log_after_execution=False)
 trail: list[str] = []

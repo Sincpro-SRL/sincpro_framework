@@ -4,12 +4,11 @@ client contract — what every HTTP gateway shares, FastAPI's and JSON-RPC's, ea
 `Problem` every wire answers. The files of
 `ObjectStorage` are FastAPI's (`adapters/fastapi/files.py`)."""
 
-import hashlib
-import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from sincpro_framework.common.failures import Problem
+from sincpro_framework.common.serialization import document_version
 from sincpro_framework.context import context_propagation
 from sincpro_framework.exceptions import FailureKind
 
@@ -43,8 +42,7 @@ def document_tag(document: Mapping[str, Any]) -> str:
 
     A model that changes changes its version (`x-sincpro.version`) and so the document's tag.
     """
-    written = json.dumps(document, sort_keys=True, separators=(",", ":"), default=str)
-    return f'"{hashlib.sha256(written.encode()).hexdigest()}"'
+    return f'"{document_version(document)}"'
 
 
 def contract_route(path: str, contract: Callable[[str], tuple[bytes, str] | None]) -> Any:

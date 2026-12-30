@@ -81,8 +81,13 @@ from dataclasses import dataclass
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import ActiveRecordMixin as FrameworkActiveRecordMixin
-from sincpro_framework.ddd import Condition, Criteria, Entity, Operator
+from sincpro_framework.ddd import (
+    ActiveRecordMixin as FrameworkActiveRecordMixin,
+    Condition,
+    Criteria,
+    Entity,
+    Operator,
+)
 
 
 class DuesModel(FrameworkActiveRecordMixin):

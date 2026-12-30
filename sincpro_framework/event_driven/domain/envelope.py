@@ -1,5 +1,5 @@
 """CloudEvents 1.0 in binary mode: the envelope rides in the protocol headers, the body stays the
-payload as it is (PRD_15 §5.3).
+payload as it is.
 
     headers = Envelope.headers_for(event, source="urn:svc:sales")     # a producer stamps them
     await broker.publish(event.as_json().encode(), "billing.invoices", headers=headers)

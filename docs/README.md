@@ -39,6 +39,7 @@ example and a tour of the framework. For a runnable HTTP walkthrough, see
 | Deploy, probe and verify a service | [Deploy a service](entrypoints/deployment.md), [readiness](entrypoints/readiness.md), [verify a composed service](application_components/operate.md) |
 | Generate a typed client from the deployed surface | [Public catalogs and generated clients](entrypoints/contracts.md) |
 | Change the framework or its documentation | [Maintain the documentation](core/documentation.md) |
+| Find where a name is imported from and what it is | [Public names](public-names.md) |
 | Find the book, pattern or specification behind a component | [Industry sources](core/references.md#bibliography) |
 
 <a id="what-the-framework-is"></a>
@@ -127,6 +128,23 @@ and the first one that is answered with a yes is the place of a new piece.
 something runs. `tests/core/test_package_direction.py` holds the list of the root and the files that
 know a plugin, and that second list only shrinks.
 
+<a id="what-a-module-exports"></a>
+
+### What a module exports
+
+A module built in layers exports its **domain** and its **entrypoints**: the ports and the values a
+project writes with, and what it calls. Its services, its adapters and its infrastructure are how it
+does its work, and are on no door.
+
+```python
+from sincpro_framework.data_layer.store import KeyValueStore, Leases
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+```
+
+An adapter is a choice, made once where a service is composed, so it is imported from its own file:
+the line says which one was chosen and which extra it needs. [Public names](public-names.md) has every
+name with the place it is imported from, and `tests/core/test_module_doors.py` keeps the doors so.
+
 ### The architectural stance
 
 | Decision | What it means in a service | Industry anchor |
@@ -203,6 +221,7 @@ implementations selected at composition time.
 | [Execution outcome observations](core/outcomes.md) | What does a listener see when an execution ends? |
 | [Failures and error handlers](core/failures.md) | How is a failure classified, handled and answered on every wire? |
 | [Settings](core/settings.md) | How is configuration declared, sourced and resolved into typed shapes? |
+| [Introspection](core/introspection.md) | What does a bounded context say of itself, and how is a use case tied to an entity? |
 | [Maintain the documentation](core/documentation.md) | Where does a specification live and what must a component page contain? |
 | [Persistence](core/persistence/README.md) | How does domain state map to storage and typed queries? |
 | [Build a billing repository](core/persistence/guide.md) | What does a complete repository look like, end to end? |

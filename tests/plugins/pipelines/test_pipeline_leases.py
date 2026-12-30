@@ -9,7 +9,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import InMemoryContexts, use_context
+from sincpro_framework.context import use_context
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.store import LeaseState
 from sincpro_framework.data_layer.store.domain import exceptions as store_exceptions
 from sincpro_framework.plugins.pipelines import (

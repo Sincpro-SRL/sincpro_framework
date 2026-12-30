@@ -1,4 +1,4 @@
-"""The queue wire's surface (PRD_15 §5.1): what is consumed, what is heard, what the build refuses,
+"""The queue wire's surface: what is consumed, what is heard, what the build refuses,
 what is registered on the broker and what AsyncAPI documents.
 
 Each rule is an incident it prevents: a Command any producer can make this process run, two
@@ -16,10 +16,9 @@ from faststream.rabbit import RabbitBroker
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.ddd import DomainEvent
 from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.entrypoints import Exposure, QueueGateway
+from sincpro_framework.entrypoints import Exposure, QueueGateway, queue
 from sincpro_framework.entrypoints.adapters.queue import QueueOptions, QueueWire
 from sincpro_framework.entrypoints.domain.bindings import QueueBinding
-from sincpro_framework.entrypoints.entrypoint.decorators import queue
 from sincpro_framework.plugins.auth import AccessControl, Permission
 
 # --- the contexts every queue test is written against ----------------------------------------

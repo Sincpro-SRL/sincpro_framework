@@ -12,7 +12,7 @@ from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.common.failures import GUIDANCE_OF, TITLE_OF
 from sincpro_framework.context import ContextKey, context_propagation, use_context
 from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import rest
 from sincpro_framework.exceptions import FailureKind
 
 

@@ -19,7 +19,7 @@ Run these blocks in order in one Python module. The documentation tests execute 
 
 ```python
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.plugins.pipelines import Pipeline, PipelineRuns, PipelineState, Resume, StepStatus
 
 
@@ -155,7 +155,7 @@ assert did == ["collect"]
 from datetime import timedelta
 
 from sincpro_framework.exceptions import FailureKind
-from sincpro_framework.plugins.pipelines import Retry
+from sincpro_framework.infrastructure.retry import Retry
 
 
 class GatewayBusy(Exception):

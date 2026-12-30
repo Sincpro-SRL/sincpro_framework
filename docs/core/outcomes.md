@@ -18,7 +18,7 @@ Run these blocks in order in one Python module. The documentation tests execute 
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.bus_pipeline.outcomes.events import ExecutionFailed
+from sincpro_framework.bus_pipeline.outcomes import ExecutionFailed
 from sincpro_framework.bus_pipeline.outcomes.listeners import failure_listeners
 
 
@@ -94,7 +94,8 @@ assert (retries[0].kind, retries[0].retry_after) == ("unavailable", 30.0)
 ### Who hears it
 
 ```python
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 ops = UseFramework("ops-failures", log_after_execution=False)
 incidents: list[ExecutionFailed] = []
@@ -120,7 +121,7 @@ failure_listeners.clear()
 ### Every use case that answered
 
 ```python
-from sincpro_framework.bus_pipeline.outcomes.events import ExecutionCompleted
+from sincpro_framework.bus_pipeline.outcomes import ExecutionCompleted
 from sincpro_framework.bus_pipeline.outcomes.listeners import completion_listeners
 
 

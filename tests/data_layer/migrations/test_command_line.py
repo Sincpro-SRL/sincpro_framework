@@ -5,10 +5,10 @@ from pathlib import Path
 
 from sincpro_framework.data_layer.migrations import (
     ContextMigrations,
-    InMemoryEngine,
     Migrations,
     command_line,
 )
+from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine
 
 
 def _migrations(tmp_path: Path) -> Migrations:

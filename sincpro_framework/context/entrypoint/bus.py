@@ -111,7 +111,7 @@ class FrameworkContext:
                         published.unset(key)
         elif self._block is not None and self._node is not None:
             # What the scope said still counts for the execution it was opened in: its span,
-            # its metrics and its error close after the scope does (PRD_03 §4.10).
+            # its metrics and its error close after the scope does.
             CLOSED_SCOPES.record(self._node.own)
             self._block.__exit__(exc_type, exc_val, exc_tb)
         return False

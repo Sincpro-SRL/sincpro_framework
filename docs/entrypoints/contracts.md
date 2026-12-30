@@ -104,9 +104,13 @@ One Feature published over REST and JSON-RPC; the contract names it once and lis
 
 ```python
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.entrypoints import FastApiGateway, RpcGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import rest, rpc
-from sincpro_framework.entrypoints.services.client_contract import client_contracts
+from sincpro_framework.entrypoints import (
+    FastApiGateway,
+    RpcGateway,
+    client_contracts,
+    rest,
+    rpc,
+)
 
 
 class CommandIssueInvoice(DataTransferObject):
@@ -149,7 +153,7 @@ assert newer == CommandIssueInvoice(customer="ACME", amount=60)
 
 | Name | What it does |
 |---|---|
-| `client_contracts(gateways, events=False)` | Each context's contract, by alias (`sincpro_framework.entrypoints.services.client_contract`) |
+| `client_contracts(gateways, events=False)` | Each context's contract, by alias (`sincpro_framework.entrypoints`) |
 | `export_client_contract(gateways, out_dir, events=False)` | Writes `<alias>.contract.json` files; answers their paths |
 | `python -m sincpro_framework.entrypoints export-client-contract <module:gateways> <out_dir> [--events]` | The same from the command line |
 | `python -m sincpro_framework.entrypoints map <module:targets>` | Where each operation runs and what each context hears ([deployment](deployment.md#map-the-service)) |
@@ -176,6 +180,6 @@ meaning changes. For broker delivery, the occurrence id stays the same across at
 - Entity tags group operations by entity for a client's cache; they do not say every entity an
   operation writes.
 
-[Exporter implementation](../../sincpro_framework/entrypoints/services/client_contract.py) ·
+[Exporter implementation](../../sincpro_framework/entrypoints/entrypoint/client_contract.py) ·
 [Contract tests](../../tests/entrypoints/test_client_contract.py) ·
 [Domain metamodel](../core/domain.md#metamodel)

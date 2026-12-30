@@ -16,7 +16,7 @@ that repeats it, so a registration after the build asks for a new *generation* �
 new handler instances — built on the next call; a request already running finishes on the
 generation it started on. `fresh()` replays them all on a new, unbuilt bus.
 
-The other worlds a bus offers — context, interceptors, incomes, outcomes, pipelines, error
+The other worlds a bus offers — context, interceptors, incomes, outcomes, interactions, error
 handlers, observability, hosting, cache and idempotency — are mixins, each in its own package.
 """
 
@@ -54,7 +54,6 @@ from .interactions.mixins.bus_interactions import BusInteractionsMixin
 from .observability import Observability
 from .observability.correlation import declare_metric_labels
 from .observability.mixins.bus_observability import BusObservabilityMixin
-from .plugins.pipelines.entrypoint.bus_pipelines import BusPipelinesMixin
 from .remote_execution.entrypoint.hosted_context import HostedContextMixin
 from .sincpro_abstractions import TypeDTO, TypeDTOResponse
 
@@ -78,7 +77,6 @@ class UseFramework(
     BusInterceptorsMixin,
     BusIncomesMixin,
     BusOutcomesMixin,
-    BusPipelinesMixin,
     BusInteractionsMixin,
     BusErrorHandlersMixin,
     BusObservabilityMixin,
@@ -99,10 +97,11 @@ class UseFramework(
 
     Each world it offers lives in its own component and is mixed in here: the context
     (`BusContextMixin`), interceptors (`BusInterceptorsMixin`), incomes (`BusIncomesMixin`),
-    outcomes (`BusOutcomesMixin`), pipelines (`BusPipelinesMixin`), error handlers
+    outcomes (`BusOutcomesMixin`), interactions (`BusInteractionsMixin`), error handlers
     (`BusErrorHandlersMixin`), traces (`BusObservabilityMixin`), where the context is hosted
-    (`HostedContextMixin`) where it saves what it saves (`BusStoreMixin`) and its cache and idempotency (`BusCachingMixin`). What stays here is
-    the bus itself: registering, building and executing.
+    (`HostedContextMixin`), where it saves what it saves (`BusStoreMixin`) and its cache and
+    idempotency (`BusCachingMixin`). What stays here is the bus itself: registering, building and
+    executing.
     """
 
     _name: str
@@ -451,10 +450,10 @@ class UseFramework(
 
     def _assemble_handlers(self, bus: FrameworkBus) -> None:
         """Each handler run once per request when a `declare_for` names its Command, wrapped by
-        its interceptors and the recorders of the pipelines, and who replaced whom — said once,
+        its interceptors and the ones it brings with it, and who replaced whom — said once,
         in the build log."""
         self._idempotency_by_type(bus)
-        self._wrap_handlers(bus, self._pipeline_recorders())
+        self._wrap_handlers(bus, self._brought_interceptors())
         feature_bus, app_service_bus = bus.feature_bus, bus.app_service_bus
         replacements = self._sp_container.replacements()
         for command, replaced in replacements.items():

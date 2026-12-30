@@ -36,8 +36,9 @@ from threading import Event
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from sincpro_framework.context import ContextStore, KeyValueContexts
-from sincpro_framework.data_layer.store import RedisKeyValue
+from sincpro_framework.context import ContextStore
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.test_environment.adapters.broker_listener import BrokerListener
 from sincpro_framework.test_environment.adapters.service_process import (
     RunningProcesses,

@@ -1,5 +1,5 @@
 """`QueueWire`: the queue wire on a broker — what it derives, what it refuses, the subscriptions
-it registers, and the one path every delivery takes (PRD_15 §1.2, §5).
+it registers, and the one path every delivery takes.
 
     envelope → producer allowed? → expired? → decode → inbox claim → bus(dto) → verdict → settle
                                                          └ identity, access guard, idempotency,
@@ -33,8 +33,9 @@ from sincpro_framework.common.failures import (
 )
 from sincpro_framework.common.naming import registered_name
 from sincpro_framework.context import ContextKey, EntrypointKind, context_propagation
-from sincpro_framework.data_layer.caching import IdempotencyRecords, KeyValueRecords
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.caching import IdempotencyRecords
+from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd.events import DomainEvent
 from sincpro_framework.entrypoints.adapters.queue.flavours import (
     BrokerName,
@@ -84,8 +85,11 @@ QUEUE_DELIVERIES = Instrument(
 )
 """Dead letters rising is the alert; retries rising the warning before it."""
 DEAD_LETTER_REASON = "sincpro-dead-letter-reason"
+"""The header of a dead letter that says why it is one."""
 DEAD_LETTER_KIND = "sincpro-dead-letter-kind"
+"""The header of a dead letter that says which kind of failure sent it there."""
 DEAD_LETTER_FROM = "sincpro-dead-letter-from"
+"""The header of a dead letter that says which channel it comes from."""
 
 type Identify = Callable[[Delivery, Envelope], str | None]
 """Who produced a message — the service's identity `producers=` is checked against."""
@@ -112,8 +116,7 @@ def _default_records() -> IdempotencyRecords:
 
 
 def queue_context(envelope: Envelope, headers: Mapping[str, str]) -> dict[str, Any]:
-    """What a message hands the execution's context — so every signal of the run says it
-    (PRD_03 §4.10, PRD_21).
+    """What a message hands the execution's context — so every signal of the run says it.
 
         queue_context(Envelope(correlationid="c-1", causationid="e-7"),
                       {"sincpro-context": '{"tenant_id": "acme"}'})

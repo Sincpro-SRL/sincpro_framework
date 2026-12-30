@@ -168,11 +168,9 @@ from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, entrypoints
 from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
-from sincpro_framework.data_layer.orm import (
+from sincpro_framework.data_layer.orm import Repository, map_aggregates, template_table
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
-    Repository,
-    map_aggregates,
-    template_table,
 )
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
 from sincpro_framework.entrypoints.desktop import (

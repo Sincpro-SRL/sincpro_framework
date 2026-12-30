@@ -30,7 +30,7 @@ from sincpro_framework.entrypoints import (
     internal,
 )
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 
 class Perm(Permission):
@@ -424,7 +424,7 @@ def test_the_docs_page_and_the_health_check_are_served(client: TestClient) -> No
 
 def test_one_class_name_with_two_shapes_on_two_buses_documents_each_shape() -> None:
     """Two contexts may name a use case alike with different fields; each operation points at
-    its own schema, never at the other's (PRD_29, G19)."""
+    its own schema, never at the other's."""
 
     def bus_with(name: str, field: str) -> UseFramework:
         command = type(

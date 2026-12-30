@@ -20,7 +20,9 @@ from enum import StrEnum
 from typing import Literal
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.observability.metrics import InMemoryRecorder, field_path, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
+from sincpro_framework.observability import field_path
 
 
 class Currency(StrEnum):

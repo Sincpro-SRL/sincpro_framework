@@ -10,8 +10,8 @@ What is written, and read back in this order — the later wins:
     baggage                     W3C Baggage: the travelling scalars, for OpenTelemetry and any
                                 other stack (text only, ≤ 8192 bytes, ≤ 180 members)
     sincpro-context             the travelling keys as JSON — lists too (`tenant_ids`)
-    x-correlation-id · x-causation-id · x-execution-id     the identity (PRD_21)
-    x-context-node              the node in play, when a store shares the context (PRD_24)
+    x-correlation-id · x-causation-id · x-execution-id     the identity
+    x-context-node              the node in play, when a store shares the context
 
 `headers` writes a context already handed on — the execution in play as its cause
 (`services.propagation.inject` hands it on first). Only what travels is written: text, numbers,

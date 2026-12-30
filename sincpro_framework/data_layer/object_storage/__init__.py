@@ -2,7 +2,8 @@
 of uses, to read or to write. No URL, no entrypoint, no owner: a key is the caller's, the URL the
 entrypoint's, and `ObjectStorage` is injected as any adapter.
 
-    from sincpro_framework.data_layer.object_storage import Access, ObjectStorage, S3CompatibleObjectStore
+    from sincpro_framework.data_layer.object_storage import Access, ObjectStorage
+    from sincpro_framework.data_layer.object_storage.adapters.s3_compatible import S3CompatibleObjectStore
 
     billing.add_dependency("storage", ObjectStorage(S3CompatibleObjectStore("documents", boto3_client), secret))
 
@@ -19,20 +20,15 @@ entrypoint's, and `ObjectStorage` is injected as any adapter.
     self.storage.public_url("public/logo.png")         a URL for good — a CDN's, the gateway's
 
     domain/      ObjectStore (the port), ObjectRef, StoredObject, ObjectStream, Access, Publication, Grant, Refusal;
-                 ImageProcessor (the port), ImageSize, SIZES, ImagePut, Processed, Rendered, ImageRefusal;
+                 ImageProcessor (the port), ImageSize, ImagePut, Processed, Rendered, ImageRefusal;
                  FileType, sniff, FileRefusal;
                  ObjectNotFound, ObjectAlreadyExists, PublicationRefused, ImageRefused, FetchRefused,
                  FetchFailed, FetchRefusal, FileRefused
-    adapters/    InMemoryObjectStore, LocalObjectStore, S3CompatibleObjectStore, PillowImages (the `images` extra)
+    adapters/    one engine each, imported from its file: `in_memory`, `local`, `s3_compatible`; and
+                 `pillow_images` (the `images` extra)
     entrypoint/  ObjectStorage, the facade a project injects
 """
 
-from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
-from sincpro_framework.data_layer.object_storage.adapters.local import LocalObjectStore
-from sincpro_framework.data_layer.object_storage.adapters.pillow_images import PillowImages
-from sincpro_framework.data_layer.object_storage.adapters.s3_compatible import (
-    S3CompatibleObjectStore,
-)
 from sincpro_framework.data_layer.object_storage.domain.exceptions import (
     FetchFailed,
     FetchRefused,
@@ -49,14 +45,12 @@ from sincpro_framework.data_layer.object_storage.domain.file_types import (
     sniff,
 )
 from sincpro_framework.data_layer.object_storage.domain.images import (
-    SIZES,
     ImageProcessor,
     ImagePut,
     ImageRefusal,
     ImageSize,
     Processed,
     Rendered,
-    rendition_key,
 )
 from sincpro_framework.data_layer.object_storage.domain.object_store import (
     Access,
@@ -73,10 +67,8 @@ from sincpro_framework.data_layer.object_storage.domain.publication import (
 from sincpro_framework.data_layer.object_storage.entrypoint.object_storage import (
     ObjectStorage,
 )
-from sincpro_framework.data_layer.object_storage.services.links import Linked
 
 __all__ = [
-    "SIZES",
     "Access",
     "FetchFailed",
     "FetchRefusal",
@@ -90,23 +82,17 @@ __all__ = [
     "ImageRefusal",
     "ImageRefused",
     "ImageSize",
-    "InMemoryObjectStore",
-    "Linked",
-    "LocalObjectStore",
     "ObjectAlreadyExists",
     "ObjectNotFound",
     "ObjectRef",
     "ObjectStorage",
     "ObjectStore",
     "ObjectStream",
-    "PillowImages",
     "Processed",
     "Publication",
     "PublicationRefused",
     "Refusal",
     "Rendered",
-    "S3CompatibleObjectStore",
     "StoredObject",
-    "rendition_key",
     "sniff",
 ]

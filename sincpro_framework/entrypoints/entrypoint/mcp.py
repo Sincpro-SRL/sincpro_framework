@@ -1,5 +1,5 @@
-"""MCP entrypoint: the declared surface (`McpGateway`, PRD_14) and the catalog of one bus
-(`Entrypoint`, PRD_12), both on FastMCP (`adapters.mcp.mcp`) — the tools' names and hints come
+"""MCP entrypoint: the declared surface (`McpGateway`) and the catalog of one bus
+(`Entrypoint`), both on FastMCP (`adapters.mcp.mcp`) — the tools' names and hints come
 from the wire (`adapters.mcp.wire`), every call goes through the bus.
 
     McpGateway([billing, sales]).run()             # the @mcp()-declared tools, stdio
@@ -25,8 +25,8 @@ if TYPE_CHECKING:
 
 
 class Entrypoint:
-    """MCP facade over one UseFramework instance — PRD_12's catalog: every JSON-safe use case a
-    tool named by its DTO class, with no declaration needed. The declared surface, over one bus
+    """MCP facade over one UseFramework instance: every JSON-safe use case a tool
+    named by its DTO class, with no declaration needed. The declared surface, over one bus
     or several, is `McpGateway`."""
 
     def __init__(self, framework_instance: UseFramework):

@@ -12,8 +12,8 @@ from collections.abc import Callable
 from typing import Any
 
 from sincpro_framework.plugins.auth.client.domain.outbound import OutgoingRequest, TokenSource
+from sincpro_framework.plugins.auth.common.domain.signatures import SignatureScheme
 from sincpro_framework.plugins.auth.common.infrastructure.digests import reveal_secret
-from sincpro_framework.plugins.auth.common.infrastructure.signatures import SignatureScheme
 
 
 class RequestSigner(TokenSource):

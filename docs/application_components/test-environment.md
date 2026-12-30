@@ -161,10 +161,10 @@ from sincpro_framework.test_environment import (
     DataPolicy,
     Dataset,
     EnvironmentTarget,
-    TestDatabase,
     TestEnvironment,
     TestEnvironmentConfiguration,
 )
+from sincpro_framework.test_environment.adapters.database import TestDatabase
 
 
 class PendingPaymentData(DataTransferObject):

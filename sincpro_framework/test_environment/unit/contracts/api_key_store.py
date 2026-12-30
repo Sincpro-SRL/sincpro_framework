@@ -8,7 +8,10 @@ table proves it by inheriting this class.
 
 from datetime import UTC, datetime, timedelta
 
-from sincpro_framework.plugins.auth.server import ApiKey, ApiKeyStore, api_key_digest
+from sincpro_framework.plugins.auth.server import ApiKey, ApiKeyStore
+from sincpro_framework.plugins.auth.server.domain.resource_server.api_keys import (
+    api_key_digest,
+)
 
 
 class ApiKeyStoreContract:

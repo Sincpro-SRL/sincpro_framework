@@ -10,12 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from sincpro_framework.plugins.auth import (
-    EndpointUnavailable,
-    HttpAnswer,
-    HttpRequest,
-    UrllibHttp,
-)
+from sincpro_framework.plugins.auth import EndpointUnavailable, HttpAnswer, HttpRequest
+from sincpro_framework.plugins.auth.common.adapters.urllib_http import UrllibHttp
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.domain.http import redact_url
 

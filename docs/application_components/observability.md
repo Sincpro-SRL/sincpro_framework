@@ -131,10 +131,11 @@ import pytest
 from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.bus_pipeline.outcomes.events import ExecutionFailed
+from sincpro_framework.bus_pipeline.outcomes import ExecutionFailed
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework.observability import ObservabilityIdentity, process
-from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 
 
 class CommandPostPayment(DataTransferObject):

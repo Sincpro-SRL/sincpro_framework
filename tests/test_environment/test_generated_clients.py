@@ -25,11 +25,11 @@ from sincpro_framework.test_environment import (
     PythonExpression,
     RaiseError,
     ReturnResponse,
-    ServiceProcess,
     TestEnvironmentServer,
     TestRunFailed,
     TestSystem,
 )
+from sincpro_framework.test_environment.adapters.service_process import ServiceProcess
 from sincpro_framework.test_environment.entrypoint.client_generation import (
     ClientLanguage,
     generate_client,

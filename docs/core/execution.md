@@ -289,7 +289,7 @@ assert [one[0] for one in ran] == ["CommandCheckout", "CommandReserveStock"]   #
 ### Observations around the call
 
 ```python
-from sincpro_framework.bus_pipeline.outcomes.events import ExecutionFailed
+from sincpro_framework.bus_pipeline.outcomes import ExecutionFailed
 
 trail: list[str] = []
 failures: list[ExecutionFailed] = []

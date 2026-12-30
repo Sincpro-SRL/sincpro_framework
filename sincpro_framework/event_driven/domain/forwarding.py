@@ -5,6 +5,8 @@ hear every delivery and every failed attempt (`ForwardingHook`).
     future.result()      ->  Forwarded(attempts=2, delivered_at=…, last_error=None, set_aside=False)
 """
 
+from collections.abc import Callable
+from concurrent.futures import Future
 from datetime import datetime
 from typing import Any
 
@@ -20,6 +22,10 @@ class Forwarded(DataTransferObject):
     last_error: str | None = None
     set_aside: bool = False
     """Never tried again: the error says it fails the same way every time."""
+
+
+type Forward = Callable[[Any], Future[Forwarded]]
+"""Takes a message to be sent later, in order, and answers at once with how it will have gone."""
 
 
 class ForwardingHook:

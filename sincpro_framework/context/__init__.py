@@ -1,5 +1,4 @@
-"""The context — one component, read from anywhere, scoped, typed, carried, and saved when asked
-(PRD_22).
+"""The context — one component, read from anywhere, scoped, typed, carried, and saved when asked.
 
     from sincpro_framework.context import use_context, ContextLevel
 
@@ -31,7 +30,7 @@ copy-on-write, so threads never tear them.
 
 Where the context is saved is the context's to say, on any `KeyValueStore` of
 `sincpro_framework.data_layer.store` — the store itself knows nothing of the context. The context
-stores and `store_context_in` are exported from here only.
+stores are adapters: `context.adapters.stores` holds `InMemoryContexts` and `KeyValueContexts`.
 
 Another package of the framework takes from here the facades of `entrypoint/` —
 `context_executions`, `context_scopes`, `context_propagation` — and the types it names
@@ -41,15 +40,12 @@ context imports no bus: the handlers' `self.context` asks the bus they are bound
 (`ContextConsumer`, beside `Feature`), so this door loads everything at once.
 """
 
-from sincpro_framework.context.adapters.codecs import PickleCodec, PlainCodec, TypedCodec
-from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.context.domain.codec import ContextCodec
 from sincpro_framework.context.domain.drafts import Draft
 from sincpro_framework.context.domain.exceptions import DraftConflict, EntryConflict
 from sincpro_framework.context.domain.execution import Chain, Execution
 from sincpro_framework.context.domain.keys import ContextKey
 from sincpro_framework.context.domain.level import (
-    CALLER_ENTRYPOINTS,
     ContextLevel,
     EntrypointKind,
     Origin,
@@ -72,9 +68,6 @@ from sincpro_framework.context.entrypoint.threads import (
     ContextThread,
     in_context,
 )
-from sincpro_framework.context.infrastructure.travel import travelling
-from sincpro_framework.context.services.drafts import Drafts
-from sincpro_framework.context.services.sessions import Sessions
 
 __all__ = [
     "Chain",
@@ -88,25 +81,17 @@ __all__ = [
     "ContextThread",
     "Draft",
     "DraftConflict",
-    "Drafts",
     "Entry",
     "EntryConflict",
     "EntrypointKind",
-    "CALLER_ENTRYPOINTS",
     "said_by_caller",
     "FrameworkContext",
     "Execution",
-    "InMemoryContexts",
-    "KeyValueContexts",
     "ContextLevel",
     "Origin",
     "Owner",
-    "PickleCodec",
-    "PlainCodec",
     "Session",
-    "Sessions",
     "StoreSection",
-    "TypedCodec",
     "carrying",
     "context_executions",
     "in_context",
@@ -114,6 +99,5 @@ __all__ = [
     "store_context_in",
     "requires_context",
     "context_scopes",
-    "travelling",
     "use_context",
 ]

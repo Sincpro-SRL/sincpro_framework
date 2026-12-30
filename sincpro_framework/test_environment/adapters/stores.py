@@ -22,9 +22,11 @@ import gc
 import json
 from typing import Any
 
-from sincpro_framework.context import ContextStore, InMemoryContexts, KeyValueContexts
-from sincpro_framework.data_layer.caching import Cache
-from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore
+from sincpro_framework.context import ContextStore
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
+from sincpro_framework.data_layer.caching.services.cache import Cache
+from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.test_environment.infrastructure.configuration import (
     KEPT_BETWEEN_TESTS,
     declared_test_target,

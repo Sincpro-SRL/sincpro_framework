@@ -25,9 +25,8 @@ from fastapi.responses import JSONResponse
 from pydantic import PydanticSchemaGenerationError, create_model
 
 from sincpro_framework.common.naming import pascal
-from sincpro_framework.entrypoints import FastApiGateway, client_contracts
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
-from sincpro_framework.entrypoints.services.client_contract import with_version
+from sincpro_framework.entrypoints import FastApiGateway, client_contracts, rest
+from sincpro_framework.entrypoints.entrypoint.client_contract import with_version
 from sincpro_framework.exceptions import ClientError
 from sincpro_framework.sincpro_abstractions import DataTransferObject, Feature
 from sincpro_framework.test_environment.domain import exceptions

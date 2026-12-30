@@ -1,4 +1,4 @@
-"""What a gRPC server owes its callers beyond the answer (PRD_15 §3.3, known issues 3, 4, 5a).
+"""What a gRPC server owes its callers beyond the answer.
 
 The incidents: a call whose caller had already given up still ran — and charged — because the
 deadline was never looked at; a burst of calls queued silently behind the worker pool until the

@@ -144,8 +144,7 @@ assert shop(CommandCheckout(sku="A-1", quantity=1), ResponseCheckout).total == 1
 Local handler bases let several use cases share a typed dependency vocabulary while they retain the framework’s execution path.
 
 ```python
-from sincpro_framework import ApplicationService as _ApplicationService
-from sincpro_framework import Feature as _Feature
+from sincpro_framework import ApplicationService as _ApplicationService, Feature as _Feature
 
 
 class ShopDependencies:

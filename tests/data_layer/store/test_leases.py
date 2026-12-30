@@ -8,13 +8,9 @@ from datetime import UTC, datetime, timedelta
 import fakeredis
 import pytest
 
-from sincpro_framework.data_layer.store import (
-    InMemoryKeyValue,
-    KeyValueStore,
-    Leases,
-    LeaseState,
-    RedisKeyValue,
-)
+from sincpro_framework.data_layer.store import KeyValueStore, Leases, LeaseState
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.data_layer.store.domain import exceptions as store_exceptions
 from sincpro_framework.exceptions import FailureKind
 from tests.data_layer.store.leased_store import LeasedStore

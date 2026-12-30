@@ -1,4 +1,4 @@
-"""gRPC gateway: the declared surface of one or more buses as AIP-named gRPC services (PRD_15 §3),
+"""gRPC gateway: the declared surface of one or more buses as AIP-named gRPC services,
 and `bus_call`, a hand-written servicer's call on the path a generated method takes.
 
     GrpcGateway([billing])                                   # only what is @grpc()-declared
@@ -9,7 +9,7 @@ Three ways to use it: `.server()`/`.run()` build and serve everything; `.handler
 generic handlers to a server the project owns; full control is a hand-written servicer calling
 `bus_call` on a server built with `adapters.grpc.wire.framework_interceptors()`, and
 `.mount(server, reflection_extra=[...])` adding the generated services and one reflection over
-both. Remote execution's internal door is never here (PRD_15 §0). The names and the `.proto`
+both. Remote execution's internal door is never here. The names and the `.proto`
 export need no `[grpc]` extra; `grpc` / `protobuf` load only once a server, handlers or a call
 are asked for (`adapters.grpc.wire`).
 """

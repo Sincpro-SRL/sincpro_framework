@@ -1,4 +1,4 @@
-"""The surface as data, and a wire of the project's (PRD_14 §8, §9). The manifest is what a CI
+"""The surface as data, and a wire of the project's. The manifest is what a CI
 snapshot diffs, so any change to the public surface shows in the pull request; the `Wire` port is
 what a project's own transport implements to get decorators, groups, precedence and validation
 for free — and it still calls the bus, so access and stages are never skipped.
@@ -14,10 +14,10 @@ from pydantic import ValidationError
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.ddd import Query
-from sincpro_framework.entrypoints import Gateway, Group, declare
+from sincpro_framework.entrypoints import Group, declare, mcp, rest
 from sincpro_framework.entrypoints.domain.bindings import Binding, Deprecation
 from sincpro_framework.entrypoints.domain.surface import Operation, Resolved, Wire
-from sincpro_framework.entrypoints.entrypoint.decorators import mcp, rest
+from sincpro_framework.entrypoints.services.gateway import Gateway
 from sincpro_framework.plugins.auth import AccessControl, Permission
 from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
 

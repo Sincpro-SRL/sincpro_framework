@@ -42,8 +42,10 @@ name. The store holds what the framework stores for the context: drafts, pipelin
 circuit breakers, every bus's cache and idempotency.
 
 ```python
-from sincpro_framework.context import KeyValueContexts, TypedCodec, store_context_in
-from sincpro_framework.data_layer.store import RedisKeyValue
+from sincpro_framework.context import store_context_in
+from sincpro_framework.context.adapters.codecs import TypedCodec
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 
 contexts = store_context_in(RedisKeyValue(redis.Redis.from_url(url)))   # the process, [redis] extra
 billing.store_context_in(KeyValueContexts(RedisKeyValue(own)))           # or one bus, its own store

@@ -19,8 +19,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.observability import traces
-from sincpro_framework.observability import field_path
+from sincpro_framework.observability import field_path, traces
 
 
 class Environment(StrEnum):

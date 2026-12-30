@@ -21,16 +21,16 @@ from sincpro_framework import (
     UseFramework,
     exceptions,
 )
-from sincpro_framework.data_layer.caching import QueryCachePolicy, QueryCaching
+from sincpro_framework.data_layer.caching import QueryCachePolicy
+from sincpro_framework.data_layer.caching.services.query_caching import QueryCaching
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore, RedisKeyValue
+from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.ddd import Criteria, Entity
 from sincpro_framework.ddd.events import DomainEvent
-from sincpro_framework.event_driven import (
-    Publisher,
-    Subscriber,
-    SyncQueue,
-)
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from sincpro_framework.test_environment.unit import ManualClock
 
 

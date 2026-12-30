@@ -9,7 +9,7 @@ import os
 
 from faststream.redis import RedisBroker
 
-from sincpro_framework.data_layer.store import RedisKeyValue
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.entrypoints import QueueGateway
 from sincpro_framework.event_driven.adapters.faststream import FastStreamQueue
 from sincpro_framework.test_environment import (

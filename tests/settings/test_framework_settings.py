@@ -9,8 +9,12 @@ from pathlib import Path
 import pytest
 import sincpro_log
 
-from sincpro_framework import sincpro_conf
-from sincpro_framework.settings import FrameworkSettings, SincproConfig, build_config_obj
+from sincpro_framework.settings import (
+    FrameworkSettings,
+    SincproConfig,
+    build_config_obj,
+    framework_settings,
+)
 
 
 class SharedSettings(FrameworkSettings):
@@ -34,7 +38,7 @@ class NotOptedIn(SincproConfig):
 def framework(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple]]:
     """The framework's own settings restored after each test; the log reconfiguration recorded
     instead of applied."""
-    before = sincpro_conf.settings.model_dump()
+    before = framework_settings.model_dump()
     configured: list[tuple] = []
     monkeypatch.setattr(
         sincpro_log,
@@ -43,7 +47,7 @@ def framework(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple]]:
     )
     yield configured
     for name, value in before.items():
-        setattr(sincpro_conf.settings, name, value)
+        setattr(framework_settings, name, value)
 
 
 def write(tmp_path: Path, text: str) -> str:
@@ -63,9 +67,9 @@ def test_what_the_project_set_is_what_the_framework_reads(tmp_path: Path, framew
 
     build_config_obj(ProjectSettings, file, "my_project")
 
-    assert sincpro_conf.settings.sentry_dsn == "https://key@sentry.example/1"
-    assert sincpro_conf.settings.app_release == "my-project:1.2.3"
-    assert sincpro_conf.settings.otlp_endpoint == "http://collector:4317"
+    assert framework_settings.sentry_dsn == "https://key@sentry.example/1"
+    assert framework_settings.app_release == "my-project:1.2.3"
+    assert framework_settings.otlp_endpoint == "http://collector:4317"
 
 
 def test_the_framework_shape_built_by_a_project_reaches_the_framework(
@@ -77,16 +81,16 @@ def test_the_framework_shape_built_by_a_project_reaches_the_framework(
 
     build_config_obj(FrameworkSettings, file)
 
-    assert sincpro_conf.settings.sentry_dsn == "https://key@sentry.example/1"
+    assert framework_settings.sentry_dsn == "https://key@sentry.example/1"
 
 
 def test_what_the_project_left_at_its_default_the_framework_keeps(tmp_path: Path, framework):
-    sincpro_conf.settings.otel_service_name = "from-the-framework-environment"
+    framework_settings.otel_service_name = "from-the-framework-environment"
     file = write(tmp_path, "my_project:\n  app_release: my-project:1.2.3\n")
 
     build_config_obj(ProjectSettings, file, "my_project")
 
-    assert sincpro_conf.settings.otel_service_name == "from-the-framework-environment"
+    assert framework_settings.otel_service_name == "from-the-framework-environment"
     assert framework == []
 
 
@@ -98,9 +102,9 @@ def test_a_log_setting_the_project_set_configures_the_log_again(tmp_path: Path, 
 
     build_config_obj(ProjectSettings, file, "my_project")
 
-    assert sincpro_conf.settings.sincpro_framework_log_level == "INFO"
+    assert framework_settings.sincpro_framework_log_level == "INFO"
     assert framework == [
-        ("INFO", "stdlib", sincpro_conf.settings.sincpro_framework_log_file_path)
+        ("INFO", "stdlib", framework_settings.sincpro_framework_log_file_path)
     ]
 
 
@@ -112,7 +116,7 @@ def test_a_value_from_the_environment_reaches_the_framework(
 
     build_config_obj(ProjectSettings, file, "my_project")
 
-    assert sincpro_conf.settings.app_release == "my-project:9.9.9"
+    assert framework_settings.app_release == "my-project:9.9.9"
 
 
 def test_the_framework_settings_stay_assignable(tmp_path: Path, framework):
@@ -120,18 +124,18 @@ def test_the_framework_settings_stay_assignable(tmp_path: Path, framework):
         ProjectSettings, write(tmp_path, "my_project:\n  tenant: t-1\n"), "my_project"
     )
 
-    sincpro_conf.settings.tenant = "t-2"
+    framework_settings.tenant = "t-2"
 
-    assert sincpro_conf.settings.tenant == "t-2"
+    assert framework_settings.tenant == "t-2"
 
 
 def test_a_project_not_opted_in_changes_nothing_of_the_framework(tmp_path: Path, framework):
-    before = sincpro_conf.settings.model_dump()
+    before = framework_settings.model_dump()
     file = write(tmp_path, "my_project:\n  sentry_dsn: https://key@sentry.example/1\n")
 
     build_config_obj(NotOptedIn, file, "my_project")
 
-    assert sincpro_conf.settings.model_dump() == before
+    assert framework_settings.model_dump() == before
     assert framework == []
 
 
@@ -153,9 +157,9 @@ def test_a_variable_the_project_names_but_nobody_set_leaves_the_framework_its_ow
     tmp_path: Path, framework, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.delenv("MY_PROJECT_SENTRY", raising=False)
-    sincpro_conf.settings.sentry_dsn = "https://key@framework.example/1"
+    framework_settings.sentry_dsn = "https://key@framework.example/1"
     file = write(tmp_path, "my_project:\n  sentry_dsn: $ENV:MY_PROJECT_SENTRY\n")
 
     build_config_obj(ProjectSettings, file, "my_project")
 
-    assert sincpro_conf.settings.sentry_dsn == "https://key@framework.example/1"
+    assert framework_settings.sentry_dsn == "https://key@framework.example/1"

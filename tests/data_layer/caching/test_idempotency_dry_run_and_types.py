@@ -17,19 +17,14 @@ from sincpro_framework import (
     UseFramework,
     idempotency,
 )
-from sincpro_framework.context import KeyValueContexts
-from sincpro_framework.data_layer.caching import (
-    Idempotency,
-    IdempotencyOutcome,
-    IdempotencyPolicy,
-    JsonCodec,
-    KeyValueRecords,
-)
-from sincpro_framework.data_layer.store import (
-    InMemoryKeyValue,
-    RedisKeyValue,
-    StoreUnavailable,
-)
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.data_layer.caching import IdempotencyOutcome, IdempotencyPolicy
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
+from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
+from sincpro_framework.data_layer.store import StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 
 TWO_MINUTES = timedelta(minutes=2)
 ANA = {"tenant_id": "acme", "user_id": "ana"}

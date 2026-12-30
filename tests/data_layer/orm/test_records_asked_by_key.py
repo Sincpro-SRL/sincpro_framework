@@ -15,7 +15,7 @@ from sqlalchemy.orm import registry
 
 from sincpro_framework import UseFramework
 from sincpro_framework.common.failures import problem_of
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.orm import Repository, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import (
     archive_columns,

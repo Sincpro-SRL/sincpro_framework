@@ -1,4 +1,4 @@
-"""What a metric is, as data — the same whatever records it (PRD_03 §4.1).
+"""What a metric is, as data — the same whatever records it.
 
 Context: an instrument is described once and handed to a `Recorder` with every measurement; the
 recorder creates its own object for it (a Prometheus `Counter`, an OTel histogram) the first time
@@ -61,5 +61,5 @@ class Instrument(ImmutableDataTransferObject):
     """A histogram's bucket boundaries; `None` is the recorder's default."""
     correlated: bool = True
     """Whether every measurement also carries the execution's correlation labels — release,
-    service, version, tenant and the declared context keys (PRD_03 §4.10). Off only for a
+    service, version, tenant and the declared context keys. Off only for a
     series that describes the process rather than an execution (`sincpro.context.info`)."""

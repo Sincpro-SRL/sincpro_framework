@@ -29,11 +29,12 @@ from sqlalchemy.orm import registry
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
 from sincpro_framework.context import use_context
-from sincpro_framework.data_layer.caching import QueryCachePolicy, QueryCaching
+from sincpro_framework.data_layer.caching import QueryCachePolicy
+from sincpro_framework.data_layer.caching.services.query_caching import QueryCaching
 from sincpro_framework.data_layer.orm import Repository, map_aggregates
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.template_table import entity_table
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import (
     ArchivableMixin,
     ChangeTrackingMixin,
@@ -90,7 +91,10 @@ from sincpro_framework.plugins.auth import (
 )
 from sincpro_framework.plugins.auth.access_control.services.data_access import scopes
 from sincpro_framework.plugins.auth.common.domain import exceptions as auth_exceptions
-from sincpro_framework.plugins.auth.server import ResolvingProvider, StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.resolving_provider import (
+    ResolvingProvider,
+)
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 from sincpro_framework.test_environment.unit import granting
 from tests.data_layer.orm.engines import ENGINES, fresh
 

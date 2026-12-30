@@ -18,6 +18,8 @@ A stale version and a lost transaction are the ones worth running again. A proje
 declares another kind with `failure_kind = FailureKind...` on its class.
 """
 
+from collections.abc import Callable
+
 from sincpro_framework.common.failures.problem import FieldError, NextStep, Problem, pointer
 from sincpro_framework.context import DraftConflict
 from sincpro_framework.exceptions import (
@@ -71,6 +73,12 @@ class InvalidValue(ClientError):
         self.field = field
         self.rule = rule
 
+    def renamed(
+        self, name: Callable[[tuple[str | int, ...]], tuple[str | int, ...]]
+    ) -> "InvalidValue":
+        """The same refusal with where it points said another way: `name` answers its path."""
+        return InvalidValue(str(self), name(self.path), self.field, self.rule)
+
     def within(self, *outer: str | int) -> "InvalidValue":
         """The same refusal seen from the record that holds it: `outer` before its path.
 
@@ -79,7 +87,7 @@ class InvalidValue(ClientError):
         What a list of lines raises when one of them refuses a value, so the pointer reaches
         the cell and the message stays the one the line wrote.
         """
-        return InvalidValue(str(self), (*outer, *self.path), self.field, self.rule)
+        return self.renamed(lambda path: (*outer, *path))
 
     def refine_problem(self, problem: Problem) -> Problem:
         """The problem with the value it points at: `#/<field>/<path>`."""
@@ -115,9 +123,11 @@ class ChecksFailed(InvalidValue):
         super().__init__("; ".join(str(one) for one in failures), first.path, first.field)
         self.failures = failures
 
-    def within(self, *outer: str | int) -> "ChecksFailed":
-        """The same failures seen from the record that holds the aggregate."""
-        return ChecksFailed(tuple(one.within(*outer) for one in self.failures))
+    def renamed(
+        self, name: Callable[[tuple[str | int, ...]], tuple[str | int, ...]]
+    ) -> "ChecksFailed":
+        """The same failures, each with where it points said another way."""
+        return ChecksFailed(tuple(one.renamed(name) for one in self.failures))
 
     def refine_problem(self, problem: Problem) -> Problem:
         """The problem with one error per failure, each pointing at its value."""

@@ -1,4 +1,4 @@
-"""What a use case declares it measures — checked where it is written (PRD_03 §4.2, §4.3).
+"""What a use case declares it measures — checked where it is written.
 
     @metrics.counts(by=field_path(CommandIssueInvoice).currency)
         ->  declaring(...) on the class

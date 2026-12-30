@@ -24,7 +24,7 @@ from sincpro_framework.observability.domain import (
     otel_sdk_disabled,
 )
 from sincpro_framework.observability.registry import PROCESS, observability_registry
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 OTEL_AVAILABLE = find_spec("opentelemetry") is not None
 """Whether OpenTelemetry is installed — the only place of the package that asks."""
@@ -153,7 +153,7 @@ def _build_provider(identity: ObservabilityIdentity, endpoint: str) -> Any:
         resource=Resource.create(
             {SERVICE_NAME: identity.service_name, **describing_attributes(identity)}
         ),
-        sampler=ParentBased(root=_root_sampler(settings.otlp_traces_sample_rate)),
+        sampler=ParentBased(root=_root_sampler(framework_settings.otlp_traces_sample_rate)),
     )
     # The endpoint must be passed explicitly: without it the SDK ignores our conf and
     # falls back to its own env var or localhost:4317.
@@ -209,7 +209,7 @@ def _turned_off() -> str:
     don't. `OTEL_SDK_DISABLED=true`, or `OTEL_TRACES_EXPORTER` naming no `otlp` (`none`)."""
     if otel_sdk_disabled():
         return "sdk_disabled"
-    exporters = declared_exporters(getattr(settings, "otel_traces_exporter", None))
+    exporters = declared_exporters(getattr(framework_settings, "otel_traces_exporter", None))
     if exporters and "otlp" not in exporters:
         return "exporter_none"
     return ""
@@ -243,7 +243,7 @@ def setup_tracing(
     except Exception as exc:
         return failure_of(exc)
 
-    endpoint: str | None = settings.otlp_endpoint
+    endpoint: str | None = framework_settings.otlp_endpoint
     turned_off = _turned_off()
     if not endpoint or turned_off:
         if host_provider_is_real():

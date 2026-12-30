@@ -18,9 +18,9 @@ Run these blocks in order in one Python module. The documentation tests execute 
 import time
 
 from sincpro_framework.plugins.auth import Credentials
-from sincpro_framework.plugins.auth.server import JwtProvider
-from sincpro_framework.plugins.auth import ClaimMapping, SharedSecrets, TrustedIssuer
-from sincpro_framework.plugins.auth import Unauthenticated
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
+from sincpro_framework.plugins.auth import ClaimMapping, TrustedIssuer, Unauthenticated
+from sincpro_framework.plugins.auth.common.adapters.shared_secrets import SharedSecrets
 from sincpro_framework.test_environment.unit import signed_token
 
 KEYCLOAK = "https://auth.sincpro.com.bo/realms/sincpro"
@@ -67,7 +67,8 @@ assert provider.authenticate(bearer(token(iss="https://elsewhere"))) is None   #
 ```python
 from datetime import UTC, datetime, timedelta
 
-from sincpro_framework.plugins.auth import InMemoryRevocations, Permission
+from sincpro_framework.plugins.auth import Permission
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
 from sincpro_framework.plugins.auth.grants import RolePermissions
 
 
@@ -137,7 +138,7 @@ assert Unauthenticated.from_error_body({"kind": "permission_denied", "detail": "
 ### Public keys: an identity provider's, by discovery — `[jwt]`
 
 ```python
-from sincpro_framework.plugins.auth import PrivateKey
+from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey
 from sincpro_framework.test_environment.unit import ScriptedHttp
 
 signing = PrivateKey.generate("ES256", key_id="kc-1")         # Keycloak's, in this example
@@ -203,8 +204,10 @@ with security.as_identity(with_password_only):
 ### Opaque tokens: introspection — RFC 7662
 
 ```python
-from sincpro_framework.plugins.auth.client import ClientSecretBasic
-from sincpro_framework.plugins.auth.server import IntrospectionProvider
+from sincpro_framework.plugins.auth.client.adapters.client_authentication import (
+    ClientSecretBasic,
+)
+from sincpro_framework.plugins.auth.server.adapters.introspection import IntrospectionProvider
 
 introspect = f"{KEYCLOAK}/protocol/openid-connect/token/introspect"
 http = ScriptedHttp({f"POST {introspect}": {"active": True, "sub": "4c1d", "aud": "billing-api",
@@ -228,9 +231,12 @@ answer counts while the issuer does not respond. [When to use each](choosing.md#
 
 ```python
 from sincpro_framework.plugins.auth import HexDigest, TimestampedSignature
-from sincpro_framework.plugins.auth.client import OutgoingRequest, RequestSigner
-from sincpro_framework.plugins.auth.server import SignatureProvider
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.plugins.auth.client import OutgoingRequest
+from sincpro_framework.plugins.auth.client.adapters.request_signer import RequestSigner
+from sincpro_framework.plugins.auth.server.adapters.webhook_signatures import (
+    SignatureProvider,
+)
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 
 gateway = SignatureProvider(
     {"2026-09": "the gateway secret"},                     # several: the sender rotates
@@ -249,8 +255,8 @@ assert sender.subject == "service:payment-gateway"
 ### Tokens bound to a key or a certificate — `[jwt]`
 
 ```python
-from sincpro_framework.plugins.auth.client import DpopProver
-from sincpro_framework.plugins.auth.server import DpopProofs
+from sincpro_framework.plugins.auth.client.adapters.dpop_prover import DpopProver
+from sincpro_framework.plugins.auth.server.adapters.dpop_proofs import DpopProofs
 
 client_key = DpopProver()                                      # the client's — ClientCredentials(dpop=…)
 bound = signed_token(
@@ -294,7 +300,14 @@ except Unauthenticated as refused:
 ### Decisions taken outside: policy engines
 
 ```python
-from sincpro_framework.plugins.auth.server import AuthZenEngine, PolicyEngineProvider, OpaEngine, OpenFgaEngine
+from sincpro_framework.plugins.auth.server.adapters.policy_engine_provider import (
+    PolicyEngineProvider,
+)
+from sincpro_framework.plugins.auth.server.adapters.policy_engines import (
+    AuthZenEngine,
+    OpaEngine,
+    OpenFgaEngine,
+)
 
 pdp = ScriptedHttp({"POST https://pdp.internal/access/v1/evaluation": {"decision": True}})
 decided = PolicyEngineProvider(provider, AuthZenEngine("https://pdp.internal", http=pdp))
@@ -309,13 +322,15 @@ import base64
 import hashlib
 from urllib.parse import parse_qs, urlsplit
 
-from sincpro_framework.plugins.auth import Identity, InMemoryRevocations
-from sincpro_framework.plugins.auth.accounts import InMemoryRefreshTokens, SigningKeys, TokenIssuer
-from sincpro_framework.plugins.auth.server import (
-    AuthorizationRequest,
-    AuthorizationServer,
-    InMemoryOAuthClients,
+from sincpro_framework.plugins.auth import Identity
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
+from sincpro_framework.plugins.auth.accounts import TokenIssuer
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
+    InMemoryRefreshTokens,
 )
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.server import AuthorizationRequest, AuthorizationServer
+from sincpro_framework.plugins.auth.server.adapters.oauth_clients import InMemoryOAuthClients
 
 issuer = TokenIssuer(
     "https://auth.example.com",
@@ -403,12 +418,12 @@ except OAuthError as refused:
 ### Clients by their metadata document — CIMD
 
 ```python
-from sincpro_framework.plugins.auth.server import (
+from sincpro_framework.plugins.auth.server.adapters.metadata_documents import (
     ClientRegistries,
-    KeyValueOAuthClients,
     MetadataDocumentClients,
 )
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.plugins.auth.server.adapters.oauth_clients import KeyValueOAuthClients
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.test_environment.unit import ScriptedHttp
 
 DOCUMENT = "https://claude.ai/oauth/mcp-client.json"

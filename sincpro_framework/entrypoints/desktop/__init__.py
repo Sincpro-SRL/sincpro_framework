@@ -49,7 +49,6 @@ from sincpro_framework.entrypoints.desktop.core.entrypoint.installation import (
     desktop_folders,
     desktop_program,
 )
-from sincpro_framework.entrypoints.desktop.core.services.backups import DesktopBackups
 
 __all__ = [
     "BackupFacts",
@@ -59,7 +58,6 @@ __all__ = [
     "BackupWithoutRoom",
     "DesktopApplication",
     "DesktopBackup",
-    "DesktopBackups",
     "DesktopDatabase",
     "DesktopFolders",
     "DesktopProgram",

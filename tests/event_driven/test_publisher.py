@@ -6,12 +6,8 @@ import asyncio
 import pytest
 
 from sincpro_framework import exceptions
-from sincpro_framework.event_driven import (
-    AsyncPublisher,
-    Publisher,
-    Subscriber,
-    SyncQueue,
-)
+from sincpro_framework.event_driven import AsyncPublisher, Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 from .models import (
     CommandAudit,

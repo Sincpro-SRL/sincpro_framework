@@ -79,7 +79,7 @@ The queue a channel is read from, and a client handed in so boto3 is never impor
 
 ```python
 from sincpro_framework.infrastructure.aws import aws_client
-from sincpro_framework.entrypoints.adapters.queue.sqs import queue_name
+from sincpro_framework.entrypoints.adapters.queue import queue_name
 
 assert queue_name("billing.invoice.v1.issued") == "billing-invoice-v1-issued"
 

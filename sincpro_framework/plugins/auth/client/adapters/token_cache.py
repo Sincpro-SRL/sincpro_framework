@@ -24,7 +24,8 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
-from sincpro_framework.data_layer.caching import Cache, CachePolicy, TimeToLive, Validation
+from sincpro_framework.data_layer.caching import CachePolicy, TimeToLive, Validation
+from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.plugins.auth.client.domain.outbound import Encryptor
 from sincpro_framework.plugins.auth.client.domain.token_response import (

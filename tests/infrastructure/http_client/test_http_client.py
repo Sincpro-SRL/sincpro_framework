@@ -19,7 +19,7 @@ import pytest
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.common.failures import RETRYABLE, refined_failure_kind
 from sincpro_framework.context.entrypoint.threads import call_cancelled
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.infrastructure.circuit_breaker import CircuitBreaker, CircuitOpen
 from sincpro_framework.infrastructure.http_client import (
     HttpClient,

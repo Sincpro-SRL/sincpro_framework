@@ -57,8 +57,8 @@ FastStreamQueue(broker, channel_of=lambda _event: "billing")
 ## Across replicas: the inbox
 
 ```python
-from sincpro_framework.data_layer.caching import KeyValueRecords
-from sincpro_framework.data_layer.store import RedisKeyValue          # [redis]
+from sincpro_framework.data_layer.caching.adapters.key_value_records import KeyValueRecords
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.entrypoints.adapters.queue import QueueOptions
 
 subscribe(broker, Subscriber(accounting),

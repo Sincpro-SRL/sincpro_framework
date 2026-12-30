@@ -9,7 +9,7 @@
 
 Opt-in, twice: a project may migrate however it likes and never import this; or use the
 orchestrator and implement `MigrationEngine` for any store. The core needs no database — the
-Alembic engine is `sincpro_framework.data_layer.orm`, behind the `[migrations]` extra.
+Alembic engine is `data_layer.orm.sqlalchemy.adapters.migrations`, behind the `[migrations]` extra.
 
 `domain/` holds the vocabulary, the engine contract, a context's stores and the statuses;
 `adapters/` the in-memory engine and a context's `meta_migration.json`; `infrastructure/` the
@@ -17,7 +17,6 @@ ids of new steps; `services/` the timeline and the operations; `entrypoint/` wha
 drives: the `Migrations` facade and the command line.
 """
 
-from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine
 from sincpro_framework.data_layer.migrations.domain.context_migrations import (
     ContextMigrations,
 )
@@ -48,7 +47,6 @@ __all__ = [
     "ChainState",
     "ChainStatus",
     "ContextMigrations",
-    "InMemoryEngine",
     "MigrationEngine",
     "MigrationFailed",
     "MigrationRefused",

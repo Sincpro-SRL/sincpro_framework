@@ -20,13 +20,15 @@ from sincpro_framework.ddd.criteria import Criteria
 from sincpro_framework.exceptions import ProgrammingError
 from sincpro_framework.introspection import describe
 from sincpro_framework.plugins.tenancy import (
-    InMemoryMemberships,
-    InMemoryTenantCatalog,
     Shared,
     Tenancy,
     TenantNotAllowed,
     TenantRequired,
     WhenUndeclared,
+)
+from sincpro_framework.plugins.tenancy.adapters.memory import (
+    InMemoryMemberships,
+    InMemoryTenantCatalog,
 )
 
 

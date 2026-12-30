@@ -1,5 +1,5 @@
 """The inbox: each delivery claimed before the bus runs, so a redelivered message that already
-completed is acknowledged without running again (PRD_15 §5.2).
+completed is acknowledged without running again.
 
     inbox:{binding}:{source}:{id}      the delivery — its producer and its CloudEvents id
 

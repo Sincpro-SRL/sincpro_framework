@@ -184,6 +184,44 @@ def _identity_of(kind: type) -> str:
     return identity if identity in model_of(kind).framework_fields else ""
 
 
+def placed(
+    record: Any, path: tuple[str | int, ...], form: Mapping[str, Any] | None = None
+) -> tuple[str | int, ...]:
+    """A path into the record with each line named by its place, instead of by the identity a check
+    names it by.
+
+        # the lines of the order: 0192… (pen), 0193… (paper)
+        placed(order, ("lines", "0193…", "qty"))                          ->  ("lines", 1, "qty")
+        # the form sent {"lines": [{"id": "0192…", …}, {"product": "paper", …}]}
+        placed(order, ("lines", "0193…", "qty"), form)                    ->  ("lines", 1, "qty")
+        placed(order, ("lines", "0192…", "qty"), form)                    ->  as it is
+
+    Context: a file names no line by the identity it is given here, and a form only the ones it
+    read. With the `form`, a line keeps its identity unless the form sent it without one.
+    """
+    found: list[str | int] = []
+    value, sent = record, form
+    for part in path:
+        if not isinstance(value, (list, EntityCollection)):
+            found.append(part)
+            value = getattr(value, str(part), None)
+            sent = sent.get(str(part)) if isinstance(sent, Mapping) else None
+            continue
+        lines = list(value)
+        place = next(
+            (at for at, one in enumerate(lines) if part in (at, str(identity_of(one)))), None
+        )
+        if place is None:
+            found.append(part)
+            value = sent = None
+            continue
+        value = lines[place]
+        sent = sent[place] if isinstance(sent, list) and place < len(sent) else None
+        typed = isinstance(sent, Mapping) and not sent.get(identity_name(type(value)) or "")
+        found.append(place if form is None or typed else part)
+    return tuple(found)
+
+
 def _is_record_class(annotation: Any) -> bool:
     """Whether `annotation` is a record class — a dataclass, an entity or a value record — so
     a mapping for it is built or edited field by field instead of validated as one value."""

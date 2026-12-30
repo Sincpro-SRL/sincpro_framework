@@ -1,4 +1,4 @@
-"""REST on FastAPI — the one call path and what it answers (PRD_15 §1.2, §1.3, §2.3, §2.4, §6).
+"""REST on FastAPI — the one call path and what it answers.
 
 The incidents: an identity set in one worker thread and lost before the bus (the contextvar
 trap), so a guarded use case answers 401 to a caller who authenticated; a DTO validated twice —
@@ -19,21 +19,20 @@ from fastapi.testclient import TestClient
 from pydantic import model_validator
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
-from sincpro_framework.data_layer.caching import Idempotency
 from sincpro_framework.data_layer.caching.domain import exceptions as caching_exceptions
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.query import Query
-from sincpro_framework.entrypoints import FastApiGateway
+from sincpro_framework.entrypoints import FastApiGateway, rest
 from sincpro_framework.entrypoints.adapters.fastapi import (
     PROBLEM_JSON,
     BusCall,
     bus_call,
     install_problem_handlers,
 )
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission, security
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 
 class Perm(Permission):

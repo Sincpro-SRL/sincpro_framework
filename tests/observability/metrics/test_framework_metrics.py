@@ -1,4 +1,4 @@
-"""What the framework's own pieces count, declaring nothing (PRD_03 §4.2): each cache answer,
+"""What the framework's own pieces count, declaring nothing: each cache answer,
 each idempotent run, each queue delivery and how it was settled.
 
 The incidents: a fail-safe serving stale answers through an outage nobody sees, duplicates
@@ -13,10 +13,12 @@ from datetime import timedelta
 import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.caching import Cache, Idempotency
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.caching.services.cache import Cache
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.ddd import DomainEvent
-from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 
 
 @pytest.fixture

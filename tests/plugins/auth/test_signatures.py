@@ -14,7 +14,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.data_layer.store import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.entrypoints import RpcGateway
 from sincpro_framework.entrypoints.domain.bindings import RpcBinding
 from sincpro_framework.plugins.auth import (
@@ -28,9 +28,12 @@ from sincpro_framework.plugins.auth import (
     TimestampedSignature,
     security,
 )
-from sincpro_framework.plugins.auth.client import OutgoingRequest, RequestSigner
+from sincpro_framework.plugins.auth.client import OutgoingRequest
+from sincpro_framework.plugins.auth.client.adapters.request_signer import RequestSigner
 from sincpro_framework.plugins.auth.common.domain import exceptions
-from sincpro_framework.plugins.auth.server import SignatureProvider
+from sincpro_framework.plugins.auth.server.adapters.webhook_signatures import (
+    SignatureProvider,
+)
 from sincpro_framework.test_environment.unit import AuthProviderContract
 
 SECRET = "a webhook secret"

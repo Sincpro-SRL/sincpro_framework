@@ -21,13 +21,12 @@ source=...)` where it is published, `Envelope.of(headers)` where it is consumed.
 
     domain/          the ports and what they report: Queue, Subscribes, Broker, Envelope,
                      Forwarded, ForwardingHook
-    adapters/        the queues; `adapters.faststream` and `adapters.aws` behind their extras
-    services/        the work: EventPublication, Forwarding, EventDispatch
-    entrypoint/      what a project holds: Publisher, Subscriber
+    adapters/        the queues, each imported from its file: `sync_queue`, `background_queue`;
+                     `faststream` and `aws` behind their extras
+    services/        the work: EventPublication, EventDispatch
+    entrypoint/      what a project holds: Publisher, Forwarding, Subscriber
 """
 
-from sincpro_framework.event_driven.adapters.background_queue import BackgroundQueue
-from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from sincpro_framework.event_driven.domain.broker import Broker, Delivery
 from sincpro_framework.event_driven.domain.envelope import (
     ATTEMPTS_HEADER,
@@ -37,9 +36,9 @@ from sincpro_framework.event_driven.domain.envelope import (
 )
 from sincpro_framework.event_driven.domain.forwarding import Forwarded, ForwardingHook
 from sincpro_framework.event_driven.domain.queue import Queue
+from sincpro_framework.event_driven.entrypoint.forwarding import Forwarding
 from sincpro_framework.event_driven.entrypoint.publisher import AsyncPublisher, Publisher
 from sincpro_framework.event_driven.entrypoint.subscriber import AsyncSubscriber, Subscriber
-from sincpro_framework.event_driven.services.forwarding import Forwarding
 
 __all__ = [
     "ATTEMPTS_HEADER",
@@ -47,7 +46,6 @@ __all__ = [
     "HEADERS_ATTRIBUTE",
     "AsyncPublisher",
     "AsyncSubscriber",
-    "BackgroundQueue",
     "Broker",
     "Delivery",
     "Envelope",
@@ -57,5 +55,4 @@ __all__ = [
     "Publisher",
     "Queue",
     "Subscriber",
-    "SyncQueue",
 ]

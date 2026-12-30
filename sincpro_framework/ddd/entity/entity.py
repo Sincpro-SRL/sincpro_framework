@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from sincpro_framework.ddd.events import DomainEvent
 
 RECORDED = "_recorded_events"
+"""Where an entity holds the events it recorded, until its repository stores them."""
 
 
 @lru_cache(maxsize=None)

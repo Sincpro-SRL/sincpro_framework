@@ -10,11 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from sincpro_framework.data_layer.migrations import (
-    ContextMigrations,
-    InMemoryEngine,
-    Migrations,
-)
+from sincpro_framework.data_layer.migrations import ContextMigrations, Migrations
+from sincpro_framework.data_layer.migrations.adapters.in_memory import InMemoryEngine
 from sincpro_framework.data_layer.migrations.adapters.manifest import Manifest
 from sincpro_framework.data_layer.migrations.domain import exceptions
 

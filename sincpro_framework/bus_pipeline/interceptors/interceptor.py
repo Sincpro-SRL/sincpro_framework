@@ -12,7 +12,7 @@ class, so a Command that changed class would be another use case wearing this on
 """
 
 from abc import abstractmethod
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,6 +21,7 @@ from sincpro_framework.common.ordering import DEFAULT_SEQUENCE, Placement, name_
 from sincpro_framework.sincpro_abstractions import ContextConsumer
 
 type CallNext[TResponse] = Callable[[Any], TResponse]
+"""What an interceptor calls with the Command to go on: the next one, or the handler."""
 type InterceptorCall = Callable[[Any, CallNext[Any]], Any]
 """An interceptor as the chain runs it: `(dto, call_next)`."""
 
@@ -96,6 +97,20 @@ class InterceptorRegistration:
         if not self.commands or command in self.commands:
             return True
         return self.subclasses and issubclass(command, self.commands)
+
+
+class BringsInterceptors:
+    """A handler that comes with interceptors of its own: registered like any other, it is wrapped by
+    them with nothing to declare. A pipeline records its runs this way, and no bus knows what a
+    pipeline is."""
+
+    @classmethod
+    def interceptors_of(
+        cls, command: type, answered: Collection[type], bus: str
+    ) -> list[InterceptorRegistration]:
+        """The ones it brings where it answers `command`, on the bus called `bus` — which answers
+        `answered` too."""
+        raise NotImplementedError
 
 
 def interceptors_for(

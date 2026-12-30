@@ -35,7 +35,7 @@ class RestGateway(Gateway):
     """The REST wire on Starlette — every published use case a route, the whole described by
     one OpenAPI 3.1 document.
 
-    Context: the catalog wire of PRD_12 — it names no `wire`, so it publishes every use case
+    Context: a wire of the catalog — it names no `wire`, so it publishes every use case
     of its layers with no declaration; `FastApiGateway` is the declared one. Its route table
     and its document are built without a web library; Starlette is only what serves them.
 

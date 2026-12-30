@@ -1,7 +1,7 @@
-"""What a gateway publishes once it names its wire (PRD_14 §2, §5, §7): in DECLARED mode — the
+"""What a gateway publishes once it names its wire: in DECLARED mode — the
 default — only what is bound, so nothing is public by forgetting; in CATALOG mode everything,
 logged. One precedence decides every binding: `@internal` · exclude/include · override/bind ·
-decorator · group · derived. A gateway that names no wire keeps PRD_12's catalog, unchanged.
+decorator · group · derived. A gateway that names no wire publishes its catalog.
 """
 
 from collections.abc import Sequence
@@ -12,10 +12,10 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework, exceptions
 from sincpro_framework.ddd import Query
-from sincpro_framework.entrypoints import Exposure, Gateway, Group, internal
+from sincpro_framework.entrypoints import Exposure, Group, internal, mcp, rest
 from sincpro_framework.entrypoints.domain.bindings import Binding, RestBinding, RpcBinding
 from sincpro_framework.entrypoints.domain.surface import Operation, Resolved, Wire
-from sincpro_framework.entrypoints.entrypoint.decorators import mcp, rest
+from sincpro_framework.entrypoints.services.gateway import Gateway
 
 
 class RestSurface(Gateway):

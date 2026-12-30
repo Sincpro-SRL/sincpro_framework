@@ -233,7 +233,7 @@ from sincpro_framework.data_layer.orm import (
 )
 from sincpro_framework.ddd import Entity
 from sincpro_framework.ddd.exceptions import DomainError
-from sincpro_framework.entrypoints.entrypoint.decorators import queue
+from sincpro_framework.entrypoints import queue
 
 
 @dataclass
@@ -396,7 +396,8 @@ own; here they are called directly.
 from collections.abc import Callable
 
 from sincpro_framework.entrypoints import subscribe
-from sincpro_framework.event_driven import Queue, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Queue, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from sincpro_framework.test_environment.unit import QueueContract
 
 
@@ -437,7 +438,7 @@ for contract in (TestSyncQueue(), TestKafkaQueue()):
 | `gateway.manifest()`, `gateway.asyncapi()` | The surface for a CI snapshot; the AsyncAPI 3.0 document FastStream generates |
 | `await gateway.consume(message, as_=Command, decode=None, channel=None)` | Full control: a hand-written subscriber (`ack_policy=AckPolicy.MANUAL`) runs the same path and gets the `Verdict` |
 | `subscribe(broker, subscriber, channel_of_name=by_name, options=None)` | The events of a `Subscriber`'s buses only, through the same gateway ([brokers](../application_components/brokers.md)) |
-| `@queue.consumes(channel, producers=(), max_attempts=None, concurrency=None)` | `sincpro_framework.entrypoints.entrypoint.decorators`; one Command, one channel |
+| `@queue.consumes(channel, producers=(), max_attempts=None, concurrency=None)` | `sincpro_framework.entrypoints`; one Command, one channel |
 | `@queue.hears(group=None, channel=None, max_attempts=None, concurrency=None)` | Moves a heard event to another group or channel |
 
 ### `QueueOptions`

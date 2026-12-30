@@ -1,4 +1,4 @@
-"""The metrics of one run of a use case — what every bus records, declared or not (PRD_03 §4.2).
+"""The metrics of one run of a use case — what every bus records, declared or not.
 
     sincpro.use_case.duration   histogram, seconds — sincpro.context, sincpro.use_case,
                                 sincpro.layer, sincpro.outcome, sincpro.fault, error.type,
@@ -15,7 +15,7 @@ an error-rate alert reads. Declared metrics are read off a successful run that d
 a dry run (`DryRunnable`, `dry_run=True`) and an answer the idempotency replayed without running
 are timed — `sincpro.run` says `dry_run` or `replayed` — and count, sum and measure nothing.
 
-Who a metric comes from has three levels (PRD_03 §4.9): the service is the resource (a stable
+Who a metric comes from has three levels: the service is the resource (a stable
 `service.name`, its version and tenant beside it); the context is `sincpro.context` on every
 series; what runs it travels once, on `sincpro.context.info`, as a Prometheus `*_build_info`
 does — a version in the job would start every series again at each deploy and break `rate()`

@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from sincpro_framework.exceptions import ProgrammingError
-from sincpro_framework.test_environment import ServiceProcess, TestSystem
+from sincpro_framework.test_environment import TestSystem
+from sincpro_framework.test_environment.adapters.service_process import ServiceProcess
 from sincpro_framework.test_environment.infrastructure import reserved_ports
 from sincpro_framework.test_environment.infrastructure.reserved_ports import (
     PORTS,

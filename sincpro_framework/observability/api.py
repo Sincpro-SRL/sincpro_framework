@@ -221,7 +221,7 @@ class Observability:
         A span nobody records — no collector, or one the sampler left out — takes nothing.
 
         Context: the execution is this bus's for as long as the span is open, so every signal
-        recorded inside reads this bus's context (PRD_03 §4.10). The context goes on the span
+        recorded inside reads this bus's context. The context goes on the span
         when it closes — what an interceptor, a hook or `execute` set midway included, and what
         the scopes opened inside said, collected as they close.
         `use_case` is the use case's identity (`registered_name`), `dto_name` when not given.
@@ -566,3 +566,5 @@ class ProcessObservability:
 
 
 process: ProcessObservability = ProcessObservability()
+"""What a transport asks of the process, whatever bus runs in it: who it is, a tracer, the span that is
+running."""

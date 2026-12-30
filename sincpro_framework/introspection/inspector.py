@@ -29,6 +29,7 @@ from sincpro_framework.use_bus import UseFramework
 NOT_BUILT = "Framework must be built before introspection"
 
 type DtoName = str
+"""The name of a DTO's class: `CommandIssueInvoice`."""
 type AnyClass = type
 """Any class. The two descriptions have a field named `type`, which hides the builtin from the
 fields declared after it."""

@@ -1,7 +1,7 @@
 """What a driving adapter is allowed to tell a caller about a failure.
 
 Shared by every wire (JSON-RPC, gRPC, REST, queues): the status code differs per protocol, the
-classification, the stable reason and the disclosure policy do not (PRD_15 §1.3).
+classification, the stable reason and the disclosure policy do not.
 
     class InvoiceNotFound(ClientError):
         failure_kind = FailureKind.NOT_FOUND        # an error declares a kind of its own
@@ -45,6 +45,7 @@ PERMANENT = frozenset(
 forwarding sets them aside at the first failure — trying again only blocks what comes after."""
 
 DEFAULT_RETRY_AFTER = timedelta(seconds=1)
+"""How long a caller waits to send again what may succeed, when the error does not say."""
 DURATION = TypeAdapter(timedelta)
 """Reads a `retry_after` written as text — the ISO-8601 duration a `timedelta` travels as."""
 

@@ -9,13 +9,9 @@ import signal
 import pytest
 
 from sincpro_framework import UseFramework, exceptions
-from sincpro_framework.event_driven import (
-    BackgroundQueue,
-    Publisher,
-    Queue,
-    Subscriber,
-    SyncQueue,
-)
+from sincpro_framework.event_driven import Publisher, Queue, Subscriber
+from sincpro_framework.event_driven.adapters.background_queue import BackgroundQueue
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 from tests.other_processes import PATIENCE_SECONDS, ended_by_itself
 
 from .models import (

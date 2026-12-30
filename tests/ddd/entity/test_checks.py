@@ -17,7 +17,8 @@ from structlog.testing import capture_logs
 
 from sincpro_framework import UseFramework
 from sincpro_framework.common.failures import problem_of
-from sincpro_framework.context import ContextKey, InMemoryContexts
+from sincpro_framework.context import ContextKey
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     Edit,
@@ -36,8 +37,8 @@ from sincpro_framework.ddd import (
     compute,
 )
 from sincpro_framework.ddd import exceptions as ddd_exceptions
-from sincpro_framework.ddd import presentation_of, read_only, recompute
-from sincpro_framework.ddd.entity.declarations import checks_of
+from sincpro_framework.ddd import read_only, recompute
+from sincpro_framework.ddd.entity.declarations import checks_of, presentation_of
 
 PRICES = {"desk": Decimal("100"), "chair": Decimal("40")}
 TERMS = {"acme": "30 days", "walk-in": "cash"}

@@ -1,4 +1,4 @@
-"""One document, any shape, one resolution — the three use cases of PRD_10 on one file.
+"""One document, any shape, one resolution — its three uses on one file.
 
 The document is a project's one YAML file; a shape is any `SincproConfig` class. The global shape
 sees everything, a context's shape sees the shared settings plus its own and nothing of the other

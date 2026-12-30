@@ -16,29 +16,34 @@ from typing import Any
 import fakeredis
 import pytest
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue, RedisKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.plugins.auth import Credentials, Identity
 from sincpro_framework.plugins.auth.accounts import (
-    InMemoryRefreshTokens,
-    InMemorySessionAttributes,
     IssuedTokens,
-    KeyValueRefreshTokens,
-    KeyValueSessionAttributes,
     RefreshTokenReused,
     SessionAttributes,
     SignedOut,
-    SigningKeys,
     TenantSwitched,
     TokenIssuer,
     WhenReused,
 )
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
+    InMemoryRefreshTokens,
+    KeyValueRefreshTokens,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.session_attributes import (
+    InMemorySessionAttributes,
+    KeyValueSessionAttributes,
+)
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
 from sincpro_framework.plugins.auth.common.adapters.revocations import (
     InMemoryRevocations,
     KeyValueRevocations,
 )
 from sincpro_framework.plugins.auth.common.domain import exceptions
 from sincpro_framework.plugins.auth.common.domain.resolver import IdentityResolver
-from sincpro_framework.plugins.auth.server import JwtProvider
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
 from sincpro_framework.test_environment.unit import ManualClock, SessionAttributesContract
 from tests.plugins.auth.test_session_tenants_and_logout import Members, Recorder, refresh_of
 

@@ -11,14 +11,7 @@ import pytest
 
 from sincpro_framework import exceptions
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.ddd import (
-    NAME_SEARCH_LIMIT,
-    TEXT,
-    Entity,
-    Presentation,
-    detail_of,
-    matching,
-)
+from sincpro_framework.ddd import TEXT, Entity, Presentation, detail_of, matching
 from sincpro_framework.ddd.criteria import (
     Any,
     Condition,
@@ -31,6 +24,7 @@ from sincpro_framework.ddd.criteria import (
 from sincpro_framework.ddd.entity.declarations import presentation_of
 from sincpro_framework.ddd.metamodel import StoreFacts, description_of, model_of
 from sincpro_framework.ddd.query import ResponsePaginatedQuery
+from sincpro_framework.ddd.reads.defaults import NAME_SEARCH_LIMIT
 from sincpro_framework.ddd.repositories import AggregateRepository
 
 

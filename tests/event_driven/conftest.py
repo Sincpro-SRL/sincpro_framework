@@ -11,12 +11,9 @@ from collections.abc import Iterator
 import pytest
 
 from sincpro_framework import UseFramework
-from sincpro_framework.event_driven import (
-    BackgroundQueue,
-    Publisher,
-    Subscriber,
-    SyncQueue,
-)
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.background_queue import BackgroundQueue
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 from .models import ReportingSubscriber, auditing_bus, failing_bus, notifying_bus
 

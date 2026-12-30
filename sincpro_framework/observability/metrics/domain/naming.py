@@ -1,4 +1,4 @@
-"""How a declared metric is named — derived from the code, never written (PRD_03 §4.3).
+"""How a declared metric is named — derived from the code, never written.
 
     {context}.{use case}.runs             @metrics.counts            billing.issue_invoice.runs
     {context}.{use case}.{field}          @metrics.sums / .measures  billing.issue_invoice.total

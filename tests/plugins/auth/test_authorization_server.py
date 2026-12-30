@@ -13,29 +13,33 @@ import pytest
 from sincpro_framework.plugins.auth import (
     Credentials,
     Identity,
-    InMemoryRevocations,
     OAuthError,
     OAuthErrorCode,
     ResourcePolicy,
     Resources,
     Unauthenticated,
 )
-from sincpro_framework.plugins.auth.accounts import (
+from sincpro_framework.plugins.auth.accounts import IssuedTokens, TokenIssuer, WhenReused
+from sincpro_framework.plugins.auth.accounts.adapters.refresh_tokens import (
     InMemoryRefreshTokens,
-    IssuedTokens,
-    SigningKeys,
-    TokenIssuer,
-    WhenReused,
 )
+from sincpro_framework.plugins.auth.accounts.adapters.signing_keys import SigningKeys
+from sincpro_framework.plugins.auth.common.adapters.revocations import InMemoryRevocations
 from sincpro_framework.plugins.auth.server import (
-    AuthorizationCodeGrant,
     AuthorizationRequest,
     AuthorizationServer,
-    AuthorizationServerMetadata,
     CodeChallengeMethod,
-    InMemoryOAuthClients,
-    JwtProvider,
     PkcePolicy,
+)
+from sincpro_framework.plugins.auth.server.adapters.jwt_provider import JwtProvider
+from sincpro_framework.plugins.auth.server.adapters.oauth_clients import InMemoryOAuthClients
+from sincpro_framework.plugins.auth.server.services.authorization_server.authorization_code import (
+    AuthorizationCodeGrant,
+)
+from sincpro_framework.plugins.auth.server.services.authorization_server.metadata import (
+    AuthorizationServerMetadata,
+)
+from sincpro_framework.plugins.auth.server.services.authorization_server.refresh import (
     RefreshTokenGrant,
 )
 

@@ -10,7 +10,8 @@ are separate concepts: the table records the facts in the commit, the publisher 
 ## The Publisher: any message
 
 ```python
-from sincpro_framework.event_driven import Publisher, Subscriber, SyncQueue
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 publisher = Publisher(SyncQueue(Subscriber(shipping)))
 publisher.publish(event)                          # None: launch and forget

@@ -123,7 +123,8 @@ the SQL adapter does, and keeps drafts in `InMemoryContexts`.
 from dataclasses import dataclass
 
 from sincpro_framework import UseFramework
-from sincpro_framework.context import DraftConflict, InMemoryContexts
+from sincpro_framework.context import DraftConflict
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import (
     AggregateNotFound,

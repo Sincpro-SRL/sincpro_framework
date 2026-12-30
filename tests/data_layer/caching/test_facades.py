@@ -21,28 +21,25 @@ from structlog.testing import capture_logs
 
 import sincpro_framework
 from sincpro_framework import DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import (
-    ContextStore,
-    InMemoryContexts,
-    KeyValueContexts,
-    store_context_in,
-    use_context,
-)
+from sincpro_framework.context import ContextStore, store_context_in, use_context
+from sincpro_framework.context.adapters.stores import InMemoryContexts, KeyValueContexts
 from sincpro_framework.data_layer.caching import (
     CacheFacade,
     CachePolicy,
     FailSafe,
-    Idempotency,
     IdempotencyOutcome,
     IdempotencyPolicy,
-    JsonCodec,
     QueryCachePolicy,
 )
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
 from sincpro_framework.data_layer.caching.domain import exceptions
 from sincpro_framework.data_layer.caching.domain.freshness import Sliding, TimeToLive
 from sincpro_framework.data_layer.caching.domain.validation import ExternalVersion
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.data_layer.repositories import MemoryRepository
-from sincpro_framework.data_layer.store import InMemoryKeyValue, KeyValueStore, RedisKeyValue
+from sincpro_framework.data_layer.store import KeyValueStore
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.ddd import Entity
 from sincpro_framework.test_environment.unit import ManualClock
 

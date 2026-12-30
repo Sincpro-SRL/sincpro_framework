@@ -13,18 +13,19 @@ from sincpro_framework.plugins.auth import (
     Identity,
     Permission,
 )
-from sincpro_framework.plugins.auth.client import (
+from sincpro_framework.plugins.auth.client.adapters.client_authentication import (
+    CLIENT_ASSERTION_TYPE,
     ClientSecretBasic,
     ClientSecretJwt,
     ClientSecretPost,
     PublicClient,
 )
-from sincpro_framework.plugins.auth.client.adapters.client_authentication import (
-    CLIENT_ASSERTION_TYPE,
-)
 from sincpro_framework.plugins.auth.common.infrastructure import jws
 from sincpro_framework.plugins.auth.grants import RolePermissions
-from sincpro_framework.plugins.auth.server import ResolvingProvider, StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.resolving_provider import (
+    ResolvingProvider,
+)
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 
 ENDPOINT = "https://auth.acme.bo/token"
 

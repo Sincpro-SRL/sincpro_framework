@@ -1,4 +1,4 @@
-"""REST on FastAPI (PRD_15 §2) — the `[fastapi]` extra. The generated routers `FastApiGateway`
+"""REST on FastAPI — the `[fastapi]` extra. The generated routers `FastApiGateway`
 builds, and the pieces a route of the project's uses to run the exact same path.
 
     from sincpro_framework.entrypoints.adapters.fastapi import bus_call

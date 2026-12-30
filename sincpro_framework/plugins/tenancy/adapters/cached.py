@@ -19,7 +19,9 @@ from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
-from sincpro_framework.data_layer.caching import Cache, CachePolicy, JsonCodec, TimeToLive
+from sincpro_framework.data_layer.caching import CachePolicy, TimeToLive
+from sincpro_framework.data_layer.caching.adapters.json_codec import JsonCodec
+from sincpro_framework.data_layer.caching.services.cache import Cache
 from sincpro_framework.plugins.tenancy.domain.catalog import (
     Tenant,
     TenantCatalog,

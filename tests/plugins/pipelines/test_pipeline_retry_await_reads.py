@@ -7,10 +7,11 @@ from typing import Any
 import pytest
 
 from sincpro_framework import ApplicationService, DataTransferObject, Feature, UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.reads.reads import named_in_type
 from sincpro_framework.exceptions import FailureKind
+from sincpro_framework.infrastructure.retry import Retry
 from sincpro_framework.plugins.pipelines import (
     Await,
     FindRuns,
@@ -21,7 +22,6 @@ from sincpro_framework.plugins.pipelines import (
     PipelineRuns,
     PipelineState,
     ResponseRuns,
-    Retry,
     StepStatus,
 )
 from sincpro_framework.plugins.pipelines.domain import exceptions as pipelines_exceptions
@@ -263,8 +263,7 @@ def test_a_run_read_bound_as_get_answers_the_run_read_from_the_url():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from sincpro_framework.entrypoints import FastApiGateway
-    from sincpro_framework.entrypoints.entrypoint.decorators import rest
+    from sincpro_framework.entrypoints import FastApiGateway, rest
 
     bus = UseFramework("notes-pipelines", log_after_execution=False)
     bus.store_context_in(InMemoryContexts())

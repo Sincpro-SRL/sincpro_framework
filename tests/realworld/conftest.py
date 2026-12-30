@@ -26,12 +26,9 @@ import pytest
 from sincpro_framework import UseFramework
 from sincpro_framework.data_layer.orm.sqlalchemy.entrypoint.repository import Repository
 from sincpro_framework.data_layer.orm.sqlalchemy.infrastructure.database import Database
-from sincpro_framework.event_driven import (
-    BackgroundQueue,
-    Publisher,
-    Subscriber,
-    SyncQueue,
-)
+from sincpro_framework.event_driven import Publisher, Subscriber
+from sincpro_framework.event_driven.adapters.background_queue import BackgroundQueue
+from sincpro_framework.event_driven.adapters.sync_queue import SyncQueue
 
 from .contexts import Heard, ledger_bus, lines_of, notifications_bus, reporting_bus
 from .databases import open_database

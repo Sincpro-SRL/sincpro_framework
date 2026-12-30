@@ -20,7 +20,7 @@ from sqlalchemy import Column, ForeignKey, Integer, MetaData, Table, Text, selec
 from sqlalchemy.orm import aliased, registry
 
 from sincpro_framework import UseFramework
-from sincpro_framework.context import InMemoryContexts
+from sincpro_framework.context.adapters.stores import InMemoryContexts
 from sincpro_framework.data_layer import exceptions as data_exceptions
 from sincpro_framework.data_layer.orm import (
     Consolidated,

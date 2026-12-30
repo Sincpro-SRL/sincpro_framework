@@ -102,7 +102,7 @@ class TestEnvironmentServer:
 
     def contract(self) -> dict[str, Any]:
         """What a client is generated from, with its version."""
-        from sincpro_framework.entrypoints.services.client_contract import with_version
+        from sincpro_framework.entrypoints.entrypoint.client_contract import with_version
         from sincpro_framework.test_environment.services.publication import catalog
 
         written = self.context.contract()
@@ -117,7 +117,7 @@ class TestEnvironmentServer:
         from starlette.responses import Response
         from starlette.routing import Route
 
-        from sincpro_framework.entrypoints.services.client_contract import contract_bytes
+        from sincpro_framework.entrypoints.entrypoint.client_contract import contract_bytes
         from sincpro_framework.test_environment.infrastructure.admission import Admission
 
         token = declared_test_token()

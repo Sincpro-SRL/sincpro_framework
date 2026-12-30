@@ -1,4 +1,4 @@
-"""Which recorder the process measures into: chosen from the configuration, once (PRD_03 §4.5).
+"""Which recorder the process measures into: chosen from the configuration, once.
 
     OTEL_METRICS_EXPORTER=otlp           # the OTel meter: the host's provider, or OTLP
     OTEL_METRICS_EXPORTER=prometheus     # prometheus_client, /metrics
@@ -20,7 +20,7 @@ from importlib.util import find_spec
 from sincpro_framework.observability.domain import declared_exporters, otel_sdk_disabled
 from sincpro_framework.observability.metrics.domain.recorder import Recorder
 from sincpro_framework.observability.metrics.infrastructure.active import ActiveRecorder
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 
 def _installed(module: str) -> bool:
@@ -36,7 +36,7 @@ def _otel_is_configured() -> bool:
     endpoint is set or a host registered a real meter provider."""
     if not (_installed("opentelemetry") and _installed("opentelemetry.sdk")):
         return False
-    if settings.otlp_endpoint:
+    if framework_settings.otlp_endpoint:
         return True
     from sincpro_framework.observability.metrics.adapters.otel import (
         host_meter_provider_is_real,
@@ -55,7 +55,7 @@ def _standard_backend() -> str:
     """
     if otel_sdk_disabled():
         return "off"
-    exporters = declared_exporters(getattr(settings, "otel_metrics_exporter", None))
+    exporters = declared_exporters(getattr(framework_settings, "otel_metrics_exporter", None))
     if not exporters:
         return "auto"
     if "otlp" in exporters:
@@ -84,7 +84,7 @@ def from_settings() -> Recorder | None:
 
     Never a guess beyond that: an exporter the framework does not build, or an unknown backend
     name, leaves metrics off."""
-    backend = (getattr(settings, "metrics_backend", None) or "auto").lower()
+    backend = (getattr(framework_settings, "metrics_backend", None) or "auto").lower()
     if backend == "auto":
         backend = _standard_backend()
     if backend == "off":

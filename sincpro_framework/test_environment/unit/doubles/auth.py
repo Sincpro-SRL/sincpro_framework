@@ -20,7 +20,7 @@ from sincpro_framework.plugins.auth import AuthProvider, Credentials, Identity, 
 from sincpro_framework.plugins.auth.common.infrastructure import jws
 
 if TYPE_CHECKING:
-    from sincpro_framework.plugins.auth import PrivateKey
+    from sincpro_framework.plugins.auth.common.adapters.jose_keys import PrivateKey
 
 
 @contextmanager

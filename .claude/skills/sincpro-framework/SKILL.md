@@ -14,9 +14,9 @@ This skill stands alone: it explains what the framework is, its vocabulary and t
 service, then routes to the layer skill. The framework repo also carries deep docs (`docs/…` in the
 framework repo); they are not shipped with the package, and nothing here depends on them.
 
-> Verified against **v3.15.0** (main at 07fc0ce). Check [framework documentation](../../../docs/README.md) at the matching revision.
-> A version string alone does not establish these APIs: verify the installed artifact and
-> lockfile before upgrading a consumer. Skills from main can be newer than its dependency.
+> These skills are of the revision of the framework they are in, and its tests check every import
+> they give. The version a project installed may be older: when a name is missing, read the installed
+> package and its lockfile before you upgrade.
 
 ## Read first: layers, components, decorators
 
@@ -73,7 +73,7 @@ What it is not:
 | `ClientError` / `DomainError` / `ServiceUnavailableError` + `failure_kind` | The base says who caused an expected error (the caller, a business rule, a dependency); a subclass declares `failure_kind = FailureKind.NOT_FOUND` (…) and every wire maps it to its code. | exception | `from sincpro_framework.ddd import exceptions` → `exceptions.DomainError`; `from sincpro_framework import exceptions` → `exceptions.FailureKind` |
 | Adapter | A class in `adapters/` that wraps an external system or a replaceable mechanism, registered as a dependency. | convention | — |
 | Port | A `typing.Protocol` the use cases call (a Feature, an ApplicationService or the domain), in `domain/`, when there are 2+ implementations or a test double is a real consumer. A contract only an adapter calls — the one a facade holds its implementations by — lives in that adapter's folder, not in `domain/`. | convention | `from typing import Protocol` |
-| Gateway / entrypoint | A wire that reads one or more buses and publishes their use cases (REST, JSON-RPC, gRPC, MCP, queue). Built in `entrypoints/`; never registers a use case. | class | `from sincpro_framework.entrypoints import Gateway` (base) |
+| Gateway / entrypoint | A wire that reads one or more buses and publishes their use cases (REST, JSON-RPC, gRPC, MCP, queue). Built in `entrypoints/`; never registers a use case. | class | `from sincpro_framework.entrypoints import FastApiGateway, RpcGateway, GrpcGateway, McpGateway, QueueGateway` |
 | Exposure decorators | `@rest.get(...)`, `@rest.resource("/orders")` (a component at one base), `@rpc()`, `@grpc()`, `@mcp()`, `@queue(...)`, `@internal` on the existing handler in `services/` — or a route on one DTO. Import no transport library. | decorator | `from sincpro_framework.entrypoints import rest, rpc, grpc, mcp, queue, internal` |
 
 ## Architecture
@@ -88,6 +88,11 @@ What it is not:
 | `settings.py` (context root) | The context's settings shape and its object, built at `<pkg>.<ctx>` | `common/settings.py`, the framework |
 | `infrastructure/` | Wiring: `framework.py`, `dependencies.py`, tables, logger | everything inside the context |
 | `entrypoints/` | Gateways and, at most, hand-written routes that translate and call the bus | the buses and their DTOs; nothing imports `entrypoints/` |
+
+The framework's own modules are built the same way, and each exports only its domain and its
+entrypoints. An adapter of the framework is imported from its file, in `infrastructure/`, by whoever
+chooses it (`from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue`); a service of
+the framework is never imported.
 
 Dependencies point inward: `entrypoints → bus → services → domain`, with `adapters` implementing
 what `domain` declares and `infrastructure` choosing which adapter each context gets. Contexts form

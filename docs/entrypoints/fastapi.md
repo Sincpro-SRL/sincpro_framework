@@ -42,8 +42,7 @@ The first block publishes a declared read at its resource path. The next block a
 from fastapi.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, ReadOnly, UseFramework
-from sincpro_framework.entrypoints import FastApiGateway
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import FastApiGateway, rest
 
 
 class QueryCashBalance(ReadOnly):          # a read with no criteria: it says so by its base
@@ -77,11 +76,11 @@ from fastapi.testclient import TestClient
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.plugins.auth import AccessControl, Identity, Permission
-from sincpro_framework.plugins.auth.server import StaticProvider
+from sincpro_framework.plugins.auth.server.adapters.static_tokens import StaticProvider
 from sincpro_framework.ddd.exceptions import DomainError
 from sincpro_framework import exceptions
-from sincpro_framework.ddd.query import Query
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.ddd import Query
+from sincpro_framework.entrypoints import rest
 from sincpro_framework.entrypoints.adapters.fastapi import (
     BusCall,
     bus_call,

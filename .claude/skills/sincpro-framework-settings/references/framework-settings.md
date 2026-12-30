@@ -1,7 +1,7 @@
 # The framework's own settings
 
-`sincpro_framework.sincpro_conf.settings` is a `FrameworkSettings` built at import from the
-framework's packaged `conf/sincpro_framework_conf.yml`, or from the file named by
+`sincpro_framework.settings.framework_settings` is a `FrameworkSettings` built at import from the
+framework's packaged `settings/conf/sincpro_framework_conf.yml`, or from the file named by
 `SINCPRO_FRAMEWORK_CONFIG_FILE`. The packaged file maps each field to its environment variable, so a
 service usually configures the framework with environment variables alone.
 

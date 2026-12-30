@@ -11,7 +11,7 @@ import pytest
 from sincpro_framework import UseFramework
 from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityReads, ResponsePaginatedQuery, Search
-from sincpro_framework.entrypoints.entrypoint.decorators import rest
+from sincpro_framework.entrypoints import rest
 
 ENVELOPE = {"cursor", "count", "model_version", "dropped", "missing"}
 """What `@sincpro/criteria` skips to find what an answer holds (`recordsOf`)."""

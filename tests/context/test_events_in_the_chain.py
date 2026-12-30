@@ -1,5 +1,5 @@
 """An event recorded, published or saved inside an execution is caused by it and joins its flow —
-by the same rule `caused_by` follows — unless it already says otherwise (PRD_21 §2, phase 2).
+by the same rule `caused_by` follows — unless it already says otherwise.
 """
 
 from dataclasses import dataclass

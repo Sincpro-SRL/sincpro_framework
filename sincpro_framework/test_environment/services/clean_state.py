@@ -42,11 +42,11 @@ def _every_one(cleanups: Iterable[Callable[[], Any]]) -> None:
 def _emptied_between_tests(files: "ObjectStorage | ObjectStore") -> "ObjectStore":
     """The engine under `files`; refused when it is a bucket: what is in one may be everybody's,
     and no variable can say it is not."""
-    from sincpro_framework.data_layer.object_storage import (
+    from sincpro_framework.data_layer.object_storage import ObjectStorage
+    from sincpro_framework.data_layer.object_storage.adapters.in_memory import (
         InMemoryObjectStore,
-        LocalObjectStore,
-        ObjectStorage,
     )
+    from sincpro_framework.data_layer.object_storage.adapters.local import LocalObjectStore
 
     store = files.store if isinstance(files, ObjectStorage) else files
     if not isinstance(store, (InMemoryObjectStore, LocalObjectStore)):
@@ -60,7 +60,7 @@ def _emptied_between_tests(files: "ObjectStorage | ObjectStore") -> "ObjectStore
 def _empty_files(store: "ObjectStore") -> None:
     """Every object gone — on disk with its folders, which would keep an object from being called
     as one of them."""
-    from sincpro_framework.data_layer.object_storage import LocalObjectStore
+    from sincpro_framework.data_layer.object_storage.adapters.local import LocalObjectStore
 
     for key in list(store.keys("")):
         store.delete(key)

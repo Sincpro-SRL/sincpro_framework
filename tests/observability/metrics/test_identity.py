@@ -1,4 +1,4 @@
-"""Who a metric comes from (PRD_03 §4.9): the service, stable across releases; the bounded
+"""Who a metric comes from: the service, stable across releases; the bounded
 context, on every series; the library, version and tenant behind each context, on one info
 series joined when asked.
 
@@ -13,10 +13,11 @@ import pytest
 
 from sincpro_framework import DataTransferObject, Feature, UseFramework
 from sincpro_framework.observability.domain import ObservabilityIdentity, installed_version
-from sincpro_framework.observability.metrics import InMemoryRecorder, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability.metrics.adapters.in_memory import InMemoryRecorder
 from sincpro_framework.observability.metrics.adapters.otel import metrics_resource
 from sincpro_framework.observability.metrics.services.measuring import CONTEXT_INFO
-from sincpro_framework.sincpro_conf import settings
+from sincpro_framework.settings import framework_settings
 
 
 @pytest.fixture
@@ -44,7 +45,7 @@ def _bus(name: str, package: str = "sincpro-framework") -> UseFramework:
 def test_each_context_says_once_which_library_version_and_tenant_it_runs(
     recorder, monkeypatch
 ):
-    monkeypatch.setattr(settings, "tenant", "acme")
+    monkeypatch.setattr(framework_settings, "tenant", "acme")
     billing = _bus("billing")
 
     for _ in range(3):
@@ -111,7 +112,7 @@ def test_the_release_is_split_into_a_stable_name_and_its_version(identity, expec
 def test_the_metrics_resource_says_the_tenant_as_resource_tenant(monkeypatch):
     """`resource.tenant` is the canonical tenant of every Sincpro signal — Grafana and the
     Alloy pipeline read that key, and `deployment.environment.name` is an environment."""
-    monkeypatch.setattr(settings, "tenant", "acme")
+    monkeypatch.setattr(framework_settings, "tenant", "acme")
 
     attributes = metrics_resource(ObservabilityIdentity(artifact="sincpro-odoo", version="1"))
 
@@ -120,7 +121,7 @@ def test_the_metrics_resource_says_the_tenant_as_resource_tenant(monkeypatch):
 
 
 def test_the_metrics_resource_keeps_the_version_out_of_the_service_name(monkeypatch):
-    monkeypatch.setattr(settings, "tenant", "acme")
+    monkeypatch.setattr(framework_settings, "tenant", "acme")
 
     attributes = metrics_resource(ObservabilityIdentity(artifact="sincpro-odoo:18.5.0-rc2"))
 
@@ -133,7 +134,7 @@ def test_the_metrics_resource_keeps_the_version_out_of_the_service_name(monkeypa
 
 
 def test_without_a_tenant_nothing_is_invented(monkeypatch):
-    monkeypatch.setattr(settings, "tenant", None)
+    monkeypatch.setattr(framework_settings, "tenant", None)
 
     attributes = metrics_resource(
         ObservabilityIdentity(artifact="sincpro-odoo", version="1.0")

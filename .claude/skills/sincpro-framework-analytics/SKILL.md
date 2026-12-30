@@ -32,7 +32,7 @@ skill stands alone; the deep docs it names live in the framework repository, not
 | `RuntimeUseCase` | A use case as data: `name`, `source`, `version`, `active`, `replaces` | DTO | `from sincpro_framework.plugins.runtime_use_cases import RuntimeUseCase` |
 | `UseCaseStore` | Where use cases are stored: `active()`, `save(use_case)` | port (abstract) | `from sincpro_framework.plugins.runtime_use_cases import UseCaseStore` |
 | `InMemoryUseCases` | Store in the process | adapter | `from sincpro_framework.plugins.runtime_use_cases import InMemoryUseCases` |
-| `SqlUseCases` / `use_case_table` | Store in a table of the context's database / that table on its `MetaData` | adapter / function | `from sincpro_framework.data_layer.orm import SqlUseCases, template_table` → `template_table.use_case_table` (extra `[sqlalchemy]`) |
+| `DatabaseUseCases` / `use_case_table` | Store in a table of the context's database / that table on its `MetaData` | adapter / function | `from sincpro_framework.plugins.runtime_use_cases.database_store import DatabaseUseCases, use_case_table` → `use_case_table` (extra `[sqlalchemy]`) |
 | `BusRegistry` | The code's bus plus the stored use cases, as generations: `current`, `generation`, `in_force`, `execute`, `reload`, `check`, `put`, `check_all` | registry | `from sincpro_framework.plugins.runtime_use_cases import BusRegistry` |
 | Generation | `bus.fresh()` (every code registration replayed) + stored sources, built, swapped in whole | function | `UseFramework.fresh()` |
 
@@ -40,7 +40,7 @@ Exceptions: `ProgrammingError` (narrowing a frame that stopped at a page), `Prog
 (`data_analysis`); `UseCaseRefused` (a stored use case that does not load — the bus stays as it
 was).
 
-Look-alikes: `QueryCache` (in-process frames for analysis) vs `QueryCaching` in
+Look-alikes: `QueryCache` (in-process frames for analysis) vs `bus.cache.queries` in
 `sincpro_framework.data_layer.caching` (a bus Query's answer, shared by replicas). A **runtime use case** *is* a use case
 on the bus. `registry.current` (the generation answering) vs the
 context's bus `billing` (the code only, never sees a stored use case).
@@ -65,7 +65,7 @@ myapp/
       framework.py            # the bus factory
       dependencies.py         # add_dependency("frames", invalidate_on_commit(database, QueryCache(...), InvoiceLine))
       tables.py               # MetaData, incl. use_case_table(metadata, "billing_runtime_use_case")
-      runtime_use_cases.py    # billing_registry = BusRegistry(billing, SqlUseCases(database, use_cases))
+      runtime_use_cases.py    # billing_registry = BusRegistry(billing, DatabaseUseCases(database, use_cases))
     services/                 # Features: a Query reading frames
   entrypoints/                # gateways only; a handler resolving billing_registry.current per request
 ```
@@ -100,7 +100,7 @@ request → registry.execute("billing.CommandQuote", payload)
   are never seen. Wire `invalidate_on_commit` in the writing process; do not hold aggregates
   another process writes.
 - **Fetching every row to sum in Python** — an aggregate is a `Criteria` with measures/group_by in
-  the database (`sincpro-framework-criteria`); a cross-replica answer cache is `QueryCaching`.
+  the database (`sincpro-framework-criteria`); a cross-replica answer cache is `bus.cache.queries`.
 - **Serving from the context's bus, or mounting an entrypoint on one generation** — `billing` never
   answers a stored use case, and a stored `replaces=` silently loses to the code handler there. An
   entrypoint holds the bus object it was given and still answers that generation after a

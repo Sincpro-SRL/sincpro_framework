@@ -10,17 +10,18 @@ from datetime import UTC, datetime, timedelta
 import fakeredis
 import pytest
 
-from sincpro_framework.data_layer.store import InMemoryKeyValue, RedisKeyValue
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
 from sincpro_framework.entrypoints.adapters.cron import (
     Cron,
     CronGateway,
     CronRuns,
     Crons,
-    InMemoryRuns,
-    KeyValueRuns,
     RunOutcome,
     Tick,
 )
+from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import InMemoryRuns
+from sincpro_framework.entrypoints.adapters.cron.adapters.key_value_runs import KeyValueRuns
 from sincpro_framework.test_environment.unit import ManualClock
 
 TICK = datetime(2026, 9, 26, 2, 0, tzinfo=UTC)
@@ -160,24 +161,3 @@ def test_the_contract_is_an_abstract_class_an_implementation_extends():
         "last",
         "last_success",
     }
-
-
-def test_the_package_answers_only_what_a_project_uses():
-    import sincpro_framework.entrypoints.adapters.cron as cron
-
-    assert sorted(cron.__all__) == [
-        "Cron",
-        "CronGateway",
-        "CronProcess",
-        "CronRuns",
-        "CronStatus",
-        "Crons",
-        "InMemoryRuns",
-        "KeyValueRuns",
-        "Missed",
-        "Overlap",
-        "Run",
-        "RunOutcome",
-        "Tick",
-        "interaction_sweeps",
-    ]

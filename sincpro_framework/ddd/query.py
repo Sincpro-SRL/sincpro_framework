@@ -36,6 +36,7 @@ from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import to_jsonable_python
 
 from sincpro_framework.common.scoping import ScopedValue
+from sincpro_framework.common.serialization import disposition
 from sincpro_framework.ddd import exceptions
 from sincpro_framework.ddd.criteria import Bucket, Criteria, Specification
 from sincpro_framework.ddd.entity import extensions
@@ -57,7 +58,6 @@ from sincpro_framework.ddd.events.domain_event import NAME, DomainEvent
 from sincpro_framework.ddd.field_access import FieldAccess
 from sincpro_framework.ddd.metamodel import model_of
 from sincpro_framework.ddd.stored_file import answer_context
-from sincpro_framework.infrastructure.transport.http import disposition
 from sincpro_framework.sincpro_abstractions import DataTransferObject, ReadOnly
 
 _SERIALISING: ContextVar[bool] = ContextVar("sincpro_serialising", default=False)

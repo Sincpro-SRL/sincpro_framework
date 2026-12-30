@@ -246,7 +246,7 @@ class QueryCaching:
                 f"cache policy is not partitioned by it: one caller's answer would reach "
                 f"another — add it to owned_by or vary_by, or do not cache this query"
             )
-        # Deferred: a bus that caches no Query never loads the ddd layer (the classic path).
+        # Deferred: a bus that caches no Query never loads the ddd layer.
         from sincpro_framework.ddd.field_access import FieldAccess
         from sincpro_framework.ddd.repositories.data_filters import DataFilterState
 

@@ -39,13 +39,14 @@ from enum import StrEnum
 from typing import Any
 from urllib.parse import unquote_plus
 
-from sincpro_framework.context import Sessions, use_context
+from sincpro_framework.context import use_context
+from sincpro_framework.context.services.sessions import Sessions
 from sincpro_framework.data_layer.store import KeyValueStore
 from sincpro_framework.plugins.auth.accounts import IssuedTokens, TokenIssuer
 from sincpro_framework.plugins.auth.common.adapters.key_value import KeyValueStoreMixin
 from sincpro_framework.plugins.auth.common.domain.exceptions import OAuthError, OAuthErrorCode
 from sincpro_framework.plugins.auth.common.infrastructure.digests import digest
-from sincpro_framework.plugins.auth.server.adapters.authorization_server.oauth_clients import (
+from sincpro_framework.plugins.auth.server.adapters.oauth_clients import (
     KeyValueOAuthClients,
 )
 from sincpro_framework.plugins.auth.server.domain.authorization_server.authorization import (

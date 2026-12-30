@@ -8,24 +8,28 @@ from pathlib import Path
 import pytest
 from sqlalchemy import MetaData, inspect
 
-from sincpro_framework.data_layer.orm import Database, SqlUseCases, template_table
+from sincpro_framework.data_layer.orm import Database
 from sincpro_framework.plugins.runtime_use_cases import (
     BusRegistry,
     InMemoryUseCases,
     RuntimeUseCase,
     UseCaseStore,
 )
+from sincpro_framework.plugins.runtime_use_cases.database_store import (
+    DatabaseUseCases,
+    use_case_table,
+)
 from tests.plugins.runtime_use_cases.billing import CHECKOUT, QUOTE, billing
 
 QUOTE_COMMAND = "billing.CommandQuote"
 
 
-def _sql_store(tmp_path: Path) -> SqlUseCases:
+def _sql_store(tmp_path: Path) -> DatabaseUseCases:
     metadata = MetaData()
-    table = template_table.use_case_table(metadata)
+    table = use_case_table(metadata)
     database = Database(f"sqlite:///{tmp_path / 'use_cases.sqlite3'}")
     metadata.create_all(database.engine)
-    return SqlUseCases(database, table)
+    return DatabaseUseCases(database, table)
 
 
 STORES: dict[str, Callable[[Path], UseCaseStore]] = {
@@ -71,11 +75,11 @@ def test_an_inactive_use_case_is_kept_but_not_active(store: UseCaseStore):
 
 def test_replicas_sharing_a_table_load_what_any_of_them_saved(tmp_path: Path):
     metadata = MetaData()
-    table = template_table.use_case_table(metadata)
+    table = use_case_table(metadata)
     database = Database(f"sqlite:///{tmp_path / 'shared.sqlite3'}")
     metadata.create_all(database.engine)
-    one = BusRegistry(billing, SqlUseCases(database, table))
-    other = BusRegistry(billing, SqlUseCases(database, table))
+    one = BusRegistry(billing, DatabaseUseCases(database, table))
+    other = BusRegistry(billing, DatabaseUseCases(database, table))
 
     one.store.save(RuntimeUseCase(name="quote", source=QUOTE))
     other.reload()
@@ -86,7 +90,7 @@ def test_replicas_sharing_a_table_load_what_any_of_them_saved(tmp_path: Path):
 def test_the_table_is_the_projects_to_name_and_to_migrate():
     metadata = MetaData()
 
-    table = template_table.use_case_table(metadata, "billing_use_case")
+    table = use_case_table(metadata, "billing_use_case")
 
     assert metadata.tables["billing_use_case"] is table
     assert {column.name for column in table.columns} == {

@@ -1,4 +1,4 @@
-"""The REST wire on FastAPI (PRD_15 §2) — what `FastApiGateway` builds on: one `APIRouter` per
+"""The REST wire on FastAPI — what `FastApiGateway` builds on: one `APIRouter` per
 bounded context, one OpenAPI document for generated and hand-written routes together, the app
 around them and what its routes break together.
 
@@ -7,7 +7,7 @@ around them and what its routes break together.
     app_problems(app)                         ->  []
 
 Context — two profiles. `resource`, the default, publishes only what a use case declares
-(`@rest.post("/invoices", status=201, location="/invoices/{number}")`, PRD_14 DECLARED). `rpc`
+(`@rest.post("/invoices", status=201, location="/invoices/{number}")`). `rpc`
 publishes every use case (CATALOG) at `POST /{group}/{kebab(Dto)}`, a `ReadOnly` on `GET` and on
 `POST` for a criteria too long for a URL — documented as RPC over HTTP, never as REST. A component
 served as a resource (`@rest.resource("/orders")`) takes each route from the resource table
@@ -36,7 +36,7 @@ from starlette.convertors import CONVERTOR_TYPES
 
 from sincpro_framework.common import failures
 from sincpro_framework.common.naming import kebab
-from sincpro_framework.data_layer.caching import Idempotency
+from sincpro_framework.data_layer.caching.services.idempotency import Idempotency
 from sincpro_framework.ddd.query import MEDIA_TYPES, PARQUET, Streamed
 from sincpro_framework.ddd.reads.reads import Search, named_in_type, parquet_written
 from sincpro_framework.entrypoints.adapters.fastapi import exceptions

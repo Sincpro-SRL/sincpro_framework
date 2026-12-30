@@ -14,10 +14,10 @@ from sincpro_framework.data_layer.repositories import MemoryRepository
 from sincpro_framework.ddd import Entity, EntityID
 from sincpro_framework.ddd import exceptions as ddd_exceptions
 from sincpro_framework.ddd.criteria import Criteria
-from sincpro_framework.plugins.tenancy import (
+from sincpro_framework.plugins.tenancy import Tenancy
+from sincpro_framework.plugins.tenancy.adapters.memory import (
     InMemoryMemberships,
     InMemoryTenantCatalog,
-    Tenancy,
 )
 
 

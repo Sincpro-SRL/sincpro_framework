@@ -7,6 +7,7 @@ import json
 import pytest
 
 from sincpro_framework.plugins.auth.common.domain import exceptions
+from sincpro_framework.plugins.auth.common.domain.claims import ClaimRules, claim_names
 from sincpro_framework.plugins.auth.common.infrastructure import jws
 
 RFC7515_A1 = (
@@ -137,14 +138,14 @@ NOW = 1_900_000_000.0
     ],
 )
 def test_claims_outside_the_rules_are_refused_saying_why(claims: dict, reason: str) -> None:
-    rules = jws.ClaimRules(issuer="https://issuer", audiences=frozenset({"billing"}))
+    rules = ClaimRules(issuer="https://issuer", audiences=frozenset({"billing"}))
     claims = {"iss": "https://issuer", "aud": "billing", **claims}
     with pytest.raises(exceptions.Unauthenticated, match=reason):
         rules.check(claims, now=NOW)
 
 
 def test_claims_inside_the_leeway_are_accepted() -> None:
-    rules = jws.ClaimRules(issuer="https://issuer", audiences=frozenset({"billing"}))
+    rules = ClaimRules(issuer="https://issuer", audiences=frozenset({"billing"}))
     rules.check(
         {
             "iss": "https://issuer",
@@ -159,13 +160,13 @@ def test_claims_inside_the_leeway_are_accepted() -> None:
 
 def test_an_empty_set_of_audiences_is_never_a_configuration() -> None:
     with pytest.raises(exceptions.ProgrammingError):
-        jws.ClaimRules(audiences=frozenset())
+        ClaimRules(audiences=frozenset())
 
 
 def test_a_claim_of_names_is_read_from_a_string_or_a_list() -> None:
-    assert jws.claim_names("openid billing:read") == {"openid", "billing:read"}
-    assert jws.claim_names(["a", 1, "b"]) == {"a", "b"}
-    assert jws.claim_names({"a": 1}) == frozenset() and jws.claim_names(None) == frozenset()
+    assert claim_names("openid billing:read") == {"openid", "billing:read"}
+    assert claim_names(["a", 1, "b"]) == {"a", "b"}
+    assert claim_names({"a": 1}) == frozenset() and claim_names(None) == frozenset()
 
 
 def test_the_payload_is_compact_json() -> None:

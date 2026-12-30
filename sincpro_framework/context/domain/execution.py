@@ -1,5 +1,5 @@
 """Execution identity — every execution knows who it is, what caused it and which flow it belongs
-to (PRD_21).
+to.
 
     Execution(execution_id, causation_id, correlation_id, use_case, bus, level) · started_at
     Chain.after(cause, correlation, own)      the one rule an event and an execution share

@@ -66,7 +66,12 @@ from sincpro_framework.ddd.criteria import (
     Pagination,
     Sort,
 )
-from sincpro_framework.ddd.editing.editing import apply_values, form_values, recompute
+from sincpro_framework.ddd.editing.editing import (
+    apply_values,
+    form_values,
+    placed,
+    recompute,
+)
 from sincpro_framework.ddd.editing.form_record import (
     blank,
     draft_values,
@@ -394,6 +399,8 @@ class EntityEdits[T](EntityReads[T]):
            3.1 The record is read as the class its values need; one that is not of that class yet
                is taken as it (`Extends`), given the rows it lacks, in one unit of work with the
                save: a change that is refused leaves no row behind.
+           3.2 A line the form sent without its identity is refused by its place in the form
+               (`placed`): the identity it was given here is on nobody's screen.
         Final: the draft dropped; the record as saved, with no draft.
         """
         entity, response = declared_by(type(dto))
@@ -436,7 +443,10 @@ class EntityEdits[T](EntityReads[T]):
                 read = self.writable(needed, dto.id, reading=reading)
                 record = given if read is None else read
             self.apply_edit(record, drafted, dto, reading)
-            repository.save(record)
+            try:
+                repository.save(record)
+            except exceptions.InvalidValue as error:
+                raise error.renamed(lambda path: placed(record, path, dto.values)) from error
         if existing is not None:
             drafts.discard(subject)
         return self.answered(entity, response, record, None, False, [])

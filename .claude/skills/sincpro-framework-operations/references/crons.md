@@ -92,10 +92,10 @@ CronGateway([cron_payments, cron_billing], runs=shared_runs).run()   # blocks on
 ```
 
 The same gateway is a loop. A deployment that also polls a table hosts it in
-`Process` (`sincpro_framework.entrypoints.entrypoint.workers`, `docs/entrypoints/workers.md`):
+`Process` (`sincpro_framework.entrypoints`, `docs/entrypoints/workers.md`):
 
 ```python
-from sincpro_framework.entrypoints.entrypoint.workers import Poll, Process
+from sincpro_framework.entrypoints import Poll, Process
 
 Process(gateway, Poll(timedelta(seconds=5), tick)).run()
 ```
@@ -122,8 +122,8 @@ every other caller does nothing. That claim is the whole mechanism — no lock, 
 ```python
 import redis
 
-from sincpro_framework.data_layer.store import RedisKeyValue   # extra [redis]
-from sincpro_framework.entrypoints.adapters.cron import KeyValueRuns
+from sincpro_framework.data_layer.store.adapters.redis import RedisKeyValue
+from sincpro_framework.entrypoints.adapters.cron.adapters.key_value_runs import KeyValueRuns
 
 shared_runs = KeyValueRuns(RedisKeyValue(redis.Redis.from_url(url)))   # retention=30 days, prefix="cron"
 ```
@@ -165,7 +165,8 @@ and `Publisher(queue, forwarding=True)` retries a broker that is down on a threa
 ```python
 from datetime import UTC, datetime
 
-from sincpro_framework.entrypoints.adapters.cron import CronGateway, InMemoryRuns, RunOutcome
+from sincpro_framework.entrypoints.adapters.cron import CronGateway, RunOutcome
+from sincpro_framework.entrypoints.adapters.cron.adapters.in_memory_runs import InMemoryRuns
 from sincpro_framework.test_environment.unit import ManualClock
 
 clock = ManualClock(datetime(2026, 9, 26, 5, 59, tzinfo=UTC))      # 01:59 in La Paz

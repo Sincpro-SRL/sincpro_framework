@@ -1,5 +1,4 @@
-"""`metrics`: what a use case measures, declared on it, and which recorder takes it (PRD_03 §4.2,
-§4.3, §4.5).
+"""`metrics`: what a use case measures, declared on it, and which recorder takes it.
 
     @billing.feature(CommandIssueInvoice)
     @metrics.counts(by=field_path(CommandIssueInvoice).currency)  # each success
@@ -223,3 +222,4 @@ class Metrics:
 
 
 metrics: Metrics = Metrics()
+"""What a use case measures, declared on it, and which recorder takes it."""

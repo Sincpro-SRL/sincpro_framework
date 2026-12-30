@@ -23,11 +23,11 @@ from pathlib import Path
 from typing import Iterator, Literal, Mapping
 from urllib.parse import unquote
 
+from sincpro_framework.settings import framework_settings
 from sincpro_framework.sincpro_abstractions import (
     DataTransferObject,
     ImmutableDataTransferObject,
 )
-from sincpro_framework.sincpro_conf import settings
 
 UNKNOWN = "unknown"
 TENANT = "tenant"
@@ -143,7 +143,7 @@ def deployment_tenant() -> str:
     """The tenant the deployment serves: `TENANT`, else `tenant` in `OTEL_RESOURCE_ATTRIBUTES`
     (what a host such as Odoo sets); empty when neither says one."""
     try:
-        declared = (getattr(settings, "tenant", None) or "").strip()
+        declared = (getattr(framework_settings, "tenant", None) or "").strip()
     except Exception:
         declared = ""
     return declared or resource_attributes().get(TENANT, "")
@@ -157,7 +157,7 @@ def declared_exporters(value: str | None) -> set[str]:
 
 def otel_sdk_disabled() -> bool:
     """`OTEL_SDK_DISABLED=true`: no OpenTelemetry signal of the framework's own."""
-    return bool(getattr(settings, "otel_sdk_disabled", False))
+    return bool(getattr(framework_settings, "otel_sdk_disabled", False))
 
 
 def declared_resource_keys() -> set[str]:
@@ -305,10 +305,10 @@ def _from_deployment() -> tuple[str, str]:
     split — and nothing to mangle on a release that is not ``name:version``.
     ``OTEL_SERVICE_NAME`` only names the deployment when ``APP_RELEASE`` is absent.
     """
-    release = (settings.app_release or "").strip()
+    release = (framework_settings.app_release or "").strip()
     if release:
         return release, ""
-    return (settings.otel_service_name or "").strip(), ""
+    return (framework_settings.otel_service_name or "").strip(), ""
 
 
 def caller_module() -> str:

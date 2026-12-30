@@ -54,8 +54,6 @@ to mean another class because an operation was added.
 """
 
 import dataclasses
-import hashlib
-import json
 import typing
 from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
@@ -65,6 +63,7 @@ from pydantic import TypeAdapter
 
 from sincpro_framework import exceptions
 from sincpro_framework.common.naming import registered_name, snake
+from sincpro_framework.common.serialization import document_text, document_version
 from sincpro_framework.ddd.entity.entity_id import key_of
 from sincpro_framework.ddd.events.domain_event import DomainEvent
 from sincpro_framework.ddd.metamodel import contract_of
@@ -618,24 +617,18 @@ def metamodel_of(
             name: _event(event, shapes[(name, "event")], bases, handled)
             for name, event in told.items()
         }
-    written = json.dumps(content, sort_keys=True, separators=(",", ":"), default=str)
-    return {"version": hashlib.sha256(written.encode()).hexdigest(), **content}
+    return {"version": document_version(content), **content}
 
 
 def export_metamodel(
     bus: UseFramework, path: str | Path, events: bool | Iterable[type[DomainEvent]] = False
 ) -> str:
-    """Write the metamodel of `bus` to `path` as JSON — keys sorted, indented, ending in a
-    newline, so the same code writes the same bytes and a diff shows only what changed — and
-    answer its version.
+    """Write the metamodel of `bus` to `path` as JSON (`document_text`) — the same code writes the
+    same bytes, so a diff shows only what changed — and answer its version.
 
         export_metamodel(billing, "web/src/metamodel.json")                 ->  "9b1c…"
         export_metamodel(billing, "web/src/metamodel.json", events=True)    ->  with its events
     """
     metamodel = metamodel_of(bus, events=events)
-    Path(path).write_text(
-        json.dumps(metamodel, indent=2, sort_keys=True, ensure_ascii=False, default=str)
-        + "\n",
-        encoding="utf-8",
-    )
+    Path(path).write_text(document_text(metamodel), encoding="utf-8")
     return metamodel["version"]

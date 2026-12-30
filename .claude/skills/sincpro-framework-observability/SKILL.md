@@ -48,7 +48,7 @@ The maintained specification is `docs/application_components/observability.md`.
 | `@metrics.counts` / `.sums` / `.measures` | declared metrics, recorded on a successful run that did something — never for a dry run or an answer the idempotency replayed (`sincpro.run` on the duration says `dry_run` / `replayed`) | decorator | `sincpro_framework.observability.metrics` |
 | `metrics.counter` / `.up_down` / `.histogram` / `.timer` | instruments declared on the class, recorded in `execute` | function | `sincpro_framework.observability.metrics` |
 | `Recorder` | where measurements go | port | `sincpro_framework.observability.metrics` |
-| `InMemoryRecorder` | stdlib recorder for tests | adapter | `sincpro_framework.observability.metrics` |
+| `InMemoryRecorder` | stdlib recorder for tests | adapter | `sincpro_framework.observability.metrics.adapters.in_memory` |
 | `PrometheusRecorder` | `prometheus_client`, `/metrics` | adapter (`[prometheus]`) | `sincpro_framework.observability.metrics.adapters.prometheus` |
 | `OtelRecorder` | OTel meter (host's or OTLP) | adapter (`[opentelemetry]`) | `sincpro_framework.observability.metrics.adapters.otel` |
 | `RecorderContract` | proves a recorder of yours | port (test contract) | `sincpro_framework.observability.metrics.testing` |
@@ -146,7 +146,8 @@ case, layer, outcome (`ok` or the failure's kind) and fault (`true` / `false`). 
 — **names come from the context, the use case and the field, never a string**:
 
 ```python
-from sincpro_framework.observability.metrics import field_path, metrics
+from sincpro_framework.observability.metrics import metrics
+from sincpro_framework.observability import field_path
 
 @billing.feature(CommandIssueInvoice)
 @metrics.counts(by=field_path(CommandIssueInvoice).currency)                 # billing.issue_invoice.runs
@@ -172,8 +173,7 @@ an `info` line and nothing more. `bus.ignore_sentry_exceptions(...)` and
 ## Spans and correlation
 
 ```python
-from sincpro_framework.observability import traces
-from sincpro_framework.observability import field_path
+from sincpro_framework.observability import field_path, traces
 
 @billing.feature(CommandIssueInvoice)
 @traces.attributes(field_path(CommandIssueInvoice).customer_nit, namespace="billing",

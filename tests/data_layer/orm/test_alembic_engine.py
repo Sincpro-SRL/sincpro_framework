@@ -9,12 +9,14 @@ not the string `"partner.id"`, which SQLAlchemy resolves only inside one `MetaDa
 """
 
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy import (
     Column,
+    Enum,
     ForeignKey,
     Integer,
     Interval,
@@ -34,11 +36,9 @@ from sincpro_framework.data_layer.migrations import (
     Migrations,
 )
 from sincpro_framework.data_layer.migrations.domain import exceptions
-from sincpro_framework.data_layer.orm import (
+from sincpro_framework.data_layer.orm import Database, JsonText, TypedJson
+from sincpro_framework.data_layer.orm.sqlalchemy.adapters.migrations.engine import (
     AlembicEngine,
-    Database,
-    JsonText,
-    TypedJson,
     version_table,
 )
 
@@ -322,6 +322,32 @@ def test_a_typed_json_column_is_written_as_the_stores_own_json_type(tmp_path, en
     assert __name__ not in body and "custom_fields" not in body and "Shape" not in body
     migrations.upgrade()
     assert "box" in _tables(database)
+    assert migrations.check() == []
+
+
+class Stage(StrEnum):
+    DRAFT = "draft"
+    POSTED = "posted"
+
+
+def test_the_choices_of_an_enum_are_written_as_the_texts_they_are(tmp_path, database):
+    """`values_callable=list` hands over the members, and a step that wrote them as Python prints
+    them, `<Stage.DRAFT: 'draft'>`, would be a file nobody can run."""
+    metadata = MetaData()
+    Table(
+        "document",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("stage", Enum(Stage, values_callable=list, native_enum=False, length=20)),
+    )
+    migrations = _context(tmp_path, AlembicEngine(metadata, database))
+
+    step = migrations.revision("execution", "main", "create document")
+
+    body = (migrations.chain("execution", "main").folder / step.file).read_text()
+    assert "sqlalchemy.Enum('draft', 'posted', name='stage', native_enum=False" in body
+    migrations.upgrade()
+    assert "document" in _tables(database)
     assert migrations.check() == []
 
 

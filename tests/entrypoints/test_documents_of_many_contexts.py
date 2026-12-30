@@ -21,9 +21,8 @@ from sincpro_framework.ddd import (
     Get,
     ResponseRecord,
 )
-from sincpro_framework.entrypoints import FastApiGateway, RestGateway, RpcGateway
+from sincpro_framework.entrypoints import FastApiGateway, RestGateway, RpcGateway, rest, rpc
 from sincpro_framework.entrypoints.adapters.fastapi import install_problem_handlers
-from sincpro_framework.entrypoints.entrypoint.decorators import rest, rpc
 
 type Document = dict[str, Any]
 

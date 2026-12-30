@@ -7,12 +7,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sincpro_framework import UseFramework
-from sincpro_framework.context import KeyValueContexts, Sessions, use_context
-from sincpro_framework.data_layer.store import (
-    InMemoryKeyValue,
-    KeyValueStore,
-    StoreUnavailable,
-)
+from sincpro_framework.context import use_context
+from sincpro_framework.context.adapters.stores import KeyValueContexts
+from sincpro_framework.context.services.sessions import Sessions
+from sincpro_framework.data_layer.store import KeyValueStore, StoreUnavailable
+from sincpro_framework.data_layer.store.adapters.in_memory import InMemoryKeyValue
 from sincpro_framework.test_environment.unit import ManualClock
 
 

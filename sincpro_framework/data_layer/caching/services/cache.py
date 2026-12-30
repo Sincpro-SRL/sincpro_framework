@@ -23,7 +23,7 @@ and recomputed by one caller at a time — for anything, not only a Query of the
     shared.get(("merge", key), a_month, JsonCodec(Merged))             read, never computed
     shared.invalidate(("merge", key), JsonCodec(Merged))               gone on every replica
 
-Context — the order `get_or_compute` answers in (PRD_13 §6), and the one outcome each reports:
+Context — the order `get_or_compute` answers in, and the one outcome each reports:
 
 1. Switched off (`enabled = False`): computed, nothing cached, nothing reported.
 2. On a shared store whose breaker is open, or that fails on a read or a lock: `BYPASSED`, and
@@ -636,7 +636,7 @@ class Cache:
     def _answered[T](
         self, tier: _Tier, key: str, compute: Callable[[], T], policy: CachePolicy[T]
     ) -> tuple[T, CacheOutcome]:
-        """Rows 2 to 7 of PRD_13 §6 on one tier — see the module's context.
+        """What one tier answers, in the order of the module's context.
 
         1. Nothing cached, or past its stale window: `_missing`, with what was read as fallback.
         2. Validated (`_still_valid`); a validation that raises falls back on the cached value.

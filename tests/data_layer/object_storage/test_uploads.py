@@ -12,10 +12,10 @@ from sincpro_framework.data_layer.object_storage import (
     FileRefusal,
     FileRefused,
     FileType,
-    InMemoryObjectStore,
     ObjectStorage,
     sniff,
 )
+from sincpro_framework.data_layer.object_storage.adapters.in_memory import InMemoryObjectStore
 
 PDF = b"%PDF-1.7\n1 0 obj"
 EXE = b"MZ\x90\x00\x03"
