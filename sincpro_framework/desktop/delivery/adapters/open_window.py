@@ -1,6 +1,7 @@
 """The window of a product, opened by a test and closed as a person does."""
 
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -9,7 +10,6 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from sincpro_framework.desktop.adapters.local_server import free_port
 from sincpro_framework.desktop.delivery.domain import exceptions
 from sincpro_framework.desktop.delivery.domain.tested_program import TestedProgram
 
@@ -28,10 +28,11 @@ except ImportError as error:
 
 SCREENS_ARE_OPEN = "the screens are open"
 """What the window writes in its log once a person can work."""
-DATA_FOLDER, PROGRAM_FOLDER, WEBDRIVER_PORT = (
+DRIVEN_ON = re.compile(r'a test drives it on (\d+)"')
+"""What a window with a WebDriver server writes in its log: each one that opens has its own port."""
+DATA_FOLDER, PROGRAM_FOLDER = (
     "SINCPRO_DESKTOP_DATA_FOLDER",
     "SINCPRO_DESKTOP_PROGRAM_FOLDER",
-    "TAURI_WEBDRIVER_PORT",
 )
 SECONDS_TO_OPEN, SECONDS_TO_CLOSE = 90.0, 30.0
 SECONDS_TO_ANSWER = 5
@@ -194,7 +195,6 @@ class OpenWindow:
     def __init__(self, tested: TestedProgram, data_folder: Path) -> None:
         self.tested = tested
         self.data_folder = data_folder
-        self._port = 0
         self._process: subprocess.Popen[bytes] | None = None
         self._driver: WebDriver | None = None
 
@@ -211,14 +211,18 @@ class OpenWindow:
         return self._driver
 
     def _is_connected(self) -> bool:
-        """Whether the window answers; its driver is ready then."""
+        """Whether the window that opened last answers; its driver is ready then."""
+        log = self.data_folder / "logs" / "window.log"
+        ports = DRIVEN_ON.findall(log.read_text(encoding="utf-8")) if log.exists() else []
+        if not ports:
+            return False
         try:
-            socket.create_connection(("127.0.0.1", self._port), 1).close()
-        except OSError:  # nobody listens yet
+            socket.create_connection(("127.0.0.1", int(ports[-1])), 1).close()
+        except OSError:  # it does not listen yet, or that is the port of one that was closed
             return False
         options = ArgOptions()
         options.set_capability("browserName", "tauri")
-        server = ClientConfig(remote_server_addr=f"http://127.0.0.1:{self._port}")
+        server = ClientConfig(remote_server_addr=f"http://127.0.0.1:{ports[-1]}")
         self._driver = Remote(RemoteConnection(client_config=server), options=options)
         self._driver.set_script_timeout(SECONDS_TO_ANSWER)
         return True
@@ -262,8 +266,7 @@ class OpenWindow:
         A program that does not start is refused with what the person would read and with its logs;
         with `allows_failure`, the driver is on that page, for a test that provokes it.
         """
-        self._port = free_port()
-        variables = {WEBDRIVER_PORT: str(self._port)}
+        variables = {}
         if self.tested.program_folder is not None:
             variables[PROGRAM_FOLDER] = str(self.tested.program_folder)
         process = started(self.tested.window, self.data_folder, variables)

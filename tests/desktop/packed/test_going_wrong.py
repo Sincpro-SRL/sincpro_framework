@@ -21,7 +21,7 @@ def test_a_migration_that_fails_goes_back_to_the_version_that_worked(shop, insta
     installed.ask("download")
     installed.click("install_now")
 
-    installed.opened_again("4.1.0", allows_failure=True)
+    installed.opened_again("4.1.0")
     assert installed.title == "The update could not prepare your data"
     assert "3 sales have no discount" in installed.text("message")
     assert installed.actions == ["go_back", "again", "look", "report"]

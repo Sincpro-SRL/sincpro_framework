@@ -16,11 +16,7 @@ from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
 
-from sincpro_framework.desktop.delivery.adapters.open_window import (
-    SCREENS_ARE_OPEN,
-    OpenWindow,
-    home_beside,
-)
+from sincpro_framework.desktop.delivery.adapters.open_window import OpenWindow, home_beside
 from sincpro_framework.desktop.delivery.domain.tested_program import TestedProgram
 
 OF_THE_SHOP = re.compile(r"(^|[/\\\\])(example-shop|example-shop-backend|scale)(\.exe)?$")
@@ -125,32 +121,20 @@ class InstalledShop(OpenWindow):
 
         until(is_there, f"the window of {version} was copied", 120)
 
-    def opened_again(self, version: str, allows_failure: bool = False) -> WebDriver:
-        """The program replaced itself and opened again, in a process nobody here started: wait
-        for it and drive it.
-
-        On Windows the installer opens it as the person would, so it has no WebDriver server: it is
-        ended, and opened with one.
-        """
+    def opened_again(self, version: str) -> WebDriver:
+        """The program replaced itself and opened again, in a process nobody here started — on
+        Windows, its installer did —: wait for it and drive it."""
         if self._process is not None:
             self._process.wait(120)
         self._process = self._driver = None
 
-        def says(event: str) -> bool:
+        def is_open() -> bool:
             _, installed, after = self.log().rpartition(f"{version} is installed")
-            return bool(installed) and event in after
+            return bool(installed) and f"{version} opens" in after
 
-        until(lambda: says(f"{version} opens"), f"{version} was opened", 120)
-        if sys.platform == "win32":
-            until(
-                lambda: says(SCREENS_ARE_OPEN) or says("the backend did not start"),
-                f"{version} finished its start",
-                120,
-            )
-            self.end_everything()
-            return self.open(allows_failure)
+        until(is_open, f"{version} was opened", 120)
         until(self._is_connected, "the new program can be driven")
-        until(self._is_settled, "the new program opened")
+        until(self._is_settled, "the new program opened", 120)
         return self.driver
 
     def end_at_once(self, name: str) -> None:

@@ -3,6 +3,8 @@
 use std::env;
 use std::error::Error;
 use std::fs;
+#[cfg(feature = "webdriver")]
+use std::net::{Ipv4Addr, TcpListener};
 use std::panic;
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -151,6 +153,16 @@ fn log_every_panic(handle: AppHandle) {
     }));
 }
 
+/// Let a test drive the window, on a port of its own, and say which one in the log: after an update the
+/// new program opens before the one that installed it has ended, and has its port.
+#[cfg(feature = "webdriver")]
+fn let_a_test_drive(handle: &AppHandle) -> Result<(), Box<dyn Error>> {
+    let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?.local_addr()?.port();
+    handle.plugin(tauri_plugin_wdio_webdriver::init_with_port(port))?;
+    handle.state::<Log>().say(&format!("a test drives it on {port}"));
+    Ok(())
+}
+
 fn open(application: &mut App) -> Result<(), Box<dyn Error>> {
     let handle = application.handle().clone();
     let installation = this_installation(application)?;
@@ -168,6 +180,8 @@ fn open(application: &mut App) -> Result<(), Box<dyn Error>> {
     handle.manage(installation.clone());
 
     updates::remember(&handle);
+    #[cfg(feature = "webdriver")]
+    let_a_test_drive(&handle)?;
     open_window(&handle, &installation)?;
     thread::spawn(move || {
         updates::wait_for_the_installer(&handle);
@@ -217,8 +231,6 @@ pub fn run(context: Context) {
                 window.app_handle().exit(0);
             }
         });
-    #[cfg(feature = "webdriver")]
-    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
 
     let application = builder.build(context).expect("the window could not be opened");
     application.run(|handle, event| {
