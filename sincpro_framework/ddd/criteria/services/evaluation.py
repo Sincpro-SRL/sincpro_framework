@@ -14,7 +14,7 @@ through `Meta.accept` first, which is what reads `"1000"` into `1000`.
 """
 
 from collections.abc import Callable
-from datetime import date, datetime, time, tzinfo
+from datetime import date, datetime, tzinfo
 from functools import partial
 from typing import Any
 
@@ -33,25 +33,31 @@ from sincpro_framework.ddd.criteria.domain.values import FromField
 from sincpro_framework.ddd.criteria.services.comparison import compare
 from sincpro_framework.ddd.criteria.services.dynamic_values import has_dynamic_values, resolve
 from sincpro_framework.ddd.criteria.services.programs import held, program_of, reader
+from sincpro_framework.ddd.criteria.services.whole_days import whole_days
 
 
-def _on_the_clock(value: Any, actual: Any, timezone: tzinfo) -> Any:
+def _on_the_clock(condition: Condition, actual: Any, timezone: tzinfo) -> Expression:
     """What a clock was read to, as the field's own value compares with it: a day against a
-    date-time is its midnight in `timezone`, a moment against a day is the day it falls on there —
-    as a store reads both (`FieldType.read`).
+    date-time is the whole of it in `timezone` (`whole_days`), a moment against a day is the day it
+    falls on there — as a store reads both (`FieldMeta.read`).
 
-        _on_the_clock(date(2026, 1, 10), datetime(2026, 1, 9, 14), La_Paz)
-            ->  datetime(2026, 1, 10, 0, 0, tzinfo=La_Paz)
-        _on_the_clock(datetime(2026, 1, 10, 2, tzinfo=UTC), date(2026, 1, 9), La_Paz)
-            ->  date(2026, 1, 9)
+        _on_the_clock(at <= date(2026, 1, 10), datetime(2026, 1, 9, 14), La_Paz)
+            ->  at < datetime(2026, 1, 11, 4, 0, tzinfo=UTC)
+        _on_the_clock(at = datetime(2026, 1, 10, 2, tzinfo=UTC), date(2026, 1, 9), La_Paz)
+            ->  at = date(2026, 1, 9)
     """
-    if isinstance(value, list):
-        return [_on_the_clock(one, actual, timezone) for one in value]
-    if isinstance(actual, datetime) and type(value) is date:
-        return datetime.combine(value, time.min, tzinfo=timezone)
-    if type(actual) is date and isinstance(value, datetime):
-        return day_of(value, timezone)
-    return value
+    if isinstance(actual, datetime):
+        return whole_days(condition, timezone)
+    if not isinstance(actual, date):
+        return condition
+
+    def day(value: Any) -> Any:
+        """The day a moment falls on; anything else as it is."""
+        return day_of(value, timezone) if isinstance(value, datetime) else value
+
+    asked = condition.value
+    read = [day(one) for one in asked] if isinstance(asked, list) else day(asked)
+    return condition.model_copy(update={"value": read})
 
 
 def holds(
@@ -91,14 +97,12 @@ def holds(
         case Condition():
             if has_dynamic_values(expression):
                 actual = read(expression.field)
-
-                def comparable(leaf: Condition) -> Condition:
-                    """The condition with its value as the field compares with it."""
-                    value = _on_the_clock(leaf.value, actual, resolution.timezone)
-                    return leaf.model_copy(update={"value": value})
-
                 resolved = resolve(expression, resolution)
-                return holds(None if resolved is None else resolved.mapped(comparable), read)
+                if resolved is not None:
+                    resolved = resolved.mapped(
+                        lambda leaf: _on_the_clock(leaf, actual, resolution.timezone)
+                    )
+                return holds(resolved, read)
             value = expression.value
             if isinstance(value, FromField):
                 value = read(value.name)

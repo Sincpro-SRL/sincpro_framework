@@ -211,7 +211,17 @@ FILTERS: dict[str, dict[str, Any]] = {
     "an instant with its offset": when("issued_at", "=", "2026-01-09T20:00:00-04:00"),
     "an instant with its milliseconds": when("issued_at", "=", "2026-01-10T00:00:00.000Z"),
     "an instant with no zone is UTC": when("issued_at", "=", "2026-01-10T00:00:00"),
-    "a day over instants is its midnight, in UTC": when("issued_at", ">=", "2026-02-01"),
+    "since a day, from its midnight in UTC": when("issued_at", ">=", "2026-02-01"),
+    "before a day: nothing of it": when("issued_at", "<", "2026-01-10"),
+    "until a day, the whole of it": when("issued_at", "<=", "2026-01-10"),
+    "after a day: nothing of it": when("issued_at", ">", "2026-01-10"),
+    "of a day": when("issued_at", "=", "2026-01-10"),
+    "of any other day, and none without a value": when("issued_at", "!=", "2026-01-10"),
+    "between a day and itself": when("issued_at", "between", ["2026-01-10", "2026-01-10"]),
+    "between a day and a moment": when(
+        "issued_at", "between", ["2026-01-09", "2026-01-10T00:00:00Z"]
+    ),
+    "until the last day there is": when("issued_at", "<=", "9999-12-31"),
     "a moment over days is the day it falls on, in UTC": when(
         "due", "=", "2026-01-31T00:00:00Z"
     ),
@@ -241,6 +251,7 @@ DROPPED: dict[str, dict[str, Any]] = {
     "between takes two bounds": when("total", "between", ["1"]),
     "a word is no day": when("due", "=", "tomorrow"),
     "no calendar has that day": when("due", "=", "2026-02-30"),
+    "no calendar has that day, over instants": when("issued_at", "<=", "2026-02-30"),
     "what is left of an all": {
         "all": [when("gone", "=", 1), when("customer", "=", "acme")],
     },
@@ -261,6 +272,19 @@ CLOCKS: dict[str, dict[str, Any]] = {
     "between two days, on the clock of the caller": {
         "timezone": "America/La_Paz",
         "selection": when("issued_at", "between", ["2026-01-10", "2026-02-01"]),
+    },
+    "until a day, whole on the clock of the caller": {
+        "timezone": "America/La_Paz",
+        "selection": when("issued_at", "<=", "2026-01-31"),
+    },
+    "of a day, on the clock of the caller": {
+        "timezone": "America/La_Paz",
+        "selection": when("issued_at", "=", "2026-01-09"),
+    },
+    "until a day the context names": {
+        "timezone": "America/La_Paz",
+        "since": "2026-01-31",
+        "selection": when("issued_at", "<=", {"$": "context", "key": "since"}),
     },
     "the day a moment falls on, on the clock of the caller": {
         "timezone": "America/La_Paz",
@@ -283,7 +307,7 @@ CLOCKS: dict[str, dict[str, Any]] = {
         "selection": when("due", ">=", {"$": "context", "key": "since", "start_of": "month"}),
     },
 }
-"""Days on a clock, written or read when the filter runs: a midnight of the caller over instants, a
+"""Days on a clock, written or read when the filter runs: a whole day of the caller over instants, a
 day over days."""
 
 GROUPS: dict[str, dict[str, Any]] = {
@@ -427,6 +451,21 @@ GROUPS: dict[str, dict[str, Any]] = {
         ),
         **grouped({"field": "issued_at", "grain": "month", "fill": True}),
     },
+    "every day between two, over instants, the empty ones too": {
+        "timezone": "America/La_Paz",
+        "selection": {
+            "all": [
+                when("customer", "!=", None),
+                when("issued_at", "between", ["2026-01-08", "2026-01-11"]),
+            ]
+        },
+        **grouped({"field": "issued_at", "grain": "day", "fill": True}),
+    },
+    "the ones whose last was issued until a day": grouped(
+        "customer",
+        measures={"last": folded("max", "issued_at")},
+        where_measures=when("last", "<=", "2026-02-01"),
+    ),
     "every January whatever the year, in UTC": grouped(
         {"field": "issued_at", "part": "month"}
     ),
@@ -450,6 +489,14 @@ REFUSED: dict[str, dict[str, Any]] = {
     "groups by a field that is not there": grouped("state", "gone"),
     "a decimal cut to its month": grouped({"field": "total", "grain": "month"}),
     "a boolean cut to its hour": grouped({"field": "settled", "part": "hour"}),
+    "a text that holds no date, cut to its month": {
+        "selection": when("customer", "=", "acme"),
+        **grouped({"field": "customer", "grain": "month"}),
+    },
+    "a text that holds no date, cut to every month": {
+        "selection": when("customer", "=", "acme"),
+        **grouped("state", {"field": "customer", "part": "month"}),
+    },
     "a sum of texts": grouped("state", measures={"sum": folded("sum", "customer")}),
     "a sum of a field that is not there": grouped(
         "state", measures={"sum": folded("sum", "gone")}

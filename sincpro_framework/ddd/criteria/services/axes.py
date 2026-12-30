@@ -47,6 +47,20 @@ def _as_datetime(value: Any, timezone: tzinfo) -> datetime:
     raise exceptions.InvalidCriteria(f"a date range is bounded by dates; got {value!r}")
 
 
+def _met_by_every_row(expression: Expression | None) -> list[Expression]:
+    """What every row must meet: the parts of an `all`, and of the ones inside it — a range is an
+    `all` of its two ends —, or the expression alone.
+
+        All([state = 'open', All([made_at >= …, made_at < …])])
+            ->  [state = 'open', made_at >= …, made_at < …]
+    """
+    if expression is None:
+        return []
+    if not isinstance(expression, All):
+        return [expression]
+    return [one for part in expression.all for one in _met_by_every_row(part)]
+
+
 def bounds_of(
     expression: Expression | None, field: str, timezone: tzinfo = UTC
 ) -> tuple[datetime, datetime] | None:
@@ -60,17 +74,16 @@ def bounds_of(
     is closed at both ends, so its upper bound is nudged to the instant after it. A filter that
     leaves either end open does not bound the field.
 
-    1. The parts: an `All`'s, or the expression alone.
+    1. The parts that every row must meet (`_met_by_every_row`).
     2. Each condition on `field`, in order — a later one overwriting an earlier bound:
        2.1 `>=` or `>` sets the low end (a `>` is taken as `>=`);
        2.2 `<` sets the high end; `<=` sets it to the instant after its value;
        2.3 `between` sets both, the high end the instant after its second value.
     Final: the pair when both ends were set — `None` otherwise.
     """
-    parts = expression.all if isinstance(expression, All) else [expression]
     low: datetime | None = None
     high: datetime | None = None
-    for part in parts:
+    for part in _met_by_every_row(expression):
         if not isinstance(part, Condition) or part.field != field:
             continue
         if part.operator in (Operator.GTE, Operator.GT):

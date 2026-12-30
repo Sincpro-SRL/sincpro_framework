@@ -88,6 +88,20 @@ def day_or_moment(asked: Any) -> type[date] | None:
     return None
 
 
+def _days_read(asked: Any) -> Any:
+    """The value of a condition with each day written as text read as one, alone or in a list.
+
+    _days_read(["2026-03-14", "2026-03-14T15:09:26Z"])
+        ->  [date(2026, 3, 14), "2026-03-14T15:09:26Z"]
+    _days_read("2026-02-31")   ->  Unreadable
+    """
+    if isinstance(asked, list):
+        return [_days_read(one) for one in asked]
+    if isinstance(asked, str) and day_or_moment(asked) is date:
+        return FieldType.DATE.read(asked)
+    return asked
+
+
 class FieldType(StrEnum):
     """The logical type of a field — what a client renders and which operators it offers — as
     opposed to the Python type it was declared with.
@@ -884,7 +898,7 @@ class FieldMeta(DataTransferObject):
                 raise exceptions.Unreadable(f"{raw!r} is not a decimal") from error
         return self.type.read(raw, timezone)
 
-    def read(self, condition: Condition, timezone: tzinfo = UTC) -> Condition:
+    def read(self, condition: Condition, timezone: tzinfo = UTC) -> Expression:
         """Context: the same condition with its value in the type this column compares against.
 
             row_count.read(Condition(field="row_count", value="1000", operator=Operator.GT))
@@ -895,6 +909,8 @@ class FieldMeta(DataTransferObject):
                 ->  Unreadable: 'between' compares against two bounds; got '1000'
             row_count.read(Condition(field="row_count", value=None))
                 ->  Condition(field='row_count', value=True, operator=<Operator.IS_NULL: 'is null'>)
+            approved_at.read(Condition(..., value="2026-10-31", operator=Operator.LTE))
+                ->  Condition(approved_at < 2026-11-01T00:00Z)      the 31st, whole
 
         1. `is_null` is the exception: its value is the question asked, not the field's type.
         2. Compared with nothing, `eq` asks for the records without a value and `ne` for the ones
@@ -905,8 +921,16 @@ class FieldMeta(DataTransferObject):
            — a database asked for `NOT IN (NULL)` answers none.
         5. A list of texts: `eq` and `ne` ask about the whole list, `contains` about one member;
            each member is read as text.
+        6. A date-time asked about a day: the whole of it, on the clock of `timezone`
+           (`Resolution.whole_days`); a value that says a time is that moment.
         Final: any other condition has its value read as the field's type (`_value`).
         """
+        if self.type is FieldType.DATETIME:
+            days = condition.model_copy(update={"value": _days_read(condition.value)})
+            whole = Resolution.whole_days(days, timezone)
+            if whole is not days:
+                return whole.mapped(lambda leaf: self.read(leaf, timezone)) or whole
+
         operator, given = condition.operator, condition.value
         if operator is Operator.IS_NULL:
             asked = FieldType.BOOLEAN.read(given) if isinstance(given, str) else bool(given)
@@ -1043,7 +1067,7 @@ class Meta(DataTransferObject):
 
     def _asks_a_clock(self, condition: Condition) -> bool:
         """Whether its value is read on the clock of whoever asks, alone or in a list: a day over a
-        date-time is its midnight there, and a moment over a date is the day it falls on there.
+        date-time is the whole of it there, and a moment over a date is the day it falls on there.
 
             Condition(issued_at, ["2026-02-01", "2026-02-28"], BETWEEN)   ->  True
             Condition(issued_at, "2026-02-01T00:00:00Z", GTE)             ->  False
@@ -1057,7 +1081,7 @@ class Meta(DataTransferObject):
 
     def _accepted_condition(
         self, condition: Condition, timezone: tzinfo = UTC
-    ) -> tuple[Condition | None, Dropped | None]:
+    ) -> tuple[Expression | None, Dropped | None]:
         """One condition, accepted and read — or dropped with the reason.
 
             in      Condition(row_count, "1000", GT)
@@ -1265,8 +1289,8 @@ class Meta(DataTransferObject):
                `unsupported_operator`;
            4.2 another column (`FromField`): it must exist, be of the same type and be
                compared by a same-row operator — else `bad_value`;
-           4.3 else its value read as the field's type — a value that will not read is
-               `bad_value`.
+           4.3 else its value read as the field's type, a day over a date-time as the whole of
+               it (`FieldMeta.read`) — a value that will not read is `bad_value`.
         5. A `Through`: its relation known and navigable — else `unknown_field` or
            `not_navigable` —, its selection accepted by the related description, each loss
            named by its path (`lines.qty`); one whose selection lost everything is dropped.
@@ -1287,7 +1311,7 @@ class Meta(DataTransferObject):
 
         dropped: list[Dropped] = []
 
-        def accepted(condition: Condition) -> Condition | None:
+        def accepted(condition: Condition) -> Expression | None:
             """One leaf through `_accepted_condition`: read, or `None` with its loss noted
             in `dropped`."""
             read, loss = self._accepted_condition(condition, timezone)
@@ -1338,7 +1362,7 @@ class Meta(DataTransferObject):
         if Resolution.has_dynamic_values(having):
             having = Resolution.resolve(having, resolution)
 
-        def read(condition: Condition) -> Condition:
+        def read(condition: Condition) -> Expression:
             """One question about a measure — or about how many rows the group holds —, read."""
             measure = grouping.measures.get(condition.field)
             folded = self.field(measure.field) if measure is not None else None

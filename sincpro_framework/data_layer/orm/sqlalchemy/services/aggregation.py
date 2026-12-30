@@ -22,6 +22,7 @@ from sincpro_framework.ddd.criteria import (
     Aggregation,
     Bucket,
     Criteria,
+    Grain,
     Grouping,
     GroupingLevel,
     Measure,
@@ -266,6 +267,35 @@ def first_level_columns(
     return joins, column, measured(model, meta, grouping, dialect)
 
 
+def refuse_texts_with_no_date(
+    session: Session, joins: Joins, columns: Sequence[GroupingColumn], clause: Any
+) -> None:
+    """Refuses to cut a text to a unit of time when one of the rows holds no date in it.
+
+        levels [customer, grain=month], a row with "acme"
+            ->  InvalidCriteria: 'acme' is not a date: it cannot be cut to a unit of time
+        levels [received, grain=month], every row a date written as ISO
+            ->  None
+
+    Context: whether a text holds dates is known only by reading it. Cut without asking, PostgreSQL
+    fails and SQLite answers one group with no value for every row that holds none. One statement
+    per level that cuts a text, and none otherwise: one text per day written, read as the memory
+    store reads it (`Grain.of`).
+    """
+    for column in columns:
+        field = ModelIntrospection.describe(column.path.end).field(column.path.field)
+        if field.type is not FieldType.TEXT or not (column.level.grain or column.level.part):
+            continue
+        text = joins.column(column.path)
+        written = joins.joined(select(func.min(text)).select_from(joins.model))
+        if clause is not None:
+            written = written.where(clause)
+        for one in session.scalars(
+            written.where(text.is_not(None)).group_by(func.substr(text, 1, 10))
+        ):
+            Grain.DAY.of(one)
+
+
 def groups_counted(
     session: Session,
     model: type,
@@ -282,6 +312,7 @@ def groups_counted(
     answers; `Analyzes.count_groups` builds those instead of calling this.
     """
     joins, column, measures = first_level_columns(model, grouping, dialect, readable)
+    refuse_texts_with_no_date(session, joins, [column], clause)
     groups = level_statement(joins, [column], [], clause, grouping, measures)
     return session.execute(
         select(func.count()).select_from(groups.order_by(None).subquery())
@@ -602,7 +633,8 @@ def bucketed(
         out     [Bucket(produced_by, None, 187, {'rows': …}, criteria=…, groups=[…])]
 
     1. Every level's path resolved once, its column joined in and cut on the call's clock
-       (`GroupingColumn`); one `Joins` for all of them, so the levels share their joins.
+       (`GroupingColumn`); one `Joins` for all of them, so the levels share their joins. A text
+       cut to a unit of time holds dates, or is refused (`refuse_texts_with_no_date`).
     2. Per level, every bucket of it counted and folded exactly in one statement, ordered so
        children arrive under parents (`_rows_of_levels`); the gaps a level asks for, filled.
     3. The criteria that opens each bucket (`_openings`), and the ids of its rows when the
@@ -619,6 +651,7 @@ def bucketed(
     columns = [
         GroupingColumn.of(joins, level, dialect, timezone) for level in grouping.group_by
     ]
+    refuse_texts_with_no_date(session, joins, columns, clause)
     measures = measured(model, meta, grouping, dialect)
     rows_by_level, displays, within_page = _rows_of_levels(
         session, joins, columns, clause, grouping, measures
