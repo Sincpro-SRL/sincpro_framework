@@ -2,7 +2,7 @@
 interceptor, switching one off, and wrapping each handler when the bus is built."""
 
 from threading import RLock
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Sequence, get_origin
 
 from sincpro_log.logger import LoggerProxy
 
@@ -164,13 +164,14 @@ class BusInterceptorsMixin:
 
     def _brought_interceptors(self) -> list[InterceptorRegistration]:
         """The interceptors its handlers come with (`BringsInterceptors`) — read at every build and
-        never registered, so each generation of the bus wraps its handlers with some of its own.
+        never registered, so each generation of the bus wraps its handlers with some of its own. One
+        registered with what it works on (`EntityReads[Order]`) is asked as the class it is.
         """
         handlers = {**self.feature_handlers(), **self.app_service_handlers()}
         return [
             brought
             for command, handler in handlers.items()
-            if issubclass(handler, BringsInterceptors)
+            if issubclass(get_origin(handler) or handler, BringsInterceptors)
             for brought in handler.interceptors_of(command, handlers, self.name)
         ]
 

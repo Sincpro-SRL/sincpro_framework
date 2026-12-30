@@ -23,7 +23,6 @@ sincpro_framework.aio.AsyncBus
 sincpro_framework.bus_pipeline.incomes.ExecutionStarted
 sincpro_framework.bus_pipeline.incomes.events.ExecutionStarted
 sincpro_framework.bus_pipeline.incomes.listeners.start_listeners
-sincpro_framework.bus_pipeline.interceptors.BringsInterceptors
 sincpro_framework.bus_pipeline.interceptors.CallNext
 sincpro_framework.bus_pipeline.interceptors.Interceptor
 sincpro_framework.bus_pipeline.interceptors.InterceptorCall
